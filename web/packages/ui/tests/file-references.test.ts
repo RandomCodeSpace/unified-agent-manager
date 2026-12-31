@@ -6,7 +6,7 @@ import {
   FILE_CACHE_BYTES,
   FILE_CACHE_ENTRIES,
   fitsFileBatch,
-  taskFileCache,
+  filesOfTask,
 } from '../src/lib/fileReferences.ts';
 import { hintPath } from '../src/lib/filePaths.ts';
 
@@ -119,49 +119,19 @@ test('batch count, escaped serialized bytes, UTF-8 size, and invalid paths are b
   assert.equal(fitsFileBatch([], '文%#.txt'), true);
 });
 
-function dom(t, count) {
-  const beforeWindow = globalThis.window,
-    beforeObserver = globalThis.IntersectionObserver;
-  const beforeFrame = globalThis.requestAnimationFrame,
-    beforeCancel = globalThis.cancelAnimationFrame;
-  globalThis.requestAnimationFrame = (callback) => setTimeout(callback, 0);
-  globalThis.cancelAnimationFrame = clearTimeout;
-  globalThis.window = { innerHeight: 1000 };
-  globalThis.IntersectionObserver = class {
-    constructor(callback) {
-      this.callback = callback;
-    }
-    observe(target) {
-      this.callback([{ target, isIntersecting: true }]);
-    }
-    unobserve() {}
-    disconnect() {}
-  };
-  t.after(() => {
-    globalThis.window = beforeWindow;
-    globalThis.IntersectionObserver = beforeObserver;
-    globalThis.requestAnimationFrame = beforeFrame;
-    globalThis.cancelAnimationFrame = beforeCancel;
-  });
-  const candidates = Array.from({ length: count }, (_, i) => ({
-    dataset: { fileReference: `src/${i}.ts` },
-    getBoundingClientRect: () => ({ top: 10, bottom: 20 }),
-    getClientRects: () => [1],
-  }));
-  return { querySelectorAll: () => candidates };
-}
+const names = (count) => Array.from({ length: count }, (_, i) => `src/${i}.ts`);
+const noop = () => {};
 const tick = () => new Promise((resolve) => setTimeout(resolve, 5));
 const answer = (paths) => ({ files: paths.map((path) => ({ path, exists: true, kind: 'file' })) });
 
 test('visible overflow drains once without starvation or eviction retry loops', async (t) => {
-  const root = dom(t, 300),
-    batches = [];
+  const batches = [];
   const owner = new FileReferences('/repo', async (paths) => {
     batches.push(paths);
     return answer(paths);
   });
   t.after(() => owner.stop());
-  owner.observe(root);
+  for (const path of names(300)) owner.want(path, noop);
   owner.start();
   for (let i = 0; i < 20; i++) await tick();
   assert.deepEqual(
@@ -172,20 +142,7 @@ test('visible overflow drains once without starvation or eviction retry loops', 
   assert.equal(owner.cache.size, 300);
 });
 
-/** A page root with one mention for each of `paths`; `place.top` moves them all out of view or back. */
-function mentions(t, paths) {
-  dom(t, 0);
-  const place = { top: 10 };
-  const candidates = paths.map((path) => ({
-    dataset: { fileReference: path },
-    getBoundingClientRect: () => ({ top: place.top, bottom: place.top + 10 }),
-    getClientRects: () => [1],
-  }));
-  return { place, root: { querySelectorAll: () => candidates } };
-}
-
 test('exact paths do not wait for the search of a name, which is asked for once and outlives a scroll', async (t) => {
-  const { place, root } = mentions(t, ['src/a.ts', 'gen.py']);
   const asked = [];
   let found;
   const owner = new FileReferences('/repo', (paths, signal, search) => {
@@ -204,15 +161,14 @@ test('exact paths do not wait for the search of a name, which is asked for once 
     });
   });
   t.after(() => owner.stop());
-  owner.observe(root);
+  const leave = ['src/a.ts', 'gen.py'].map((path) => owner.want(path, noop));
   owner.start();
   await tick();
   await tick();
   assert.equal(owner.cache.get('src/a.ts'), true);
   assert.equal(owner.cache.get('gen.py'), undefined);
-  place.top = 5000;
-  owner.scrolled();
-  await new Promise((resolve) => setTimeout(resolve, 130));
+  for (const gone of leave) gone();
+  await tick();
   owner.focus();
   await tick();
   found();
@@ -225,9 +181,6 @@ test('exact paths do not wait for the search of a name, which is asked for once 
 });
 
 test('a path in plain text links only the exact file, and no search is made for it', async (t) => {
-  const { root } = mentions(t, ['lib/gen.py', 'lib/both.py', 'lib/both.py']);
-  const [plain, both] = root.querySelectorAll();
-  plain.dataset.exact = both.dataset.exact = '';
   const asked = [];
   const owner = new FileReferences('/repo', async (paths, _signal, search) => {
     asked.push([search, ...paths]);
@@ -240,7 +193,9 @@ test('a path in plain text links only the exact file, and no search is made for 
     };
   });
   t.after(() => owner.stop());
-  owner.observe(root);
+  owner.want('lib/gen.py', noop, true);
+  owner.want('lib/both.py', noop, true);
+  owner.want('lib/both.py', noop);
   owner.start();
   for (let i = 0; i < 4; i++) await tick();
   // The other mention of lib/both.py is code, which a search may answer.
@@ -267,7 +222,6 @@ for (const [said, file] of [
   ['another file', { exists: false, kind: 'file', target: 'old/gen.py' }],
 ])
   test(`a search from before a tool changed a file does not say that a name is ${said}: it is made again`, async (t) => {
-    const { root } = mentions(t, ['gen.py']);
     const answers = [];
     const owner = new FileReferences('/repo', (paths, _signal, search) =>
       search
@@ -275,7 +229,7 @@ for (const [said, file] of [
         : Promise.resolve({ files: paths.map((path) => ({ path, exists: false, kind: 'unavailable', search: true })) }),
     );
     t.after(() => owner.stop());
-    owner.observe(root);
+    owner.want('gen.py', noop);
     owner.start();
     await tick();
     await tick();
@@ -294,7 +248,6 @@ for (const [said, file] of [
 for (const failing of ['exact paths', 'the search'])
   test(`${failing}: a failure is tried again by its timer, and a refusal is an answer`, async (t) => {
     t.mock.timers.enable({ apis: ['setTimeout'] });
-    const { root } = mentions(t, ['gen.py']);
     let fail = new Error('transport');
     let calls = 0;
     const owner = new FileReferences('/repo', async (paths, _signal, search) => {
@@ -312,7 +265,7 @@ for (const failing of ['exact paths', 'the search'])
       }
     };
     t.after(() => owner.stop());
-    owner.observe(root);
+    owner.want('gen.py', noop);
     owner.start();
     await settle();
     assert.equal(calls, 1);
@@ -336,16 +289,15 @@ for (const failing of ['exact paths', 'the search'])
     assert.equal(calls, 3);
   });
 
-test('what tools named stays known through a disconnect, also of a subagent that was closed', (t) => {
-  dom(t, 0);
+test('what tools named stays known through a disconnect, also of a subagent that was closed', () => {
   const client = {};
   const lookup = async (paths) => answer(paths);
-  const first = new FileReferences('/repo', lookup, taskFileCache(client, 'task', '/repo'));
+  const first = filesOfTask(client, 'task', '/repo', lookup);
   first.setItems('main', [tool('view', ['Makefile'])]);
   first.setItems('agent', [tool('view', ['.env'])]);
   first.removeItems('agent');
   first.stop();
-  const second = new FileReferences('/repo', lookup, taskFileCache(client, 'task', '/repo'));
+  const second = filesOfTask(client, 'task', '/repo', lookup);
   // The page has no items until the connection is back.
   second.setItems('main', []);
   assert.equal(second.eligible('Makefile', 'Makefile'), true);
@@ -360,7 +312,6 @@ test('what tools named stays known through a disconnect, also of a subagent that
 
 for (const exists of [true, false])
   test(`an expired ${exists ? 'available' : 'missing'} reference resolves again without leaving the conversation`, async (t) => {
-    const root = dom(t, 1);
     let calls = 0;
     const owner = new FileReferences('/repo', async (paths) => {
       calls++;
@@ -369,7 +320,7 @@ for (const exists of [true, false])
         : answer(paths);
     });
     t.after(() => owner.stop());
-    owner.observe(root);
+    owner.want('src/0.ts', noop);
     owner.start();
     await tick();
     await tick();
@@ -378,7 +329,8 @@ for (const exists of [true, false])
     // stays a link while it is rechecked; a missing answer reads as unknown.
     assert.equal(owner.cache.get('src/0.ts', Date.now() + (exists ? 30_001 : 5_001)), exists ? true : undefined);
     if (exists) owner.cache.set('src/0.ts', true, Date.now() - 30_001);
-    owner.demand();
+    // A text that comes on screen asks for what is not fresh.
+    owner.want('src/0.ts', noop);
     await tick();
     await tick();
     assert.equal(calls, 2);
@@ -386,7 +338,6 @@ for (const exists of [true, false])
   });
 
 test('errors remain unknown and retry with backoff or on new demand; disposal rejects a late response', async (t) => {
-  const root = dom(t, 1);
   let calls = 0,
     finish,
     signal;
@@ -399,16 +350,16 @@ test('errors remain unknown and retry with backoff or on new demand; disposal re
     });
   });
   t.after(() => owner.stop());
-  owner.observe(root);
+  owner.want('src/0.ts', noop);
   owner.start();
   await tick();
   await tick();
   assert.equal(calls, 1);
   assert.equal(owner.cache.get('src/0.ts'), undefined);
-  owner.scrolled();
+  owner.want('src/0.ts', noop);
   await tick();
   await tick();
-  assert.equal(calls, 1, 'scrolling with the same visible candidate must not retry errors at once');
+  assert.equal(calls, 1, 'one more text with the same path must not retry errors at once');
   owner.focus();
   await tick();
   assert.equal(calls, 2);
@@ -421,7 +372,6 @@ test('errors remain unknown and retry with backoff or on new demand; disposal re
 
 test('a failed lookup retries its visible candidates after a delay', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  const root = dom(t, 1);
   let calls = 0;
   const owner = new FileReferences('/repo', async (paths) => {
     calls++;
@@ -429,7 +379,7 @@ test('a failed lookup retries its visible candidates after a delay', async (t) =
     return answer(paths);
   });
   t.after(() => owner.stop());
-  owner.observe(root);
+  owner.want('src/0.ts', noop);
   owner.start();
   for (let i = 0; i < 5; i++) {
     t.mock.timers.tick(0);
@@ -447,22 +397,17 @@ test('a failed lookup retries its visible candidates after a delay', async (t) =
 
 test('answers outlive one lookup lifetime of the same client and Task folder', () => {
   const client = {};
-  const cache = taskFileCache(client, 'task', '/repo');
-  const first = new FileReferences('/repo', async (paths) => answer(paths), cache);
+  const lookup = async (paths) => answer(paths);
+  const first = filesOfTask(client, 'task', '/repo', lookup);
   first.cache.set('a.ts', true);
   first.stop();
-  assert.equal(
-    new FileReferences('/repo', async (paths) => answer(paths), taskFileCache(client, 'task', '/repo')).cache.get(
-      'a.ts',
-    ),
-    true,
-  );
-  assert.equal(taskFileCache(client, 'other', '/repo').get('a.ts'), undefined);
-  assert.equal(taskFileCache({}, 'task', '/repo').get('a.ts'), undefined);
+  assert.equal(filesOfTask(client, 'task', '/repo', lookup).cache.get('a.ts'), true);
+  assert.equal(filesOfTask(client, 'other', '/repo', lookup).cache.get('a.ts'), undefined);
+  assert.equal(filesOfTask(client, 'task', '/other', lookup).cache.get('a.ts'), undefined);
+  assert.equal(filesOfTask({}, 'task', '/repo', lookup).cache.get('a.ts'), undefined);
 });
 
-test('completed local edits have their paths asked for again, including a delete, without asserting missing', async (t) => {
-  dom(t, 0);
+test('completed local edits have their paths asked for again, including a delete, without asserting missing', async () => {
   const owner = new FileReferences('/repo', async (paths) => answer(paths));
   owner.setItems('main', [tool('apply_patch', ['old.ts', 'new.ts'], 'running')]);
   owner.cache.set('old.ts', true);

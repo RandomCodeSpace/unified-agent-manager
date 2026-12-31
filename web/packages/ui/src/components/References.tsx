@@ -1,12 +1,12 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Dot, Row, Separator, type Tone, flash } from '@nodaic/ui';
 import { CircleDashed } from 'lucide-react';
 import { useApi } from '../ApiContext';
 import type { Item, Reference } from '../api';
 import { cn } from '../lib/cn';
 import { citesReferences, mismatched, referenceName, referenceSummary, referenceWords } from '../lib/references';
+import { pickReference, putReferences, referencesOf, watchReferences } from '../lib/replyReferences';
 import { useDisclosure } from './Details';
-import { held, put, useHeld } from './ReferenceCite';
 import { useLocateItem } from './Subagents';
 import { Blocks, type Block, type BlockTone } from './ui/blocks';
 import { Collapse } from './ui/collapse';
@@ -15,6 +15,8 @@ import { Collapse } from './ui/collapse';
 // ("issues 4, 8 and 17"), each resolved by the service to where the Thread itself defined it.
 // One disclosure on the sign-off counts them by recorded state; open, a row per item in the reply's
 // order jumps to its definition. Each cited number in the reply's prose opens the list on its row.
+
+const NONE: Reference[] = [];
 
 /* ---------- the ledger on the sign-off ---------- */
 
@@ -30,63 +32,58 @@ export interface Ledger {
   list: ReactNode;
 }
 
-/**
- * The references of `reply`, the main agent's reply that ends its turn (undefined otherwise), read
- * when its text cites a numbered item and again when that text or the turn's end changes. A failed
- * read shows nothing.
- */
-export function useReferenceLedger({
-  id,
-  sessionId,
-  reply,
-  end,
-}: Readonly<{
-  /** The sign-off's DOM id: the list's is made from it. */ id: string;
-  sessionId?: string;
-  reply?: Item;
-  end?: string;
-}>): Ledger {
-  const api = useApi();
-  const replyId = reply && !reply.agent_id ? reply.id : undefined;
-  const text = reply?.text ?? '';
-  const ended = end ?? '';
-  const want = !!replyId && citesReferences(text);
-  const [key, entry] = useHeld(sessionId, replyId);
-  useEffect(() => {
-    if (!want || !key || !sessionId || !replyId) return;
-    const before = held.get(key);
-    if (before && before.text === text && before.end === ended) return;
-    const controller = new AbortController();
-    api.references(sessionId, replyId, controller.signal).then(
-      (answer) => put(key, { text, end: ended, refs: answer.references ?? [], pick: held.get(key)?.pick }),
-      () => {
-        if (!controller.signal.aborted) put(key, { text, end: ended, refs: [], pick: held.get(key)?.pick });
-      },
-    );
-    return () => controller.abort();
-  }, [api, key, want, sessionId, replyId, text, ended]);
-  const answered = entry?.refs;
-  const refs = useMemo(() => (want ? (answered ?? []) : []), [want, answered]);
+/** What the service answered of the items that a reply cites. */
+const useReferences = (sessionId: string, reply = '') =>
+  useSyncExternalStore(watchReferences, () => referencesOf(sessionId, reply));
 
-  const [open, setOpen] = useDisclosure(`references:${key}`);
+/**
+ * Asks the service for the items that each reply cites (the main agent's last one of a turn that ended), again
+ * when its text or the turn's end changes. Returns the replies of which it knows an item. A failed read shows nothing.
+ */
+export function useCitedItems(sessionId: string, replies: readonly { item: Item; end: string }[]): ReadonlySet<string> {
+  const api = useApi();
+  useEffect(() => {
+    for (const { item, end } of replies) {
+      const { id: reply, text = '' } = item;
+      const before = referencesOf(sessionId, reply);
+      if (!citesReferences(text) || (before && before.text === text && before.end === end)) continue;
+      const answered = (refs: Reference[]) =>
+        putReferences(sessionId, reply, { text, end, refs, pick: referencesOf(sessionId, reply)?.pick });
+      // The answer of the time before stands until this one comes, and nobody asks for the same again.
+      answered(before?.refs ?? []);
+      api.references(sessionId, reply).then(
+        (answer) => answered(answer.references ?? []),
+        () => answered([]),
+      );
+    }
+  }, [api, sessionId, replies]);
+  const known = useSyncExternalStore(watchReferences, () =>
+    replies.flatMap(({ item }) => (referencesOf(sessionId, item.id)?.refs.length ? [item.id] : [])).join('\n'),
+  );
+  return useMemo(() => new Set(known ? known.split('\n') : []), [known]);
+}
+
+/** The ledger of a reply, for the details of its turn. `id`: the list's name in the page is made from it. */
+export function useReferenceLedger(id: string, sessionId: string, reply?: string): Ledger {
+  const entry = useReferences(sessionId, reply);
+  const refs = entry?.refs ?? NONE;
+  const [open, setOpen] = useDisclosure(`references:${sessionId}\n${reply}`);
   const [opened, setOpened] = useState(open);
   const listId = `${id}-references`;
-  // A number in the prose opens the list on its row; a pick from before this mounted is not a new one.
+  // A number in the prose opens the list on its row.
   const pick = entry?.pick;
-  const [handled, setHandled] = useState(pick?.seq ?? 0);
-  const [lit, setLit] = useState<{ index: number; seq: number } | null>(null);
-  if (pick && pick.seq !== handled) {
-    setHandled(pick.seq);
+  if (pick !== undefined && !open) {
     setOpened(true);
     setOpen(true);
-    setLit(pick);
   }
   useEffect(() => {
-    const row = lit && document.getElementById(`${listId}-${lit.index}`);
+    if (pick === undefined || !open || !reply) return;
+    const row = document.getElementById(`${listId}-${pick}`);
     if (!row) return;
     row.scrollIntoView({ block: 'nearest' });
     flash(row);
-  }, [lit, listId]);
+    pickReference(sessionId, reply);
+  }, [pick, open, listId, sessionId, reply]);
 
   const toggle = () => {
     setOpened(true);

@@ -28,7 +28,6 @@ import { useAnswering } from './task/useAnswering';
 import { useBranchAndRewind } from './task/useBranchAndRewind';
 import { useEditResend } from './task/useEditResend';
 import { useGitLabItems } from './task/useGitLabItems';
-import { useKeepPlace } from './task/useKeepPlace';
 import { useRequestCards } from './task/useRequestCards';
 import { useStopCause } from './task/useStopCause';
 import { useTaskHistory } from './task/useTaskHistory';
@@ -144,7 +143,6 @@ export const Task = memo(function Task({
   const liveDock = useLiveDock();
   const history = useTaskHistory({
     session,
-    compactWindow: session.representation === 'compact-v1',
     working,
     active,
     snapshotSeq,
@@ -154,7 +152,6 @@ export const Task = memo(function Task({
     dispatch,
     onHistoryReset,
     scrollerRef: scroller,
-    liveDock,
     onClearSince: () => setSinceMark(undefined),
   });
   // A prompt sent or queued from the composer brings the latest into view; a steer leaves the reader where they are.
@@ -183,7 +180,7 @@ export const Task = memo(function Task({
   // A subagent in the Conversation pane (DESIGN.md subagent view): the Thread's conversation stays beneath, where it was.
   const viewed = subagent ? session.subagents.find((s) => s.id === subagent) : undefined;
   const requests = useRequestCards(session, answering?.interaction.id);
-  const stopCause = useStopCause(session, liveItems, history.visibleItems, settings.custom_models);
+  const stopCause = useStopCause(session, liveItems, settings.custom_models);
   const { changes } = panels;
   const { historyLoading, state, compacting, turnEvidence, failures, line } = useTaskStatus({
     session,
@@ -202,7 +199,6 @@ export const Task = memo(function Task({
   // line's Links, which is away while the composer edits or shows a plan.
   const countsHidden = !!editing || answering?.kind === 'plan';
   const linksReached = (sidePanelInline && work.any) || (!!work.counts.links && !countsHidden);
-  useKeepPlace(scroller);
   const backToThread = useCallback(() => onSubagent(null), [onSubagent]);
 
   return (
@@ -269,7 +265,7 @@ export const Task = memo(function Task({
               column={column.columnButton}
             />
           )}
-          {!historyLoading && !viewed && <SinceLine left={sinceLeft} onJump={(ids) => void history.jumpTo(ids)} />}
+          {!historyLoading && !viewed && <SinceLine left={sinceLeft} onJump={history.jumpTo} />}
           <TaskConversation
             session={session}
             viewed={viewed}

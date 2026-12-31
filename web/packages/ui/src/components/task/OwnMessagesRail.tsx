@@ -1,11 +1,12 @@
-import { memo, useMemo } from 'react';
+import { memo, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { MessageRail } from '@nodaic/chat';
-import type { Item, SessionDetail } from '../../api';
+import type { SessionDetail } from '../../api';
 import { messageStart, othersMessages, ownMessages } from '../../lib/ownMessages';
 import { isRealUserTurn } from '../../lib/turnState';
+import { useSameList } from '../../lib/useSameList';
 import { clockTime } from '../common';
 import { useStableHandlers } from '../composer/stable';
-import { useSameList } from '../transcript/shared';
+import type { TaskHistory } from './useTaskHistory';
 
 const Rail = memo(MessageRail);
 
@@ -25,19 +26,46 @@ function sentAt(iso: string, now = new Date()): string {
   return `${date} ${clockTime(at)}`;
 }
 
+/** How often the mark follows a scroll, in milliseconds. */
+const FOLLOWS = 100;
+
+/** The owner's message that the reader is at. It is read while the conversation scrolls. */
+function useMessageInView(view: RefObject<HTMLElement | null>, read: () => string | undefined) {
+  const [id, setId] = useState<string>();
+  const look = useEffectEvent(() => setId((last) => read() ?? last));
+  useEffect(() => {
+    const box = view.current;
+    if (!box) return;
+    let timer = 0;
+    const scrolled = () => {
+      timer ||= window.setTimeout(() => {
+        timer = 0;
+        look();
+      }, FOLLOWS);
+    };
+    scrolled();
+    box.addEventListener('scroll', scrolled, { passive: true });
+    return () => {
+      window.clearTimeout(timer);
+      box.removeEventListener('scroll', scrolled);
+    };
+  }, [view]);
+  return id;
+}
+
 /**
  * The rail of the user's messages beside the conversation. It is given only what changes with a message: a streamed
  * word draws nothing here.
  */
 export function OwnMessagesRail({
   session,
-  first,
-  onGo,
+  view,
+  history: { conversation, jump, jumpToMessage },
 }: Readonly<{
   session: SessionDetail;
-  /** The first item the conversation draws. */
-  first: Item | undefined;
-  onGo: (id: string) => Promise<boolean>;
+  /** The box that scrolls. */
+  view: RefObject<HTMLElement | null>;
+  history: TaskHistory;
 }>) {
   // Each step of a turn gives a new index and new timings: the lists stay the same until a message comes or goes.
   // A streamed word gives new items alone, so only the lists made of them are made again.
@@ -50,18 +78,31 @@ export function OwnMessagesRail({
     [session.outline, loaded, others, said],
   );
   const messages = useMemo(
-    () => own.map((m) => ({ id: rowId(m.id), text: m.text || 'A message without text', time: sentAt(m.time) })),
+    () => own.map(({ id, text, time }) => ({ id, text: text || 'A message without text', time: sentAt(time) })),
     [own],
   );
-  // The message whose reply runs on above what is drawn.
-  const above = first && own.filter((m) => Date.parse(m.time) <= Date.parse(first.time)).at(-1);
+  const list = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    list.current = view.current?.firstElementChild as HTMLElement | null;
+  }, [view]);
+  const inView = useMessageInView(view, () => conversation.current?.message());
+  // A message that UAM or another agent sent has no mark: the one before it has.
+  const at = session.items.find((item) => item.id === inView)?.time;
+  const present = at ? own.findLast((one) => Date.parse(one.time) <= Date.parse(at)) : undefined;
   const stable = useStableHandlers({
-    onGo: (row: string) => onGo(row.slice(ROW.length)),
+    onGo: jumpToMessage,
     // Asked for one message as its card opens: the reply tells two like questions apart.
-    preview: (row: string) => messageStart(session.items, row.slice(ROW.length)),
+    preview: (id: string) => messageStart(session.items, id),
   });
-  return <Rail messages={messages} present={above && rowId(above.id)} onGo={stable.onGo} preview={stable.preview} />;
+  return (
+    <Rail
+      messages={messages}
+      view={view}
+      list={list}
+      atEnd={!jump}
+      present={jump ? present?.id : own.at(-1)?.id}
+      onGo={stable.onGo}
+      preview={stable.preview}
+    />
+  );
 }
-
-const ROW = 'item-';
-const rowId = (id: string) => ROW + id;

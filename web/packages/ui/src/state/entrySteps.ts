@@ -59,6 +59,12 @@ function wordsOf(words: StepWords, file: string | undefined): Omit<StepFacts, 's
   return { action, subject, code: WITH_CODE.includes(icon) || undefined };
 }
 
+/** The newest line that a command wrote. The words say what is an error, not only a color. */
+function lastOutput({ tool }: Item) {
+  const line = tool?.tail?.at(-1);
+  return line && (line.err ? `stderr ${line.text}` : line.text);
+}
+
 /** Makes the steps of a turn. What each one was made of goes to `sources`. */
 export function stepMaker(told: Told, sources: Map<string, EntrySource>) {
   const { icons, sessions, started, workdir } = told;
@@ -83,7 +89,7 @@ export function stepMaker(told: Told, sources: Map<string, EntrySource>) {
             ? 'No result'
             : joined([...result.map((r) => r.text), work.to !== undefined && waitedWords(waited)]),
         tone: result.some((r) => r.tone === 'error') ? 'danger' : undefined,
-        below: state === 'running' ? (item.tool?.tail?.at(-1)?.text ?? item.tool?.progress) : undefined,
+        below: state === 'running' ? (lastOutput(item) ?? item.tool?.progress) : undefined,
         since: state === 'running' && waited ? new Date(Date.parse(item.time) + waited).toISOString() : item.time,
         ...work,
         opens: true,

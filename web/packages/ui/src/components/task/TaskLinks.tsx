@@ -8,7 +8,7 @@ import { ArtifactsRevisionContext, PreviewContext, ScrollerContext, TempRootCont
 import { FileReferencesProvider } from '../FileReferences';
 import { GitLabItemsContext, type GitLabItems } from '../GitLabStrip';
 import { SubagentScope } from '../Subagents';
-import { SessionContext, WorkdirContext, useApp } from '../common';
+import { SessionContext, TextRules, WorkdirContext, useApp } from '../common';
 import type { WorkColumnPlace } from '../workColumn/useWorkColumn';
 import type { WorkContent } from '../workColumn/useWorkContent';
 import type { TaskPanels } from './TaskSidePanels';
@@ -92,7 +92,9 @@ export function TaskLinks({
                       openColumn();
                     }}
                   >
-                    <GitLabItemsContext.Provider value={gitlabItems}>{children}</GitLabItemsContext.Provider>
+                    <GitLabItemsContext.Provider value={gitlabItems}>
+                      <TextRules>{children}</TextRules>
+                    </GitLabItemsContext.Provider>
                   </SubagentScope>
                 </TempRootContext.Provider>
               </ArtifactsRevisionContext.Provider>

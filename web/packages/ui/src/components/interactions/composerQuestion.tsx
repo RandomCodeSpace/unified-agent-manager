@@ -5,7 +5,7 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { Interaction, PlanReview, Question } from '../../api';
 import { cn } from '../../lib/cn';
 import { answered, fieldHint, type QuestionPick } from '../../lib/answer';
-import { splitBlocks } from '../../lib/markdown';
+import { firstBlock } from '../../lib/markdown';
 import { Markdown, Note } from '../common';
 import { PLAN_ACTION_LABEL, ReadPlan } from '../Plan';
 import { Choices } from './choices';
@@ -16,12 +16,12 @@ const TITLE_MAX = 240;
 
 /** The question with the weight of a title. What it explains in more paragraphs, or in one long one, reads as text. */
 function AskedText({ text }: Readonly<{ text: string }>) {
-  const [title, ...rest] = splitBlocks(text);
-  if (title.length > TITLE_MAX) return <Markdown uam text={text} />;
+  const [title, rest] = firstBlock(text);
+  if (title.length > TITLE_MAX) return <Markdown text={text} />;
   return (
     <div className="flex flex-col gap-2">
-      <Markdown strong size="reading" uam text={title} />
-      {rest.length > 0 && <Markdown size="reading" uam text={rest.join('\n\n')} />}
+      <Markdown strong size="reading" text={title} />
+      {rest && <Markdown size="reading" text={rest} />}
     </div>
   );
 }
@@ -184,7 +184,7 @@ export function ComposerQuestion({
           {fromLine && <span className="block text-caption text-muted">{interaction.title}</span>}
           {reason &&
             (agentForm ? (
-              <Markdown uam text={reason} />
+              <Markdown text={reason} />
             ) : (
               <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{interaction.detail}</p>
             ))}

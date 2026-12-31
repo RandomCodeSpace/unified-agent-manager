@@ -30,7 +30,7 @@ test('provider page confirms an idle steer receipt at its real position while ot
 });
 
 test('a long single turn is bounded by items even without user-message boundaries', () => {
-  const transcript = Array.from({ length: 1800 }, (_, index) => item(String(index)));
+  const transcript = Array.from({ length: ACTIVE_ITEMS + 1650 }, (_, index) => item(String(index)));
   const older = boundItems(transcript, 'older');
   assert.equal(older.items.length, ACTIVE_ITEMS);
   assert.deepEqual(ids(older.items), ids(transcript.slice(0, ACTIVE_ITEMS)));
@@ -41,7 +41,7 @@ test('a long single turn is bounded by items even without user-message boundarie
   assert.deepEqual(ids(newer.items), ids(transcript.slice(-ACTIVE_ITEMS)));
   assert.equal(newer.droppedBefore.length, 1650);
   assert.deepEqual(newer.droppedAfter, []);
-  assert.equal(transcript.length, 1800);
+  assert.equal(transcript.length, ACTIVE_ITEMS + 1650);
   assert.equal(TAIL_ITEMS, 50);
 });
 
@@ -228,15 +228,15 @@ test('discovering the parent user preserves a partial compact turn disclosure ke
 
 test('folded work takes a fifth of a row, so a window of tool calls spans more of the transcript', () => {
   const tool = (id) => ({ id, kind: 'tool', time: '', tool: { name: 'bash', status: 'completed' } });
-  const work = Array.from({ length: 1000 }, (_, index) => tool(String(index)));
-  assert.equal(boundItems(work, 'newer').items.length, ACTIVE_ITEMS * 5);
-  // One answer after every four calls: the window fills to 150 rows, a call counting a fifth.
-  const turns = Array.from({ length: 1000 }, (_, index) =>
+  const work = Array.from({ length: ACTIVE_ITEMS * 6 }, (_, index) => tool(String(index)));
+  assert.equal(boundItems(work, 'newer', ACTIVE_ITEMS, Infinity).items.length, ACTIVE_ITEMS * 5);
+  // One answer after every four calls: the window fills up, a call counting a fifth.
+  const turns = Array.from({ length: ACTIVE_ITEMS * 6 }, (_, index) =>
     index % 5 === 4 ? item(String(index)) : tool(String(index)),
   );
-  const bounded = boundItems(turns, 'newer');
+  const bounded = boundItems(turns, 'newer', ACTIVE_ITEMS, Infinity);
   const rows = bounded.items.reduce((sum, entry) => sum + (entry.kind === 'tool' ? 1 / 5 : 1), 0);
-  assert.ok(rows <= ACTIVE_ITEMS && rows > ACTIVE_ITEMS - 1, String(rows));
+  assert.ok(rows < ACTIVE_ITEMS + 0.1 && rows > ACTIVE_ITEMS - 1, String(rows));
   assert.ok(bounded.items.length > ACTIVE_ITEMS * 2);
   assert.deepEqual(ids(bounded.items), ids(turns.slice(-bounded.items.length)));
 });

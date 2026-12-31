@@ -3,7 +3,7 @@
 import { useCallback, useRef, useState } from 'react';
 import { useApi } from '../../ApiContext';
 import { describeError, type SessionDetail } from '../../api';
-import { CUT } from '../Details';
+import { CUT } from '../../lib/heldText';
 import type { Editing } from '../EditResend';
 
 export function useEditResend(session: SessionDetail) {

@@ -10,7 +10,6 @@ import type { Icons, TimedStep } from '../src/state/entryNews.ts';
 const NOW = Date.UTC(2026, 0, 5, 10, 30);
 /** Each picture is its own name. */
 const icons = new Proxy({}, { get: (_, name) => name }) as Icons;
-const replyActions = { active: true, generation: '' };
 const demo = seed();
 const demoOf = (id: string) => demo.tasks.find((task) => task.id === id)!;
 
@@ -19,7 +18,6 @@ function factsOf(task: MockTask, more: Partial<EntryFacts> = {}): EntryFacts {
   return {
     sessionId: task.id,
     icons,
-    replyActions,
     changedLine: true,
     sessions: demo.tasks,
     identityItems: task.history_index,
@@ -64,7 +62,6 @@ const turn = (id: string, user: string, from: number, to: number, more: Partial<
 const facts = (more: Partial<EntryFacts> = {}): EntryFacts => ({
   sessionId: 's',
   icons,
-  replyActions,
   changedLine: true,
   sessions: [],
   interactions: [],
@@ -514,7 +511,12 @@ test('a message says what became of it', () => {
   assert.deepEqual(one({ steer_status: 'not_delivered' }), { text: 'Hello', state: 'failed', note: 'Not delivered' });
   assert.equal(one({ steer_status: 'accepted' }).state, 'sending');
   assert.deepEqual(one({ clipped: true }), { text: 'Hello', shortened: true });
-  assert.deepEqual(one({ clipped: true }, { whole: new Map([['u', 'Hello world']]) }), { text: 'Hello world' });
+  assert.deepEqual(one({ clipped: true }, { whole: new Map([['u', { text: 'Hello world' }]]) }), {
+    text: 'Hello world',
+  });
+  assert.equal(one({ clipped: true }, { whole: new Map([['u', {}]]) }).note, 'Loading the full message…');
+  const failed = one({ clipped: true }, { whole: new Map([['u', { error: 'It could not be read.' }]]) });
+  assert.deepEqual([failed.note, failed.fix], ['It could not be read.', { value: 'whole', label: 'Retry' }]);
   assert.deepEqual(one({}, { asides: new Map([['u', 2]]) }).fix, { value: 'asides', label: '2 side questions' });
   assert.deepEqual(one({ text: '' }), { text: 'No text' });
   const picture = { id: 'f1', name: 'shot.png', mime: 'image/png', size: 2048 };

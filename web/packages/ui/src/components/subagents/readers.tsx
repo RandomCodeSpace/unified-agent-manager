@@ -94,7 +94,7 @@ export function SubagentReader({
   else if (result)
     outcome = (
       <div className="text-ui text-body">
-        <Markdown size="reading" uam text={result} />
+        <Markdown size="reading" text={result} />
       </div>
     );
   else outcome = <Note>No result recorded.</Note>;
@@ -187,7 +187,7 @@ export function FusionPhaseReader({
     outcome = (
       <div className="flex flex-col gap-2 text-ui text-body">
         <p className="font-medium text-ink">{phaseCaption({ ...p, note: undefined })}</p>
-        {p.note && <Markdown uam text={p.note} />}
+        {p.note && <Markdown text={p.note} />}
         {p.defect && (
           <p>
             <span className="font-medium text-ink">Defect: </span>

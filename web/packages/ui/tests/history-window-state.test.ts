@@ -1,12 +1,16 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { initialState, reducer } from '../src/state.ts';
-import { ACTIVE_BYTES, ACTIVE_ITEMS, TAIL_ITEMS, accountItem, itemCursor } from '../src/lib/historyWindow.ts';
+import { ACTIVE_BYTES, TAIL_ITEMS, accountItem, itemCursor } from '../src/lib/historyWindow.ts';
 import { recentProjection } from '../src/lib/historyState.ts';
 import { RecentTasks } from '../src/lib/recentTasks.ts';
 import { detailReducer, emptyDetails } from '../src/lib/detail-state.ts';
 
-const item = (id, text = `message ${id}`) => ({ id: String(id), kind: 'assistant', time: '', text });
+/** The items of a full window. Each is so heavy that the byte limit lets no more in. */
+const WINDOW = 150;
+const light = (id, text = `message ${id}`) => ({ id: String(id), kind: 'assistant', time: '', text });
+const pad = 'x'.repeat((ACTIVE_BYTES / WINDOW - accountItem({ ...light(0), pad: '' })) / 2 - 50);
+const item = (id, text) => ({ ...light(id, text), pad });
 const transcript = (count = 400) => Array.from({ length: count }, (_, index) => item(index));
 const ids = (items) => items.map((item) => item.id);
 const update = (state, data) => reducer(state, { type: 'update', data: { session_id: 'task', ...data } });
@@ -73,7 +77,7 @@ function fetchPage(state, all, direction = 'older', count = 50) {
 }
 function bounded(state) {
   const { items, recent_items: tail } = state.detail;
-  assert.ok(items.length <= ACTIVE_ITEMS);
+  assert.ok(items.length <= WINDOW);
   assert.ok(items.length === 1 || items.reduce((bytes, item) => bytes + accountItem(item), 0) <= ACTIVE_BYTES);
   assert.equal(new Set(ids(items)).size, items.length);
   assert.ok(tail.length <= TAIL_ITEMS);
@@ -124,11 +128,12 @@ test('an older read keeps its boundary through a live append at the window limit
 });
 
 test('live tail updates while reading older messages do not move the reader or become a middle-page cache', () => {
-  const all = transcript(250);
+  // The newest messages are light, as the copy of a left thread holds less than the window.
+  const all = [...transcript(200), ...Array.from({ length: 50 }, (_, i) => light(200 + i))];
   let state = loaded(all);
   while (state.detail.history_before) state = fetchPage(state, all);
   const oldPage = ids(state.detail.items);
-  state = update(state, { name: 'item', seq: 21, append: true, item: item(250, 'new live reply') });
+  state = update(state, { name: 'item', seq: 21, append: true, item: light(250, 'new live reply') });
   state = update(state, { name: 'delta', seq: 22, item_id: '249', kind: 'assistant', text: ' final suffix' });
   state = update(state, { name: 'item', seq: 23, item: item(20, 'old visible correction') });
   assert.deepEqual(ids(state.detail.items), oldPage);

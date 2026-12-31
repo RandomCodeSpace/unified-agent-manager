@@ -1,7 +1,7 @@
 // What of a turn goes into its details once it ended: the agent's short remarks, the answer to another Thread, a visual's
 // caption, and a failure that a later try made good. And the turn itself, as its block is told of it.
 import type { Item, Subagent, TurnPeer, TurnTiming } from '../../api';
-import { plainWords, proseOnly } from '../richMarkdown.ts';
+import { plainWords, proseOnly } from '../markdown.ts';
 import { sameData, sameProps, type SameRules } from '../sameProps.ts';
 import type { TurnRecord } from './blocks.ts';
 import type { Entry } from './interactions.ts';

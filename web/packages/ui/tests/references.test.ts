@@ -8,7 +8,6 @@ import {
   mismatched,
   referenceName,
   referenceSummary,
-  remarkReferences,
 } from '../src/lib/references.ts';
 
 const ref = (number, extra = {}) => ({
@@ -93,32 +92,4 @@ test('a lone bare number, a version or a time stays text', () => {
   assert.deepEqual(words('It took 5 minutes on 4.8 at 9:17.'), []);
   assert.deepEqual(words('Retry in 5 seconds, then 31% later.'), []);
   assert.deepEqual(words('Issue 12 is new.'), []);
-});
-
-test('the Markdown pass wraps cited numbers in prose and leaves code and links alone', () => {
-  const tree = {
-    type: 'root',
-    children: [
-      {
-        type: 'paragraph',
-        children: [
-          { type: 'text', value: 'Issues 4 and 8 are open; ' },
-          { type: 'inlineCode', value: 'issue 4' },
-          { type: 'link', url: 'https://x', children: [{ type: 'text', value: 'issue 8' }] },
-        ],
-      },
-    ],
-  };
-  remarkReferences(cited)()(tree);
-  const para = tree.children[0];
-  const cites = para.children.filter((n) => n.type === 'referenceCite');
-  assert.deepEqual(
-    cites.map((n) => [n.children[0].value, n.data.hProperties.dataReference]),
-    [
-      ['4', '0'],
-      ['8', '1'],
-    ],
-  );
-  assert.equal(para.children.find((n) => n.type === 'inlineCode').value, 'issue 4');
-  assert.deepEqual(para.children.find((n) => n.type === 'link').children, [{ type: 'text', value: 'issue 8' }]);
 });

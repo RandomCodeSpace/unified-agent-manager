@@ -14,14 +14,6 @@ export const sameEntries = (a: Entry[], b: Entry[]) =>
 
 export type BranchReply = (userItemId: string, anchor: HTMLElement | null) => void;
 
-export interface ReplyActions {
-  threadChanges?: () => void;
-  branch?: BranchReply;
-  rewind?: BranchReply;
-  active: boolean;
-  generation: string;
-}
-
 /** What a wake turn's news is read from: a timing of this Thread, or one a branch inherited. */
 export type Wake = Pick<TurnTiming, 'woke'>;
 
@@ -45,7 +37,6 @@ export interface TurnChange {
 /** What a turn's head and its steps read of the transcript, and all they read: the head's memo compares each field. */
 export interface StepContext {
   sessionId?: string;
-  replyActions?: ReplyActions;
   live: boolean;
   /** End of earlier work sharing this turn, or NaN when no such boundary exists. */
   liveSince: number;

@@ -20,7 +20,7 @@ import { downloadUrl, projectPlace } from '../lib/preview';
 import { usePreview, type PreviewTarget } from '../lib/previewContext';
 import { useFilePreview } from '../lib/useFilePreview';
 import { Lightbox } from './Attachments';
-import { FileLink, FileMedia, IMAGE_FILE, Note, Spinner } from './common';
+import { FileMedia, FileName, IMAGE_FILE, Note, Spinner } from './common';
 import { CodeView } from './CodeView';
 import { FileIcon } from './FileIcon';
 import { lensChanges, runText, type Hunk, type LensChange } from '../lib/lens';
@@ -146,7 +146,7 @@ function FolderList({
                   end={f.status ? <span className="text-caption">{f.status}</span> : undefined}
                 >
                   <span className="flex min-w-0">
-                    <FileLink row path={f.path} kind={folder ? 'folder' : 'file'} />
+                    <FileName path={f.path} folder={folder} />
                   </span>{' '}
                 </Row>
               </li>

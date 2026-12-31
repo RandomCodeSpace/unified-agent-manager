@@ -1,7 +1,5 @@
-import { Duration } from '@nodaic/ui';
-import { createContext, useContext, useLayoutEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
-import type { SessionDetail, TurnTiming } from '../../api';
-import { cn } from '../../lib/cn';
+import { createContext, useContext, useLayoutEffect, useState, useSyncExternalStore } from 'react';
+import type { SessionDetail } from '../../api';
 import { stepWords, uamCallParts, uamCallText, uamToolWord } from '../../lib/transcript';
 import { liveLine } from '../StatusLine';
 
@@ -16,11 +14,6 @@ export interface LiveNow {
   since?: string;
   tone: 'activity' | 'attention';
 }
-
-/** The live step: the Thread's from the Task view, a subagent's from its own view. */
-const LiveNowContext = createContext<LiveNow | null>(null);
-/** What the turn waits for from the owner ("Needs permission"), else null. Apart, because a turn's line needs only this. */
-const LiveWaitContext = createContext<string | null>(null);
 
 /** What the message field has of the running turn. */
 interface Docked {
@@ -98,26 +91,12 @@ export function useLiveSheet(dock: LiveDock | null) {
   return useSyncExternalStore(dock?.subscribe ?? NO_SUBSCRIBE, get, get);
 }
 
-/** Says the step to the message field while this part is on screen. */
-export function useSaysLive(now: LiveNow | null) {
+/** Tells the message field the step while it is on screen. It draws nothing. */
+export function SaysLive({ now }: Readonly<{ now: LiveNow | null }>) {
   const dock = useContext(LivePlace);
   useLayoutEffect(() => dock?.say(now), [dock, now]);
   useLayoutEffect(() => () => dock?.say(null), [dock]);
-}
-
-export function LiveStep({ now, children }: Readonly<{ now: LiveNow | null; children: ReactNode }>) {
-  useSaysLive(now);
-  return (
-    <LiveNowContext value={now}>
-      <LiveWaitContext value={now?.tone === 'attention' ? now.verb : null}>{children}</LiveWaitContext>
-    </LiveNowContext>
-  );
-}
-
-/** The state of the line of a turn that goes on: at work, or waiting for the owner, which stands still. */
-export function useLiveState() {
-  const waits = useContext(LiveWaitContext);
-  return waits === null ? ({ state: 'running' } as const) : ({ state: 'waiting', stateLabel: waits } as const);
+  return null;
 }
 
 const READS = new Set(['view', 'read', 'list']);
@@ -162,7 +141,7 @@ export function agentNow(line: string): LiveNow | null {
 }
 
 /** `a` again when it says the same as `b`, so the context keeps its value while a frame changes nothing it shows. */
-export function sameLiveNow(a: LiveNow | null, b: LiveNow | null): boolean {
+function sameLiveNow(a: LiveNow | null, b: LiveNow | null): boolean {
   return (
     a === b ||
     (!!a &&
@@ -173,35 +152,4 @@ export function sameLiveNow(a: LiveNow | null, b: LiveNow | null): boolean {
       a.since === b.since &&
       a.tone === b.tone)
   );
-}
-
-/** The words of the live line (DESIGN.md live line): "Running tests go test ./internal/attach", "Thinking" while the model works without a tool, "Working" for a subagent until its first step is known. */
-export function LiveDoing({ agent = false }: Readonly<{ agent?: boolean }>) {
-  const now = useContext(LiveNowContext);
-  const verb = now?.verb ?? (agent ? 'Working' : 'Thinking');
-  return (
-    <>
-      {verb}
-      {now?.detail && ' '}
-      <LiveDetail className="ml-1" />
-    </>
-  );
-}
-
-/** The command or the file of the live step. */
-export function LiveDetail({ className }: Readonly<{ className?: string }>) {
-  const now = useContext(LiveNowContext);
-  if (!now?.detail) return null;
-  return (
-    <span title={now.detail} className={cn('text-body', now.mono && 'font-mono text-caption', className)}>
-      {now.detail}
-    </span>
-  );
-}
-
-/** How long the live step runs; only this draws again each second. */
-export function LiveTime({ timing }: Readonly<{ timing?: TurnTiming }>) {
-  const now = useContext(LiveNowContext);
-  const since = now?.since ?? (timing?.ended_at ? undefined : timing?.started_at);
-  return since && Number.isFinite(Date.parse(since)) ? <Duration since={since} /> : null;
 }

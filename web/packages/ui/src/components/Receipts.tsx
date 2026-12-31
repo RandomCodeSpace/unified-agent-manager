@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Row } from '@nodaic/ui';
 import { CircleDashed, X } from 'lucide-react';
 import { arrive } from '../lib/arrive';
@@ -20,31 +20,36 @@ import { Tip } from './ui/tooltip';
 
 /** Stamps shown at first; the rest wait behind "Show N more" rather than crowd the reply. */
 const MAX_STAMPS = 12;
-const NONE: TurnReceipts = { contradicted: [], unrecorded: [] };
+const NONE: ReadonlyMap<string, TurnReceipts> = new Map();
 
-/** The receipts of the replies that ended turns, read once they ended and again when `version` changes; none until then, nor
- * when the last read failed or did not judge a reply. Until a next read answers, the marks of the one before it stay. */
-export function useReceipts(session: string | undefined, replies: readonly string[], version: string): TurnReceipts {
+/**
+ * The receipts of the replies that ended turns, by reply, read once they ended and again when `version` of one changes;
+ * none until then, nor when the last read failed. Until a next read answers, the marks of the one before it stay.
+ */
+export function useReceipts(
+  session: string,
+  replies: readonly { id: string; version: string }[],
+): ReadonlyMap<string, TurnReceipts> {
   const api = useApi();
-  const ids = replies.join('\n');
-  const [read, setRead] = useState<{ session: string; ids: string; receipts: TurnReceipts } | null>(null);
+  const [read, setRead] = useState<ReadonlyMap<string, TurnReceipts>>(NONE);
+  const asked = useRef(new Map<string, string>());
   useEffect(() => {
-    if (!session || !ids) return;
-    let current = true;
-    void Promise.all(ids.split('\n').map((id) => askReceipts(api, session, id))).then((all) => {
-      const receipts = {
-        contradicted: all.flatMap((one) => one?.contradicted ?? []),
-        unrecorded: all.flatMap((one) => one?.unrecorded ?? []),
-      };
-      const some = receipts.contradicted.length + receipts.unrecorded.length > 0;
-      arrive(() => current && setRead(some ? { session, ids, receipts } : null));
-    });
-    return () => {
-      current = false;
-    };
-  }, [api, session, ids, version]);
-  return (read?.session === session && read?.ids === ids && read?.receipts) || NONE;
+    const versions = asked.current;
+    for (const { id, version } of replies) {
+      if (versions.get(id) === version) continue;
+      versions.set(id, version);
+      void askReceipts(api, session, id).then((one) =>
+        arrive(() => {
+          if (versions.get(id) !== version) return;
+          const some = one && one.contradicted.length + one.unrecorded.length > 0;
+          setRead((now) => (some ? new Map(now).set(id, one) : now.has(id) ? without(now, id) : now));
+        }),
+      );
+    }
+  }, [api, session, replies]);
+  return read;
 }
+const without = <T,>(map: ReadonlyMap<string, T>, id: string) => new Map([...map].filter(([key]) => key !== id));
 
 /** The contradicted claims, each stamped with what the record shows and opening its evidence; the first MAX_STAMPS, the rest on request. */
 export function Receipts({ stamps: shown }: Readonly<{ stamps: readonly Receipt[] }>) {

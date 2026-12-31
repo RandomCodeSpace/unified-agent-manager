@@ -8,14 +8,12 @@ import {
   FileType,
   Image as ImageIcon,
   TextCursorInput,
-  TriangleAlert,
   type LucideIcon,
 } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { type Attachment } from '../api';
 import { formatSize, kindOf, type Kind } from '../lib/attachments';
 import { cn } from '../lib/cn';
-import { previewClick } from '../lib/preview';
 import { usePreview } from '../lib/previewContext';
 import { FileIcon } from './FileIcon';
 
@@ -136,7 +134,7 @@ function describeImage(a: StoredImage): string {
 }
 
 /**
- * Thumbnails from the serve route; clicking one opens the lightbox with **Open original**. Shared by a user turn's uploads and a tool row's images.
+ * Thumbnails from the serve route; clicking one opens the lightbox with **Open original**. For the images that a tool returned.
  */
 export function ImageThumbs({
   sessionId,
@@ -208,41 +206,19 @@ export function ImageThumbs({
   );
 }
 
-/**
- * A user item's uploads in the transcript: images as thumbnails from the serve route
- * (click opens the lightbox), other files as chips that open the stored copy. Without a
- * stored copy the chip has no link. A document the model did not receive as a document
- * gets a warning line saying how it was read instead.
- */
-export function ItemAttachments({
-  sessionId,
-  attachments,
-}: Readonly<{ sessionId: string; attachments: Attachment[] }>) {
-  const images = attachments.filter((a): a is Attachment & { id: string } => kindOf(a.mime) === 'image' && !!a.id);
-  const rest = attachments.filter((a) => !images.includes(a as Attachment & { id: string }));
-  return (
-    <>
-      <ImageThumbs sessionId={sessionId} images={images} />
-      {rest.length > 0 && (
-        <div className="flex flex-wrap items-end gap-1.5 pointer-coarse:gap-y-3">
-          {rest.map((a, i) => (
-            <FileChip key={a.id ?? `${a.name}-${i}`} sessionId={sessionId} attachment={a} />
-          ))}
-        </div>
-      )}
-      {rest
-        .filter((a) => a.not_native)
-        .map((a, i) => (
-          <p key={`nn-${a.id ?? i}`} className="flex items-start gap-1.5 text-caption text-warning">
-            <TriangleAlert aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
-            <span>
-              This model can’t take {a.name} as a PDF. The agent got the file to read with the tools on this machine
-              instead, which can miss scanned pages, images and layout, or fail without a PDF text tool.
-            </span>
-          </p>
-        ))}
-    </>
-  );
+/** Opens a file of a message in the preview, or in a new tab. */
+export function useOpenAttachment(sessionId: string) {
+  const api = useApi();
+  const preview = usePreview();
+  return (a: Attachment, opener?: HTMLElement) => {
+    if (!a.id) return;
+    const url = api.attachmentUrl(sessionId, a.id);
+    const image = kindOf(a.mime) === 'image';
+    if (!preview) window.open(url, '_blank', 'noopener');
+    else if (image)
+      preview({ url, name: a.name || 'Image', description: describeImage({ ...a, id: a.id }), image }, opener);
+    else preview({ url, name: a.name }, opener);
+  };
 }
 
 /**
@@ -294,31 +270,5 @@ export function Lightbox({
         <img src={src} alt={alt} />
       )}
     </Dialog>
-  );
-}
-
-/** A file of a message: it opens in the preview, or in a new tab. */
-function FileChip({ sessionId, attachment: a }: Readonly<{ sessionId: string; attachment: Attachment }>) {
-  const api = useApi();
-  const preview = usePreview();
-  const url = a.id && api.attachmentUrl(sessionId, a.id);
-  return (
-    <FileCard
-      variant="line"
-      // Low on a phone too: the room for a finger reaches into the gap between two cards.
-      className="pointer-coarse:min-h-8"
-      name={a.name}
-      preview={<KindIcon kind={kindOf(a.mime)} name={a.name} className="size-4" />}
-      size={a.size ? formatSize(a.size) : KIND_LABEL[kindOf(a.mime)]}
-      title={url ? `Open ${a.name}` : 'No stored copy of this file'}
-      href={url || undefined}
-      target="_blank"
-      onClickCapture={(event) => {
-        const link = (event.target as Element).closest('a');
-        if (!link || !url || !preview || !previewClick(event)) return;
-        event.preventDefault();
-        preview({ url, name: a.name }, link);
-      }}
-    />
   );
 }

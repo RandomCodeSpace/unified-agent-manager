@@ -51,13 +51,6 @@ export function referenceSummary(refs: readonly Reference[]): string {
   ].join(' · ');
 }
 
-interface MdNode {
-  type: string;
-  value?: string;
-  children?: MdNode[];
-  data?: Record<string, unknown>;
-}
-
 // A number in prose: "#4", "!7" or a bare "4", never part of a word, a version, a time or a path.
 const NUMBER = /(?<![\w#!&./:-])([#!]?)(\d+)(?![\w%]|[.:/-]\d)/g;
 // Bounded, and tested on a short tail only: a whole-prefix `\s+$` backtracks on every number.
@@ -93,41 +86,6 @@ export function citedSpans(
   for (let i = found.length - 2; i >= 0; i--)
     if (found[i + 1].sure && LIST_GAP.test(text.slice(found[i].end, found[i + 1].start))) found[i].sure = true;
   return found.filter((f) => f.sure).map(({ start, end, index }) => ({ start, end, index }));
-}
-
-/**
- * A remark plugin: each cited number in the reply's prose becomes a button (`data-reference`, the
- * row's index) that opens the reply's references on that row. Text inside links and code stays as written.
- */
-export function remarkReferences(cited: ReadonlyMap<string, number>) {
-  const visit = (node: MdNode) => {
-    if (!node.children || node.type === 'link' || node.type === 'linkReference') return;
-    node.children = node.children.flatMap((child): MdNode[] => {
-      if (child.type !== 'text' || !child.value) {
-        visit(child);
-        return [child];
-      }
-      const value = child.value;
-      const spans = citedSpans(value, cited);
-      if (!spans.length) return [child];
-      const out: MdNode[] = [];
-      let at = 0;
-      for (const s of spans) {
-        out.push(
-          { type: 'text', value: value.slice(at, s.start) },
-          {
-            type: 'referenceCite',
-            data: { hName: 'button', hProperties: { type: 'button', dataReference: String(s.index) } },
-            children: [{ type: 'text', value: value.slice(s.start, s.end) }],
-          },
-        );
-        at = s.end;
-      }
-      out.push({ type: 'text', value: value.slice(at) });
-      return out.filter((n) => n.type !== 'text' || n.value);
-    });
-  };
-  return () => (tree: MdNode) => visit(tree);
 }
 
 /** Each cited number's first row. */

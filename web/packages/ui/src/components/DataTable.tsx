@@ -1,9 +1,10 @@
+import type { MarkdownTableProps } from '@nodaic/chat/markdown';
 import type { AnswerHead, AnswerText } from '@nodaic/table/answer';
 import { Prose, ProseTable, Text } from '@nodaic/ui';
 import {
   Children,
   Component,
-  createContext,
+  Fragment,
   createRef,
   isValidElement,
   memo,
@@ -145,7 +146,7 @@ export const DataTable = memo(function DataTable({
   rows,
   label,
   visual = false,
-  plain,
+  growing = false,
   inText = false,
   rowIds,
   selectedId,
@@ -157,15 +158,15 @@ export const DataTable = memo(function DataTable({
     label?: string;
     /** Mark comparable values and status words. */
     visual?: boolean;
-    /** The rows as they arrive; the table has no controls then. */
-    plain?: ReactNode;
+    /** More rows come; the table has no controls until then. */
+    growing?: boolean;
     /** The table stands in an answer's text, which styles it. */
     inText?: boolean;
   }
 >) {
   // Without that code there are no pages, so all rows are drawn.
   const [lost, setLost] = useState(false);
-  const late = useLateCode(!plain && loadTable, () => setLost(true));
+  const late = useLateCode(!growing && loadTable, () => setLost(true));
   const ids = useMemo(() => sourceIds(rowIds, rows.length), [rowIds, rows.length]);
   const [heading, setHeading] = useState('');
   const named = useCallback((element: HTMLDivElement | null) => {
@@ -204,16 +205,8 @@ export const DataTable = memo(function DataTable({
       columns.map((column, index): AnswerText => {
         const value = row.values[index];
         const cell = row.cells[index];
-        // Only replace plain words. Preserve links, code and other structured content. The settled Markdown pass wraps
-        // outcome words in a tone span.
-        const status =
-          late &&
-          !column.category &&
-          statuses?.[index] &&
-          (typeof cell === 'string' ||
-            (isValidElement<ElementProps>(cell) && cell.type === 'span' && typeof cell.props.children === 'string'))
-            ? cellStatus(value)
-            : null;
+        // Only replace plain words. Preserve links, code and other structured content.
+        const status = late && !column.category && statuses?.[index] && isWords(cell) ? cellStatus(value) : null;
         let node = paths[index] ? breakPaths(cell) : cell;
         if (late && status) {
           const [state, word] = STATES[status];
@@ -237,16 +230,10 @@ export const DataTable = memo(function DataTable({
       : {};
 
   let content: ReactElement;
-  if (plain) {
-    content = (
-      <ProseTable boxed aria-label="Table">
-        {plain}
-      </ProseTable>
-    );
-  } else if (late) {
+  if (late && !growing) {
     content = <late.AnswerTable caption={name} columns={table.heads} rows={table.body} {...select} />;
   } else {
-    const shown = lost || rows.length < PAGED_ROWS ? table.body : table.body.slice(0, PAGE_ROWS);
+    const shown = growing || lost || rows.length < PAGED_ROWS ? table.body : table.body.slice(0, PAGE_ROWS);
     const side = (index: number) => ({ textAlign: columns[index].align });
     content = (
       <ProseTable boxed aria-label={name}>
@@ -276,9 +263,9 @@ export const DataTable = memo(function DataTable({
     if (!inText) content = <Prose compact>{content}</Prose>;
   }
   return (
-    <KeepPlace swap={plain ? 0 : late ? 2 : 1} place={named}>
+    <KeepPlace swap={late && !growing ? 1 : 0} place={named}>
       {content}
-      {!plain && rows.length === 0 && (
+      {!growing && rows.length === 0 && (
         <Text as="div" caption tone="neutral">
           No rows
         </Text>
@@ -287,58 +274,40 @@ export const DataTable = memo(function DataTable({
   );
 });
 
-type ElementProps = { children?: ReactNode; style?: CSSProperties; alt?: string };
-const elements = (children: ReactNode) =>
-  Children.toArray(children).filter((child): child is ReactElement<ElementProps> =>
-    isValidElement<ElementProps>(child),
-  );
-function cellText(node: ReactNode): string {
-  return Children.toArray(node)
-    .map((child) =>
-      isValidElement<ElementProps>(child) ? (child.props.alt ?? cellText(child.props.children)) : String(child),
-    )
-    .join('');
-}
+type ElementProps = { children?: ReactNode };
 
-const NOTHING = { columns: [], rows: [] };
+/** Whether a cell has only words, which a mark can replace: no link, no code. */
+const isWords = (cell: ReactNode): boolean =>
+  typeof cell === 'string' ||
+  (Array.isArray(cell) && cell.every(isWords)) ||
+  (isValidElement<ElementProps>(cell) && cell.type === Fragment && isWords(cell.props.children));
 
-/** Set inside a reply's table: a file there is a path in code, not a chip, so a column of paths reads alike. */
-export const InTableContext = createContext(false);
-
-/** Use the parser's React cells unchanged; only row order and visibility change. */
-export function MarkdownTable({ children, streaming }: Readonly<{ children?: ReactNode; streaming: boolean }>) {
+/** A table of a text, as Nodaic reads it. Its cells stay as they are; only the order and the number of the rows change. */
+export function ReplyTable({ head, rows, align: sides, growing }: Readonly<MarkdownTableProps>) {
   const data = useMemo(() => {
-    // A table that still streams stays the parser's own, so a delta costs no reading of its cells.
-    if (streaming) return null;
-    const sections = elements(children);
-    const head = sections.find((section) => section.type === 'thead');
-    const body = sections.find((section) => section.type === 'tbody');
-    const headers = elements(elements(head?.props.children)[0]?.props.children);
-    if (!headers.length) return null;
-    const rows = elements(body?.props.children).map((row, id) => {
-      const cells = elements(row.props.children).map((cell) => cell.props.children);
-      return { id, cells, values: cells.map((cell) => cellText(cell).trim()) };
-    });
+    const body = rows.map((cells, id) => ({
+      id,
+      cells: cells.map((cell) => cell.node),
+      values: cells.map((cell) => cell.text.trim()),
+    }));
     return {
-      columns: headers.map((cell, index) => ({
-        name: cellText(cell.props.children).trim() || `Column ${index + 1}`,
-        heading: cell.props.children,
+      columns: head.map(({ text, node }, index) => ({
+        name: text.trim() || `Column ${index + 1}`,
+        heading: node,
         // A column of figures the author left unaligned is right-aligned, as a chart's table is: the digits line up.
         align:
-          cell.props.style?.textAlign ??
-          (!isIdentifier(cellText(cell.props.children)) && figureColumn(rows, index) ? ('right' as const) : undefined),
+          (sides[index] && ALIGN[sides[index]]) ??
+          (!isIdentifier(text) && figureColumn(body, index) ? ('right' as const) : undefined),
       })),
-      rows,
+      rows: body,
     };
-  }, [children, streaming]);
-  // Streaming tables and tables without a header keep the parser markup.
-  const shown = { ...(data ?? NOTHING), plain: data ? undefined : children, inText: true };
-  // The bars are drawn inside a boundary: a throw while working them out shows today's plain table.
+  }, [head, rows, sides]);
+  const shown = { ...data, growing, inText: true };
+  // The bars are drawn inside a boundary: a throw while working them out shows the plain table.
   return (
-    <InTableContext.Provider value>
-      <VisualBoundary fallback={<DataTable {...shown} />}>
-        <DataTable {...shown} visual />
-      </VisualBoundary>
-    </InTableContext.Provider>
+    <VisualBoundary fallback={<DataTable {...shown} />}>
+      <DataTable {...shown} visual />
+    </VisualBoundary>
   );
 }
+const ALIGN = { start: 'left', center: 'center', end: 'right' } as const;

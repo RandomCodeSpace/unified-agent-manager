@@ -6,6 +6,7 @@ import {
   useEffect,
   useId,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
@@ -188,7 +189,7 @@ function Entry({ row }: Readonly<{ row: Row }>) {
           </p>
         ) : row.answer !== undefined ? (
           <>
-            <Markdown uam text={row.answer} />
+            <Markdown text={row.answer} />
             {row.truncated && (
               <p className="text-caption text-muted">The answer was longer; only its start is shown.</p>
             )}
@@ -323,42 +324,54 @@ export function TaskAsideReader({
   );
 }
 
-/**
- * The foot chip of a turn with asides (`btw 2`): those asked while it ran or after it ended, the ring
- * while one of them waits. A press lists them in the reader beside the chip.
- */
-export function AsideChip({
+const NO_COUNTS: ReadonlyMap<string, number> = new Map<string, number>();
+/** How many side questions each turn has, with the one that waits. */
+export function useAsideCounts(task: string): ReadonlyMap<string, number> {
+  const { kept, local } = useTaskAsides(task);
+  const waiting = waits(local) ? local!.turn : undefined;
+  return useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const turn of [...kept.map((aside) => aside.turn), waiting])
+      if (turn) counts.set(turn, (counts.get(turn) ?? 0) + 1);
+    return counts.size ? counts : NO_COUNTS;
+  }, [kept, waiting]);
+}
+
+/** The side questions of a turn: those asked while it ran or after it ended. */
+function useTurnAsides(task: string, turn: string) {
+  const { kept, local } = useTaskAsides(task);
+  const waiting = waits(local) && local!.turn === turn;
+  const rows = kept.filter((a) => a.turn === turn).map(rowOf);
+  return { waiting, rows: waiting ? [...rows, localRow(local!)] : rows };
+}
+
+/** The side questions of a turn, in a reader beside what opened it. */
+export function TurnAsideReader({
   task,
   turn,
-  sep = true,
-}: Readonly<{
-  task: string;
-  turn: string;
-  /** The ` · ` before it, where it follows other words in a foot. */ sep?: boolean;
-}>) {
-  const { kept, local } = useTaskAsides(task);
+  ...rest
+}: Readonly<{ task: string; turn: string } & Pick<Parameters<typeof AsideReader>[0], 'at' | 'onClose' | 'onClosed'>>) {
+  return <AsideReader {...rest} title="Asides in this turn" rows={useTurnAsides(task, turn).rows} />;
+}
+
+/**
+ * The chip of a turn with asides (`btw 2`), the ring while one of them waits. A press lists them in the reader beside
+ * the chip.
+ */
+export function AsideChip({ task, turn }: Readonly<{ task: string; turn: string }>) {
+  const { rows, waiting } = useTurnAsides(task, turn);
   const [at, setAt] = useState<AsideReaderAt | null>(null);
-  const mine = kept.filter((a) => a.turn === turn);
-  const waiting = waits(local) && local!.turn === turn;
-  const n = mine.length + (waiting ? 1 : 0);
+  const n = rows.length;
   if (!n) return null;
-  const rows = [...mine.map(rowOf), ...(waiting ? [localRow(local!)] : [])];
   return (
     <>
-      {/* A phone's foot is already full: there the chip is its glyph and count, so Turn actions stay in view. */}
-      {sep && (
-        <span aria-hidden="true" className="max-sm:hidden">
-          {' '}
-          ·{' '}
-        </span>
-      )}
       <Button
         variant="secondary"
         size="xs"
         data-aside-chip=""
         aria-haspopup="dialog"
         aria-expanded={!!at?.open}
-        className="flex max-sm:px-1"
+        className="flex"
         onClick={(e) => setAt({ open: true, anchor: e.currentTarget })}
       >
         {waiting ? (
@@ -366,26 +379,20 @@ export function AsideChip({
         ) : (
           <MessageCircleQuestion aria-hidden="true" className="size-3" />
         )}
-        <span className="font-medium max-sm:hidden">btw</span> <span className="tabular-nums">{n}</span>
+        <span className="font-medium">btw</span> <span className="tabular-nums">{n}</span>
         <span className="sr-only">
           {` ${n === 1 ? 'aside' : 'asides'} in this turn${waiting ? ', one waiting for its answer' : ''}`}
         </span>
       </Button>
       {at && (
-        <AsideReader
+        <TurnAsideReader
+          task={task}
+          turn={turn}
           at={at}
-          title="Asides in this turn"
-          rows={rows}
           onClose={() => setAt((a) => a && { ...a, open: false })}
           onClosed={() => setAt(null)}
         />
       )}
     </>
   );
-}
-
-/** Whether the turn has asides to chip, so its foot stays in view. */
-export function useTurnHasAsides(task: string, turn: string | undefined): boolean {
-  const { kept, local } = useTaskAsides(turn ? task : '');
-  return !!turn && (kept.some((a) => a.turn === turn) || (waits(local) && local!.turn === turn));
 }

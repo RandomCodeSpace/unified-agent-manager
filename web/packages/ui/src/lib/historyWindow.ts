@@ -1,6 +1,7 @@
 import type { Item } from '../api';
 
-export const ACTIVE_ITEMS = 150;
+/** The conversation draws only what is near the reader, so the count only limits what is held. */
+export const ACTIVE_ITEMS = 1000;
 export const ACTIVE_BYTES = 4 * 1024 * 1024;
 export const TAIL_ITEMS = 50;
 

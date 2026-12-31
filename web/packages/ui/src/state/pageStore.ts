@@ -2,6 +2,7 @@
 // React only when something else than a growing text changed: the words of an answer, a thought or an output go to `texts`,
 // and only the part that shows this one text draws them, at the pace of Nodaic.
 
+import { HELD_PREVIEW } from '../lib/heldText.ts';
 import type { Item, SessionDetail, UpdateData } from '../api';
 import { reducer, type Action, type Frame, type State } from '../state.ts';
 
@@ -40,9 +41,8 @@ function itemOf(state: State, { item_id, agent_id }: TextFrame): Item | undefine
   }
 }
 
-/** The page draws the start of a text and a way to the rest when it is longer than this (Details, HELD_PREVIEW). */
-const PREVIEW = 64 << 10;
-const isLong = (item: Item) => (item.text?.length ?? 0) > PREVIEW;
+/** The page draws the start of a longer text and a way to the rest. */
+const isLong = (item: Item) => (item.text?.length ?? 0) > HELD_PREVIEW;
 
 /** The parts of the state that a text frame may change without a part of the page that has to know it. */
 const ONLY_COUNTS = new Set<keyof State>([

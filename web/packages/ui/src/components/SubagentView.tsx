@@ -1,6 +1,6 @@
 import { Menu } from '@nodaic/ui';
 import { ArrowLeft, ChevronRight, Ellipsis, Square, Workflow } from 'lucide-react';
-import { useLayoutEffect, useRef, type ReactNode } from 'react';
+import { type ReactNode } from 'react';
 import { taskName, type Badge, type SessionDetail, type Subagent } from '../api';
 import { PHONE_LINES, cn } from '../lib/cn';
 import { awaitsUser } from '../lib/transcript';
@@ -210,32 +210,22 @@ export function SubagentView({ session, subagent: s }: Readonly<{ session: Sessi
   const snapshotSeq = useScope((d) => d.snapshotSeq) ?? 0;
   const parent = useScope((d) => d.summaries.calls.get(s.parent_tool_call_id ?? ''));
   const seek = useScope((d) => (d.seek?.agent === s.id ? d.seek : null));
-  const root = useRef<HTMLDivElement>(null);
-  // The row that opened it is under the view now: the transcript takes the focus, so the keys scroll it at once.
-  useLayoutEffect(() => {
-    // No ring: the reader did not move there by keyboard.
-    if (!root.current?.contains(document.activeElement))
-      root.current?.querySelector<HTMLElement>('section')?.focus({ preventScroll: true, focusVisible: false });
-  }, [s.id]);
   if (!task) return null;
   const spawner = spawners(s, subagents).at(-1);
   return (
-    <div ref={root} className="grid min-h-0">
-      <AgentTranscriptView
-        key={s.id}
-        name={agentName(s)}
-        provider={task.provider}
-        sessionId={task.id}
-        workdir={task.workdir}
-        subagent={s}
-        interactions={task.interactions}
-        transcript={transcript}
-        snapshotSeq={snapshotSeq}
-        parent={parent}
-        spawner={spawner ? agentName(spawner) : threadName(session)}
-        result={(s.status === 'completed' || s.status === 'idle') && !s.background ? parent?.tool?.output : undefined}
-        seek={seek}
-      />
-    </div>
+    <AgentTranscriptView
+      key={s.id}
+      name={agentName(s)}
+      sessionId={task.id}
+      workdir={task.workdir}
+      subagent={s}
+      interactions={task.interactions}
+      transcript={transcript}
+      snapshotSeq={snapshotSeq}
+      parent={parent}
+      spawner={spawner ? agentName(spawner) : threadName(session)}
+      result={(s.status === 'completed' || s.status === 'idle') && !s.background ? parent?.tool?.output : undefined}
+      seek={seek}
+    />
   );
 }
