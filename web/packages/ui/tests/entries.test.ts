@@ -1,0 +1,362 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { createTexts } from '@nodaic/ui';
+import type { Interaction, Item, TurnTiming } from '../src/api.ts';
+import { perfTask, seed, type MockTask } from '../src/mock/data.ts';
+import { conversationEntries, type ConversationEntry, type EntryFacts } from '../src/state/entries.ts';
+import type { Icons } from '../src/state/entryNews.ts';
+
+/** Each picture is its own name. */
+const icons = new Proxy({}, { get: (_, name) => name }) as Icons;
+const replyActions = { active: true, generation: '' };
+const demo = seed();
+const demoOf = (id: string) => demo.tasks.find((task) => task.id === id)!;
+
+function factsOf(task: MockTask, more: Partial<EntryFacts> = {}): EntryFacts {
+  const live = ['starting', 'working', 'waiting'].includes(task.state);
+  return {
+    sessionId: task.id,
+    icons,
+    replyActions,
+    changedLine: true,
+    sessions: demo.tasks,
+    identityItems: task.history_index,
+    turnTimings: task.turn_timings,
+    steeredPeers: task.steered_peers,
+    childThreads: task.child_threads,
+    forkWakes: task.fork_wakes,
+    interactions: task.interactions,
+    subagents: task.subagents,
+    planPath: task.plan_path,
+    workdir: task.workdir,
+    live,
+    working: live,
+    liveCard: true,
+    ...more,
+  };
+}
+
+const at = (minute: number, second = 0) => new Date(Date.UTC(2026, 0, 5, 10, minute, second)).toISOString();
+const say = (id: string, kind: Item['kind'], minute: number, text: string, more: Partial<Item> = {}): Item => ({
+  id,
+  kind,
+  time: at(minute),
+  text,
+  ...more,
+});
+const ran = (id: string, minute: number, command: string, more: Partial<NonNullable<Item['tool']>> = {}): Item => ({
+  id,
+  kind: 'tool',
+  time: at(minute),
+  ended_at: at(minute, 4),
+  tool: { name: 'bash', status: 'completed', input: JSON.stringify({ command }), ...more },
+});
+const turn = (id: string, user: string, from: number, to: number, more: Partial<TurnTiming> = {}): TurnTiming => ({
+  id,
+  user_item_id: user,
+  started_at: at(from),
+  ended_at: at(to),
+  state: 'completed',
+  ...more,
+});
+const facts = (more: Partial<EntryFacts> = {}): EntryFacts => ({
+  sessionId: 's',
+  icons,
+  replyActions,
+  changedLine: true,
+  sessions: [],
+  interactions: [],
+  subagents: [],
+  workdir: '/work/app',
+  live: false,
+  working: false,
+  liveCard: true,
+  ...more,
+});
+/** The entries of a conversation that is read one time. */
+const once: (...told: Parameters<ReturnType<typeof conversationEntries>>) => ConversationEntry[] = (items, more) =>
+  conversationEntries()(items, more).entries;
+/** The entries without the fields that say nothing. */
+const plain = (entries: readonly ConversationEntry[]) =>
+  JSON.parse(JSON.stringify(entries)) as Record<string, unknown>[];
+function* all(entries: readonly ConversationEntry[]): Generator<ConversationEntry> {
+  for (const entry of entries) {
+    yield entry;
+    if ('steps' in entry && entry.steps) yield* all(entry.steps);
+  }
+}
+
+test('a finished turn is the message, the answer, and one line that has the steps', () => {
+  const items = [
+    say('u', 'user', 0, 'Run the tests.'),
+    say('r', 'reasoning', 1, 'The suite is small.', { ended_at: at(1, 9) }),
+    ran('c', 2, 'make test'),
+    say('a', 'assistant', 3, 'All tests pass.'),
+  ];
+  const make = conversationEntries();
+  const entries = (...told: Parameters<typeof make>) => make(...told).entries;
+  assert.deepEqual(plain(entries(items, facts({ turnTimings: [turn('t', 'u', 0, 4)] }))), [
+    { kind: 'user', id: 'u', text: 'Run the tests.', time: at(0) },
+    { kind: 'answer', id: 'a', text: 'All tests pass.' },
+    {
+      kind: 'turn',
+      id: 'turn:r',
+      took: 240_000,
+      time: at(4),
+      opens: true,
+      steps: [
+        {
+          kind: 'step',
+          id: 'step:r',
+          clock: true,
+          icon: 'thought',
+          action: 'Thought',
+          subject: '· The suite is small.',
+          since: at(1),
+          took: 9000,
+          opens: true,
+        },
+        { kind: 'step', id: 'step:gap-r', clock: true, action: '51s model' },
+        {
+          kind: 'step',
+          id: 'step:c',
+          clock: true,
+          icon: 'command',
+          action: 'Ran',
+          subject: 'make test',
+          since: at(2),
+          took: 4000,
+          opens: true,
+        },
+      ],
+    },
+  ]);
+});
+
+test('each entry has a name of its own, and what it opens is known', () => {
+  for (const task of [...demo.tasks, perfTask('/work/app', 400)])
+    for (const stepsOpen of [false, true]) {
+      const { entries, source } = conversationEntries()(task.items, factsOf(task, { stepsOpen }));
+      const every = [...all(entries)];
+      const names = every.map((entry) => entry.id);
+      assert.equal(new Set(names).size, names.length, `${task.id}: two entries have the same name`);
+      for (const entry of every)
+        if ('opens' in entry && entry.opens) assert.ok(source(entry.id), `${task.id}: nothing is known of ${entry.id}`);
+    }
+});
+
+test('the same items give the same entries, and a new item changes only its own turn', () => {
+  const task = perfTask('/work/app', 400);
+  const make = conversationEntries();
+  const entries = (...told: Parameters<typeof make>) => make(...told).entries;
+  const before = entries(task.items, factsOf(task));
+  assert.equal(entries([...task.items], factsOf(task)), before, 'a frame without news gives the same list');
+
+  const next = say('new', 'user', 0, 'Once more.', { time: new Date().toISOString() });
+  const after = entries([...task.items, next], factsOf(task, { identityItems: undefined }));
+  assert.equal(after.length, before.length + 1);
+  assert.deepEqual(
+    after.filter((entry, i) => entry !== before[i]).map((entry) => entry.id),
+    ['new'],
+  );
+});
+
+test('a new step leaves the steps before it as they are', () => {
+  const items = [
+    say('u', 'user', 0, 'Look.'),
+    ran('c1', 1, 'make lint'),
+    say('n', 'notice', 1, 'Warning: x'),
+    ran('c2', 2, 'ls'),
+  ];
+  const make = conversationEntries();
+  const entries = (...told: Parameters<typeof make>) => make(...told).entries;
+  const running = facts({
+    live: true,
+    working: true,
+    stepsOpen: true,
+    turnTimings: [{ id: 't', user_item_id: 'u', started_at: at(0), state: 'working' }],
+  });
+  const before = entries(items, running);
+  const after = entries([...items, say('r', 'reasoning', 2, 'What now?')], running);
+  assert.equal(after.length, before.length + 1);
+  for (const entry of before) assert.ok(after.includes(entry), `${entry.id} is a new object`);
+});
+
+test('an answer that grows is a source, so new words make no new entry', () => {
+  const texts = createTexts();
+  const items = [say('u', 'user', 0, 'Hello'), say('a', 'assistant', 1, 'One', { partial: true })];
+  const make = conversationEntries();
+  const entries = (...told: Parameters<typeof make>) => make(...told).entries;
+  const told = facts({
+    live: true,
+    working: true,
+    textOf: (item) => texts.of(item.id),
+    turnTimings: [{ id: 't', user_item_id: 'u', started_at: at(0), state: 'working' }],
+  });
+  texts.set('a', 'One');
+  const before = entries(items, told);
+  texts.append('a', ' two');
+  const after = entries([items[0], { ...items[1], text: 'One two' }], told);
+  assert.equal(after.length, 2);
+  assert.ok(after.every((entry, i) => entry === before[i]));
+  assert.equal(after[1].kind === 'answer' && after[1].text, texts.of('a'));
+
+  const done = entries([items[0], { ...items[1], text: 'One two', partial: undefined }], told);
+  assert.equal(done[0], before[0]);
+  assert.equal(done[1].kind === 'answer' && done[1].text, 'One two');
+});
+
+test('while a turn runs it has no line, and its steps stand at the end when the owner opens them', () => {
+  const task = demoOf('t1');
+  const make = conversationEntries();
+  const entries = (...told: Parameters<typeof make>) => make(...told).entries;
+  const closed = entries(task.items, factsOf(task));
+  assert.ok(!closed.some((entry) => entry.kind === 'turn' || entry.kind === 'step'));
+  const open = entries(task.items, factsOf(task, { stepsOpen: true }));
+  assert.deepEqual(open.slice(0, closed.length), closed);
+  const steps = open.slice(closed.length);
+  assert.ok(steps.length > 5 && steps.every((entry) => entry.kind === 'step'));
+  assert.ok(steps.some((entry) => entry.kind === 'step' && entry.state === 'running'));
+});
+
+test('the line of a turn says how it ended', () => {
+  const items = [say('u', 'user', 0, 'Go'), ran('c', 1, 'make', { status: 'failed', output: 'no rule' })];
+  const line = (more: Partial<EntryFacts>) => {
+    const list = plain(once(items, facts(more)));
+    const { steps: _steps, ...said } = list.at(-1)!;
+    return { said, before: list.at(-2) };
+  };
+  assert.deepEqual(line({ turnTimings: [turn('t', 'u', 0, 2, { state: 'cancelled' })] }).said, {
+    kind: 'turn',
+    id: 'turn:c',
+    state: 'stopped',
+    stateLabel: 'Stopped',
+    took: 120_000,
+    time: at(2),
+    opens: true,
+  });
+  const short = line({ ending: { word: 'Failed', sentence: 'The key is not valid.' } }).said;
+  assert.equal(short.stateLabel, 'Failed: The key is not valid.');
+  assert.equal(short.tone, 'danger');
+  const sentence = 'The provider did not answer for a long time, and the connection was closed.';
+  const long = line({ ending: { word: 'Failed', sentence } });
+  assert.deepEqual(long.before, { kind: 'line', id: 'cause:c', text: `Failed: ${sentence}`, tone: 'danger' });
+  assert.equal(long.said.state, undefined, 'the cause is said once');
+});
+
+test('the turns after a message are one line, with one step for each turn', () => {
+  const peer = { from: 'docs', from_name: 'Write the docs' };
+  const items = [
+    say('u', 'user', 0, 'Start.'),
+    ran('c1', 1, 'make'),
+    say('a1', 'assistant', 2, 'Started.'),
+    say('p', 'user', 5, 'Is the build ready?'),
+    ran('c2', 6, 'make check'),
+    say('a2', 'assistant', 7, 'It is.'),
+  ];
+  const told = facts({ turnTimings: [turn('t1', 'u', 0, 3), turn('t2', 'p', 5, 8, { peer })] });
+  const list = once(items, told);
+  assert.deepEqual(
+    list.map((entry) => entry.kind),
+    ['user', 'answer', 'turn'],
+    'the answer to another Thread is only in the details',
+  );
+  const line = list[2];
+  assert.ok(line.kind === 'turn' && line.steps);
+  assert.deepEqual(
+    line.steps.map(({ id, action, took }) => ({ id, action, took })),
+    [
+      { id: 'part:u', action: 'Your message', took: 180_000 },
+      { id: 'part:p', action: 'Write the docs asked', took: 180_000 },
+    ],
+  );
+  assert.deepEqual(
+    line.steps[1].steps?.map((step) => step.id),
+    ['step:p', 'step:c2', 'step:gap-c2', 'step:a2'],
+  );
+});
+
+test('the changed files and the wrong claims are parts of the line', () => {
+  const task = demoOf('t20');
+  const reply = task.items.at(-1)!;
+  const claim = { kind: 'command' as const, claim: 'go vet is clean', note: 'exit 1' };
+  const list = once(
+    task.items,
+    factsOf(task, {
+      claims: new Map([[reply.id, { contradicted: [claim], unrecorded: [] }]]),
+      onOpenChanges: () => {},
+    }),
+  );
+  const line = list.at(-1)!;
+  assert.deepEqual(plain([line])[0].parts, [
+    { id: 'files', text: '2 files', added: 52, removed: 3, opens: true },
+    { id: 'claims', text: '1 claim contradicted', tone: 'danger' },
+  ]);
+});
+
+test('a message says what became of it', () => {
+  const one = (item: Partial<Item>, more: Partial<EntryFacts> = {}) => {
+    const [first] = plain(once([say('u', 'user', 0, 'Hello', item)], facts(more)));
+    const { id: _id, kind: _kind, time: _time, ...rest } = first;
+    return rest;
+  };
+  assert.deepEqual(one({ steer_status: 'not_delivered' }), { text: 'Hello', state: 'failed', note: 'Not delivered' });
+  assert.equal(one({ steer_status: 'accepted' }).state, 'sending');
+  assert.deepEqual(one({ clipped: true }), { text: 'Hello', shortened: true });
+  assert.deepEqual(one({ clipped: true }, { whole: new Map([['u', 'Hello world']]) }), { text: 'Hello world' });
+  assert.deepEqual(one({}, { asides: new Map([['u', 2]]) }).fix, { value: 'asides', label: '2 side questions' });
+  assert.deepEqual(one({ text: '' }), { text: 'No text' });
+  const picture = { id: 'f1', name: 'shot.png', mime: 'image/png', size: 2048 };
+  assert.deepEqual(one({ attachments: [picture] }, { fileUrl: (id) => `/files/${id}` }).files, [
+    { id: 'f1', name: 'shot.png', detail: '2 KB', picture: '/files/f1' },
+  ]);
+});
+
+test('a question with its answer stands in the conversation, and one that waits does not', () => {
+  const ask = (state: Interaction['state']): Interaction => ({
+    id: 'q',
+    kind: 'question',
+    title: 'Which port?',
+    questions: [{ text: 'Which **port**?', choices: ['8000', '9000'] }],
+    state,
+    resolution: state === 'answered' ? 'Answered: 8000' : undefined,
+    time: at(1),
+  });
+  const list = (state: Interaction['state']) =>
+    plain(
+      once(
+        [say('u', 'user', 0, 'Serve it.'), say('a', 'assistant', 2, 'Done.')],
+        facts({ interactions: [ask(state)] }),
+      ),
+    );
+  assert.deepEqual(list('answered')[1], {
+    kind: 'asked',
+    id: 'asked:q',
+    question: 'Which port?',
+    answer: '8000',
+    opens: true,
+  });
+  assert.ok(!list('pending').some((entry) => entry.kind === 'asked'));
+});
+
+test('nothing folds for a reader who is further up', () => {
+  const items = [
+    say('u', 'user', 0, 'Go'),
+    ran('c', 1, 'make'),
+    say('m', 'assistant', 2, 'Now I run the tests.'),
+    ran('d', 3, 'make test'),
+  ];
+  const timing: TurnTiming = { id: 't', user_item_id: 'u', started_at: at(0), state: 'working' };
+  const kinds = (list: readonly ConversationEntry[]) => list.map((entry) => entry.id);
+  const ended = [...items, say('a', 'assistant', 4, 'All pass.')];
+  const over = facts({ turnTimings: [turn('t', 'u', 0, 5)] });
+  const make = conversationEntries();
+  const entries = (...told: Parameters<typeof make>) => make(...told).entries;
+  const up = { atEnd: false };
+  assert.deepEqual(kinds(entries(items, facts({ live: true, working: true, turnTimings: [timing], ...up }))), [
+    'u',
+    'm',
+  ]);
+  assert.deepEqual(kinds(entries(ended, { ...over, ...up })), ['u', 'm', 'a', 'turn:c']);
+  assert.deepEqual(kinds(entries(ended, over)), ['u', 'a', 'turn:c'], 'the remark is a step once the end is in view');
+});
