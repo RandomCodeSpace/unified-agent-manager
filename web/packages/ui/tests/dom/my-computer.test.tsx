@@ -2,6 +2,7 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import { api, type ComputerCommand, type ComputerStatus } from '../../src/api';
+import { askForm, describedBy } from './ask';
 import { composer, renderApp, wide } from './render';
 
 afterEach(() => void vi.restoreAllMocks());
@@ -187,9 +188,7 @@ test.each([
   );
   // What a rule allows from now on belongs to its own button.
   const always = card.getByRole('button', { name: 'Always allow' });
-  expect(document.getElementById(always.getAttribute('aria-describedby')!)!.textContent).toBe(
-    "Always allow adds Start-Process ssh -ArgumentList '-N -L * you@server'",
-  );
+  expect(describedBy(always)).toBe("Always allow adds Start-Process ssh -ArgumentList '-N -L * you@server'");
   expect(composer()).toBeNull();
   await user.keyboard('{Enter}');
   expect(mock.received).toHaveLength(0);
@@ -209,7 +208,7 @@ test('a long command is there with all its lines', async () => {
 test('the next question starts at the top, and shows each space of the rule', async () => {
   const { user, mock } = await openThread('long');
   await screen.findByRole('group', { name: 'Command' });
-  const area = () => document.querySelector('[data-request] section')!;
+  const area = () => askForm().querySelector('.nd-composer-above')!;
   area().scrollTop = 500;
   act(() =>
     mock.broadcast('interaction', {

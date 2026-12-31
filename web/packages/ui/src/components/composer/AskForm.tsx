@@ -5,7 +5,15 @@
 import type { ComposerAsk } from '@nodaic/chat';
 import { CodeBlock, Menu, MenuSubmenu, Row, RowList, ScrollArea, Separator, Text } from '@nodaic/ui';
 import { CircleX, Ellipsis, ShieldCheck, SlidersHorizontal } from 'lucide-react';
-import { useEffect, useId, useRef, type KeyboardEvent, type ReactElement, type ReactNode } from 'react';
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  type KeyboardEvent,
+  type ReactElement,
+  type ReactNode,
+} from 'react';
 import { cn } from '../../lib/cn';
 import { isTitle, type RequestHead } from '../../lib/requests';
 import { stripInlineMarkdown } from '../../lib/words';
@@ -48,12 +56,8 @@ function copyClass({ kind, title }: RequestHead, several: boolean): string | und
   return undefined;
 }
 
-/** The box of the field that scrolls what to decide, while that is higher than its place. */
-function scrollBox(part: HTMLElement | null): HTMLElement | null {
-  for (let box = part?.parentElement; box && box.tagName !== 'FORM'; box = box.parentElement)
-    if (box.scrollHeight > box.clientHeight + 8 && getComputedStyle(box).overflowY === 'auto') return box;
-  return null;
-}
+/** The box of the field that scrolls what to decide. */
+const scrollBox = (part: HTMLElement | null) => part?.closest<HTMLElement>('.nd-composer-above') ?? null;
 
 /** What to decide: the part between the head and the text line. */
 function AskQuestion({
@@ -89,6 +93,9 @@ function AskQuestion({
     !interaction.detail &&
     !others.length &&
     ask.head.whole;
+
+  // The box stays when the next request comes, which starts at its top.
+  useLayoutEffect(() => scrollBox(part.current)?.scrollTo({ top: 0, behavior: 'instant' }), []);
 
   // No key and no double click sends a form whose end nobody saw, with a choice there that the agent recommends: it first
   // goes on in the form.

@@ -118,9 +118,13 @@ function scopesOf({ shape, asking: { interaction } }: Ask): string[] {
   return wider.map((b) => (wider.length > 1 ? `${b.words}: ${b.scope!.replace(/^In this session: /, '')}` : b.scope!));
 }
 
-const noteFits = (scopes: readonly string[]) => scopes.length < 2 && (scopes[0] ?? '').length <= NOTE_MAX;
+const noteFits = ([scope = '', ...more]: readonly string[]) =>
+  !more.length && scope.length <= NOTE_MAX && !/\s\s/.test(scope);
 
-/** The scope that has no room in the foot: it is long, or there is more than one and each belongs to its own button. */
+/**
+ * The scope that cannot stand in the foot: it is long, it has more than one space together, which only the body shows, or
+ * there is more than one and each belongs to its own button.
+ */
 export function longScope(ask: Ask): string {
   const scopes = scopesOf(ask);
   return noteFits(scopes) ? '' : scopes.join('\n');
