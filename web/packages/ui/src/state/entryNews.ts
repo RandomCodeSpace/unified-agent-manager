@@ -69,13 +69,14 @@ export type EntrySource =
 
 export type Icons = Readonly<Record<EntryIcon, NonNullable<StepEntry['icon']>>>;
 export type Agents = ReadonlyMap<string, Subagent>;
-/** A step with the place of its work on the clock of the turn. */
+/**
+ * A step with the time of its work, in milliseconds since 1970: `at` when it began, `to` when it ended. After a wait for
+ * the owner the work goes on at the moment of their answer. `took` has all of the work, thus also what came before that
+ * wait. While the step runs, its clock counts from `since`, which leaves the wait out too.
+ */
 export interface TimedStep extends StepEntry {
-  /**
-   * When its work began, in milliseconds since 1970. After a wait for the owner that is the moment of their answer, and
-   * `took` leaves the wait out. A row that only tells of a pause has none.
-   */
-  at?: number;
+  /** A row that only tells of a pause has none. */ at?: number;
+  /** Nothing while it runs, or when no end was recorded. */ to?: number;
   steps?: readonly TimedStep[];
 }
 export type StepFacts = Omit<TimedStep, 'kind' | 'id' | 'since'> & { since?: string };
@@ -114,7 +115,7 @@ export function newsMaker({ icons, sessions, carded }: Told, sources: Map<string
     id: string,
     icon: EntryIcon,
     arrival: Arrival,
-    { took, since, ...way }: { took?: number; since?: string; thread?: string; agent?: string },
+    { since, ...way }: { since?: string; thread?: string; agent?: string },
   ): TimedStep => {
     const { name, text = '', failed, note } = arrival;
     const said = arrivalWords(arrival);
@@ -125,7 +126,7 @@ export function newsMaker({ icons, sessions, carded }: Told, sources: Map<string
           result: note?.text,
           tone: note?.failed ? 'danger' : undefined,
         };
-    return tells(id, { icon: icons[icon], since, took, ...says }, { text, ...way });
+    return tells(id, { icon: icons[icon], since, ...says }, { text, ...way });
   };
   const thread = (id: string, arrival: ThreadArrival, since?: string) =>
     arrived(

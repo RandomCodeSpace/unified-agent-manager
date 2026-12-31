@@ -356,6 +356,7 @@ function blockEntries(
       clock: true,
       since,
       at: since ? Date.parse(since) : undefined,
+      to: !working && turn.timing?.ended_at ? Date.parse(turn.timing.ended_at) : undefined,
       took: working ? undefined : workedMs(turn.timing),
       state: early && early.word !== 'Failed' ? 'stopped' : early && 'failed',
       result: joined([

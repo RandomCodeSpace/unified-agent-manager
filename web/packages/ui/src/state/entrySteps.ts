@@ -1,8 +1,8 @@
 // The work of the agent as steps of Nodaic: its calls, its thoughts and the requests that were decided.
 import type { Interaction, Item, Subagent } from '../api';
 import { subagentName } from '../lib/subagents.ts';
-import { formatMs, itemLive, waitedMs } from '../lib/transcript/activity.ts';
-import { approvalMark, askedFor, askedOn } from '../lib/transcript/interactions.ts';
+import { formatMs, itemLive, spansMs, spansWithin, waitSpans } from '../lib/transcript/activity.ts';
+import { approvalMark, askedFor, askedOn, awaitsUser } from '../lib/transcript/interactions.ts';
 import { threadName } from '../lib/transcript/news.ts';
 import {
   agentIdOf,
@@ -23,22 +23,21 @@ const FOLD_ICONS = { read: 'files', search: 'search', edit: 'edit', command: 'co
 const IN_WORDS: readonly StepIcon[] = ['question', 'intent', 'subagent'];
 const FILE_STEPS: readonly StepIcon[] = ['read', 'image', 'edit', 'create'];
 
-/** The milliseconds from `at` to a recorded end. Nothing while it runs, or when no end was recorded. */
-const until = (at: number, end: string | undefined): number | undefined => {
-  const ms = end ? Date.parse(end) - at : Number.NaN;
-  return ms >= 0 ? ms : undefined;
-};
-/** When the work of an item began and how long it took. The wait for the owner comes before the work and is no part of it. */
-function workOf(item: Item, approvals?: Interaction[]): Pick<TimedStep, 'at' | 'took'> & { waited?: string } {
-  const start = Date.parse(item.time);
-  const total = until(start, item.ended_at);
-  const waited = Math.min(waitedMs(approvals), total ?? Number.POSITIVE_INFINITY);
-  return {
-    at: start + waited,
-    took: total === undefined ? undefined : total - waited,
-    waited: total !== undefined && waited >= 1000 ? `waited ${formatMs(waited)} for you` : undefined,
-  };
+type Work = Pick<TimedStep, 'at' | 'to' | 'took'>;
+/** The time of work that nothing stopped. */
+function workFrom(at: number, end: string | undefined): Work {
+  const to = end ? Date.parse(end) : Number.NaN;
+  return to >= at ? { at, to, took: to - at } : { at };
 }
+/** The time of a call or of a question, and how long it waited for the owner in it. */
+function workOf(item: Item, approvals: Interaction[] | undefined): { work: Work; waited: number } {
+  const work = workFrom(Date.parse(item.time), item.ended_at);
+  const waits = spansWithin(waitSpans(approvals), work.at!, work.to ?? Number.POSITIVE_INFINITY);
+  if (!waits.length) return { work, waited: 0 };
+  const waited = spansMs(waits);
+  return { work: { ...work, at: waits.at(-1)![1], took: work.took && work.took - waited }, waited };
+}
+const waitedWords = (ms: number) => ms >= 1000 && `waited ${formatMs(ms)} for you`;
 /** "Ran go test ./..." as what was done and with what. */
 function split(label: string): Pick<TimedStep, 'action' | 'subject'> {
   const at = label.indexOf(' ');
@@ -54,9 +53,9 @@ export function stepMaker(told: Told, sources: Map<string, EntrySource>) {
   const call = (item: Item, live: boolean, approvals: Interaction[] | undefined, agents: Agents): TimedStep => {
     const agent = agents.get(agentIdOf(item.tool));
     const words = callWords(item, live, approvals, agent);
-    const state = callState(item, live, words);
+    const state = live && approvals?.some(awaitsUser) ? 'waiting' : callState(item, live, words);
     const result = saidResult(words);
-    const { at, took, waited } = workOf(item, approvals);
+    const { work, waited } = workOf(item, approvals);
     const named: Pick<TimedStep, 'action' | 'subject'> = words.agent
       ? { action: `${words.label} ·`, subject: subagentName(words.agent) }
       : words.uam
@@ -71,11 +70,13 @@ export function stepMaker(told: Told, sources: Map<string, EntrySource>) {
         ...named,
         file: (FILE_STEPS.includes(words.icon) && !!named.subject) || undefined,
         state: state === 'lost' ? 'stopped' : state === 'done' ? undefined : state,
-        result: state === 'lost' && !result.length ? 'No result' : joined([...result.map((r) => r.text), waited]),
+        result:
+          state === 'lost' && !result.length
+            ? 'No result'
+            : joined([...result.map((r) => r.text), work.to !== undefined && waitedWords(waited)]),
         tone: result.some((r) => r.tone === 'error') ? 'danger' : undefined,
-        since: item.time,
-        at,
-        took,
+        since: state === 'running' && waited ? new Date(Date.parse(item.time) + waited).toISOString() : item.time,
+        ...work,
         opens: true,
       },
       { kind: 'call', item, live, approvals },
@@ -85,7 +86,8 @@ export function stepMaker(told: Told, sources: Map<string, EntrySource>) {
   const decided = (interaction: Interaction, item?: Item): TimedStep => {
     const { word, tone } = approvalMark(interaction);
     const detail = askedFor(interaction);
-    const { waited, ...work } = item ? workOf(item, [interaction]) : {};
+    const { time, decided_at = time } = interaction;
+    const { work, waited } = item ? workOf(item, [interaction]) : { work: { at: Date.parse(decided_at) }, waited: 0 };
     return stepOf(item?.id ?? interaction.id, {
       icon:
         interaction.kind === 'question'
@@ -93,15 +95,14 @@ export function stepMaker(told: Told, sources: Map<string, EntrySource>) {
           : icons[tone === 'ok' ? 'allowed' : tone === 'denied' ? 'denied' : 'lapsed'],
       action: interaction.title,
       subject: detail && `· ${detail}`,
-      result: joined([word, waited]),
-      since: (item ?? interaction).time,
+      result: joined([word, waitedWords(waited)]),
+      since: item?.time ?? time,
       ...work,
     });
   };
   /** The work of a subagent, from its start to its end, also when it goes on after the call that started it. */
   const agentStep = (item: Item, agent: Subagent): TimedStep => {
     const { status, started_at: since = item.time } = agent;
-    const at = Date.parse(since);
     return stepOf(
       item.id,
       {
@@ -112,8 +113,7 @@ export function stepMaker(told: Told, sources: Map<string, EntrySource>) {
         result: status === 'failed' ? firstLine(agent.error) || 'failed' : undefined,
         tone: status === 'failed' ? 'danger' : undefined,
         since,
-        at,
-        took: status === 'running' ? undefined : until(at, agent.ended_at),
+        ...workFrom(Date.parse(since), status === 'running' ? undefined : agent.ended_at),
         opens: true,
       },
       { kind: 'agent', agent },
@@ -124,9 +124,8 @@ export function stepMaker(told: Told, sources: Map<string, EntrySource>) {
     const [first, ...more] = steps;
     if (!more.length) return first;
     const at = Math.min(...steps.map((step) => step.at!));
-    const ends = steps.map((step) => (step.took === undefined ? Number.NaN : step.at! + step.took));
+    const to = Math.max(...steps.map((step) => step.to ?? Number.NaN));
     const failed = steps.filter((step) => step.state === 'failed').length;
-    const took = Math.max(...ends) - at;
     return {
       ...first,
       id: `agents:${first.id}`,
@@ -139,8 +138,7 @@ export function stepMaker(told: Told, sources: Map<string, EntrySource>) {
           : undefined,
       result: failed ? `${failed} failed` : undefined,
       tone: failed ? 'danger' : undefined,
-      at,
-      took: Number.isFinite(took) ? took : undefined,
+      ...(Number.isNaN(to) ? { at, to: undefined, took: undefined } : { at, to, took: to - at }),
       opens: undefined,
       steps,
     };
@@ -153,13 +151,13 @@ export function stepMaker(told: Told, sources: Map<string, EntrySource>) {
     if (row.type === 'gap')
       return [stepOf(row.key, { action: `${formatMs(row.ms)} ${row.you ? 'waiting on you' : 'model'}` })];
     if (row.type === 'fold') {
-      const ms = row.end - row.start;
+      const work: Work = Number.isNaN(row.end) ? {} : { to: row.end, took: row.end - row.start };
       return [
         stepOf(`fold:${row.key}`, {
           icon: icons[FOLD_ICONS[row.fold]],
           ...split(foldLabel(row.fold, row.items.length)),
           since: row.items[0].time,
-          took: ms >= 0 ? ms : undefined,
+          ...work,
           steps: row.items.map((item) => call(item, ctx.live, ctx.approvals.get(item.id), agents)),
         }),
       ];
@@ -188,7 +186,7 @@ export function stepMaker(told: Told, sources: Map<string, EntrySource>) {
             subject: first ? `· ${first}` : undefined,
             state: streaming ? 'running' : undefined,
             since,
-            took: streaming ? undefined : until(Date.parse(since), item.ended_at),
+            ...workFrom(Date.parse(since), streaming ? undefined : item.ended_at),
             opens: true,
           },
           { kind: 'thought', item, streaming },

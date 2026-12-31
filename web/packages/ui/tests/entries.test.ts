@@ -114,6 +114,7 @@ test('a finished turn is the message, the answer, and one line that has the step
           subject: '· The suite is small.',
           since: at(1),
           at: Date.parse(at(1)),
+          to: Date.parse(at(1, 9)),
           took: 9000,
           opens: true,
         },
@@ -127,6 +128,7 @@ test('a finished turn is the message, the answer, and one line that has the step
           subject: 'make test',
           since: at(2),
           at: Date.parse(at(2)),
+          to: Date.parse(at(2, 4)),
           took: 4000,
           opens: true,
         },
@@ -234,6 +236,53 @@ test('a step tells when its work began and how long it took, without the wait fo
   const step = (over as TimedStep[]).find((one) => one.id === 'step:c')!;
   assert.deepEqual([step.at, step.took], [Date.parse(at(3)), 60_000]);
   assert.match(step.result!, /waited 2m 0s for you/);
+});
+
+/** The step of one call that asked the owner, while its turn runs. The times are seconds. */
+function asked(call: { from: number; to?: number }, asks: { from: number; to?: number }[]) {
+  const s = (second: number) => at(0, second);
+  const item = {
+    ...ran('c', 0, 'make', call.to === undefined ? { status: 'running' } : {}),
+    time: s(call.from),
+    ended_at: call.to === undefined ? undefined : s(call.to),
+  };
+  const interactions = asks.map(({ from, to }, i) => ({
+    ...{ id: `ix${i}`, tool_call_id: 'c', kind: 'permission', title: 'Run make', time: s(from) },
+    ...(to === undefined ? { state: 'pending' } : { state: 'answered', decided_at: s(to) }),
+  })) as unknown as Interaction[];
+  const turnTimings = [{ id: 't', user_item_id: 'u', started_at: s(0), state: 'working' } as TurnTiming];
+  const items = [say('u', 'user', 0, 'Go'), item];
+  const { running } = conversationEntries()(items, facts({ live: true, working: true, interactions, turnTimings }));
+  const step = running!.steps().find((one) => one.id === 'step:c') as TimedStep;
+  const second = (ms: number | undefined) => ms !== undefined && (ms - Date.parse(s(0))) / 1000;
+  return { step, at: second(step.at), to: second(step.to), since: second(Date.parse(String(step.since))) };
+}
+
+test('the work of a call goes on at the answer, and only the wait inside the call is taken away', () => {
+  const inside = asked({ from: 10, to: 50 }, [{ from: 20, to: 40 }]);
+  assert.deepEqual([inside.at, inside.to, inside.step.took], [40, 50, 20_000]);
+  assert.match(inside.step.result!, /waited 20s for you/);
+
+  const before = asked({ from: 20, to: 30 }, [{ from: 0, to: 20 }]);
+  assert.deepEqual([before.at, before.to, before.step.took], [20, 30, 10_000]);
+  assert.doesNotMatch(before.step.result ?? '', /waited/);
+
+  const across = asked({ from: 10, to: 30 }, [{ from: 0, to: 15 }]);
+  assert.deepEqual([across.at, across.step.took], [15, 15_000]);
+
+  const twice = asked({ from: 10, to: 55 }, [
+    { from: 20, to: 40 },
+    { from: 30, to: 45 },
+  ]);
+  assert.deepEqual([twice.at, twice.step.took], [45, 20_000], 'two waits at the same time count one time');
+});
+
+test('the clock of a running call leaves the wait for the owner out', () => {
+  const on = asked({ from: 10 }, [{ from: 20, to: 40 }]);
+  assert.deepEqual([on.at, on.to, on.step.took], [40, false, undefined]);
+  assert.equal(on.since, 30, 'ten seconds before the wait and all after it');
+  assert.equal(on.step.state, 'running');
+  assert.equal(asked({ from: 10 }, [{ from: 20 }]).step.state, 'waiting', 'nothing counts while it waits');
 });
 
 test('agents that start one after the other are one step, with the time of their work', () => {

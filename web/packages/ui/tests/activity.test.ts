@@ -578,6 +578,10 @@ test("a call's row keeps the time its requests waited for the owner apart from i
   assert.equal(callTook(edit, [asked(at(1))]), '37s');
   assert.equal(callTook(edit, undefined), '37s');
   assert.equal(callTook(bash('c2', 'ls', at(2)), [asked(at(2), at(9))]), null);
+  // A wait before the call is none of its time, and two at the same time count one time.
+  const later = { ...bash('c3', 'make', at(20)), ended_at: at(30) };
+  assert.equal(callTook(later, [asked(at(0), at(20))]), '10s');
+  assert.equal(callTook(edit, [asked(at(1), at(21)), asked(at(11), at(31))]), 'waited 30s for you · 7s');
 });
 
 test('an apply_patch call changes every file its patch names, framed loosely or not', async () => {
