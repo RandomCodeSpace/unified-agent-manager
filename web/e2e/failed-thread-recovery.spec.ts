@@ -1,6 +1,6 @@
 import { conversation, expect, startThread, test, threadState, toggleDetails, turnDetails } from './harness';
 
-test('a credentials error on a custom provider model shows one sentence, keeps the full text in the details, and opens Settings at Custom providers', async ({
+test('a credentials error on a custom provider model shows one sentence, keeps the full text in the details, and opens Settings at Models', async ({
   page,
   project,
   model,
@@ -30,6 +30,6 @@ test('a credentials error on a custom provider model shows one sentence, keeps t
   expect(checkBox!.x).toBeLessThan(resendBox!.x);
 
   await check.click();
-  await expect(page.getByRole('region', { name: 'Custom providers' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'GitHub Copilot' })).toHaveCount(0);
+  await expect(page).toHaveURL(/#settings\/models$/);
+  await expect(page.getByRole('region', { name: 'Models' })).toBeVisible();
 });

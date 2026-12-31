@@ -1,4 +1,4 @@
-// Settings → UAM and access: a lost device is shut out at once, without a restart and while a Thread works.
+// Settings → Access: a lost device is shut out at once, without a restart and while a Thread works.
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -46,10 +46,11 @@ test('signing out all other browsers and a new access token end every other brow
     expect(await open(theirs)).toBe(200);
 
     const settings = await own.context.newPage();
-    await openSettings(settings, 'UAM and access');
-    await settings.getByRole('button', { name: 'Sign out all other browsers' }).click();
-    await settings.getByRole('alertdialog').getByRole('button', { name: 'Sign out others' }).click();
-    await expect(settings.getByText('All other browsers are signed out.')).toBeVisible();
+    await openSettings(settings, 'Access');
+    const others = settings.locator('[data-setting="logout-others"]');
+    await others.getByRole('button', { name: 'Sign out all others…' }).click();
+    await others.getByRole('button', { name: 'Sign out others' }).click();
+    await expect(others.getByText('All other browsers are signed out')).toBeVisible();
     await expect(signedOut(view)).toBeVisible();
     expect(await open(theirs)).toBe(401);
     expect(await open(mine)).toBe(200);
@@ -59,8 +60,9 @@ test('signing out all other browsers and a new access token end every other brow
     expect(await signIn(first)).toBe(204);
     await view.reload();
     await expect(signedOut(view)).toBeHidden();
-    await settings.getByRole('button', { name: 'Make a new access token' }).click();
-    await settings.getByRole('alertdialog').getByRole('button', { name: 'Make a new token' }).click();
+    const access = settings.locator('[data-setting="access-token"]');
+    await access.getByRole('button', { name: 'Make a new token…' }).click();
+    await access.getByRole('button', { name: 'Make a new token', exact: true }).click();
     await expect(settings.getByRole('button', { name: 'Copy the new access token' })).toBeVisible();
     const token = fs.readFileSync(tokenFile, 'utf8').trim();
     expect(token).not.toBe(first);

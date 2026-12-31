@@ -220,7 +220,7 @@ test('Settings whose code did not come once opens at the next press', async ({ p
   const failure = page.getByText('Settings could not be shown.');
   await settings.click();
   await expect(failure).toBeVisible();
-  await page.getByRole('button', { name: 'Close', exact: true }).click();
+  await page.getByRole('button', { name: 'Close Settings' }).click();
   await expect(failure).toHaveCount(0);
   await settings.click();
   await expect(page.getByRole('searchbox', { name: 'Find a setting' })).toBeVisible();

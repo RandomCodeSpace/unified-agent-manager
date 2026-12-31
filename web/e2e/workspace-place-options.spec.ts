@@ -142,9 +142,9 @@ test('Settings shows no Remove for a worktree whose Thread is working or that gi
   // Safe mode asks before the shell runs: the Thread is working.
   await expect(page.getByRole('button', { name: 'Allow once' }).first()).toBeVisible();
 
-  await openSettings(page, 'Projects & worktrees');
+  await openSettings(page, 'Projects and worktrees');
   const row = page
-    .getByRole('list', { name: 'Worktrees and branches' })
+    .getByRole('list', { name: 'Worktrees', exact: true })
     .getByRole('listitem')
     .filter({ hasText: tree.branch });
   const remove = row.getByRole('button', { name: `Remove worktree ${tree.branch}` });
@@ -157,12 +157,12 @@ test('Settings shows no Remove for a worktree whose Thread is working or that gi
   await expect(conversation(page).getByText('Wrote it.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
   git(tree.path, 'worktree', 'lock', tree.path);
-  await openSettings(page, 'Projects & worktrees');
-  await expect(row).toContainText('1 not committed');
+  await openSettings(page, 'Projects and worktrees');
+  await expect(row).toContainText('1 file not committed');
   await expect(remove).toHaveCount(0);
   git(tree.path, 'worktree', 'unlock', tree.path);
   await page.reload();
-  await openSettings(page, 'Projects & worktrees');
+  await openSettings(page, 'Projects and worktrees');
   await expect(remove).toBeVisible();
 
   // Nothing was committed on the branch, so git takes it as merged: it goes with the Thread.

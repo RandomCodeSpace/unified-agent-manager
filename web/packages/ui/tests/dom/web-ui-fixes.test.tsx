@@ -70,9 +70,9 @@ describe('log out', () => {
     vi.spyOn(api, 'auth').mockResolvedValue({ authenticated: true, required: true });
     vi.spyOn(api, 'logout').mockResolvedValue(undefined);
     const { user } = renderApp('#settings');
-    await screen.findByRole('heading', { level: 1, name: 'Settings' });
+    await screen.findByRole('heading', { level: 1, name: 'Features' });
     await waitFor(() => expect(document.title).toMatch(/UAM · 4 working - Settings$/));
-    await user.click(await screen.findByRole('button', { name: 'UAM and access', exact: true }));
+    await user.click(await screen.findByRole('link', { name: 'Access' }));
     await user.click(await screen.findByRole('button', { name: 'Log out' }));
     expect(await screen.findByRole('heading', { name: 'Sign in to UAM' })).toBeTruthy();
     await waitFor(() => expect(document.title).toBe('UAM'));
@@ -81,7 +81,7 @@ describe('log out', () => {
 
   test('a session that ends under an open view shows the sign-in screen with the plain title', async () => {
     renderApp('#settings');
-    await screen.findByRole('heading', { level: 1, name: 'Settings' });
+    await screen.findByRole('heading', { level: 1, name: 'Features' });
     await waitFor(() => expect(document.title).toBe('(9) UAM · 4 working - Settings'));
     vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response('{}', { status: 401 }));
     await api.listDirs().catch(() => {});

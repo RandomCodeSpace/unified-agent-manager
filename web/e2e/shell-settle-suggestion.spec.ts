@@ -181,7 +181,6 @@ test("the logo's menu and the state in the header start the settle check, which 
     // The interval: under the switch, kept across a reload, gone with the switch.
     await openSettings(page, 'Conversation');
     const every = page.getByRole('radiogroup', { name: 'Check finished threads every' });
-    await expect(every).toHaveAccessibleDescription('15 min by default');
     await expect(every.getByRole('radio')).toHaveCount(4);
     await expect(every.getByRole('radio', { name: '15 min' })).toBeChecked();
     const halfHour = every.getByRole('radio', { name: '30 min' });

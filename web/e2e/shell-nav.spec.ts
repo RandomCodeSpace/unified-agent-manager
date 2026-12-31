@@ -1,4 +1,5 @@
 import { conversation, expect, newThread, openHome, send, startThread, test, rowName } from './harness';
+import { settingsPages } from './settings-helpers';
 
 test('Settings survives a reload over its Thread; reload, deep link, Back and Forward move between Threads; an unknown fragment lands on Home', async ({
   page,
@@ -40,13 +41,13 @@ test('Settings survives a reload over its Thread; reload, deep link, Back and Fo
     .getByRole('navigation', { name: 'Threads' })
     .getByRole('button', { name: 'Settings', exact: true })
     .click();
-  await expect(page).toHaveURL(/#settings$/);
+  await expect(page).toHaveURL(/#settings\/features$/);
   await page.reload();
-  await expect(page).toHaveURL(/#settings$/);
-  await expect(page.getByRole('navigation', { name: 'Settings sections' })).toBeVisible();
+  await expect(page).toHaveURL(/#settings\/features$/);
+  await expect(settingsPages(page)).toBeVisible();
   // After a reload Settings has no Thread beneath it: the fragment names only Settings.
   await page.keyboard.press('Escape');
-  await expect(page.getByRole('navigation', { name: 'Settings sections' })).toBeHidden();
+  await expect(settingsPages(page)).toBeHidden();
 
   const rows = page.getByRole('list', { name: 'Unsettled threads' });
   await rows.getByRole('button', { name: rowName({ title: 'History two' }) }).click();

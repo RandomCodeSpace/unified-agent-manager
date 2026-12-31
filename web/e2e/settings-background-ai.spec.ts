@@ -1,6 +1,6 @@
 // Background AI: the Utility model that titles Threads, its daily limit and its log.
 import { conversation, expect, newThread, openHome, send, startThread, test, threadState } from './harness';
-import { keepSettings, openSettings, readSettings, threadId } from './settings-helpers';
+import { keepSettings, openSettings, readSettings, settingsPage, threadId } from './settings-helpers';
 
 type UtilityCall = { purpose: string; task_id?: string; outcome?: string; reason?: string; model?: string };
 type UtilityLog = { calls: UtilityCall[] };
@@ -17,7 +17,7 @@ test("with no priced model the Thread's own model writes its title; Utility mode
   const restore = await keepSettings(uam, ['title_model', 'suggest_replies']);
   try {
     await uam.api('PATCH', '/api/settings', { title_model: { copilot: '' }, suggest_replies: false });
-    const utility = page.getByRole('combobox', { name: 'GitHub Copilot utility model' });
+    const utility = page.getByRole('combobox', { name: 'Utility model' });
     await openSettings(page, 'Background AI');
     await expect(utility.locator('option:checked')).toHaveText('Cheapest (none priced)');
 
@@ -81,32 +81,26 @@ test('Background AI logs a title call with its Thread; a daily limit of 0 skips 
       .toEqual([['title', 'ok']]);
 
     await openSettings(page, 'Background AI');
-    await page.getByRole('button', { name: 'Show log' }).click();
-    const entry = page
-      .locator('#utility-log')
-      .getByRole('listitem')
-      .filter({ has: page.getByRole('button', { name: 'Logged title thread' }) });
+    const log = page.getByText('Log of the last 30 days');
+    await log.click();
+    const calls = page.getByRole('region', { name: 'Background AI' }).getByRole('listitem');
+    const entry = calls.filter({ hasText: 'Logged title thread' });
     await expect(entry).toHaveCount(1);
     await expect(entry).toContainText('Thread title');
     // The model, the sizes and the tokens the provider reported (no ≈).
     await expect(entry).toContainText(/mock\/mock-1 · \d+ → 19 characters · [\d.,K]+ in, \d+ out tokens/);
     await expect(entry).not.toContainText(/Skipped|Failed/);
-    await entry.getByRole('button', { name: 'Logged title thread' }).click();
+    await entry.getByRole('button').click();
     await expect(page).toHaveURL(first);
 
     await openSettings(page, 'Background AI');
-    const limit = page.getByRole('form', { name: 'Daily limit' });
-    await limit.getByRole('spinbutton', { name: 'Daily limit (calls)' }).fill('0');
-    await limit.getByRole('button', { name: 'Save' }).click();
-    const off = page
-      .getByRole('dialog', { name: 'Settings', exact: true })
-      .getByRole('status')
-      .filter({ hasText: 'Background AI is off.' });
-    await expect(off).toBeVisible();
-    // Only what UAM still does: no subagent summaries.
-    await expect(off).toHaveText(
-      'Background AI is off. New threads keep their first message as the title, and other background AI calls are skipped. Set a daily limit above 0 to turn it on.',
-    );
+    const limit = page.getByRole('spinbutton', { name: 'Daily limit' });
+    await limit.fill('0');
+    await limit.press('Enter');
+    const off = page.getByRole('status').filter({ hasText: 'Background AI is off: the daily limit is 0' });
+    await expect(off).toContainText('New threads keep their first message as the title.');
+    // The list of the pages says it too.
+    await expect(settingsPage(page, 'Background AI')).toHaveAccessibleName('Background AI Paused');
 
     model
       .reply('background off keeps this message', 'Reply with Background AI off.')
@@ -123,16 +117,14 @@ test('Background AI logs a title call with its Thread; a daily limit of 0 skips 
     expect(model.served().map((s) => s.fixture)).not.toContain('title background off keeps this message');
 
     await openSettings(page, 'Background AI');
-    await page.getByRole('button', { name: 'Show log' }).click();
-    const skipped = page
-      .locator('#utility-log')
-      .getByRole('listitem')
-      .filter({ has: page.getByRole('button', { name: 'background off keeps this message' }) });
+    await log.click();
+    const skipped = calls.filter({ hasText: 'background off keeps this message' });
     await expect(skipped).toContainText('Skipped: Background AI off');
-    await limit.getByRole('spinbutton', { name: 'Daily limit (calls)' }).fill('');
-    await limit.getByRole('button', { name: 'Save' }).click();
+    await limit.fill('');
+    await limit.press('Enter');
     await expect.poll(() => readSettings(uam)).toMatchObject({ utility_daily_limit: null });
-    await expect(page.getByText('calls today · no daily limit')).toBeVisible();
+    await expect(page.getByText(/^\d+ calls today, no limit$/)).toBeVisible();
+    await expect(off).toHaveCount(0);
   } finally {
     await restore();
   }

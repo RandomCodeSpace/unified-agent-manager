@@ -1,5 +1,6 @@
 import { pickModel } from './composer-helpers';
 import { conversation, expect, newThread, send, test, threadState } from './harness';
+import { closeSettings, openSettings } from './settings-helpers';
 
 test('a custom provider added in Settings with Load models runs a Thread and survives a reload', async ({
   page,
@@ -14,12 +15,8 @@ test('a custom provider added in Settings with Load models runs a Thread and sur
     { content: 'Reply from the provider added in Settings.' },
   );
 
-  await page.goto('/#settings');
-  await page
-    .getByRole('navigation', { name: 'Settings sections' })
-    .getByRole('button', { name: 'Custom providers' })
-    .click();
-  const section = page.getByRole('region', { name: 'Custom providers' });
+  await openSettings(page, 'Models');
+  const section = page.getByRole('region', { name: 'Models' });
   await section.getByRole('button', { name: 'Add provider' }).click();
   const form = section.getByRole('form', { name: 'Add a provider' });
   await form.getByRole('textbox', { name: 'Provider name' }).fill(name);
@@ -31,11 +28,10 @@ test('a custom provider added in Settings with Load models runs a Thread and sur
   await offered.getByRole('checkbox', { name: 'gpt-4o', exact: true }).check();
   await form.getByRole('button', { name: 'Save provider' }).click();
   await expect(form).toBeHidden();
-  const saved = section.getByRole('region', { name: `${name} models` });
-  await expect(saved).toContainText(`${uam.mock.url}/v1`);
-  await expect(saved.getByText('API key saved')).toBeVisible();
-  await expect(saved.getByRole('button', { name: `Remove ${name}/gpt-4o` })).toBeVisible();
-  await page.getByRole('button', { name: 'Close', exact: true }).click();
+  const saved = section.getByRole('group', { name });
+  await expect(saved.getByText(`${uam.mock.url}/v1, key saved`)).toBeVisible();
+  await expect(saved.getByRole('switch', { name: 'Show gpt-4o' })).toBeChecked();
+  await closeSettings(page);
 
   await newThread(page, project);
   await pickModel(page, 'gpt-4o', name);
@@ -44,11 +40,7 @@ test('a custom provider added in Settings with Load models runs a Thread and sur
   await expect(threadState(page, 'Finished')).toBeVisible();
   expect(model.served().map((s) => s.request.model)).toEqual(['gpt-4o']);
 
-  await page.goto('/#settings');
   await page.reload();
-  await page
-    .getByRole('navigation', { name: 'Settings sections' })
-    .getByRole('button', { name: 'Custom providers' })
-    .click();
-  await expect(section.getByRole('region', { name: `${name} models` }).getByText('API key saved')).toBeVisible();
+  await openSettings(page, 'Models');
+  await expect(saved.getByText(/, key saved$/)).toBeVisible();
 });

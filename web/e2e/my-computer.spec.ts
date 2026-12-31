@@ -67,13 +67,17 @@ test('a command waits for the owner, Always allow puts it on the list, and Setti
     expect(toolResult(model, 'call_three')).toContain('does not want this command');
     expect(ran).toHaveLength(2);
 
-    await openSettings(page, 'My computer');
+    await openSettings(page, 'Browser and computer');
     await expect(page.getByText(/^WORK-PC answers on port/)).toBeVisible();
-    const history = page.getByRole('region', { name: 'History' });
-    await expect(history.getByRole('listitem')).toHaveCount(3);
+    // Its head, and the three commands.
+    const history = page.getByRole('table', { name: 'What ran' });
+    await expect(history.getByRole('row')).toHaveCount(4);
     await expect(history.getByText('refused')).toBeVisible();
     await page.getByRole('button', { name: 'Remove Start-Process a:*' }).click();
-    await expect(page.getByText('None. UAM asks you before each command.')).toBeVisible();
+    // Its place says so and offers the way back for a moment.
+    const rules = page.getByRole('list', { name: 'Commands that run without a question' });
+    await expect(rules.getByText('Removed')).toBeVisible();
+    await expect(rules.getByRole('button', { name: /^Undo/ })).toBeVisible();
   } finally {
     await uam.api('PATCH', '/api/computer', { port: 9223, key: '', remove_rule: { text: 'Start-Process a:*' } });
     await restore();

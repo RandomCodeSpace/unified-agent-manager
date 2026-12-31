@@ -1,5 +1,5 @@
 import { savedStats } from './state';
-// Settings about the server itself: the Copilot CLI card, the UAM version and session stats.
+// Settings about the server itself: the Copilot CLI, the UAM version and session stats.
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
@@ -15,11 +15,11 @@ import {
   test,
   threadState,
 } from './harness';
-import { openSettings, quietBackground, threadId } from './settings-helpers';
+import { closeSettings, openSettings, quietBackground, settingsPage, threadId } from './settings-helpers';
 
 type Api = { api: (method: string, route: string, body?: unknown) => Promise<unknown> };
 
-test('the Copilot CLI card shows the installed version, then a newer release with its update, or why the check failed', async ({
+test('the Copilot CLI row shows the installed version, then a newer release with its update, or why the check failed', async ({
   page,
   uam,
 }) => {
@@ -31,10 +31,10 @@ test('the Copilot CLI card shows the installed version, then a newer release wit
       return real.installed;
     })
     .toMatch(/^\d+\.\d+\.\d+/);
-  await openSettings(page, 'GitHub Copilot');
-  const card = page.getByRole('group', { name: 'Copilot CLI' });
-  const again = page.getByRole('region', { name: 'GitHub Copilot' }).getByRole('button', { name: 'Check again' });
-  await expect(card.getByText(real.installed, { exact: true })).toBeVisible();
+  await openSettings(page, 'Accounts');
+  const card = page.locator('[data-setting="copilot-cli"]');
+  const again = page.getByRole('region', { name: 'Accounts' }).getByRole('button', { name: 'Check again' });
+  await expect(card.getByText(`Copilot CLI ${real.installed}`)).toBeVisible();
   await expect(again).toBeEnabled();
 
   // What the release check answers depends on the network: the next two reads are answered here.
@@ -48,8 +48,8 @@ test('the Copilot CLI card shows the installed version, then a newer release wit
   };
   await page.route(/\/api\/providers\/copilot\/cli(\?|$)/, (route) => route.fulfill({ json: cli }));
   await again.click();
-  await expect(card.getByRole('status').first()).toHaveText(/^9\.9\.9 available · Checked /);
-  await expect(card.getByText(real.installed, { exact: true })).toBeVisible();
+  await expect(card.getByRole('status').first()).toHaveText(/^9\.9\.9 available, checked /);
+  await expect(card.getByText(`Copilot CLI ${real.installed}`)).toBeVisible();
   await expect(card.getByRole('button', { name: 'Update to 9.9.9' })).toBeVisible();
 
   cli = {
@@ -97,9 +97,7 @@ test('UAM shows the running version; an installed binary that cannot be read giv
     const token = fs.readFileSync(path.join(root, 'config', 'web-token'), 'utf8').trim();
     expect((await context.request.post(`${url}/api/login`, { data: { token } })).status()).toBe(204);
     const page = await context.newPage();
-    const rail = page
-      .getByRole('navigation', { name: 'Settings sections' })
-      .getByRole('button', { name: 'UAM and access', exact: true });
+    const row = settingsPage(page, 'Health');
     // The open sidebar, or its rail while there is no Thread.
     const gear = page
       .getByRole('region', { name: 'Threads' })
@@ -113,21 +111,22 @@ test('UAM shows the running version; an installed binary that cannot be read giv
         error?: string;
       }>;
 
-    await openSettings(page, 'UAM and access');
-    const card = page.getByRole('region', { name: 'UAM', exact: true }).getByRole('group', { name: 'Version' });
-    await expect(card.getByText(running, { exact: true })).toBeVisible();
+    await openSettings(page, 'Health');
+    const card = page.getByRole('list', { name: 'UAM' });
+    const runs = card.getByRole('heading', { name: `UAM ${running} is running` });
+    await expect(runs).toBeVisible();
     await expect(card.getByRole('button', { name: 'Restart UAM' })).toBeVisible();
     await expect(card.getByText(/is installed/)).toHaveCount(0);
-    await expect(rail).toHaveAccessibleDescription('');
+    await expect(row).not.toHaveAccessibleName(/Restart/);
 
     install('#!/bin/sh\nexit 3\n');
     await expect.poll(async () => (await status()).error).toBeTruthy();
     await page.reload();
-    await openSettings(page, 'UAM and access');
+    await openSettings(page, 'Health');
     await expect(card.getByText(/^Could not read the installed UAM: /)).toBeVisible();
     await expect(card.getByRole('button', { name: /Restart/ })).toHaveCount(0);
     await expect(card.getByText(/is installed/)).toHaveCount(0);
-    await expect(card.getByText(running, { exact: true })).toBeVisible();
+    await expect(runs).toBeVisible();
 
     // The other version: it reports its own version and is otherwise the same program.
     fs.copyFileSync(binary(), `${bin}.next`);
@@ -135,13 +134,12 @@ test('UAM shows the running version; an installed binary that cannot be read giv
     install(`#!/bin/sh\nif [ "$1" = version ]; then echo v9.9.9-pack; exit 0; fi\nexec "${bin}.next" "$@"\n`);
     await expect.poll(async () => (await status()).installed).toBe('v9.9.9-pack');
     await page.reload();
-    await openSettings(page, 'UAM and access');
-    await expect(card.getByText(`UAM v9.9.9-pack is installed (running ${running}).`, { exact: true })).toBeVisible();
-    await expect(card.getByText(running, { exact: true })).toBeVisible();
-    await expect(rail).toHaveAccessibleDescription('Restart available');
-    await page.getByRole('button', { name: 'Close', exact: true }).click();
+    await openSettings(page, 'Health');
+    await expect(card.getByText('UAM v9.9.9-pack is installed. A restart runs it.')).toBeVisible();
+    await expect(runs).toBeVisible();
+    await closeSettings(page);
     await expect(gear).toHaveAccessibleDescription(/UAM v9\.9\.9-pack installed; restart to run it/);
-    await openSettings(page, 'UAM and access');
+    await openSettings(page, 'Health');
     expect(await status()).toMatchObject({ running, installed: 'v9.9.9-pack', restart: 'available' });
 
     // No Thread works or waits, so Restart runs the installed file at once, in the same process.
@@ -156,8 +154,8 @@ test('UAM shows the running version; an installed binary that cannot be read giv
     expect(proc.exitCode).toBeNull();
     // The page is still signed in and reads the restarted service: it runs what is installed, with Restart UAM ready.
     await page.reload();
-    await openSettings(page, 'UAM and access');
-    await expect(card.getByText(running, { exact: true })).toBeVisible();
+    await openSettings(page, 'Health');
+    await expect(runs).toBeVisible();
     await expect(card.getByRole('button', { name: 'Restart UAM' })).toBeVisible();
     await expect(card.getByText(/is installed/)).toHaveCount(0);
     await expect(page.getByRole('heading', { name: 'Sign in to UAM' })).toBeHidden();
@@ -203,10 +201,8 @@ test.describe('session stats', () => {
       await openSettings(page, 'Session stats');
       const section = page.getByRole('region', { name: 'Session stats', exact: true });
       const config = path.join(uam.home, '..', 'config');
-      await expect(section.getByText(path.resolve(config, 'uam.db'), { exact: true })).toBeVisible();
+      await expect(section.getByText(path.resolve(config, 'uam.db'))).toBeVisible();
       await section.getByRole('radiogroup', { name: 'View' }).getByRole('radio', { name: 'Every counter' }).click();
-      // Every counter opens over the whole screen with the page's controls: its columns fill the height and run sideways.
-      const sheet = page.getByRole('dialog', { name: 'Session stats' });
       // One section per key prefix; a count is the value beside its name.
       for (const group of [
         'sessions',
@@ -219,14 +215,15 @@ test.describe('session stats', () => {
         'actions',
         'config',
       ])
-        await expect(sheet.getByRole('region', { name: group, exact: true })).toBeAttached();
-      const columns = sheet.getByRole('region', { name: 'sessions', exact: true }).locator('xpath=..');
+        await expect(section.getByRole('region', { name: group, exact: true })).toBeAttached();
+      // The groups stand in columns of the page, which scrolls only down.
       expect(
-        await columns.evaluate(
-          (el) => el.scrollHeight <= el.clientHeight + 1 && el.clientWidth > window.innerWidth * 0.8,
-        ),
+        await section
+          .getByRole('region', { name: 'sessions', exact: true })
+          .locator('xpath=..')
+          .evaluate((el) => el.scrollWidth <= el.clientWidth + 1 && Number(getComputedStyle(el).columnCount) !== 1),
       ).toBe(true);
-      const counted = sheet
+      const counted = section
         .getByRole('region', { name: 'work', exact: true })
         .getByText('prompts', { exact: true })
         .locator('xpath=following-sibling::*[1]');
@@ -240,12 +237,12 @@ test.describe('session stats', () => {
       });
       await expect.poll(() => prompts(uam)).toBe(before + 2);
       await expect(counted).toHaveText(String(before + 1));
-      await sheet.getByRole('button', { name: 'Scan again' }).click();
+      await section.getByRole('button', { name: 'Scan again' }).click();
       await expect(counted).toHaveText(String(before + 2));
       expect(savedStats(config)).toContain(`\nwork.prompts=${before + 2}\n`);
 
-      await sheet.getByRole('button', { name: 'Copy', exact: true }).click();
-      await expect(sheet.getByRole('button', { name: 'Copied' })).toBeVisible();
+      await section.getByRole('button', { name: 'Copy', exact: true }).click();
+      await expect(section.getByRole('button', { name: 'Copied' })).toBeVisible();
       const copied = await page.evaluate(() => navigator.clipboard.readText());
       expect(copied).toMatch(/^scan\.at=\d{4}-\d{2}-\d{2}T/);
       expect(copied).toContain(`\nwork.prompts=${before + 2}\n`);

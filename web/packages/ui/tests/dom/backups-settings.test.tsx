@@ -300,7 +300,7 @@ describe('Settings → Backups', () => {
     // Copilot is signed in here: no sign-in step.
     expect(screen.queryByRole('button', { name: 'Sign in to Copilot' })).toBeNull();
     expect(list().getAllByRole('listitem')[0].textContent).toContain('Automatic, before the import');
-    await user.click(screen.getByRole('button', { name: /^(Close|Dismiss)/ }));
+    await user.click(screen.getByRole('button', { name: /^(Close$|Dismiss)/ }));
     expect(screen.queryByText(IMPORTED)).toBeNull();
     expect(localStorage.getItem('uam.backups.seenImport')).toMatch(/^\d{4}-/);
   });

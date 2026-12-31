@@ -1,4 +1,5 @@
 import { askArgs, expect, openHome, startThread, test, threadState, rowName } from './harness';
+import { settingsPages } from './settings-helpers';
 
 const MOCK_MODEL_ID = 'mock/mock-1';
 
@@ -41,7 +42,7 @@ test('Home Needs you lists a question under Answers with inline Markdown strippe
   await expect(row).not.toContainText('](');
 });
 
-test('the Settings dialog keeps the selected Thread and takes the sidebar out of navigation', async ({
+test('Settings stands beside the threads: the list stays in use, and the way back is the selected Thread', async ({
   page,
   uam,
   project,
@@ -62,16 +63,19 @@ test('the Settings dialog keeps the selected Thread and takes the sidebar out of
   await expect(row).toHaveAttribute('aria-current', 'true');
 
   await nav.getByRole('button', { name: 'Settings', exact: true }).click();
-  await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible();
-  await expect(nav).toBeHidden();
-  // A modal can make the page inert without putting an inert attribute on the sidebar.
-  const selected = page.locator(`[data-key="${id}"][aria-current="true"]`);
-  await expect(selected).toHaveCount(1);
-  await selected.evaluate((el: HTMLElement) => el.focus());
-  await expect(selected).not.toBeFocused();
-  await expect(page.getByRole('dialog', { name: 'Settings' }).locator(':scope:focus, :focus')).toHaveCount(1);
-
+  await expect(settingsPages(page)).toBeVisible();
+  // The focus goes to the open page in the list.
+  await expect(settingsPages(page).locator('[aria-current="page"]')).toBeFocused();
+  await expect(nav).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Sidebar highlight check' })).toBeHidden();
   await page.keyboard.press('Escape');
   await expect(page.getByRole('heading', { level: 1, name: 'Sidebar highlight check' })).toBeVisible();
   await expect(row).toHaveAttribute('aria-current', 'true');
+
+  // A press on the thread goes back to it too.
+  await nav.getByRole('button', { name: 'Settings', exact: true }).click();
+  await expect(settingsPages(page)).toBeVisible();
+  await row.click();
+  await expect(settingsPages(page)).toHaveCount(0);
+  await expect(page.getByRole('heading', { level: 1, name: 'Sidebar highlight check' })).toBeVisible();
 });

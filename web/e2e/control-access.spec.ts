@@ -18,7 +18,7 @@ import {
   toPhone,
   type Model,
 } from './harness';
-import { addMockModels, autopilotOn, keepSettings, openSettings } from './settings-helpers';
+import { addMockModels, autopilotOn, keepSettings, openSettings, settingsPages } from './settings-helpers';
 import { changeList, changeRow, diffLine, startWorktreeThread } from './workspace-helpers';
 
 const PHONE = { width: 390, height: 844 };
@@ -319,17 +319,17 @@ test.describe('to a finger', () => {
     await expect(threadState(page, 'Finished')).toBeVisible();
     await page.setViewportSize(PHONE);
     await page.goto('/#settings');
-    const settings = page.getByRole('dialog', { name: 'Settings' });
-    const nav = page.getByRole('navigation', { name: 'Settings sections' });
+    const settings = page.getByRole('main');
+    const nav = settingsPages(page);
     await expect(nav).toBeVisible();
     await accessible(page, settings);
-    for (const label of ['Conversation', 'Projects & worktrees', 'Custom providers', 'Appearance & notifications']) {
+    for (const label of ['Conversation', 'Projects and worktrees', 'Models', 'Appearance']) {
       await openSettings(page, label);
       const back = page.getByRole('button', { name: 'All settings' });
       await expect(back).toBeVisible();
-      if (label === 'Projects & worktrees') {
+      if (label === 'Projects and worktrees') {
         await expect(settings.getByRole('button', { name: /^Clean up merged/ })).toBeVisible();
-        // On a wider phone the clean-up shares a row with the counts, right under the help beside the heading.
+        // On a wider phone the clean-up shares a row with the heading and its help.
         await page.setViewportSize({ width: 430, height: 932 });
         await usable(page, settings);
         await page.setViewportSize(PHONE);
@@ -541,27 +541,15 @@ test.describe('offline on a phone', () => {
         .getByRole('dialog', { name: 'Threads' })
         .getByRole('button', { name: 'Settings', exact: true })
         .click();
-      const sheet = page.getByRole('dialog', { name: 'Settings' });
-      await expect(sheet).toBeVisible();
-      const warning = sheet.getByRole('status').getByText(/^(Reconnecting|Offline, retrying)\. Work continues\.$/);
-      await expect(warning).toBeInViewport({ ratio: 1 });
+      // Settings is a page under the same line, which keeps its place at the top.
+      await expect(settingsPages(page)).toBeVisible();
       await expect(page).toHaveURL(/#settings$/);
-      // The sheet slides in. Its connection line keeps its place at the top throughout.
-      const offset = () =>
-        warning.evaluate((el) => {
-          const r = el.getBoundingClientRect();
-          const frame = el.closest('[role="dialog"]')!.getBoundingClientRect();
-          return { top: Math.round(r.top - frame.top), lines: el.getClientRects().length };
-        });
-      const before = await offset();
-      await sheet.evaluate((el) => Promise.allSettled(el.getAnimations().map((animation) => animation.finished)));
-      expect(await offset()).toEqual(before);
-      expect(before.lines).toBe(1);
-      expect(before.top).toBeLessThan(28);
-      await expect(warning).toBeInViewport({ ratio: 1 });
+      await expect(short).toBeInViewport({ ratio: 1 });
+      expect(await short.evaluate((el) => el.getClientRects().length)).toBe(1);
+      expect(await short.evaluate((el) => el.getBoundingClientRect().top)).toBeLessThan(28);
       // A wider window keeps the whole sentence.
       await page.keyboard.press('Escape');
-      await expect(sheet).toBeHidden();
+      await expect(settingsPages(page)).toBeHidden();
       await page.setViewportSize({ width: 1280, height: 900 });
       await expect(
         banner.getByText(/(Connection lost, reconnecting|Offline, retrying)\. Work continues on the server\.$/),
