@@ -105,7 +105,7 @@ export function useFolderChoice({ start, fallback = false }: { start: string; fa
           path && !path.startsWith('/') ? 'Enter an absolute folder path' : listingError(status, describeError(e));
         if (want.from) {
           setRefused(error);
-          setWant(want.from);
+          setWant({ ...want.from, from: undefined });
           return;
         }
         setListing({ path, parent: parentOf(path), entries: [], truncated: false, for: want, error });
@@ -118,13 +118,13 @@ export function useFolderChoice({ start, fallback = false }: { start: string; fa
   // A folder past the listing's cap is found by the server: the letters go to it once typing rests.
   const serverFilter = listing?.truncated || want.filter ? filter : '';
   useEffect(() => {
-    if (want.from || (want.filter ?? '') === serverFilter) return;
+    if (here !== want || (want.filter ?? '') === serverFilter) return;
     const timer = window.setTimeout(
       () => setWant((w) => ({ path: w.path, hidden: w.hidden, ...(serverFilter && { filter: serverFilter }) })),
       FILTER_MS,
     );
     return () => window.clearTimeout(timer);
-  }, [serverFilter, want.from, want.filter]);
+  }, [serverFilter, here, want]);
 
   const endCreate = () => {
     setCreating(false);
@@ -337,9 +337,11 @@ export function FolderBrowser({
         </Checkbox>
       </div>
       {c.refused && (
-        <Note tone="error" role="alert" className={page ? 'px-4.5 pb-1 sm:px-6' : 'pt-1'}>
-          {c.refused}
-        </Note>
+        <div className={page ? 'px-4.5 pb-1 sm:px-6' : 'pt-1'}>
+          <Note tone="error" role="alert">
+            {c.refused}
+          </Note>
+        </div>
       )}
       {children}
       <div className={cn('flex min-h-0 flex-1 flex-col', page ? 'px-2 pb-2 sm:px-3.5 sm:pb-3' : 'mt-2')}>
@@ -394,7 +396,7 @@ export function FolderBrowser({
           </Row>
         )}
         {creating && createError && (
-          <Note id={`${id}-create-error`} tone="error" role="alert" className="px-2.5 pb-1">
+          <Note id={`${id}-create-error`} tone="error" role="alert" className="mx-2.5 mb-1">
             {createError}
           </Note>
         )}

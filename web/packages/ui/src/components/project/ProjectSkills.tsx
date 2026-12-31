@@ -32,7 +32,7 @@ export function ProjectSkills({
           </Note>
         ) : (
           skills && (
-            <Note className="min-w-0 truncate py-[3px]">
+            <Note className="min-w-0 truncate my-[3px]">
               <span title={value ? undefined : said}>{said}</span>
             </Note>
           )

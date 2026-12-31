@@ -163,7 +163,7 @@ export function EditProject({
           answer={name.answeredAt > badge.answeredAt ? name.answer : badge.answer}
           action={
             image && (
-              <Note role="status" className="min-w-0 truncate py-[3px]">
+              <Note role="status" className="min-w-0 truncate my-[3px]">
                 <span title={image.path}>Using {image.path}</span>
               </Note>
             )

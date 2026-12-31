@@ -135,6 +135,10 @@ describe('add project', () => {
     // The next written path starts from the folder that shows now.
     await user.type(pathField(page), 'nowhere/at/all{Enter}');
     await page.findByRole('alert');
+    await waitFor(() => expect(list.getAttribute('aria-busy')).not.toBe('true'));
+    await new Promise((r) => setTimeout(r, 100));
+    expect(page.getByRole('alert')).toBeTruthy();
+    expect(pathField(page)).toHaveProperty('value', 'nowhere/at/all');
     expect(chosen(page)?.textContent).toBe('projects');
     await user.type(pathField(page), '{Escape}');
     await waitFor(() => expect(addButton(page)).toHaveProperty('disabled', false));
@@ -151,7 +155,7 @@ describe('add project', () => {
     });
     try {
       const { user, page, folders } = await addAlone();
-      await user.dblClick(folders.getByRole('option', { name: /^projects/ }));
+      await user.type(pathField(page), '/home/user/projects{Enter}');
       expect(await page.findByText('Showing the first 1,000. Type a name to search them all.')).toBeTruthy();
       expect(folders.queryByRole('option', { name: /^archive/ })).toBeNull();
       await user.type(pathField(page), 'arch');
