@@ -90,48 +90,49 @@ export function SearchProjects({
   );
 }
 
-/** The Routines header's Project filter: the filter's list, opening below, with All projects first (`value` null). */
+/** The header of Routines filters the list. The same picker assigns a project to a new routine. */
 export function RoutinesProjectPicker({
   projects,
   value,
   onPick,
-}: Readonly<{ projects: Project[]; value: string | null; onPick: (id: string | null) => void }>) {
+  counts,
+}: Readonly<{
+  projects: Project[];
+  value: string | null;
+  onPick: (id: string | null) => void;
+  counts?: Map<string, number>;
+}>) {
   const [open, setOpen] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const project = projects.find((p) => p.id === value);
-  const name = project?.name ?? 'All projects';
+  const name = project?.name ?? (counts ? 'All projects' : 'Choose a project');
+  const search = projects.length >= 10;
   return (
-    // Limit the space for a long project name before it pushes the toolbar actions off the phone.
-    <div className="flex min-w-0 max-w-64 max-sm:-mx-1 sm:ml-1">
-      <Popover
-        open={open}
-        onOpenChange={setOpen}
-        aria-label="Project filter"
-        initialFocus={input}
-        className="w-72"
-        trigger={
-          <Button size="md" aria-label={`Project: ${name}`} className="shrink-0">
-            {project ? (
-              <ProjectBadge badge={project.badge} className="max-[24rem]:hidden" />
-            ) : (
-              <Layers className="text-muted max-[24rem]:hidden" />
-            )}
-            <span className="min-w-0 truncate">{name}</span>
-            <ChevronDown className="text-muted" />
-          </Button>
-        }
-      >
-        <FilterList
-          projects={projects}
-          filter={project?.id ?? null}
-          input={input}
-          onPick={(id) => {
-            onPick(id);
-            setOpen(false);
-          }}
-        />
-      </Popover>
-    </div>
+    <Popover
+      open={open}
+      onOpenChange={setOpen}
+      aria-label={counts ? 'Project filter' : 'Project'}
+      initialFocus={search ? input : undefined}
+      className="w-64"
+      trigger={
+        <Button size="xs" aria-label={`Project: ${name}`} className="-ml-1.5 max-w-full" tone="neutral">
+          {project ? <ProjectBadge badge={project.badge} /> : <Layers />}
+          <span className="min-w-0 truncate">{name}</span>
+          <ChevronDown />
+        </Button>
+      }
+    >
+      <FilterList
+        projects={projects}
+        filter={value}
+        input={search ? input : undefined}
+        counts={counts}
+        onPick={(id) => {
+          onPick(id);
+          setOpen(false);
+        }}
+      />
+    </Popover>
   );
 }
 
@@ -139,26 +140,32 @@ function FilterList({
   projects,
   filter,
   input,
+  counts,
   onPick,
 }: Readonly<{
   projects: Project[];
   filter: string | null;
-  input: RefObject<HTMLInputElement | null>;
+  input?: RefObject<HTMLInputElement | null>;
+  counts?: Map<string, number>;
   onPick: (id: string | null) => void;
 }>) {
   const [query, setQuery] = useState('');
   const options = useMemo(
     () => [
-      ...(query.trim() ? [] : [{ value: ALL, label: 'All projects', mark: ALL_MARK }]),
+      ...(!counts || query.trim()
+        ? []
+        : [{ value: ALL, label: 'All projects', mark: ALL_MARK, end: counts.get(ALL) ?? 0 }]),
       ...searchProjects(projects, query).map((p) => ({
         value: p.id,
         label: p.name,
         mark: <ProjectBadge badge={p.badge} />,
+        end: counts && (counts.get(p.id) ?? 'none'),
       })),
     ],
-    [projects, query],
+    [projects, query, counts],
   );
-  return (
+  const take = (id: string) => onPick(id === ALL ? null : id);
+  return input ? (
     <>
       <SearchInput
         ref={input}
@@ -174,9 +181,24 @@ function FilterList({
         options={options}
         start={filter ?? ALL}
         current={filter ?? ALL}
-        onTake={(id) => onPick(id === ALL ? null : id)}
+        onTake={take}
         empty="No project matches"
       />
     </>
+  ) : (
+    <RowList label="Projects">
+      {options.map((o) => (
+        <Row
+          key={o.value}
+          mark={o.mark}
+          end={o.end}
+          chosen={o.value === (filter ?? ALL) ? 'quiet' : false}
+          chosenAs="pressed"
+          onClick={() => take(o.value)}
+        >
+          {o.label}
+        </Row>
+      ))}
+    </RowList>
   );
 }

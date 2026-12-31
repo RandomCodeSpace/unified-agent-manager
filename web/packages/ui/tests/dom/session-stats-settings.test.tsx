@@ -12,10 +12,15 @@ describe('Settings → Session stats', () => {
     const { user } = renderApp('#settings');
     await screen.findByRole('heading', { level: 1, name: 'Settings' });
     await user.click(screen.getByRole('button', { name: 'Session stats', exact: true }));
-    expect(await screen.findByRole('img', { name: '1,711 tool calls, 137 failed' })).toBeTruthy();
+    expect(await screen.findByRole('table', { name: '1,711 tool calls, 137 failed' })).toBeTruthy();
     expect(screen.getByText('web_fetch')).toBeTruthy();
+    const permissions = within(screen.getByRole('table', { name: 'Permission requests' }));
+    expect(permissions.getByText('Approved without you')).toBeTruthy();
+    expect(permissions.getByText('89.2%')).toBeTruthy();
+    expect(permissions.getByText('Other')).toBeTruthy();
+    expect(permissions.getByText('0.8%')).toBeTruthy();
     await user.click(screen.getByRole('radio', { name: 'Last 7 days' }));
-    expect(await screen.findByRole('img', { name: '330 tool calls, 19 failed' })).toBeTruthy();
+    expect(await screen.findByRole('table', { name: '330 tool calls, 19 failed' })).toBeTruthy();
     await user.click(screen.getByRole('radio', { name: 'Spend' }));
     expect(screen.getByRole('img', { name: '255 AI credits' })).toBeTruthy();
     expect(screen.getByRole('img', { name: 'AI credits by model' })).toBeTruthy();
@@ -27,15 +32,23 @@ describe('Settings → Session stats', () => {
     await screen.findByRole('heading', { level: 1, name: 'Settings' });
     await user.click(screen.getByRole('button', { name: 'Session stats', exact: true }));
     await user.click(await screen.findByRole('button', { name: 'QR codes' }));
-    const dialog = await screen.findByRole('dialog', {
+    const dialog = await screen.findByRole('region', {
       name: 'Session stats as QR codes',
       description: /no text of a thread\.$/,
     });
     // One drawing on one white ground; its name counts the codes in it.
     expect(await within(dialog).findByRole('img', { name: '4 QR codes with the counts' })).toBeTruthy();
     expect(within(dialog).getAllByRole('img')).toHaveLength(1);
-    await user.click(within(dialog).getByRole('button', { name: /^Close/ }));
+    await user.click(within(dialog).getByRole('button', { name: 'Full window' }));
+    const full = within(await screen.findByRole('dialog', { name: 'Session stats as QR codes' }));
+    expect(full.getByRole('img', { name: '4 QR codes with the counts' })).toBeTruthy();
+    await user.click(full.getByRole('button', { name: /^Close/ }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Session stats as QR codes' })).toBeNull());
+    await user.click(within(dialog).getByRole('button', { name: 'Enlarge code 3' }));
+    expect(await screen.findByRole('img', { name: 'Code 3 of 4' })).toBeTruthy();
+    await user.keyboard('{Escape}');
+    await user.click(await within(dialog).findByRole('button', { name: 'Back to the stats' }));
+    expect(await screen.findByRole('table', { name: 'Permission requests' })).toBeTruthy();
   });
 
   test('QR codes says why there are none', async () => {
@@ -70,11 +83,11 @@ describe('Settings → Session stats', () => {
         <SessionStatsSettings />
       </ApiContext.Provider>,
     );
-    expect(await screen.findByRole('img', { name: '105 tool calls, 5 failed' })).toBeTruthy();
-    expect(screen.getByText('100 · 95.2%')).toBeTruthy();
-    expect(screen.getByText('5 · 4.8%')).toBeTruthy();
-    expect(screen.getAllByText('1 · 100.0% failed')).toHaveLength(5);
-    expect(screen.getByText('100 · 0.0% failed')).toBeTruthy();
+    expect(await screen.findByRole('table', { name: '105 tool calls, 5 failed' })).toBeTruthy();
+    expect(screen.getByTitle('100 · 95.2%')).toBeTruthy();
+    expect(screen.getByTitle('5 · 4.8%')).toBeTruthy();
+    expect(screen.getAllByText('100.0%')).toHaveLength(5);
+    expect(screen.getByText('0.0%')).toBeTruthy();
     expect(screen.getByTitle('tool0: 1 calls, 1 failed (100.0%)')).toBeTruthy();
     expect(screen.getByTitle('other tools: 100 calls, 0 failed (0.0%)')).toBeTruthy();
     expect(document.body.textContent).not.toMatch(/NaN/);
@@ -155,8 +168,8 @@ describe('Settings → Session stats', () => {
     const first = asked.length;
     await waitFor(() => expect(asked.length).toBeGreaterThan(first), { timeout: 5000 });
     scanning = false;
-    expect(await screen.findByRole('img', { name: '1,711 tool calls, 137 failed' }, { timeout: 5000 })).toBeTruthy();
-    expect(screen.getByText(/· read 6 of 214 sessions/)).toBeTruthy();
+    expect(await screen.findByRole('table', { name: '1,711 tool calls, 137 failed' }, { timeout: 5000 })).toBeTruthy();
+    expect(screen.getByText(/6 of 214 sessions read on the last scan/)).toBeTruthy();
     expect(asked.every((search) => search === '')).toBe(true);
     await user.click(screen.getByRole('button', { name: 'Scan again' }));
     await waitFor(() => expect(asked.at(-1)).toBe('?scan=1'));
@@ -168,7 +181,7 @@ describe('Settings → Session stats', () => {
     expect(sheet.getByRole('button', { name: 'Scan again' })).toBeTruthy();
     await user.click(sheet.getByRole('button', { name: 'Close' }));
     await waitFor(() => expect(screen.getByRole('dialog').getAttribute('aria-label')).toBe('Settings'));
-    expect(screen.getByRole('img', { name: '1,711 tool calls, 137 failed' })).toBeTruthy();
+    expect(screen.getByRole('table', { name: '1,711 tool calls, 137 failed' })).toBeTruthy();
   });
 
   test('a rejected background poll keeps polling until a later read succeeds, and a failed Scan again re-enables', async () => {

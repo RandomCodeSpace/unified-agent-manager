@@ -11,6 +11,7 @@ export type PaneKind = 'blocked' | 'new' | 'thread' | 'gone' | 'failed' | 'loadi
 
 /** What the pane shows besides the state of the page: what the owner opened, and the waits that last (Panes.tsx PaneView). */
 export interface PaneView extends Pick<ViewState, 'settingsOpen' | 'routinesFor' | 'newTask'> {
+  usageOpen?: boolean;
   /** The provider signed in as another account: every view but Settings gives way to that. */
   mismatched: Meta['providers'][number] | null;
   /** The code of a Thread: here, or its load failed. */
@@ -38,14 +39,15 @@ export const PaneContext = createContext<PaneView>({
 
 export function shownPane(
   state: State,
-  { settingsOpen, routinesFor, newTask, mismatched, codeHere, codeFailed, lateLoad }: PaneView,
+  { settingsOpen, usageOpen, routinesFor, newTask, mismatched, codeHere, codeFailed, lateLoad }: PaneView,
 ) {
   const selected = state.sessions.find((s) => s.id === state.selectedId) ?? null;
   // A cached selected task stays visible through a slow refresh. An unrelated previous task yields to the skeleton after the quiet period.
   let shown: SessionDetail | null = null;
   if (selected && state.detail) shown = state.detail;
   else if (selected && (state.previousCached || !lateLoad)) shown = state.previous ?? state.held;
-  const stale = !settingsOpen && !mismatched && !routinesFor && !newTask && !!shown && shown !== state.detail;
+  const stale =
+    !settingsOpen && !usageOpen && !mismatched && !routinesFor && !newTask && !!shown && shown !== state.detail;
   // A question that is not on screen yet may ask for a password: nothing typed before it shows is taken, or kept.
   const asks = selected?.state === 'awaiting_answer';
   const own = shown?.id === state.selectedId && (!asks || shown?.state === 'awaiting_answer');
@@ -63,7 +65,7 @@ export function shownPane(
   // The Task's detail, its code or the first snapshot is on its way: a skeleton, never the placeholder that says there is nothing.
   else if (state.selectedId || draftProject || !state.loaded) kind = 'loading';
   // Settings, or Routines unless the block stands, lie over the pane.
-  const covered = settingsOpen || (routinesShown && !mismatched);
+  const covered = settingsOpen || ((routinesShown || !!usageOpen) && !mismatched);
   /** A Thread, with nothing over it. */
   const threadOpen = kind === 'thread' && !covered;
   const early = selected && !covered && !newTask && !mismatched && !asks && !(threadOpen && own) && !readOnly(selected);
@@ -76,9 +78,10 @@ export function shownPane(
     /** Routines of a Project that is gone. */
     routinesLost: !!routinesFor && state.loaded && !routinesKnown,
     routinesShown,
+    pageShown: covered && !settingsOpen,
     covered,
     /** The pane waits on the stream. Settings, routines and a new Task do not; the skeleton's own loading line is its one ring. */
-    streamed: (kind === 'thread' || kind === 'gone' || kind === 'home') && !settingsOpen && !routinesShown && !newTask,
+    streamed: (kind === 'thread' || kind === 'gone' || kind === 'home') && !covered && !newTask,
     threadOpen,
     /** The selected Thread while it has no message box on the screen: what is typed for it goes to its draft. */
     early: early ? selected.id : null,

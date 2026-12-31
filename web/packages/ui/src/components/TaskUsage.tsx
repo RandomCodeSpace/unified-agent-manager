@@ -1,4 +1,4 @@
-import { DescriptionList, Meter, Stat, Table } from '@nodaic/ui';
+import { DescriptionList, Meter, MeterColor, ShareMeter, Stat, Table } from '@nodaic/ui';
 import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'react';
 import { useApi } from '../ApiContext';
 import {
@@ -306,7 +306,7 @@ export function Budget({
 }
 
 /**
- * The Tools panel's Usage tab: the budget first, then six figures for this Thread and four folded breakdowns. Mounted
+ * The Tools panel's Usage tab: the budget first, then the figures for this Thread and four folded breakdowns. Mounted
  * only while shown. The native metrics live only inside the open reader: close/navigation aborts and drops them, and
  * they are read again when the Thread's pushed usage, context report or state changes, so the counts stay current.
  */
@@ -363,6 +363,15 @@ export function UsageTab({ session }: Readonly<{ session: SessionDetail }>) {
       </>
     );
   const pct = split && shares(split);
+  const times = split &&
+    !splitError &&
+    split.model_ms !== null && [
+      { label: 'Model', value: split.model_ms, valueText: time(split.model_ms) },
+      { label: 'Tools', value: split.local_ms, valueText: time(split.local_ms) },
+      ...(split.waiting_ms >= 1000
+        ? [{ label: 'Waited for you', value: split.waiting_ms, valueText: time(split.waiting_ms) }]
+        : []),
+    ];
   const timed = (ms: number | null, sub: string) =>
     !supported || splitError
       ? { value: 'Not available', muted: true }
@@ -380,6 +389,54 @@ export function UsageTab({ session }: Readonly<{ session: SessionDetail }>) {
           (s) => count(total(s.models, key)),
           (s) => part(total(s.models, sub), words),
         );
+  const item = (
+    label: string,
+    { value, sub, muted }: { value: ReactNode; sub?: ReactNode; muted?: boolean },
+    part?: 1 | 2 | 3,
+  ) => ({
+    key: label,
+    label: (
+      <>
+        {part && times && <MeterColor part={part} tone="neutral" />}
+        {label}
+      </>
+    ),
+    value: (
+      <span className="flex flex-wrap items-baseline justify-end gap-x-2 tabular-nums">
+        <strong className={muted ? 'text-muted' : 'text-ink'}>{value}</strong>
+        {sub && <span className="text-caption text-muted">{sub}</span>}
+      </span>
+    ),
+  });
+  const summary = [
+    item('AI credits', {
+      value: session.usage ? units(session.usage.ai_units) : 'Not reported yet',
+      muted: !session.usage,
+      sub: snapshot && plural(snapshot.user_requests, 'request'),
+    }),
+    item(
+      'Model time',
+      timed(split?.model_ms ?? null, `${plural(split?.model_calls ?? 0, 'call')}${pct ? ` · ${pct.model}%` : ''}`),
+      1,
+    ),
+    item(
+      'Local time',
+      timed(split?.local_ms ?? 0, `${plural(split?.local_runs ?? 0, 'run')}${pct ? ` · ${pct.local}%` : ''}`),
+      2,
+    ),
+    ...(split && split.waiting_ms >= 1000 && !splitError
+      ? [item('Waited for you', { value: time(split.waiting_ms), sub: plural(split.waits, 'request') }, 3)]
+      : []),
+    item('Tokens in', tokens('input', 'cache_read', 'from cache')),
+    item('Tokens out', tokens('output', 'reasoning', 'reasoning')),
+    item(
+      'Code',
+      metric(
+        (s) => plural(s.code_changes.files, 'file'),
+        (s) => <LineCounts additions={s.code_changes.added} deletions={s.code_changes.removed} />,
+      ),
+    ),
+  ];
   const tokenTypes = snapshot
     ? [
         ...snapshot.token_details.map((row) => [row.type, count(row.tokens)] as const),
@@ -395,46 +452,19 @@ export function UsageTab({ session }: Readonly<{ session: SessionDetail }>) {
       {session.id && !inactive && <Budget session={session} />}
       <PanelSection
         label="This thread"
-        meta={
-          // Under a second in all, nobody waited: the requests were answered at once (auto-approved).
-          split && split.waiting_ms >= 1000
-            ? `${time(split.waiting_ms)} waiting on you (${plural(split.waits, 'request')}), not counted`
-            : undefined
-        }
         action={
           <Button size="sm" variant="subtle" onClick={refresh} disabled={!snapshot && !error}>
             Refresh
           </Button>
         }
       >
-        <div className="grid grid-cols-3 gap-2 max-sm:grid-cols-2">
-          <Tile
-            label="AI credits"
-            value={session.usage ? units(session.usage.ai_units) : 'Not reported yet'}
-            muted={!session.usage}
-            sub={snapshot && plural(snapshot.user_requests, 'request')}
-          />
-          <Tile
-            label="Model time"
-            {...timed(
-              split?.model_ms ?? null,
-              `${plural(split?.model_calls ?? 0, 'call')}${pct ? ` · ${pct.model}%` : ''}`,
-            )}
-          />
-          <Tile
-            label="Local time"
-            {...timed(split?.local_ms ?? 0, `${plural(split?.local_runs ?? 0, 'run')}${pct ? ` · ${pct.local}%` : ''}`)}
-          />
-          <Tile label="Tokens in" {...tokens('input', 'cache_read', 'from cache')} />
-          <Tile label="Tokens out" {...tokens('output', 'reasoning', 'reasoning')} />
-          <Tile
-            label="Code"
-            {...metric(
-              (s) => plural(s.code_changes.files, 'file'),
-              (s) => <LineCounts additions={s.code_changes.added} deletions={s.code_changes.removed} />,
-            )}
-          />
-        </div>
+        {times && times.some((t) => t.value > 0) && (
+          <ShareMeter tone="neutral" label="Time in this thread" parts={times} />
+        )}
+        <DescriptionList compact items={summary} />
+        {split && split.waiting_ms >= 1000 && pct && !splitError && (
+          <p className="text-caption text-muted">The percentages exclude time waiting for you.</p>
+        )}
         {session.capabilities.usage_metrics &&
           (!session.id ? (
             <p className="text-caption text-muted">Native usage metrics are reported once the thread starts.</p>

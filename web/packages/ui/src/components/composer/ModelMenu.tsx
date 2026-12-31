@@ -1,7 +1,13 @@
-import { ChoiceMenu, type ChoiceMenuGroup, type ChoiceMenuOption, type ChoiceMenuValues } from '@nodaic/ui';
+import {
+  ChoiceMenu,
+  type ChoiceMenuGroup,
+  type ChoiceMenuOption,
+  type ChoiceMenuSetting,
+  type ChoiceMenuValues,
+} from '@nodaic/ui';
 import { Star } from 'lucide-react';
-import { useState, type RefObject } from 'react';
-import { providerLabel, type Model, type TaskSettings } from '../../api';
+import { useState, type ReactNode, type RefObject } from 'react';
+import { providerLabel, type Model, type SessionDetail, type TaskSettings } from '../../api';
 import { effortLabel } from '../../lib/composer';
 import { estimateTurnCost, formatCount, formatCredits } from '../../lib/cost';
 import { effortStops, modelChoices } from '../../lib/models';
@@ -103,35 +109,103 @@ export function ModelMenu({
   finalFocus?: RefObject<HTMLElement | null>;
 }>) {
   const { session, newTask } = task;
-  const { catalog, shown, selectedModel, routed } = settings;
-  const { meta, settings: appSettings, openModels } = useApp();
+  const { shown } = settings;
   const [open, setOpen] = useState(openAtStart);
-  /** Its lists are made for the first opening. */
-  const [asked, setAsked] = useState(openAtStart);
-  const formNow = () => document.getElementById(COMPOSER_FORM);
-  const [form, setForm] = useState(() => (openAtStart ? formNow() : null));
-  const values = (m: Model | undefined) => valuesOf(m, shown, choices.onSettings, !!session.capabilities.context_size);
-  const close = () => setOpen(false);
   const grants = grantsOf(task, settings);
-  const foot = usePermissionSettings({ task, settings, choices, execution, busy, grants, close });
+  const foot = usePermissionSettings({ task, settings, choices, execution, busy, grants, close: () => setOpen(false) });
+  const face = permissionFace(task, { ...settings, mode: shown.mode }, grants.length);
+  return (
+    <ModelPicker
+      id="composer-model"
+      shown={shown}
+      session={session}
+      catalog={settings.catalog}
+      hidden={settings.catalog.length - settings.models.length}
+      face={face}
+      modeUnknown={settings.modeUnknown}
+      modelLabel={settings.modelLabel}
+      why={settings.routed && `Latest turn ran on ${settings.routed}`}
+      foot={foot}
+      onSettings={choices.onSettings}
+      side={newTask ? 'bottom' : 'top'}
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        // Reading the commands can start the conversation.
+        execution.onOpenChange(next && face.executionChoice);
+      }}
+      onOpened={onOpened}
+      onClosed={onClosed}
+      finalFocus={finalFocus}
+    />
+  );
+}
+
+/** Threads and routines share the catalog, prices, search, model button and permission controls.
+ * Only a thread can choose an effort or a context size. */
+export function ModelPicker({
+  id,
+  shown,
+  catalog,
+  hidden,
+  face,
+  modeUnknown,
+  modelLabel,
+  why,
+  session,
+  foot,
+  onSettings,
+  side,
+  open,
+  onOpenChange,
+  onOpened,
+  onClosed,
+  finalFocus,
+}: Readonly<{
+  id: string;
+  shown: TaskSettings;
+  catalog: Model[];
+  hidden: number;
+  face: ReturnType<typeof permissionFace>;
+  modeUnknown?: boolean;
+  modelLabel: string;
+  why?: ReactNode;
+  session?: SessionDetail;
+  foot: ChoiceMenuSetting[];
+  onSettings: SettingsChoices['onSettings'];
+  side: 'top' | 'bottom';
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onOpened?: () => void;
+  onClosed?: () => void;
+  finalFocus?: RefObject<HTMLElement | null>;
+}>) {
+  const { meta, settings: appSettings, openModels } = useApp();
+  const [asked, setAsked] = useState(open);
+  const formNow = () => (session ? document.getElementById(COMPOSER_FORM) : null);
+  const [form, setForm] = useState(() => (open ? formNow() : null));
+  const values = (m: Model | undefined) =>
+    session ? valuesOf(m, shown, onSettings, !!session.capabilities.context_size) : [];
+  const { provider } = shown;
+  const selectedModel = catalog.find((m) => m.id === shown.model);
 
   // The model new Threads start on (Settings, New threads) is the favourite: it leads the list with a star. No new setting.
-  const favorite = appSettings.task_defaults?.provider === session.provider ? appSettings.task_defaults.model : '';
+  const favorite = appSettings.task_defaults?.provider === provider ? appSettings.task_defaults.model : '';
   // What a model costs, where the provider reports usage. A custom provider bills on its own, as in Settings, Models.
   const customOf = (m: Model) => appSettings.custom_models?.find((c) => `${c.name}/${c.model_id}` === m.id)?.name;
-  const billed = (m: Model) => !!session.capabilities.usage && !customOf(m);
+  const billed = (m: Model) => (!session || !!session.capabilities.usage) && !customOf(m);
 
   function option(m: Model, note?: string): ChoiceMenuOption {
     const { id, name } = m;
-    const recent = session.model === FUSION ? catalog.find((one) => one.id === session.last_model) : undefined;
-    const estimate = billed(m) ? estimateTurnCost(m, session.context, shown.context_size) : null;
+    const recent = session?.model === FUSION ? catalog.find((one) => one.id === session.last_model) : undefined;
+    const estimate = session && billed(m) ? estimateTurnCost(m, session.context, shown.context_size) : null;
     const facts = [
       note === 'Hidden in Settings' ? 'You hid this model in Settings.' : note && `${note}.`,
       id === FUSION && 'Fusion chooses the model for each step.',
       id === favorite && 'New threads start with it.',
       ...(billed(m) ? costNotes(m, id === shown.model ? shown.effort : '', recent).map((text) => `${text}.`) : []),
       estimate !== null && `Estimate: ≈ ${formatCredits(estimate)} AI credits for the input of one model request.`,
-      !values(m).length && 'This model has one effort and one context size.',
+      session && !values(m).length && 'This model has one effort and one context size.',
     ].filter(Boolean);
     return {
       value: id,
@@ -144,7 +218,7 @@ export function ModelMenu({
   }
 
   function groups(): ChoiceMenuGroup[] {
-    const listed = modelChoices(catalog, appSettings.hidden_models?.[session.provider], shown.model).sort(
+    const listed = modelChoices(catalog, appSettings.hidden_models?.[provider], shown.model).sort(
       (a, b) => Number(b.model.id === favorite) - Number(a.model.id === favorite),
     );
     // The provider's own models, then those of each custom provider.
@@ -153,33 +227,31 @@ export function ModelMenu({
       const of = listed.filter(({ model }) => (customOf(model) ?? '') === custom);
       if (!of.length) return [];
       return {
-        label: custom || providerLabel(meta, session.provider),
+        label: custom || providerLabel(meta, provider),
         hint: of.some(({ model }) => billed(model) && hasPrice(model)) ? PRICE_UNIT : undefined,
         options: of.map(({ model, note }) => option(model, note)),
       };
     });
   }
 
-  const hidden = catalog.length - settings.models.length;
-  const face = permissionFace(task, { ...settings, mode: shown.mode }, grants.length);
   return (
     <ChoiceMenu
       label="Model and permissions"
       searchLabel="Search models"
       trigger={
         <ModelButton
-          id="composer-model"
+          id={id}
           model={shown.model}
-          name={catalog.find((m) => m.id === shown.model)?.name ?? settings.modelLabel}
-          effort={shown.effort || (selectedModel?.id === shown.model && selectedModel.default_effort) || ''}
-          mode={settings.modeUnknown ? 'unknown' : shown.mode}
+          name={selectedModel?.name ?? modelLabel}
+          effort={shown.effort || (session && selectedModel?.default_effort) || ''}
+          mode={modeUnknown ? 'unknown' : shown.mode}
           face={face}
-          why={routed && `Latest turn ran on ${routed}`}
+          why={why}
         />
       }
       groups={asked ? groups() : NO_GROUPS}
       value={shown.model}
-      onValueChange={(model) => choices.onSettings({ model })}
+      onValueChange={(model) => onSettings({ model })}
       values={(id) => values(catalog.find((m) => m.id === id))}
       foot={
         !!hidden &&
@@ -189,7 +261,7 @@ export function ModelMenu({
             <Button
               variant="link"
               onClick={() => {
-                close();
+                onOpenChange(false);
                 openModels();
               }}
             >
@@ -200,7 +272,7 @@ export function ModelMenu({
       }
       settings={asked ? foot : undefined}
       anchor={form}
-      side={newTask ? 'bottom' : 'top'}
+      side={side}
       open={open}
       onClosed={onClosed}
       finalFocus={finalFocus}
@@ -210,9 +282,7 @@ export function ModelMenu({
           setForm(formNow());
           onOpened?.();
         }
-        setOpen(next);
-        // The switch of Autopilot is a command of the thread, and to read those can start its conversation.
-        execution.onOpenChange(next && face.executionChoice);
+        onOpenChange(next);
       }}
     />
   );

@@ -1,6 +1,6 @@
 // The frame of the page: Nodaic's `Workspace` with the threads at its start and the view.
 import { SkipLink, Workspace } from '@nodaic/ui';
-import { useCallback, useMemo, type ComponentProps, type ReactNode } from 'react';
+import { useMemo, type ComponentProps, type ReactNode } from 'react';
 import { keepOldSizes } from '../../lib/oldSizes';
 import type { useCatalog } from '../../lib/useMeta';
 import type { PageSidebar } from '../../lib/useSidebar';
@@ -19,20 +19,6 @@ keepOldSizes();
  */
 const FRAME =
   'h-[var(--app-height,100dvh)] mt-[var(--app-top,0px)] pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] in-data-keyboard:pb-0';
-
-/** Opens the account usage in the sidebar, or in the drawer on a phone. */
-export function useOpenUsage(phone: boolean, change: PageSidebar['change']) {
-  return useCallback(() => {
-    if (phone) change(true);
-    // The drawer opens before the next frame.
-    requestAnimationFrame(() => {
-      const buttons = document.querySelectorAll<HTMLElement>('[data-account-usage]');
-      Array.from(buttons)
-        .find((button) => !button.closest('[inert]'))
-        ?.click();
-    });
-  }, [phone, change]);
-}
 
 /** With the number of the threads that need the owner. */
 function DrawerToggle(props: Omit<ComponentProps<typeof SidebarToggle>, 'count'>) {

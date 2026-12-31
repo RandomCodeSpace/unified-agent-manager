@@ -584,6 +584,8 @@ export interface Meta {
   disk?: DiskInfo;
   /** When the service started: a change means it restarted. Absent from older servers. */
   started?: string;
+  /** How far the clock of the service is ahead of UTC, in minutes: routines run by it. Absent from older servers. */
+  utc_offset?: number;
 }
 
 /** One worktree folder uam made and the Thread it was made for, while one still has it. */

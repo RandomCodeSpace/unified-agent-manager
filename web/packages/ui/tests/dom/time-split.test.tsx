@@ -51,8 +51,8 @@ const split: TimeSplit = {
   ],
 };
 
-/** A tile's whole text: its label, figure and sub line. */
-const tile = (label: string) => screen.getByText(label, { selector: 'dt' }).closest('dl')!.textContent;
+/** A summary row's whole text: its label, figure and sub line. */
+const tile = (label: string) => screen.getByText(label, { selector: 'dt' }).parentElement!.textContent;
 
 test('the Usage tab shows the split as the model and local tiles, the waiting in the section line, and each tool folded', async () => {
   const read = vi.spyOn(api, 'taskTimeSplit').mockResolvedValue(split);
@@ -72,7 +72,8 @@ test('the Usage tab shows the split as the model and local tiles, the waiting in
   await waitFor(() => expect(tile('Model time')).toBe('Model time4m 12s47 calls · 38%'));
   expect(read).toHaveBeenCalledWith('task-1', expect.any(AbortSignal));
   expect(tile('Local time')).toBe('Local time6m 51s112 runs · 62%');
-  expect(time.textContent).toContain('2m 58s waiting on you (3 requests), not counted');
+  expect(tile('Waited for you')).toBe('Waited for you2m 58s3 requests');
+  expect(time.textContent).toContain('The percentages exclude time waiting for you.');
   const tools = screen.getByText('Local time by tool').closest<HTMLElement>('[data-panel-fold]')!;
   const head = tools.querySelector('button')!;
   expect(head.getAttribute('aria-expanded')).toBe('false');
@@ -110,6 +111,6 @@ test('a journal without model call records still shows local time and says model
   await waitFor(() => expect(tile('Model time')).toBe('Model timeNot recorded0 calls'));
   expect(tile('Local time')).toBe('Local time6m 51s112 runs');
   expect(time.textContent).not.toContain('%');
-  expect(time.textContent).not.toContain('waiting on you');
+  expect(time.textContent).not.toContain('Waited for you');
   expect(screen.queryByText('Local time by tool')).toBeNull();
 });

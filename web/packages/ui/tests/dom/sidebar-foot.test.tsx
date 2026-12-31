@@ -7,7 +7,7 @@ import { api, type AccountUsage, type Project, type Quota, type SessionSummary }
 import { AppProvider, type AppContextValue } from '../../src/components/common';
 import { WorkingButton } from '../../src/components/sidebar/working';
 import { TaskList } from '../../src/components/taskActions';
-import { UsageButton } from '../../src/components/UsageButton';
+import { UsageView } from './usage-view';
 import { Page } from '../../src/lib/page';
 import { tokenPriceFixture, tokenUsageFixture } from '../../src/mock/token-usage';
 import { initialState, type State } from '../../src/state';
@@ -40,7 +40,7 @@ describe('Usage', () => {
   const gauge = (quotas: Quota[]) => {
     render(
       <AppProvider value={{ meta: null } as AppContextValue} usage={{ quotas, stale: false } as AccountUsage}>
-        <UsageButton />
+        <UsageView />
       </AppProvider>,
     );
     return screen.getByRole('button', { name: /^Usage/ });
@@ -58,7 +58,7 @@ describe('Usage', () => {
     expect(tip.getByText('AI credits: 96% left')).toBeTruthy();
     expect(tip.getByText(/Resets in/)).toBeTruthy();
     await user.keyboard('{Enter}');
-    await screen.findByRole('dialog', { name: 'Usage' });
+    await screen.findByRole('region', { name: 'Usage' });
     await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
   });
 

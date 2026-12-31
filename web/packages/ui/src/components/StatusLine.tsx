@@ -238,7 +238,7 @@ const Sep = ({ className }: Readonly<{ className?: string }>) => (
 );
 
 /** The work column's sections, in their order; the count line and the header's menu open the column at one. */
-export type WorkSection = 'todos' | 'agents' | 'threads' | 'commands' | 'spec' | 'changes' | 'links';
+export type WorkSection = 'todos' | 'agents' | 'threads' | 'commands' | 'schedules' | 'spec' | 'changes' | 'links';
 
 /** What the count line counts, each only when the column holds it: the current todo list, the agents, the threads this one started, the background commands, the changes, and that it has checks and links. */
 export interface WorkCounts {
@@ -246,6 +246,7 @@ export interface WorkCounts {
   agents?: WorkCount & { failed?: number };
   threads?: WorkCount;
   commands?: WorkCount;
+  schedules?: string;
   /** The Spec Kit feature, with its tasks once they are written. */
   spec?: SpecFeature;
   changes?: { files: number; additions: number; deletions: number; known: boolean };
@@ -255,15 +256,15 @@ export interface WorkCounts {
 const NUM = 'font-medium tabular-nums text-ink';
 
 /** Whether there is something to count. */
-export const anyCount = ({ todos, agents, threads, commands, spec, changes, links }: WorkCounts) =>
-  !!(todos || agents || threads || commands || spec || changes || links);
+export const anyCount = ({ todos, agents, threads, commands, schedules, spec, changes, links }: WorkCounts) =>
+  !!(todos || agents || threads || commands || schedules || spec || changes || links);
 
 /** What the work column holds, each count a button that opens the column (or its sheet) there. The live head of the message field has the todos itself. */
 export function Counts({
   counts,
   onOpen,
 }: Readonly<{ counts: WorkCounts; onOpen: (section: WorkSection, opener: HTMLElement) => void }>) {
-  const { todos, agents, threads, commands, spec, changes, links } = counts;
+  const { todos, agents, threads, commands, schedules, spec, changes, links } = counts;
   // Each count is its words on the screen, which are its name too, and the section it opens.
   const parts: { section: WorkSection; words: string; shown: ReactNode }[] = [];
   const add = (section: WorkSection, n: string | number, noun: string, more?: ReactNode, moreWords = '') =>
@@ -292,6 +293,7 @@ export function Counts({
   } else if (agents) parts.push({ section: 'agents', words: 'Fusion steps', shown: 'Fusion steps' });
   if (threads) add('threads', threads.n, worked(threads, 'thread'));
   if (commands) add('commands', commands.n, worked(commands, 'command'));
+  if (schedules) add('schedules', schedules, schedules === '1' ? 'schedule' : 'schedules');
   if (spec) {
     const { tasks, name } = spec;
     if (tasks) add('spec', `${tasks.done} of ${tasks.total}`, 'spec tasks');
