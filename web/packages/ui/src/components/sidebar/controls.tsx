@@ -166,7 +166,7 @@ export function HomeButton({
 function FooterButton({
   label,
   icon,
-  pressed,
+  open,
   onClick,
   side,
   notice,
@@ -174,7 +174,8 @@ function FooterButton({
 }: Readonly<{
   label: string;
   icon: ReactNode;
-  pressed: boolean;
+  /** Its page is open. */
+  open: boolean;
   onClick: () => void;
   side?: TipSide;
   notice?: string;
@@ -200,7 +201,7 @@ function FooterButton({
           id="open-settings"
           size="icon"
           aria-label={label}
-          aria-pressed={pressed}
+          aria-current={open ? 'page' : undefined}
           aria-describedby={notice ? noticeId : undefined}
           tone="neutral"
           onClick={onClick}
@@ -230,7 +231,7 @@ export function SettingsButton({ actions, side }: Readonly<{ actions: WorkspaceA
     <FooterButton
       label="Settings"
       icon={<SettingsIcon />}
-      pressed={actions.settingsOpen}
+      open={actions.settingsOpen}
       onClick={() => actions.onSettings()}
       side={side}
       notice={notice || undefined}
