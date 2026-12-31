@@ -556,25 +556,25 @@ describe('pickers', () => {
     ).not.toHaveLength(0);
   });
 
-  test('a longer command output opens in the side panel, in mono with its lines, not in the composer', async () => {
+  test('a longer command output opens in the tab Terminal, in mono with its lines, not in the composer', async () => {
     const { user } = await openTask('t3');
     await user.type(composer(), '/context');
     await within(await screen.findByRole('listbox', { name: 'Commands' })).findByRole('option', { name: /^\/context/ });
     await user.keyboard('{Enter}');
     expect(composer().value).toBe('/context ');
     await user.keyboard('{Enter}');
-    const region = await screen.findByRole('region', { name: 'Output of /context' });
+    const region = await screen.findByRole('group', { name: 'Output of /context' });
     const out = within(region)
       .getByText(/^Context Usage/)
       .closest('pre')!;
     expect(out.textContent?.split('\n')).toHaveLength(4);
     expect(out.textContent).toContain('  · · · · · · · · · ·   ○ System Prompt     9.5k   (7%)');
     expect(screen.queryByText('Command result')).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Close command output' }));
-    await waitFor(() => expect(screen.queryByRole('region', { name: 'Output of /context' })).toBeNull());
+    await user.click(screen.getByRole('button', { name: 'Close terminal' }));
+    await waitFor(() => expect(screen.queryByRole('group', { name: 'Output of /context' })).toBeNull());
   });
 
-  test('beside the conversation, the output panel leaves the focus and Esc to the composer, and gives way to Changes', async () => {
+  test('beside the conversation, the output leaves the focus and Esc to the composer, and gives way to Changes', async () => {
     const happy = (window as unknown as { happyDOM: { setViewport: (v: { width: number; height: number }) => void } })
       .happyDOM;
     happy.setViewport({ width: 1440, height: 900 });
@@ -586,14 +586,15 @@ describe('pickers', () => {
         name: /^\/context/,
       });
       await user.keyboard('{Enter}{Enter}');
-      const region = await screen.findByRole('region', { name: 'Output of /context' });
-      expect(region.closest('aside')?.getAttribute('aria-label')).toBe('Command output');
+      const region = await screen.findByRole('group', { name: 'Output of /context' });
+      expect(region.closest('aside')?.getAttribute('aria-label')).toBe('Terminal');
+      expect(document.activeElement).toBe(composer());
       expect(screen.getByText('Output of /context is in the side panel.')).toBeTruthy();
       await user.keyboard('{Escape}');
-      expect(screen.getByRole('region', { name: 'Output of /context' })).toBe(region);
+      expect(screen.getByRole('group', { name: 'Output of /context' })).toBe(region);
       expect(document.activeElement).toBe(composer());
       await openFromMenu(user, /^Changes/);
-      await waitFor(() => expect(screen.queryByRole('region', { name: 'Output of /context' })).toBeNull());
+      await waitFor(() => expect(screen.queryByRole('group', { name: 'Output of /context' })).toBeNull());
       expect(await screen.findByRole('complementary', { name: 'Changes' })).toBeTruthy();
     } finally {
       happy.setViewport({ width: 1024, height: 768 });

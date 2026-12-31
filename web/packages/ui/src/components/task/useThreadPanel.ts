@@ -158,6 +158,14 @@ export function useThreadPanel({
     },
     [remember],
   );
+  /** The output of a `/command`. Who typed it goes on in the message field, so the panel leaves the focus there. */
+  const showResult = useCallback(
+    (output: CommandOutput) => {
+      remember();
+      setPanel((p) => ({ ...withOutput(p, output), focus: undefined }));
+    },
+    [remember],
+  );
   /** The owner's own terminal; again on it closes the panel. */
   const toggleTerminal = useCallback(() => {
     if (front === 'terminal' && panel.outputs.shown === null) return close();
@@ -249,6 +257,7 @@ export function useThreadPanel({
     showFile,
     closeFile,
     openOutput,
+    showResult,
     showOutput,
     toggleTerminal,
     /** A command runs in the owner's own terminal. */

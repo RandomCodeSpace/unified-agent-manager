@@ -315,7 +315,7 @@ export const Task = memo(function Task({
                   onRename={renameInHeader}
                   onSessionUpdate={onSessionUpdate}
                   answering={viewed ? null : answering}
-                  onCommandOutput={control.openOutput}
+                  onCommandOutput={control.showResult}
                   editing={editing?.sessionId === session.id && !viewed ? editing : null}
                   subagent={viewed}
                   onThread={backToThread}
