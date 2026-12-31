@@ -88,6 +88,9 @@ subject.
 | **The ring**, such as **42%** | See how full the context is. It opens the page [[guide/usage-and-budgets|Context and usage]] in the work column. |
 | **…** | Open the page **Agent and MCP servers**: the agent, the style, the skills and folders, the MCP servers and **Close conversation…**. |
 
+On a phone the ring has the place of **…**. **Agent and MCP servers** is then in the
+**Thread actions** menu.
+
 At the right are the branch, **Stop** while a turn runs, and Send.
 
 While the agent waits for you, the message box shows

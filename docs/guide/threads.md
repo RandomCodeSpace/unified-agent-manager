@@ -290,7 +290,7 @@ necessary.
 
 **Close conversation…** disconnects the Thread from Copilot and keeps
 everything. The next message opens it again. It is on the page **Agent and MCP servers**,
-which **…** below the message box opens.
+which **…** below the message box opens, or the **Thread actions** menu on a phone.
 
 ## Settle, archive, and delete
 

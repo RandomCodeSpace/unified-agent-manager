@@ -159,7 +159,8 @@ below the message that they belong to.
 - A press opens a row in its place, as a light card. One row at a time is open.
 - Back and Escape go one step back, and the focus goes to what opened the page. Work
   stays at its place behind it. A hidden column opens for the page and hides again.
-- On a phone the page fills the window.
+- On a phone the page fills the window. The message field has room for the ring alone, so
+  the menu of the thread has Agent and MCP servers.
 - What is closed draws and reads nothing. While the agent works, only the rows that
   change are drawn.
 - A part that a thread cannot change is a fact, not a control that is off.
