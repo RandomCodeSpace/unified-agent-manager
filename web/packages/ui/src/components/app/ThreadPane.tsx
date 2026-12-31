@@ -85,15 +85,16 @@ export const ThreadPane = memo(function ThreadPane({
   const { DetailsProvider, Task } = views;
   return (
     <>
-      <Drawn key={shown.id} session={shown} leaving={!selected}>
-        <DetailsProvider
-          session={shown}
-          active={!stale && connected}
-          connectionLost={connectionLost}
-          generation={generation}
-          versions={versions}
-          onAuthLost={onAuthLost}
-        >
+      <DetailsProvider
+        key={shown.id}
+        session={shown}
+        active={!stale && connected}
+        connectionLost={connectionLost}
+        generation={generation}
+        versions={versions}
+        onAuthLost={onAuthLost}
+      >
+        <Drawn session={shown} leaving={!selected}>
           <Task
             session={shown}
             project={project}
@@ -122,8 +123,8 @@ export const ThreadPane = memo(function ThreadPane({
             subagent={selected ? agentOf({ agentView }, shown.id) : null}
             onSubagent={onSubagent}
           />
-        </DetailsProvider>
-      </Drawn>
+        </Drawn>
+      </DetailsProvider>
       <Opened focusTask={focusTask} id={shown.id} here={here} locked={here && readOnly(shown)} />
     </>
   );
