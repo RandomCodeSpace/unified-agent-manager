@@ -38,9 +38,13 @@ const wordsOf = (button: Element) => {
 };
 /** The buttons that answer, in their order, and how much each one asks for a press. */
 export const answers = () =>
-  [...askForm().querySelectorAll('.nd-composer-own button')]
-    .map((b) => ({ name: wordsOf(b), weight: weightOf(b) }))
-    .filter(({ name }) => !/^(More actions|Stop|Attach files|Queue|Steer)/.test(name));
-/** What a button says beyond its words: the scope of a wider yes. */
-export const describedBy = (button: Element) =>
-  document.getElementById(button.getAttribute('aria-describedby') ?? '')?.textContent;
+  [...askForm().querySelectorAll('.nd-composer-answers button')].map((b) => ({
+    name: wordsOf(b),
+    weight: weightOf(b),
+  }));
+/** What a button says beyond its words, the scope of a wider yes: a text of its own, or the name of its place in the foot. */
+export function describedBy(button: Element) {
+  const id =
+    button.getAttribute('aria-describedby') ?? button.closest('[role="group"]')?.getAttribute('aria-labelledby');
+  return document.getElementById(id ?? '')?.textContent;
+}

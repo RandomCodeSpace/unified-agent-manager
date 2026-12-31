@@ -2,6 +2,8 @@ import { CodeBlock } from '@nodaic/ui';
 import { SquareSlash, SquareTerminal } from 'lucide-react';
 import type { ReactNode } from 'react';
 import type { CommandResult } from '../api';
+import type { ShellRequest } from '../lib/shellRisk';
+import { MarkedCommand } from './ask/MarkedCommand';
 import { BackgroundOutput } from './BackgroundOutput';
 import { Markdown } from './common';
 import { PanelHeader, useKeptScroll } from './ui/side-panel';
@@ -17,8 +19,8 @@ export interface CommandOutput {
   markdown: boolean;
   /** A background shell: the panel reads its output itself, in chunks, and `text` stays empty. */
   shell?: { sessionId: string; taskId: string };
-  /** The lines to mark: the text is then a command to read, with line numbers, and no output. */
-  marked?: number[];
+  /** What the text can do, with its lines: it is then a command to read, and no output. */
+  reasons?: ShellRequest['reasons'];
 }
 
 export const outputHeading = (output: CommandOutput): string => output.title ?? `/${output.name}`;
@@ -58,7 +60,7 @@ export function CommandOutputPanel({ output }: Readonly<{ output: CommandOutput 
   const scroller = useKeptScroll();
   const heading = outputHeading(output);
   const Icon = output.title ? SquareTerminal : SquareSlash;
-  const label = output.marked ? heading : `Output of ${heading}`;
+  const label = output.reasons ? heading : `Output of ${heading}`;
   return (
     // Marks the panel's content, so a close returns focus only when focus was in here.
     <div data-command-output="" className="contents">
@@ -88,17 +90,13 @@ export function CommandOutputPanel({ output }: Readonly<{ output: CommandOutput 
           <Markdown text={output.text} />
         ) : (
           // The box takes back most of the panel's edge, so a printed table keeps its columns.
-          <CodeBlock
-            translate="no"
-            variant="quiet"
-            copy="none"
-            // A break after a hyphen would misstate what a command does.
-            wrap={output.marked ? true : 'anywhere'}
-            lineNumbers={!!output.marked}
-            marked={output.marked}
-            code={output.text}
-            className="-mx-2"
-          />
+          <div className="-mx-2">
+            {output.reasons ? (
+              <MarkedCommand command={output.text} reasons={output.reasons} />
+            ) : (
+              <CodeBlock translate="no" variant="quiet" copy="none" wrap="anywhere" code={output.text} />
+            )}
+          </div>
         )}
       </div>
     </div>

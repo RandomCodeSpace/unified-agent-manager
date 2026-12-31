@@ -11,7 +11,7 @@ const CHOICES = ['The date of the file', 'The two owners', 'The unknown project'
 const fit = (page: Page) =>
   page.evaluate(() => {
     const options = [...document.querySelectorAll('form input[type="radio"]')].map((el) => el.closest('label')!);
-    const box = options[0].closest('[aria-label="Question"]')!.getBoundingClientRect();
+    const box = options[0].closest('.nd-composer-above')!.getBoundingClientRect();
     const whole = options.filter((el) => {
       const r = el.getBoundingClientRect();
       return r.top >= box.top - 1 && r.bottom <= box.bottom + 1;

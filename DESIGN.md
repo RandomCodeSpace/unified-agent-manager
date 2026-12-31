@@ -82,7 +82,7 @@ Each request of the agent has one form, on the message field: a permission, a ch
 form, a password, a link and a plan. From the top:
 
 - The head in orange says what it is and who asks, what it asks, and "1 of 3".
-- Then comes what to decide. Only this part scrolls, and the form takes at most 45% of
+- Then comes what to decide. Only this part scrolls, and it is never higher than 60% of
   the window. A long command has beside it what is dangerous, with its lines. A form
   has its fields in 3, 2 or 1 columns.
 - The text line is there while a text can answer or guide the turn.

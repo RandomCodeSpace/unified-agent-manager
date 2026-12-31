@@ -1,34 +1,37 @@
-// The lines of a command, with the ones in color that a person must look at. Apart, as few permissions need the view.
-import { CodeFiles, type CodeFilesControl, type CodeMark } from '@nodaic/ui';
-import { useMemo, type Ref } from 'react';
+// The lines of a command, with the ones in color that a person must look at.
+import { CodeBlock, type CodeFilesControl } from '@nodaic/ui';
+import { Suspense, type Ref } from 'react';
+import { lazyAgain } from '../../lib/lazyAgain';
 import type { ShellRequest } from '../../lib/shellRisk';
 
 /** The view shows files: the command is the only one, with this name. */
-const COMMAND = 'command';
+export const COMMAND = 'command';
 
-export function MarkedCommand({
-  command,
-  reasons,
-  control,
-}: Readonly<Pick<ShellRequest, 'command' | 'reasons'> & { control: Ref<CodeFilesControl> }>) {
-  const files = useMemo(() => [{ path: COMMAND, code: command }], [command]);
-  const marks = useMemo(
-    () =>
-      reasons.flatMap(({ words, lines }) =>
-        lines.map((line): CodeMark => ({ path: COMMAND, side: 'new', line, tone: 'attention', label: words })),
-      ),
-    [reasons],
-  );
+export interface MarkedCommandProps extends Pick<ShellRequest, 'command' | 'reasons'> {
+  /** With it, the view is low and scrolls by itself, and it can go to a line. Without it, it is as high as its lines. */
+  control?: Ref<CodeFilesControl>;
+}
+
+// Few pages show one, and the lines can be read before the view for them is there.
+const CommandLines = lazyAgain(() => import('./CommandLines').then((m) => ({ default: m.CommandLines })));
+
+export function MarkedCommand(props: Readonly<MarkedCommandProps>) {
   return (
-    <CodeFiles
-      translate="no"
-      label="Command"
-      heads={false}
-      wrap
-      className="max-h-60"
-      files={files}
-      marks={marks}
-      control={control}
-    />
+    <Suspense
+      fallback={
+        <CodeBlock
+          translate="no"
+          variant="quiet"
+          copy="none"
+          wrap
+          lineNumbers
+          label="Command"
+          code={props.command}
+          className={props.control ? 'max-h-60' : undefined}
+        />
+      }
+    >
+      <CommandLines {...props} />
+    </Suspense>
   );
 }

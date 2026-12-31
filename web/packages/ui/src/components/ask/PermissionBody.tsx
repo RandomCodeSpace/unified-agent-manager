@@ -12,9 +12,9 @@ import { Note, useApp } from '../common';
 import { DirectoryAccess } from '../DirectoryAccess';
 import { assistedNote } from '../interactions/permission';
 import { Button } from '../ui/button';
+import { COMMAND, MarkedCommand } from './MarkedCommand';
 import type { Asking } from '../composer/shared';
 
-const MarkedCommand = lazyAgain(() => import('./MarkedCommand').then((m) => ({ default: m.MarkedCommand })));
 const InlinePatch = lazyAgain(() => import('../changes/fileView').then((m) => ({ default: m.InlinePatch })));
 
 export function PermissionBody({
@@ -139,7 +139,7 @@ function Command({
                   title: 'The command that waits',
                   text: command,
                   markdown: false,
-                  marked: [...new Set(reasons.flatMap((r) => r.lines))],
+                  reasons,
                 })
               }
             >
@@ -165,7 +165,7 @@ function Command({
                           variant="link"
                           quiet
                           aria-label={`${reason.words}: show line ${line}`}
-                          onClick={() => view.current?.goTo('command', line)}
+                          onClick={() => view.current?.goTo(COMMAND, line)}
                         >
                           {line}
                         </Button>
@@ -181,13 +181,7 @@ function Command({
           </ul>
         )}
       </div>
-      <Suspense
-        fallback={
-          <CodeBlock translate="no" variant="quiet" copy="none" wrap lineNumbers label="Command" code={command} />
-        }
-      >
-        <MarkedCommand command={command} reasons={reasons} control={view} />
-      </Suspense>
+      <MarkedCommand command={command} reasons={reasons} control={view} />
     </div>
   );
 }

@@ -3,7 +3,7 @@
 // yes at the place of Send. This file alone fills them; what a kind of request asks is in ../ask.
 
 import type { ComposerAsk } from '@nodaic/chat';
-import { CodeBlock, Menu, MenuSubmenu, Row, RowList, ScrollArea, Text } from '@nodaic/ui';
+import { CodeBlock, Menu, MenuSubmenu, Row, RowList, ScrollArea, Separator, Text } from '@nodaic/ui';
 import { CircleX, Ellipsis, ShieldCheck, SlidersHorizontal } from 'lucide-react';
 import { useEffect, useId, useRef, type KeyboardEvent, type ReactElement, type ReactNode } from 'react';
 import { cn } from '../../lib/cn';
@@ -140,7 +140,12 @@ function AskQuestion({
         </Text>
       )}
       {asking.kind === 'question' && !permitted && <Note>This agent does not take answers from here.</Note>}
-      {others.length > 0 && <Others others={others} place={session} onOpen={requests.show} />}
+      {others.length > 0 && (
+        <>
+          <Separator />
+          <Others others={others} place={session} onOpen={requests.show} />
+        </>
+      )}
       <KeptDraftLine kept={kept} busy={busy} disabled={!!busy || locked} />
     </div>
   );

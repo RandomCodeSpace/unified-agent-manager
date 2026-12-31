@@ -41,6 +41,9 @@ const codeOf = (block: Element) => {
   for (const number of copy.querySelectorAll('.nd-line-number')) number.remove();
   return copy.textContent;
 };
+/** The lines of the view that marks some of them. */
+const lines = (place: Element) =>
+  [...place.querySelectorAll('.nd-listing-line .nd-listing-text')].map((line) => line.textContent);
 const commandText = () => codeOf(ask().getByRole('group', { name: 'Command' }));
 const button = (name: string) => ask().getByRole('button', { name });
 /** The words of the head of the field. */
@@ -61,7 +64,7 @@ test('a write request shows its change as a diff: no git headers, and the path o
 
 test('a write with no text hunk still names its path once, without headers', async () => {
   await openAsk({ ...write, detail: `${PATH}\n\ndiff --git a${PATH} b${PATH}\nnew file mode 100644\n` });
-  const text = ask().getByRole('region', { name: 'Question' }).textContent;
+  const text = askForm().querySelector('[data-request]')!.textContent;
   expect(text).not.toContain('diff --git');
   expect(text.split(PATH).length - 1).toBe(1);
 });
@@ -112,18 +115,17 @@ test('a long command names what is dangerous in it with its lines, and a press o
   expect(reasons[0]).toContain('Deletes files');
   expect(reasons[0]).toContain('rm -f ~/.zcompdump*');
   expect(reasons[1]).toContain('Changes file permissions');
-  const shown: Element[] = [];
-  vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(function (this: Element) {
-    shown.push(this);
-  });
+  await waitFor(() => expect(lines(askForm())).toEqual(command.split('\n')));
   await user.click(button('Changes file permissions: show line 4'));
-  expect(codeOf(shown.at(-1)!).trim()).toBe('chmod 0644 ~/.zshrc');
+  await waitFor(() =>
+    expect(askForm().querySelector('.nd-listing-line[aria-current]')?.textContent).toContain('chmod 0644 ~/.zshrc'),
+  );
   // A line is no answer.
   expect(ask().getByText('Deletes files')).toBeTruthy();
   // The right column has all of it, with the same lines marked.
   await user.click(button('Read it in the right column'));
   const reader = await screen.findByRole('region', { name: 'The command that waits' });
-  expect(codeOf(reader.querySelector('pre')!)).toBe(command);
+  await waitFor(() => expect(lines(reader)).toEqual(command.split('\n')));
   // The message field still asks.
   expect(button('Allow once')).toBeTruthy();
 });
@@ -185,8 +187,9 @@ const question = (text: string, choices: string[]): Interaction => ({
 test('the question has the weight of a title, and what it explains reads as text', async () => {
   const strong = async (text: string) => {
     const { unmount } = await openAsk(question(text, ['Yes', 'No']));
-    const area = ask().getByRole('region', { name: 'Question' });
-    const titles = [...area.querySelectorAll('[data-strong]')].map((el) => el.textContent);
+    const titles = [...askForm().querySelector('[data-request]')!.querySelectorAll('[data-strong]')].map(
+      (el) => el.textContent,
+    );
     // All of it names the choices.
     const names = document.getElementById(ask().getByRole('radiogroup').getAttribute('aria-labelledby')!)!;
     expect(names.textContent).toContain('arm64');
@@ -208,10 +211,8 @@ test('a choice is named by its words alone, its inline code shows as code, and t
   const row = radio.closest('label')!;
   expect(row.querySelector('code')?.textContent).toBe('w1-probe.txt');
   expect(row.textContent).not.toContain('`');
-  // A key can scroll the area that has them.
-  const scroller = ask().getByRole('region', { name: 'Question' });
-  expect(scroller.contains(row)).toBe(true);
-  expect(scroller.tabIndex).toBe(0);
+  // The box of the field that scrolls has them.
+  expect(askForm().querySelector('.nd-composer-above')!.contains(row)).toBe(true);
 });
 
 test('No stands first, then the wider yes, and Allow once last as the primary, whatever the order of the provider', async () => {
@@ -242,7 +243,7 @@ test('two wider grants are told apart: each scope has the words of its button', 
   await openAsk({ ...read, options: [once, sessionWide, here, deny] });
   expect(answers().map((b) => b.name)).toEqual(['Deny', 'Allow in this session', 'Always allow here', 'Allow once']);
   expect(describedBy(button('Always allow here'))).toBe(
-    'Allow in this session: every file read. Always allow here: Saved for this project.',
+    'Allow in this session: every file read\nAlways allow here: Saved for this project.',
   );
 });
 
@@ -252,7 +253,7 @@ test('a scope that is too long for the foot stands above the text field, whole',
   await openAsk(shell('tool-0', { options: [once, { id: 'approve_session', label: 'Allow them', hint }, deny] }));
   const scope = `In this session: every ${names} command`;
   expect(describedBy(button('Allow in this session'))).toBe(scope);
-  expect(ask().getByRole('region', { name: 'Question' }).textContent).toContain(scope);
+  expect(askForm().querySelector('[data-request]')!.textContent).toContain(scope);
 });
 
 test('without a wider grant there is no scope note; Deny is neutral, not red', async () => {

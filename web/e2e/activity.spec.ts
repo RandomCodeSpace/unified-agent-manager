@@ -125,9 +125,9 @@ test('the live line under an answered question keeps its words and its gap', asy
   await startThread(page, project, 'read then ask');
   await page.getByRole('button', { name: 'Allow once' }).click();
   await expect(threadState(page, 'Needs answer')).toBeVisible();
-  // While the question waits on the owner the turn has no live line: the question says what waits.
+  // While the question waits on the owner, its head stands in the place of the live line.
   const counts = liveLine(page);
-  await expect(counts).toHaveCount(0);
+  await expect(counts).toHaveText(/^Question/);
 
   await page.getByRole('radio', { name: 'Spaces Recommended' }).click();
   await page.getByRole('button', { name: 'Answer', exact: true }).click();
@@ -136,6 +136,7 @@ test('the live line under an answered question keeps its words and its gap', asy
   await expect(question).toContainText('Spaces (Recommended)');
   // The turn goes on: it ends in its live line again, one row, its words never cut to an ellipsis.
   await expect(counts).toBeVisible();
+  await expect(counts).not.toHaveText(/^Question/);
   await expect(conversation(page).getByText(/^Working/)).toHaveCount(0);
   await expect(conversation(page).getByText('Spaces then.')).toBeHidden();
   expect(await counts.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);

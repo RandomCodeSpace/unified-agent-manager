@@ -93,8 +93,8 @@ At the right are the branch, **Stop** while a turn runs, and Send.
 While the agent waits for you, the message box shows
 [[guide/approvals-and-safety#Approvals and questions|its request]], and the row has the
 answers instead: **⋯**, **Attach** and **Stop** at the left, then no, and yes at the
-place of Send. For a permission, the files and the permissions are in **⋯**. The other
-buttons come back after the answer.
+place of Send. For a permission, **⋯** also has the permissions. The other buttons come
+back after the answer.
 
 - **Two colours warn you.** **Allow all** and **Autopilot** have the attention colour.
   The ring changes its colour from 80%.

@@ -7,7 +7,7 @@ import * as data from '../../src/mock/data';
 import { COMPOSER_FORM } from '../../src/components/composer/shared';
 import { ARRIVAL_GUARD_MS } from '../../src/lib/arrivalGuard';
 import { PHONE } from '../../src/lib/phone';
-import { checked, composer, log, openTask, readIt, renderApp, said } from './render';
+import { checked, composer, log, off, openTask, readIt, renderApp, said } from './render';
 
 /** The composer's surface, where the question sits (the transcript's question block repeats the text once answered). */
 const box = () => within(document.getElementById(COMPOSER_FORM)!);
@@ -240,11 +240,11 @@ describe('answering from the composer', () => {
     expect(mock.received[0].body.answers).toEqual([['linux only']]);
   });
 
-  test('files cannot go with an answer: there is no Attach and a file is refused', async () => {
+  test('files cannot go with an answer: Attach is off and a file is refused, with the reason', async () => {
     const { user, mock } = await openTask('t16');
-    expect(box().queryByRole('button', { name: /^Attach files/ })).toBeNull();
+    expect(off(box().getByRole('button', { name: 'Attach files' }))).toBe(true);
     await user.upload(document.querySelector<HTMLInputElement>('form input[type="file"]')!, textFile());
-    expect(await screen.findByRole('alert')).toHaveProperty('textContent', 'Answer the question first.');
+    expect(await box().findByText('Answer the question first.')).toBeTruthy();
     expect(box().queryByRole('button', { name: 'Remove build.log' })).toBeNull();
     expect(mock.received).toEqual([]);
   });
@@ -260,8 +260,7 @@ describe('answering from the composer', () => {
     localStorage.setItem('uam.draft.t16', JSON.stringify({ text: 'later', files: [], attachments: [draftImage] }));
     const { user, mock } = await openTask('t16');
     expect(box().queryByRole('button', { name: 'Remove draft.png' })).toBeNull();
-    const attach = box().getByRole('button', { name: /^Attach files/ });
-    expect(attach.getAttribute('aria-disabled')).toBeNull();
+    expect(off(box().getByRole('button', { name: 'Attach files' }))).toBe(false);
     const input = document.querySelector<HTMLInputElement>('form input[type="file"]')!;
     expect(input.accept).toBe('image/png');
     fireEvent.paste(composer(), { clipboardData: { files: [textFile()], getData: () => '' } });
@@ -575,9 +574,10 @@ describe('a form of several questions', () => {
   }
   const radio = (choice: string) => box().getByRole('radio', { name: said(choice) });
   const note = () => box().getByRole('textbox', { name: /Anything the commit message/ });
-  /** The area of the questions, as a page has it: 200 px of 600 show. */
+  /** The box that scrolls the questions, as a page has it: 200 px of 600 show. */
   function lowWindow() {
-    const area = box().getByRole('region', { name: 'Question' });
+    const area = document.querySelector<HTMLElement>(`#${COMPOSER_FORM} > .nd-composer-above`)!;
+    area.style.overflowY = 'auto';
     let top = 0;
     Object.defineProperties(area, {
       scrollHeight: { value: 600 },
@@ -679,7 +679,8 @@ describe('a form of several questions', () => {
     seedForm();
     const { user, mock } = await openSeveral();
     radio('Rebase onto main (Recommended)').focus();
-    await user.keyboard('{ArrowDown}');
+    // They stand beside each other.
+    await user.keyboard('{ArrowRight}');
     expect(checked(radio('Merge main into the branch'))).toBe('true');
     expect(checked(radio('staging (Recommended)'))).toBe('true');
     expect(mock.received).toEqual([]);

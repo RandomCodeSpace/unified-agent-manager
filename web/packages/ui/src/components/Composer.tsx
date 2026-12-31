@@ -411,8 +411,9 @@ function ComposerView({
             ? ''
             : undefined
         }
-        // The line of buttons folds by the width of the composer: a phone's, or a conversation's beside a panel.
-        className="@container/toolbar focus:outline-none"
+        // The line of buttons folds by the width of the composer: a phone's, or a conversation's beside a panel. The second
+        // name is the one that the form of a request has in Nodaic.
+        className="[container:toolbar_nd-composer/inline-size] focus:outline-none"
         raised
         live={head}
         value={subagent ? '' : text}
