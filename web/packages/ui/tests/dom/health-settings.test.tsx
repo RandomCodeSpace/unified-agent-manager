@@ -71,6 +71,14 @@ describe('Settings → Health', () => {
     expect(read).toHaveBeenCalledOnce();
   });
 
+  test('a button that opens another page leaves the focus on that page in the list', async () => {
+    const check = { name: 'Backup', state: 'look', text: 'There is no backup.', page: 'features' } as const;
+    const { user, page } = await show({ health: async () => health({ checks: [check] }) });
+    await user.click((await finding(page, 'Backup')).getByRole('button', { name: 'Open Features' }));
+    await openPage('Features');
+    expect(document.activeElement).toBe(await pageRow('Features'));
+  });
+
   test('Check again runs the checks once more and keeps the last ones on the screen meanwhile', async () => {
     let done: (h: Health) => void = () => {};
     const read = vi.fn<() => Promise<Health>>().mockResolvedValueOnce(health());

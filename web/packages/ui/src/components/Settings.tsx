@@ -115,6 +115,11 @@ export function SettingsView({
     // Only when the view opens, or the list of a phone comes back: a press in the list leaves the focus there.
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [!page, wide]);
+  useEffect(() => {
+    // A button of one page that opened another one is gone, and the focus with it.
+    if (wide && document.activeElement === document.body)
+      frame.current?.querySelector<HTMLElement>(`[data-settings-page="${page}"]`)?.focus({ preventScroll: true });
+  }, [page, wide]);
   function open(to: SettingsPlace) {
     setQuery('');
     setFound(to.setting ? to : null);
