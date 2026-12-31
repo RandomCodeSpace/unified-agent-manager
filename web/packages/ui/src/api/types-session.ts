@@ -258,6 +258,8 @@ export interface SessionSummary {
   event_at?: string;
   created_at: string;
   updated_at: string;
+  /** When the owner last sent, answered, resumed or moved something here: the list's order. Absent from an older instance. */
+  owner_at?: string;
   capabilities: Capabilities;
 }
 

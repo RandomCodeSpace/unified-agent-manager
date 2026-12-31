@@ -45,7 +45,9 @@ func (m *Manager) checkHolder(s *webSession) error {
 	held, err := m.holders(m.ctx, prov, []string{convID})
 	s.op.Lock()
 	m.mu.Lock()
-	changed, removed, closed := s.key() != key || s.gen != gen || s.stop.seq != stop, s.removed, m.closed
+	now := s.key()
+	now.ownerAt = key.ownerAt // one more message of the owner changes nothing here
+	changed, removed, closed := now != key || s.gen != gen || s.stop.seq != stop, s.removed, m.closed
 	m.mu.Unlock()
 	switch {
 	case closed:

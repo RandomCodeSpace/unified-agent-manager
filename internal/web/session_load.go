@@ -106,7 +106,7 @@ func (s *webSession) loadSaved(key string, saved json.RawMessage, v any) {
 
 func sessionFromRecord(rec store.SessionRecord) *webSession {
 	s := newSession(rec.ID, rec.Agent, rec.Name, rec.Workdir, rec.ProviderSessionID, rec.CreatedAt)
-	s.updatedAt = rec.LastSeenAt
+	s.updatedAt, s.ownerAt = rec.LastSeenAt, time.Time{}
 	if rec.Mode == store.ModeYolo || rec.Mode == store.ModeAssisted {
 		s.mode = rec.Mode
 	}
@@ -198,6 +198,7 @@ func sessionFromRecord(rec store.SessionRecord) *webSession {
 		if !web.UpdatedAt.IsZero() {
 			s.updatedAt = web.UpdatedAt
 		}
+		s.ownerAt = web.OwnerAt
 		if s.stage == StageActive {
 			// Nothing is sent again without the owner seeing it: the queue
 			// waits, paused, until they resume or clear it. What waited to
@@ -232,6 +233,9 @@ func sessionFromRecord(rec store.SessionRecord) *webSession {
 	}
 	if s.updatedAt.IsZero() {
 		s.updatedAt = s.createdAt
+	}
+	if s.ownerAt.IsZero() { // of a version that did not keep it
+		s.ownerAt = s.updatedAt
 	}
 	return s
 }

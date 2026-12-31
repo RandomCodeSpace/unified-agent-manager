@@ -477,7 +477,7 @@ export function matchesTask(task: SessionSummary, project: Project, query: strin
   return words.every((word) => text.includes(word));
 }
 
-/** Matches newest first. Active pins stay above every Project filter; explicit searches respect the filter. */
+/** Matches, the one the owner touched last first. Active pins stay above every Project filter; explicit searches respect the filter. */
 export function sidebarTasks(
   projects: Project[],
   sessions: SessionSummary[],
@@ -492,7 +492,7 @@ export function sidebarTasks(
       const project = visible.get(task.project_id);
       return !!project && matchesTask(task, project, query);
     })
-    .sort(byActivity);
+    .sort(byOwnerAction);
 }
 
 export interface ThreadBranch {
@@ -574,4 +574,11 @@ export function settledChildren(sessions: readonly SessionSummary[]): ReadonlyMa
 
 /** Latest activity first (`updated_at` moves on durable state, item and queue changes, not on viewing), then newest first. */
 export const byActivity = (a: SessionSummary, b: SessionSummary): number =>
-  b.updated_at.localeCompare(a.updated_at) || b.created_at.localeCompare(a.created_at);
+  latest(a.updated_at, b.updated_at) || latest(a.created_at, b.created_at);
+
+/** The Thread where the owner did something last first, so that no row moves by itself while agents work. */
+const byOwnerAction = (a: SessionSummary, b: SessionSummary): number =>
+  latest(a.owner_at ?? a.updated_at, b.owner_at ?? b.updated_at) || latest(a.created_at, b.created_at);
+
+/** RFC 3339 in one zone compares as plain text, which costs a tenth of localeCompare. */
+const latest = (a: string, b: string): number => (a < b ? 1 : a > b ? -1 : 0);

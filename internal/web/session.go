@@ -87,6 +87,10 @@ type webSession struct {
 	convID      string
 	createdAt   time.Time
 	updatedAt   time.Time
+	// ownerAt is when the owner last did something here: the order of the
+	// list of Threads, which must not move while agents work. It is set
+	// before the change that follows, which publishes and saves it.
+	ownerAt time.Time
 	// base is the state of the turn or the conversation, which state joins
 	// with what waits for the owner. detail says more of it, and failKind is
 	// the provider's category for the error in detail
@@ -228,7 +232,7 @@ type persistKey struct {
 	turn, detail, name, convID, reqID, reqStatus, commandLedger, projectID, model, effort, contextSize, title, stage string
 	mode                                                                                                             store.Mode
 	modeInherited                                                                                                    bool
-	settledAt, archivedAt                                                                                            time.Time
+	settledAt, archivedAt, ownerAt                                                                                   time.Time
 	settledBy                                                                                                        string
 	reqError                                                                                                         string
 	outcome                                                                                                          string
@@ -245,12 +249,12 @@ type persistKey struct {
 }
 
 // activity is k without what the Task did not do: its settings, the outcome
-// line, which only follows the turn state, the branch taking the title, and
-// a subagent starting or ending.
+// line, which only follows the turn state, the branch taking the title, a
+// subagent starting or ending, and when the owner last acted.
 func (k persistKey) activity() persistKey {
 	k.model, k.effort, k.contextSize, k.agent, k.style, k.skills = "", "", "", "", "", ""
 	k.mode, k.modeInherited, k.budget = "", false, store.Budget{}
-	k.outcome, k.place, k.work = "", store.WebPlace{}, nil
+	k.outcome, k.place, k.work, k.ownerAt = "", store.WebPlace{}, nil, time.Time{}
 	return k
 }
 
@@ -261,7 +265,7 @@ func newSession(id, provider, name, workdir, convID string, created time.Time) *
 	}
 	return &webSession{
 		id: id, provider: provider, name: name, workdir: workdir, realWorkdir: real, convID: convID,
-		createdAt: created, updatedAt: created, base: StateIdle, mode: store.ModeSafe, turn: threadTurn{activeTiming: -1},
+		createdAt: created, updatedAt: created, ownerAt: created, base: StateIdle, mode: store.ModeSafe, turn: threadTurn{activeTiming: -1},
 		items: threadItems{index: map[string]int{}}, asks: threadAsks{index: map[string]*interaction{}}, subagents: threadSubagents{index: map[string]*agentapi.Subagent{}},
 	}
 }
@@ -342,7 +346,7 @@ func (s *webSession) durableState() string {
 
 func (s *webSession) key() persistKey {
 	k := persistKey{timingRevision: s.turn.timingRevision, turn: s.durableState(), detail: s.detail, name: s.name, convID: s.convID, projectID: s.projectID, model: s.model, effort: s.effort, contextSize: s.contextSize, agent: s.agent, style: s.style, skills: skillsKey(s.skills.choice), title: s.title, mode: s.mode, modeInherited: s.modeChange.inherited,
-		stage: s.stage, settledAt: s.settle.at, archivedAt: s.archivedAt, settledBy: s.settle.by, outcome: s.assist.outcome, stopReason: s.stop.code, failKind: s.failKind, retry: s.retry.pending, budget: s.budget.limit}
+		stage: s.stage, settledAt: s.settle.at, archivedAt: s.archivedAt, ownerAt: s.ownerAt, settledBy: s.settle.by, outcome: s.assist.outcome, stopReason: s.stop.code, failKind: s.failKind, retry: s.retry.pending, budget: s.budget.limit}
 	if s.budget.handoff != nil {
 		k.handoff = *s.budget.handoff
 	}

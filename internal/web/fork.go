@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
@@ -38,11 +39,11 @@ func forkMatches(lineage store.ForkLineage, source string, req ForkRequest) bool
 }
 
 // forkKey is what must stay the same while s's record is read for a branch:
-// all that is saved but the title and the name, which say nothing about the
-// record. The title of a first turn often comes just then.
+// all that is saved but the title, the name and the owner's time, which say
+// nothing about the record. The title of a first turn often comes just then.
 func (s *webSession) forkKey() persistKey {
 	k := s.key()
-	k.title, k.name = "", ""
+	k.title, k.name, k.ownerAt = "", "", time.Time{}
 	return k
 }
 

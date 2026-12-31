@@ -655,6 +655,9 @@ type WebState struct {
 	CommandResult      json.RawMessage `json:"command_result,omitempty"`
 	CommandSubmissions json.RawMessage `json:"command_submissions,omitempty"`
 	UpdatedAt          time.Time       `json:"updated_at"`
+	// OwnerAt is when the owner last did something in the session: its place
+	// in the list. Records of older versions have none.
+	OwnerAt time.Time `json:"owner_at,omitzero"`
 	// Detail is a sanitized, short explanation of the state (usually an error).
 	Detail string `json:"detail,omitempty"`
 	// ProjectID is the WebProject the session (a Task) belongs to.

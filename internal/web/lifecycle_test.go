@@ -373,7 +373,7 @@ func TestSettledAndArchivedTasksAreReadOnly(t *testing.T) {
 	wantConflict(t, "rename an archived task", errOf(m.Rename(sum.ID, "again")), "the thread is archived")
 }
 
-func errOf2(_ Submission, err error) error { return err }
+func errOf2[T any](_ T, err error) error { return err }
 
 func TestStagesSurviveRestart(t *testing.T) {
 	t.Parallel()

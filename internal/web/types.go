@@ -409,6 +409,10 @@ type SessionSummary struct {
 	Pending       int       `json:"pending"`
 	CreatedAt     time.Time `json:"created_at"`
 	UpdatedAt     time.Time `json:"updated_at"`
+	// OwnerAt is when the owner last sent, answered, resumed or moved
+	// something here; a Thread that another one started has its creator's
+	// until then. The list of Threads is in this order.
+	OwnerAt time.Time `json:"owner_at,omitzero"`
 	// Capabilities come from the provider so the browser can hide controls
 	// the provider does not really support.
 	Capabilities agentapi.Capabilities `json:"capabilities"`

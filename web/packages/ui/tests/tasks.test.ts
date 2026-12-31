@@ -387,6 +387,22 @@ test('the Task list puts the latest activity first whatever the state, newest fi
   );
 });
 
+test('the Thread list follows what the owner did last, not what agents do', async () => {
+  const { sidebarTasks } = await import('../src/lib/tasks.ts');
+  const projects = [{ id: 'p1', name: 'P', dir: '/p' }];
+  const at = (hour: number) => `2026-10-05T${String(hour).padStart(2, '0')}:00:00Z`;
+  const list = [
+    s('works', 'p1', at(1), { state: 'working', updated_at: at(12), owner_at: at(5) }),
+    s('older-instance', 'p1', at(1), { state: 'completed', updated_at: at(7) }),
+    s('answered', 'p1', at(1), { state: 'working', updated_at: at(8), owner_at: at(8) }),
+    s('child', 'p1', at(6), { state: 'working', updated_at: at(11), owner_at: at(5) }),
+  ];
+  assert.deepEqual(
+    sidebarTasks(projects, list, null).map((t) => t.id),
+    ['answered', 'older-instance', 'child', 'works'],
+  );
+});
+
 test('a Task row says in plain words what it needs or how it stands', async () => {
   const { taskNeed, taskStatus } = await import('../src/lib/tasks.ts');
   const now = Date.parse('2026-10-01T12:00:00Z');

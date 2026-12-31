@@ -47,6 +47,9 @@ func (m *Manager) SteerQueued(id, reqID string) (err error) {
 			m.logThread(id, "message not sent now", "request", reqID, "by", "owner", "reason", feature.Reason(err))
 		}
 	}()
+	m.mu.Lock()
+	s.ownerAt = m.now()
+	m.mu.Unlock()
 	if started, err := m.startNow(s, reqID); started || err != nil {
 		return err
 	}
