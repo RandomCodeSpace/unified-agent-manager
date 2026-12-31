@@ -140,6 +140,9 @@ export function startsAfter(sessions: readonly SessionSummary[], projectId: stri
     .sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at));
 }
 
+/** The service judged its work done, and it is not put away yet. */
+export const canSettle = (s: SessionSummary): boolean => !!s.settle_suggestion && !readOnly(s);
+
 /** Whether a Thread's last turn ended unseen and asks nothing: Home's Ready for you, unless the Thread that started it reports for it. */
 export function endedUnread(s: SessionSummary): boolean {
   return !!s.unread && !s.retry && !s.waiting && !readOnly(s) && !needsYouNow(s) && !isWorkingThread(s);
