@@ -1,21 +1,9 @@
-import type { PermissionMode } from '../../api';
 import { ASSISTED_RISKS, PERMISSION_LABEL, RISKS, UNKNOWN_RISK, type ComposerTask } from './shared';
 import type { NextSettings } from './useNextSettings';
 
-/** The tone of a permission that lets something through without asking; Safe has none. */
-const PERMISSION_TONE: Partial<Record<PermissionMode | 'unknown', string>> = {
-  unknown: 'text-warning',
-  yolo: 'text-attention',
-  assisted: 'text-body',
-};
-
 const capital = (m: string) => m.charAt(0).toUpperCase() + m.slice(1);
 
-/**
- * What the permission button says: a shield and the permission, then what changes how freely the agent works. The words
- * with a `tone` (Allow all, Autopilot, an unread mode; quieter, Assisted and what is allowed for this session) also stay
- * in a narrow row and beside a question, where Safe leaves its shield alone.
- */
+/** What the button of the model menu says of the permission, and of what changes how freely the agent works. */
 export function permissionFace(
   { session }: ComposerTask,
   { mode, modeUnknown, autopilot, autopilotOffered }: NextSettings,
@@ -41,26 +29,18 @@ export function permissionFace(
         : executionKnown && last !== 'autopilot'
           ? capital(last)
           : '';
-  const words: { text: string; tone?: string; autopilot?: boolean }[] = [
-    { text: permission, tone: PERMISSION_TONE[modeUnknown ? 'unknown' : mode] },
-    // A stale reading says "was Autopilot" in its place.
-    ...(autopilot && !execution ? [{ text: 'Autopilot', tone: 'text-attention', autopilot: true }] : []),
-    ...(execution
-      ? [{ text: execution, tone: stale ? 'text-warning' : undefined, autopilot: last === 'autopilot' }]
-      : []),
-    ...(allowed ? [{ text: `${allowed} allowed`, tone: 'text-body' }] : []),
-  ];
+  /** Autopilot, or another mode that it works in; none while it waits for each message. */
+  const work =
+    autopilot || execution
+      ? { text: execution || 'Autopilot', stale, autopilot: autopilot || last === 'autopilot' }
+      : undefined;
   return {
-    words,
-    text: words.map((w) => w.text).join(' · '),
     permission,
     /** How many requests are allowed for this session. */
     allowed,
-    /** Autopilot, or another mode that it works in; none while it waits for each message. */
-    work:
-      autopilot || execution
-        ? { text: execution || 'Autopilot', stale, autopilot: autopilot || last === 'autopilot' }
-        : undefined,
+    work,
+    /** It works with less than a question for each step, or that is not known: the button stays in sight beside a request. */
+    risky: modeUnknown || mode !== 'safe' || allowed > 0 || !!work?.autopilot || !!work?.stale,
     executionChoice,
     risk: modeUnknown
       ? UNKNOWN_RISK

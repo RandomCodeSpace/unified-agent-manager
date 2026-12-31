@@ -13,7 +13,7 @@ export function useTokenNames(text: string): string {
 /**
  * Takes the tokens out of a text box as if the owner typed their names, so that the box's own undo gives them back.
  * `put` sets the text where the browser refuses that. The caret stays at its place in the words, and the focus goes to
- * the box, also when it has no token (it is on another tab of a form).
+ * the box.
  */
 export function takeOutOf(box: HTMLTextAreaElement, put: (text: string, caret: number) => void) {
   box.focus();
@@ -48,8 +48,12 @@ export function useComposerTokens({
   return {
     names,
     takeOut: () => {
+      // The fields of a form keep their text in the picks. The focus goes to the first one that changes.
+      const fields = box.form.current?.querySelectorAll<HTMLInputElement>('[data-request] :is(input, textarea)') ?? [];
+      const field = [...fields].find((one) => findTokens(one.value).length);
       picks.retype((text) => takeOut(text, 0).text);
-      if (box.textarea.current) takeOutOf(box.textarea.current, updateText);
+      if (field) field.focus();
+      else if (box.textarea.current) takeOutOf(box.textarea.current, updateText);
     },
   };
 }

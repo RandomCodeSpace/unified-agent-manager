@@ -126,7 +126,7 @@ async function threadWithChanges(
   };
   model.toolRound('edit the readme', [edit], 'README.md is edited. See the [docs](https://example.com).');
   await startThread(page, project, 'edit the readme');
-  await conversation(page).getByRole('button', { name: 'Allow once' }).click();
+  await page.getByRole('button', { name: 'Allow once' }).click();
   await expect(threadState(page, 'Finished')).toBeVisible();
   await expect(page.getByRole('button', { name: /^Changes.*1 file/ }).first()).toBeVisible();
 }
@@ -190,7 +190,7 @@ test.describe('to a finger', () => {
     await uploadsDone(page);
     await accessible(page, page.locator('body'));
     await send(page, 'hold the turn');
-    await expect(conversation(page).getByRole('button', { name: 'Allow once' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Allow once' })).toBeVisible();
     await page.getByRole('textbox', { name: 'Message' }).fill('then this');
     await sendBy(page, 'After this turn');
     await expect(page.getByRole('button', { name: '1 waiting' })).toBeVisible();

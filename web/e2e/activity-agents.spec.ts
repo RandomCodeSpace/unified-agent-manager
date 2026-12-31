@@ -362,7 +362,7 @@ test('plan review: Plan ready asks for an answer, feedback revises the plan, and
   await page.getByRole('textbox', { name: 'Your answer' }).fill('also add a test');
   const revised = conversation(page).getByText('Plan revision requested · - Add hello.sh also add a test');
   await enterOnRequest(page, (timeout) => expect(revised).toBeVisible({ timeout }));
-  await expect(composer.getByText('- Add hello.sh and a test')).toBeVisible();
+  await expect(composer.getByText('- Add hello.sh and a test').filter({ visible: true })).toHaveCount(1);
   await composer.getByRole('button', { name: 'Read plan' }).click();
   await expect(reader.getByText('Revision 2')).toBeVisible();
   await reader.getByRole('button', { name: 'Show changes' }).click();

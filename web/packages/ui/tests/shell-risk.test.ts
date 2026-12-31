@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { commandRisk, riskyLine, shellRisk } from '../src/lib/shellRisk.ts';
+import { commandRisk, isRisky, riskyLine, shellRequest, shellRisk } from '../src/lib/shellRisk.ts';
 
 const roots = ['/work/project'];
 
@@ -48,4 +48,46 @@ test('the most telling line of a long command is named with its number', () => {
   assert.deepEqual(riskyLine(command, roots), { text: 'rm -f ~/.cache', line: 3, of: 4 });
   assert.deepEqual(riskyLine('cat /etc/hosts', roots), { text: 'cat /etc/hosts', line: 1, of: 1 });
   assert.equal(riskyLine('go test ./...', roots), null);
+});
+
+test('each reason names its lines, each line once', () => {
+  const command = [
+    'set -eu',
+    'rm a && rm b',
+    'printf x > one.txt',
+    '# nothing here',
+    '  rm -f c',
+    'cat <<END > two.txt',
+    'END',
+  ].join('\n');
+  assert.deepEqual(shellRequest(command, roots).reasons, [
+    { words: 'Deletes files', lines: [2, 5] },
+    { words: 'Writes to a file', lines: [3, 6] },
+  ]);
+});
+
+test('the parts of a request are apart: the command, what Copilot warns about, and why it leaves the sandbox', () => {
+  const both = shellRequest(
+    'make\n\nWarning: rm is large\n\nRequests to run outside the sandbox. It needs the network',
+    roots,
+  );
+  assert.deepEqual(both, {
+    command: 'make',
+    warning: 'rm is large',
+    unsandboxed: true,
+    unsandboxedWhy: 'It needs the network',
+    outside: false,
+    reasons: [],
+  });
+});
+
+test('a request is risky when one line says why, and only then', () => {
+  for (const detail of [
+    'go test ./...',
+    'chmod +x run.sh',
+    'cat /etc/hosts',
+    'ls\n\nWarning: it is large',
+    'ls\n\nRequests to run outside the sandbox.',
+  ])
+    assert.equal(isRisky(shellRequest(detail, roots)), !!shellRisk(detail, roots), detail);
 });

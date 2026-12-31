@@ -13,6 +13,7 @@ import {
   rowName,
   freshTap,
 } from './harness';
+import { modelButton, modelMenu } from './composer-helpers';
 import { changeList, changeRow, startYoloThread } from './workspace-helpers';
 
 test('on a phone Back closes the top sheet before it leaves the Thread, and one closed otherwise costs no press', async ({
@@ -171,12 +172,15 @@ test('on a phone Back closes an open menu, and goes from a chosen file or a Sett
       await onEntry(page, 0);
     };
 
-    for (const name of [/^Permissions:/, 'Thread actions']) {
-      await page.getByRole('button', { name }).tap();
-      await expect(page.getByRole('menu')).toBeVisible();
+    for (const [button, open] of [
+      [modelButton(page), modelMenu(page)],
+      [page.getByRole('button', { name: 'Thread actions' }), page.getByRole('menu')],
+    ]) {
+      await button.tap();
+      await expect(open).toBeVisible();
       await onEntry(page, 1);
       await page.goBack();
-      await expect(page.getByRole('menu')).toBeHidden();
+      await expect(open).toBeHidden();
       await inThread();
     }
 

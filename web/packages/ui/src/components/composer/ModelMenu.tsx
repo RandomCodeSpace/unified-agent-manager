@@ -1,6 +1,6 @@
 import { ChoiceMenu, type ChoiceMenuGroup, type ChoiceMenuOption, type ChoiceMenuValues } from '@nodaic/ui';
 import { Star } from 'lucide-react';
-import { useState } from 'react';
+import { useState, type RefObject } from 'react';
 import { providerLabel, type Model, type TaskSettings } from '../../api';
 import { effortLabel } from '../../lib/composer';
 import { estimateTurnCost, formatCount, formatCredits } from '../../lib/cost';
@@ -19,6 +19,10 @@ import { usePermissionSettings } from './usePermissionSettings';
 
 const FUSION = 'auto';
 const NO_GROUPS: ChoiceMenuGroup[] = [];
+
+// Session grants bypass Safe and Assisted; in Allow all they allow nothing more, so they are not listed.
+export const grantsOf = ({ session, newTask, subagent }: ComposerTask, { mode }: NextSettings) =>
+  newTask || subagent || mode === 'yolo' ? [] : sessionGrants(session.interactions, session.grants_cleared_at);
 
 /** How hard a model works and how much it reads: what of the two it has a choice in. */
 function valuesOf(
@@ -81,25 +85,34 @@ export function ModelMenu({
   choices,
   execution,
   busy,
+  openAtStart = false,
+  onOpened,
+  onClosed,
+  finalFocus,
 }: Readonly<{
   task: ComposerTask;
   settings: NextSettings;
   choices: SettingsChoices;
   execution: ExecutionControl;
   busy: boolean;
+  /** Another menu opened it: its own button comes with it. */
+  openAtStart?: boolean;
+  onOpened?: () => void;
+  onClosed?: () => void;
+  /** What takes the focus at its end, where its button goes away. */
+  finalFocus?: RefObject<HTMLElement | null>;
 }>) {
   const { session, newTask } = task;
   const { catalog, shown, selectedModel, routed } = settings;
   const { meta, settings: appSettings, openModels } = useApp();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(openAtStart);
   /** Its lists are made for the first opening. */
-  const [asked, setAsked] = useState(false);
-  const [form, setForm] = useState<HTMLElement | null>(null);
+  const [asked, setAsked] = useState(openAtStart);
+  const formNow = () => document.getElementById(COMPOSER_FORM);
+  const [form, setForm] = useState(() => (openAtStart ? formNow() : null));
   const values = (m: Model | undefined) => valuesOf(m, shown, choices.onSettings, !!session.capabilities.context_size);
   const close = () => setOpen(false);
-  // Session grants bypass Safe and Assisted; in Allow all they allow nothing more, so they are not listed.
-  const grants =
-    newTask || settings.mode === 'yolo' ? [] : sessionGrants(session.interactions, session.grants_cleared_at);
+  const grants = grantsOf(task, settings);
   const foot = usePermissionSettings({ task, settings, choices, execution, busy, grants, close });
 
   // The model new Threads start on (Settings, New threads) is the favourite: it leads the list with a star. No new setting.
@@ -189,10 +202,13 @@ export function ModelMenu({
       anchor={form}
       side={newTask ? 'bottom' : 'top'}
       open={open}
+      onClosed={onClosed}
+      finalFocus={finalFocus}
       onOpenChange={(next) => {
         if (next) {
           setAsked(true);
-          setForm(document.getElementById(COMPOSER_FORM));
+          setForm(formNow());
+          onOpened?.();
         }
         setOpen(next);
         // The switch of Autopilot is a command of the thread, and to read those can start its conversation.

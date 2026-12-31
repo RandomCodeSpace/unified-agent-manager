@@ -218,37 +218,33 @@ export interface NewTask {
 /** A new Task has no provider conversation yet, so no commands or skills; its execution mode is chosen in the draft and set at the launch. */
 export const NO_COMMANDS: Command[] = [];
 
-/**
- * A pending question or native plan review answered from the composer's isolated buffer. A question's form has one
- * or more questions; the composer shows one at a time, with a tab for each when there are several.
- */
-export type Answering = ({ kind: 'question'; questions: Question[] } | { kind: 'plan'; plan: PlanReview }) & {
+/** A request that waits, as its form on the message field gets it. */
+interface Asked {
   interaction: Interaction;
+  /** The provider takes its answer from here. */
+  permitted: boolean;
   onAnswered: (i: Interaction) => void;
-};
+}
+/** One whose answer has the message field to itself, or its own fields in the field's place: the draft waits meanwhile. */
+export type Answering = Asked & ({ kind: 'question'; questions: Question[] } | { kind: 'plan'; plan: PlanReview });
+/** A permission is answered with a button: the message field keeps the message, which can guide the turn. */
+export type Asking = Answering | (Asked & { kind: 'permission' });
 
-/** The password or token a command waits for (`ComposerSecret`), when that is what is asked. */
-export const secretOf = (answering: Answering | null) =>
-  answering?.kind === 'question' ? answering.interaction.secret : undefined;
+/** The requests that wait, in their order. */
+export interface Requests {
+  list: readonly Asking[];
+  /** The one that is open on the message field; each other one is a line. */
+  open: Asking | null;
+  show: (id: string) => void;
+}
 
-/** The card that waits for the owner's browser (`ComposerBrowser`), which UAM itself asks for. */
-export const asksBrowser = (answering: Answering | null) =>
-  answering?.kind === 'question' && answering.interaction.id.startsWith('uam-browser-');
-
-/** The question whether a command can run on the owner's computer (`ComposerComputer`), which UAM itself asks. */
-export const asksComputer = (answering: Answering | null) =>
-  answering?.kind === 'question' && answering.interaction.id.startsWith('uam-computer-');
-
-/** Whether the composer shows a question with options or fields (`ComposerQuestion`), which has its own scroll area. */
-export const asksOptions = (answering: Answering | null, secret: boolean) =>
-  answering?.kind === 'question' && !secret && !asksBrowser(answering) && !asksComputer(answering);
+/** The password or token a command waits for (`SecretBody`), when that is what is asked. */
+export const secretOf = (asking: Asking | null) => asking?.interaction.secret;
 
 /** No option chosen: one array, so nothing derived from it changes between renders. */
 export const NO_CHOICES: string[] = [];
 /** Why files cannot be added while a question waits: an answer is an option or typed text, nothing else. */
 export const ANSWER_FIRST = 'Answer the question first.';
-/** While a form card waits (a form with its own actions, or a question while a plan holds the composer): the card is where it is answered. */
-export const CARD_FIRST = 'Answer in the card above';
 /** Why other files are left out of an answer whose question takes images. */
 export const IMAGES_ONLY = 'An answer takes images only.';
 
@@ -257,7 +253,9 @@ export interface ComposerTask {
   session: SessionDetail;
   /** Set for a new Task's draft. */
   newTask?: NewTask;
-  /** Set while a question or plan is answered from here. */
+  /** The request whose form is on the message field. */
+  asking: Asking | null;
+  /** The same one while its answer has the field: not a permission. */
   answering: Answering | null;
   /** The subagent on screen: it takes no messages. */
   subagent?: Subagent;
@@ -293,8 +291,8 @@ export interface ComposerProps {
   newTask?: NewTask;
   /** What else is fixed at the start of a new Task, beside the model: where it runs, when it starts, and its agent. */
   startControls?: ReactNode;
-  /** Set while a question is answered from here. */
-  answering?: Answering | null;
+  /** The requests that wait for the owner. */
+  requests?: Requests;
   /** Shows a command's longer output in the Task's side panel; without it, the output stays under the composer. */
   onCommandOutput?: (output: CommandOutput) => void;
   /** Set while a past owner prompt is edited here, to rewind to before it and send the edit. */
@@ -337,7 +335,7 @@ export function sameComposerProps(a: ComposerProps, b: ComposerProps): boolean {
     a.onSessionUpdate !== b.onSessionUpdate ||
     a.newTask !== b.newTask ||
     a.startControls !== b.startControls ||
-    a.answering !== b.answering ||
+    a.requests !== b.requests ||
     a.onCommandOutput !== b.onCommandOutput ||
     a.editing !== b.editing ||
     a.subagent !== b.subagent ||

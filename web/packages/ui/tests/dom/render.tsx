@@ -193,11 +193,13 @@ export async function openSearch(user: User) {
   return { box: dialog.getByRole('searchbox', { name: 'Search threads' }), dialog };
 }
 
-/** Renders the app on one Task and waits until its conversation and composer are on screen. */
+/** Renders the app on one Task and waits until its conversation and its message field, or the form of a request in the place of that, are on screen. */
 export async function openTask(id: string) {
   const rendered = renderApp(`#task=${id}`);
   await waitFor(() => expect(document.querySelector('section[aria-label="Conversation"]')).not.toBeNull());
-  await waitFor(() => expect(composer()?.disabled).toBe(false));
+  await waitFor(() =>
+    expect(composer() ? !composer().disabled : !!document.querySelector('[data-request]')).toBe(true),
+  );
   return rendered;
 }
 

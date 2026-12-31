@@ -89,6 +89,12 @@ subject.
 
 At the right are the branch, **Stop** while a turn runs, and Send.
 
+While the agent waits for you, the message box shows
+[[guide/approvals-and-safety#Approvals and questions|its request]], and the row has the
+answers instead: **⋯**, **Attach** and **Stop** at the left, then no, and yes at the
+place of Send. **⋯** also opens the model menu with the permissions. The other buttons
+come back after the answer.
+
 - **The shield on the logo is the permission.** Green and empty is **Safe**, blue with a
   check mark is **Assisted**, orange with **!** is **Allow all**. A round orange mark beside
   it is **Autopilot**. Point at the button to read it in words.
@@ -402,7 +408,7 @@ compacting fails, or when the agent possibly has the retry already.
 
 **Fusion for a rate limit.** With Fusion, Copilot chooses the models itself. With **Settings → Threads → Conversation → Offer
 Fusion when a model is rate-limited**, Copilot asks you if Fusion may finish the
-request. It is off by default. The question is a **Fusion fallback** card. The cost
+request. It is off by default. The question is **Fusion fallback**. The cost
 on Fusion can be different. This is a preview feature of Copilot. Open Threads get
 it when they reopen.
 

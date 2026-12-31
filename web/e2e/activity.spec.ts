@@ -11,6 +11,7 @@ import {
   threadState,
   toolResult,
   liveLine,
+  request,
 } from './harness';
 
 test('Allow once runs the shell command and shows its output', async ({ page, project, model, workdir }) => {
@@ -26,7 +27,7 @@ test('Allow once runs the shell command and shows its output', async ({ page, pr
     'Marker written.',
   );
   await startThread(page, project, 'run the marker');
-  const card = conversation(page).getByRole('group', { name: 'Run shell command' });
+  const card = request(page, 'Run a shell command');
   await expect(card).toContainText('printf ran > ran.txt && echo wrote-marker');
   await expect(card).toContainText('Write the marker file');
   await expect(threadState(page, 'Needs permission')).toBeVisible();
@@ -41,7 +42,7 @@ test('Allow once runs the shell command and shows its output', async ({ page, pr
   await conversation(page)
     .getByRole('button', { name: /this turn's details$/ })
     .click();
-  // The step opens onto the output. Its own label names the command, and so does the answered card while it closes.
+  // The step opens onto the output.
   const step = conversation(page)
     .getByRole('listitem')
     .filter({ has: page.getByRole('button', { name: /\bRan printf ran/ }) });
@@ -64,7 +65,7 @@ test('Deny refuses the shell command and the turn ends cleanly', async ({ page, 
     },
   );
   await startThread(page, project, 'run the denied');
-  const card = conversation(page).getByRole('group', { name: 'Run shell command' });
+  const card = request(page, 'Run a shell command');
   await card.getByRole('button', { name: 'Deny' }).click();
   await expect(threadState(page, 'Stopped').getByText('Stopped by you')).toBeVisible();
   await expect(card).toBeHidden();
@@ -122,11 +123,11 @@ test('the live line under an answered question keeps its words and its gap', asy
     },
   );
   await startThread(page, project, 'read then ask');
-  await conversation(page).getByRole('button', { name: 'Allow once' }).click();
+  await page.getByRole('button', { name: 'Allow once' }).click();
   await expect(threadState(page, 'Needs answer')).toBeVisible();
-  // While the question waits on the owner the turn has no live line: the question says what waits.
+  // While the question waits on the owner, its head stands in the place of the live line.
   const counts = liveLine(page);
-  await expect(counts).toHaveCount(0);
+  await expect(counts).toHaveText(/^Question/);
 
   await page.getByRole('radio', { name: 'Spaces Recommended' }).click();
   await page.getByRole('button', { name: 'Answer', exact: true }).click();
@@ -135,6 +136,7 @@ test('the live line under an answered question keeps its words and its gap', asy
   await expect(question).toContainText('Spaces (Recommended)');
   // The turn goes on: it ends in its live line again, one row, its words never cut to an ellipsis.
   await expect(counts).toBeVisible();
+  await expect(counts).not.toHaveText(/^Question/);
   await expect(conversation(page).getByText(/^Working/)).toHaveCount(0);
   await expect(conversation(page).getByText('Spaces then.')).toBeHidden();
   expect(await counts.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);

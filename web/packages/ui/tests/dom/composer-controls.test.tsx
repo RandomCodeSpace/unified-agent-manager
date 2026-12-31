@@ -21,6 +21,7 @@ import {
   renderApp,
   withUam,
   wide,
+  checked,
   wordsOf,
 } from './render';
 
@@ -913,8 +914,15 @@ describe('the permissions picker and the requests it bypasses', () => {
     expect(within(grants).queryByRole('button')).toBeNull();
     expect(menu.getByText('Copilot cannot drop one alone.')).toBeTruthy();
     await user.click(menu.getByRole('button', { name: 'Revoke all' }));
-    expect(await modelButton(/, Permissions: Safe$/)).toBeTruthy();
-    expect(menu.queryByText(/allowed in this session/)).toBeNull();
+    await waitFor(() => expect(menu.queryByText(/allowed in this session/)).toBeNull());
+    // The menu stays until it is closed. Then the button has no risk to say, and "More actions" opens the menu.
+    await closeModels(user);
+    await waitFor(() => expect(document.getElementById('composer-model')).toBeNull());
+    await user.click((await openMenu(user, 'More actions')).getByRole('menuitem', { name: 'Model and permissions' }));
+    const again = within(await screen.findByRole('dialog', { name: 'Model and permissions' }));
+    expect(checked(again.getByRole('radio', { name: 'Safe' }))).toBe('true');
+    await closeModels(user);
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'More actions' }));
   });
 
   test("a grant names a file in the Thread's folder relative to it, a file outside by its whole path and a command as written", async () => {

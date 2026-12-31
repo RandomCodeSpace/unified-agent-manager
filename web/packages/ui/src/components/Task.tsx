@@ -1,7 +1,7 @@
 // A thread on screen. Each subject of it has its own file in task/ and workColumn/; here they are put together, in the
 // order in which their effects must run.
 
-import { memo, useCallback, useRef, useState, type ReactNode } from 'react';
+import { memo, useCallback, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   LIVE,
   type Badge,
@@ -30,7 +30,6 @@ import { useBranchAndRewind } from './task/useBranchAndRewind';
 import { useEditResend } from './task/useEditResend';
 import { useGitLabItems } from './task/useGitLabItems';
 import { useKeepPlace } from './task/useKeepPlace';
-import { useRequestCards } from './task/useRequestCards';
 import { useStopCause } from './task/useStopCause';
 import { useTaskHistory } from './task/useTaskHistory';
 import { useTaskStatus } from './task/useTaskStatus';
@@ -165,7 +164,7 @@ export const Task = memo(function Task({
     },
     [explain, sidePanelInline, expanded, leave],
   );
-  const { question, answering, replied, workOn, onCardDecided } = useAnswering({
+  const { requests, replied, workOn } = useAnswering({
     session,
     autopilotOffered: !!settings.autopilot,
     clearSince,
@@ -173,7 +172,8 @@ export const Task = memo(function Task({
   });
   // A subagent in the Conversation pane (DESIGN.md subagent view): the Thread's conversation stays beneath, where it was.
   const viewed = subagent ? session.subagents.find((s) => s.id === subagent) : undefined;
-  const requests = useRequestCards(session, answering?.interaction.id);
+  // Its composer is locked meanwhile: what is picked and typed for a request waits there.
+  const shownRequests = useMemo(() => (viewed ? { ...requests, open: null } : requests), [viewed, requests]);
   const stopCause = useStopCause(session, liveItems, history.visibleItems, settings.custom_models);
   const { changes } = control;
   const { historyLoading, state, compacting, turnEvidence, failures, line } = useTaskStatus({
@@ -190,7 +190,7 @@ export const Task = memo(function Task({
   const { evidence, workActions } = useEvidence(turnEvidence, liveItems, control, !!work.counts.changes);
   const column = useWorkColumn(columnOpen, work.any, sidePanelInline, control);
   // The count line is away while the composer edits or shows a plan.
-  const countsHidden = !!editing || answering?.kind === 'plan';
+  const countsHidden = !!editing || requests.open?.kind === 'plan';
   useKeepPlace(scroller);
   const backToThread = useCallback(() => onSubagent(null), [onSubagent]);
 
@@ -276,16 +276,14 @@ export const Task = memo(function Task({
             turnOver={turnOver}
             compacting={compacting}
             noGit={noGit}
-            answering={!!answering}
+            answering={!!requests.open}
             control={control}
             branching={branching}
             editResend={editResend}
-            requests={requests}
             stopCause={stopCause}
             onSessionUpdate={onSessionUpdate}
-            onInteractionUpdate={onCardDecided}
             onExplain={explain}
-            secretAsked={!!question?.secret}
+            secretAsked={!!requests.open?.interaction.secret}
             liveDock={liveDock}
             dock={
               <TaskDock
@@ -298,7 +296,6 @@ export const Task = memo(function Task({
                 onOpenSection={column.openSection}
                 history={history}
                 scroller={scroller}
-                carded={requests.carded}
                 replied={replied}
                 onWork={workOn}
                 onThread={backToThread}
@@ -309,7 +306,7 @@ export const Task = memo(function Task({
                   session={session}
                   onRename={renameInHeader}
                   onSessionUpdate={onSessionUpdate}
-                  answering={viewed ? null : answering}
+                  requests={shownRequests}
                   onCommandOutput={control.showPrinted}
                   editing={editing?.sessionId === session.id && !viewed ? editing : null}
                   subagent={viewed}

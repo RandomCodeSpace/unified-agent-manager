@@ -7,7 +7,7 @@ topics: [browser, edge, chrome, ssh, sign-in, settings, safety, playwright]
 covers:
   - internal/web/browser/
   - web/e2e/my-browser.spec.ts
-  - web/packages/ui/src/components/ComposerBrowser.tsx
+  - web/packages/ui/src/components/ask/OtherBodies.tsx
   - web/packages/ui/src/components/CopyRow.tsx
   - web/packages/ui/src/components/settings/my-browser.tsx
 ---

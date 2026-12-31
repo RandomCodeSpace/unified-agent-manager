@@ -174,7 +174,7 @@ test('Home and the Needs you count: only No Project, nothing needs you with New 
     await expect(page).toHaveTitle('(2) UAM - Waiting one');
     await expect(page.getByRole('heading', { level: 1, name: 'Waiting one' })).toBeVisible();
 
-    await conversation(page).getByRole('button', { name: 'Allow once' }).click();
+    await page.getByRole('button', { name: 'Allow once' }).click();
     await expect(conversation(page).getByText('One written.')).toBeVisible();
     await expect(page).toHaveTitle('(1) UAM - Waiting one');
     await expect(inbox).toHaveText('1 needs you');

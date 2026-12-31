@@ -49,6 +49,8 @@ const draftOf = (
   ),
 });
 
+const NO_UPLOADS: Pending[] = [];
+
 /**
  * The Task's draft: what the storage keeps of it, and where it waits while something else has the box. A question is
  * answered from its own buffer: the draft (text, `@` files, uploads) is parked when the question arrives and comes
@@ -61,6 +63,7 @@ export function useKeptDraft({
   box,
   attachments: { uploads, setUploads, restoreUploads, held },
   picks: { answeringId, keptText },
+  waits,
   specKit,
   editing,
   settings: { promptSettings, setPromptSettings, selection },
@@ -72,6 +75,8 @@ export function useKeptDraft({
   box: MessageBoxState;
   attachments: ComposerAttachments;
   picks: AnswerPicks;
+  /** The requests that wait, by their ID: one can give the box to another and get it back. */
+  waits: readonly string[];
   specKit: SpecKitChoice | null;
   editing: Editing | null;
   settings: NextSettings;
@@ -92,6 +97,10 @@ export function useKeptDraft({
   const bufferOwner =
     answeringId ?? (editing ? `edit:${editing.userItemId}` : null) ?? (aside && !asideDone ? aside.id : null);
   const hasParkedDraft = !!(parked?.text || parked?.files.length || parked?.uploads.length);
+  /** The images added to the answer of a request that waits while another one has the box; its text is in its picks. */
+  const [images, setImages] = useState<Record<string, Pending[]>>({});
+  const leaves = parked && parked.id !== bufferOwner && waits.includes(parked.id) ? parked.id : null;
+  if (leaves && (images[leaves] ?? NO_UPLOADS) !== uploads) setImages({ ...images, [leaves]: uploads });
   if (bufferOwner && parked?.id !== bufferOwner) {
     setParked(parked ? { ...parked, id: bufferOwner } : { id: bufferOwner, text, files, uploads });
     // A side question that a question or an edit interrupts goes on after it.
@@ -103,7 +112,7 @@ export function useKeptDraft({
     setFiles([]);
     setUploads(
       answeringId || !editing
-        ? []
+        ? restoreUploads(images[answeringId ?? ''] ?? NO_UPLOADS)
         : editing.attachments.flatMap((a) =>
             a.id
               ? [storedUpload(api, session.id, { id: a.id, name: a.name, size: a.size ?? 0, kind: kindOf(a.mime) })]
@@ -117,8 +126,8 @@ export function useKeptDraft({
     // An answer's failure is stale once the question is gone, answered elsewhere or withdrawn.
     if (!parked.id.startsWith('edit:')) setError(null);
     else setNotice(null);
-    // Leaving an edit always takes its buffer away: the parked draft comes back as it was.
-    if (parked.id.startsWith('edit:') || hasParkedDraft || !(text.trim() || files.length || uploads.length)) {
+    // Leaving an edit always takes its buffer away, and so does a request that still waits: the parked draft comes back as it was.
+    if (parked.id.startsWith('edit:') || leaves || hasParkedDraft || !(text.trim() || files.length || uploads.length)) {
       box.put(parked.text);
       setFiles(parked.files);
       setUploads(restoreUploads(parked.uploads));

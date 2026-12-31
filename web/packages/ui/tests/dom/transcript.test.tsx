@@ -3314,21 +3314,23 @@ describe('turn card', () => {
 });
 
 describe('requests', () => {
-  test('a permission card is decided in place and the turn goes on', async () => {
+  const permission = { name: /^Permission: Run a shell command/ };
+
+  test('a permission is decided on the message field and the turn goes on', async () => {
     const { user } = await openTask('t14');
-    const card = within(screen.getByRole('group', { name: 'Run shell command' }));
+    const card = within(screen.getByRole('form', permission));
     // The command's words are separate unbreakable spans, so match the whole <pre>.
     expect(
       card.getByText((_, el) => el?.tagName === 'PRE' && el.textContent === 'chmod 0644 ~/sky-dodge.png'),
     ).toBeTruthy();
     await user.click(card.getByRole('button', { name: 'Allow once' }));
-    await waitFor(() => expect(screen.queryByRole('group', { name: 'Run shell command' })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('form', permission)).toBeNull());
     expect(await screen.findByRole('button', { name: 'Stop turn' })).toBeTruthy();
   });
 
-  test('a pending permission card lists its options', async () => {
+  test('a pending permission lists its options', async () => {
     await openTask('t6');
-    const card = within(screen.getByRole('group', { name: 'Run shell command' }));
+    const card = within(screen.getByRole('form', permission));
     // The title carries the request: no state chip repeats the header's and the Thread list's.
     expect(card.queryByText('Needs permission')).toBeNull();
     expect(card.getByRole('button', { name: 'Deny' })).toBeTruthy();

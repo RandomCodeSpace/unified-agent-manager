@@ -5,7 +5,7 @@ import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import type { SessionDetail } from '../../src/api';
 import { liveNow } from '../../src/components/transcript/liveLine';
 import * as data from '../../src/mock/data';
-import { composer, log, openModels, openTask, readIt, wordsOf } from './render';
+import { composer, log, modelButton, openModels, openTask, readIt, wordsOf } from './render';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -64,7 +64,7 @@ test('each permission says what it lets through, in one line', async () => {
   }
 });
 
-test('beside a question a Safe Thread has no permission button, and its budget still opens', async () => {
+test('beside a question a Safe Thread has no button of the model menu, and its budget still opens', async () => {
   const state = data.seed();
   const task = state.tasks.find((t) => t.id === 't17')!;
   task.capabilities = { ...task.capabilities, usage: true };
@@ -72,7 +72,7 @@ test('beside a question a Safe Thread has no permission button, and its budget s
   vi.spyOn(data, 'seed').mockReturnValue(state);
   const { user } = await openTask('t17');
   await screen.findByRole('button', { name: /^Answer/ });
-  expect(screen.queryByRole('button', { name: /^Permissions:/ })).toBeNull();
+  expect(document.getElementById('composer-model')).toBeNull();
   await user.click(screen.getByRole('button', { name: 'Change budget' }));
   expect(await screen.findByRole('dialog', { name: 'Tools' })).toBeTruthy();
 });
@@ -83,7 +83,7 @@ test('Assisted stays in sight beside a question', async () => {
   vi.spyOn(data, 'seed').mockReturnValue(state);
   await openTask('t17');
   await screen.findByRole('button', { name: /^Answer/ });
-  expect(screen.getByRole('button', { name: /^Permissions: .*Assisted/ })).toBeTruthy();
+  expect(await modelButton(/, Permissions: Assisted$/)).toBeTruthy();
 });
 
 test('Decline gives the focus back to the message box', async () => {
