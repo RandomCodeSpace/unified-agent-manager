@@ -143,7 +143,11 @@ describe('changes', () => {
     const { user } = await openTask('t20');
     const work = await openWork(user, 'links');
     await user.click(await work.findByRole('button', { name: /^Checks: result unknown .*Show the evidence$/ }));
-    expect(await screen.findByRole('dialog', { name: 'Changes' })).toBeTruthy();
+    // Without files it stands in their place.
+    const evidence = await within(await screen.findByRole('dialog', { name: 'Changes' })).findByRole('region', {
+      name: 'Evidence',
+    });
+    expect(within(evidence).getByText('Ran the tests')).toBeTruthy();
   });
 
   test('a Thread whose worktree was removed still opens Changes, which says so', async () => {

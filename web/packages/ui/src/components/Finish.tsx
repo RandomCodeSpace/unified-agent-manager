@@ -1,4 +1,4 @@
-import { Disclosure, Heading, List, ListItem, Note as Callout, Tag } from '@nodaic/ui';
+import { Disclosure, Heading, List, ListItem, Note as Callout, Popover, Tag } from '@nodaic/ui';
 import { useApi } from '../ApiContext';
 import { CheckCircle2, CircleDashed, CircleX, FileDiff, History, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
@@ -159,30 +159,36 @@ export function useTurnEvidence(session: SessionDetail, changes: Changes | null,
   return { evidence, error };
 }
 
-/** Checks, claims and edited files inside Changes. Output opens the existing output panel. */
+/**
+ * Checks, claims and edited files of the finished turn, inside Changes: over the files as a button at the foot
+ * (`inFoot`), which says the result and opens the rest above it, and in place of the files where there are none. Output
+ * opens the existing output panel.
+ */
 export function FinishEvidence({
   evidence,
   error: loadError,
-  open,
+  asked,
+  inFoot,
   items,
   onShowOutput,
 }: Readonly<{
   evidence: TurnEvidence | null;
   error: string;
-  /** Asked for by name (the Checks row), or there is no file list under it; else one line over the files. */
-  open: boolean;
+  /** Asked for by name (the Checks row). */
+  asked: boolean;
+  inFoot: boolean;
   items: readonly Item[];
   onShowOutput: (output: CommandOutput) => void;
 }>) {
   const read = useBodyRead();
   const [outputError, setOutputError] = useState('');
-  // Open or closed as asked, until the user presses the line.
-  const [asked, setAsked] = useState(open);
-  const [shown, setShown] = useState(open);
-  if (asked !== open) {
-    setAsked(open);
-    setShown(open);
-  }
+  const [shown, setShown] = useState(false);
+  // After the press that asked for it, which would close it again.
+  useEffect(() => {
+    if (!asked) return;
+    const frame = requestAnimationFrame(() => setShown(true));
+    return () => cancelAnimationFrame(frame);
+  }, [asked]);
   const checks = evidence?.checks ?? [];
   const claims = evidence?.claims ?? [];
   const files = evidence?.files ?? [];
@@ -190,9 +196,10 @@ export function FinishEvidence({
   const error = loadError || outputError;
   if (!error && checks.length + claims.length + files.length === 0) return null;
 
-  const words = checksResult(evidence)?.words;
+  const result = checksResult(evidence) ?? evidenceResult({ evidence, error: loadError });
   function show(c: EvidenceCheck) {
-    const showOutput = (body: Item) =>
+    const showOutput = (body: Item) => {
+      setShown(false);
       onShowOutput({
         id: c.item_id,
         name: c.command,
@@ -200,6 +207,7 @@ export function FinishEvidence({
         text: body.tool?.output ?? '',
         markdown: false,
       });
+    };
     const held = items.find(
       (item) => item.id === c.item_id && (item.agent_id ?? '') === (c.agent_id ?? '') && !item.compact && !item.clipped,
     );
@@ -214,121 +222,132 @@ export function FinishEvidence({
       .then(showOutput)
       .catch((e: unknown) => setOutputError(describeError(e)));
   }
-  return (
-    <section
-      aria-label="Finished — check the evidence"
-      className="mb-2 max-h-[35%] min-h-10 shrink overflow-y-auto overflow-x-hidden overscroll-contain px-3 pt-2"
-    >
-      <Disclosure
-        open={shown}
-        onOpenChange={setShown}
-        summary={
-          <>
-            Evidence
-            {words && <span className="ml-2 font-normal text-muted">{words}</span>}
-          </>
-        }
-      >
-        <div className="flex flex-col gap-3 pt-2">
-          {unverified > 0 && (
-            <Tag tone="warning" className="self-start">
-              {unverified} {unverified === 1 ? 'claim' : 'claims'} not verified
-            </Tag>
+  const all = (
+    <div className="flex flex-col gap-3">
+      {unverified > 0 && (
+        <Tag tone="warning" className="self-start">
+          {unverified} {unverified === 1 ? 'claim' : 'claims'} not verified
+        </Tag>
+      )}
+      {(checks.length > 0 || claims.length > 0) && (
+        <List>
+          {checkRows(checks).map((runs) => {
+            const c = runs[0];
+            const run = (r: EvidenceCheck) => (
+              <p className="text-caption text-muted">
+                <code className="font-mono text-caption text-body">{r.command}</code>
+                {checkDetail(r) && <span> · {checkDetail(r)}</span>}
+              </p>
+            );
+            const output = (r: EvidenceCheck) =>
+              r.has_output ? (
+                <Button size="sm" variant="subtle" tone="info" onClick={() => show(r)}>
+                  Show output
+                </Button>
+              ) : undefined;
+            return runs.length === 1 ? (
+              <ListItem key={c.item_id} mark={MARK[c.outcome]} title={checkText(c.kinds)} actions={output(c)}>
+                {run(c)}
+              </ListItem>
+            ) : (
+              <ListItem
+                key={c.item_id}
+                mark={MARK[c.outcome]}
+                title={
+                  <Disclosure summary={`${checkText(c.kinds)} ×${runs.length}`}>
+                    <ul className="flex flex-col gap-1.5">
+                      {runs.map((r) => (
+                        <li key={r.item_id} className="flex items-start gap-3">
+                          <div className="min-w-0 flex-1">{run(r)}</div>
+                          {output(r)}
+                        </li>
+                      ))}
+                    </ul>
+                  </Disclosure>
+                }
+              />
+            );
+          })}
+          {checks.length === 0 && (
+            <ListItem
+              mark={<CircleDashed aria-hidden="true" className="size-4 shrink-0 text-faint" />}
+              title={<span className="text-muted">No tests, builds or linters ran in this turn.</span>}
+            />
           )}
-          {(checks.length > 0 || claims.length > 0) && (
-            <List>
-              {checkRows(checks).map((runs) => {
-                const c = runs[0];
-                const run = (r: EvidenceCheck) => (
-                  <p className="text-caption text-muted">
-                    <code className="font-mono text-caption text-body">{r.command}</code>
-                    {checkDetail(r) && <span> · {checkDetail(r)}</span>}
-                  </p>
-                );
-                const output = (r: EvidenceCheck) =>
-                  r.has_output ? (
-                    <Button size="sm" variant="subtle" tone="info" onClick={() => show(r)}>
-                      Show output
-                    </Button>
-                  ) : undefined;
-                return runs.length === 1 ? (
-                  <ListItem key={c.item_id} mark={MARK[c.outcome]} title={checkText(c.kinds)} actions={output(c)}>
-                    {run(c)}
-                  </ListItem>
+          {claims.map((c, i) => (
+            <ListItem
+              key={`claim-${i}`}
+              mark={
+                c.verified ? (
+                  <CheckCircle2 aria-label="Verified" className="size-4 shrink-0 text-success" />
                 ) : (
-                  <ListItem
-                    key={c.item_id}
-                    mark={MARK[c.outcome]}
-                    title={
-                      <Disclosure summary={`${checkText(c.kinds)} ×${runs.length}`}>
-                        <ul className="flex flex-col gap-1.5">
-                          {runs.map((r) => (
-                            <li key={r.item_id} className="flex items-start gap-3">
-                              <div className="min-w-0 flex-1">{run(r)}</div>
-                              {output(r)}
-                            </li>
-                          ))}
-                        </ul>
-                      </Disclosure>
-                    }
-                  />
-                );
-              })}
-              {checks.length === 0 && (
-                <ListItem
-                  mark={<CircleDashed aria-hidden="true" className="size-4 shrink-0 text-faint" />}
-                  title={<span className="text-muted">No tests, builds or linters ran in this turn.</span>}
-                />
-              )}
-              {claims.map((c, i) => (
-                <ListItem
-                  key={`claim-${i}`}
-                  mark={
-                    c.verified ? (
-                      <CheckCircle2 aria-label="Verified" className="size-4 shrink-0 text-success" />
-                    ) : (
-                      <CircleDashed aria-label="Not verified" className="size-4 shrink-0 text-warning" />
-                    )
-                  }
-                  title={`“${c.text}”`}
-                >
-                  <p className={cn('break-words', c.verified ? 'text-muted' : 'text-warning')}>
-                    {c.verified ? `Backed by ${c.detail}` : c.detail}
-                  </p>
-                </ListItem>
-              ))}
-            </List>
-          )}
-          {error && (
-            <p role="alert" className="text-caption text-error">
-              {error}
-            </p>
-          )}
-          {files.length > 0 && (
-            <div className="flex flex-col gap-1">
-              <Heading level={3} size="caption">
-                Changed in this turn
-              </Heading>
-              <List compact className="max-h-60 overflow-y-auto overflow-x-hidden overscroll-contain">
-                {files.map((f) => (
-                  <ListItem
-                    key={f.path}
-                    mark={<FileDiff aria-hidden="true" className="size-3.5 shrink-0 text-faint" />}
-                    title={<span className="block truncate font-mono text-caption">{f.path}</span>}
-                    actions={
-                      f.additions !== undefined ? (
-                        <span className="font-mono text-meta">
-                          <LineCounts additions={f.additions} deletions={f.deletions ?? 0} />
-                        </span>
-                      ) : undefined
-                    }
-                  />
-                ))}
-              </List>
-            </div>
-          )}
+                  <CircleDashed aria-label="Not verified" className="size-4 shrink-0 text-warning" />
+                )
+              }
+              title={`“${c.text}”`}
+            >
+              <p className={cn('break-words', c.verified ? 'text-muted' : 'text-warning')}>
+                {c.verified ? `Backed by ${c.detail}` : c.detail}
+              </p>
+            </ListItem>
+          ))}
+        </List>
+      )}
+      {error && (
+        <p role="alert" className="text-caption text-error">
+          {error}
+        </p>
+      )}
+      {files.length > 0 && (
+        <div className="flex flex-col gap-1">
+          <Heading level={3} size="caption">
+            Changed in this turn
+          </Heading>
+          <List compact className="max-h-60 overflow-y-auto overflow-x-hidden overscroll-contain">
+            {files.map((f) => (
+              <ListItem
+                key={f.path}
+                mark={<FileDiff aria-hidden="true" className="size-3.5 shrink-0 text-faint" />}
+                title={<span className="block truncate font-mono text-caption">{f.path}</span>}
+                actions={
+                  f.additions !== undefined ? (
+                    <span className="font-mono text-meta">
+                      <LineCounts additions={f.additions} deletions={f.deletions ?? 0} />
+                    </span>
+                  ) : undefined
+                }
+              />
+            ))}
+          </List>
         </div>
-      </Disclosure>
-    </section>
+      )}
+    </div>
+  );
+  if (!inFoot)
+    return (
+      <section
+        aria-label="Evidence"
+        className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain px-3 py-2"
+      >
+        {all}
+      </section>
+    );
+  return (
+    <Popover
+      side="top"
+      align="start"
+      className="w-[30rem]"
+      title="Evidence of the last turn"
+      open={shown}
+      onOpenChange={setShown}
+      trigger={
+        <Button variant="subtle" tone="neutral">
+          {result && MARK[result.outcome]}
+          {result?.words ?? 'Evidence'}
+        </Button>
+      }
+    >
+      {all}
+    </Popover>
   );
 }

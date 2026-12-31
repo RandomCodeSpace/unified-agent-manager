@@ -41,8 +41,8 @@ interface ThreadPanelProps {
   project?: Project;
   active: boolean;
   inline: boolean;
-  /** The checks of the last turn. */
-  evidence: ReactNode;
+  /** The checks of the last turn, for the foot of Changes or in place of the files. */
+  evidence?: (inFoot: boolean) => ReactNode;
   control: ThreadPanelControl;
   /** Puts a command and its output in the message. */
   onAdd: (text: string) => void;

@@ -6,7 +6,13 @@ import { UamApp } from '@uam/ui';
 import { api, newRequestId, type TurnEvidence } from '../../src/api';
 import { install } from '../../src/mock/install';
 import * as data from '../../src/mock/data';
-import { composer, log, openChanges, openFromMenu, openTask, sidebar, wide } from './render';
+import { composer, log, openChanges, openFromMenu, openTask, sidebar, wide, type User } from './render';
+
+/** The evidence of the turn, from its button at the foot of Changes. */
+async function openEvidence(user: User, result: RegExp) {
+  await user.click(await screen.findByRole('button', { name: result }));
+  return within(await screen.findByRole('dialog', { name: 'Evidence of the last turn' }));
+}
 
 /** The finished turn's checks in the work column (`wide`): they say the evidence has come. */
 const checks = () => screen.findByRole('button', { name: /Show the evidence$/ });
@@ -163,10 +169,10 @@ describe('evidence inside Changes', () => {
     expect(row.textContent.replaceAll(/\s+/g, ' ').trim()).toMatch(
       /^Checks: result unknown \d{1,2}:\d\d( [AP]M)?\. Show the evidence$/,
     );
-    expect(screen.queryByRole('heading', { name: 'Finished — check the evidence' })).toBeNull();
+    expect(screen.queryByRole('dialog', { name: 'Evidence of the last turn' })).toBeNull();
     expect(log().queryByText('Ran the tests')).toBeNull();
     await user.click(row);
-    const card = within(await screen.findByRole('region', { name: 'Finished — check the evidence' }));
+    const card = within(await screen.findByRole('dialog', { name: 'Evidence of the last turn' }));
     expect(card.queryByRole('region', { name: 'Commit' })).toBeNull();
     expect(card.queryByRole('textbox', { name: 'Commit message' })).toBeNull();
     // The service reads the turn; the card shows its reading once it arrives.
@@ -190,10 +196,9 @@ describe('evidence inside Changes', () => {
     expect(card.queryByRole('button', { name: 'Ask for changes' })).toBeNull();
     expect(card.queryByRole('button', { name: 'Review changes' })).toBeNull();
     const panel = await screen.findByRole('complementary', { name: 'Changes' });
-    expect(within(panel).getByRole('region', { name: 'Finished — check the evidence' })).toBeTruthy();
+    expect(within(panel).getByRole('button', { name: /Checks: result unknown$/ })).toBeTruthy();
     // Commit, Push and Pull are the conversation's to ask for, not Changes'.
     expect(within(panel).queryByRole('region', { name: 'Commit' })).toBeNull();
-    expect(screen.queryByRole('dialog', { name: 'Finished — check the evidence' })).toBeNull();
   });
 
   test('identical checks share one row with a count, failures first, and every run stays listed', async () => {
@@ -222,7 +227,7 @@ describe('evidence inside Changes', () => {
     });
     const { user } = await openTask('t20');
     await openChanges(user);
-    const card = within(await screen.findByRole('region', { name: 'Finished — check the evidence' }));
+    const card = await openEvidence(user, /Tests failed$|Checks failed$/);
     const rows = within(card.getAllByRole('list')[0])
       .getAllByRole('listitem')
       .filter((li) => li.querySelector(':scope > * > svg'));
@@ -279,7 +284,7 @@ describe('evidence inside Changes', () => {
     });
     const { user } = await openTask('t20');
     await openChanges(user);
-    const card = within(await screen.findByRole('region', { name: 'Finished — check the evidence' }));
+    const card = await openEvidence(user, /Checks passed$/);
     const tests = card.getByText('Ran the tests').closest('li')!;
     expect(tests.textContent).toContain('go test ./... · exit 0 · by subagent tester');
     expect(card.getByText('Ran the build').closest('li')!.textContent).toContain(
@@ -311,7 +316,7 @@ describe('evidence inside Changes', () => {
   test('Show output opens the check’s whole output', async () => {
     const { user } = await openTask('t20');
     await openChanges(user);
-    const tests = (await screen.findByText('Ran the tests')).closest('li')!;
+    const tests = (await openEvidence(user, /Checks: result unknown$/)).getByText('Ran the tests').closest('li')!;
     await user.click(within(tests).getByRole('button', { name: 'Show output' }));
     const output = within(await screen.findByRole('dialog', { name: 'Terminal' }));
     expect(await output.findByText(/--- PASS: TestRedrawReplaysFocusEvents/)).toBeTruthy();
@@ -328,7 +333,7 @@ describe('evidence inside Changes', () => {
       await Promise.allSettled(evidence.mock.results.map((r) => r.value as Promise<unknown>));
     });
     expect(log().getByText(/September had/)).toBeTruthy();
-    expect(screen.queryByRole('heading', { name: 'Finished — check the evidence' })).toBeNull();
+    expect(screen.queryByRole('dialog', { name: 'Evidence of the last turn' })).toBeNull();
     expect(screen.queryByText('No tests, builds or linters ran in this turn.')).toBeNull();
     // No checks, no row for them; Changes still opens from the Thread's menu.
     expect(screen.queryByRole('button', { name: /Show the evidence$/ })).toBeNull();
@@ -337,43 +342,42 @@ describe('evidence inside Changes', () => {
     evidence.mockRestore();
   });
 
-  test('Changes opens at the files with the evidence as one line over them; the Checks row opens it at the evidence', async () => {
+  test('Changes opens at the files with the result of the checks at its foot; the Checks row opens it at the evidence', async () => {
     const user = userEvent.setup();
     wide();
     await openTask('t20');
     const row = await checks();
-    const evidence = () => screen.findByRole('region', { name: 'Finished — check the evidence' });
+    const evidence = () => screen.queryByRole('dialog', { name: 'Evidence of the last turn' });
+    const result = () => screen.findByRole('button', { name: /Checks: result unknown$/ });
     await user.click(await screen.findByRole('button', { name: /^Changes .*Show them$/ }));
-    const folded = (await evidence()).querySelector('details')!;
-    expect(folded.open).toBe(false);
-    expect(folded.querySelector('summary')!.textContent).toBe('EvidenceChecks: result unknown');
+    expect((await result()).getAttribute('aria-expanded')).toBe('false');
+    expect(evidence()).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Close the panel' }));
     await waitFor(() => expect(screen.queryByRole('tab')).toBeNull());
     await user.click(row.isConnected ? row : await checks());
-    expect((await evidence()).querySelector('details')!.open).toBe(true);
-    // Work and back leaves it open; once folded, the row opens it again.
-    await user.click(screen.getByRole('tab', { name: 'Work' }));
-    await user.click(screen.getByRole('tab', { name: /^Changes/ }));
-    const details = (await evidence()).querySelector('details')!;
-    expect(details.open).toBe(true);
-    details.open = false;
+    await waitFor(() => expect(evidence()).toBeTruthy());
+    // Closed, the row opens it again.
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(evidence()).toBeNull());
     await user.click(screen.getByRole('tab', { name: 'Work' }));
     await user.click(await checks());
-    expect((await evidence()).querySelector('details')!.open).toBe(true);
-    // Closed and opened from the menu it is folded, also when another tab stayed open.
+    await waitFor(() => expect(evidence()).toBeTruthy());
+    // Closed and opened from the menu it is closed, also when another tab stayed open.
+    await user.keyboard('{Escape}');
     await user.click((await screen.findAllByRole('button', { name: /^Actions for .+\..+/ }))[0]);
     await user.click(await screen.findByRole('menuitem', { name: 'Open file' }));
     await screen.findByRole('tabpanel', { name: 'Files' });
     await user.click(screen.getByRole('button', { name: 'Close the panel' }));
     await openFromMenu(user, /^Changes/);
-    expect((await evidence()).querySelector('details')!.open).toBe(false);
+    await result();
+    expect(evidence()).toBeNull();
   });
 
   test('claims with no checks show the claims and one line saying nothing ran, and no empty rows', async () => {
     const { user } = await openTask('t3');
     await openFromMenu(user, /^Changes/);
-    const section = await screen.findByRole('region', { name: 'Finished — check the evidence' });
-    const card = within(section);
+    // Without files they stand in the place of the files.
+    const card = within(await screen.findByRole('region', { name: 'Evidence' }));
     expect(card.getByText('1 claim not verified')).toBeTruthy();
     expect(card.getByText(/doctor tests pass/).closest('li')!.textContent).toContain(
       'Not verified · no test run in this turn',
@@ -382,7 +386,7 @@ describe('evidence inside Changes', () => {
     expect(card.queryByText('Changed in this turn')).toBeNull();
     expect(card.queryByRole('button', { name: 'Review changes' })).toBeNull();
     expect(card.queryByRole('region', { name: 'Commit' })).toBeNull();
-    for (const part of section.children) expect(part.textContent?.trim()).not.toBe('');
+    for (const row of card.getAllByRole('listitem')) expect(row.textContent.trim()).not.toBe('');
   });
 
   test('opening a finished Task reads its evidence once, not again when Changes first lists its files', async () => {
@@ -490,19 +494,19 @@ describe('evidence inside Changes', () => {
     wide();
     await openTask('t20');
     await waitFor(() => expect(held.length).toBeGreaterThan(0));
-    expect(screen.queryByRole('heading', { name: 'Finished — check the evidence' })).toBeNull();
+    expect(screen.queryByRole('dialog', { name: 'Evidence of the last turn' })).toBeNull();
     expect(screen.queryByRole('button', { name: /Show the evidence$/ })).toBeNull();
     released = true;
     for (const release of held) release();
     expect(await checks()).toBeTruthy();
-    expect(screen.queryByRole('heading', { name: 'Finished — check the evidence' })).toBeNull();
+    expect(screen.queryByRole('dialog', { name: 'Evidence of the last turn' })).toBeNull();
     evidence.mockRestore();
   });
 
   test('while the Task works, its changed files are in the work column with no checks row, and the head opens Changes', async () => {
     wide();
     const { user } = await openTask('t1');
-    expect(screen.queryByRole('heading', { name: 'Finished — check the evidence' })).toBeNull();
+    expect(screen.queryByRole('dialog', { name: 'Evidence of the last turn' })).toBeNull();
     // The count is the Thread's own changed files, never its folder's.
     const head = await screen.findByRole('button', { name: /^Changes \d+ files?\b.*Show them$/ });
     expect(screen.queryByRole('button', { name: /Show the evidence$/ })).toBeNull();
