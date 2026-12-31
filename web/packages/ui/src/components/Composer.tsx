@@ -2,6 +2,7 @@ import { useApi } from '../ApiContext';
 import { ChatTranslation, Composer as MessageComposer } from '@nodaic/chat';
 import { memo, useMemo, useRef, type DragEvent } from 'react';
 import { LIVE, newRequestId, readOnly, type PromptMode, type QueuedPrompt } from '../api';
+import { cn } from '../lib/cn';
 import { pruneFiles } from '../lib/composer';
 import { withQuote } from '../lib/quote';
 import { useApp } from './common';
@@ -422,7 +423,12 @@ function ComposerView({
         }
         // The line of buttons folds by the width of the composer: a phone's, or a conversation's beside a panel. The second
         // name is the one that the form of a request has in Nodaic.
-        className="[container:toolbar_nd-composer/inline-size] focus:outline-none"
+        // What to decide takes 60% of the "view" of Nodaic: with this one, at most 45% of the window, and the form stays in
+        // the pane when bars stand above it.
+        className={cn(
+          '[container:toolbar_nd-composer/inline-size] focus:outline-none',
+          ask && '[--nd-composer-view:min(75dvh,100cqh-3rem)]',
+        )}
         raised
         live={head}
         value={subagent ? '' : text}
