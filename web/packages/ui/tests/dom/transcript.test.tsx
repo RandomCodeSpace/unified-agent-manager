@@ -82,11 +82,16 @@ function callStep(item: Item, live = false) {
 /** The lines of the turns, each with its button if it has steps. */
 const turnLines = (root: ParentNode = document) => [...root.querySelectorAll<HTMLElement>('.nd-talk-turn')];
 
-/** What other agents did: a step for each, with a message as its mark. The card of a started thread is none of them. */
+/**
+ * What other agents did: a step for each, with a message as its mark, or the line of the turn that it alone started.
+ * The card of a started thread is none of them, and no line that only counts them.
+ */
 const arrivals = ({ container }: { container: HTMLElement }) =>
   stepsIn(container).filter(
     (step) =>
-      step.querySelector('.lucide-message-square, .lucide-reply') && !/^(part|step:thread):/.test(step.dataset.id!),
+      step.querySelector('.lucide-message-square, .lucide-reply') &&
+      !step.dataset.id!.startsWith('step:thread:') &&
+      !(step.dataset.id!.startsWith('part:') && /^(Your message|Earlier)$|, and \d+ more$/.test(titleOf(step))),
   );
 const pressAction = async (of: Element, name: string) =>
   fireEvent.click((await actionsOf(of)).getByRole('menuitem', { name }));
@@ -890,7 +895,9 @@ describe('started threads', () => {
   /** The message whose turn holds `step`, among the steps of its block. */
   const turnOf = (step: Element) => {
     const all = stepsIn();
-    const part = all.slice(0, all.indexOf(step as HTMLElement)).findLast((one) => one.dataset.id?.startsWith('part:'));
+    const part = all
+      .slice(0, all.indexOf(step as HTMLElement) + 1)
+      .findLast((one) => one.dataset.id?.startsWith('part:'));
     return part?.dataset.id!.slice('part:'.length);
   };
   /** The step that opens the card of a started thread. */
@@ -1285,7 +1292,7 @@ describe('started threads', () => {
   test('a thread that was not created wakes with plain words, no way to open it', async () => {
     const { view } = show({ turnTimings: [timings[0], { ...timings[1], woke: [{ thread: '', end: 'not created' }] }] });
     expect(arrived(view)[0]).toBe('New thread was not created');
-    expect(await actionNames(arrivals(view)[0])).toEqual(['Copy text']);
+    expect(await actionNames(arrivals(view)[0])).toEqual(['Copy message']);
   });
 
   test('a subagent that stalls while the turn works does not hide the line of the one that woke it', () => {
@@ -1302,7 +1309,7 @@ describe('started threads', () => {
     for (const note of [[{ ...items[6], time: at('16:36:02'), text }], []]) {
       const { view } = show({ items: [...items.slice(0, 4), ...note, items[5], items[7]], turnTimings });
       expect(arrived(view)).toEqual([expect.stringMatching(/^slow did not answer$/)]);
-      expect(await actionNames(arrivals(view)[0])).toEqual(['Copy text']);
+      expect(await actionNames(arrivals(view)[0])).toEqual(['Copy message']);
       expect(view.queryByText(/uam stopped your subagent/i)).toBeNull();
       view.unmount();
     }
@@ -1324,7 +1331,6 @@ describe('started threads', () => {
     const actions = await actionsOf(note);
     expect(actions.getByRole('menuitem', { name: 'Open in GitLab' }).getAttribute('href')).toBe(ci.url);
     expect(ownMessages(view)).toHaveLength(1);
-    fireEvent.click(openerOf(note));
     expect(contentOf(note)!.querySelector('pre')?.textContent).toMatch(/^\[uam\] A thread you started/);
   });
 
@@ -1334,7 +1340,6 @@ describe('started threads', () => {
     const note = stepCalled('pull request #12 · 2 new review comments · UAM sent them back')!;
     const actions = await actionsOf(note);
     expect(actions.getByRole('menuitem', { name: 'Open in GitLab' }).getAttribute('href')).toBe(ci.url);
-    fireEvent.click(openerOf(note));
     expect(contentOf(note)!.querySelector('pre')).toBeTruthy();
   });
 
@@ -1348,18 +1353,18 @@ describe('started threads', () => {
     // The line opens the whole reply in place, and its name for a screen reader says of whom.
     const rest = view.getByRole('button', { name: /^Tokens finished: Raw child reply$/ });
     expect(rest).toBe(openerOf(line));
-    expect(rest.getAttribute('aria-expanded')).toBe('false');
-    fireEvent.click(rest);
     expect(rest.getAttribute('aria-expanded')).toBe('true');
+    fireEvent.click(rest);
+    expect(rest.getAttribute('aria-expanded')).toBe('false');
+    expect(contentOf(line)).toBeNull();
+    fireEvent.click(rest);
     expect(contentOf(line)!.textContent).toBe('Raw child reply');
     // The answer stays in the conversation.
     expect(turnOf(line)).toBe('w');
-    // It is the first step of the turn that it started, whose own line has the time of that turn.
-    const all = stepsIn();
-    const turn = all[all.indexOf(line) - 1];
-    expect([turn.dataset.id, titleOf(turn), turn.querySelector('time')!.textContent]).toEqual([
+    // It is the line of the turn that it started, with the time of that turn.
+    expect([line.dataset.id, titleOf(line), line.querySelector('time')!.textContent]).toEqual([
       'part:w',
-      'Tokens finished',
+      'Tokens finished: Raw child reply',
       '8s',
     ]);
     expect(view.getByText('The token thread finished.').closest('.nd-talk-words')).toBeTruthy();
@@ -1535,7 +1540,6 @@ describe('started threads', () => {
     expect(arrived(view)).toEqual([
       expect.stringMatching(/^uam thread: Thread "Fake" .* was settled\. finished: Stop when count > 0 && n > 1\.$/),
     ]);
-    fireEvent.click(view.getByRole('button', { name: /finished: Stop when/ }));
     expect(view.getByText(/which you started, was settled\.\s*The user edited a\.drawio/)).toBeTruthy();
     expect(view.queryByText(/You edited|outcome: done/)).toBeNull();
   });
@@ -1577,8 +1581,8 @@ describe('started threads', () => {
   test('a deleted thread cannot be opened, and its line still opens', async () => {
     const { view } = show({ items: recorded, threads: [] });
     const line = arrivals(view)[0];
-    expect(openerOf(line).getAttribute('aria-expanded')).toBe('false');
-    expect(await actionNames(line)).toEqual(['Copy text']);
+    expect(contentOf(line)!.textContent).toBe('Raw child reply');
+    expect(await actionNames(line)).toEqual(['Copy text', 'Copy message']);
     expect(titleOf(line)).toMatch(/^Tokens finished/);
   });
 
@@ -1613,8 +1617,8 @@ describe('started threads', () => {
       ],
     });
     expect(arrived(view)).toEqual([
-      expect.stringMatching(/^Audit did not answer: the owner stopped it/),
       expect.stringMatching(/^Audit did not answer: its turn failed/),
+      expect.stringMatching(/^Audit did not answer: the owner stopped it/),
     ]);
   });
 });

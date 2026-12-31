@@ -21,6 +21,8 @@ vi.mock('../../src/components/Changes', async (original) => {
 test('an item that no entry can be made of is one line; the rest of the conversation and the composer stay', async () => {
   const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
   const { mock } = await openTask('t3');
+  // The check of what the last reply claims comes a moment after the conversation.
+  await log().findByRole('button', { name: 'Steps' });
   const kept = talked();
   const send = (id: string, kind: string, text?: string) =>
     act(() => mock.broadcast('item', { session_id: 't3', item: { id, kind, time: new Date().toISOString(), text } }));

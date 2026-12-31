@@ -690,7 +690,8 @@ async function pick(words: string) {
   const hits = within(await dialog.findAllByRole('list', { name: 'In conversations' }).then((all) => all[0]));
   await user.click(await hits.findByRole('button', { name: /Move the preview to its own port/ }));
   return waitFor(() => {
-    expect(found()).toBeTruthy();
+    // What it holds is drawn a moment after the step.
+    expect(contentOf(document.querySelector('.nd-talk-step[data-nd-flash]')!)).toBeTruthy();
     return found()!;
   });
 }
