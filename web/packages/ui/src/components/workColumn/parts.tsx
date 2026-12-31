@@ -55,9 +55,10 @@ export function Head({
   );
 }
 
-/** A fold: its chevron, its words, and what it holds under it while `open`. */
+/** A fold: its chevron, or its mark with the chevron at the end, its words, and what it holds under it while `open`. */
 export function Fold({
   label,
+  mark,
   right,
   children,
   name,
@@ -65,6 +66,7 @@ export function Fold({
   onOpen,
 }: Readonly<{
   label: string;
+  mark?: ReactNode;
   right?: ReactNode;
   children: ReactNode;
   /** The button's name, when its words alone do not say what it unfolds. */
@@ -78,6 +80,8 @@ export function Fold({
       <Row
         size="small"
         look="quiet"
+        mark={mark}
+        foldPlace={mark ? 'end' : 'start'}
         expanded={open}
         onExpandedChange={onOpen}
         aria-controls={open ? id : undefined}
@@ -100,7 +104,7 @@ export function Fold({
 export function KeptFold({
   storageKey,
   ...fold
-}: Readonly<{ label: string; children: ReactNode; storageKey: string }>) {
+}: Readonly<{ label: string; mark?: ReactNode; children: ReactNode; storageKey: string }>) {
   const [open, setOpen] = useDisclosure(`work:${storageKey}`);
   return <Fold {...fold} open={open} onOpen={setOpen} />;
 }

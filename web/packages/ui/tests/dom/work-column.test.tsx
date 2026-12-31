@@ -105,7 +105,7 @@ Animation.prototype.cancel = function (this: Animation) {
 /** The Work sheet of a narrow window while it is open, also under a reader; closed, its box stays but is no dialog. */
 const workSheet = () => document.querySelector('[role="dialog"][aria-label="Work"]');
 
-test('Todos: the count in the head, the row the work is at first in ink at 600, then the open and blocked rows, the done ones folded', async () => {
+test('Todos: the count in the head, the done rows in one, those that run with one mark and strong, then the others with why they wait', async () => {
   const user = userEvent.setup();
   render(draw(withTodos(listOf(rows()))));
   expect(said(head())).toBe('Todos 1 of 4');
@@ -114,7 +114,11 @@ test('Todos: the count in the head, the row the work is at first in ink at 600, 
     name: /^Build the index page ?, now, by Index page writer\. Show its detail$/,
   });
   expect(now.hasAttribute('data-now')).toBe(true);
-  expect(now.querySelector('.font-semibold')).toBeTruthy();
+  // Two rows that run look the same.
+  for (const row of [now, screen.getByRole('button', { name: /^Build the about page ?, in progress\. Show/ })]) {
+    expect(row.querySelector('.font-semibold')).toBeTruthy();
+    expect(row.closest('.nd-row')!.querySelectorAll('[data-working]')).toHaveLength(1);
+  }
   // A blocked row says why under it, quietly.
   expect(
     within(screen.getByRole('button', { name: /^Sign in to the registry/ })).getByText('No token on this machine'),
@@ -122,12 +126,24 @@ test('Todos: the count in the head, the row the work is at first in ink at 600, 
   const fold = screen.getByRole('button', { name: '1 done' });
   expect(fold.closest('.nd-row')?.getAttribute('data-look')).toBe('quiet');
   expect(fold.getAttribute('aria-expanded')).toBe('false');
+  // It is before the rows that run.
+  expect(fold.compareDocumentPosition(now) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(screen.queryByText('Plan the pages')).toBeNull();
   await user.click(fold);
   expect(screen.getByText('Plan the pages')).toBeTruthy();
 });
 
-test('the open rows put the row the work is at first, else the first in progress', () => {
+test('a row that waits for another one names it, and one that a turn left in progress is open again', () => {
+  const list = listOf(rows([{}, {}, {}, { note: '', depends_on: ['a', 'c'] }]));
+  const { rerender } = render(draw(withTodos(list)));
+  expect(screen.getByText('Waits for: Build the about page')).toBeTruthy();
+  expect(screen.queryByText('Not finished when the turn ended')).toBeNull();
+  rerender(draw(withTodos(list, { state: 'completed', turn_timings: [{ ...timing, ended_at: timing.started_at }] })));
+  expect(document.querySelector('[data-working]')).toBeNull();
+  expect(screen.getByText('Not finished when the turn ended')).toBeTruthy();
+});
+
+test('the open rows put the row the work is at first, then the others that run', () => {
   expect(openTodos(listOf(rows(), { now: 'c' })).map((t) => t.id)).toEqual(['c', 'b', 'd']);
   expect(openTodos(listOf(rows(), { now: undefined })).map((t) => t.id)).toEqual(['b', 'c', 'd']);
 });
@@ -585,7 +601,7 @@ test('Changes shows at most eight files, then how many more; the head opens Chan
   expect(opened).toEqual(['src/f3.ts', undefined, undefined]);
 });
 
-test('Agents: running first, failed next with its reason, the finished ones folded; a row opens the subagent, the head every agent', async () => {
+test('Agents: failed first with its reason, then the running ones, the finished ones folded; a row opens the subagent, the head every agent', async () => {
   wide();
   const { user } = await openTask('t8');
   const agents = within(await screen.findByRole('region', { name: /^Agents/ }));
@@ -594,10 +610,10 @@ test('Agents: running first, failed next with its reason, the finished ones fold
   const names = agents.getAllByRole('button', { name: /Show it( |$)/ }).map(said);
   expect(names).toHaveLength(4);
   for (const [i, name] of [
+    /^Run the accessibility linter axe-core is not installed in this project\. .*, failed\. Show it$/,
     /^Survey templates for missing alt text and labels .*, running\. Show it( |$)/,
     /^Check contrast of the theme tokens .*, running\. Show it( |$)/,
     /^Verify store callers .*, running\. Show it( |$)/,
-    /^Run the accessibility linter axe-core is not installed in this project\. .*, failed\. Show it$/,
   ].entries())
     expect(names[i]).toMatch(name);
   expect(agents.getByText('axe-core is not installed in this project.')).toBeTruthy();
@@ -690,7 +706,7 @@ test("a subagent's row in the column is named by its words: its name, what it do
   const running = agents.getByRole('button', {
     name: /^Survey templates for missing alt text and labels\D+, running\. Show it\D*$/,
   });
-  expect(running.querySelector('[aria-hidden="true"]:not(svg, svg *)')?.textContent).toMatch(/\d+s$/);
+  expect([...running.querySelectorAll('[aria-hidden="true"]')].at(-1)?.textContent).toMatch(/\d+m$/);
   await user.click(agents.getByRole('button', { name: '1 finished' }));
   const finished = agents.getByRole('button', { name: /, finished\. Show it$/ });
   expect(finished.querySelectorAll('.text-meta')).toHaveLength(0);
@@ -789,12 +805,12 @@ test('the threads that this one started have a section of their own, with their 
   expect(rows()).toEqual([
     // A row reads its name, its second line, its time and what a press does.
     expect.stringMatching(/^Check the installer Which system\? .*, thread, Waiting for you\. Open it$/),
+    'Build the site Failed 6m. Open it',
     expect.stringMatching(/^Move the port Working .*\. Open it$/),
-    'Build the site Failed 6m 0s. Open it',
   ]);
   await user.click(threads.getByRole('button', { name: '1 finished · 1 stopped' }));
-  expect(rows()).toContain('Write the notes Completed 4m 0s. Open it');
-  expect(rows()).toContain('Read the log Stopped by you 7m 0s. Open it');
+  expect(rows()).toContain('Write the notes Completed 4m. Open it');
+  expect(rows()).toContain('Read the log Stopped by you 7m. Open it');
   await user.click(threads.getByRole('button', { name: 'Answer in Check the installer' }));
   expect(window.location.hash).toBe('#task=asks');
 });

@@ -1,5 +1,5 @@
 // What the sections of the work column that list work share (Agents, Threads, Commands): the clock of a row, and the
-// order of the rows, what failed first, then what runs, then the ended ones folded.
+// order of the rows: what waits on the owner, what failed, what runs, then the ended ones folded.
 import { CircleX } from 'lucide-react';
 import { useContext, useState, type ReactNode } from 'react';
 import type { SubagentStatus } from '../../api';
@@ -41,26 +41,28 @@ export function Elapsed({ start, end, running }: Readonly<{ start?: string; end?
   );
 }
 
-/** A section's rows: what failed, then what runs, then the others folded under their count ("2 finished · 1 stopped"). */
+/** A section's rows: what waits on the owner, what failed, what runs, then the others folded under their count ("2 finished · 1 stopped"). */
 export function Runs<T>({
   items,
   status,
+  waits,
   row,
   storageKey,
 }: Readonly<{
   items: readonly T[];
   status: (item: T) => SubagentStatus;
+  waits?: (item: T) => boolean;
   row: (item: T) => ReactNode;
   /** Keeps the fold open or closed (KeptFold). */
   storageKey: string;
 }>) {
-  const running = items.filter((x) => status(x) === 'running');
-  const failed = items.filter((x) => status(x) === 'failed');
+  const rank = (x: T) => (waits?.(x) ? 0 : status(x) === 'failed' ? 1 : 2);
+  const open = items.filter((x) => ['running', 'failed'].includes(status(x))).sort((a, b) => rank(a) - rank(b));
   const ended = items.filter((x) => !['running', 'failed'].includes(status(x)));
   const words = countParts(countSubagents(ended.map((x) => ({ status: status(x) }))));
   return (
     <>
-      {running.length + failed.length > 0 && <ul className="flex flex-col">{[...failed, ...running].map(row)}</ul>}
+      {open.length > 0 && <ul className="flex flex-col">{open.map(row)}</ul>}
       {ended.length > 0 && (
         <KeptFold label={words.map((p) => p.text).join(' · ')} storageKey={storageKey}>
           <ul className="flex flex-col">{ended.map(row)}</ul>

@@ -1,5 +1,5 @@
 import { List, ListItem, Row } from '@nodaic/ui';
-import { ArrowUpRight, Ban, Check, Circle, CircleDot, History } from 'lucide-react';
+import { ArrowUpRight, Ban, Check, Circle, History } from 'lucide-react';
 import { memo, useEffect, useEffectEvent, useId, useRef, useState } from 'react';
 import type { Todo, TodoHistory, TodoView, TurnTiming } from '../../api';
 import { cn } from '../../lib/cn';
@@ -19,6 +19,7 @@ import {
   type TodoTurn,
 } from '../../lib/todos';
 import { clockTime } from '../common';
+import { WorkingMark } from '../common/status';
 import { useActions, useScope } from '../Subagents';
 import { TodoReader, type ReaderParts } from '../Todos';
 import { Button } from '../ui/button';
@@ -27,19 +28,29 @@ import type { TodoRecords, EarlierOpen } from './useTodos';
 import { plural } from '../../lib/plural';
 import { sameData, sameProps } from '../../lib/sameProps';
 
-const TODO_GLYPH = {
-  in_progress: <CircleDot aria-hidden="true" className={cn(GLYPH, 'text-activity')} />,
+/** The four marks. A row runs only while the thread works: one that a turn left in progress is open again. */
+const TODO_MARK = {
+  in_progress: <WorkingMark />,
   pending: <Circle aria-hidden="true" className={cn(GLYPH, 'text-faint')} />,
-  blocked: <Ban aria-hidden="true" className={cn(GLYPH, 'text-warning')} />,
+  blocked: <Ban aria-hidden="true" className={cn(GLYPH, 'text-faint')} />,
   done: <Check aria-hidden="true" className={cn(GLYPH, 'text-success')} strokeWidth={2.5} />,
 };
+const markOf = ({ status }: Todo, working: boolean) =>
+  TODO_MARK[status === 'in_progress' && !working ? 'pending' : status];
 
-/** The current list's open rows: the row the work is at first, then the open and blocked rows in the list's order. */
-export function openTodos(view: Pick<TodoView, 'todos' | 'now'>): Todo[] {
-  const open = view.todos.filter((t) => t.status !== 'done');
-  const now =
-    open.find((t) => t.id === view.now && t.status === 'in_progress') ?? open.find((t) => t.status === 'in_progress');
-  return now ? [now, ...open.filter((t) => t !== now)] : open;
+/** The current list's open rows: those that run, the one the work is at first, then the others in the list's order. */
+export function openTodos({ todos, now }: Pick<TodoView, 'todos' | 'now'>): Todo[] {
+  const rank = (t: Todo) => (t.status !== 'in_progress' ? 2 : t.id === now ? 0 : 1);
+  return todos.filter((t) => t.status !== 'done').sort((a, b) => rank(a) - rank(b));
+}
+
+/** Why a row waits, in a line: what the agent wrote, else the first row that it waits for. A failed agent says its reason in Agents, not here again. */
+function waitsFor(todo: Todo, todos: readonly Todo[], failures?: string): string | undefined {
+  if (todo.status !== 'blocked') return undefined;
+  const note = firstLine(todo.note);
+  if (note && !failures?.split('\n').includes(note)) return note;
+  const first = todos.find((t) => t.status !== 'done' && t.id !== todo.id && todo.depends_on?.includes(t.id));
+  return first && `Waits for: ${first.title}`;
 }
 
 /**
@@ -85,7 +96,7 @@ function TurnTodos({
             {list.todos.map((t) => (
               <ListItem
                 key={t.id}
-                mark={TODO_GLYPH[t.status]}
+                mark={markOf(t, false)}
                 title={
                   <span className={t.status === 'done' ? 'text-muted' : 'text-body'}>
                     {t.title}
@@ -111,8 +122,8 @@ function TurnTodos({
 type TodoReaderState = { kind: 'list' | 'history'; anchor: HTMLElement; open: boolean; row?: string };
 
 /**
- * Todos: "3 of 6" at the right of the head, the row the work is at first (in ink, its mark blue), then the open and
- * blocked rows (a blocked one says why under it), then the done rows and the earlier turns' lists, each folded. A row
+ * Todos: "3 of 6" at the right of the head, the done rows folded to one, then the rows that run (strong, with the dot of
+ * work), then the open and blocked rows (a blocked one says why under it), then the earlier turns' lists, folded. A row
  * opens the list's reader with its detail open; an earlier turn unfolds its list under its row, one turn at a time;
  * History opens every row the turns kept.
  */
@@ -262,6 +273,8 @@ export const TodosSection = memo(
     );
     const row = (t: Todo) => {
       const current = t.id === now;
+      const runs = working && t.status === 'in_progress';
+      const why = waitsFor(t, view?.todos ?? [], failures);
       // A subagent's own row is titled by its name.
       const agent = t.agent_id ? names.get(t.agent_id) : undefined;
       const who = agent === t.title ? undefined : agent;
@@ -271,24 +284,21 @@ export const TodosSection = memo(
             size="small"
             className={ROW}
             wrap="all"
-            mark={TODO_GLYPH[t.status]}
-            detail={
-              t.status === 'blocked' && t.note && !failures?.split('\n').includes(firstLine(t.note) ?? '') ? (
-                <span title={t.note}>{firstLine(t.note)}</span>
-              ) : undefined
-            }
+            mark={markOf(t, working)}
+            detail={why && <span title={t.note ?? why}>{why}</span>}
             aria-haspopup="dialog"
             data-now={current || undefined}
             end={
-              <span className="sr-only">
-                {`, ${current ? 'now' : t.status === 'in_progress' ? 'in progress' : t.status === 'pending' ? 'to do' : t.status}${who ? `, by ${who}` : ''}. Show its detail`}
-              </span>
+              <>
+                {t.status === 'done' && t.changed_at && <time dateTime={t.changed_at}>{clockTime(t.changed_at)}</time>}
+                <span className="sr-only">
+                  {`, ${current ? 'now' : t.status === 'in_progress' ? 'in progress' : t.status === 'pending' ? 'to do' : t.status}${who ? `, by ${who}` : ''}. Show its detail`}
+                </span>
+              </>
             }
             onClick={(e) => openReader('list', e.currentTarget, t.id)}
           >
-            <span className={current ? 'font-semibold' : t.status === 'done' ? 'text-muted' : undefined}>
-              {t.title}
-            </span>
+            <span className={runs ? 'font-semibold' : t.status === 'done' ? 'text-muted' : undefined}>{t.title}</span>
           </Row>
         </li>
       );
@@ -296,11 +306,14 @@ export const TodosSection = memo(
     return (
       <section ref={section} data-work-section="todos" aria-label={title} className={SECTION}>
         <Head label={title} right={counts.total ? `${counts.done ?? 0} of ${counts.total}` : undefined} />
-        {open.length > 0 && <ul className="flex flex-col">{open.map(row)}</ul>}
         {done.length > 0 && (
-          <KeptFold label={`${done.length} done`} storageKey={`${sessionId}:done`}>
+          <KeptFold label={`${done.length} done`} mark={TODO_MARK.done} storageKey={`${sessionId}:done`}>
             <ul className="flex flex-col">{done.map(row)}</ul>
           </KeptFold>
+        )}
+        {open.length > 0 && <ul className="flex flex-col">{open.map(row)}</ul>}
+        {open.length > 0 && !working && (
+          <p className="py-0.5 pl-5.5 text-meta text-muted">Not finished when the turn ended</p>
         )}
         {earlier.length > 0 ? (
           <Fold

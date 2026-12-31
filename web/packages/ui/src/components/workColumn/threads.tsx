@@ -70,6 +70,7 @@ export const ThreadsSection = memo(function ThreadsSection({
       <Runs
         items={rows}
         status={threadStatus}
+        waits={(t) => !!t.question}
         row={(t) => <ThreadRow key={t.id} t={t} />}
         storageKey={`${sessionId}:threads`}
       />
