@@ -1,4 +1,4 @@
-import { Suspense, useMemo, useState, type ReactNode, type RefObject } from 'react';
+import { Suspense, useMemo, useState, type ComponentProps, type ReactNode, type RefObject } from 'react';
 import { Conversation, Notice, Welcome } from '@nodaic/chat';
 import { Code, Link } from '@nodaic/ui';
 import { MessageSquareText, ShieldX } from 'lucide-react';
@@ -47,6 +47,12 @@ import { lazyAgain } from '../../lib/lazyAgain';
 
 const ForkPicker = lazyAgain(() => import('../Fork').then((m) => ({ default: m.ForkPicker })));
 const SubagentView = lazyAgain(() => import('../SubagentView').then((m) => ({ default: m.SubagentView })));
+/** The same conversation as entries of Nodaic, with `?entries`: a trial that only the development build and the demo have. */
+const EntriesTrial =
+  (import.meta.env.DEV || import.meta.env.VITE_UAM_MOCK === '1') &&
+  new URLSearchParams(globalThis.location?.search).has('entries')
+    ? lazyAgain(() => import('../../mock/entriesTrial').then((m) => ({ default: m.EntriesTrial })))
+    : undefined;
 /**
  * Why the owner's messages cannot be edited now; '' when they can. Edit stays on every message of theirs and says
  * this instead of leaving. The service checks each of these again before it rewinds anything.
@@ -151,6 +157,7 @@ function Messages({
     visibleInteractions,
     scrollToBottom,
     jumpToMessage,
+    loadPage,
   },
   historyLoading,
   historyRequest,
@@ -233,6 +240,86 @@ function Messages({
           : undefined,
     [failed, interrupted, sentence, failureDetail, retry, waits],
   );
+
+  const transcript: ComponentProps<typeof Transcript> = {
+    sessionId: session.id,
+    planVersion: session.plan_version,
+    planPath: session.plan_path,
+    planAvailable: session.open,
+    items: transcriptItems,
+    identityItems: session.history_index,
+    liveItems,
+    turnTimings: session.turn_timings,
+    steeredPeers: session.steered_peers,
+    childThreads: session.child_threads,
+    forkWakes: session.fork_wakes,
+    interactions: visibleInteractions,
+    subagents: session.subagents,
+    liveCard: !session.history_after,
+    atEnd: !jump,
+    live: live && !session.history_after,
+    working: running,
+    connected,
+    provider: session.provider,
+    workdir: session.workdir,
+    ending,
+    onOpenChanges: openTurnChanges,
+    onOpenThreadChanges: noGit ? undefined : openChanges,
+    readersActive: active && connected,
+    readerGeneration: `${session.epoch}:${snapshotSeq}:${historyGeneration}`,
+    changedLine: !noGit,
+    onBranch:
+      session.capabilities.fork &&
+      active &&
+      connected &&
+      !live &&
+      !session.pending &&
+      !session.queued &&
+      !session.subagents_running &&
+      !session.background_tasks_running
+        ? chooseFork
+        : undefined,
+    onRewind:
+      session.capabilities.rewind &&
+      session.open &&
+      !readOnly(session) &&
+      !session.rewind &&
+      active &&
+      connected &&
+      !live &&
+      !session.pending &&
+      !session.queued &&
+      !session.subagents_running &&
+      !session.background_tasks_running
+        ? chooseRewind
+        : undefined,
+    onEdit: chooseEdit,
+    editBlocked: editBlocked(session, {
+      live,
+      answering,
+      connected: active && connected,
+    }),
+  };
+  const pageOf = (direction: 'older' | 'newer', cursor: string | undefined, request: HistoryRequest | null) =>
+    cursor
+      ? {
+          state: request?.loading ? ('loading' as const) : request?.error ? ('failed' as const) : ('more' as const),
+          onLoad: () => void loadPage(direction),
+        }
+      : undefined;
+  if (EntriesTrial)
+    return (
+      <EntriesTrial
+        {...transcript}
+        items={session.items}
+        interactions={session.interactions}
+        step={step}
+        place={place}
+        dock={dock}
+        older={pageOf('older', session.history_before, older)}
+        newer={pageOf('newer', session.history_after, newer)}
+      />
+    );
 
   return (
     <Conversation
@@ -320,67 +407,7 @@ function Messages({
         >
           <Contained what="This conversation" of={session.id}>
             <LiveStep now={step} place={place}>
-              <Transcript
-                sessionId={session.id}
-                planVersion={session.plan_version}
-                planPath={session.plan_path}
-                planAvailable={session.open}
-                items={transcriptItems}
-                identityItems={session.history_index}
-                liveItems={liveItems}
-                turnTimings={session.turn_timings}
-                steeredPeers={session.steered_peers}
-                childThreads={session.child_threads}
-                forkWakes={session.fork_wakes}
-                interactions={visibleInteractions}
-                subagents={session.subagents}
-                liveCard={!session.history_after}
-                atEnd={!jump}
-                live={live && !session.history_after}
-                working={running}
-                connected={connected}
-                provider={session.provider}
-                workdir={session.workdir}
-                ending={ending}
-                onOpenChanges={openTurnChanges}
-                onOpenThreadChanges={noGit ? undefined : openChanges}
-                readersActive={active && connected}
-                readerGeneration={`${session.epoch}:${snapshotSeq}:${historyGeneration}`}
-                changedLine={!noGit}
-                onBranch={
-                  session.capabilities.fork &&
-                  active &&
-                  connected &&
-                  !live &&
-                  !session.pending &&
-                  !session.queued &&
-                  !session.subagents_running &&
-                  !session.background_tasks_running
-                    ? chooseFork
-                    : undefined
-                }
-                onRewind={
-                  session.capabilities.rewind &&
-                  session.open &&
-                  !readOnly(session) &&
-                  !session.rewind &&
-                  active &&
-                  connected &&
-                  !live &&
-                  !session.pending &&
-                  !session.queued &&
-                  !session.subagents_running &&
-                  !session.background_tasks_running
-                    ? chooseRewind
-                    : undefined
-                }
-                onEdit={chooseEdit}
-                editBlocked={editBlocked(session, {
-                  live,
-                  answering,
-                  connected: active && connected,
-                })}
-              />
+              <Transcript {...transcript} />
             </LiveStep>
           </Contained>
         </HistoryAnchor>
