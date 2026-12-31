@@ -231,10 +231,7 @@ func TestFilesMarksGoWithTheLastPage(t *testing.T) {
 	a, b := newFilesThread(t, m, prov, dir), newFilesThread(t, m, prov, sub)
 	m.refreshGitPending(t.Context(), dir, sub)
 	a.conv.EmitItem(endedTool("a", "bash", `{"command":"make"}`, agentapi.ToolCompleted))
-	a.told()
-	if n := marks(); n != 1 {
-		t.Fatalf("%d marks with two pages", n)
-	}
+	waitUntil(t, "a mark with two pages", func() bool { return marks() == 1 })
 	m.Unsubscribe(a.sub)
 	if n := marks(); n != 1 {
 		t.Fatalf("%d marks with one page", n)
