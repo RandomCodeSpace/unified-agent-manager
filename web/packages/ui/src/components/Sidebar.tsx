@@ -18,7 +18,7 @@ import {
   type WorkspaceActions,
 } from './sidebar/controls';
 import { useSidebarGroups, type ListRow } from './sidebar/order';
-import { TaskRow } from './sidebar/row';
+import { LostRow, TaskRow } from './sidebar/row';
 import type { RowLine } from './sidebar/rowContent';
 import type { SearchDialog as Search } from './sidebar/search';
 import { Shelf, SHELF_ID } from './sidebar/shelf';
@@ -27,6 +27,7 @@ import { ThreadLists, type CardFold, type RenderRow } from './sidebar/tree';
 import { Button } from './ui/button';
 import { WorkingButton } from './sidebar/working';
 import { UsageButton } from './UsageButton';
+import { VisualBoundary } from './VisualBoundary';
 
 const SHELVES_KEY = 'uam.shelves';
 
@@ -153,25 +154,26 @@ export const Sidebar = memo(function Sidebar({
     { place, foreign, group }: RowLine = { place: 'list' },
     fold?: CardFold,
   ) => (
-    <TaskRow
-      project={r.project}
-      key={r.key}
-      session={r.task}
-      selected={r.key === selectedKey}
-      unread={!!r.task.unread}
-      named={unclear.has(r.project.id)}
-      minute={minute}
-      compact={compact}
-      place={place}
-      foreign={foreign}
-      parts={group?.parts}
-      waiting={group?.waiting}
-      closed={group?.closed}
-      holdsSelected={fold?.holdsSelected}
-      onFold={fold?.onFold}
-      customModels={customModels}
-      providerIcons={providerIcons}
-    />
+    <VisualBoundary key={r.key} resetKey={r.task} fallback={<LostRow id={r.key} />}>
+      <TaskRow
+        project={r.project}
+        session={r.task}
+        selected={r.key === selectedKey}
+        unread={!!r.task.unread}
+        named={unclear.has(r.project.id)}
+        minute={minute}
+        compact={compact}
+        place={place}
+        foreign={foreign}
+        parts={group?.parts}
+        waiting={group?.waiting}
+        closed={group?.closed}
+        holdsSelected={fold?.holdsSelected}
+        onFold={fold?.onFold}
+        customModels={customModels}
+        providerIcons={providerIcons}
+      />
+    </VisualBoundary>
   );
   const renderThread: RenderRow = (task, line, fold) =>
     renderRow({ key: task.id, task, project: activity.projectOf.get(task.project_id)! }, false, line, fold);

@@ -101,6 +101,16 @@ const shelfRow = (s: SessionSummary, project: Project, selected: boolean, strong
   look: selected || strong ? 'strong' : 'quiet',
 });
 
+/** The row of a Thread that could not be drawn: the others stay, and this one still opens. */
+export function LostRow({ id }: Readonly<{ id: string }>) {
+  const { select } = useTaskActions();
+  return (
+    <Row data-task-row={id} onClick={() => select(id)}>
+      This thread could not be shown
+    </Row>
+  );
+}
+
 /** `compact`: a row of the Settled shelf. */
 export const TaskRow = memo(function TaskRow({
   session: s,
