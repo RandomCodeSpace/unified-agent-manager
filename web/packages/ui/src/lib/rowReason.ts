@@ -30,7 +30,8 @@ const ALLOW: Record<string, string> = {
 };
 
 /** A question can be a page long. Its row has one line, which a screen reader says as the name of the row. */
-const line = (text: string) => (text.length > 120 ? `${text.slice(0, 119).trimEnd()}…` : text);
+export const ROW_TEXT = 120;
+const line = (text: string) => (text.length > ROW_TEXT ? `${text.slice(0, ROW_TEXT - 1).trimEnd()}…` : text);
 
 const first = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 

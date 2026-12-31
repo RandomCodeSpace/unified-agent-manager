@@ -291,6 +291,29 @@ describe('settling or archiving with unsaved git work', () => {
     expect(stage).not.toHaveBeenCalled();
   });
 
+  test.each([
+    [0, /^UAM could not read what is not committed here\. Settling moves/, null],
+    [3, /^UAM could not read all that is not committed here\. Settling moves/, 'At least 3 not committed'],
+  ])('files that UAM could not read are no small number: %i', async (n, says, count) => {
+    const { user } = renderApp();
+    await sidebar();
+    vi.spyOn(api, 'stage').mockRejectedValueOnce(
+      new ApiError(409, 'unsaved work', {
+        code: 'unsaved_work',
+        git_pending: { uncommitted: n, unpushed: 0 },
+        refs: n ? ['a.go'] : [],
+        uncommitted: { total: n, files: n ? [{ path: 'a.go', status: 'modified' }] : [], incomplete: true },
+      }),
+    );
+    await user.click(await rowAction(user, 't10', 'Settle'));
+    const guard = within(await screen.findByRole('alertdialog', { name: 'Settle with unsaved work?' }));
+    expect(guard.getByText(says)).toBeTruthy();
+    if (count) {
+      expect(guard.getByText(count)).toBeTruthy();
+      expect(guard.getByText('and at least 2 more')).toBeTruthy();
+    } else expect(guard.queryByText(/not committed$/)).toBeNull();
+  });
+
   test('any other refusal is the notice line, not the confirmation', async () => {
     const { user } = renderApp();
     await sidebar();

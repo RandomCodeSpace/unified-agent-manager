@@ -156,6 +156,8 @@ export interface UncommittedFile {
 export interface Uncommitted {
   total: number;
   files: UncommittedFile[];
+  /** The service could not read all of them: there are at least `total`. */
+  incomplete?: boolean;
 }
 
 export interface DiffStat {
@@ -174,7 +176,7 @@ export interface ChangeFile {
   status: string;
   additions: number;
   deletions: number;
-  /** Changes whenever the file's content may have; absent where the scope cannot tell. */
+  /** Changes whenever the file's content or its mode does; absent where the scope cannot tell. */
   digest?: string;
   /** On the task and turn scopes: all of the file's change since the Thread started is in commits, or only part of it; absent when none is. */
   committed?: 'committed' | 'partly';

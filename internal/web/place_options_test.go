@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -215,6 +216,9 @@ const (
 	needsFetch             // the remote itself
 )
 
+// saysWhatInstead: an answer about a remote that is gone names another place.
+var saysWhatInstead = regexp.MustCompile(`so no worktree was made\. (?:Pick another branch|Choose a new worktree from )`)
+
 // What a Project and its branches report as unavailable is exactly what the
 // service refuses, state by state: nothing left on offer fails, and nothing
 // that works is hidden. Each option is tried on a fresh copy of the state.
@@ -266,7 +270,7 @@ func TestUnavailableOptionsAreTheOnesRefused(t *testing.T) {
 				case st.offline && need != needsNothing:
 					// Offered, since nothing local knows the remote is gone:
 					// the answer says what to do instead.
-					if worked || offered && !strings.Contains(no.Error, "so no worktree was made. Pick ") {
+					if worked || offered && !saysWhatInstead.MatchString(no.Error) {
 						t.Errorf("%s without its remote answered %d %s", what, code, no.Error)
 					}
 				case worked != offered:

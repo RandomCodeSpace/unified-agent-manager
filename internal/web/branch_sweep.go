@@ -361,7 +361,12 @@ func (m *Manager) takeWorktree(path, branch string, own *store.WebPlace) (remove
 		m.logThread(removed.TaskID, "worktree kept", "branch", branch, "reason", "a thread, a command or a project uses it")
 		return removed, false
 	}
-	if err := removeWorktree(m.ctx, path, branch, false, prepared); err != nil {
+	end, err := m.beginWrite(path)
+	if err == nil {
+		defer end()
+		err = removeWorktree(m.ctx, path, branch, false, prepared)
+	}
+	if err != nil {
 		m.logThread(removed.TaskID, "worktree kept", "path", path, "error", err)
 		return removed, false
 	}

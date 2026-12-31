@@ -322,9 +322,9 @@ func TestSetupReplacesTheRecordOfACopyItChanged(t *testing.T) {
 		t.Helper()
 		git, err := lookGit()
 		noErr(t, err)
-		n, _, err := ignoredToKeep(t.Context(), git, sum.Worktree.Path, preparedSet(&place))
+		ignored, err := ignoredToKeep(t.Context(), git, sum.Worktree.Path, preparedSet(&place))
 		noErr(t, err)
-		return n
+		return len(ignored)
 	}
 	if n := kept(); n != 0 {
 		t.Fatalf("as the setup left it, %d files are kept", n)

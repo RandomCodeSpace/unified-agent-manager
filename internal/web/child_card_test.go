@@ -651,3 +651,19 @@ func TestChildTurnFailedDuringOpenEnds(t *testing.T) {
 		return strings.HasPrefix(cardKinds(t, m, caller.ID), "started, end completed, message, end failed")
 	})
 }
+
+// The words of a program that asks for a password stay in its own Thread.
+func TestChildCardNamesAPasswordRequestByItsTitle(t *testing.T) {
+	t.Parallel()
+	ix := agentapi.Interaction{
+		Kind: agentapi.InteractionQuestion, Title: "Secret for TOKEN", Detail: "deploy asks",
+		Questions: []agentapi.Question{{Text: "Token of the shop:"}},
+	}
+	if got := askText(ix); got != "Token of the shop:" {
+		t.Fatalf("a question = %q", got)
+	}
+	ix.Secret = &agentapi.SecretRequest{Name: "TOKEN", Input: agentapi.SecretInputSecret}
+	if got := askText(ix); got != ix.Title {
+		t.Fatalf("a password request = %q", got)
+	}
+}

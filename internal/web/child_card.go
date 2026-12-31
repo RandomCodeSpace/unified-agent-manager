@@ -232,9 +232,12 @@ func (m *Manager) childAskExpiredLocked(s *webSession, ix string) {
 }
 
 // askText is what ix asks, on one line: its questions, else its title and
-// detail.
+// detail. Of a request for a password it is the title alone (askOf).
 func askText(ix agentapi.Interaction) string {
 	what := ix.Title
+	if ix.Secret != nil {
+		return clipLine(what)
+	}
 	if len(ix.Questions) > 0 {
 		qs := make([]string, len(ix.Questions))
 		for i, q := range ix.Questions {
