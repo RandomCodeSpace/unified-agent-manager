@@ -184,6 +184,53 @@ test('a new step leaves the steps before it as they are', () => {
   for (const entry of before) assert.ok(after.includes(entry), `${entry.id} is a new object`);
 });
 
+test('while the newest step grows, only its own object is new, so a list draws one row', () => {
+  const reading = [
+    ran('f1', 1, '', { name: 'view', input: JSON.stringify({ path: '/work/app/a.ts' }) }),
+    ran('f2', 1, '', { name: 'view', input: JSON.stringify({ path: '/work/app/b.ts' }) }),
+  ];
+  const agents = (two: Partial<Subagent>): Subagent[] => [
+    { id: 'one', name: 'one', parent_tool_call_id: 'a1', status: 'running', started_at: at(2) },
+    { id: 'two', name: 'two', parent_tool_call_id: 'a2', status: 'running', started_at: at(2), ...two },
+  ];
+  const starts = ['a1', 'a2'].map((id) => ran(id, 2, '', { name: 'task', input: '{}' }));
+  const items = [say('u', 'user', 0, 'Go'), ...reading, ...starts, ran('c', 3, 'make')];
+  const make = conversationEntries();
+  const steps = (newest: Item[], two: Partial<Subagent> = {}) =>
+    make(
+      [...items, ...newest],
+      facts({
+        live: true,
+        working: true,
+        subagents: agents(two),
+        turnTimings: [{ id: 't', user_item_id: 'u', started_at: at(0), state: 'working' }],
+      }),
+    ).running!.steps() as TimedStep[];
+  const isNew = (now: readonly TimedStep[], before: readonly TimedStep[]) =>
+    now.filter((step) => !before.includes(step)).map((step) => step.id);
+
+  const thinks = (text: string, more: Partial<Item> = {}) => say('r', 'reasoning', 4, text, { partial: true, ...more });
+  let before = steps([thinks('The')]);
+  assert.ok(before.length >= 4);
+  for (const text of ['The first', 'The first call', 'The first call failed']) {
+    const now = steps([thinks(text)]);
+    assert.deepEqual(isNew(now, before), ['step:r']);
+    before = now;
+  }
+  assert.equal(steps([thinks('The first call failed\nSo I look')]), before, 'its row has only the first line');
+
+  const call = (output: string): Item => ran('d', 5, 'make test', { status: 'running', tail: [output] });
+  const done = thinks('The first call failed', { partial: undefined, ended_at: at(4, 9) });
+  before = steps([done, call('1 of 3')]);
+  assert.equal(steps([done, call('2 of 3')]), before, 'its output is not in the row');
+
+  // An agent that ends changes its own step and the one that holds it.
+  const now = steps([done, call('2 of 3')], { status: 'completed', ended_at: at(5) });
+  const held = (list: readonly TimedStep[]) => list.find((step) => step.id.startsWith('agents:'))!;
+  assert.deepEqual(isNew(now, before), [held(now).id]);
+  assert.deepEqual(isNew(held(now).steps!, held(before).steps!), ['step:a2']);
+});
+
 test('an answer that grows is a source, so new words make no new entry', () => {
   const texts = createTexts();
   const items = [say('u', 'user', 0, 'Hello'), say('a', 'assistant', 1, 'One', { partial: true })];

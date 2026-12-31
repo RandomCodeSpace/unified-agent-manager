@@ -46,6 +46,7 @@ import {
 } from '../lib/transcript/views.ts';
 import { joined, type Agents, type EntrySource, type Icons, type TimedStep, type Told } from './entryNews.ts';
 import { stepMaker } from './entrySteps.ts';
+import { keepSame } from './keepSame.ts';
 
 /** What only this app can draw: a rare form of the owner's message, a plan, and what a call made for the person. */
 export interface AppEntry extends OwnEntry {
@@ -91,7 +92,7 @@ export interface Running {
 /** The entries of one part of the conversation, and what they were made of. */
 interface Made {
   told: readonly unknown[];
-  entries: ConversationEntry[];
+  entries: readonly ConversationEntry[];
   sources: Map<string, EntrySource>;
   running?: Running;
 }
@@ -429,19 +430,6 @@ function blockEntries(
   return make;
 }
 
-/** `now`, or what the last list has under its name while it says the same: an entry is a new object only when it changed. */
-function kept<Of extends ConversationEntry>(before: ReadonlyMap<string, ConversationEntry>, now: Of): Of {
-  if ('steps' in now && now.steps) now = { ...now, steps: now.steps.map((step) => kept(before, step)) };
-  const old = before.get(now.id);
-  return old && sameData(old, now) ? (old as Of) : now;
-}
-function* deep(entries: readonly ConversationEntry[]): Generator<[string, ConversationEntry]> {
-  for (const entry of entries) {
-    yield [entry.id, entry];
-    if ('steps' in entry && entry.steps) yield* deep(entry.steps);
-  }
-}
-
 /** The last value again, while a new one says the same. */
 function steady<T>(same: (a: T, b: T) => boolean): (value: T) => T {
   let held: T | undefined;
@@ -518,19 +506,11 @@ export function conversationEntries(): (items: Item[], facts: EntryFacts) => Ent
       if (held && sameList(held.told, told)) return void next.set(name, held);
       const { entries, sources, running } = make();
       let steps: readonly TimedStep[] | undefined;
-      const stepsNow = () => {
-        if (!steps) {
-          const before = new Map(deep(ran));
-          steps = ran = running!.steps().map((step) => kept(before, step));
-        }
-        return steps;
-      };
-      const before = held && new Map(deep(held.entries));
       next.set(name, {
         told,
         sources,
-        entries: before ? entries.map((entry) => kept(before, entry)) : entries,
-        running: running && { id: running.id, steps: stepsNow },
+        entries: keepSame(held?.entries ?? [], entries),
+        running: running && { id: running.id, steps: () => (steps ??= ran = keepSame(ran, running.steps())) },
       });
     };
     for (const one of parts) {
