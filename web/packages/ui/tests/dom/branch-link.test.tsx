@@ -1,4 +1,4 @@
-import { waitFor } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import * as data from '../../src/mock/data';
 import { editProject, follow, openMenu, openProjects, openSubmenu, openTask, type User } from './render';
@@ -55,6 +55,9 @@ test('a self-hosted GitLab project keeps its mark in the projects and the Thread
   expect(link.getAttribute('href')).toBe(url);
   expect(mark(link)).toMatch(new RegExp(`^${GITLAB_PATH}`));
   await user.keyboard('{Escape}');
+  // The projects are on Home.
+  location.hash = '#task=t8';
+  await screen.findByRole('button', { name: 'Thread actions' });
   await openMenu(user, 'Thread actions');
   const web = await openSubmenu(user, 'Open on the web');
   expect(mark(web.getByRole('menuitem', { name: 'Project' }))).toMatch(new RegExp(`^${GITLAB_PATH}`));
