@@ -213,7 +213,7 @@ test('with no tracked commit the pipeline says its logs and Investigate are unav
 });
 
 test.each([
-  ['running', 'text-activity', 'info'],
+  ['running', 'text-activity', 'work'],
   ['pending', 'text-warning', 'warning'],
   ['manual', 'text-attention', 'attention'],
   ['success', 'text-success', 'success'],
@@ -346,9 +346,9 @@ test("the Thread's GitLab project is read once also while a turn runs, again whe
     wrapper,
     initialProps: { working: true },
   });
-  // Opened mid-turn: read at once, so the conversation links GitLab before the turn ends.
-  await act(async () => {});
-  expect(result.current[0]?.origin?.path).toBe('group/repo');
+  // Opened mid-turn: read at once, so the conversation links GitLab before the turn ends. As a thread opens, the answer
+  // shows with the others (lib/arrive.ts).
+  await waitFor(() => expect(result.current[0]?.origin?.path).toBe('group/repo'));
   expect(read).toHaveBeenCalledTimes(1);
   rerender({ working: false });
   await act(async () => {});
@@ -359,7 +359,7 @@ test("the Thread's GitLab project is read once also while a turn runs, again whe
   expect(read).toHaveBeenCalledTimes(2);
   // A Refresh's state replaces the one read.
   act(() => result.current[1](base({ reason: 'refreshed' })));
-  expect(result.current[0]?.reason).toBe('refreshed');
+  await waitFor(() => expect(result.current[0]?.reason).toBe('refreshed'));
 });
 
 test('a pipeline change the service saw is read again, also while a turn runs', async () => {

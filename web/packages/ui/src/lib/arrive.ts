@@ -8,19 +8,27 @@ const TOGETHER_MS = 100;
 
 let opened = -OPENING_MS;
 let waiting: (() => void)[] = [];
+let timer: ReturnType<typeof setTimeout> | undefined;
 
 /** A thread came on the screen. */
 export function threadOpened() {
   opened = performance.now();
 }
 
-/** Shows an answer (`show` sets state): with the others that come as the thread opens, in one picture, and later at once. */
+function showAll() {
+  clearTimeout(timer);
+  const all = waiting;
+  waiting = [];
+  for (const show of all) show();
+}
+
+/**
+ * Shows an answer (`show` sets state): with the others that come as the thread opens, in one picture, and later at once.
+ * They show in the order in which they came. A newer request can start while one waits, so `show` looks whether its own
+ * is still the newest.
+ */
 export function arrive(show: () => void) {
-  if (performance.now() - opened > OPENING_MS) return show();
-  if (waiting.push(show) > 1) return;
-  window.setTimeout(() => {
-    const all = waiting;
-    waiting = [];
-    for (const one of all) one();
-  }, TOGETHER_MS);
+  waiting.push(show);
+  if (performance.now() - opened > OPENING_MS) showAll();
+  else if (waiting.length === 1) timer = setTimeout(showAll, TOGETHER_MS);
 }

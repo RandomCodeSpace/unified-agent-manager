@@ -179,14 +179,17 @@ export function useTaskSidePanels({
           if (mounted) readFailed(e);
         }),
       )
-      .finally(() => {
-        if (!mounted) return;
-        fetching.current = false;
-        if (again.current) {
-          again.current = false;
-          setChangesTick((t) => t + 1);
-        }
-      });
+      .finally(() =>
+        // After the list is on the page: until then the open sheet reads none, which this one would replace.
+        arrive(() => {
+          if (!mounted) return;
+          fetching.current = false;
+          if (again.current) {
+            again.current = false;
+            setChangesTick((t) => t + 1);
+          }
+        }),
+      );
     return () => {
       mounted = false;
     };

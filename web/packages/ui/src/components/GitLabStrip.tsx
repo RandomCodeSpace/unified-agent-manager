@@ -96,15 +96,21 @@ export function useGitLabOrigin(
     if (working && read.current === key) return;
     const controller = new AbortController();
     api.gitlabPipeline(sessionId, controller.signal).then(
-      (value) => {
-        read.current = key;
-        arrive(() => setState({ id: sessionId, value }));
-      },
+      (value) =>
+        arrive(() => {
+          if (controller.signal.aborted) return;
+          read.current = key;
+          setState({ id: sessionId, value });
+        }),
       () => {},
     );
     return () => controller.abort();
   }, [api, sessionId, working, version]);
-  const update = useCallback((value: GitLabPipelineState) => setState({ id: sessionId, value }), [sessionId]);
+  // After a read that waits: that one is older.
+  const update = useCallback(
+    (value: GitLabPipelineState) => arrive(() => setState({ id: sessionId, value })),
+    [sessionId],
+  );
   return [state?.id === sessionId ? state.value : undefined, update];
 }
 

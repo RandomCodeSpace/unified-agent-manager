@@ -32,7 +32,7 @@ export function useSuggestion(session: SessionDetail, hidden: boolean): string {
     api.suggestions(session.id, controller.signal).then(
       (r) => {
         // Replies the service did not keep (Background AI paused or off) are asked for again on the next look.
-        if (!r.item_id) return;
+        if (controller.signal.aborted || !r.item_id) return;
         suggested.set(session.id, { key, replies: r.replies });
         arrive(() => setFetched((n) => n + 1));
       },

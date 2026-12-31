@@ -42,7 +42,7 @@ export function useTodoRecords(sessionId: string, want: string) {
     const controller = new AbortController();
     reading.current = controller;
     api.todoHistory(sessionId, controller.signal).then(
-      (data) => arrive(() => setHistory({ id: sessionId, want, data })),
+      (data) => arrive(() => controller.signal.aborted || setHistory({ id: sessionId, want, data })),
       (err: unknown) =>
         arrive(() => controller.signal.aborted || setHistory({ id: sessionId, want, error: describeError(err) })),
     );
