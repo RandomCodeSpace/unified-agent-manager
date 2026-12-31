@@ -3,6 +3,7 @@
 import type { Locator, Page } from '@playwright/test';
 import { axeFaults, forcedEdges, reactions } from './access-helpers';
 import {
+  contextRing,
   pagesButton,
   autopilotSwitch,
   closeModels,
@@ -150,16 +151,16 @@ test('the foot of the model menu says what each permission lets through, with Au
     await openHome(page);
     await newThread(page, project);
     await expect(page.getByRole('button', { name: /^Agent: / })).toBeVisible();
-    await expect(pagesButton(page)).toHaveCount(0);
+    await expect(contextRing(page)).toHaveCount(0);
 
     await send(page, 'warm the ring');
     await expect(conversation(page).getByText('Ready.')).toBeVisible();
     await expect(threadState(page, 'Finished')).toBeVisible();
-    await expect(pagesButton(page)).toHaveAccessibleName(/^Context \d+% used\. Context and usage$/);
-    await expect(pagesButton(page)).toHaveText(/^\d+%$/);
+    await expect(contextRing(page)).toHaveAccessibleName(/^Context \d+% used\. Context and usage$/);
+    await expect(contextRing(page)).toHaveText(/^\d+%$/);
     await openUsage(page);
     await closePage(page);
-    await expect(pagesButton(page)).toBeFocused();
+    await expect(contextRing(page)).toBeFocused();
 
     await openModels(page);
     const menu = modelMenu(page);

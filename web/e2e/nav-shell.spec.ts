@@ -38,6 +38,8 @@ const closeConversation = async (page: Page) => {
   const confirm = page.getByRole('alertdialog', { name: 'Close this conversation?' });
   await confirm.getByRole('button', { name: 'Close conversation' }).click();
   await expect(confirm).toBeHidden();
+  // On a phone the page covers the thread.
+  await closePage(page);
   await expect(threadState(page, 'Idle')).toBeVisible();
 };
 

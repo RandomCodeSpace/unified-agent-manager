@@ -145,8 +145,8 @@ test('the page Agents groups by message, its counts filter, and a press opens an
   // What runs is in sight, what finished is folded; a count shows only its own, and all again.
   await expect(sleeper).toBeVisible();
   await expect(quick).toHaveCount(0);
-  await expect(counts).toHaveText(['1 running', '1 finished']);
-  await counts.filter({ hasText: 'finished' }).click();
+  await expect(counts).toHaveText(['1 running', '1 ended']);
+  await counts.filter({ hasText: 'ended' }).click();
   await expect(quick).toBeVisible();
   await expect(sleeper).toHaveCount(0);
 
@@ -231,7 +231,6 @@ test('stopping a subagent ends its running tool call, and the Thread is finished
   await expect(conv.getByText('Napper is at work.')).toBeVisible();
   // Agents keeps it with the ended ones, stopped; nothing runs.
   await expect(agentsHead(page, '1')).toBeVisible();
-  await agentsSection(page).getByRole('button', { name: '1 stopped' }).click();
   await expect(agentRow(page, 'Run napper', 'stopped')).toBeVisible();
 
   // The next message tells the main agent, once, and the details of its turn show it.
@@ -453,7 +452,6 @@ test('Stop while a background subagent waits on permission finishes the Thread w
   await expect(threadState(page, 'Finished')).toBeVisible();
   await expect(threadState(page, 'Working')).toHaveCount(0);
   await expect(page.getByRole('button', { name: /^Stop (turn|thread)$/ })).toHaveCount(0);
-  await agentsSection(page).getByRole('button', { name: '1 stopped' }).click();
   await expect(agentRow(page, 'Run guard', 'stopped')).toBeVisible();
 });
 
