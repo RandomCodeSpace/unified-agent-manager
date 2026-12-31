@@ -1,6 +1,7 @@
 import { useEffect, useId, useState } from 'react';
 import { Row } from '@nodaic/ui';
 import { CircleDashed, X } from 'lucide-react';
+import { arrive } from '../lib/arrive';
 import { cn } from '../lib/cn';
 import { useApi } from '../ApiContext';
 import type { Receipt, TurnReceipts } from '../api';
@@ -31,12 +32,12 @@ export function useReceipts(session: string | undefined, replies: readonly strin
     if (!session || !ids) return;
     let current = true;
     void Promise.all(ids.split('\n').map((id) => askReceipts(api, session, id))).then((all) => {
-      if (!current) return;
       const receipts = {
         contradicted: all.flatMap((one) => one?.contradicted ?? []),
         unrecorded: all.flatMap((one) => one?.unrecorded ?? []),
       };
-      setRead({ session, ids, receipts });
+      const some = receipts.contradicted.length + receipts.unrecorded.length > 0;
+      arrive(() => current && setRead(some ? { session, ids, receipts } : null));
     });
     return () => {
       current = false;

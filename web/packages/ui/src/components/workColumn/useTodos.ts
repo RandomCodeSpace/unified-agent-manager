@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, useMemo } from 'react';
 import { useApi } from '../../ApiContext';
 import { describeError, type SessionDetail, type TodoHistory, type TurnTiming } from '../../api';
+import { arrive } from '../../lib/arrive';
 import { subagentName } from '../../lib/subagents';
 import { sameData } from '../../lib/sameProps';
 import { keptMap } from '../../lib/kept';
@@ -41,10 +42,9 @@ export function useTodoRecords(sessionId: string, want: string) {
     const controller = new AbortController();
     reading.current = controller;
     api.todoHistory(sessionId, controller.signal).then(
-      (data) => setHistory({ id: sessionId, want, data }),
-      (err: unknown) => {
-        if (!controller.signal.aborted) setHistory({ id: sessionId, want, error: describeError(err) });
-      },
+      (data) => arrive(() => setHistory({ id: sessionId, want, data })),
+      (err: unknown) =>
+        arrive(() => controller.signal.aborted || setHistory({ id: sessionId, want, error: describeError(err) })),
     );
   }, [api, sessionId, want]);
   useEffect(() => () => reading.current?.abort(), []);

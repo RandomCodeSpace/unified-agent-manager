@@ -1,7 +1,8 @@
 // The thread in the main pane: what the page gives its conversation, header, side panels and terminal button (Task.tsx).
 import { usePanelStand } from '@nodaic/ui';
-import { memo, type ReactNode, type RefObject } from 'react';
+import { memo, useEffect, type ReactNode, type RefObject } from 'react';
 import { readOnly, taskName, type SessionDetail } from '../../api';
+import { threadOpened } from '../../lib/arrive';
 import { lostConnection, usePage } from '../../lib/page';
 import { usePane } from '../../lib/shownPane';
 import type { useExpandedChanges } from '../../lib/useChangesSheet';
@@ -13,8 +14,12 @@ import { useApp } from '../common/primitives';
 import type { useTerminalDock } from '../Panes';
 
 /** Shows nothing: after the thread it is beside, the message box is there to take the focus. */
-function ChosenFocus(chosen: Parameters<typeof useChosenFocus>[0]) {
+function Opened(chosen: Parameters<typeof useChosenFocus>[0]) {
+  const { id, here } = chosen;
   useChosenFocus(chosen);
+  useEffect(() => {
+    if (here) threadOpened();
+  }, [id, here]);
   return null;
 }
 
@@ -119,7 +124,7 @@ export const ThreadPane = memo(function ThreadPane({
           />
         </DetailsProvider>
       </Drawn>
-      <ChosenFocus focusTask={focusTask} id={shown.id} here={here} locked={here && readOnly(shown)} />
+      <Opened focusTask={focusTask} id={shown.id} here={here} locked={here && readOnly(shown)} />
     </>
   );
 });

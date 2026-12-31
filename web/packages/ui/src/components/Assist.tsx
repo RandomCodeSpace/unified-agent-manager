@@ -7,6 +7,7 @@ import { modelChoices } from '../lib/models';
 import { Note, useApp, useSettings } from './common';
 import { Button } from './ui/button';
 import { Select } from './ui/select';
+import { arrive } from '../lib/arrive';
 import { keptMap } from '../lib/kept';
 
 /* ---------- Suggested replies ---------- */
@@ -33,7 +34,7 @@ export function useSuggestion(session: SessionDetail, hidden: boolean): string {
         // Replies the service did not keep (Background AI paused or off) are asked for again on the next look.
         if (!r.item_id) return;
         suggested.set(session.id, { key, replies: r.replies });
-        setFetched((n) => n + 1);
+        arrive(() => setFetched((n) => n + 1));
       },
       () => {},
     );
