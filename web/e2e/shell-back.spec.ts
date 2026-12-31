@@ -88,7 +88,11 @@ test('on a phone Back closes the top sheet before it leaves the Thread, and one 
     const closings = [
       () => page.keyboard.press('Escape'),
       () => page.touchscreen.tap(380, 420),
-      () => drawer.getByRole('button', { name: /^Hide sidebar/ }).tap(),
+      // It stands where the drawer was opened: a tap right after that one would count as a double tap.
+      async () => {
+        await freshTap();
+        await drawer.getByRole('button', { name: /^Hide sidebar/ }).tap();
+      },
     ];
     for (const close of closings) {
       await openDrawer();
