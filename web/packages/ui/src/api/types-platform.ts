@@ -98,6 +98,8 @@ export interface Model {
   efforts: string[];
   /** Efforts the account cannot select now, each with the provider's reason (a Fusion level the plan lacks). */
   unavailable_efforts?: { effort: string; reason?: string }[];
+  /** The effort of a Thread that names none; absent when the provider does not say. */
+  default_effort?: string;
   context_sizes: { id: string; tokens: number }[];
   media?: Media;
   /** The provider's relative cost of the model; absent when it reports none. */

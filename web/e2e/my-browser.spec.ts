@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
-import { pickMode } from './activity-helpers';
+import { pickMode } from './composer-helpers';
 import { conversation, expect, newThread, openHome, send, startThread, test, toolResult } from './harness';
 import { keepSettings, openSettings } from './settings-helpers';
 import { threadId } from './transcript-helpers';

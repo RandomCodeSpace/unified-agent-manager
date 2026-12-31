@@ -88,9 +88,8 @@ export function useCommandResults({
         if (!tools.current?.open('context')) setError('The context control is unavailable now.');
         return;
       }
-      const target = document.getElementById(
-        { model: 'composer-model', permissions: 'composer-permissions' }[targetAction],
-      );
+      // The model and the permissions are in one menu.
+      const target = document.getElementById('composer-model');
       if (!target || target.getAttribute('aria-disabled') === 'true' || target.hasAttribute('disabled')) {
         setError(`The ${targetAction} control is unavailable now.`);
         return;

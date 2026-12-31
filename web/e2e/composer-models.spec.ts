@@ -1,9 +1,20 @@
 // The toolbar's pickers: the Thread's model and its permissions and execution.
 import fs from 'node:fs';
 import path from 'node:path';
-import type { Page } from '@playwright/test';
-import { SECOND_MODEL, useSecondModel } from './composer-helpers';
-import { conversation, expect, send, startThread, test, threadState } from './harness';
+import {
+  SECOND_MODEL,
+  useSecondModel,
+  autopilotSwitch,
+  closeModels,
+  modelButton,
+  modelMenu,
+  modelOption,
+  openModels,
+  permits,
+  pickModel,
+  works,
+} from './composer-helpers';
+import { conversation, expect, send, startThread, test, threadState, switchTarget } from './harness';
 import { autopilotOn } from './settings-helpers';
 
 // The Autopilot cases here need Settings → Autopilot on; the worker's service is shared, so each case puts it back.
@@ -17,19 +28,7 @@ test.afterEach(async () => {
 
 const create = (id: string, file: string) => ({ id, name: 'create', arguments: { path: file, file_text: `${id}\n` } });
 
-// The accessible name also includes prices and any discount. Match the exact model label inside the row.
-function modelRow(page: Page, name: string) {
-  return page.getByRole('menuitemradio').filter({ has: page.getByText(name, { exact: true }) });
-}
-
-/** Picks `name` in the composer's Model menu. */
-async function pickModel(page: Page, from: string, name: string) {
-  await page.getByRole('button', { name: `Model: ${from}` }).click();
-  await modelRow(page, name).click();
-  await expect(page.getByRole('button', { name: `Model: ${name}` })).toBeVisible();
-}
-
-test('the Model picker shows each model with its brand mark and switches the Thread between turns; the choice is saved', async ({
+test('the model menu shows each model with its brand mark and switches the Thread between turns; the choice is saved', async ({
   page,
   uam,
   project,
@@ -50,19 +49,20 @@ test('the Model picker shows each model with its brand mark and switches the Thr
 
     // A brand mark is its own drawing; a model of no known brand keeps the generic chip glyph.
     const brand = 'svg:not(.lucide)';
-    const trigger = page.getByRole('button', { name: /^Model: / });
-    await expect(trigger).toHaveAccessibleName('Model: Mock');
+    const trigger = modelButton(page).locator('.nd-marked-picture');
+    await expect(modelButton(page)).toHaveAccessibleName(works('Mock'));
     await expect(trigger.locator(brand)).toHaveCount(0);
-    await trigger.click();
-    const mock = modelRow(page, 'Mock');
-    const second = modelRow(page, SECOND_MODEL.displayName);
-    await expect(mock).toBeChecked();
-    await expect(second).not.toBeChecked();
+    await openModels(page);
+    const mock = modelOption(page, 'Mock');
+    const second = modelOption(page, SECOND_MODEL.displayName);
+    await expect(mock).toHaveAttribute('aria-selected', 'true');
+    await expect(second).toHaveAttribute('aria-selected', 'false');
     await expect(second.locator(brand)).toBeVisible();
     await expect(mock.locator(brand)).toHaveCount(0);
     await second.click();
-    await expect(trigger).toHaveAccessibleName(`Model: ${SECOND_MODEL.displayName}`);
+    await expect(modelButton(page)).toHaveAccessibleName(works(SECOND_MODEL.displayName));
     await expect(trigger.locator(brand)).toBeVisible();
+    await closeModels(page);
 
     await send(page, 'then on the other');
     await expect(conversation(page).getByText('The other answered.')).toBeVisible();
@@ -77,7 +77,7 @@ test('the Model picker shows each model with its brand mark and switches the Thr
     );
     await page.reload();
     await expect(conversation(page).getByText('The other answered.')).toBeVisible();
-    await expect(trigger).toHaveAccessibleName(`Model: ${SECOND_MODEL.displayName}`);
+    await expect(modelButton(page)).toHaveAccessibleName(works(SECOND_MODEL.displayName));
   } finally {
     await restore();
   }
@@ -104,7 +104,7 @@ test('a draft on another model than the running turn cannot steer: Enter queues 
     await expect(allow).toBeVisible();
     await expect(page.getByRole('button', { name: 'Send now', exact: true })).toBeVisible();
 
-    await pickModel(page, 'Mock', SECOND_MODEL.displayName);
+    await pickModel(page, SECOND_MODEL.displayName);
     const reason =
       'Model, effort and context changes apply to the next turn; Send now keeps the current turn’s settings.';
     await expect(page.getByText(reason, { exact: true })).toBeVisible();
@@ -140,7 +140,7 @@ test('a draft on another model than the running turn cannot steer: Enter queues 
   }
 });
 
-test('Settings chip: Yolo runs a tool without asking, Safe asks again, and Yolo with Autopilot is confirmed first', async ({
+test('the permissions of the model menu: Yolo runs a tool without asking, Safe asks again, and Yolo with Autopilot is confirmed first', async ({
   page,
   project,
   model,
@@ -152,39 +152,20 @@ test('Settings chip: Yolo runs a tool without asking, Safe asks again, and Yolo 
   await startThread(page, project, 'modes please');
   await expect(threadState(page, 'Finished')).toBeVisible();
   const conv = conversation(page);
-  const trigger = page.getByRole('button', { name: /^Permissions: / });
-  const menu = page.getByRole('menu', { name: /^Permissions:/ });
-  const item = (name: string) =>
-    menu.getByRole(name === 'Autopilot' ? 'menuitemcheckbox' : 'menuitemradio', { name: new RegExp(`^${name}\\b`) });
-  const open = async () => {
-    await trigger.click();
-    await expect(menu).toBeVisible();
-  };
-  /** A choice closes the menu; a confirmed one closes it before the confirmation asks. */
-  const close = async () => {
-    await expect(menu).toBeHidden();
-  };
-  /** Opens the menu, picks `name`, and leaves the menu closed. */
-  const pick = async (name: string) => {
-    await open();
-    await item(name).click();
-    await close();
-  };
+  const trigger = modelButton(page);
+  const menu = modelMenu(page);
+  const permission = (name: string) => menu.getByRole('radio', { name, exact: true });
+  const autopilot = autopilotSwitch(page);
 
-  await expect(trigger).toHaveAccessibleName(/^Permissions: (.+ · )?Safe$/);
-  await open();
-  for (const [name, checked] of [
-    ['Safe', true],
-    ['Allow all', false],
-    ['Autopilot', false],
-  ] as const) {
-    if (checked) await expect(item(name)).toBeChecked();
-    else await expect(item(name)).not.toBeChecked();
-  }
-  await item('Allow all').click();
-  await close();
-  await expect(trigger).toHaveAccessibleName(/^Permissions: (.+ · )?Allow all$/);
+  await expect(trigger).toHaveAccessibleName(permits('Safe'));
+  await openModels(page);
+  await expect(permission('Safe')).toBeChecked();
+  await expect(permission('Allow all')).not.toBeChecked();
+  await expect(autopilot).not.toBeChecked();
+  await permission('Allow all').click();
+  await expect(trigger).toHaveAccessibleName(permits('Allow all'));
 
+  await closeModels(page);
   await send(page, 'write freely');
   await expect(conv.getByText('Wrote it without asking.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
@@ -193,32 +174,31 @@ test('Settings chip: Yolo runs a tool without asking, Safe asks again, and Yolo 
 
   // The riskiest pair is asked about; Cancel leaves the Thread as it was.
   const confirm = page.getByRole('alertdialog', { name: 'Switch to Allow all with Autopilot?' });
-  await open();
-  await item('Autopilot').click();
+  await openModels(page);
+  await switchTarget(autopilot).click();
+  // The menu makes room for the question.
+  await expect(menu).toBeHidden();
   await expect(confirm).toContainText(
     'The agent will approve eligible permission requests and continue across turns. Spending limits and required confirmations still apply.',
   );
   await confirm.getByRole('button', { name: 'Cancel' }).click();
   await expect(confirm).toHaveCount(0);
-  await close();
-  await expect(trigger).toHaveAccessibleName(/^Permissions: (.+ · )?Allow all$/);
-  await open();
-  await item('Autopilot').click();
+  await expect(trigger).toHaveAccessibleName(permits('Allow all'));
+  await openModels(page);
+  await switchTarget(autopilot).click();
   await confirm.getByRole('button', { name: 'Switch' }).click();
   await expect(confirm).toHaveCount(0);
-  await close();
-  await expect(trigger).toHaveAccessibleName(/^Permissions: (.+ · )?Allow all · Autopilot/);
+  await expect(trigger).toHaveAccessibleName(permits('Allow all, Autopilot'));
 
   // Leaving the pair is not asked about.
-  await open();
-  await item('Autopilot').click();
-  await expect(item('Autopilot')).not.toBeChecked();
-  await page.keyboard.press('Escape');
-  await close();
-  await expect(trigger).toHaveAccessibleName(/^Permissions: (.+ · )?Allow all$/);
-  await pick('Safe');
-  await expect(trigger).toHaveAccessibleName(/^Permissions: (.+ · )?Safe$/);
+  await openModels(page);
+  await switchTarget(autopilot).click();
+  await expect(autopilot).not.toBeChecked();
+  await expect(trigger).toHaveAccessibleName(permits('Allow all'));
+  await permission('Safe').click();
+  await expect(trigger).toHaveAccessibleName(permits('Safe'));
   await expect(confirm).toHaveCount(0);
+  await closeModels(page);
   await send(page, 'write carefully');
   const allow = conv.getByRole('button', { name: 'Allow once' });
   await expect(allow).toBeVisible();

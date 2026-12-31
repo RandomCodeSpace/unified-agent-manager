@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import type { Locator } from '@playwright/test';
 import { delegate, subagentAsked } from './activity-helpers';
-import { attach, uploadsDone } from './composer-helpers';
+import { attach, uploadsDone, modelButton } from './composer-helpers';
 import {
   askArgs,
   conversation,
@@ -135,12 +135,7 @@ test('Settings pages have one frame, selects no wider than 320px, a rail fade wh
   await expect(choice).toHaveText('Match system', { useInnerText: true });
 });
 
-test('the icon-only Model picker keeps its width and the toolbar wraps instead', async ({
-  page,
-  project,
-  model,
-  workdir,
-}) => {
+test('the model button keeps its logo and its marks whole in a full row', async ({ page, project, model, workdir }) => {
   // A running turn with a queued draft and a long branch fills the row, as with the Changes panel open at 1366x768.
   git(workdir, 'checkout', '-q', '-b', 'feat/web-project-defaults-and-sidebar-revamp');
   const lines = Array.from({ length: 80 }, (_, i) => `long line ${i + 1}`).join('\n\n');
@@ -149,15 +144,15 @@ test('the icon-only Model picker keeps its width and the toolbar wraps instead',
   await expect(conversation(page).getByText('long line 1', { exact: true })).toBeVisible();
   await page.getByRole('textbox', { name: 'Message' }).fill('next');
 
-  const form = page.locator('form').filter({ has: page.getByRole('textbox', { name: 'Message' }) });
-  const picker = form.getByRole('button', { name: 'Model: Mock' });
-  // Across these widths the row reaches the model fold with too little room for the glyph.
+  const cut = (el: Element) => {
+    const logo = el.querySelector('.nd-marked')!.getBoundingClientRect();
+    const box = el.getBoundingClientRect();
+    return Math.max(box.left - logo.left, logo.right - box.right);
+  };
   for (let width = 600; width >= 560; width -= 4) {
     await page.setViewportSize({ width, height: 768 });
     // Polled: the toolbar refolds after a resize.
-    await expect
-      .poll(() => picker.evaluate((el) => `${el.clientWidth} of ${el.scrollWidth}`), { message: `at ${width}px` })
-      .toMatch(/^(\d+) of \1$/);
+    await expect.poll(() => modelButton(page).evaluate(cut), { message: `at ${width}px` }).toBeLessThanOrEqual(0);
   }
 });
 
@@ -183,7 +178,7 @@ test("the composer's branch takes the room the row leaves, and gives way before 
   await page.setViewportSize({ width: 1000, height: 800 });
   await form.evaluate((el) => (el.style.width = '620px'));
   await expect.poll(() => name.evaluate(cut)).toBeGreaterThan(0);
-  expect(await form.getByRole('button', { name: 'Model: Mock' }).locator('.truncate').evaluate(cut)).toBe(0);
+  expect(await modelButton(form).locator('.nd-choice-button-words').evaluate(cut)).toBe(0);
   const send = (await form.getByRole('button', { name: 'Send', exact: true }).boundingBox())!;
   const box = (await form.boundingBox())!;
   expect(send.x + send.width).toBeLessThanOrEqual(box.x + box.width);

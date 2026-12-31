@@ -1,6 +1,7 @@
 // What the owner reads when the agent waits on them (UI review 2026-12-13, question and permission mocks): the question
 // card with the agent's reason and each option's consequence, Allow all with a waiting
 // request, the session grants, and a turn a Deny ended.
+import { closeModels, modelButton, modelMenu, openModels, permits, pickMode } from './composer-helpers';
 import { askArgs, conversation, expect, openHome, send, startThread, test, threadState, toolResult } from './harness';
 import { row, script } from './activity-helpers';
 
@@ -240,17 +241,19 @@ test('Allow all names the request it also allows; session grants are listed in t
   // The second write runs on the grant; the shell request waits.
   const held = conv.getByRole('group', { name: 'Run shell command' });
   await expect(held).toBeVisible();
-  const chip = page.getByRole('button', { name: /^Permissions: (.+ · )?Safe.* · 1 allowed$/ });
-  await chip.click();
-  const allowAll = page.getByRole('menuitemradio', { name: /^Allow all/ });
-  await expect(allowAll).toContainText('Also allows 1 waiting request');
-  await expect(allowAll).toContainText('printf held > held.txt');
-  const grants = page.getByRole('menuitem', { name: /^Allowed for this session/ });
-  await expect(grants.getByRole('listitem')).toHaveText([/^Every file write/]);
-  await grants.getByRole('button', { name: 'Revoke', exact: true }).click();
-  await expect(grants).toHaveCount(0);
-  await page.keyboard.press('Escape');
-  await expect(page.getByRole('button', { name: /^Permissions: (.+ · )?Safe(?!.*allowed)/ })).toBeVisible();
+  await expect(modelButton(page)).toHaveAccessibleName(permits('Safe, 1 allowed'));
+  await openModels(page);
+  const menu = modelMenu(page);
+  await expect(menu.getByText(/^1 request waits\. Allow all allows it too:/)).toContainText('printf held > held.txt');
+  await expect(menu.getByText('1 request allowed in this session')).toBeVisible();
+  await menu.getByRole('button', { name: 'Show', exact: true }).click();
+  await expect(menu.getByRole('list', { name: 'Allowed in this session' }).getByRole('listitem')).toHaveText([
+    /^Every file write/,
+  ]);
+  await menu.getByRole('button', { name: 'Revoke', exact: true }).click();
+  await expect(menu.getByText(/allowed in this session$/)).toHaveCount(0);
+  await closeModels(page);
+  await expect(modelButton(page)).toHaveAccessibleName(permits('Safe'));
   await held.getByRole('button', { name: 'Allow once' }).click();
 
   // Copilot dropped the grant: the next write asks again.
@@ -264,8 +267,7 @@ test('Allow all names the request it also allows; session grants are listed in t
   const asked = Date.now();
   // The owner takes a moment over the request, so its wait is long enough to be named.
   await expect.poll(async () => Date.now() - asked > 1500 && (await shown.isVisible())).toBe(true);
-  await page.getByRole('button', { name: /^Permissions:/ }).click();
-  await page.getByRole('menuitemradio', { name: /^Allow all/ }).click();
+  await pickMode(page, 'Allow all');
   await expect(conv.getByText('All done.')).toBeVisible();
   await conv
     .getByRole('button', { name: /this turn's details$/ })

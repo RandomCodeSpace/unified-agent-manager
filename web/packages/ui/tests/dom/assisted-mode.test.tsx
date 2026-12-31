@@ -1,37 +1,34 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import { expect, test } from 'vitest';
 import type { Interaction, SessionDetail } from '../../src/api';
 import { InteractionCard } from '../../src/components/Interactions';
 import { DecidedRow } from '../../src/components/interactions/parts';
-import { choose, openMenu, openTask, withUam, checked } from './render';
+import { checked, modelButton, off, openModels, openTask, withUam } from './render';
 
 test('Assisted is an opt-in, clearly labelled mode where the provider supports it', async () => {
   const { user } = await openTask('t1');
-  const menu = await openMenu(user, /^Permissions: (.+ · )?Safe$/);
-  const item = await menu.findByRole('menuitemradio', { name: /^Assisted/ });
-  expect(item.textContent).toContain('A small model approves; the rest ask you');
+  const button = await modelButton(/, Permissions: Safe$/);
+  const menu = await openModels(user);
+  const item = menu.getByRole('radio', { name: 'Assisted' });
   expect(checked(item)).toBe('false');
-  await user.keyboard('{Escape}');
-  await waitFor(() => expect(document.querySelector('[role="menu"]')).toBeNull());
-  await choose(user, /^Permissions: (.+ · )?Safe$/, /^Assisted/);
-  expect(await screen.findByRole('button', { name: /^Permissions: (.+ · )?Assisted$/ })).toBeTruthy();
-  const again = await openMenu(user, /^Permissions: (.+ · )?Assisted$/);
-  expect(checked(again.getByRole('menuitemradio', { name: /^Assisted/ }))).toBe('true');
+  await user.click(item);
+  expect(menu.getByText('A small model approves; the rest ask you.')).toBeTruthy();
+  expect(checked(menu.getByRole('radio', { name: 'Assisted' }))).toBe('true');
+  expect(await modelButton(/, Permissions: Assisted$/)).toBe(button);
 });
 
 test('a Task whose provider lacks assisted permissions does not offer it', async () => {
   const { user } = await openTask('t3');
-  const menu = await openMenu(user, /^Permissions: (.+ · )?Safe/);
-  await menu.findByRole('menuitemradio', { name: /^Allow all/ });
-  expect(menu.queryByRole('menuitemradio', { name: /^Assisted/ })).toBeNull();
+  const menu = await openModels(user);
+  expect(menu.getByRole('radio', { name: 'Allow all' })).toBeTruthy();
+  expect(menu.queryByRole('radio', { name: 'Assisted' })).toBeNull();
 });
 
 test('a runtime that refused assisted shows it disabled with the reason', async () => {
   const { user } = await openTask('t4');
-  const menu = await openMenu(user, /^Permissions: (.+ · )?Safe/);
-  const item = await menu.findByRole('menuitemradio', { name: /^Assisted/ });
-  expect(item.textContent).toContain('kept permission mode "manual"');
-  expect(item.getAttribute('aria-disabled')).toBe('true');
+  const menu = await openModels(user);
+  expect(off(menu.getByRole('radio', { name: 'Assisted' }))).toBe(true);
+  expect(menu.getByText(/^Asks before risky actions\. .*kept permission mode "manual"/)).toBeTruthy();
 });
 
 const session = { id: 't', capabilities: { permissions: true, questions: true } } as unknown as SessionDetail;

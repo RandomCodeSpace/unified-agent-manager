@@ -54,6 +54,13 @@ export function permissionFace(
     words,
     text: words.map((w) => w.text).join(' · '),
     permission,
+    /** How many requests are allowed for this session. */
+    allowed,
+    /** Autopilot, or another mode that it works in; none while it waits for each message. */
+    work:
+      autopilot || execution
+        ? { text: execution || 'Autopilot', stale, autopilot: autopilot || last === 'autopilot' }
+        : undefined,
     executionChoice,
     risk: modeUnknown
       ? UNKNOWN_RISK

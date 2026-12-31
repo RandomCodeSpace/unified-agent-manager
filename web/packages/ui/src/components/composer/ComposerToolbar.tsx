@@ -13,7 +13,7 @@ import { Loading } from '../common';
 import { Button } from '../ui/button';
 import { Tip } from '../ui/tooltip';
 import { AttachButton } from './AttachButton';
-import { ModelPicker, ModelValue } from './ModelPicker';
+import { ModelMenu } from './ModelMenu';
 import { AnswerButton, NoSendButton, SendButton, type HeldMessage, type SendHandlers } from './SendButton';
 import { PermissionMenu } from './PermissionMenu';
 import { ReadOnlyValues } from './ReadOnlyValues';
@@ -89,16 +89,7 @@ function StartRow({
           <Loading label="Loading the model catalog…" className="min-h-0 whitespace-nowrap" />
         </div>
       ) : (
-        <>
-          <ModelPicker
-            task={task}
-            settings={settings}
-            disabled={!!busy}
-            busy={!!busy}
-            onSettings={choices.onSettings}
-          />
-          <PermissionMenu task={task} settings={settings} choices={choices} execution={execution} busy={!!busy} />
-        </>
+        <ModelMenu task={task} settings={settings} choices={choices} execution={execution} busy={!!busy} />
       )}
       {startControls}
       <span className="ml-auto flex shrink-0 items-center">
@@ -249,10 +240,6 @@ function ControlRow({
 }: Readonly<ToolbarProps>) {
   const { session, subagent, locked, shut } = task;
   const settledRow = locked && !subagent;
-  const settingsLocked = !!busy || locked;
-  const permission = (
-    <PermissionMenu task={task} settings={settings} choices={choices} execution={execution} busy={!!busy} />
-  );
   const aside = message.cmdName === ASIDE_COMMAND && message.asideOK;
   // The actions take the whole row on narrow phones when Send has a menu or an aside needs its label.
   const crowded = aside || (stop.shown && rules.twoChoices && !rules.cannotSubmit);
@@ -287,32 +274,11 @@ function ControlRow({
         <div className="relative flex h-7 max-w-48 grow basis-0 items-center overflow-hidden">
           <Loading label="Loading the model catalog…" className="min-h-0 whitespace-nowrap" />
         </div>
+      ) : // A narrow row has its state and Reopen first, and the values behind the button's logo.
+      settledRow || subagent ? (
+        <ReadOnlyValues task={task} settings={settings} project={project} />
       ) : (
-        <>
-          {settledRow ? (
-            // A narrow row has its state and Reopen first, and the values behind one button.
-            <>
-              <span className="@min-[30rem]/toolbar:hidden">
-                <ReadOnlyValues task={task} settings={settings} project={project} />
-              </span>
-              <span className="contents @max-[30rem]/toolbar:hidden">
-                <ModelValue settings={settings} contextSizes={!!session.capabilities.context_size} />
-                {permission}
-              </span>
-            </>
-          ) : (
-            <>
-              <ModelPicker
-                task={task}
-                settings={settings}
-                disabled={settingsLocked}
-                busy={!!busy}
-                onSettings={choices.onSettings}
-              />
-              {permission}
-            </>
-          )}
-        </>
+        <ModelMenu task={task} settings={settings} choices={choices} execution={execution} busy={!!busy} />
       )}
       {/* The room the row leaves, for the ring and then the branch. The branch gives way first, to its glyph with its name
           for screen readers; then the number beside the ring, which the ring shows too, and then the branch; only then do

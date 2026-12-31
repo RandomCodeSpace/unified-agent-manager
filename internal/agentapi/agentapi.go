@@ -628,7 +628,10 @@ type Model struct {
 	// UnavailableEfforts are efforts the account cannot select now, each with
 	// the provider's reason (a Fusion level the plan does not include).
 	UnavailableEfforts []UnavailableEffort `json:"unavailable_efforts,omitempty"`
-	ContextSizes       []ContextSize       `json:"context_sizes"`
+	// DefaultEffort is the effort of a thread that names none; empty when the
+	// provider does not say.
+	DefaultEffort string        `json:"default_effort,omitempty"`
+	ContextSizes  []ContextSize `json:"context_sizes"`
 	// Media is what the model accepts besides text. Nil means the provider
 	// reports nothing (Copilot's auto), and uploads are not gated.
 	Media *Media `json:"media,omitempty"`

@@ -2,7 +2,8 @@
 import { conversation, expect, send, startThread, test, threadState, toolResult, type Project } from './harness';
 import fs from 'node:fs';
 import path from 'node:path';
-import { childRow, delegate, pickMode, script, spawn, subagentAsked } from './activity-helpers';
+import { childRow, delegate, script, spawn, subagentAsked } from './activity-helpers';
+import { pickMode } from './composer-helpers';
 
 test('starting a Thread waits on the launch card, naming the Project and its folder, mode, model and prompt; Start thread starts it', async ({
   page,

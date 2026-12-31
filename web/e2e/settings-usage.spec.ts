@@ -1,7 +1,7 @@
 // Token usage: the Usage popover in the sidebar and a Thread's Tools → Usage tab, with the scripted token counts.
 import { type Page } from '@playwright/test';
 import { conversation, expect, newThread, opened, openHome, send, startThread, test, threadState } from './harness';
-import { openTool } from './composer-helpers';
+import { openTool, pickModel } from './composer-helpers';
 import {
   addMockModels,
   keepSettings,
@@ -75,9 +75,7 @@ test("the Usage popover shows a turn's exact tokens per period, adds the next tu
     await expect(dialog).toBeHidden();
 
     await newThread(page, project);
-    await page.getByRole('button', { name: /^Model:/ }).click();
-    await page.getByRole('menu').getByRole('menuitemradio', { name }).click();
-    await expect(page.getByRole('button', { name: `Model: ${name}` })).toBeVisible();
+    await pickModel(page, name);
     await send(page, 'count my first tokens');
     await expect(conversation(page).getByText('First counted reply.')).toBeVisible();
     await expect(threadState(page, 'Finished')).toBeVisible();

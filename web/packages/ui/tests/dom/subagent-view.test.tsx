@@ -4,7 +4,7 @@ import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import * as data from '../../src/mock/data';
 import { agentNow } from '../../src/components/transcript/liveLine';
 import { PHONE } from '../../src/lib/phone';
-import { COUNT, openTool, renderApp, sidebar, wide } from './render';
+import { COUNT, modelButton, openTool, renderApp, sidebar, wide } from './render';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -21,17 +21,11 @@ test('a subagent has an address: the URL opens it, and its composer stays, locke
   ).toBeTruthy();
   // The real composer, read-only: no message, its model and effort locked with why, the Thread's mode inherited, no Thread Stop or Send.
   expect((document.getElementById('composer-text') as HTMLTextAreaElement).disabled).toBe(true);
-  expect(
-    screen
-      .getByRole('button', { name: /^Model: Claude Haiku 4\.5 · Medium effort\. Set when the thread spawned it/ })
-      .getAttribute('aria-disabled'),
-  ).toBe('true');
-  // The Thread's permissions are values in their menu, with why they cannot change.
-  await user.click(screen.getByRole('button', { name: 'Permissions: Safe' }));
-  const values = within(await screen.findByRole('dialog', { name: 'Permissions' }));
-  expect(screen.queryByRole('menuitemradio')).toBeNull();
-  expect(values.queryByRole('radio')).toBeNull();
-  expect(values.getByText(/Permissions come from the thread\./)).toBeTruthy();
+  // They are values behind the button, with why they cannot change.
+  await user.click(await modelButton('Claude Haiku 4.5 Medium, Permissions: Safe'));
+  const values = within(await screen.findByRole('dialog', { name: 'Model and permission' }));
+  for (const role of ['option', 'radio', 'switch']) expect(values.queryByRole(role)).toBeNull();
+  expect(values.getByText(/^Set when the thread spawned it; .* Its permissions come from the thread\.$/)).toBeTruthy();
   await user.keyboard('{Escape}');
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   expect(screen.getByRole('button', { name: 'Send. Subagents take no messages' }).getAttribute('aria-disabled')).toBe(

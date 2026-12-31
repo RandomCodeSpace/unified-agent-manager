@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { useApi } from '../../ApiContext';
 import {
   modelCatalog,
@@ -8,6 +8,7 @@ import {
   type PromptSettings,
   type SessionDetail,
   type SessionSummary,
+  type TaskSettings,
 } from '../../api';
 import { changeSettings, ownSettings } from '../../lib/drafts';
 import { visibleModels } from '../../lib/models';
@@ -18,6 +19,8 @@ import { useStableHandlers } from './stable';
 import type { CommandResults } from './useCommandResults';
 import type { ComposerPickers } from './useComposerPickers';
 import type { ComposerRequest } from './useRequest';
+
+type Change = Partial<Omit<TaskSettings, 'provider'>>;
 
 /**
  * The settings of the next message: the Task's own, or the ones chosen in the draft (`saved` with it) for a turn that
@@ -40,7 +43,27 @@ export function useNextSettings(session: SessionDetail, newTask: NewTask | undef
   const catalog = useMemo(() => modelCatalog(meta, session.provider), [meta, session.provider]);
   const hiddenModels = appSettings.hidden_models?.[session.provider];
   const models = useMemo(() => visibleModels(catalog, hiddenModels), [catalog, hiddenModels]);
+  /** What was chosen and the service does not have yet, in order. */
+  const [unsaved, setUnsaved] = useState<readonly Change[]>([]);
+  const mode = session.mode ?? ('safe' as PermissionMode);
+  /** What the menus show: a choice counts at once, also while another one is saved. */
+  const shown = useMemo(
+    () =>
+      unsaved.reduce<TaskSettings>(
+        (now, change) =>
+          changeSettings(
+            now,
+            change,
+            catalog.find((m) => m.id === change.model),
+          ),
+        { provider: session.provider, ...selection, mode },
+      ),
+    [unsaved, session.provider, selection, mode, catalog],
+  );
   return {
+    unsaved,
+    setUnsaved,
+    shown,
     promptSettings,
     setPromptSettings,
     selection,
@@ -56,8 +79,9 @@ export function useNextSettings(session: SessionDetail, newTask: NewTask | undef
       session.last_model && session.last_model !== session.model
         ? modelName(meta, session.provider, session.last_model)
         : null,
-    mode: session.mode ?? ('safe' as PermissionMode),
-    modeUnknown: !newTask && !!session.mode_unknown,
+    mode,
+    // A choice says which one it is.
+    modeUnknown: !newTask && !!session.mode_unknown && !unsaved.some((change) => change.mode),
     autopilot: session.execution?.mode === 'autopilot' || session.execution?.objective?.status === 'active',
     // Autopilot is offered only while its setting is on (docs/guide/approvals-and-safety.md, Execution mode); an instance too old to have the setting always offers it.
     autopilotOffered: !!appSettings.autopilot,
@@ -70,7 +94,7 @@ export type NextSettings = ReturnType<typeof useNextSettings>;
 export function useSettingsChoices({
   task: { session, newTask, live },
   onSessionUpdate,
-  settings: { promptSettings, setPromptSettings, selection, catalog, mode, autopilot },
+  settings: { promptSettings, setPromptSettings, selection, catalog, mode, autopilot, unsaved, setUnsaved },
   pickers,
   results,
   request: { busy, action },
@@ -88,7 +112,21 @@ export function useSettingsChoices({
   const { dispatch } = useApp();
   const pendingExecution = useRef<{ mode: 'interactive' | 'autopilot'; id: string } | null>(null);
 
-  const settings = (body: Parameters<typeof api.settings>[1]) => {
+  const save = (change: Change) =>
+    action('settings', async () => {
+      try {
+        onSessionUpdate(await api.settings(session.id, change));
+      } finally {
+        setUnsaved((all) => all.filter((one) => one !== change));
+      }
+    });
+  // What was chosen while something else ran goes out after it.
+  const saveNext = useEffectEvent(() => {
+    if (!busy && unsaved.length) void save(unsaved[0]);
+  });
+  useEffect(() => saveNext(), [busy]);
+
+  const settings = (body: Change) => {
     const changed = changeSettings(
       { provider: session.provider, ...selection, mode },
       body,
@@ -99,7 +137,8 @@ export function useSettingsChoices({
       setPromptSettings({ model: changed.model, effort: changed.effort, context_size: changed.context_size });
       return;
     }
-    return action('settings', async () => onSessionUpdate(await api.settings(session.id, body)));
+    setUnsaved((all) => [...all, body]);
+    if (!busy) void save(body);
   };
 
   /** The custom agent changes between turns only; a new Task keeps it for its create. */
@@ -140,12 +179,12 @@ export function useSettingsChoices({
   }
 
   return useStableHandlers({
-    onSettings: (body: Parameters<typeof settings>[0]) => void settings(body),
+    onSettings: settings,
     onChooseAgent: (agent: string) => void chooseAgent(agent),
     // Yolo with autopilot is the riskiest pair: every way into it is confirmed first.
     onChooseMode: (next: PermissionMode) => {
-      if (next === 'yolo' && mode !== 'yolo' && autopilot) confirmRisk(() => void settings({ mode: next }));
-      else void settings({ mode: next });
+      if (next === 'yolo' && mode !== 'yolo' && autopilot) confirmRisk(() => settings({ mode: next }));
+      else settings({ mode: next });
     },
     onChooseExecution: (next: 'interactive' | 'autopilot') => {
       if (next === 'autopilot' && mode === 'yolo' && !autopilot) confirmRisk(() => void changeExecution(next));

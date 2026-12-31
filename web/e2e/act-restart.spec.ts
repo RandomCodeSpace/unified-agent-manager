@@ -18,8 +18,8 @@ import {
   liveLine,
   freshPointer,
 } from './harness';
-import { agentRow, pickMode, script, subagentAsked } from './activity-helpers';
-import { sendBy } from './composer-helpers';
+import { agentRow, script, subagentAsked } from './activity-helpers';
+import { sendBy, pickMode } from './composer-helpers';
 import { ownService } from './shell-helpers';
 
 test('a restart mid-turn: a started call offers Run again, which sends and shows as the card run again; a call waiting on permission reads Not run and Ask again asks once', async ({

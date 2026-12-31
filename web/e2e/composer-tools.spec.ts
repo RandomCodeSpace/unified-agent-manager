@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Page } from '@playwright/test';
 import { after, delegate, script, subagentAsked } from './activity-helpers';
-import { openTool as openTools, systemText, toolsButton } from './composer-helpers';
+import { openTool as openTools, systemText, toolsButton, modelButton, permits } from './composer-helpers';
 import {
   conversation,
   expect,
@@ -63,8 +63,8 @@ test('the context ring opens one Tools panel of tabs that the arrow keys switch 
   await expect(button).toHaveAccessibleName(/^Context \d+% used\. Usage, agent, style and folders$/);
   const before = await share();
   expect(before.percent).toBeGreaterThan(0);
-  // The permission button says nothing of the context.
-  await expect(page.getByRole('button', { name: /^Permissions:/ })).toHaveAccessibleName('Permissions: Safe');
+  // The button of the model menu says nothing of the context.
+  await expect(modelButton(page)).toHaveAccessibleName(permits('Safe'));
 
   await button.click();
   const tools = panel(page);
@@ -534,7 +534,7 @@ test('the Agent tab picks a Project custom agent between turns only, and lists t
   );
 
   await uam.api('PATCH', `/api/sessions/${id}`, { mode: 'yolo' });
-  await expect(page.getByRole('button', { name: /^Permissions: (.+ · )?Allow all/ })).toBeVisible();
+  await expect(modelButton(page)).toHaveAccessibleName(permits('Allow all'));
   await send(page, 'load the skill');
   await expect(conv.getByText('Skill loaded.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();

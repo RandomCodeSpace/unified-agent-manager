@@ -21,8 +21,8 @@ covers:
 Part of [[guide/index]].
 
 Copilot works with the rights of your user account. The permission mode decides
-who approves what it wants to do. You choose the mode with the shield below the
-message box, and for new Threads in **Settings → Threads → New threads**.
+who approves what it wants to do. You choose the mode at the foot of the
+model menu below the message box, and for new Threads in **Settings → Threads → New threads**.
 
 | Mode | Who approves | Use it when |
 |---|---|---|
@@ -46,7 +46,7 @@ A Thread that waits shows **Permission** or **Answer** in the sidebar.
 **A permission.** Read the command, the path or the address, and the reason. Then
 choose **Allow once** or **Deny**. A button such as **Allow all touch commands in
 this session** also covers later actions. The text above the buttons names all that
-it allows, so read it first. The menu of the shield lists what you allowed in this
+it allows, so read it first. The model menu lists what you allowed in this
 way. **Revoke** there ends all of it. In Assisted, a model can write the summary of a
 command, so read the command itself.
 
@@ -190,15 +190,15 @@ is on, an agent can ask to work outside it.
 
 The execution mode decides whether Copilot stops after its reply.
 
-- **Interactive** stops after each turn. This is the usual mode, so the shield does not
+- **Interactive** stops after each turn. This is the usual mode, so UAM does not
   name it.
 - **Plan** makes a plan first. See [[#Native planning]].
 - **Autopilot** continues turn after turn until the work is done or a limit
   stops it. In Safe, it still waits for your permissions. UAM also ends a run when
   Copilot continues without a reply and without a tool call.
 
-The shield shows the mode after the permission, such as **Safe · Autopilot**.
-**was Autopilot** means that UAM read the mode before the conversation closed.
+A mark beside the shield shows the mode. Point at the button to read it, such as
+**Permissions: Safe · Autopilot**. **was Autopilot** means that UAM read the mode before the conversation closed.
 **Execution unknown** means that UAM could not read it. **Allow all · Autopilot** works
 without any question, so UAM asks you to confirm it.
 
@@ -206,7 +206,7 @@ without any question, so UAM asks you to confirm it.
 
 1. Turn on **Settings → Features → Autopilot**. When this is off, UAM refuses
    `/autopilot` and `/goal`.
-2. Select the shield and turn on **Autopilot** under the permissions. In a new Thread,
+2. Open the model menu and turn on **Autopilot** under the permissions. In a new Thread,
    it starts with the first message. If you cannot change the switch, its line tells
    why.
 

@@ -84,20 +84,21 @@ subject.
 | Button | What you do there |
 |---|---|
 | **Attach**, the paper clip | Add files. |
-| **The model**, such as **GPT-6 Luna Low** | Choose who works and how hard: the [[guide/copilot#Models|model]], its [[guide/copilot#Effort|effort]] and, if the model has a choice, the [[guide/copilot#Context size|context size]]. |
-| **The shield**, such as **Safe** | Choose what the agent may do: the [[guide/approvals-and-safety|permission]] and, if it is on in Settings, **Autopilot**. |
+| **The model**, such as **GPT-6 Luna Low** | Choose who works and how hard: the [[guide/copilot#Models|model]], its [[guide/copilot#Effort|effort]] and, if the model has a choice, the [[guide/copilot#Context size|context size]]. At the foot of the same menu, choose what the agent may do: the [[guide/approvals-and-safety|permission]] and, if it is on in Settings, **Autopilot**. |
 | **The ring**, such as **42%** | See how full the context is. It opens the **Tools** panel: context, usage, agent, style, skills and folders. Under **Agent** are also the MCP servers and **Close conversation…**. |
 
 At the right are the branch, **Stop** while a turn runs, and Send.
 
-- **Two colours warn you.** **Allow all** and **Autopilot** have the attention colour.
-  The ring changes its colour from 80%.
-- No word for the effort means that the model uses its default.
+- **The shield on the logo is the permission.** Green and empty is **Safe**, blue with a
+  check mark is **Assisted**, orange with **!** is **Allow all**. A round orange mark beside
+  it is **Autopilot**. Point at the button to read it in words.
+- The ring changes its colour from 80%.
+- The menu stays open, so you can set all of it in one visit. Type some letters to find a
+  model.
 - Before Copilot reports the context, **…** opens the **Tools** panel. An
   [[guide/copilot#Agent|agent of your own]] shows its name beside the ring.
 - **On a phone or in a narrow window**, the branch goes first, then the effort and a
-  part of the model's name. **Safe** is only the shield, and Autopilot beside
-  **Allow all** is a sign with two arrows. While a turn runs and you type on a very
+  part of the model's name. The logo and its marks stay. While a turn runs and you type on a very
   small phone, the ring comes back after you send.
 - **To continue a settled Thread, write to it.** Send opens it again with your message. If
   UAM cannot give the message to the agent, the Thread stays settled. Your text stays in the

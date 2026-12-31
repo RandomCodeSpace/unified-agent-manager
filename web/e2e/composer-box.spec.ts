@@ -1,7 +1,7 @@
 // The message box itself: its size, focus, the new Thread draft, prompt history, the Enter setting and a settled Thread's row.
 import fs from 'node:fs';
 import path from 'node:path';
-import { attach, sidebarRow } from './composer-helpers';
+import { attach, sidebarRow, modelButton } from './composer-helpers';
 import { conversation, expect, newThread, send, startThread, test, threadState, type Project } from './harness';
 
 test('a long message grows the box to its cap, then scrolls inside it; Send and the toolbar stay in view', async ({
@@ -42,8 +42,9 @@ test('a long message grows the box to its cap, then scrolls inside it; Send and 
   // The caret's line is the one in view: the box scrolled inside itself, the page did not.
   expect((await field()).top).toBeGreaterThan(0);
   expect(await page.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight)).toBe(true);
-  for (const name of ['Send', /^Attach files/, 'Model: Mock'])
+  for (const name of ['Send', /^Attach files/])
     await expect(page.getByRole('button', { name, exact: typeof name === 'string' })).toBeInViewport({ ratio: 1 });
+  await expect(modelButton(page)).toBeInViewport({ ratio: 1 });
 });
 
 test('typing with focus outside the box focuses it and keeps the first character', async ({ page, project, model }) => {
@@ -230,9 +231,7 @@ test("a settled Thread's box takes a draft without reopening it; Send reopens it
   await expect(threadState(page, 'Finished')).toBeVisible();
   const box = page.getByRole('textbox', { name: 'Message' });
   const form = page.locator('form').filter({
-    has: page
-      .getByRole('button', { name: 'Model: Mock' })
-      .or(page.getByRole('button', { name: 'Reopen', exact: true })),
+    has: modelButton(page),
   });
   await uam.api('POST', `/api/sessions/${url.split('#task=')[1]}/settle`);
   const reopen = form.getByRole('button', { name: 'Reopen', exact: true });

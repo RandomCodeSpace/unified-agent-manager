@@ -6,7 +6,7 @@ import { AppProvider } from '../../src/components/common';
 import { ComposerTools } from '../../src/components/ComposerTools';
 import type { SessionDetail } from '../../src/api';
 import * as mockData from '../../src/mock/data';
-import { openTask } from './render';
+import { modelButton, openTask } from './render';
 import { toolsButton } from './tools';
 
 const session = {
@@ -68,7 +68,7 @@ test.each([
     expect(ring.querySelector('.nd-progress-circle')!.getAttribute('data-tone')).toBe(tone);
     // The number stays quiet until the context is nearly full; the permission button never says it.
     expect(within(ring).getByText(`${pct}%`).getAttribute('data-tone')).toBe(pct >= 80 ? tone : null);
-    expect(screen.getByRole('button', { name: 'Permissions: Safe' })).toBeTruthy();
+    expect(await modelButton(/, Permissions: Safe$/)).toBeTruthy();
     // Its tip has the tokens.
     await user.hover(ring);
     await waitFor(() =>

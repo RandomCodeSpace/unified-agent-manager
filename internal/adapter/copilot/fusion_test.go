@@ -76,6 +76,9 @@ func TestFusionCatalogAndCreate(t *testing.T) {
 	if mo := models[0]; mo.Name != "Fusion" || strings.Join(mo.Efforts, ",") != "fusion-standard,fusion-high" {
 		t.Fatalf("Fusion = %+v, want the two levels the account can select", mo)
 	}
+	if e := models[0].DefaultEffort; e != "fusion-standard" {
+		t.Fatalf("default level = %q, want the catalog's", e)
+	}
 	if off := models[0].UnavailableEfforts; len(off) != 1 || off[0].Effort != "fusion-max" || off[0].Reason != fusionReason {
 		t.Fatalf("unavailable = %+v, want Max with GitHub's reason", off)
 	}

@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect, type ElementHandle, type Locator, type Page } from '@playwright/test';
-import { pickMode } from './activity-helpers';
+import { pickMode } from './composer-helpers';
 import { conversation, newThread, openHome, openPlaces, placeButton, send, type Model, type Project } from './harness';
 
 /** Starts a Thread in Yolo mode, so a shell round asks for no permission, and returns its URL. */

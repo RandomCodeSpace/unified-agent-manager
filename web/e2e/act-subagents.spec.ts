@@ -15,7 +15,8 @@ import {
   liveLine,
   stepsSoFar,
 } from './harness';
-import { agentRow, agentsSection, delegate, pickMode, script, subagentAsked, subagentEnded } from './activity-helpers';
+import { agentRow, agentsSection, delegate, script, subagentAsked, subagentEnded } from './activity-helpers';
+import { pickMode } from './composer-helpers';
 
 const task = (id: string, name: string, prompt: string) => [
   { id, name: 'task', arguments: { name, description: `Run ${name}`, prompt, agent_type: 'general-purpose' } },

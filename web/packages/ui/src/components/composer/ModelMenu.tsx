@@ -1,0 +1,203 @@
+import { ChoiceMenu, type ChoiceMenuGroup, type ChoiceMenuOption, type ChoiceMenuValues } from '@nodaic/ui';
+import { Star } from 'lucide-react';
+import { useState } from 'react';
+import { providerLabel, type Model, type TaskSettings } from '../../api';
+import { effortLabel } from '../../lib/composer';
+import { estimateTurnCost, formatCount, formatCredits } from '../../lib/cost';
+import { effortStops, modelChoices } from '../../lib/models';
+import { sessionGrants } from '../../lib/transcript';
+import { ModelIcon } from '../ModelIcon';
+import { useApp } from '../common';
+import { Button } from '../ui/button';
+import { ModelButton } from './ModelButton';
+import { PRICE_UNIT, costNotes, hasPrice, priceWords } from './modelPrices';
+import { permissionFace } from './permissionFace';
+import { COMPOSER_FORM, contextReason, sizeLabel, type ComposerTask } from './shared';
+import type { ExecutionControl } from './useComposerPickers';
+import type { NextSettings, SettingsChoices } from './useNextSettings';
+import { usePermissionSettings } from './usePermissionSettings';
+
+const FUSION = 'auto';
+const NO_GROUPS: ChoiceMenuGroup[] = [];
+
+/** How hard a model works and how much it reads: what of the two it has a choice in. */
+function valuesOf(
+  model: Model | undefined,
+  shown: TaskSettings,
+  onSettings: SettingsChoices['onSettings'],
+  /** The provider takes a context size. */
+  contextSizes: boolean,
+): ChoiceMenuValues[] {
+  const sets: ChoiceMenuValues[] = [];
+  const own = model?.default_effort;
+  const stops = effortStops(model);
+  // An effort that the model lost can still be taken back.
+  const lost = shown.model === model?.id && !!shown.effort && !stops.some((s) => s.effort === shown.effort);
+  if (stops.length || lost)
+    sets.push({
+      label: 'Effort',
+      value: shown.effort === own ? '' : shown.effort,
+      onValueChange: (effort: string) => onSettings({ effort }),
+      options: [
+        ...(own && stops.some((s) => s.effort === own) ? [] : [{ value: '', label: 'Default' }]),
+        ...stops.map(({ effort, reason }) => ({
+          value: effort === own ? '' : effort,
+          label: effortLabel(effort),
+          hint: effort === own ? 'Default' : undefined,
+          disabled: !!reason,
+          reason,
+        })),
+        ...(lost
+          ? [{ value: shown.effort, label: effortLabel(shown.effort), disabled: true, reason: 'Not offered now' }]
+          : []),
+      ],
+    });
+  const sizes = contextReason(model, contextSizes) ? [] : (model?.context_sizes ?? []);
+  if (sizes.length)
+    sets.push({
+      label: 'Context',
+      value: shown.context_size,
+      onValueChange: (size: string) => onSettings({ context_size: size }),
+      options: [
+        ...(sizes.some((s) => s.id === 'default') ? [] : [{ value: 'default', label: 'Default' }]),
+        ...sizes.map(({ id, tokens }) => ({
+          value: id,
+          label: formatCount(tokens),
+          hint: id === 'default' ? 'Default' : id === 'long_context' ? 'May cost more' : sizeLabel(id),
+        })),
+      ],
+    });
+  return sets;
+}
+
+/**
+ * Who works on the next message, how hard, and what it may do, in one menu: the models with their prices, beside them
+ * the effort and the context size of the chosen one, and at its foot the permissions and Autopilot. It stays open, so
+ * that all of it is set in one visit, and it stands beside the message field and not on the words in it.
+ */
+export function ModelMenu({
+  task,
+  settings,
+  choices,
+  execution,
+  busy,
+}: Readonly<{
+  task: ComposerTask;
+  settings: NextSettings;
+  choices: SettingsChoices;
+  execution: ExecutionControl;
+  busy: boolean;
+}>) {
+  const { session, newTask } = task;
+  const { catalog, shown, selectedModel, routed } = settings;
+  const { meta, settings: appSettings, openModels } = useApp();
+  const [open, setOpen] = useState(false);
+  /** Its lists are made for the first opening. */
+  const [asked, setAsked] = useState(false);
+  const [form, setForm] = useState<HTMLElement | null>(null);
+  const values = (m: Model | undefined) => valuesOf(m, shown, choices.onSettings, !!session.capabilities.context_size);
+  const close = () => setOpen(false);
+  // Session grants bypass Safe and Assisted; in Allow all they allow nothing more, so they are not listed.
+  const grants =
+    newTask || settings.mode === 'yolo' ? [] : sessionGrants(session.interactions, session.grants_cleared_at);
+  const foot = usePermissionSettings({ task, settings, choices, execution, busy, grants, close });
+
+  // The model new Threads start on (Settings, New threads) is the favourite: it leads the list with a star. No new setting.
+  const favorite = appSettings.task_defaults?.provider === session.provider ? appSettings.task_defaults.model : '';
+  // What a model costs, where the provider reports usage. A custom provider bills on its own, as in Settings, Models.
+  const customOf = (m: Model) => appSettings.custom_models?.find((c) => `${c.name}/${c.model_id}` === m.id)?.name;
+  const billed = (m: Model) => !!session.capabilities.usage && !customOf(m);
+
+  function option(m: Model, note?: string): ChoiceMenuOption {
+    const { id, name } = m;
+    const recent = session.model === FUSION ? catalog.find((one) => one.id === session.last_model) : undefined;
+    const estimate = billed(m) ? estimateTurnCost(m, session.context, shown.context_size) : null;
+    const facts = [
+      note === 'Hidden in Settings' ? 'You hid this model in Settings.' : note && `${note}.`,
+      id === FUSION && 'Fusion chooses the model for each step.',
+      id === favorite && 'New threads start with it.',
+      ...(billed(m) ? costNotes(m, id === shown.model ? shown.effort : '', recent).map((text) => `${text}.`) : []),
+      estimate !== null && `Estimate: ≈ ${formatCredits(estimate)} AI credits for the input of one model request.`,
+      !values(m).length && 'This model has one effort and one context size.',
+    ].filter(Boolean);
+    return {
+      value: id,
+      label: name,
+      icon: <ModelIcon model={id} fallback={<span aria-hidden="true" className="size-4" />} className="size-4" />,
+      mark: id === favorite && <Star aria-hidden="true" className="size-3 fill-current" />,
+      hint: billed(m) && (hasPrice(m) || id === FUSION) ? priceWords(m) : undefined,
+      note: facts.join(' '),
+    };
+  }
+
+  function groups(): ChoiceMenuGroup[] {
+    const listed = modelChoices(catalog, appSettings.hidden_models?.[session.provider], shown.model).sort(
+      (a, b) => Number(b.model.id === favorite) - Number(a.model.id === favorite),
+    );
+    // The provider's own models, then those of each custom provider.
+    const names = new Set(['', ...listed.map(({ model }) => customOf(model) ?? '')]);
+    return [...names].flatMap((custom) => {
+      const of = listed.filter(({ model }) => (customOf(model) ?? '') === custom);
+      if (!of.length) return [];
+      return {
+        label: custom || providerLabel(meta, session.provider),
+        hint: of.some(({ model }) => billed(model) && hasPrice(model)) ? PRICE_UNIT : undefined,
+        options: of.map(({ model, note }) => option(model, note)),
+      };
+    });
+  }
+
+  const hidden = catalog.length - settings.models.length;
+  const face = permissionFace(task, { ...settings, mode: shown.mode }, grants.length);
+  return (
+    <ChoiceMenu
+      label="Model and permissions"
+      searchLabel="Search models"
+      trigger={
+        <ModelButton
+          id="composer-model"
+          model={shown.model}
+          name={catalog.find((m) => m.id === shown.model)?.name ?? settings.modelLabel}
+          effort={shown.effort || (selectedModel?.id === shown.model && selectedModel.default_effort) || ''}
+          mode={settings.modeUnknown ? 'unknown' : shown.mode}
+          face={face}
+          why={routed && `Latest turn ran on ${routed}`}
+        />
+      }
+      groups={asked ? groups() : NO_GROUPS}
+      value={shown.model}
+      onValueChange={(model) => choices.onSettings({ model })}
+      values={(id) => values(catalog.find((m) => m.id === id))}
+      foot={
+        !!hidden &&
+        openModels && (
+          <>
+            {`${hidden} hidden ${hidden === 1 ? 'model' : 'models'}`}{' '}
+            <Button
+              variant="link"
+              onClick={() => {
+                close();
+                openModels();
+              }}
+            >
+              Manage
+            </Button>
+          </>
+        )
+      }
+      settings={asked ? foot : undefined}
+      anchor={form}
+      side={newTask ? 'bottom' : 'top'}
+      open={open}
+      onOpenChange={(next) => {
+        if (next) {
+          setAsked(true);
+          setForm(document.getElementById(COMPOSER_FORM));
+        }
+        setOpen(next);
+        // The switch of Autopilot is a command of the thread, and to read those can start its conversation.
+        execution.onOpenChange(next && face.executionChoice);
+      }}
+    />
+  );
+}

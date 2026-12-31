@@ -6,7 +6,7 @@ import { CopilotAccount } from '../../src/components/CopilotAccount';
 import { AppProvider } from '../../src/components/common';
 import { DEFAULT_SETTINGS } from '../../src/state/connection';
 import { install } from '../../src/mock/install';
-import { fill, projectRow, renderApp, sidebar, withUam } from './render';
+import { chooseModel, fill, projectRow, renderApp, sidebar, withUam } from './render';
 
 async function account() {
   (await screen.findByRole('button', { name: 'GitHub Copilot', exact: true })).click();
@@ -98,9 +98,7 @@ describe('GitHub Copilot sign-in', () => {
     expect(
       await screen.findByText(/Could not start the thread: GitHub Copilot is signed out\. Sign in in Settings\./),
     ).toBeTruthy();
-    await user.click(await screen.findByRole('button', { name: /^Model: / }));
-    await user.click(within(await screen.findByRole('menu')).getByRole('menuitemradio', { name: /Qwen3 Coder/ }));
-    await waitFor(() => expect(document.querySelector('[role="menu"]')).toBeNull());
+    await chooseModel(user, 'Qwen3 Coder');
     await user.click(screen.getByRole('button', { name: 'Send' }));
     await waitFor(() => expect(window.location.hash).toMatch(/^#task=t\d+$/));
     expect(await within(await screen.findByRole('log')).findByText('Add a sitemap')).toBeTruthy();

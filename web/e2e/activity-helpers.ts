@@ -89,16 +89,6 @@ export function delegate(model: Model, match: FixtureMatch, steps: Step[], name:
   script(model, match, steps, {}, label);
 }
 
-/** Picks a permission in the composer's permission menu ("Allow all", ...), or presses its Autopilot switch. */
-export async function pickMode(page: Page, item: string) {
-  await page.getByRole('button', { name: /^Permissions:/ }).click();
-  const autopilot = item === 'Autopilot';
-  await page.getByRole(autopilot ? 'menuitemcheckbox' : 'menuitemradio', { name: new RegExp(`^${item} `) }).click();
-  // The switch leaves the menu open, so it is seen to move; a choice closes it, as the Model menu does.
-  if (autopilot) await page.keyboard.press('Escape');
-  await expect(page.getByRole('menu', { name: /^Permissions:/ })).toBeHidden();
-}
-
 /** One of the work column's sections of work: a row per subagent, started thread or background command, running first, ended ones folded. */
 const workSection = (page: Page, name: string) =>
   page.getByRole('complementary', { name: 'Work' }).getByRole('region', { name });

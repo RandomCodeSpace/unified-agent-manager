@@ -389,6 +389,37 @@ export async function choose(user: User, trigger: string | RegExp, item: string 
   await waitFor(() => expect(document.querySelector('[role="menu"]')).toBeNull());
 }
 
+/**
+ * The composer's one button for the model, its effort and the permissions, as soon as it says `name`. Without a style
+ * sheet each of its parts is a word of its own, so the comma would stand apart.
+ */
+export const modelButton = (name: string | RegExp = /, Permissions: /) =>
+  screen.findByRole('button', {
+    name: (said, el) => {
+      const words = said.replaceAll(' ,', ',');
+      return el.id === 'composer-model' && (typeof name === 'string' ? words === name : name.test(words));
+    },
+  });
+
+/** Opens the menu of the model and the permissions; it stays open for more than one choice. */
+export async function openModels(user: User) {
+  await user.click(await modelButton());
+  return within(await screen.findByRole('dialog', { name: 'Model and permissions' }));
+}
+export async function closeModels(user: User) {
+  await user.keyboard('{Escape}');
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Model and permissions' })).toBeNull());
+}
+/** Chooses in the open menu: a model or an effort by its option, a permission by its radio. */
+export async function chooseModel(user: User, name: string | RegExp) {
+  await user.click(await (await openModels(user)).findByRole('option', { name }));
+  await closeModels(user);
+}
+export async function choosePermission(user: User, name: string) {
+  await user.click((await openModels(user)).getByRole('radio', { name }));
+  await closeModels(user);
+}
+
 /** Focuses a field and pastes plain text into it when individual keystrokes are not under test. */
 export async function fill(user: User, el: HTMLElement, text: string) {
   await user.click(el);

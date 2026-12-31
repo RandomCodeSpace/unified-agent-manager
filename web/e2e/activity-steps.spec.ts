@@ -1,4 +1,5 @@
 // What the agent is doing: live tool steps, model and local phases, background shells, retries.
+import { pickMode } from './composer-helpers';
 import {
   conversation,
   expect,
@@ -12,7 +13,7 @@ import {
   liveLine,
   stepsSoFar,
 } from './harness';
-import { commandsSection, pickMode, script } from './activity-helpers';
+import { commandsSection, script } from './activity-helpers';
 import { stopThreads } from './settings-helpers';
 
 const COUNT = 'for i in 1 2 3 4 5 6; do echo line$i; sleep 1; done';

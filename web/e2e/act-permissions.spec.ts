@@ -3,7 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Page } from '@playwright/test';
 import { conversation, expect, send, startThread, test, threadState, toolResult, freshPointer } from './harness';
-import { pickMode, script } from './activity-helpers';
+import { script } from './activity-helpers';
+import { modelButton, modelMenu, openModels, permits, pickMode } from './composer-helpers';
 import { diffLine } from './workspace-helpers';
 
 test('a file write asks with its diff and the path once; a long reason is cut', async ({
@@ -201,12 +202,12 @@ test('switching to yolo allows the waiting request; later requests run with no c
   const cards = conversation(page).getByRole('group', { name: 'Run shell command' });
   await expect(cards).toBeVisible();
   await expect(threadState(page, 'Needs permission')).toBeVisible();
-  // With a pending request, the settings chip holds the permission controls.
-  await page.getByRole('button', { name: /^Permissions:/ }).click();
-  const allowAll = page.getByRole('menuitemradio', { name: /^Allow all/ });
-  await expect(allowAll).toContainText('Also allows 1 waiting request');
-  await expect(allowAll).toContainText('printf one > one.txt');
-  await allowAll.click();
+  // With a pending request, the model menu says what Allow all lets through now.
+  await openModels(page);
+  await expect(modelMenu(page).getByText(/^1 request waits\. Allow all allows it too:/)).toContainText(
+    'printf one > one.txt',
+  );
+  await modelMenu(page).getByRole('radio', { name: 'Allow all' }).click();
   await expect(conversation(page).getByText('One written.')).toBeVisible();
   await expect(cards).toHaveCount(0);
   expect(fs.readFileSync(path.join(workdir, 'one.txt'), 'utf8')).toBe('one');
@@ -254,7 +255,7 @@ test('Assisted is refused with the reason while its reviewer model is not offere
   await expect(
     page.getByRole('alert').filter({ hasText: /^GitHub Copilot is signed out; sign in to use the .+ reviewer model$/ }),
   ).toBeVisible();
-  await expect(page.getByRole('button', { name: /^Permissions: (.+ · )?Safe$/ })).toBeVisible();
+  await expect(modelButton(page)).toHaveAccessibleName(permits('Safe'));
 
   await send(page, 'still asks me');
   const card = conversation(page).getByRole('group', { name: 'Run shell command' });

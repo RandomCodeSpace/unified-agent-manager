@@ -5,7 +5,7 @@ import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import type { SessionDetail } from '../../src/api';
 import { liveNow } from '../../src/components/transcript/liveLine';
 import * as data from '../../src/mock/data';
-import { composer, log, openMenu, openTask, readIt } from './render';
+import { composer, log, openModels, openTask, readIt, wordsOf } from './render';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -49,12 +49,19 @@ test('a file alone keeps both ways to send while a turn runs', async () => {
 
 test('each permission says what it lets through, in one line', async () => {
   const { user } = await openTask('t1');
-  const menu = await openMenu(user, /^Permissions:/);
-  expect(menu.getAllByRole('menuitemradio').map((i) => i.textContent)).toEqual([
-    'Safe Asks before risky actions',
-    'Assisted A small model approves; the rest ask you',
-    'Allow all Approves by itself, within spending limits; in threads you start, the agent can also work in other projects and start threads',
-  ]);
+  const menu = await openModels(user);
+  const said: Record<string, string> = {
+    Safe: 'Asks before risky actions.',
+    Assisted: 'A small model approves; the rest ask you.',
+    'Allow all':
+      'Approves by itself, within spending limits; in threads you start, the agent can also work in other projects and start threads.',
+  };
+  const names = menu.getAllByRole('radio').map((radio) => wordsOf(radio));
+  expect(names).toEqual(Object.keys(said));
+  for (const [name, words] of Object.entries(said)) {
+    await user.click(menu.getByRole('radio', { name }));
+    expect(await menu.findByText(words)).toBeTruthy();
+  }
 });
 
 test('beside a question a Safe Thread has no permission button, and its budget still opens', async () => {
