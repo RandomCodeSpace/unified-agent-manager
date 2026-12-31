@@ -232,7 +232,7 @@ function KeyRow({ status, save }: Readonly<{ status: ComputerStatus; save: (key:
           ? {
               title: 'The saved key will be lost, and agents lose the computer.',
               text: <p>The script on your computer has the key. Paste it here to use the computer again.</p>,
-              onKeep: () => setAsked(false),
+              onCancel: () => setAsked(false),
               actions: (
                 <Button
                   variant="destructive"
@@ -366,7 +366,7 @@ function Rules({
               <ListItem
                 key={key}
                 title={<Mono translate="no">{rule.text}</Mono>}
-                left={leftOf(key, () => {
+                gone={leftOf(key, () => {
                   forget(key);
                   void change(key, { add_rule: rule.text });
                 })}

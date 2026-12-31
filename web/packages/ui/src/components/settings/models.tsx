@@ -353,7 +353,7 @@ function RemoveProvider({
           Remove {p.name}
         </Button>
       }
-      onKeep={onEnd}
+      onCancel={onEnd}
     />
   );
 }

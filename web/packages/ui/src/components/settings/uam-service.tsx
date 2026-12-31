@@ -255,7 +255,7 @@ export function UamService() {
                 <p>{question.text}</p>
               </>
             ),
-            onKeep: () => setAsked(null),
+            onCancel: () => setAsked(null),
             actions: (
               <>
                 <Button

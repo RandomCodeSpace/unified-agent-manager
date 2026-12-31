@@ -224,7 +224,7 @@ export function CopilotCli({ provider, checks = 0 }: Readonly<{ provider: Provid
               </p>
             </>
           ),
-          onKeep: () => setAsked(null),
+          onCancel: () => setAsked(null),
           actions: (
             <Button variant={asked.length ? 'destructive' : 'primary'} onClick={() => void restart()}>
               {asked.length ? `Restart and stop ${threads(asked.length)}` : 'Restart runtime'}

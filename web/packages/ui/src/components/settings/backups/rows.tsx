@@ -193,7 +193,7 @@ export function ItemRow({
         question && {
           title: question.title,
           text: question.text,
-          onKeep: () => onAsk(null),
+          onCancel: () => onAsk(null),
           actions: (
             <Button variant="destructive" onClick={question.act}>
               {question.word}

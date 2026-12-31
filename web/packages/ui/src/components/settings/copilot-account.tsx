@@ -305,7 +305,7 @@ function TokenRow({
             <Question
               open={asked === 'replace'}
               title={`Every thread on this server will use the account of the token instead of ${account.login || 'the present one'}.`}
-              onKeep={() => setAsked(null)}
+              onCancel={() => setAsked(null)}
               actions={
                 <Button variant="primary" onClick={signIn}>
                   Sign in with it
@@ -361,7 +361,7 @@ function SignOutRows({
   is: { linked, canSignOut, unlinkSignsOut },
   sign: { busy, asked, setAsked, signOut, unlink },
 }: Readonly<{ account: ProviderAccount; is: Reading; sign: CopilotSignIn }>) {
-  const onKeep = () => setAsked(null);
+  const onCancel = () => setAsked(null);
   let after = `Copilot stays signed in${account.login ? ` as ${account.login}` : ''} in a way UAM cannot sign out, so every thread on this server uses that account right away.`;
   if (!account.signed_in)
     after = 'Copilot is already signed out. Every thread on this server uses the next account that signs in.';
@@ -379,7 +379,7 @@ function SignOutRows({
               ? {
                   title: 'Every thread on this server stops working until Copilot is signed in again.',
                   text: <p>The copilot command run as the same user here is signed out too.</p>,
-                  onKeep,
+                  onCancel,
                   actions: (
                     <Button variant="destructive" onClick={signOut}>
                       Sign out
@@ -408,7 +408,7 @@ function SignOutRows({
               ? {
                   title: `This server no longer uses ${linked.login}.`,
                   text: <p>{after}</p>,
-                  onKeep,
+                  onCancel,
                   actions: (
                     <Button variant="destructive" onClick={() => unlink(linked.login, unlinkSignsOut)}>
                       Change account

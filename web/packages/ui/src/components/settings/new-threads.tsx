@@ -397,7 +397,7 @@ function OutputStyles({ builtin }: Readonly<{ builtin: readonly OutputStyle[] }>
             <ListItem
               key={name}
               title={name}
-              left={leftOf(name, () => putBack(style))}
+              gone={leftOf(name, () => putBack(style))}
               cells={<ListCell width="s">{current === name ? 'Default' : ''}</ListCell>}
               actions={
                 <>

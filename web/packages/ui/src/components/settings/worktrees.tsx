@@ -294,7 +294,7 @@ function Lists({
         asked={mine}
         failed={failed?.key === key ? failed : null}
         onAsk={() => (isWorktree(entry) ? remove(entry) : setAsked({ key }))}
-        onKeep={() => setAsked(null)}
+        onCancel={() => setAsked(null)}
         onRemove={() => (isWorktree(entry) ? remove(entry, true) : removeBranch(entry))}
       />
     );
@@ -304,26 +304,26 @@ function Lists({
       <SettingGroup
         title="Worktrees"
         detail={
+          list.worktrees.length > 0 &&
+          `${list.worktrees.length}, together ${measuring ? 'at least ' : ''}${worktreeSizeText(total)}. The largest one first.`
+        }
+        aside={
           <>
-            {list.worktrees.length > 0 &&
-              `${list.worktrees.length}, together ${measuring ? 'at least ' : ''}${worktreeSizeText(total)}. The largest one first. `}
             <HelpTip label="Worktrees" id="worktrees-help">
               {RULE}
             </HelpTip>
+            {(list.worktrees.length > 0 || branches.length > 0) && (
+              <Button
+                size="sm"
+                variant="secondary"
+                loading={busy === CLEAN}
+                disabled={off}
+                onClick={() => setAsked({ key: CLEAN })}
+              >
+                Clean up merged…
+              </Button>
+            )}
           </>
-        }
-        aside={
-          (list.worktrees.length > 0 || branches.length > 0) && (
-            <Button
-              size="sm"
-              variant="secondary"
-              loading={busy === CLEAN}
-              disabled={off}
-              onClick={() => setAsked({ key: CLEAN })}
-            >
-              Clean up merged…
-            </Button>
-          )
         }
       >
         {asked?.key === CLEAN && (
@@ -332,7 +332,7 @@ function Lists({
             merged={merged}
             onOrigin={onOrigin}
             onClean={clean}
-            onKeep={() => setAsked(null)}
+            onCancel={() => setAsked(null)}
           />
         )}
         <div role="status">{cleaned && <Note className="py-2">{cleaned}</Note>}</div>
@@ -370,8 +370,8 @@ function CleanQuestion({
   merged,
   onOrigin,
   onClean,
-  onKeep,
-}: Readonly<{ list: Worktrees; merged: Entry[]; onOrigin: boolean; onClean: () => void; onKeep: () => void }>) {
+  onCancel,
+}: Readonly<{ list: Worktrees; merged: Entry[]; onOrigin: boolean; onClean: () => void; onCancel: () => void }>) {
   const branches = list.branches ?? [];
   const some = (n: number, m: number) =>
     [n && counted(n, 'branch', 'branches'), m && counted(m, 'worktree')].filter(Boolean).join(' and ');
@@ -415,7 +415,7 @@ function CleanQuestion({
           {merged.length ? `Delete ${going}` : 'Look and clean up'}
         </Button>
       }
-      onKeep={onKeep}
+      onCancel={onCancel}
     />
   );
 }
@@ -472,7 +472,7 @@ function EntryRow({
   asked,
   failed,
   onAsk,
-  onKeep,
+  onCancel,
   onRemove,
 }: Readonly<{
   entry: Entry;
@@ -482,7 +482,7 @@ function EntryRow({
   asked: Asked;
   failed: { text: string; again: () => void } | null;
   onAsk: () => void;
-  onKeep: () => void;
+  onCancel: () => void;
   onRemove: () => void;
 }>) {
   const { mark, title, text } = useEntryText(entry);
@@ -504,7 +504,7 @@ function EntryRow({
         ) : (
           <div>{why}</div>
         ))}
-      {!lost.length && !why && 'All saved'}
+      {!lost.length && !why && <span className="text-muted">All saved</span>}
     </>
   );
   if (waits)
@@ -548,7 +548,7 @@ function EntryRow({
           ...(worktree
             ? worktreeQuestion(entry, asked.uncommitted ?? { total: entry.uncommitted, files: [] })
             : branchQuestion(entry)),
-          onKeep,
+          onCancel,
           actions: (
             <>
               <Button variant="destructive" onClick={onRemove}>

@@ -233,7 +233,7 @@ export function ImportPreview({
       <Question
         open={asked}
         title={`UAM replaces its projects, threads and settings with the ${countsText(preview.counts)} in this backup, then restarts. The current data is backed up first; Restore on that backup puts it back.`}
-        onKeep={() => setAsked(false)}
+        onCancel={() => setAsked(false)}
         actions={
           <Button variant="destructive" onClick={() => void restore(preview)}>
             Replace UAM data

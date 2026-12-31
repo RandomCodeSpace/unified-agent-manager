@@ -181,7 +181,7 @@ export function MyBrowser({ browsers: { status, error, busy, run } }: Browsers) 
             name="My browser"
             title={`${counted(owner.threads, 'thread loses', 'threads lose')} the browser at once.`}
             text={<p>Agents can use it again after Check again.</p>}
-            onKeep={() => setAsked(false)}
+            onCancel={() => setAsked(false)}
             actions={
               <Button
                 variant="destructive"
@@ -313,7 +313,7 @@ export function ServerBrowser({ browsers: { status, error, busy, run } }: Browse
                     ? `${counted(server.threads, 'thread loses its tab', 'threads lose their tabs')}.`
                     : 'Chrome closes.',
                   text: <p>UAM starts it again when an agent needs it.</p>,
-                  onKeep: () => setAsked(false),
+                  onCancel: () => setAsked(false),
                   actions: (
                     <Button
                       variant={server.threads ? 'destructive' : 'primary'}

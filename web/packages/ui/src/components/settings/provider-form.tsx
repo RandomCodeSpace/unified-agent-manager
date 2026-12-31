@@ -160,7 +160,7 @@ export function ProviderForm({
         <Question
           open={!!losing}
           title={`${losing?.join(', ')} ${losing?.length === 1 ? 'leaves' : 'leave'} the menus. Threads that use ${losing?.length === 1 ? 'it' : 'them'} keep it until you change their model.`}
-          onKeep={() => setLosing(null)}
+          onCancel={() => setLosing(null)}
           actions={
             <Button
               variant="destructive"

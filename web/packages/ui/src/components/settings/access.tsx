@@ -61,7 +61,7 @@ function SignIns({ onLogout }: Readonly<{ onLogout: () => void }>) {
       ? {
           title,
           text: <p>{text}</p>,
-          onKeep: () => setAsked(null),
+          onCancel: () => setAsked(null),
           actions: (
             <Button
               variant="destructive"
@@ -236,7 +236,7 @@ function TrustedDomains() {
               <ListItem
                 key={domain}
                 title={<Mono>{domain}</Mono>}
-                left={leftOf(domain, () => putBack(domain))}
+                gone={leftOf(domain, () => putBack(domain))}
                 actions={
                   <Button size="sm" variant="secondary" aria-label={`Remove ${domain}`} onClick={() => remove(domain)}>
                     Remove

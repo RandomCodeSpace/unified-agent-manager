@@ -252,7 +252,7 @@ export function FeaturesPage({ open }: Readonly<{ open: (page: string, setting?:
           id="autopilot"
           icon={<RepeatIcon />}
           title="Autopilot"
-          help="The agent works turn after turn and does not wait for you. Your approval rules and budgets still apply."
+          help="The agent works turn after turn and does not wait for you. Approval rules and budgets still apply."
           more="Turning this off lets a current run finish. Routines have their own Autopilot setting."
           on={!!settings.autopilot}
           patch={(autopilot) => ({ autopilot })}

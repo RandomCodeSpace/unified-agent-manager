@@ -149,7 +149,7 @@ export function GitLab({ checks }: Readonly<{ checks: number }>) {
                 saved?.token_present ? 'The saved token will be lost.' : 'UAM forgets how it signs in to this host.'
               }
               text={<p>Pipelines, reviews and issues of this host stop until UAM can sign in to it again.</p>}
-              onKeep={() => setAsked(null)}
+              onCancel={() => setAsked(null)}
               actions={
                 <Button
                   variant="destructive"

@@ -27,7 +27,7 @@ interface End {
 
 export interface Rows {
   /** What the row `id` says about its last change. */
-  answerOf: (id: string) => Answer | undefined;
+  answerOf: (id: string) => Answer | null;
   /** The change of the row `id` is on its way. */
   waits: (id: string) => boolean;
   /** Does `work` for the row `id`, which says how it went. False when it was refused; "Try again" does it once more. */
@@ -40,7 +40,7 @@ export interface Rows {
 }
 
 const nothing = () => Promise.resolve(false);
-const RowsContext = createContext<Rows>({ answerOf: () => undefined, waits: () => false, run: nothing, save: nothing });
+const RowsContext = createContext<Rows>({ answerOf: () => null, waits: () => false, run: nothing, save: nothing });
 export const useRows = () => useContext(RowsContext);
 
 const KeptContext = createContext(new Map<string, unknown>());
@@ -77,7 +77,7 @@ export function useLeft(names: readonly string[]) {
     leave: (name: string) => setLeft((was) => [...was, { name, at: rows.indexOf(name) }]),
     /** What `ListItem` says in the place of a row that is gone. */
     leftOf: (name: string, undo: () => void) =>
-      names.includes(name) ? null : { text: 'Removed', onUndo: undo, onGone: () => forget(name) },
+      names.includes(name) ? null : { text: 'Removed', onUndo: undo, onEnd: () => forget(name) },
     forget,
   };
 }
@@ -161,16 +161,21 @@ export function SettingsRows({
     now.current = settings;
   });
   const rows = useMemo((): Omit<Rows, 'answerOf' | 'waits'> => {
-    const say = (id: string, answer?: Answer) =>
-      setSaid((was) => (was.page === page ? { page, answers: { ...was.answers, [id]: answer } } : was));
+    const last: Record<string, unknown> = {};
     const run: Rows['run'] = async (id, work, end = {}) => {
-      say(id, { kind: 'saving', text: end.doing });
+      const mine = {};
+      last[id] = mine;
+      // Two quick presses are two changes: the row tells about the last one.
+      const say = (answer?: Answer) =>
+        last[id] === mine &&
+        setSaid((was) => (was.page === page ? { page, answers: { ...was.answers, [id]: answer } } : was));
+      say({ kind: 'saving', text: end.doing });
       try {
         await work();
-        say(id, end.done === false ? undefined : { kind: 'saved', text: end.done, onUndo: end.undo });
+        say(end.done === false ? undefined : { kind: 'saved', text: end.done, onUndo: end.undo });
         return true;
       } catch (e) {
-        say(id, {
+        say({
           kind: 'refused',
           text: `${end.doing ? '' : 'Not saved. '}${describeError(e)}`,
           onRetry: () => void run(id, work, end),
@@ -190,7 +195,11 @@ export function SettingsRows({
   }, [page, patchSettings]);
   const { answers } = said;
   const value = useMemo(
-    () => ({ ...rows, answerOf: (id: string) => answers[id], waits: (id: string) => answers[id]?.kind === 'saving' }),
+    () => ({
+      ...rows,
+      answerOf: (id: string) => answers[id] ?? null,
+      waits: (id: string) => answers[id]?.kind === 'saving',
+    }),
     [rows, answers],
   );
   return (

@@ -247,7 +247,7 @@ function Address({ alerts, change }: Readonly<{ alerts: Alerts; change: (url: st
           ? {
               title: 'The address will be lost, and alerts stop.',
               text: <p>UAM knows only its host here. To send alerts again, you must type it again.</p>,
-              onKeep: () => setAsked(false),
+              onCancel: () => setAsked(false),
               actions: (
                 <Button
                   variant="destructive"
