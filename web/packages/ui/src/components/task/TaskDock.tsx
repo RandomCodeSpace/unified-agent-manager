@@ -78,7 +78,12 @@ export function TaskDock({
         <div className="pb-1.5">
           <NoticeLine
             at={history.locateNote}
-            line={{ tone: 'warning', text: history.locateError, onClose: () => history.setLocateError('') }}
+            line={{
+              tone: 'warning',
+              role: 'alert',
+              text: history.locateError,
+              onClose: () => history.setLocateError(''),
+            }}
           />
         </div>
       )}

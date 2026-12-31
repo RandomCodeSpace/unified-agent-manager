@@ -26,18 +26,18 @@ interface Line {
   onClose?: () => void;
   /** What a screen reader hears by itself; without it, the line itself. */
   said?: string;
-  /** Red, but a screen reader hears it after what it says now: it goes by itself. */
-  calm?: boolean;
+  /** Without it, a red line interrupts a screen reader, and each other one waits. */
+  role?: 'alert' | 'status';
 }
 
 const ICON: Partial<Record<Line['tone'], ReactElement>> = { danger: <CircleX />, warning: <TriangleAlert /> };
 
 /** One line of 36 px, on a phone with its button below the text. */
 export function NoticeLine({
-  line: { tone, title, text, action, onClose, said, calm },
+  line: { tone, title, text, action, onClose, said, role: own },
   at,
 }: Readonly<{ line: Omit<Line, 'id'>; at?: Ref<HTMLDivElement> }>) {
-  const role = said === undefined ? (tone === 'danger' && !calm ? 'alert' : 'status') : 'group';
+  const role = said === undefined ? (own ?? (tone === 'danger' ? 'alert' : 'status')) : 'group';
   // Nodaic allows only some pairs of these: an icon stands at a title, and `open` comes with its close button.
   const props = {
     ref: at,
@@ -124,14 +124,14 @@ export function PageNoticesProvider({
       !!saveError && {
         id: 'save',
         tone: 'danger',
-        calm: true,
+        role: 'status',
         // shortcut: matches the store's ErrSetAside text, whose message says what to do instead; a typed field if more kinds need their own advice
         text: `Threads could not be saved: ${saveError}.${saveError.includes('was set aside') ? '' : ' UAM tries again every 30 seconds.'}`,
       },
       connection !== 'connected' && {
         id: 'connection',
         tone: connection === 'offline' ? 'danger' : 'warning',
-        calm: true,
+        role: 'status',
         text: <ConnectionWords connection={connection} />,
       },
       ...unavailable.map((p): Line => ({
