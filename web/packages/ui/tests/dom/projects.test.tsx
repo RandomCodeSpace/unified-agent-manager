@@ -517,12 +517,12 @@ describe('edit project', () => {
     const box = screen.getByRole('textbox', { name: 'Message' });
     await user.type(box, 'keep me');
     const page = await editProject(user, 'notes-site');
-    expect(window.location.hash).toBe('#project=p3');
+    await waitFor(() => expect(window.location.hash).toBe('#project=p3'));
     expect(screen.queryByRole('textbox', { name: 'Message' })).toBeNull();
     page.getByRole('textbox', { name: 'Name' }).focus();
     await user.keyboard('{Escape}');
     await editGone();
-    expect(window.location.hash).toBe('#task=t8');
+    await waitFor(() => expect(window.location.hash).toBe('#task=t8'));
     expect(screen.getByRole('textbox', { name: 'Message' })).toBe(box);
     expect(box).toHaveProperty('value', 'keep me');
   });
