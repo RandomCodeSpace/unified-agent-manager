@@ -190,6 +190,8 @@ export function ConversationPage({
           more="They can also use more tokens. An unanswered question is asked again once; after later restarts it waits for your answer. Messages queued behind a continued turn go after it."
         >
           <Segmented
+            // Clear of the area around "More" that a finger presses.
+            className="pointer-coarse:mt-1.5"
             value={settings.resume_turns ?? 'allow_all'}
             items={RESUME_TURNS}
             onValueChange={(v) =>

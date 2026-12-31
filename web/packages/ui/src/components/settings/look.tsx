@@ -69,6 +69,8 @@ export function LookPage({
           more="It moves three steps a second. Match system follows the setting of your device."
         >
           <Segmented
+            // Clear of the area around "More" that a finger presses.
+            className="pointer-coarse:mt-1.5"
             value={motion}
             onValueChange={(v) => {
               setMotion(v as Motion);

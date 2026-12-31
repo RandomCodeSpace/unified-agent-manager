@@ -311,9 +311,11 @@ function Lists({
         }
         aside={
           <>
-            <HelpTip label="Worktrees" id="worktrees-help">
-              {RULE}
-            </HelpTip>
+            <span className="flex pointer-coarse:me-1">
+              <HelpTip label="Worktrees" id="worktrees-help">
+                {RULE}
+              </HelpTip>
+            </span>
             {(list.worktrees.length > 0 || branches.length > 0) && (
               <Button
                 size="sm"
@@ -731,6 +733,8 @@ function NewWorktrees({ list }: Readonly<{ list: Worktrees | null }>) {
           more="It gives each thread its own copy of the repository. A project without git or without a remote always uses its folder. You can pick another place for each thread."
         >
           <Segmented
+            // Clear of the area around "More" that a finger presses.
+            className="pointer-coarse:mt-1.5"
             value={settings.threads_in_folder ? 'folder' : 'worktree'}
             onValueChange={(v) => void save('threads-in-folder', { threads_in_folder: v === 'folder' })}
             items={[
