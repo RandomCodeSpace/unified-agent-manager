@@ -134,7 +134,7 @@ for (const size of [
       await expect(card.getByText('Run a shell command', { exact: true })).toBeInViewport({ ratio: 1 });
       await expect(card.getByText('echo step-1-of-the-long-command')).toBeInViewport();
       // The keyboard reaches the end of it.
-      const code = card.getByRole('group', { name: 'Command' });
+      const code = card.getByRole('group', { name: 'Command', exact: true });
       await code.focus();
       await page.keyboard.press('End');
       await expect(card.getByText('echo step-60-of-the-long-command')).toBeInViewport();

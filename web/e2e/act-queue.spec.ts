@@ -240,8 +240,13 @@ test('Send now takes a waiting message into the running turn, whose background s
   );
   await startThread(page, project, 'delegate and write');
   const conv = conversation(page);
-  await request(page, 'Run a shell command').getByRole('button', { name: 'Allow once' }).click();
-  await expect(allow(page)).toBeVisible();
+  // The two requests come at the same time: the command can be the one that waits in a line of the other.
+  const command = request(page, 'Run a shell command');
+  const waits = page.getByRole('button', { name: /^Run a shell command.*waits$/ });
+  await expect(command.or(waits)).toBeVisible();
+  if (await waits.isVisible()) await waits.click();
+  await command.getByRole('button', { name: 'Allow once' }).click();
+  await expect(request(page, 'Write a file')).toBeVisible();
   await sendAfterThisTurn(page, 'then the changelog');
   await sendAfterThisTurn(page, 'use tabs instead');
   await page.getByRole('button', { name: '2 waiting' }).click();
