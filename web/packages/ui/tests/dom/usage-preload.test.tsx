@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { api } from '../../src/api';
 import { AppProvider, type AppContextValue } from '../../src/components/common';
-import { UsageButton } from '../../src/components/UsageButton';
+import { UsageView } from './usage-view';
 import { tokenPriceFixture, tokenUsageFixture } from '../../src/mock/token-usage';
 import type { AccountUsage } from '../../src/api';
 
@@ -11,8 +11,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-// Its own file: the popover's module must not have been loaded by another test.
-test('the popover code loads once the page is idle, so the first opening shows without a loading state', async () => {
+// Its own file: the page's module must not have been loaded by another test.
+test('the page code loads once the page is idle, so the first opening shows without a loading state', async () => {
   const idle = vi.fn((run: () => void) => {
     run();
     return 1;
@@ -22,7 +22,7 @@ test('the popover code loads once the page is idle, so the first opening shows w
   vi.spyOn(api, 'tokenPrices').mockResolvedValue(tokenPriceFixture());
   render(
     <AppProvider value={{ meta: null } as AppContextValue} usage={{ quotas: [], stale: false } as AccountUsage}>
-      <UsageButton />
+      <UsageView />
     </AppProvider>,
   );
   expect(idle).toHaveBeenCalled();

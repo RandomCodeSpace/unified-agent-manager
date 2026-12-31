@@ -1,8 +1,9 @@
-import { MeterKey, ShareMeter, Text } from '@nodaic/ui';
+import { MeterColor, ShareMeter, Table, type Column } from '@nodaic/ui';
 import type { Meta, TokenCounts } from '../api';
 import { formatCount, fullNumber } from '../lib/cost';
 import { aggregateUsageModels, cacheHitRate, splitTokens, type UsageModel } from '../lib/token-usage';
-import { HelpTip } from './ui/tooltip';
+import { ModelIcon } from './ModelIcon';
+import { Button } from './ui/button';
 
 const PARTS = [
   { key: 'input', label: 'Input' },
@@ -37,153 +38,127 @@ export function Count({ value }: Readonly<{ value: number }>) {
   return <span title={`${fullNumber(value)} tokens`}>{formatCount(value)}</span>;
 }
 
-/** The parts of a token split for a meter and its key: shades of one neutral colour, the row's name tells the models apart. */
-const meterParts = (split: ReturnType<typeof splitTokens>, format: (n: number) => string) =>
-  PARTS.map(({ key, label }) => ({ label, value: split[key], valueText: format(split[key]) }));
-
-/** The totals, which are the key to the bars too; the title has the exact figures. */
-export function TokenSplitValues({ value }: Readonly<{ value: TokenCounts }>) {
-  const split = splitTokens(value);
+/** Input, output and cache are disjoint. Every bar uses the same denominator, including very small rows. */
+export function ModelRows({
+  models,
+  names,
+  total,
+  price,
+  onAddPrices,
+}: Readonly<{
+  models: UsageModel[];
+  names?: Names;
+  total?: TokenCounts;
+  price?: number | null;
+  onAddPrices?: () => void;
+}>) {
+  const combined = aggregateUsageModels(models, 'All models');
+  const all = { ...combined, ...total, cost_usd: price === undefined ? combined.cost_usd : price };
+  const count = (
+    label: string,
+    key: string,
+    value: (m: UsageModel) => number,
+    part?: 1 | 2 | 3,
+  ): Column<UsageModel> => ({
+    key,
+    header: (
+      <>
+        {part && <MeterColor part={part} tone="neutral" />} {label}
+      </>
+    ),
+    numeric: true,
+    cell: (m) => <Count value={value(m)} />,
+    sum: <Count value={value(all)} />,
+  });
   return (
-    <MeterKey
-      tone="neutral"
-      parts={meterParts(split, formatCount)}
-      title={PARTS.map(({ key, label }) => `${label} ${fullNumber(split[key])} tokens`).join(', ')}
-    />
-  );
-}
-
-function TokenBar({ model, names }: Readonly<{ model: UsageModel; names?: Names }>) {
-  const parts = meterParts(splitTokens(model), (n) => n.toLocaleString('en-US'));
-  return (
-    <ShareMeter
-      label={`${modelName(model, names)} token split`}
-      valueText={parts.map((part) => `${part.label} ${part.valueText}`).join('; ')}
-      tone="neutral"
-      parts={parts}
-    />
-  );
-}
-
-function TokenSplitTip({ model, names }: Readonly<{ model: UsageModel; names?: Names }>) {
-  const split = splitTokens(model);
-  const total = split.input + split.output + split.cache;
-  const name = modelName(model, names);
-  return (
-    <HelpTip label={`${name} token split`}>
-      <span className="block font-medium [overflow-wrap:anywhere]">{name}</span>
-      {name !== model.model && model.model && (
-        <Text as="span" size="xs" tone="neutral" className="block [overflow-wrap:anywhere]">
-          {model.model}
-        </Text>
-      )}
-      <span className="mt-2 block space-y-1 tabular-nums">
-        {PARTS.map(({ key, label }) => (
-          <span key={key} className="flex justify-between gap-4">
-            <span>{label}</span>
-            <span>
-              {formatCount(split[key])}{' '}
-              <Text as="span" tone="neutral">
-                ({Math.round((split[key] / Math.max(1, total)) * 100)}%)
-              </Text>
-            </span>
-          </span>
-        ))}
-      </span>
-      <Text as="span" size="xs" tone="neutral" className="mt-2 block">
-        Cache: {formatCount(model.cache_read)} read · {formatCount(model.cache_write)} written.
-      </Text>
-      <span className="mt-2 block">
-        {model.input > 0
-          ? `Cache hit: ${cacheHitText(model)} of input tokens served by cache reads. Cache writes are not hits.`
-          : 'Cache hit unavailable: no recorded input tokens.'}
-      </span>
-      {model.total !== total && (
-        <span className="mt-2 block">
-          Reported total: {formatCount(model.total)} tokens. The available split accounts for {formatCount(total)}{' '}
-          tokens.
-        </span>
-      )}
-      {model.cost_usd === null ? (
-        <span className="mt-2 block">Cost unavailable: prices or token counts are missing for this model.</span>
-      ) : (
-        model.cost_partial && (
-          <span className="mt-2 block">Partial cost estimate: includes known costs only. Some usage is unpriced.</span>
-        )
-      )}
-      {model.tools.length > 1 && (
-        <span className="mt-2 block space-y-1 pt-2">
-          <Text as="span" size="xs" tone="neutral" className="block">
-            By tool
-          </Text>
-          {model.tools.map((tool) => (
-            <span key={tool.provider} className="flex justify-between gap-4 tabular-nums">
-              <span className="min-w-0 [overflow-wrap:anywhere]">{tool.provider}</span>
-              <span className="shrink-0">
-                <Count value={tool.total} /> tokens
-              </span>
-            </span>
-          ))}
-        </span>
-      )}
-    </HelpTip>
-  );
-}
-
-function ModelName({ model, names }: Readonly<{ model: UsageModel; names?: Names }>) {
-  const name = modelName(model, names);
-  return (
-    <div className="flex min-w-0 flex-1 items-center gap-1">
-      <span
-        className="min-w-0 truncate text-ink"
-        title={model.model && name !== model.model ? `${name} · ${model.model}` : name}
-      >
-        {name}
-      </span>
-      <TokenSplitTip model={model} names={names} />
-    </div>
-  );
-}
-
-/**
- * Model rows, one line each (name, then cost, tokens and cache hit) over the model's token bar. With
- * `limit`, the rows past it fold into one "n other models" row (or "1 other model"); without it, every model shows.
- */
-export function ModelRows({ models, names, limit }: Readonly<{ models: UsageModel[]; names?: Names; limit?: number }>) {
-  const remainder = limit === undefined ? [] : models.slice(limit);
-  const rows = remainder.length
-    ? [
-        ...models.slice(0, limit),
-        aggregateUsageModels(remainder, remainder.length === 1 ? '1 other model' : `${remainder.length} other models`),
-      ]
-    : models;
-  const other = remainder.length ? rows.length - 1 : -1;
-  return (
-    <figure aria-label="Token proportions by model, with total tokens and estimated cost in USD" className="pb-1 pt-1">
-      {/* To a finger the rows stand 44px apart: the tip of one takes no taps meant for the next. */}
-      <div className="space-y-1 pointer-coarse:space-y-2">
-        {rows.map((model, i) => (
-          <div key={i === other ? 'other' : model.model}>
-            <div className="relative z-[1] mb-1 flex min-w-0 items-center gap-2 text-caption">
-              <ModelName model={model} names={names} />
-              {/* One line: cost, tokens, cache hit; the tip says each in full. */}
-              <span
-                className="shrink-0 whitespace-nowrap text-right tabular-nums"
-                title={`Estimated cost ${costText(model.cost_usd)} in USD · ${formatCount(model.total)} tokens · ${cacheHitText(model)} cache hit`}
-              >
-                {costText(model.cost_usd)}{' '}
-                <span className="text-muted">
-                  · <Count value={model.total} /> · {cacheHitText(model)} cached
+    <Table
+      plain
+      size="small"
+      caption="Model usage"
+      rows={models}
+      rowKey={(m) => m.model}
+      columns={[
+        {
+          key: 'model',
+          header: 'Model',
+          cell: (m) => {
+            const name = modelName(m, names);
+            const split = m.input + m.output;
+            return (
+              <div className="min-w-34 [overflow-wrap:anywhere]">
+                <span
+                  className="flex items-center gap-2"
+                  title={m.model && m.model !== name ? name + ' · ' + m.model : name}
+                >
+                  <ModelIcon model={m.model} className="size-4 shrink-0" />
+                  {name}
                 </span>
-              </span>
-            </div>
-            <TokenBar model={model} names={names} />
-          </div>
-        ))}
-      </div>
-      <figcaption className="sr-only">
-        Each full-width bar shows the model's recorded Input, Output, and Cache proportions.
-      </figcaption>
-    </figure>
+                {m.tools.length > 1 &&
+                  m.tools.map((tool) => (
+                    <div key={tool.provider} className="text-caption text-muted">
+                      {tool.provider} <Count value={tool.total} />
+                    </div>
+                  ))}
+                {split !== m.total && (
+                  <div className="text-caption text-muted">
+                    The split covers {formatCount(split)} of {formatCount(m.total)} reported tokens.
+                  </div>
+                )}
+              </div>
+            );
+          },
+          sum: 'All models',
+        },
+        {
+          key: 'share',
+          header: 'Share of all tokens',
+          meter: true,
+          cell: (m) => {
+            const split = splitTokens(m);
+            return (
+              <ShareMeter
+                label={`${modelName(m, names)} token split`}
+                tone="neutral"
+                title={`Of ${formatCount(m.input)} input tokens, ${formatCount(split.cache)} used the cache.`}
+                whole={all.total}
+                parts={PARTS.map(({ key, label }) => ({ label, value: split[key], valueText: fullNumber(split[key]) }))}
+              />
+            );
+          },
+        },
+        count('All', 'total', (m) => m.total),
+        count('Input', 'input', (m) => splitTokens(m).input, 1),
+        count('Output', 'output', (m) => m.output, 2),
+        count('Cache read', 'read', (m) => m.cache_read, 3),
+        count('Cache written', 'write', (m) => m.cache_write, 3),
+        { key: 'hit', header: 'From cache', numeric: true, cell: cacheHitText, sum: cacheHitText(all) },
+        {
+          key: 'cost',
+          header: 'Estimated cost',
+          numeric: true,
+          cell: (m) => (
+            <>
+              {m.cost_usd === null ? 'No price' : costText(m.cost_usd)}
+              {m.cost_partial && m.cost_usd !== null && ' (partial)'}
+              {(m.cost_usd === null || m.cost_partial) && onAddPrices && (
+                <>
+                  {' '}
+                  <Button
+                    size="xs"
+                    variant="link"
+                    aria-label={`Add prices for ${modelName(m, names)}`}
+                    onClick={onAddPrices}
+                  >
+                    Add
+                  </Button>
+                </>
+              )}
+            </>
+          ),
+          sum: costText(all.cost_usd),
+        },
+      ]}
+      empty="No models recorded for this period."
+    />
   );
 }

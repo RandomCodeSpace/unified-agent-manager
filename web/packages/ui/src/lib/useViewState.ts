@@ -2,7 +2,7 @@
 // subagents, or the draft of a new thread. useViewOpeners.ts has what a press does.
 import { useCallback, useMemo, useRef, useState, type SetStateAction } from 'react';
 import type { SettingsPage } from '../components/SettingsNav';
-import { SETTINGS_HASH, hashAgent, hashRoutines } from './useHashRoute';
+import { SETTINGS_HASH, USAGE_HASH, hashAgent, hashRoutines } from './useHashRoute';
 import type { NewTaskDraft } from './useNewTask';
 
 /** Where Settings opens; nothing named is its usual page. */
@@ -24,13 +24,14 @@ export function useViewState() {
   const [modelsFocus, setModelsFocus] = useState(false);
   // Settings opens on this page (the full disk line's link), at a setting the search found, or null.
   const [pageFocus, setPageFocus] = useState<{ page: SettingsPage; setting?: string } | null>(null);
+  const [usageOpen, setUsageOpen] = useState(() => window.location.hash === USAGE_HASH);
   const [routinesFor, setRoutinesFor] = useState<string | null>(() => hashRoutines());
   const [newRoutineRequest, setNewRoutineRequest] = useState(0);
   // New task opens a draft for a Project on its defaults; nothing exists on the service until its first Send.
   // `tick` refocuses its composer when New task is chosen again.
   const [newTask, setNewTask] = useState<NewTaskDraft | null>(null);
   // Settings or Routines over the selected Task: the owner is not looking at it, as if the page were hidden.
-  const viewOpen = settingsOpen || !!routinesFor;
+  const viewOpen = settingsOpen || usageOpen || !!routinesFor;
   const viewShown = useRef(false);
 
   const putSettings = useCallback((at: SettingsPlace, open: SetStateAction<boolean>) => {
@@ -39,9 +40,11 @@ export function useViewState() {
     setModelsFocus(!!at.models);
     setPageFocus(at.page ?? null);
     setSettingsOpen(open);
+    setUsageOpen(false);
     setRoutinesFor(null);
   }, []);
   const putRoutines = useCallback((projectId: string, create: boolean) => {
+    setUsageOpen(false);
     setRoutinesFor(projectId);
     setNewRoutineRequest((request) => (create ? request + 1 : 0));
     setSettingsOpen(false);
@@ -51,15 +54,26 @@ export function useViewState() {
     // Another Thread leaves the subagent for good: coming back shows the Thread. A click on its own row keeps it.
     setAgentView((view) => (view?.task === id ? view : null));
     setSettingsOpen(false);
+    setUsageOpen(false);
     setRoutinesFor(null);
     setNewTask(null);
   }, []);
   const set = useMemo(
-    () => ({ setSettingsOpen, setRoutinesFor, setAgentView, setNewTask, putSettings, putRoutines, leaveFor }),
+    () => ({
+      setSettingsOpen,
+      setUsageOpen,
+      setRoutinesFor,
+      setAgentView,
+      setNewTask,
+      putSettings,
+      putRoutines,
+      leaveFor,
+    }),
     [putSettings, putRoutines, leaveFor],
   );
   return {
     settingsOpen,
+    usageOpen,
     settingsAt: { tokenPricesRequest, accountFocus, modelsFocus, pageFocus },
     routinesFor,
     newRoutineRequest,

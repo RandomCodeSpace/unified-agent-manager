@@ -136,7 +136,7 @@ export const SidebarRail = memo(function SidebarRail({ actions }: Readonly<{ act
       <div className="mt-auto flex shrink-0 flex-col items-center gap-[inherit]">
         <ConnectionMark connection={connection} side="right" />
         <WorkingButton />
-        <UsageButton variant="rail" onAddPrices={() => actions.onSettings('token-prices')} />
+        <UsageButton variant="rail" />
         <SettingsButton actions={actions} side="right" />
       </div>
     </nav>

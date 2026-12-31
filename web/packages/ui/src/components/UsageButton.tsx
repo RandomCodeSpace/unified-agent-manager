@@ -1,10 +1,11 @@
 import { Gauge } from 'lucide-react';
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId } from 'react';
+import type { ReactNode } from 'react';
 import type { Quota } from '../api';
 import { cn } from '../lib/cn';
 import { accountQuota, quotaFace, quotaLabel, quotaPace } from '../lib/cost';
 import { readAhead, useLateCode } from '../lib/useLateCode';
-import { useCodeLost, useUsage } from './common/primitives';
+import { useApp, useCodeLost, useSecond, useUsage } from './common/primitives';
 import { Button } from './ui/button';
 import { Tip } from './ui/tooltip';
 
@@ -30,49 +31,31 @@ export function allowanceName(quota: Pick<Quota, 'type' | 'unit'>): string {
   return label.charAt(0).toUpperCase() + label.slice(1);
 }
 
-function useUsagePanel(onAddPrices?: () => void) {
-  const id = useId();
-  const [now, setNow] = useState(Date.now);
-  const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
-  const [panel, setPanel] = useState<{ open: boolean } | null>(null);
-  const open = !!panel?.open;
-  const close = () => setPanel((p) => p && { open: false });
-  const codeLost = useCodeLost();
-  const usage = useLateCode(!!panel && loadUsage, () => {
-    setPanel(null);
-    codeLost();
+/** Load Usage only when the page is shown, with an idle preload from the gauge. */
+export function UsagePage({
+  leading,
+  onAddPrices,
+  onClose,
+}: Readonly<{ leading?: ReactNode; onAddPrices: () => void; onClose: () => void }>) {
+  const lost = useCodeLost();
+  const code = useLateCode(loadUsage, () => {
+    onClose();
+    lost();
   });
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 60000);
-    return () => window.clearInterval(timer);
-  }, []);
-  const opener = {
-    ref: setAnchor,
-    'aria-haspopup': 'dialog' as const,
-    'aria-expanded': open && !!usage,
-    loading: open && !usage,
-    'aria-controls': open && usage ? id : undefined,
-    onClick: () => {
-      if (open) return close();
-      setNow(Date.now());
-      setPanel({ open: true });
-    },
-  };
-  const props = { id, open, anchor, now, onClose: close, onClosed: () => setPanel(null), onAddPrices };
-  return { opener, panel: panel && usage && <usage.UsagePanel {...props} />, open, now };
+  return code ? <code.UsagePanel leading={leading} onAddPrices={onAddPrices} onClose={onClose} /> : null;
 }
 
 /** What is left of the account's allowance; it opens Usage. The Threads at work have their own button (sidebar/working.tsx). */
 export function UsageButton({
   variant = 'chip',
   side = variant === 'rail' ? 'right' : 'bottom',
-  onAddPrices,
-}: Readonly<{ side?: 'top' | 'bottom' | 'right'; variant?: 'chip' | 'rail'; onAddPrices?: () => void }>) {
+}: Readonly<{ side?: 'top' | 'bottom' | 'right'; variant?: 'chip' | 'rail' }>) {
   const usage = useUsage();
   const rail = variant === 'rail';
   const quota = accountQuota(usage?.quotas);
   const face = quota && `${allowanceName(quota)}: ${quotaFace(quota)}`;
-  const { opener, panel, open, now } = useUsagePanel(onAddPrices);
+  const { openUsage } = useApp();
+  const now = useSecond(true, 60000);
   const descriptionId = useId();
   useEffect(() => {
     const idle = window.requestIdleCallback ?? ((cb: () => void) => window.setTimeout(cb, 1000));
@@ -97,9 +80,9 @@ export function UsageButton({
   );
   return (
     <>
-      <Tip label={hint} side={side} disabled={open}>
+      <Tip label={hint} side={side}>
         <Button
-          {...opener}
+          onClick={openUsage}
           size={rail ? 'sm' : 'xs'}
           data-account-usage=""
           data-pace={pace.tone}
@@ -117,7 +100,6 @@ export function UsageButton({
       <span id={descriptionId} className="sr-only">
         {[allowance, assessment].filter(Boolean).join('. ')}
       </span>
-      {panel}
     </>
   );
 }

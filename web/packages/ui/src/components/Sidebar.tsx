@@ -112,7 +112,7 @@ const SidebarFoot = memo(function SidebarFoot({
         <Separator strong className="mx-1 mb-1" />
         <div className="flex min-w-0 items-center gap-0.5 pointer-coarse:gap-2">
           <SettingsButton actions={actions} />
-          <UsageButton side="top" onAddPrices={() => actions.onSettings('token-prices')} />
+          <UsageButton side="top" />
           {version && <VersionMeta version={version} />}
           {connection === 'connected' && <output className="sr-only">{CONNECTION_TEXT.connected}</output>}
         </div>
