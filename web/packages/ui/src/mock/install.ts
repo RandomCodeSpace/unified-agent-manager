@@ -29,6 +29,7 @@ import {
   type SubagentStatus,
   type Submission,
   type TaskDefaults,
+  type Uncommitted,
 } from '../api';
 import { itemCursor } from '../lib/historyWindow';
 import { CHANGE_TOOLS } from '../lib/transcript';
@@ -623,6 +624,13 @@ export function install(): {
   });
   const worktrees = worktreesMock();
   const reverts = revertsMock(() => st.changes);
+  /** The files that are in no commit: the folder's for a Thread in its own worktree or with unsaved work, else its own. */
+  const uncommittedOf = (t: MockTask): Uncommitted => {
+    const files = (st.changes[t.project_id] ?? []).filter(
+      (f) => t.worktree || t.git_pending?.uncommitted || f.by?.includes(t.id),
+    );
+    return { total: files.length, files: files.slice(0, 200).map(({ path, status }) => ({ path, status })) };
+  };
   // The commit panel's routes; a Task's files are the ones its edit tools name.
   const git = gitMock({
     projects: () => st.projects,
@@ -2222,6 +2230,10 @@ export function install(): {
       return json(200, summary(t));
     }
 
+    if ((r = m(/^\/api\/sessions\/([^/]+)\/uncommitted$/)) && method === 'GET') {
+      const t = find(decodeURIComponent(r[1]));
+      return t ? json(200, uncommittedOf(t)) : fail(404, 'session not found');
+    }
     // Lifecycle: archived Tasks can be restored as Finished or deleted; busy Tasks cannot be put away.
     // GET .../archive is Archive's dry run: the same refusal, else 204, and nothing moves.
     if (
@@ -2247,6 +2259,7 @@ export function install(): {
           code: 'unsaved_work',
           git_pending: { ...p },
           refs: (st.changes[t.project_id] ?? []).slice(0, 3).map((c) => c.path),
+          uncommitted: uncommittedOf(t),
         });
       }
       if (method === 'GET') return json(204);

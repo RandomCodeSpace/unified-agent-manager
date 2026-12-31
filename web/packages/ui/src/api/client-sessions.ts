@@ -63,6 +63,7 @@ import type {
   ThreadPlace,
   TurnEvidence,
   TurnReceipts,
+  Uncommitted,
 } from './types-workspace.ts';
 
 export function sessionEndpoints({ call, slow, download, filePreview, uploadFile }: Transport) {
@@ -177,6 +178,8 @@ export function sessionEndpoints({ call, slow, download, filePreview, uploadFile
       action: 'settle' | 'reopen' | 'archive' | 'unarchive' | 'pin' | 'unpin',
       body?: { force: true },
     ) => slow<SessionSummary>(`/api/sessions/${enc(id)}/${action}`, body),
+    /** The files of the Thread that are in no commit, read now: what Ship commits, and what a Settle leaves. */
+    uncommitted: (id: string) => call<Uncommitted>('GET', `/api/sessions/${enc(id)}/uncommitted`),
     /** Archive's dry run: the 409 `unsaved_work` an unforced Archive would meet now (see `unsavedRefusal`), else nothing; nothing moves. */
     archiveCheck: (id: string) => call<void>('GET', `/api/sessions/${enc(id)}/archive`),
     /** Sends a queued prompt into the running turn now, as a steer. */

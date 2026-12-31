@@ -112,7 +112,7 @@ func removeWorktree(ctx context.Context, path, branch string, force bool, prepar
 	args := []string{"worktree", "remove"}
 	if force {
 		args = append(args, "--force")
-	} else if n, err := ignoredToKeep(ctx, git, path, prepared); err != nil {
+	} else if n, _, err := ignoredToKeep(ctx, git, path, prepared); err != nil {
 		return err
 	} else if n > 0 {
 		return newError(http.StatusConflict, "%d ignored %s would be lost", n, feature.Plural(n, "file or folder", "files or folders"))
@@ -499,9 +499,10 @@ func (m *Manager) RemoveWorktree(ctx context.Context, path string, force bool) e
 	}
 	var common, left string
 	if !force {
-		if _, uncommitted, _ := worktreePending(ctx, path, prepared); uncommitted > 0 {
-			return &Error{Status: http.StatusConflict, Code: codeWorktreeUnsaved, Refs: []string{strconv.Itoa(uncommitted)},
-				Message: strconv.Itoa(uncommitted) + " " + feature.Plural(uncommitted, "file is", "files are") + " not committed and would be lost."}
+		if _, uncommitted, _ := worktreePending(ctx, path, prepared); uncommitted.Total > 0 {
+			n := strconv.Itoa(uncommitted.Total)
+			return &Error{Status: http.StatusConflict, Code: codeWorktreeUnsaved, Refs: []string{n}, Uncommitted: uncommitted,
+				Message: n + " " + feature.Plural(uncommitted.Total, "file is", "files are") + " not committed and would be lost."}
 		}
 		// A worktree no Thread has leaves a branch nothing will use again.
 		if len(users) == 0 {

@@ -219,6 +219,7 @@ func (s *Server) fileRoutes(mux *http.ServeMux) {
 // changeRoutes: what a Thread changed, and its repository.
 func (s *Server) changeRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/sessions/{id}/changes", s.handleChanges)
+	mux.HandleFunc("GET /api/sessions/{id}/uncommitted", s.handleUncommitted)
 	mux.HandleFunc("GET /api/sessions/{id}/turns/{timing_id}/changes", s.handleTurnChanges)
 	mux.HandleFunc("GET /api/sessions/{id}/changes/file", s.handleFileChange)
 	mux.HandleFunc("POST /api/sessions/{id}/changes/revert", s.handleRevertChange)

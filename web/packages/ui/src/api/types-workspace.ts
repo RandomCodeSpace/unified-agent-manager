@@ -145,6 +145,19 @@ export interface GitPending {
   unpushed: number;
 }
 
+/** A file that is in no commit. `status` as in the list of changes, or `ignored` for a file or a folder (it ends with a slash) that Git leaves out. */
+export interface UncommittedFile {
+  path: string;
+  old_path?: string;
+  status: string;
+}
+
+/** The files that are in no commit, new ones included: how many there are, and the first 200 of them. */
+export interface Uncommitted {
+  total: number;
+  files: UncommittedFile[];
+}
+
 export interface DiffStat {
   files: number;
   additions: number;

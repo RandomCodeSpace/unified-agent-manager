@@ -1,6 +1,14 @@
 // Settings → Worktrees in mock mode: the Thread worktrees under ~/.uam/worktrees, the disk, and the removal log.
 // `?mock&disk=low` drops free space under the 10% line.
-import type { CleanResult, DiskInfo, KeptBranch, RemovedWorktree, WorktreeEntry, Worktrees } from '../api';
+import type {
+  CleanResult,
+  DiskInfo,
+  KeptBranch,
+  RemovedWorktree,
+  UncommittedFile,
+  WorktreeEntry,
+  Worktrees,
+} from '../api';
 
 const GB = 1024 ** 3;
 const MB = 1024 ** 2;
@@ -15,6 +23,12 @@ const row = (project: string, slug: string, size: number, rest: Partial<Worktree
   unpushed: 0,
   ...rest,
 });
+
+/** What is in no commit in a worktree of the demo. */
+const LEFT: UncommittedFile[] = [
+  { path: 'internal/vterm/redraw.go', status: 'modified' },
+  { path: 'notes/redraw.md', status: 'untracked' },
+];
 
 /** `dir` is Settings' folder for new worktrees, absent for the default. */
 export function worktreesMock() {
@@ -131,6 +145,10 @@ export function worktreesMock() {
               error: `${w.uncommitted} files are not committed and would be lost.`,
               code: 'worktree_unsaved',
               refs: [String(w.uncommitted)],
+              uncommitted: {
+                total: w.uncommitted,
+                files: LEFT.slice(0, w.uncommitted),
+              },
             }),
             { status: 409 },
           );
