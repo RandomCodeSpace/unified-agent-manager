@@ -323,8 +323,9 @@ test('pinned threads lie in a tray of their own, over the others, and each says 
   const row = pinned.getByRole('button', { name: rowName({ title: 'Kept on top', project: project.name }) });
   await expect(row).toBeVisible();
   await expect(row).toContainText(project.name);
-  // The tray has its own tone, and the other Threads start under it.
-  await expect(pinned).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  // The tray has its own tone, on Home behind the names alone, and the other Threads start under it.
+  const tone = () => pinned.evaluate((el) => getComputedStyle(el, '::before').backgroundColor);
+  await expect.poll(tone).not.toBe('rgba(0, 0, 0, 0)');
   const [box, below] = [(await pinned.boundingBox())!, (await rowOf(page, 'Below the tray').boundingBox())!];
   expect(below.y).toBeGreaterThanOrEqual(box.y + box.height);
   // Nothing stays pinned for the next case.
@@ -827,8 +828,11 @@ test('a long Settled shelf lists every row, the oldest reachable at its end', as
     const id = await idleThread(uam.api, project, name);
     await uam.api('POST', `/api/sessions/${id}/settle`, {});
   }
+  // Without an active thread, Home has the settled ones in the list itself.
+  await idleThread(uam.api, project, 'Active beside');
   await openHome(page);
   await filterProject(page, project.name);
+  await rowOf(page, 'Active beside').click();
   const header = threads(page).getByRole('button', { name: 'Settled 55' });
   if ((await header.getAttribute('aria-expanded')) !== 'true') await header.click();
   const shelfRow = (name: string) =>

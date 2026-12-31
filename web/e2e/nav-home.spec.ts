@@ -40,7 +40,7 @@ test('Home from the first start to two threads that need you: in the rows with t
     .title('needs you two', 'Waiting two')
     .toolRound(
       'needs you two',
-      [{ id: 'call_two', name: 'create', arguments: { path: path.join(workdir, 'two.txt'), file_text: 'two\n' } }],
+      [{ id: 'call_two', name: 'bash', arguments: { command: 'echo two > two.txt', description: 'Write two' } }],
       'Two written.',
     );
   const own = await ownService(browser, uam.mock.url, workdir);
@@ -129,10 +129,11 @@ test('Home from the first start to two threads that need you: in the rows with t
     await expect(inbox).toHaveText('2 need you');
     await expect(heading('2 threads need you')).toBeVisible();
     await expect(waiting).toHaveCount(2);
-    // The row says what the thread wants to do, and has the answers.
+    // The row says what the thread wants to do, and has the answers. A change of a file has to be looked at first.
     await expect(waiting.first()).toHaveAccessibleName(/^Waiting two /);
     await expect(waiting.first()).toContainText('two.txt');
-    await expect(home.getByRole('button', { name: /^(Allow once|Review): Waiting two$/ })).toBeVisible();
+    await expect(home.getByRole('button', { name: 'Allow once: Waiting two' })).toBeVisible();
+    await expect(home.getByRole('button', { name: 'Review: Waiting one' })).toBeVisible();
     // The count again: all threads.
     await inbox.click();
     await expect(heading('All threads 3')).toBeVisible();

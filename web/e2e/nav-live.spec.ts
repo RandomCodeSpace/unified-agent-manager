@@ -341,13 +341,13 @@ test('a Thread that finishes while the page is hidden offers notifications once:
 
       await turn('offer hidden', true);
       await expect(notifyOffer(page)).toContainText('Get a notification when a thread needs you or finishes?');
-      // The offer leaves the newest reply and the field clear.
+      // The offer is a line between the newest reply and the field.
       const [offer, field, reply] = await Promise.all([
         notifyOffer(page).boundingBox(),
         page.getByRole('textbox', { name: 'Message' }).boundingBox(),
         conversation(page).getByText('Reply to offer hidden.', { exact: true }).boundingBox(),
       ]);
-      expect(offer!.y + offer!.height).toBeLessThanOrEqual(reply!.y);
+      expect(reply!.y + reply!.height).toBeLessThanOrEqual(offer!.y);
       expect(offer!.y + offer!.height).toBeLessThan(field!.y);
       expect(await asked(page)).toBe(0);
       await notifyOffer(page).getByRole('button', { name: choice }).click();

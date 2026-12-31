@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { expect, type Page } from '@playwright/test';
-import { binary, tempRoot } from './harness';
+import { binary, sidebar, tempRoot } from './harness';
 
 type Api = { api: (method: string, route: string, body?: unknown) => Promise<unknown> };
 
@@ -130,12 +130,8 @@ export async function openSettings(page: Page, label: string) {
     .click();
 }
 
-/** The Usage button in the open sidebar, or on its rail while there is no Thread. */
-export const usageButton = (page: Page) =>
-  page
-    .getByRole('region', { name: 'Threads' })
-    .or(page.getByRole('navigation', { name: 'Sidebar' }))
-    .getByRole('button', { name: /^Usage/ });
+/** The Usage button at the foot of the list, or on the rail of a closed sidebar. */
+export const usageButton = (page: Page) => sidebar(page).getByRole('button', { name: /^Usage/ });
 
 /** A scripted reply whose usage the model reports as these token counts. */
 export const withUsage = (content: string, prompt_tokens: number, completion_tokens: number) => ({

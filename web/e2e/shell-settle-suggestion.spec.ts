@@ -82,7 +82,7 @@ test('a stored "done" verdict marks the Thread Can settle after a restart; a new
     for (const name of ['First note', 'Second note'])
       await expect(threadList(page).getByRole('button', { name: `Settle: ${name}`, exact: true })).toHaveText('Settle');
     await ready.click();
-    await second.click();
+    await rows.getByRole('button', { name: rowName({ title: 'Second note' }) }).click();
     // The open Thread says it once, in its header's state.
     await expect(threadState(page, 'Can settle')).toBeVisible();
     await first.hover();

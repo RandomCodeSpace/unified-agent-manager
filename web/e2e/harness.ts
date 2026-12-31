@@ -582,10 +582,11 @@ export async function filterProject(page: Page, name: string) {
   await expect(projects).toBeHidden();
 }
 
-/** Opens the page of the Project `name` from Home. */
+/** Opens the page of the Project `name` over the view that is open, from the search. */
 export async function editProject(page: Page, name: string) {
-  const projects = await openProjects(page);
-  await projects.getByRole('button', { name: `Settings of ${name}`, exact: true }).click();
+  const { list, search } = await openSearch(page);
+  await search.fill(name);
+  await list.getByRole('button', { name: `Settings: ${name}`, exact: true }).click();
   const edit = page.getByRole('region', { name: 'Edit project', exact: true });
   await expect(edit).toBeVisible();
   return edit;
