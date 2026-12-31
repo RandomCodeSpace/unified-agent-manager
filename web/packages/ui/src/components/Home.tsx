@@ -28,7 +28,7 @@ import { NoList } from './home/NoList';
 import { useAnswers } from './home/useAnswers';
 import { useListRoom } from './home/useListRoom';
 import { SearchField } from './home/SearchField';
-import { PROJECT_BUTTONS, onProjectButton, useSearch } from './home/useSearch';
+import { useSearch } from './home/useSearch';
 import type { WorkspaceActions } from './sidebar/controls';
 import { Button } from './ui/button';
 import type { WideList } from './sidebar/items';
@@ -161,7 +161,7 @@ export const Home = memo(function Home({
   const quiet = !query && !only && !active.length && settled.length > 0;
   const rested = useRested(list, quiet, wide, customModels);
 
-  const search = useSearch({ query, list, wide });
+  const search = useSearch({ query, list, wide, views });
   const sections = search?.sections ?? (quiet ? rested : list.sections);
   const order = useMemo(() => sections.flatMap((section) => idsOf(section.rows)), [sections]);
 
@@ -260,8 +260,8 @@ export const Home = memo(function Home({
         wide={side}
         current={marked}
         marks={query ? query.split(/\s+/) : undefined}
-        buttonsOf={(id) => (search?.projectOf(id) ? PROJECT_BUTTONS : answers.buttonsOf(id))}
-        onButton={(value, id) => onProjectButton(value, search?.projectOf(id), actions) || answers.onButton(value, id)}
+        buttonsOf={(id) => search?.buttonsOf(id) ?? answers.buttonsOf(id)}
+        onButton={(value, id) => search?.onButton(value, id, actions) || answers.onButton(value, id)}
         onOpen={open}
         question={rowQuestion}
         onFold={search ? undefined : list.foldCard}
