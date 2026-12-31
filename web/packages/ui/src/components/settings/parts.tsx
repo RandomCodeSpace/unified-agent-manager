@@ -229,7 +229,11 @@ export function TextRow({
   }
   return (
     <SettingRow {...row} id={id}>
-      <form className="flex min-w-0 items-center gap-2 max-sm:flex-wrap" onSubmit={(e) => void submit(e)}>
+      <form
+        // The area of "More" for a finger reaches over what stands below it.
+        className={`flex min-w-0 items-center gap-2 max-sm:flex-wrap ${row.more ? 'pointer-coarse:mt-1.5' : ''}`}
+        onSubmit={(e) => void submit(e)}
+      >
         <Input
           {...(field as object)}
           className={`${width} max-w-full min-w-0`}
