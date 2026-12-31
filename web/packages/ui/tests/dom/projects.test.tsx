@@ -560,6 +560,23 @@ describe('edit project', () => {
     expect(screen.queryByRole('region', { name: 'Edit project' })).toBeNull();
   });
 
+  test('Usage takes the place of the page, and Back gives the page with what was written', async () => {
+    const { user } = await openTask('t8');
+    const page = await editProject(user, 'notes-site');
+    const path = page.getByRole('textbox', { name: 'Path of one more folder' });
+    await waitFor(() => expect(path).toHaveProperty('disabled', false));
+    await user.type(path, '/srv/shared');
+    expect(path).toHaveProperty('value', '/srv/shared');
+    await user.click((await sidebar()).getByRole('button', { name: /^Usage/ }));
+    expect(await screen.findByRole('region', { name: 'Usage' })).toBeTruthy();
+    await editGone();
+    expect(window.location.hash).toBe('#usage');
+    act(() => window.history.back());
+    const again = within(await screen.findByRole('region', { name: 'Edit project' }));
+    expect(screen.queryByRole('region', { name: 'Usage' })).toBeNull();
+    expect(again.getByRole('textbox', { name: 'Path of one more folder' })).toHaveProperty('value', '/srv/shared');
+  });
+
   test('a project with threads that are not archived says so before a press, and shows them', async () => {
     const { user } = renderApp();
     const page = await editProject(user, 'notes-site');
