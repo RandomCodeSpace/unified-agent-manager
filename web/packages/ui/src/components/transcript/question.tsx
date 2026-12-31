@@ -1,5 +1,5 @@
 import { Step } from '@nodaic/chat';
-import { Card, Code, ContextMenu, List, ListItem, Separator, Tag, Text } from '@nodaic/ui';
+import { Card, Code, ContextMenu, DescriptionList, List, ListItem, Separator, Tag, Text } from '@nodaic/ui';
 import { Check, Circle, Copy, MessageCircleQuestion } from 'lucide-react';
 import { memo } from 'react';
 import { useCopied } from '../../lib/clipboard';
@@ -193,10 +193,13 @@ function QuestionDetail({ asked }: Readonly<{ asked: AskedQuestion }>) {
                 return (
                   <ListItem
                     key={c}
+                    // Directly in the mark: inside other text the icon keeps its own size of 24 px.
                     mark={
-                      <Text as="span" tone={chosen ? 'success' : 'neutral'}>
-                        {chosen ? <Check aria-hidden="true" /> : <Circle aria-hidden="true" />}
-                      </Text>
+                      chosen ? (
+                        <Check aria-hidden="true" className="size-3.5 text-success" />
+                      ) : (
+                        <Circle aria-hidden="true" className="size-2 text-muted" />
+                      )
                     }
                     title={
                       <Text as="span" tone={chosen ? undefined : 'neutral'} strong={chosen}>
@@ -211,12 +214,22 @@ function QuestionDetail({ asked }: Readonly<{ asked: AskedQuestion }>) {
           )}
         </div>
       ))}
-      {settled && <Separator />}
-      {settled?.marker && (
-        <div>
-          <Text caption>{settled.marker}</Text>
-          <Text className="whitespace-pre-wrap">{settled.answer}</Text>
+      {settled && (
+        <div className="py-1.5">
+          <Separator />
         </div>
+      )}
+      {settled?.marker && (
+        <DescriptionList
+          compact
+          items={[
+            {
+              key: 'answer',
+              label: settled.marker,
+              value: <span className="text-ui whitespace-pre-wrap text-ink">{settled.answer}</span>,
+            },
+          ]}
+        />
       )}
       {settled && !settled.marker && (
         <Text size="s" tone={settled.failed ? 'danger' : 'neutral'}>
