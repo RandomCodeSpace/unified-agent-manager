@@ -399,17 +399,18 @@ test('while a permission waits, a typed message goes to the agent at once and do
   expect(button('Allow once')).toBeTruthy();
 });
 
-test('typing /btw shows the aside cue beside Send as the text changes', async () => {
+test('typing /btw makes the field the form of a question aside, from the space after it on', async () => {
   const { user } = await openTask('t3');
   await user.type(composer(), '/');
   await screen.findByRole('listbox', { name: 'Commands' });
-  // Read as a whole: a narrow row shows "Aside" alone and keeps the rest for screen readers.
-  const row = () => composer().closest('form')!.textContent;
-  expect(row()).not.toContain('Aside · not sent to the agent');
+  const form = () => screen.queryByRole('form', { name: 'Ask aside: never sent to the agent' });
   await user.type(composer(), 'btw');
-  expect(row()).toContain('Aside · not sent to the agent');
+  // Alone it opens the asides of the thread.
+  expect(form()).toBeNull();
+  await user.type(composer(), ' ');
+  expect(form()).toBeTruthy();
   await user.clear(composer());
-  expect(row()).not.toContain('Aside · not sent to the agent');
+  expect(form()).toBeNull();
 });
 
 test('while an answer is on its way the choices say they are disabled, so they stop looking pressable', async () => {
