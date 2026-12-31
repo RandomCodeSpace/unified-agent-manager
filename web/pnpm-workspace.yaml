@@ -4,7 +4,5 @@ packages:
 # Moved from package.json "overrides" (npm). Keep them reviewed against the
 # whole lockfile (see .github/dependabot.yml).
 overrides:
-  # One KaTeX: the remark and rehype math plugins ask for 0.16.
-  katex: 0.19.1
   # Advisory GHSA-37g9-w4hg-h9qr below 8.23.0 (dev tooling only: happy-dom in DOM tests).
   ws@>=8.0.0 <8.23.0: 8.23.0
