@@ -166,7 +166,7 @@ test('a published module page runs in the preview: its imports, JSON and CSS are
     '@font-face { font-family: Published; src: url(face.woff2) format("woff2") }\n',
   );
   fs.copyFileSync(
-    path.join(import.meta.dirname, '..', 'node_modules', 'katex', 'dist', 'fonts', 'KaTeX_Main-Regular.woff2'),
+    path.join(import.meta.dirname, '../node_modules/@nodaic/ui/dist/fonts/figtree-latin-wght-normal.woff2'),
     path.join(site, 'face.woff2'),
   );
   model.toolRound(

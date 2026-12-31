@@ -98,7 +98,8 @@ export async function bring(page: Page, target: Locator) {
     if (await target.count()) break;
     await view.evaluate((el) => (el.scrollTop += el.clientHeight / 2));
   }
-  await target.first().scrollIntoViewIfNeeded();
+  // The list can draw it again while it comes into view.
+  await expect(() => target.first().scrollIntoViewIfNeeded({ timeout: 2_000 })).toPass();
 }
 
 /** The number of the newest `stream line` in the page. */
