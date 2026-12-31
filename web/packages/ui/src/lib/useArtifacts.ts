@@ -8,9 +8,9 @@ import type { PreviewTarget } from './previewContext';
 
 /** What a version holds and when it was published. */
 export const versionFacts = (v: ArtifactVersion) =>
-  `${plural(v.files, 'file')} · ${formatSize(v.bytes)} · ${timeAgo(v.at)}`;
+  `${plural(v.files, 'file')}, ${formatSize(v.bytes)}, ${timeAgo(v.at)}`;
 
-/** A version's page in the preview panel, framed as a page of the Thread's folder is. */
+/** A version's page in the tab Files, framed as a page of the Thread's folder is. */
 export function versionTarget(
   api: ApiClient,
   sessionId: string,

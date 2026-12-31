@@ -26,6 +26,7 @@ type Props = Readonly<{
   onProject: (projectId: string) => void;
   onAddProject: () => void;
   onRoutine: (projectId: string) => void;
+  /** The threads that stay ready, of which one or none shows. */
   thread: ReactNode;
   home: ReactNode;
 }>;
@@ -55,12 +56,12 @@ function Place({ children }: Readonly<{ children: ReactNode }>) {
   );
 }
 
-/** What fails alone in the pane: a thread, a new thread, or another view. */
+/** What fails alone in the pane: a new thread, or another view. A thread has a frame of its own (ThreadPanes.tsx). */
 function Shown({ children }: Readonly<{ children: ReactNode }>) {
   const { newTask, mismatched } = useContext(PaneContext);
-  const id = usePane((pane) => pane.shown?.id);
+  const kind = usePane((pane) => pane.kind);
   return (
-    <Contained what="This view" of={id ?? newTask?.projectId ?? mismatched}>
+    <Contained what="This view" of={newTask?.projectId ?? mismatched ?? kind}>
       {children}
     </Contained>
   );
@@ -68,12 +69,14 @@ function Shown({ children }: Readonly<{ children: ReactNode }>) {
 
 export const MainPane = memo(function MainPane({
   focusTask,
+  thread,
   ...props
 }: Props & Readonly<{ focusTask: RefObject<string | null> }>) {
   return (
     <>
       <Early focusTask={focusTask} />
       <Place>
+        {thread}
         <Shown>
           <Suspense fallback={<ViewLoading leading={props.leading} />}>
             <PaneContent {...props} />
@@ -94,9 +97,8 @@ function PaneContent({
   onProject,
   onAddProject,
   onRoutine,
-  thread,
   home,
-}: Props) {
+}: Omit<Props, 'thread'>) {
   const { newTask, mismatched } = useContext(PaneContext);
   const kind = usePane((pane) => pane.kind);
   const draftProject = usePane((pane) => pane.draftProject);
@@ -130,7 +132,8 @@ function PaneContent({
         leading={leading}
       />
     );
-  if (kind === 'thread') return thread;
+  // Its place is above.
+  if (kind === 'thread') return null;
   if (kind === 'gone')
     return (
       <EmptyPane leading={leading}>

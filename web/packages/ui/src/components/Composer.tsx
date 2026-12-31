@@ -4,7 +4,8 @@ import { memo, useMemo, useRef, type DragEvent } from 'react';
 import { LIVE, newRequestId, readOnly, type PromptMode, type QueuedPrompt } from '../api';
 import { cn } from '../lib/cn';
 import { pruneFiles } from '../lib/composer';
-import { withQuote } from '../lib/quote';
+import { after, withQuote } from '../lib/quote';
+import { useVisit } from '../lib/visit';
 import { useApp } from './common';
 import { type ToolsHandle } from './ComposerTools';
 import { EditStrip } from './EditResend';
@@ -77,9 +78,11 @@ function refuseFiles(event: DragEvent) {
 }
 
 export const Composer = memo(function Composer(props: ComposerProps) {
+  // The field starts anew with each visit of its thread: what is in it then comes from what the page kept (useKeptDraft).
+  const visit = useVisit();
   return (
     <ChildWorkScope id={props.session.id}>
-      <ComposerView {...props} />
+      <ComposerView key={visit} {...props} />
     </ChildWorkScope>
   );
 }, sameComposerProps);
@@ -161,12 +164,13 @@ function ComposerView({
     if (answering && next !== text) picks.typing();
   }
 
+  const extend = (next: string) => {
+    box.placeCaret(next.length);
+    updateText(next, next.length);
+  };
   useQuote(box, fill, !!busy, {
-    quote: (quote) => {
-      const next = withQuote(text, quote);
-      box.placeCaret(next.length);
-      updateText(next, next.length);
-    },
+    quote: (quote) => extend(withQuote(text, quote)),
+    text: (more) => extend(after(text, more)),
     aside: kept.askAside,
   });
 

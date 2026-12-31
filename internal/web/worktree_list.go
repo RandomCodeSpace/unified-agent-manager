@@ -12,6 +12,7 @@ import (
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/displaytext"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 )
 
 // WorktreeEntry is one folder <worktrees folder>/<project>/uam-… and the
@@ -95,7 +96,11 @@ func (m *Manager) ListWorktrees(ctx context.Context) (Worktrees, error) {
 	var wg sync.WaitGroup
 	for i := range out.Worktrees {
 		e := &out.Worktrees[i]
-		wg.Go(func() { e.Branch, e.Uncommitted, e.Unpushed = worktreePending(ctx, e.Path, prepared[i]) })
+		wg.Go(func() {
+			var uncommitted *feature.Uncommitted
+			e.Branch, uncommitted, e.Unpushed = worktreePending(ctx, e.Path, prepared[i])
+			e.Uncommitted = uncommitted.Total
+		})
 	}
 	m.mu.Lock()
 	threads := m.worktreeThreadsLocked()

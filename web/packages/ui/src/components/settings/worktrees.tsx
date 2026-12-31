@@ -13,14 +13,15 @@ import { Suspense, useCallback, useContext, useEffect, useRef, useState, type Re
 import { useApi } from '../../ApiContext';
 import {
   DEFAULT_BRANCH_PREFIX,
-  ApiError,
   describeError,
   offers,
+  uncommittedRefusal,
   type CheckCommandFound,
   type CleanResult,
   type DiskInfo,
   type KeptBranch,
   type Project,
+  type Uncommitted,
   type WorktreeEntry,
   type Worktrees,
 } from '../../api';
@@ -440,7 +441,9 @@ function DiskCard({ disk, worktrees }: Readonly<{ disk: DiskInfo; worktrees: num
 }
 
 /** What of the list is being confirmed: a worktree with files that would be lost, or a branch nothing proves merged. */
-type Asked = { worktree: WorktreeEntry; branch?: undefined } | { branch: KeptBranch; worktree?: undefined };
+type Asked =
+  | { worktree: WorktreeEntry; uncommitted: Uncommitted; branch?: undefined }
+  | { branch: KeptBranch; worktree?: undefined };
 
 /** The worktrees biggest first, then the branches UAM made that have no folder, each with why it stays, and one clean-up of all that is merged. */
 function WorktreeList({
@@ -483,11 +486,10 @@ function WorktreeList({
         await api.removeWorktree(w.path, force);
         confirm.close();
       } catch (e) {
-        if (!(e instanceof ApiError) || e.body.code !== 'worktree_unsaved' || force) throw e;
-        // Changes appeared since the list was read: ask, as for a row that showed them.
-        confirm.ask({
-          worktree: { ...w, uncommitted: Number((e.body.refs as string[] | undefined)?.[0]) || w.uncommitted || 1 },
-        });
+        // The service names what would be lost, as it is now.
+        const uncommitted = uncommittedRefusal(e);
+        if (!uncommitted || force) throw e;
+        confirm.ask({ worktree: { ...w, uncommitted: uncommitted.total }, uncommitted });
       }
     });
   const removeBranch = (b: KeptBranch) => run('one', () => api.removeBranch(b));
@@ -550,7 +552,7 @@ function WorktreeList({
               largest={largest}
               busy={busy !== null}
               asked={confirm.props.open && worktree?.path === w.path}
-              onRemove={() => (w.uncommitted > 0 ? confirm.ask({ worktree: w }) : void remove(w, false))}
+              onRemove={() => void remove(w, false)}
             />
           ))}
           {branches.map((b) => (

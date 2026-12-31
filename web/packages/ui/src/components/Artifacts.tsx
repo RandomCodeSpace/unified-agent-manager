@@ -1,22 +1,19 @@
 /**
  * Pages a Thread published with `uam_publish` (docs/guide/agents-and-automation.md "Published pages"): a card on the call in the
- * conversation, and the Thread's list of them beside it, with their versions. Each version is an immutable
- * snapshot the service keeps; it opens in the preview panel.
+ * conversation. Each version is an immutable snapshot the service keeps; it opens in the tab Files of the panel, which
+ * lists them all (panel/FileIndex.tsx).
  */
-import { Card, ConfirmDialog, IconLink } from '@nodaic/ui';
+import { Card } from '@nodaic/ui';
 import { useApi } from '../ApiContext';
-import { AppWindow, ExternalLink, Trash2 } from 'lucide-react';
+import { AppWindow } from 'lucide-react';
 import { memo, useCallback, useContext, useEffect, useRef, useState } from 'react';
-import { describeError, type Artifact } from '../api';
 import { keepPageHeight, pageHeight } from '../lib/pageHeights';
-import { ArtifactsRevisionContext, ScrollerContext, usePreview, type OpenPreview } from '../lib/previewContext';
-import { useArtifacts, versionFacts, versionTarget } from '../lib/useArtifacts';
-import { Note, Skeleton } from './common';
+import { ArtifactsRevisionContext, ScrollerContext, usePreview } from '../lib/previewContext';
+import { useArtifacts, versionTarget } from '../lib/useArtifacts';
+import { Note } from './common';
 import { PageCardSkeleton } from './PageCardSkeleton';
 import { PageFrame } from './PageFrame';
-import { PanelHeader, useKeptScroll } from './ui/side-panel';
 import { Button } from './ui/button';
-import { useConfirm } from './ui/confirm';
 
 /**
  * The start of a page, as a picture of it: it takes no focus and no press of its own, so the wheel and a finger scroll
@@ -143,150 +140,3 @@ export const ArtifactCard = memo(function ArtifactCard({
     </section>
   );
 });
-
-type Doomed = { artifact: Artifact; version?: number };
-
-/** The Thread's published pages beside the conversation, newest first, each with its versions. */
-export function ArtifactsPanel({
-  sessionId,
-  revision,
-  onOpen,
-}: Readonly<{
-  sessionId: string;
-  /** The Thread's `artifacts_revision`: a publish or delete elsewhere reads the list again. */
-  revision: number;
-  onOpen: OpenPreview;
-}>) {
-  const api = useApi();
-  const { list, setList, error } = useArtifacts(sessionId, revision);
-  const [notice, setNotice] = useState('');
-  // Deleting removes the snapshot for good, so it is confirmed first (DESIGN.md Confirmations).
-  const confirm = useConfirm<Doomed>();
-
-  const remove = async ({ artifact, version }: Doomed) => {
-    setNotice('');
-    try {
-      await api.deleteArtifact(sessionId, artifact.id, version);
-      setList(
-        (all) =>
-          all?.flatMap((a) => {
-            if (a.id !== artifact.id) return [a];
-            const versions = version ? a.versions.filter((v) => v.version !== version) : [];
-            return versions.length ? [{ ...a, versions }] : [];
-          }) ?? all,
-      );
-    } catch (err) {
-      setNotice(`Could not delete: ${describeError(err)}`);
-    }
-  };
-  const doomed = confirm.target;
-  const scroller = useKeptScroll();
-
-  return (
-    <>
-      <PanelHeader
-        title={
-          <>
-            <AppWindow aria-hidden="true" className="size-4 shrink-0 text-muted" />
-            <h2 className="min-w-0 flex-1 truncate text-title text-ink">Published pages</h2>
-          </>
-        }
-      />
-      <div
-        ref={list ? scroller : undefined}
-        role="region"
-        aria-label="This thread's published pages"
-        // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- A labelled scroll region must accept keyboard scrolling.
-        tabIndex={0}
-        className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overflow-x-hidden overscroll-contain px-3 pt-1 pb-4"
-      >
-        {error && (
-          <Note tone="error" role="alert">
-            Could not load the published pages: {error}
-          </Note>
-        )}
-        {notice && (
-          <Note tone="warn" role="status">
-            {notice}
-          </Note>
-        )}
-        {!list && !error && <Skeleton label="Loading the published pages…" rows={3} />}
-        {list?.length === 0 && <Note>This thread has published no pages.</Note>}
-        {list?.map((a) => (
-          <section key={a.id} aria-label={a.title} className="flex flex-col">
-            <Card className="flex flex-col gap-1">
-              <div className="flex min-w-0 items-center gap-1">
-                <h3 className="min-w-0 flex-1 truncate text-ui font-medium text-ink" title={a.title}>
-                  {a.title}
-                </h3>
-                <Button
-                  size="icon"
-                  aria-label={`Delete ${a.title}`}
-                  tone="neutral"
-                  onClick={() => confirm.ask({ artifact: a })}
-                >
-                  <Trash2 />
-                </Button>
-              </div>
-              <p className="truncate text-meta text-muted" title={a.source}>
-                {a.source}
-              </p>
-              <ul aria-label={`Versions of ${a.title}`} className="flex flex-col">
-                {[...a.versions].reverse().map((v) => (
-                  <li key={v.version} className="flex min-w-0 items-center gap-1">
-                    <Button
-                      size="sm"
-                      variant="subtle"
-                      flush
-                      className="min-w-0 flex-1 justify-start"
-                      onClick={(e) => onOpen(versionTarget(api, sessionId, a, v), e.currentTarget)}
-                    >
-                      <span className="font-medium tabular-nums text-ink">Version {v.version}</span>{' '}
-                      <span className="min-w-0 truncate font-normal text-muted">{versionFacts(v)}</span>
-                      <span className="sr-only">. Open {a.title}</span>
-                    </Button>
-                    <IconLink
-                      href={api.artifactUrl(sessionId, a.id, v.version)}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      label={`Open version ${v.version} of ${a.title} in a new tab`}
-                    >
-                      <ExternalLink />
-                    </IconLink>
-                    <Button
-                      size="icon"
-                      aria-label={`Delete version ${v.version} of ${a.title}`}
-                      tone="neutral"
-                      onClick={() => confirm.ask({ artifact: a, version: v.version })}
-                    >
-                      <Trash2 />
-                    </Button>
-                  </li>
-                ))}
-              </ul>
-            </Card>
-          </section>
-        ))}
-      </div>
-      <ConfirmDialog
-        {...confirm.props}
-        title={
-          doomed?.version && doomed.artifact.versions.length > 1
-            ? `Delete version ${doomed.version}?`
-            : `Delete ${doomed?.artifact.title ?? 'this page'}?`
-        }
-        description={
-          doomed?.version && doomed.artifact.versions.length > 1
-            ? 'Its snapshot is removed. The other versions stay.'
-            : 'Every version is removed. The files in the thread folder stay.'
-        }
-        confirmLabel="Delete"
-        variant="danger"
-        onConfirm={() => {
-          confirm.close();
-          if (doomed) void remove(doomed);
-        }}
-      />
-    </>
-  );
-}

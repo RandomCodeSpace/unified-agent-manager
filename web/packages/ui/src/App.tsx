@@ -11,8 +11,7 @@ import { ProjectDialogs, useProjectDialog } from './components/app/ProjectDialog
 import { RoutinesOver, SettingsOver } from './components/app/SettingsAndRoutines';
 import { PageFrame, useDrawerToggle, useOpenUsage } from './components/app/PageFrame';
 import { ThreadDialogs, useThreadDialogs } from './components/app/ThreadDialogs';
-import { ThreadPane } from './components/app/ThreadPane';
-import { LoadingVeil, PaneView, useTerminalDock } from './components/Panes';
+import { LoadingVeil, PaneView } from './components/Panes';
 import type { WorkspaceActions } from './components/sidebar/controls';
 import type { Renaming, TaskActions } from './components/taskActions';
 import { TooltipProvider } from './components/ui/tooltip';
@@ -20,7 +19,6 @@ import { UamMark } from './components/ui/uam';
 import { GrowingTexts } from './lib/growing';
 import { Page, usePage, useStore } from './lib/page';
 import { lazyAgain } from './lib/lazyAgain';
-import { useExpandedChanges } from './lib/useChangesSheet';
 import { hashSelection, restoreLastView } from './lib/useHashRoute';
 import { useLiveThreads } from './lib/useLiveThreads';
 import { lookedAt } from './lib/useLookedMarks';
@@ -95,7 +93,6 @@ function Views() {
   const { settingsOpen, agentView } = view;
   const { leaveFor } = view.set;
   const [renaming, setRenaming] = useState<Renaming | null>(null);
-  const terminal = useTerminalDock();
 
   const signIn = useSignIn(api);
   const { auth } = signIn;
@@ -106,8 +103,6 @@ function Views() {
   const { recentTasks, keepLeft } = memory;
   const catalog = useCatalog(api, auth, setNotice);
   const { meta, checkVersion } = catalog;
-  const changes = useExpandedChanges(narrow, size.low);
-  const { cover } = changes;
   const live = useLiveThreads({ api, signIn, memory, view, checkVersion, setNotice, setFilter });
 
   const threadDialogs = useThreadDialogs();
@@ -128,11 +123,10 @@ function Views() {
       keepLeft(id);
       store.dispatch({ type: 'select', id, cached: id ? recentTasks.get(id) : undefined, since: lookedAt(id) });
       setNotice(null);
-      cover(false);
       closeSidebar();
       leaveFor(id);
     },
-    [keepLeft, recentTasks, store, setNotice, cover, closeSidebar, leaveFor],
+    [keepLeft, recentTasks, store, setNotice, closeSidebar, leaveFor],
   );
   const openTask = useCallback((id: string) => select(id), [select]);
   const goHome = useCallback(() => select(null), [select]);
@@ -226,7 +220,6 @@ function Views() {
         )}
       </>
     );
-  if (terminal.terminalId && !terminal.terminalProject) terminal.setTerminalId(null);
 
   return (
     <>
@@ -249,7 +242,6 @@ function Views() {
             actions={actions}
             catalog={catalog}
             views={code.views}
-            terminal={terminal}
           >
             <div
               id="main"
@@ -287,18 +279,18 @@ function Views() {
                   onAddProject={projectActions.onAddProject}
                   onRoutine={newRoutine}
                   thread={
-                    <ThreadPane
-                      views={code.views}
-                      live={live}
-                      onAuthLost={onAuthLost}
-                      changes={changes}
-                      changesRequest={unsaved.changesRequest}
-                      terminal={terminal}
-                      leading={leading}
-                      agentView={agentView}
-                      onSubagent={showAgent}
-                      focusTask={focusTask}
-                    />
+                    code.views && (
+                      <code.views.ThreadPanes
+                        memory={recentTasks}
+                        live={live}
+                        onAuthLost={onAuthLost}
+                        changesRequest={unsaved.changesRequest}
+                        leading={leading}
+                        agentView={agentView}
+                        onSubagent={showAgent}
+                        focusTask={focusTask}
+                      />
+                    )
                   }
                   home={
                     <HomePane

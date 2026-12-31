@@ -1,203 +1,223 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import { expect, onTestFinished, test, vi } from 'vitest';
 import { ApiError, api } from '../../src/api';
-import { TabStrip } from '../../src/components/task/TabStrip';
+import { nameGroups } from '../../src/components/panel/FilesTab';
 import {
-  bringBack,
-  closeTab,
-  closeTabs,
+  beforeWork,
+  closePanel,
+  drop,
   fileKey,
-  joinTabs,
-  openTab,
-  recallTabs,
-  rememberTabs,
-  rememberedTabs,
-  setAside,
+  leavePanel,
+  newPanel,
+  openFile as withFile,
+  openFolder,
+  openOutput as withOutput,
+  recallPanel,
+  rememberPanel,
+  rememberedPanels,
+  showOpened,
   showTab,
-  NO_PANELS,
-  WORK,
-  type PanelTab,
-} from '../../src/lib/panelTabs';
-import type { PreviewTarget } from '../../src/lib/previewContext';
+  type FileTarget,
+  type ThreadPanel,
+} from '../../src/lib/threadPanel';
 import * as mockData from '../../src/mock/data';
 import {
   COUNT,
-  changedRow,
   composer,
+  menuWords,
   openChanges,
   openFromColumn,
   openFromMenu,
+  openMenu,
   openTask,
+  openWhole,
   openWork,
-  tabClose,
   tabLabel,
   tipOf,
   wide,
-  withMouse,
   workColumn,
   type User,
 } from './render';
 
+const TABS = ['Work', 'Changes', 'Files', 'Terminal'];
 const tabs = () => screen.queryAllByRole('tab').map(tabLabel);
+const tab = (name: string) => screen.getAllByRole('tab').find((one) => tabLabel(one) === name)!;
 const front = () => tabLabel(screen.getByRole('tab', { selected: true }));
-/** The panel that shows; one behind it is still there, not drawn. */
-const panel = () =>
-  within(screen.getByRole('complementary', { name: /^(Changes|Preview|Command output|Published pages)/ }));
+/** What the panel shows; a tab behind it is still there, not drawn. */
+const panel = () => within(screen.getByRole('tabpanel'));
+const closed = () => waitFor(() => expect(document.querySelector('[data-panels]')).toBeNull());
+/** The name at the top of Files or Terminal. */
+const shownName = () =>
+  (['.nd-cut-text-all', '.nd-cut-text'] as const)
+    .map((part) => panel().getByRole('heading', { level: 2 }).querySelector(part)?.textContent)
+    .find(Boolean);
 
 function withPages(id = 't1') {
   const state = mockData.seed();
-  state.tasks.find((t) => t.id === id)!.artifacts = 1;
+  state.tasks.find((t) => t.id === id)!.artifacts = 2;
   vi.spyOn(mockData, 'seed').mockReturnValue(state);
   onTestFinished(() => vi.restoreAllMocks());
 }
-
-/** The service says how many pages t17 has published. */
-const pages = (mock: Awaited<ReturnType<typeof openTask>>['mock'], artifacts: number) => {
-  const session = mockData.seed().tasks.find((t) => t.id === 't17')!;
-  session.artifacts = artifacts;
-  act(() => mock.broadcast('session', { session: { ...session } }));
-};
 
 /** Opens the output of a background command from the work column. */
 const openOutput = (user: User) => openFromColumn(user, /^Repeat the redraw tests .*background command/);
-const OUTPUT = 'go test ./internal/vterm/... -run Redraw -count=200';
+const OUTPUT = 'Repeat the redraw tests';
 const path = 'internal/vterm/redraw_test.go';
+const other = 'internal/vterm/redraw.go';
 
 /** Opens a changed file whole, from Changes. */
 async function openFile(user: User, path: string) {
-  if (!screen.queryByRole('complementary', { name: 'Changes' })) await openFromMenu(user, /^Changes/);
-  const changes = within(await screen.findByRole('complementary', { name: 'Changes' }));
-  await user.click(await changedRow(path));
-  await user.click(await changes.findByRole('button', { name: `Open ${path}` }));
-  await screen.findByRole('complementary', { name: `Preview ${path.split('/').pop()}` });
+  if (!tabs().length || front() !== 'Changes') await openFromMenu(user, /^Changes/);
+  await openWhole(user, path);
+  await waitFor(() => expect(front()).toBe('Files'));
+  await waitFor(() => expect(shownName()).toBe(path.split('/').pop()));
+}
+/** What the menu of the name at the top of the tab offers, with the marked one. */
+async function names(user: User) {
+  const menu = await openMenu(user, /, choose another/);
+  const items = menu.getAllByRole('menuitemradio');
+  const all = items.map(menuWords);
+  const marked = items.filter((item) => item.getAttribute('aria-checked') === 'true').map(menuWords);
+  await user.keyboard('{Escape}');
+  return { all, marked };
+}
+async function pick(user: User, name: RegExp) {
+  await user.click((await openMenu(user, /, choose another/)).getByRole('menuitemradio', { name }));
 }
 
-async function context(user: User) {
-  await user.click(composer());
-  await user.type(composer(), '/context');
-  await within(await screen.findByRole('listbox', { name: 'Commands' })).findByRole('option', { name: /^\/context/ });
-  await user.keyboard('{Enter}{Enter}');
-  await screen.findByRole('region', { name: 'Output of /context' });
+async function goTo(id: string) {
+  const title = screen.getByRole('heading', { level: 1 }).textContent;
+  window.location.hash = `#task=${id}`;
+  await waitFor(() => expect(screen.getByRole('heading', { level: 1 }).textContent).not.toBe(title));
 }
+/** The width of the window changes while the page is open. happy-dom tells a media query of it from the second resize on. */
+const resize = (width?: number) =>
+  act(() => {
+    window.dispatchEvent(new Event('resize'));
+    wide(width);
+    window.dispatchEvent(new Event('resize'));
+  });
 
-test('one open thing is a tab beside Work; a second one goes after it, and each comes back as it was', async () => {
+test('an open panel has its four tabs, which are always there, and each comes back as it was', async () => {
   wide();
   const { user } = await openTask('t1');
+  expect(screen.queryByRole('tablist')).toBeNull();
   await openChanges(user, /^Changes 3 files\b.*Show them$/);
-  await screen.findByRole('complementary', { name: 'Changes' });
-  expect(tabs()).toEqual(['Work', 'Changes']);
+  await screen.findByRole('tabpanel', { name: /^Changes/ });
+  expect(tabs()).toEqual(TABS);
   expect(front()).toBe('Changes');
-  expect(document.querySelector('.nd-document-tabs')?.getAttribute('data-line')).toBe('none');
-  // No other panel goes with it.
-  expect(panel().getByRole('button', { name: 'Close changes' })).toBeTruthy();
-  await openFile(user, 'internal/vterm/redraw_test.go');
-  expect(tabs()).toEqual(['Work', 'Changes', 'redraw_test.go']);
-  expect(front()).toBe('redraw_test.go');
-  expect(screen.getByRole('tab', { name: /^Changes/ }).textContent).toBe('Changes 17 added, 1 removed+17−1');
-  expect(await tipOf(user, screen.getByRole('tab', { selected: true }))).toBe('internal/vterm/redraw_test.go');
-  // The tabs name the panels, and the panel's own controls stand under them.
-  expect(panel().queryByRole('heading', { level: 2 })).toBeNull();
-  await user.click(screen.getByRole('tab', { name: /^Changes/ }));
-  expect(screen.queryByRole('complementary', { name: /^Preview/ })).toBeNull();
-  expect(document.activeElement).toBe(screen.getByRole('tab', { name: /^Changes/ }));
-  expect(panel().getByRole('region', { name: 'internal/vterm/redraw_test.go' })).toBeTruthy();
-  expect(panel().getByRole('button', { name: 'Previous file' })).toBeTruthy();
+  const list = within(screen.getByRole('tablist', { name: 'Details of the thread' }));
+  expect(list.queryAllByRole('button')).toEqual([]);
+  // None of them closes.
+  for (const one of list.getAllByRole('tab')) {
+    expect(one.getAttribute('aria-keyshortcuts')).toBeNull();
+    expect(one.querySelector('.nd-document-tab-close')).toBeNull();
+  }
+  await openFile(user, path);
+  expect(tabs()).toEqual(TABS);
+  expect(tab('Changes').textContent).toBe('Changes 17 added, 1 removed+17−1');
+  await user.click(tab('Changes'));
+  expect(document.activeElement).toBe(tab('Changes'));
+  expect(panel().getByRole('group', { name: path })).toBeTruthy();
   // A comment that is not written to its end stays, too.
   await user.click((await panel().findAllByRole('button', { name: /^Comment on line/ }))[0]);
   await user.type(panel().getByRole('textbox', { name: /^Comment on line/ }), 'Why twice?');
-  await user.click(screen.getByRole('tab', { name: 'redraw_test.go' }));
-  await user.click(screen.getByRole('tab', { name: /^Changes/ }));
+  await user.click(tab('Files'));
+  expect(shownName()).toBe('redraw_test.go');
+  await user.click(tab('Changes'));
   expect(panel().getByRole<HTMLTextAreaElement>('textbox', { name: /^Comment on line/ }).value).toBe('Why twice?');
-  // Changes that covered the page does so again.
-  await user.click(panel().getByRole('button', { name: 'Expand changes' }));
-  await user.click(screen.getByRole('tab', { name: 'redraw_test.go' }));
-  expect(document.querySelector('.task-chat[inert]')).toBeNull();
-  await user.click(screen.getByRole('tab', { name: /^Changes/ }));
-  expect(panel().getByRole('button', { name: 'Show beside the thread, Esc' })).toBeTruthy();
+  // The full width is the panel's, whichever tab shows.
+  await user.click(screen.getByRole('button', { name: 'Full width' }));
+  expect(document.querySelector('[inert] .task-chat, .task-chat[inert]')).not.toBeNull();
+  await user.click(tab('Terminal'));
+  await user.click(screen.getByRole('button', { name: 'Show beside the thread, Esc' }));
+  expect(document.querySelector('[inert] .task-chat, .task-chat[inert]')).toBeNull();
+  expect(front()).toBe('Terminal');
 });
 
-test('the arrow keys go through the tabs; Delete and the × close one, the X closes them all', async () => {
+test('the arrow keys go through the tabs; Delete closes none, the X closes the panel, and it comes back with what was open', async () => {
+  wide();
+  const { user } = await openTask('t1');
+  await openFile(user, path);
+  await user.click(tab('Files'));
+  await user.keyboard('{ArrowRight}');
+  expect(front()).toBe('Terminal');
+  await user.keyboard('{ArrowRight}');
+  expect(front()).toBe('Work');
+  await user.keyboard('{ArrowRight}{Delete}');
+  expect(front()).toBe('Changes');
+  await user.keyboard('{End}{ArrowLeft}');
+  expect(front()).toBe('Files');
+  expect(document.activeElement).toBe(tab('Files'));
+  await user.click(screen.getByRole('button', { name: 'Close the panel' }));
+  expect(tabs()).toEqual([]);
+  await closed();
+  await openChanges(user);
+  await user.click(tab('Files'));
+  expect(shownName()).toBe('redraw_test.go');
+});
+
+test('the menu of the name has the open files and pages; a sixth takes the place of the one not looked at for the longest', async () => {
   wide();
   withPages();
   const { user } = await openTask('t1');
-  await openFile(user, 'internal/vterm/redraw_test.go');
-  await openFile(user, 'internal/vterm/redraw.go');
-  await openFromColumn(user, /^Published pages/);
-  expect(tabs()).toEqual(['Work', 'Changes', 'redraw_test.go', 'redraw.go', 'Published pages']);
-  await user.click(screen.getByRole('tab', { name: 'Published pages' }));
-  await user.keyboard('{ArrowRight}');
-  expect(front()).toBe('Work');
-  await user.keyboard('{ArrowRight}');
-  expect(front()).toBe('Changes');
-  await user.keyboard('{End}{ArrowLeft}');
-  expect(front()).toBe('redraw.go');
-  // The next one takes its place, and the focus.
-  await user.keyboard('{Delete}');
-  expect(tabs()).toEqual(['Work', 'Changes', 'redraw_test.go', 'Published pages']);
-  expect(front()).toBe('Published pages');
-  expect(tabLabel(document.activeElement!)).toBe('Published pages');
-  // One behind goes with its ×: what shows stays.
-  await user.click(tabClose('Changes')!);
-  expect(tabs()).toEqual(['Work', 'redraw_test.go', 'Published pages']);
-  expect(front()).toBe('Published pages');
-  await user.keyboard('{Delete}');
-  expect(tabs()).toEqual(['Work', 'redraw_test.go']);
-  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('tab', { name: 'redraw_test.go' })));
-  await openFromColumn(user, /^Published pages/);
-  await user.click(panel().getByRole('button', { name: 'Close all tabs' }));
-  await waitFor(() => expect(document.querySelector('aside[aria-label^="Preview"]')).toBeNull());
-  await waitFor(() => expect(document.querySelector('aside[aria-label="Published pages"]')).toBeNull());
-  expect(tabs()).toEqual([]);
-});
-
-test('the same thing opens once, and a sixth takes the place of the one not looked at for the longest', async () => {
-  wide();
-  // An idle Thread, which can run a command, with the files of t1.
-  const state = mockData.seed();
-  for (const f of state.changes.p1) if (f.by?.includes('t1')) f.by.push('t3');
-  state.tasks.find((t) => t.id === 't3')!.artifacts = 1;
-  vi.spyOn(mockData, 'seed').mockReturnValue(state);
-  onTestFinished(() => vi.restoreAllMocks());
-  const { user } = await openTask('t3');
-  await openFile(user, 'internal/vterm/redraw_test.go');
-  await openFile(user, 'internal/vterm/redraw.go');
+  await openFile(user, path);
+  // Alone, its name is only a name.
+  expect(panel().queryByRole('button', { name: /, choose another/ })).toBeNull();
+  await openFile(user, other);
   await openFile(user, '.github/workflows/ci.yml');
-  await openFile(user, 'internal/vterm/redraw_test.go');
-  expect(tabs()).toEqual(['Work', 'Changes', 'redraw_test.go', 'redraw.go', 'ci.yml']);
-  expect(front()).toBe('redraw_test.go');
-  await openFromColumn(user, /^Published pages/);
-  // Work is none of the five.
-  expect(tabs()).toHaveLength(6);
-  await context(user);
-  expect(tabs()).toEqual(['Work', 'Changes', 'redraw_test.go', '/context', 'ci.yml', 'Published pages']);
+  await openFile(user, path);
+  expect(await names(user)).toEqual({
+    all: [`redraw_test.go ${path}`, `redraw.go ${other}`, 'ci.yml .github/workflows/ci.yml'],
+    marked: [`redraw_test.go ${path}`],
+  });
+  await pick(user, /^redraw\.go/);
+  expect(shownName()).toBe('redraw.go');
+  // The list of the files, and the pages in it.
+  await user.click(panel().getByRole('button', { name: 'Back to Changes' }));
+  expect(front()).toBe('Changes');
+  await openFromMenu(user, /^Files/);
+  for (const page of ['Replay order report', 'Timing table']) {
+    await user.click(await panel().findByRole('button', { name: page }));
+    await waitFor(() => expect(shownName()).toBe(page));
+    await user.click(panel().getByRole('button', { name: 'All files' }));
+  }
+  await user.click(await panel().findByRole('button', { name: /^go\.mod/ }));
+  await waitFor(() => expect(shownName()).toBe('go.mod'));
+  // Of six ci.yml was seen first.
+  expect((await names(user)).all).toEqual([
+    `redraw_test.go ${path}`,
+    `redraw.go ${other}`,
+    'go.mod go.mod',
+    'Replay order report Version 2',
+    'Timing table Version 1',
+  ]);
 });
 
-test('the tabs belong to their thread: another one has its own, and going back finds them', async () => {
+test('the panel belongs to its thread: another one has its own, and going back finds it', async () => {
   wide();
-  withPages('t3');
   const { user } = await openTask('t1');
-  await openFile(user, 'internal/vterm/redraw_test.go');
-  const title = screen.getByRole('heading', { level: 1 }).textContent;
-  window.location.hash = '#task=t3';
-  await waitFor(() => expect(screen.getByRole('heading', { level: 1 }).textContent).not.toBe(title));
+  await openFile(user, path);
+  await goTo('t3');
   await waitFor(() => expect(tabs()).toEqual([]));
-  expect(document.querySelector('aside[aria-label="Changes"]')).toBeNull();
-  await openFromColumn(user, /^Published pages/);
-  window.location.hash = '#task=t1';
-  await waitFor(() => expect(tabs()).toEqual(['Work', 'Changes', 'redraw_test.go']));
-  expect(front()).toBe('redraw_test.go');
+  await openFromMenu(user, /^Files/);
+  await panel().findByRole('searchbox');
+  await goTo('t1');
+  await waitFor(() => expect(tabs()).toEqual(TABS));
+  await waitFor(() => expect(shownName()).toBe('redraw_test.go'));
   // It came back by itself: the focus is not the panel's.
-  expect(document.activeElement?.closest('aside[aria-label^="Preview"]') ?? null).toBeNull();
-  await user.click(screen.getByRole('tab', { name: /^Changes/ }));
-  expect(await panel().findByRole('region', { name: 'internal/vterm/redraw_test.go' })).toBeTruthy();
+  expect(document.activeElement?.closest('[role="tabpanel"], [role="tablist"]') ?? null).toBeNull();
+  await user.click(tab('Changes'));
+  expect(await panel().findByRole('group', { name: path })).toBeTruthy();
 });
 
 /** The rows of the work column, wherever they stand: in the column, or in the panel under its tab. */
 const rows = () => document.querySelector('[data-work-column]');
 const columnShown = () => !!rows() && !rows()!.closest('[hidden], [inert]');
+/** They stand in the panel. */
+const inPanel = () => !!rows()?.closest('[role="tabpanel"]');
 
-test('what opens from the work column stands beside what was open; its button goes between Work and the last tab', async () => {
+test('the button of the work column goes between Work and the tab before it, and closes the column without a panel', async () => {
   wide();
   const { user } = await openTask('t1');
   const button = await screen.findByRole('button', { name: 'Work column' });
@@ -208,233 +228,123 @@ test('what opens from the work column stands beside what was open; its button go
     await screen.findByText(text);
   };
   await openChanges(user, /^Changes 3 files\b.*Show them$/);
-  await screen.findByRole('complementary', { name: 'Changes' });
+  await screen.findByRole('tabpanel', { name: /^Changes/ });
   expect(columnShown()).toBe(false);
   await user.click(button);
+  expect(front()).toBe('Work');
   expect(columnShown()).toBe(true);
-  expect(screen.queryByRole('complementary', { name: 'Changes' })).toBeNull();
-  await tip('Back to the open panel');
+  await tip('Back to Changes');
   await user.click(workColumn().getByRole('button', { name: /^Repeat the redraw tests .*background command/ }));
-  await screen.findByRole('complementary', { name: 'Command output' });
-  expect(tabs()).toEqual(['Work', 'Changes', OUTPUT]);
-  expect(front()).toBe(OUTPUT);
+  await waitFor(() => expect(front()).toBe('Terminal'));
+  await waitFor(() => expect(shownName()).toBe(OUTPUT));
   // What opened it is behind the panel: its tab has the focus, not a button that closes something on Enter.
-  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('tab', { selected: true })));
+  await waitFor(() => expect(document.activeElement).toBe(tab('Terminal')));
   await user.keyboard('{Enter}');
-  expect(tabs()).toEqual(['Work', 'Changes', OUTPUT]);
+  expect(front()).toBe('Terminal');
 
   await user.click(button);
-  expect(columnShown()).toBe(true);
   expect(front()).toBe('Work');
-  await tip('Back to 2 open tabs');
+  await tip('Back to Terminal');
   await user.click(button);
   expect(columnShown()).toBe(false);
-  expect(front()).toMatch(/^go test/);
+  expect(shownName()).toBe(OUTPUT);
   expect(document.activeElement).toBe(button);
-  // The count line shows the column too; the same thing from there comes to the front.
+  // The count line shows the work too.
   await user.click(await screen.findByRole('button', { name: COUNT.changes }));
-  expect(columnShown()).toBe(true);
+  expect(front()).toBe('Work');
   await user.click(workColumn().getByRole('button', { name: /^Changes 3 files\b.*Show them$/ }));
-  expect(tabs()).toHaveLength(3);
   expect(front()).toBe('Changes');
-  // With the last tab the column is back, and its button closes it as before.
-  await user.click(screen.getByRole('tab', { name: /^Changes/ }));
-  await user.keyboard('{Delete}');
-  await user.click(await screen.findByRole('button', { name: 'Close command output' }));
+  // Without the panel the column is back, and its button closes it.
+  await user.keyboard('{Escape}');
   await waitFor(() => expect(columnShown()).toBe(true));
-  await waitFor(() => expect(tabs()).toEqual([]));
+  expect(tabs()).toEqual([]);
   await user.click(button);
   expect(columnShown()).toBe(false);
 });
 
-/** What holds those rows: the column beside the conversation, or the panel. */
-const work = () => rows()!.closest<HTMLElement>('aside')!;
-/** The rows stand in the panel, with its width and its edge. */
-const wideWork = () => work() !== null && work().parentElement!.hasAttribute('data-open');
-
-test('Work is the first tab, with the count of the todos and no ×; its rows open beside it, and the last × gives the column back', async () => {
+test('Work says the count of the todos; its rows go to the panel and back as they are', async () => {
   wide();
   const { user } = await openTask('t8');
   await screen.findByRole('button', { name: 'Work column' });
-  expect(wideWork()).toBe(false);
-  expect(screen.queryByRole('tablist')).toBeNull();
+  expect(inPanel()).toBe(false);
   const done = workColumn().getByRole('button', { name: '3 done' });
   await user.click(done);
   await openChanges(user, /^Changes .*Show them$/);
-  await screen.findByRole('complementary', { name: 'Changes' });
-  const tab = () => screen.getByRole('tab', { name: /^Work/ });
-  expect(tabs()).toEqual(['Work', 'Changes']);
-  expect(tab().textContent).toBe('Work 3/8');
-  expect(await tipOf(user, tab())).toBe('Todos 3 of 8');
-  expect(tabClose('Work')).toBeNull();
-  expect(tab().getAttribute('aria-keyshortcuts')).toBeNull();
-
-  // The same rows, as wide as a panel, with the panels' edge; Delete closes nothing there.
-  await user.click(tab());
-  expect(document.activeElement).toBe(tab());
-  expect(wideWork()).toBe(true);
-  expect(within(work()).getByRole('separator', { name: 'Work' })).toBeTruthy();
+  await screen.findByRole('tabpanel', { name: /^Changes/ });
+  expect(tab('Work').textContent).toBe('Work 3/8');
+  expect(await tipOf(user, tab('Work'))).toBe('Todos 3 of 8');
+  await user.click(tab('Work'));
+  expect(document.activeElement).toBe(tab('Work'));
+  expect(inPanel()).toBe(true);
   expect(workColumn().getByRole('button', { name: '3 done' })).toBe(done);
   expect(done.getAttribute('aria-expanded')).toBe('true');
-  await user.keyboard('{Delete}');
-  expect(tabs()).toEqual(['Work', 'Changes']);
-
-  // A file from its rows is a tab after it, and Work is one press away.
+  // A file of its rows shows in Changes.
   await user.click(
     within(workColumn().getByRole('region', { name: 'Changes' })).getByRole('button', { name: /post\.html/ }),
   );
   expect(front()).toBe('Changes');
-  expect((await changedRow('templates/post.html')).getAttribute('aria-current')).toBe('true');
-  await openFile(user, 'templates/post.html');
-  expect(tabs()).toEqual(['Work', 'Changes', 'post.html']);
-  expect(front()).toBe('post.html');
-  await user.click(tab());
-  await user.keyboard('{End}');
-  expect(front()).toBe('post.html');
-  expect(document.activeElement).toBe(screen.getByRole('tab', { name: 'post.html' }));
-
-  // One that closes behind Work leaves it in front, with the focus; the last one gives the narrow column back.
-  await user.click(tab());
-  await user.click(tabClose('Changes')!);
-  expect(front()).toBe('Work');
-  expect(document.activeElement).toBe(tab());
-  await user.click(tabClose('post.html')!);
-  expect(tabs()).toEqual([]);
+  expect(await panel().findByRole('group', { name: 'templates/post.html' })).toBeTruthy();
+  await user.click(tab('Work'));
+  await user.click(screen.getByRole('button', { name: 'Close the panel' }));
   expect(columnShown()).toBe(true);
-  expect(wideWork()).toBe(false);
-  await waitFor(() => expect(work().contains(document.activeElement)).toBe(true));
+  expect(inPanel()).toBe(false);
+  expect(workColumn().getByRole('button', { name: '3 done' })).toBe(done);
 });
 
-test('the X and Esc of Work close the other tabs, and the column is there', async () => {
-  wide();
-  const { user } = await openTask('t1');
-  await openFile(user, path);
-  await user.click(screen.getByRole('tab', { name: /^Work/ }));
-  await user.click(within(work()).getByRole('button', { name: 'Close all tabs' }));
-  expect(tabs()).toEqual([]);
-  expect(columnShown()).toBe(true);
-  await openChanges(user);
-  await user.click(await screen.findByRole('tab', { name: /^Work/ }));
-  expect(within(work()).getByRole('button', { name: 'Close the open panel' })).toBeTruthy();
-  await user.keyboard('{Escape}');
-  expect(tabs()).toEqual([]);
-  expect(columnShown()).toBe(true);
-  expect(rememberedTabs.has('t1')).toBe(false);
-});
-
-test('a closed column is a tab beside open panels all the same, and stays closed after them', async () => {
+test('a closed column is in Work all the same, and stays closed after the panel', async () => {
   wide();
   localStorage.setItem('uam.workColumn', 'false');
   const { user } = await openTask('t1');
   const button = await screen.findByRole('button', { name: 'Work column' });
   expect(columnShown()).toBe(false);
   await openFile(user, path);
-  expect(tabs()).toEqual(['Work', 'Changes', 'redraw_test.go']);
   await user.click(button);
   expect(front()).toBe('Work');
+  expect(columnShown()).toBe(true);
   await user.click(button);
-  expect(front()).toBe('redraw_test.go');
-  // The count line brings the tab to the front too.
+  expect(front()).toBe('Files');
   await user.click(await screen.findByRole('button', { name: COUNT.changes }));
   expect(front()).toBe('Work');
-  await user.click(within(work()).getByRole('button', { name: 'Close all tabs' }));
+  await user.click(screen.getByRole('button', { name: 'Close the panel' }));
   await waitFor(() => expect(rows()).toBeNull());
   expect(localStorage.getItem('uam.workColumn')).toBe('false');
 });
 
-test('without anything to show there is no Work tab, and as its last thing goes a panel is in front again', async () => {
+test('with nothing to show Work says so, and it fills when something comes', async () => {
   wide();
-  const { user, unmount } = await openTask('t17');
-  await openFromMenu(user, /^Changes/);
-  expect(await screen.findByRole('heading', { name: 'Changes', level: 2 })).toBeTruthy();
-  expect(tabs()).toEqual([]);
-  unmount();
-
-  // Its page is all that Work has.
-  withPages('t17');
-  const again = await openTask('t17');
-  await openFromColumn(again.user, /^Published pages/);
-  await again.user.click(await screen.findByRole('tab', { name: /^Work/ }));
-  expect(columnShown()).toBe(true);
-  expect(document.activeElement).toBe(screen.getByRole('tab', { name: /^Work/ }));
-  pages(again.mock, 0);
-  const shown = await screen.findByRole('complementary', { name: 'Published pages' });
-  expect(tabs()).toEqual([]);
-  // The focus went with Work: the panel has it, as it has no tab.
-  const closes = () => within(shown).getByRole('button', { name: 'Close published pages' });
-  await waitFor(() => expect(document.activeElement).toBe(closes()));
-  // With its tab, too.
-  pages(again.mock, 1);
-  await again.user.click(await screen.findByRole('tab', { name: 'Published pages' }));
-  expect(document.activeElement).toBe(screen.getByRole('tab', { name: 'Published pages' }));
-  pages(again.mock, 0);
-  await waitFor(() => expect(tabs()).toEqual([]));
-  await waitFor(() => expect(document.activeElement).toBe(closes()));
-  // Of two tabs the one in front has it; a focus elsewhere stays there.
-  await openFromMenu(again.user, /^Changes/);
-  pages(again.mock, 1);
-  await again.user.click(await screen.findByRole('tab', { name: /^Work/ }));
-  pages(again.mock, 0);
-  await waitFor(() => expect(tabs()).toEqual(['Published pages', 'Changes']));
-  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('tab', { name: /^Changes/ })));
-  pages(again.mock, 1);
-  await again.user.click(await screen.findByRole('tab', { name: /^Work/ }));
-  act(() => screen.getByRole('button', { name: 'Thread actions' }).focus());
-  pages(again.mock, 0);
-  await waitFor(() => expect(tabs()).toEqual(['Published pages', 'Changes']));
-  expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Thread actions' }));
-});
-
-test('a thread left at its Work tab comes back at a panel when Work has nothing to show', async () => {
-  wide();
-  withPages('t17');
   const { user, mock } = await openTask('t17');
-  const atWork = async () => {
-    await user.click(await screen.findByRole('tab', { name: /^Work/ }));
-    expect(columnShown()).toBe(true);
-  };
-  await openFromColumn(user, /^Published pages/);
-  await atWork();
-  await goTo('t3');
-  pages(mock, 0);
-  await goTo('t17');
-  expect(await screen.findByRole('complementary', { name: 'Published pages' })).toBeTruthy();
-  // So does a window that was narrow meanwhile.
-  pages(mock, 1);
-  await atWork();
-  resize(1000);
-  await waitFor(() => expect(columnShown()).toBe(false));
-  pages(mock, 0);
-  resize();
-  expect(await screen.findByRole('complementary', { name: 'Published pages' })).toBeTruthy();
+  await openFromMenu(user, /^Changes/);
+  await user.click(await waitFor(() => tab('Work')));
+  expect(panel().getByText(/^Nothing yet\./)).toBeTruthy();
+  const session = { ...mockData.seed().tasks.find((t) => t.id === 't17')!, artifacts: 1 };
+  act(() => mock.broadcast('session', { session }));
+  await waitFor(() => expect(inPanel()).toBe(true));
+  expect(panel().queryByText(/^Nothing yet\./)).toBeNull();
+  expect(document.activeElement).toBe(tab('Work'));
 });
 
-test('a thread left at its Work tab comes back at it, with the tabs beside it', async () => {
+test('a thread left at Work comes back at it, and the button goes on to the tab before it', async () => {
   wide();
   const { user } = await openTask('t1');
-  await openFile(user, 'internal/vterm/redraw_test.go');
+  await openFile(user, path);
   await user.click(screen.getByRole('button', { name: 'Work column' }));
-  const title = screen.getByRole('heading', { level: 1 }).textContent;
-  window.location.hash = '#task=t3';
-  await waitFor(() => expect(screen.getByRole('heading', { level: 1 }).textContent).not.toBe(title));
-  window.location.hash = '#task=t1';
-  await waitFor(() => expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(title));
+  await goTo('t3');
+  await goTo('t1');
   await waitFor(() => expect(columnShown()).toBe(true));
-  expect(tabs()).toEqual(['Work', 'Changes', 'redraw_test.go']);
   expect(front()).toBe('Work');
-  await user.click(screen.getByRole('button', { name: 'Work column' }));
-  expect(front()).toBe('redraw_test.go');
+  await user.click(tab('Files'));
+  expect(shownName()).toBe('redraw_test.go');
 });
 
 test('an image opens over the page, and the panel under it stays', async () => {
   wide();
   const { user } = await openTask('t1');
-  await openFile(user, 'internal/vterm/redraw_test.go');
+  await openFile(user, path);
   await user.click(screen.getByRole('button', { name: 'Open attach-flow.png' }));
   const viewer = await screen.findByRole('dialog', { name: /attach-flow\.png/ });
   await user.click(within(viewer).getByRole('button', { name: /^Close/ }));
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-  expect(tabs()).toEqual(['Work', 'Changes', 'redraw_test.go']);
+  expect(shownName()).toBe('redraw_test.go');
   expect(document.activeElement?.getAttribute('aria-label')).toBe('Open attach-flow.png');
 });
 
@@ -449,8 +359,7 @@ test('an image of Changes is asked for as well, as its answer alone says where i
   onTestFinished(() => void vi.restoreAllMocks());
   const { user } = await openTask('t1');
   await openFromMenu(user, /^Changes/);
-  const changes = within(await screen.findByRole('complementary', { name: 'Changes' }));
-  await user.click(await changes.findByRole('button', { name: `Open ${path}` }));
+  await openWhole(user, path);
   const viewer = within(await screen.findByRole('dialog', { name: 'shot.png' }));
   expect(await viewer.findByText(/^From the project's folder\./)).toBeTruthy();
   expect(read).toHaveBeenCalledTimes(1);
@@ -458,39 +367,40 @@ test('an image of Changes is asked for as well, as its answer alone says where i
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 
   read.mockRejectedValue(new ApiError(404, 'It is gone.'));
-  await user.click(changes.getByRole('button', { name: `Open ${path}` }));
+  await openWhole(user, path);
   const again = within(await screen.findByRole('dialog', { name: 'shot.png' }));
   expect(await again.findByText('It is gone.')).toBeTruthy();
   expect(again.queryByRole('img')).toBeNull();
-  // It is no second panel beside the tabs.
-  expect([...document.querySelectorAll('aside')].map((el) => el.getAttribute('aria-label'))).not.toContain(
-    'Preview shot.png',
-  );
+  await user.click(again.getByRole('button', { name: 'Close' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(front()).toBe('Changes');
 });
 
-test('a narrow window has no tabs: the last sheet shows, and it closes alone', async () => {
+test('a narrow window has no tabs: the panel is over the page, and shows one of them alone', async () => {
   const { user } = await openTask('t1');
   await openWork(user);
   await screen.findByRole('dialog', { name: 'Work' });
   expect(tabs()).toEqual([]);
-  await user.click(workColumn().getByRole('button', { name: /^Changes 3 files\b.*Show them$/ }));
-  const changes = within(await screen.findByRole('dialog', { name: 'Changes' }));
-  await user.click(await changes.findByRole('button', { name: 'Open .github/workflows/ci.yml' }));
-  const file = await screen.findByRole('dialog', { name: 'Preview ci.yml' });
-  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Changes' })).toBeNull());
+  await user.click(await workColumn().findByRole('button', { name: /^Changes 3 files\b.*Show them$/ }));
+  await screen.findByRole('dialog', { name: 'Changes' });
+  await openWhole(user, '.github/workflows/ci.yml');
+  const file = await screen.findByRole('dialog', { name: 'Files' });
+  expect(screen.queryByRole('dialog', { name: 'Changes' })).toBeNull();
   expect(tabs()).toEqual([]);
-  await user.click(within(file).getByRole('button', { name: 'Close preview' }));
+  await user.click(await within(file).findByRole('button', { name: 'Back to Changes' }));
+  const changes = await screen.findByRole('dialog', { name: 'Changes' });
+  await user.click(await within(changes).findByRole('button', { name: 'Close changes' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 });
 
 const box = () => screen.getByRole<HTMLTextAreaElement>('textbox', { name: /^Comment on line/ });
 
-/** Opens Changes on a file and writes a comment there that is not added. */
+/** Opens Changes and writes a comment on a line of a file that is not added. */
 async function writeComment(user: User) {
   await openFromMenu(user, /^Changes/);
-  const changes = within(await screen.findByRole('complementary', { name: 'Changes' }));
-  await user.click(await changedRow(path));
-  await user.click((await changes.findAllByRole('button', { name: /^Comment on line/ }))[1]);
+  await screen.findByRole('tabpanel', { name: /^Changes/ });
+  const file = within(await panel().findByRole('group', { name: path }));
+  await user.click((await file.findAllByRole('button', { name: /^Comment on line/ }))[1]);
   expect(document.activeElement).toBe(box());
   await user.type(box(), 'Why twice?');
   return box().getAttribute('aria-label')!;
@@ -503,25 +413,11 @@ async function commentBack(line: string) {
   expect(document.activeElement).not.toBe(box());
 }
 
-async function goTo(id: string) {
-  const title = screen.getByRole('heading', { level: 1 }).textContent;
-  window.location.hash = `#task=${id}`;
-  await waitFor(() => expect(screen.getByRole('heading', { level: 1 }).textContent).not.toBe(title));
-}
-
-/** The width of the window changes while the page is open. happy-dom tells a media query of it from the second resize on. */
-const resize = (width?: number) =>
-  act(() => {
-    window.dispatchEvent(new Event('resize'));
-    wide(width);
-    window.dispatchEvent(new Event('resize'));
-  });
-
 /** t1 has published a page. */
 test.each([
   ['beside the conversation', undefined],
   ['over it', 1000],
-])('the versions of a published page share one panel %s, which gives the focus back to its card', async (_, width) => {
+])('the versions of a published page share one place %s, which gives the focus back to its card', async (_, width) => {
   wide(width);
   withPages();
   const version = (n: number) => ({
@@ -551,87 +447,46 @@ test.each([
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Version 1, choose another' })),
   );
   expect((await screen.findByTitle('Preview Demo site')).getAttribute('src')).toMatch(/\/v\/1\/$/);
-  if (width === undefined) {
-    // Its tab has the title, and says which version it is.
-    await openOutput(user);
-    expect(tabs()).toEqual(['Work', 'Demo site', OUTPUT]);
-    expect(await tipOf(user, screen.getByRole('tab', { name: 'Demo site' }))).toBe('Demo site, version 1');
-    await user.click(screen.getByRole('tab', { name: 'Demo site' }));
-  }
-  await user.click(screen.getByRole('button', { name: /^Close (preview|all tabs)$/ }));
+  expect(screen.queryByRole('button', { name: /, choose another file/ })).toBeNull();
+  await user.click(screen.getByRole('button', { name: /^Close (files|the panel)$/ }));
   await waitFor(() => expect(document.activeElement).toBe(open));
 });
 
-test('Esc in the composer leaves every panel open; from inside one it closes them', async () => {
+test('Esc in the composer leaves the panel open; from inside it closes it', async () => {
   wide();
-  withPages();
   const { user } = await openTask('t1');
   await openFile(user, path);
-  for (const open of [() => openOutput(user), () => openFromColumn(user, /^Published pages/)]) {
-    await open();
-    const all = tabs();
-    await user.click(composer());
-    await user.keyboard('{Escape}');
-    expect(tabs()).toEqual(all);
-  }
-  await user.click(screen.getByRole('tab', { selected: true }));
+  await openOutput(user);
+  await waitFor(() => expect(front()).toBe('Terminal'));
+  await user.click(composer());
+  await user.keyboard('{Escape}');
+  expect(front()).toBe('Terminal');
+  await user.click(tab('Terminal'));
   await user.keyboard('{Escape}');
   await waitFor(() => expect(tabs()).toEqual([]));
 });
 
-test('a panel from the work column takes the focus, and gives it back to its row as it closes', async () => {
+test('what opens from the work column takes the focus, and gives it back to its row as it closes', async () => {
   wide();
-  withPages();
   const { user } = await openTask('t1');
-  await openFromColumn(user, /^Published pages/);
-  await waitFor(() => expect(document.activeElement?.getAttribute('aria-label')).toBe('Close published pages'));
-  await user.click(screen.getByRole('button', { name: 'Close published pages' }));
-  await waitFor(() => expect(document.activeElement?.textContent).toMatch(/^Published pages/));
+  await openOutput(user);
+  await waitFor(() => expect(document.activeElement).toBe(tab('Terminal')));
+  await user.click(screen.getByRole('button', { name: 'Close the panel' }));
+  await waitFor(() => expect(document.activeElement?.textContent).toMatch(/^Repeat the redraw tests/));
 });
 
-test('each tab leads to its panel, which has its name', async () => {
+test('the tab in front leads to its panel, which has its name', async () => {
   wide();
   const { user } = await openTask('t1');
-  await openFromMenu(user, /^Changes/);
-  await screen.findByRole('complementary', { name: 'Changes' });
   await openFile(user, path);
-  for (const name of ['redraw_test.go', 'Work', 'Changes']) {
-    await user.click(screen.getAllByRole('tab').find((tab) => tabLabel(tab) === name)!);
+  for (const name of ['Work', 'Changes', 'Files', 'Terminal']) {
+    await user.click(tab(name));
     const shown = await screen.findByRole('tabpanel', { name: new RegExp(`^${name}`) });
     // No other tab names a panel, as that one can be out of the page.
     expect(screen.getAllByRole('tab').map((t) => t.getAttribute('aria-controls'))).toEqual(
-      tabs().map((label) => (label === name ? shown.id : null)),
+      TABS.map((label) => (label === name ? shown.id : null)),
     );
   }
-});
-
-test('a comment that is being written stays when a sixth tab takes the place of Changes, and while other files show', async () => {
-  wide();
-  withPages();
-  const { user } = await openTask('t1');
-  const line = await writeComment(user);
-  await user.click(panel().getByRole('button', { name: 'Previous file' }));
-  expect(screen.queryByRole('textbox', { name: /^Comment on/ })).toBeNull();
-  const next = panel().getByRole('button', { name: 'Next file' });
-  await user.click(next);
-  await waitFor(() => expect(box().value).toBe('Why twice?'));
-  expect(document.activeElement).toBe(next);
-  for (const name of [path, 'internal/vterm/redraw.go', '.github/workflows/ci.yml']) await openFile(user, name);
-  await openFromMenu(user, /^Changes/);
-  await user.click(await changedRow(path));
-  await openFromColumn(user, /^Published pages/);
-  for (const tab of tabs().slice(2)) await user.click(screen.getByRole('tab', { name: tab! }));
-  await user.click(screen.getByRole('button', { name: 'Work column' }));
-  await user.click(workColumn().getByRole('button', { name: /^Repeat the redraw tests .*background command/ }));
-  await waitFor(() => expect(tabs()).not.toContain('Changes'));
-  await openFromMenu(user, /^Changes/);
-  await commentBack(line);
-  // Once it is added there is no draft any more.
-  await user.click(screen.getByRole('button', { name: 'Add comment' }));
-  expect(JSON.parse(localStorage.getItem('uam.review.t1')!)).toMatchObject({
-    comments: [{ path, body: 'Why twice?' }],
-  });
-  expect(localStorage.getItem('uam.review.t1')).not.toContain('draft');
 });
 
 test('Comment on a change of the open file opens its box in Changes, with what was written there, and only when asked', async () => {
@@ -639,7 +494,7 @@ test('Comment on a change of the open file opens its box in Changes, with what w
   const { user } = await openTask('t1');
   await openFile(user, path);
   const ask = async () => {
-    await user.click(screen.getByRole('tab', { name: 'redraw_test.go' }));
+    await user.click(tab('Files'));
     await user.click(await panel().findByRole('button', { name: 'Comment' }));
     await waitFor(() => expect(box()).toBeTruthy());
   };
@@ -648,100 +503,60 @@ test('Comment on a change of the open file opens its box in Changes, with what w
   await user.type(box(), 'Here');
   await ask();
   expect(box().value).toBe('Here');
-  await user.click(screen.getByRole('button', { name: 'Cancel' }));
+  await user.click(screen.getByRole('button', { name: 'Discard' }));
   expect(screen.queryByRole('textbox', { name: /^Comment on/ })).toBeNull();
   // Changes is drawn anew, on the same file.
-  await user.click(screen.getByRole('tab', { name: 'redraw_test.go' }));
+  await user.click(tab('Files'));
   resize(1000);
-  await screen.findByRole('dialog', { name: 'Preview redraw_test.go' });
+  await screen.findByRole('dialog', { name: 'Files' });
   resize();
-  await user.click(await screen.findByRole('tab', { name: /^Changes/ }));
+  await user.click(await waitFor(() => tab('Changes')));
   await panel().findAllByRole('button', { name: /^Comment on line/ });
   expect(screen.queryByRole('textbox', { name: /^Comment on/ })).toBeNull();
 });
 
-test('another thread and back: the comment and its file are there', async () => {
+test('another thread and back: the comment and its file are there, and once it is added there is no draft', async () => {
   wide();
   const { user } = await openTask('t1');
   const line = await writeComment(user);
   await goTo('t3');
-  await waitFor(() => expect(document.querySelector('aside[aria-label="Changes"]')).toBeNull());
+  await closed();
   await goTo('t1');
-  await screen.findByRole('complementary', { name: 'Changes' });
+  await screen.findByRole('tabpanel', { name: /^Changes/ });
   await commentBack(line);
+  await user.click(screen.getByRole('button', { name: 'Add to the comments' }));
+  expect(JSON.parse(localStorage.getItem('uam.review.t1')!)).toMatchObject({
+    comments: [{ path, body: 'Why twice?' }],
+  });
+  expect(localStorage.getItem('uam.review.t1')).not.toContain('draft');
 });
 
-test('a window that is narrow for a while keeps the tabs, the comment and the places', async () => {
+test('a window that is narrow for a while keeps what is open, the comment and the places', async () => {
   wide();
-  withPages();
   const { user } = await openTask('t1');
   const line = await writeComment(user);
-  await user.click(await panel().findByRole('button', { name: `Open ${path}` }));
-  await screen.findByRole('complementary', { name: /^Preview/ });
+  await openWhole(user, path);
+  await waitFor(() => expect(front()).toBe('Files'));
   resize(1000);
-  await screen.findByRole('dialog', { name: 'Preview redraw_test.go' });
-  expect(document.querySelector('aside[aria-label="Changes"]')).toBeNull();
+  await screen.findByRole('dialog', { name: 'Files' });
   resize();
-  await waitFor(() => expect(tabs()).toEqual(['Work', 'Changes', 'redraw_test.go']));
-  await user.click(screen.getByRole('tab', { name: /^Changes/ }));
+  await waitFor(() => expect(tabs()).toEqual(TABS));
+  expect(shownName()).toBe('redraw_test.go');
+  await user.click(tab('Changes'));
   await commentBack(line);
-  // A visit in a narrow window shows no sheet, and forgets nothing.
+  // A visit in a narrow window shows nothing over the thread. What was open is there again with its tab.
   await goTo('t3');
   resize(1000);
   await goTo('t1');
   expect(screen.queryByRole('dialog')).toBeNull();
-  await goTo('t3');
   resize();
-  await goTo('t1');
-  await waitFor(() => expect(tabs()).toEqual(['Work', 'Changes', 'redraw_test.go']));
-  // It grows wide on the thread itself, with another sheet open: that one is in front of what was there.
-  await goTo('t3');
-  resize(1000);
-  await goTo('t1');
-  await user.click(await (await openWork(user)).findByRole('button', { name: /^Published pages/ }));
-  await screen.findByRole('dialog', { name: 'Published pages' });
-  resize();
-  await waitFor(() => expect(tabs()).toEqual(['Work', 'Changes', 'redraw_test.go', 'Published pages']));
-  expect(front()).toBe('Published pages');
-  // What the reader closes in a narrow window stays closed, and only that.
-  resize(1000);
-  await user.click(
-    within(await screen.findByRole('dialog', { name: 'Published pages' })).getByRole('button', { name: /^Close/ }),
-  );
-  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-  resize();
-  await waitFor(() => expect(tabs()).toEqual(['Work', 'Changes', 'redraw_test.go']));
+  await openChanges(user);
+  await commentBack(line);
+  await user.click(tab('Files'));
+  expect(shownName()).toBe('redraw_test.go');
 });
 
-test('what a narrow window opens one after the other takes no place of the tabs that a wide one had', async () => {
-  wide();
-  withPages();
-  const { user } = await openTask('t1');
-  await openFile(user, path);
-  await openFile(user, 'internal/vterm/redraw.go');
-  await openFromColumn(user, /^Published pages/);
-  await openOutput(user);
-  await user.click(screen.getByRole('tab', { name: /^Changes/ }));
-  const all = ['Work', 'Changes', 'redraw_test.go', 'redraw.go', 'Published pages', OUTPUT];
-  expect(tabs()).toEqual(all);
-  resize(1000);
-  const sheet = async (name: string) => within(await screen.findByRole('dialog', { name }));
-  const open = async (name: string) => {
-    const changes = await sheet('Changes');
-    await user.click(await changedRow(name));
-    await user.click(await changes.findByRole('button', { name: `Open ${name}` }));
-    return sheet(`Preview ${name.split('/').pop()}`);
-  };
-  const ci = '.github/workflows/ci.yml';
-  await user.click(await (await open(ci)).findByRole('button', { name: 'Back to Changes' }));
-  const again = await open(ci);
-  await user.click(again.getByRole('button', { name: 'Close preview' }));
-  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-  resize();
-  await waitFor(() => expect(tabs()).toEqual(all));
-});
-
-test('on a phone one Back closes the panel that shows, with nothing in its place and no entry left in the history', async () => {
+test('on a phone one Back closes the list of files, then the panel that shows, with no entry left in the history', async () => {
   wide(390);
   const entries = () => (history.state as { ndPopups?: { depth: number } } | null)?.ndPopups?.depth ?? 0;
   const media = window.matchMedia.bind(window);
@@ -765,11 +580,14 @@ test('on a phone one Back closes the panel that shows, with nothing in its place
   const { user } = await openTask('t1');
   await openFromMenu(user, /^Changes/);
   await screen.findByRole('dialog', { name: 'Changes' });
-  await user.click(await changedRow(path));
-  // The sheet, and the step back to its list.
+  await user.click(await screen.findByRole('button', { name: '3 files' }));
+  // The panel, and the step back to its lines.
   await waitFor(() => expect(entries()).toBe(2));
-  await user.click(await screen.findByRole('button', { name: `Open ${path}` }));
-  await screen.findByRole('dialog', { name: 'Preview redraw_test.go' });
+  act(() => history.go(-1));
+  await waitFor(() => expect(screen.queryByRole('list', { name: 'Changed files' })).toBeNull());
+  await waitFor(() => expect(entries()).toBe(1));
+  await openWhole(user, path);
+  await screen.findByRole('dialog', { name: 'Files' });
   await waitFor(() => expect(entries()).toBe(1));
   const thread = window.location.hash;
   act(() => history.go(-1));
@@ -778,22 +596,21 @@ test('on a phone one Back closes the panel that shows, with nothing in its place
   expect(window.location.hash).toBe(thread);
 });
 
-test('Close all tabs of a file that was opened inside another panel leaves the focus on the conversation', async () => {
+test('closing the panel at a file that was opened in Changes leaves the focus on the conversation', async () => {
   wide();
   const { user } = await openTask('t1');
   await openFile(user, path);
-  await user.click(panel().getByRole('button', { name: 'Close all tabs' }));
-  expect(document.activeElement?.contains(document.querySelector('[role="log"]'))).toBe(true);
-  expect(document.activeElement).not.toBe(document.body);
-  await waitFor(() => expect(document.querySelector('aside[aria-label^="Preview"]')).toBeNull());
+  await user.click(screen.getByRole('button', { name: 'Close the panel' }));
+  await closed();
   await act(async () => {});
+  // What opened the panel is there again, and else the conversation.
   expect(document.activeElement).not.toBe(document.body);
   // Changes that a button of the file opened gives the focus to where it opens from elsewhere, not to that button.
   await openFile(user, path);
   await user.click(await panel().findByRole('button', { name: 'Comment' }));
-  await screen.findByRole('complementary', { name: 'Changes' });
-  await user.click(panel().getByRole('button', { name: 'Close all tabs' }));
-  await waitFor(() => expect(document.querySelector('[data-panels]')).toBeNull());
+  await waitFor(() => expect(front()).toBe('Changes'));
+  await user.click(screen.getByRole('button', { name: 'Close the panel' }));
+  await closed();
   await waitFor(() => expect(document.activeElement?.id).toMatch(/^(changes-link|thread-actions)$/));
 });
 
@@ -820,152 +637,108 @@ test('an image of the temporary folder opens over the page, asked for by its cli
   expect(asked).not.toHaveBeenCalled();
   await user.click(link);
   const viewer = within(await screen.findByRole('dialog', { name: 'shot.png' }));
-  expect(document.querySelectorAll('[role="tab"]')).toHaveLength(3);
   await act(async () => come());
   expect((await viewer.findByRole('img', { name: 'shot.png' })).getAttribute('src')).toBe('/grant/shot.png');
   expect(viewer.getByText(/^This file's contents can change\./)).toBeTruthy();
   await user.click(viewer.getByRole('button', { name: 'Close' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-  expect(tabs()).toEqual(['Work', 'Changes', 'redraw_test.go']);
+  expect(shownName()).toBe('redraw_test.go');
   expect(document.activeElement).toBe(link);
   await waitFor(() => expect(ended).toHaveBeenCalledWith('t1', 'g1'));
 });
 
-test('a deleted thread takes its tabs with it', async () => {
+test('a deleted thread takes its panel with it', async () => {
   wide();
   const { mock, user } = await openTask('t1');
   await openFile(user, path);
   await goTo('t3');
-  expect(rememberedTabs.has('t1')).toBe(true);
+  expect(rememberedPanels.has('t1')).toBe(true);
   act(() => mock.broadcast('session_removed', { session_id: 't1' }));
-  await waitFor(() => expect(rememberedTabs.has('t1')).toBe(false));
+  await waitFor(() => expect(rememberedPanels.has('t1')).toBe(false));
 });
 
-const file = (target: Partial<PreviewTarget>): PanelTab => {
-  const full = { name: 'a.go', ...target } as PreviewTarget;
-  return { kind: 'file', key: fileKey(full), target: full, opener: null, place: { top: 0 } };
-};
-/** The row of `open`, the last in front. */
-function strip(open: PanelTab[]) {
-  const close = vi.fn();
-  render(<TabStrip id="t" tabs={open} front={open.at(-1)!.key} changes={null} onShow={() => {}} onClose={close} />);
-  return close;
-}
-/** What the tip of each tab says. */
-async function tips() {
-  const user = withMouse(userEvent.setup());
-  const said: (string | null)[] = [];
-  for (const tab of screen.getAllByRole('tab')) said.push(await tipOf(user, tab));
-  return said;
-}
-const output = (id: string): PanelTab => ({
-  kind: 'output',
-  key: 'output:/context',
-  output: { id, name: 'context', text: id, markdown: false },
-  place: { top: 0 },
+const file = (target: Partial<FileTarget>) => ({
+  target: { name: 'a.go', ...target } as FileTarget,
+  opener: null as HTMLElement | null,
 });
+const output = (id: string) => ({ id, name: 'context', text: id, markdown: false });
+const filesOf = (p: ThreadPanel) => p.files.docs;
 
 test('an open file keeps its place unless the link names a line; a new run of a command shows its own output', () => {
-  const first = file({ url: '/f/a.go', path: 'a.go' });
-  const one = openTab(openTab(NO_PANELS, output('1')), first);
-  expect(openTab(one, file({ url: '/f/a.go', path: 'a.go' })).tabs[1]).toBe(first);
-  const line = openTab(one, file({ url: '/f/a.go#L9', path: 'a.go' }));
-  expect(line.tabs).toHaveLength(2);
-  expect(line.tabs[1]).toMatchObject({ target: { url: '/f/a.go#L9' } });
-  expect(openTab(one, output('1')).tabs[0]).toBe(one.tabs[0]);
-  expect(openTab(one, output('2')).tabs[0]).toMatchObject({ output: { id: '2' } });
+  const one = withFile(withOutput(newPanel(), output('1')), file({ url: '/f/a.go', path: 'a.go' }));
+  const [first] = filesOf(one);
+  expect(one).toMatchObject({ front: 'files', drawn: ['terminal', 'files'], focus: 'panel' });
+  expect(filesOf(withFile(one, file({ url: '/f/a.go', path: 'a.go' })))[0]).toMatchObject({
+    place: first.place,
+    target: first.target,
+  });
+  const line = withFile(one, file({ url: '/f/a.go#L9', path: 'a.go' }));
+  expect(filesOf(line)).toHaveLength(1);
+  expect(filesOf(line)[0]).toMatchObject({ target: { url: '/f/a.go#L9' } });
+  // The way back leads to where it was opened last.
+  const again = filesOf(withFile(one, file({ url: '/f/a.go', path: 'a.go', fromChanges: true })))[0];
+  expect(again).toMatchObject({ target: { fromChanges: true } });
+  expect(again.place).toBe(first.place);
+  expect(withOutput(one, output('1')).outputs.docs[0]).toBe(one.outputs.docs[0]);
+  expect(withOutput(one, output('2')).outputs.docs).toMatchObject([{ output: { id: '2' } }]);
   // It goes there from where the reader is, a temporary file too, which names its line apart.
   const temp = { url: undefined, tempPath: '/tmp/a.log' };
-  const log = openTab(one, file(temp));
-  log.tabs[2].place.top = 300;
-  expect(openTab(log, file(temp)).tabs[2]).toBe(log.tabs[2]);
-  const cited = openTab(log, file({ ...temp, hash: '#L9' }));
-  expect(cited.tabs).toHaveLength(3);
-  expect(cited.tabs[2]).toMatchObject({ target: { hash: '#L9' }, place: { top: 300, held: false } });
-  // The folders are one tab, which goes from one to the next.
-  const folder = openTab(one, file({ url: undefined, folder: 'src' }));
-  expect(openTab(folder, file({ url: undefined, folder: 'src' })).tabs[2]).toBe(folder.tabs[2]);
-  expect(openTab(folder, file({ url: undefined, folder: '' })).tabs[2]).toMatchObject({ target: { folder: '' } });
+  const log = withFile(one, file(temp));
+  filesOf(log)[1].place.top = 300;
+  expect(filesOf(withFile(log, file(temp)))[1].place).toBe(filesOf(log)[1].place);
+  const cited = withFile(log, file({ ...temp, hash: '#L9' }));
+  expect(filesOf(cited)).toHaveLength(2);
+  expect(filesOf(cited)[1]).toMatchObject({ target: { hash: '#L9' }, place: { top: 300, held: false } });
+  // A folder is the list of the files, which goes from one to the next.
+  const folder = openFolder(one, 'src');
+  expect(folder).toMatchObject({ front: 'files', files: { shown: null }, folder: { dir: 'src' } });
+  expect(openFolder(folder, 'src').folder).toBe(folder.folder);
+  expect(openFolder(folder, '').folder.dir).toBe('');
 });
 
-test('two files with one path in two projects are two tabs, told apart by the project', async () => {
-  const own = file({ url: '/f/README.md', path: 'README.md', name: 'README.md', description: 'README.md' });
+test('two files with one path in two projects are told apart by the project, and two with one name by the end of their paths', () => {
   const url = '/f/README.md?project=shop';
-  const other = file({ url, name: 'README.md', description: 'README.md', badge: 'Shop', alone: true });
-  const state = openTab(openTab(NO_PANELS, own), other);
-  expect(openTab(state, file({ url: `${url}#L4`, name: 'README.md', badge: 'Shop' })).tabs).toHaveLength(2);
-  strip(state.tabs);
-  expect(tabs()).toEqual(['README.md', 'Shop/README.md']);
-  expect(await tips()).toEqual(['README.md', 'Shop/README.md']);
-});
-
-test('files with one name show the shortest end of their paths that tells them apart; the tip has the whole path', async () => {
-  const at = (path: string) => file({ path, name: path.split('/').pop(), description: path });
+  const own = file({ url: '/f/README.md', path: 'README.md', name: 'README.md' });
+  const theirs = file({ url, name: 'README.md', description: 'README.md', badge: 'Shop', alone: true });
+  const both = withFile(withFile(newPanel(), own), theirs);
+  expect(filesOf(withFile(both, file({ url: `${url}#L4`, name: 'README.md', badge: 'Shop' })))).toHaveLength(2);
+  const labels = (p: ThreadPanel) => nameGroups(p.files.docs)[0].options.map(({ label }) => label);
+  expect(labels(both)).toEqual(['README.md', 'Shop/README.md']);
   const paths = ['src/components/Button/index.tsx', 'src/components/Card/index.tsx', 'src/components/Card/card.tsx'];
-  strip(paths.map(at));
-  expect(tabs()).toEqual(['Button/index.tsx', 'Card/index.tsx', 'card.tsx']);
-  expect(await tips()).toEqual(paths);
+  const three = paths.reduce((p, path) => withFile(p, file({ path, name: path.split('/').pop() })), newPanel());
+  expect(labels(three)).toEqual(['Button/index.tsx', 'Card/index.tsx', 'card.tsx']);
+  expect(nameGroups(three.files.docs)[0].options.map(({ detail }) => detail)).toEqual(paths);
 });
 
-test('the row is a list of tabs and nothing else to a screen reader; a tab says how it is closed', () => {
-  const close = strip([file({ path: 'a.go', name: 'a.go' }), file({ path: 'b.go', name: 'b.go' })]);
-  const list = within(screen.getByRole('tablist', { name: 'Open panels' }));
-  expect(list.getAllByRole('tab')).toHaveLength(2);
-  expect(list.queryAllByRole('button')).toEqual([]);
-  const [first] = list.getAllByRole('tab');
-  const said = document.getElementById(first.getAttribute('aria-describedby') ?? '');
-  expect(said?.textContent).toBe('Delete closes this tab');
-  fireEvent.click(tabClose('b.go')!);
-  expect(close).toHaveBeenCalledExactlyOnceWith('file:b.go');
+test('a closed panel shows until it is out of view, and keeps what was open for its tab', () => {
+  const open = withFile(withOutput(newPanel(), output('1')), file({ path: 'a.go' }));
+  const shut = closePanel(open);
+  expect(shut).toMatchObject({ front: null, drawn: ['terminal', 'files'] });
+  expect(closePanel(shut)).toBe(shut);
+  expect(leavePanel(open)).toBe(open);
+  const gone = leavePanel(shut);
+  expect(gone).toMatchObject({ front: null, drawn: [] });
+  expect(leavePanel(gone)).toBe(gone);
+  expect(showTab(gone, 'files')).toMatchObject({ drawn: ['files'], files: { shown: 'file:a.go' } });
+  expect(beforeWork(showTab(open, 'work'))).toBe('files');
+  expect(beforeWork(showTab(gone, 'work'))).toBeUndefined();
+  expect(drop(open.files, 'file:a.go')).toEqual({ docs: [], shown: null, seen: [] });
+  // One that is away by now leads to the start of the tab.
+  expect(showOpened(open.files, 'file:gone').shown).toBeNull();
 });
 
-test('a closed panel takes no more changes, and what opens next starts its own row', () => {
-  const open = openTab(openTab(NO_PANELS, output('1')), file({ path: 'a.go' }));
-  const closed = closeTabs(open);
-  expect(closeTabs(closed)).toBe(closed);
-  expect(closeTab(closed, 'file:a.go')).toBe(closed);
-  expect(showTab(closed, 'file:a.go')).toBe(closed);
-  expect(closeTab(open, 'file:gone')).toBe(open);
-  expect(openTab(closed, file({ path: 'b.go' })).tabs).toHaveLength(1);
-  // Set aside, they stay for what opens next, and one that goes meanwhile leaves the rest there.
-  const aside = setAside(open);
-  expect(aside.active).toBeNull();
-  expect(setAside(aside)).toBe(aside);
-  expect(openTab(aside, file({ path: 'b.go' })).tabs).toHaveLength(3);
-  expect(bringBack(closeTab(aside, 'file:a.go'))).toMatchObject({ active: 'output:/context', aside: false });
-  expect(closeTab(closeTab(aside, 'file:a.go'), 'output:/context')).toBe(NO_PANELS);
-  expect(bringBack(open)).toBe(open);
-  expect(showTab(open, WORK)).toMatchObject({ active: null, aside: true, focus: 'tab' });
-  expect(showTab(aside, 'file:a.go')).toMatchObject({ active: 'file:a.go', aside: false });
-  expect(closeTab(open, WORK)).toBe(open);
-  expect(closeTabs(aside)).toBe(NO_PANELS);
-  // The last tab at the right gives way to the one before it.
-  expect(closeTab(open, 'file:a.go').active).toBe('output:/context');
-});
-
-test('the tabs of a thread are kept without the page elements that opened them, and those of 32 threads at most', () => {
-  const opened = openTab(NO_PANELS, { ...file({ path: 'a.go' }), opener: document.createElement('a') } as PanelTab);
-  for (let i = 0; i < 40; i++) rememberTabs(`t${i}`, opened);
-  expect([...rememberedTabs.keys()]).toEqual(Array.from({ length: 32 }, (_, i) => `t${i + 8}`));
-  expect(recallTabs('t39').tabs[0]).toMatchObject({ key: 'file:a.go', opener: null });
-  // A closed panel leaves nothing to keep.
-  rememberTabs('t39', closeTabs(opened));
-  expect(rememberedTabs.has('t39')).toBe(false);
-});
-
-test('what a wide window had stands behind what shows in a narrow one, the tabs looked at last while there is room', () => {
-  const paths = ['a', 'b', 'c', 'd', 'e'];
-  const was = showTab(
-    paths.reduce((p, name) => openTab(p, file({ path: name })), NO_PANELS),
-    'file:a',
-  );
-  // Only what shows: a sheet that another one replaced is gone.
-  const now = [output('1'), file({ path: 'c' })].reduce(openTab, NO_PANELS);
-  const joined = joinTabs(now, was);
-  expect(joined.tabs.map((t) => t.key)).toEqual(['file:a', 'file:b', 'file:c', 'file:d', 'file:e']);
-  expect(joined).toMatchObject({ active: 'file:c', seen: ['file:b', 'file:d', 'file:e', 'file:a', 'file:c'] });
-  // A sixth takes the place of the one not looked at for the longest time, as ever.
-  const sixth = joinTabs(openTab(now, output('1')), was).tabs.map((t) => t.key);
-  expect(sixth).toEqual(['file:a', 'file:c', 'file:d', 'file:e', 'output:/context']);
-  expect(joinTabs(NO_PANELS, was)).toBe(was);
+test('a panel is kept without the page elements that opened its files, and those of 32 threads at most', () => {
+  const opened = withFile(newPanel(), { ...file({ path: 'a.go' }), opener: document.createElement('a') });
+  opened.files.docs[0].place.top = 40;
+  for (let i = 0; i < 40; i++) rememberPanel(`t${i}`, opened);
+  expect([...rememberedPanels.keys()]).toEqual(Array.from({ length: 32 }, (_, i) => `t${i + 8}`));
+  const back = recallPanel('t39', true);
+  expect(back.files.docs[0]).toMatchObject({
+    key: fileKey(file({ path: 'a.go' }).target),
+    opener: null,
+    place: { top: 40, held: true },
+  });
+  expect(back).toMatchObject({ front: 'files', drawn: ['files'] });
+  // Where it would cover the thread it stays closed.
+  expect(recallPanel('t39', false)).toMatchObject({ front: null, drawn: [], files: { shown: 'file:a.go' } });
 });

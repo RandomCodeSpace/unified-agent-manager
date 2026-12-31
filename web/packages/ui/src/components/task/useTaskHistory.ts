@@ -20,6 +20,7 @@ import { describeError, isStatus, type HistoryPage, type Item, type SessionDetai
 import { historyPage } from '../../lib/historyArchive';
 import { ACTIVE_ITEMS, boundItems } from '../../lib/historyWindow';
 import { editing } from '../../lib/overlays';
+import { useStore } from '../../lib/page';
 import { mainCall, parentMap } from '../../lib/subagents';
 import { transcriptWindowStart, windowInteractions } from '../../lib/transcript';
 import { isRealUserTurn } from '../../lib/turnState';
@@ -92,7 +93,6 @@ export function useTaskHistory({
   snapshotSeq,
   historyGeneration,
   historyRequest,
-  itemSeq,
   dispatch,
   onHistoryReset,
   scrollerRef,
@@ -106,7 +106,6 @@ export function useTaskHistory({
   snapshotSeq: number;
   historyGeneration: number;
   historyRequest: HistoryRequest | null;
-  itemSeq: number;
   dispatch: (a: Action) => void;
   onHistoryReset: (id: string) => void;
   scrollerRef: RefObject<HTMLElement | null>;
@@ -114,6 +113,7 @@ export function useTaskHistory({
   onClearSince: () => void;
 }) {
   const api = useApi();
+  const store = useStore();
   /** The reader is away from the bottom. */
   const [jump, setJump] = useState(false);
   /** `jump` as last set: a scroll that does not change it must not schedule a render, which would restart a history page's render under way. */
@@ -207,10 +207,6 @@ export function useTaskHistory({
   const readAhead = useRef<{ before: string; page: Promise<HistoryPage | null>; controller: AbortController } | null>(
     null,
   );
-  const latestItemSeq = useRef(itemSeq);
-  useLayoutEffect(() => {
-    latestItemSeq.current = itemSeq;
-  }, [itemSeq]);
   /** The cursor whose page went to the reducer: until that renders, a handler from an earlier render still offers it. */
   const handed = useRef<string | null>(null);
   useLayoutEffect(() => {
@@ -249,7 +245,7 @@ export function useTaskHistory({
       return null;
     }
     const page = await ahead.page;
-    return page && (page.archive || page.seq >= latestItemSeq.current) ? page : null;
+    return page && (page.archive || page.seq >= store.now().itemSeq) ? page : null;
   }
 
   useEffect(() => {
@@ -512,6 +508,8 @@ export function useTaskHistory({
       id = session.id;
     return () => {
       const place = returning.current ?? (el && !atBottom.current ? placeOf(el) : undefined);
+      // A thread that stayed ready goes back to it too: the conversation can have another width by then.
+      returning.current = place;
       if (place) places.set(id, place);
       else places.delete(id);
     };

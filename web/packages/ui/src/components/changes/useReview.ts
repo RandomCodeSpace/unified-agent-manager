@@ -126,8 +126,9 @@ export function useReview(session: SessionSummary) {
   const [sendNote, setSendNote] = useState<{ tone: 'error' | 'info'; text: string } | null>(null);
   // A retry of the same batch reuses its request ID, so the service never takes it twice.
   const pendingSend = useRef<{ text: string; id: string } | null>(null);
-  const sendComments = () => {
-    const batch = now().comments;
+  /** Sends the comments that wait, or only the one that is being written. */
+  const sendComments = (only?: ReviewComment) => {
+    const batch = only ? [only] : now().comments;
     // They went from another window.
     if (!batch.length) return updateReview((r) => r);
     const text = commentsMessage(batch);
@@ -139,20 +140,30 @@ export function useReview(session: SessionSummary) {
       .prompt(session.id, text, pendingSend.current.id, 'queue')
       .then((sub) => {
         if (sub.status !== 'accepted' && sub.status !== 'queued') {
-          setSendNote({ tone: 'error', text: sub.error || 'The thread did not take the comments.' });
+          setSendNote({
+            tone: 'error',
+            text: sub.error || `The thread did not take the ${batch.length === 1 ? 'comment' : 'comments'}.`,
+          });
           return;
         }
         pendingSend.current = null;
-        const sent = new Set(batch.map((c) => c.id));
-        updateReview((r) => ({ ...r, comments: r.comments.filter((c) => !sent.has(c.id)) }));
+        // Words that came while it went are not sent, so their field stays.
+        const sent = new Map(batch.map((c) => [c.id, c.body.trim()]));
+        const stays = (c: ReviewComment) => sent.get(c.id) !== c.body.trim();
+        updateReview((r) => ({ ...r, comments: r.comments.filter(stays), drafts: r.drafts.filter(stays) }));
         setSendNote({
           tone: 'info',
           text:
-            sub.status === 'queued' ? 'Comments queued: they go out after this turn.' : 'Comments sent to the thread.',
+            sub.status === 'queued'
+              ? `${batch.length === 1 ? 'Comment queued: it goes' : 'Comments queued: they go'} out after this turn.`
+              : `${batch.length === 1 ? 'Comment' : 'Comments'} sent to the thread.`,
         });
       })
       .catch((e: unknown) => {
-        setSendNote({ tone: 'error', text: `Could not send the comments: ${describeError(e)}` });
+        setSendNote({
+          tone: 'error',
+          text: `Could not send the ${batch.length === 1 ? 'comment' : 'comments'}: ${describeError(e)}`,
+        });
       })
       .finally(() => setSending(false));
   };
@@ -167,6 +178,31 @@ export function useReview(session: SessionSummary) {
     (id: string) => updateReview((r) => ({ ...r, comments: r.comments.filter((c) => c.id !== id) })),
     [updateReview],
   );
-  const viewed = (f: ChangeFile) => viewState(review, f);
-  return { viewed, comments, drafts, toggleViewed, addComment, removeComment, sending, sendNote, sendComments };
+  /** It is written again: its field opens with its text. */
+  const editComment = useCallback(
+    (id: string) =>
+      updateReview((r) => ({
+        ...r,
+        comments: r.comments.filter((c) => c.id !== id),
+        // With a new name it is a new field, which takes the focus.
+        drafts: [
+          ...r.drafts.filter(written),
+          ...r.comments.filter((c) => c.id === id).map((c) => ({ ...c, id: newRequestId() })),
+        ],
+      })),
+    [updateReview],
+  );
+  const viewed = useCallback((f: ChangeFile) => viewState(review, f), [review]);
+  return {
+    viewed,
+    comments,
+    drafts,
+    toggleViewed,
+    addComment,
+    editComment,
+    removeComment,
+    sending,
+    sendNote,
+    sendComments,
+  };
 }

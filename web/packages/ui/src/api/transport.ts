@@ -1,16 +1,10 @@
 import { streamSse } from '../lib/commandRunner.ts';
-import {
-  PREVIEW_BYTES,
-  previewMetadata,
-  readTextPreview,
-  type PreviewMetadata,
-  type TextPreview,
-} from '../lib/preview.ts';
+import type { PreviewMetadata, TextPreview } from '../lib/preview.ts';
 import { foregroundRead } from '../lib/reads.ts';
 import type { BodyReference } from './types-events.ts';
 import type { Attachment } from './types-platform.ts';
 import type { CommandRun, CommandRunEvent } from './types-session.ts';
-import type { GitPending, Upload } from './types-workspace.ts';
+import type { GitPending, Uncommitted, Upload } from './types-workspace.ts';
 
 /** How long a prompt waits for the service to take it (it answers once the message is sent or queued). */
 export const PROMPT_TIMEOUT_MS = 30_000;
@@ -66,6 +60,15 @@ export function unsavedRefusal(e: unknown): { pending: GitPending; paths: string
   const p = e.body.git_pending as Partial<GitPending> | undefined;
   const paths = Array.isArray(e.body.refs) ? e.body.refs.filter((r): r is string => typeof r === 'string') : [];
   return { pending: { uncommitted: Number(p?.uncommitted) || 0, unpushed: Number(p?.unpushed) || 0 }, paths };
+}
+
+/** The files not committed over which the service refused to settle, to archive or to remove a worktree; null for any other failure. An older service says only how many there are. */
+export function uncommittedRefusal(e: unknown): Uncommitted | null {
+  const code = errorCode(e);
+  if (!isStatus(e, 409) || (code !== 'unsaved_work' && code !== 'worktree_unsaved')) return null;
+  const { uncommitted, refs } = e.body as { uncommitted?: Uncommitted; refs?: string[] };
+  const total = code === 'unsaved_work' ? unsavedRefusal(e)?.pending.uncommitted : Number(refs?.[0]);
+  return uncommitted ?? { total: total || 0, files: [] };
 }
 
 export function describeError(e: unknown): string {
@@ -283,6 +286,8 @@ export function createTransport() {
     return foregroundRead(
       () =>
         bounded(cancelled, async (signal) => {
+          // With the first file: the page starts without it.
+          const { PREVIEW_BYTES, previewMetadata, readTextPreview } = await import('../lib/preview.ts');
           const request = async (method: 'HEAD' | 'GET'): Promise<Response> => {
             let response: Response;
             try {

@@ -245,6 +245,15 @@ func TestTreeListsOneFolderFoldersFirstWithoutLinks(t *testing.T) {
 	if dot, err := tree("."); err != nil || !slices.Equal(dot, got) {
 		t.Fatalf("dot = %v, %v; want %v", dot, err, got)
 	}
+	list, err := m.Tree(context.Background(), sum.ID, "")
+	noErr(t, err)
+	for _, f := range list.Files {
+		info, err := os.Lstat(filepath.Join(sum.Workdir, f.Path))
+		noErr(t, err)
+		if want := info.Size(); f.Type == "directory" && f.Size != 0 || f.Type == "file" && f.Size != want {
+			t.Fatalf("size of %s = %d; the file has %d", f.Path, f.Size, want)
+		}
+	}
 	got, err = tree("src")
 	if want := []string{"src/util:directory", "src/main.go:file"}; err != nil || !slices.Equal(got, want) {
 		t.Fatalf("src = %v, %v; want %v", got, err, want)
@@ -273,7 +282,7 @@ func TestTreeListsOneFolderFoldersFirstWithoutLinks(t *testing.T) {
 	}
 
 	m, _, sum, _ = composerTask(t, t.TempDir())
-	list, err := m.Tree(context.Background(), sum.ID, "")
+	list, err = m.Tree(context.Background(), sum.ID, "")
 	if err != nil || len(list.Files) != 0 || !strings.Contains(list.Reason, "not in a Git working tree") {
 		t.Fatalf("non-git tree = %+v, %v", list, err)
 	}

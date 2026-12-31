@@ -30,7 +30,7 @@ import type { WorkCounts, WorkSection } from '../StatusLine';
 import type { LiveDock } from '../transcript/liveLine';
 import { sameOutsideTranscript } from '../../state/same';
 import { type Pending } from '../Attachments';
-import { type CommandOutput } from '../CommandOutput';
+import { type CommandOutput } from '../../lib/commandOutput';
 import { type Editing } from '../EditResend';
 
 /** Why the send button and the execution mode wait while the Thread starts. */
@@ -274,12 +274,13 @@ export interface ComposerTask {
 
 /**
  * Text for the message box, one per press (`n`): the start of a reply ("Tell the agent why" after a Deny), or, with
- * `how`, text selected in a reply (QuoteBar), to quote in the message or to ask aside about.
+ * `how`, text selected in a reply (QuoteBar), to quote in the message or to ask aside about, or text that goes after the
+ * draft as it is (a command with its output).
  */
 export interface Fill {
   text: string;
   n: number;
-  how?: 'quote' | 'aside';
+  how?: 'quote' | 'aside' | 'text';
 }
 
 export interface ComposerProps {

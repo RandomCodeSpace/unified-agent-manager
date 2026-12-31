@@ -61,6 +61,21 @@ test("skills loaded replace the selected Thread's list and ignore older frames",
   assert.equal(update(state, { ...event, seq: 10, skills_loaded: [] }), state);
 });
 
+test('a files event says when the files of the open Thread changed; older frames and other Threads change nothing', () => {
+  let state = {
+    ...initialState,
+    selectedId: 'task',
+    snapshotSeq: 10,
+    detailSeq: 10,
+    detail: { id: 'task', open: true, items: [] },
+  };
+  const event = { name: 'files', seq: 11, session_id: 'task', files_at: '2026-12-31T00:00:01Z' };
+  assert.equal(update(state, { ...event, session_id: 'other' }), state);
+  state = update(state, event);
+  assert.equal(state.detail.files_at, event.files_at);
+  assert.equal(update(state, { ...event, seq: 9, files_at: '2026-12-31T00:00:00Z' }), state);
+});
+
 test('a gitlab event has the selected Thread read its pipeline again; older frames and other Threads change nothing', () => {
   let state = {
     ...initialState,

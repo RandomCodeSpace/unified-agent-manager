@@ -3,6 +3,7 @@
 // draft and an answer that is not sent live in lib/drafts.ts and in their forms.
 
 const caches = new Set<Map<string, unknown>>();
+const listeners = new Set<(id?: string) => void>();
 /** The last Threads that were removed: one still on screen writes its place as it goes. */
 const removed = new Set<string>();
 
@@ -30,14 +31,19 @@ export function keptMap<T>(limit: number, keep: (value: T) => boolean = () => fa
   return map;
 }
 
-/** A Thread was removed: every cache lets go of what it held of it. */
-export function forgetThread(id: string) {
+/** Calls `tell` with the Thread or the Project that was removed, and with none after a sign-out. */
+export const whenForgotten = (tell: (id?: string) => void) => void listeners.add(tell);
+
+/** A Thread or a Project was removed: every cache lets go of what it held of it. */
+export function forget(id: string) {
   removed.add(id);
   if (removed.size > 100) removed.delete(removed.keys().next().value!);
   for (const map of caches) for (const [key, value] of map) if (threadOf(key, value) === id) map.delete(key);
+  for (const tell of listeners) tell(id);
 }
 
 /** Signed out: nothing of any Thread stays. */
 export function clearKept() {
   for (const map of caches) map.clear();
+  for (const tell of listeners) tell();
 }

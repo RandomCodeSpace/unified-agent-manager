@@ -38,7 +38,7 @@ const onPhone = () => {
   );
 };
 
-const MIDDLE = ['Changes', 'Run again', 'Open on the web', 'Export as Markdown'];
+const MIDDLE = ['Changes', 'Files', 'Run again', 'Open on the web', 'Export as Markdown'];
 
 test.each<[string, Partial<SessionSummary>, string[]]>([
   ['finished', {}, ['Pin', 'Rename', ...MIDDLE, 'Settle', 'Archive']],
@@ -111,7 +111,7 @@ test('on a phone the menu always has what the work column holds: the row above t
   // That row opens the same things here.
   await screen.findByRole('button', { name: COUNT.links });
   const menu = await openMenu(user, 'Thread actions');
-  expect(menu.getByRole('menuitem', { name: 'Published pages 2' })).toBeTruthy();
+  expect(menu.getByRole('menuitem', { name: /^Files/ }).textContent).toContain('2 pages');
   // Within each part; the parts themselves are flex boxes, which a browser reads apart.
   expect(menu.getAllByRole('menuitem').flatMap((row) => [...row.children].flatMap(joinedWords))).toEqual([]);
 });

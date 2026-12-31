@@ -9,7 +9,7 @@ import {
 import { useCallback, useContext, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { codeLines, type CodeLine } from '../lib/codeLines';
 import type { LensChange } from '../lib/lens';
-import { markPlace, PlaceContext, placeName, type PanelPlace } from '../lib/panelTabs';
+import { markPlace, PlaceContext, placeName, type PanelPlace } from '../lib/threadPanel';
 import { useHighlighter } from './common/codeBlock';
 
 /** The highlight.js name for a path: its extension, or the whole name for `Makefile` and the like. */
@@ -61,7 +61,7 @@ export function CodeView({
 }: Readonly<{
   path: string;
   text: string;
-  variant?: 'well' | 'plain';
+  variant?: 'well' | 'plain' | 'sheet';
   /** A cited line: marked, and scrolled to in place of the change in view. */
   line?: number;
   changes?: readonly LensChange[];
@@ -115,7 +115,7 @@ export function CodeView({
   }, [asked, place, changes]);
   return (
     <CodeFiles
-      label={path}
+      label="File text"
       heads={false}
       variant={variant}
       className="min-h-64 flex-1"

@@ -123,6 +123,8 @@ var uamRouteExclusions = map[string]string{
 	"DELETE /api/sessions/{id}/file-grants/{grant_id}":          "shares files outside sign-in",
 	"POST /api/sessions/{id}/files/resolve":                     "a read in a POST body; agents read files directly",
 	"POST /api/sessions/{id}/changes/revert":                    "discards work; agents use their own git and edit tools",
+	"POST /api/sessions/{id}/changes/undo":                      "takes back the owner's revert",
+	"GET /api/sessions/{id}/uncommitted":                        "names files for the owner's question; agents use git status",
 	"POST /api/sessions/{id}/git/init":                          "agents use git in their shell",
 	"POST /api/sessions/{id}/git/branch":                        "agents use git in their shell",
 	"POST /api/sessions/{id}/aside":                             "the owner's side question to a Utility model",

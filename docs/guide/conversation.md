@@ -132,8 +132,7 @@ when it has something.
 - **Commands** has the commands that run in the background. Select the word **Commands**
   to see all of them. The square on a running command stops it, after a question.
 
-While a file, Changes or another panel is open, the column is the tab **Work**
-beside it. See [[#Side panels]].
+While the panel is open, the column is its tab **Work**. See [[#Side panels]].
 
 The panel button in the header closes and opens the column. When the column is
 closed, or on a phone, the line above the message box counts the same things,
@@ -212,8 +211,8 @@ style sheets, scripts and images. UAM does not open files of `.git`, files with
 credentials such as `.env`, or files of the worktrees of other Threads.
 
 A preview shows the file as it is now, also from an old reply. It has the first
-64 KiB. **Open in new tab** and **Download** give the whole file. Markdown and
-HTML have a **Preview** and a **Source**.
+64 KiB. **Open in new tab** and **Download** in the **…** menu give the whole file.
+Markdown and HTML have a **Preview** and a **Source**.
 
 **Open an HTML file only if you trust who wrote it.** It has no access to
 your UAM sign-in. A script in a page from the Thread's folder can share the
@@ -513,27 +512,26 @@ the checks in the work column, or open **Changes → Evidence**.
 
 ## Side panels
 
-Changes, a file, an output and pages open in a panel at the right. Drag
-the line beside the panel to change its width. A double click resets it.
+The panel at the right has four tabs that are always there. Drag the line beside
+the panel to change its width. A double click resets it. The button with the two
+arrows shows the panel in the full width, and Escape brings the Thread back.
 
-Each open thing has a tab, and it stays where you left it until you load the page
-again. A Thread keeps up to five tabs: a sixth replaces the one you did not look
-at for the longest time. **×** on a tab closes that tab, and **X** at the right end
-closes them all. A narrow window has no tabs and shows the last one.
+- **Work** is the [[#Work column]]. It has the number of finished todos, such as
+  **3/8**. The panel button in the header goes to **Work** and back to the last tab.
+- **Changes** has [[guide/git-and-gitlab#Changes|the changed files]].
+- **Files** has the files of the Thread's folder and its published pages. An open
+  file or page has its name at the top. Select the name to go to another open one.
+  The arrow before it goes back to the list. **Files** keeps up to five open: a sixth
+  replaces the one that you did not look at for the longest time.
+- **Terminal** has your [[guide/approvals-and-safety#Terminal|terminal]] and the
+  outputs of commands. Select the name at the top to go to another output. A teal dot
+  on the tab says that your command runs.
 
-The first tab is **Work**, with the number of finished todos, such as **3/8**. It
-shows the [[#Work column]] in the panel. What you open from there gets a tab beside
-it. The panel button in the header goes to **Work** and back to the last tab.
-**Work** has no **×** and is not one of the five. It is not there when the work
-column has nothing to show. Then one open thing has no tab.
-
-When you close the last tab, the work column is at its place again. If you closed
-the column before, it stays closed, but **Work** is still a tab while something is
-open.
-
-A page behind another tab rests: it makes no sound, and it goes on when you come
-back to it.
+Each tab stays where you left it until you load the page again. **X** at the right
+end closes the panel, and the work column is at its place again. A page behind another
+tab makes no sound. It goes on when you come back to it. A narrow window has no tabs
+and shows the last one.
 
 On a phone, Back closes the panel first. The next Back leaves the Thread.
-Back also closes an open menu, and it goes from a file that you opened in
-Changes, or from a page of Settings, to the list.
+Back also closes an open menu and the list of files in Changes, and it goes from a
+page of Settings to the list.

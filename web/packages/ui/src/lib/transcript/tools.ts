@@ -259,14 +259,6 @@ export function changePaths(t: ToolCall): string[] {
   return path ? [path] : [];
 }
 
-/** Completed calls of a tool that changes files, so far in the Task; a rise means the Changes count may be stale. */
-export function completedChanges(items: readonly Item[]): number {
-  let n = 0;
-  for (const it of items)
-    if (it.kind === 'tool' && it.tool?.status === 'completed' && CHANGE_TOOLS.includes(it.tool.name.toLowerCase())) n++;
-  return n;
-}
-
 /** A command that runs tests: its step says "Running tests". */
 const TESTS =
   /(?:^|[\s/])(?:test|tests|pytest|jest|vitest|mocha|rspec|phpunit|ctest)(?:\s|$)|\b(?:go|cargo|npm|pnpm|yarn|bun|dotnet|mvn|gradle) (?:run )?test\b/i;

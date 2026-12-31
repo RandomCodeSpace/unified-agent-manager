@@ -19,7 +19,7 @@ import {
   type Model,
 } from './harness';
 import { addMockModels, autopilotOn, keepSettings, openSettings } from './settings-helpers';
-import { startWorktreeThread } from './workspace-helpers';
+import { changeList, changeRow, diffLine, startWorktreeThread } from './workspace-helpers';
 
 const PHONE = { width: 390, height: 844 };
 const TOUCH = 44;
@@ -350,28 +350,26 @@ test.describe('to a finger', () => {
     await page.setViewportSize(PHONE);
     await page.getByRole('button', { name: 'Thread actions' }).tap();
     await page.getByRole('menuitem', { name: /^Changes/ }).tap();
-    const file = page.getByRole('dialog', { name: 'Changes' }).getByRole('region', { name: 'README.md' });
-    const removed = file.getByRole('row', { name: /− removed # Fixture$/ });
-    const added = file.getByRole('row', { name: /\+ added # Edited$/ });
-    // Line numbers are drawn from data-nd-n, so copying the code omits them.
+    const file = page.getByRole('dialog', { name: 'Changes' }).getByRole('group', { name: 'README.md', exact: true });
+    const removed = diffLine(file, 'removed', '# Fixture');
+    const added = diffLine(file, 'added', '# Edited');
+    // The numbers are drawn from an attribute, so copying the code omits them.
     const numbers = (row: Locator) =>
-      row
-        .locator('[data-nd-n]:visible')
-        .evaluateAll((cells) => cells.map((c) => getComputedStyle(c, '::before').content));
-    await expect.poll(() => numbers(removed)).toEqual(['"1"']);
-    expect(await numbers(added)).toEqual(['"1"']);
-    const cell = (await added.getByRole('button', { name: 'Comment on line 1' }).boundingBox())!;
-    expect(cell.width).toBeLessThan(40);
-    await added.locator('[data-nd-text]').tap({ position: { x: 200, y: 8 } });
-    await expect(file.getByRole('textbox')).toBeVisible();
-
-    // At 481 px the two number columns must both be visible.
-    await page.setViewportSize({ width: 481, height: 844 });
-    await expect(added.locator('.nd-diff-old:visible, .nd-diff-new:visible')).toHaveCount(2);
+      row.getByRole('button').evaluateAll((cells) => cells.map((c) => getComputedStyle(c, '::after').content));
+    // One number, also in a wider window: the old one for a line that is gone.
+    for (const width of [PHONE.width, 481]) {
+      await page.setViewportSize({ ...PHONE, width });
+      await expect.poll(() => numbers(removed)).toEqual(['"1"']);
+      expect(await numbers(added)).toEqual(['"1"']);
+      await expect(removed.getByRole('button', { name: 'Comment on removed line 1' })).toBeVisible();
+    }
+    // The whole line is the target, not only its number.
+    await added.locator('.nd-listing-text').tap({ position: { x: 200, y: 8 } });
+    await expect(file.getByRole('textbox', { name: 'Comment on line 1' })).toBeVisible();
   });
 });
 
-test('at 200% zoom the list of Changes keeps its place over the open file', async ({
+test('at 200% zoom the list of the changed files opens over the lines, and gives them their place back', async ({
   page,
   project,
   model,
@@ -383,15 +381,12 @@ test('at 200% zoom the list of Changes keeps its place over the open file', asyn
   await page.getByRole('button', { name: 'Thread actions' }).click();
   await page.getByRole('menuitem', { name: /^Changes/ }).click();
   const sheet = page.getByRole('dialog', { name: 'Changes' });
-  const file = sheet.getByRole('region', { name: 'README.md' });
-  await expect(file).toBeVisible();
-  const list = sheet.getByRole('navigation', { name: 'Changed files' }).locator('xpath=..');
-  await expect
-    .poll(async () => {
-      const box = (await list.boundingBox())!;
-      return Math.round((await file.boundingBox())!.y - (box.y + box.height));
-    })
-    .toBeGreaterThanOrEqual(0);
+  const file = sheet.getByRole('group', { name: 'README.md', exact: true });
+  await expect(diffLine(file, 'added', '# Edited')).toBeInViewport({ ratio: 1 });
+  await changeList(sheet);
+  await expect(changeRow(sheet, 'README.md')).toBeInViewport({ ratio: 1 });
+  await changeRow(sheet, 'README.md').click();
+  await expect(diffLine(file, 'added', '# Edited')).toBeInViewport({ ratio: 1 });
 });
 
 test('in forced colours a control shows whether it is on, chosen, highlighted, disabled or focused', async ({

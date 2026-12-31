@@ -1,13 +1,10 @@
-// What UAM adds to Nodaic's panel at the right of a Thread: the wide state, and which Esc closes it.
+// The panel at the right of a Thread as a whole: its width, and which Esc closes it.
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { expect, test } from 'vitest';
 import { composer, openFromMenu, openTask, wide } from './render';
 
 const panel = () => screen.getByRole('complementary', { name: 'Changes' });
 const handle = () => screen.getByRole('separator', { name: 'Changes' });
-/** The place of the panel, which says whether it is wide for now. */
-const isWide = () => panel().parentElement!.hasAttribute('data-wide');
-
 async function openPanel() {
   wide();
   const rendered = await openTask('t1');
@@ -16,45 +13,45 @@ async function openPanel() {
   return rendered;
 }
 
-test('widen and restore are temporary, and a divider edit takes over while wide', async () => {
+test('the line of the panel changes its width, also with the keys, and the browser keeps it', async () => {
   const { user } = await openPanel();
   // happy-dom lays nothing out: the panel is 500px wide, in a part of the page of 1280px.
   panel().getBoundingClientRect = () => new DOMRect(0, 0, 500, 900);
   Object.defineProperty(panel().closest('.nd-workspace-area'), 'clientWidth', { configurable: true, value: 1280 });
-  expect(isWide()).toBe(false);
-  await user.click(screen.getByRole('button', { name: 'Widen details' }));
-  expect(isWide()).toBe(true);
-  expect(localStorage.getItem('uam.thread:panel')).toBeNull();
-  await user.click(screen.getByRole('button', { name: 'Restore details width' }));
-  expect(isWide()).toBe(false);
-  await user.click(screen.getByRole('button', { name: 'Widen details' }));
-  // A press on the divider changes nothing.
   const line = handle();
   line.setPointerCapture = () => {};
   line.hasPointerCapture = () => false;
+  // A press on it alone changes nothing.
   fireEvent.pointerDown(line, { pointerId: 1, button: 0, clientX: 640 });
   fireEvent.pointerUp(line, { pointerId: 1, clientX: 640 });
-  expect(isWide()).toBe(true);
   expect(localStorage.getItem('uam.thread:panel')).toBeNull();
   fireEvent.keyDown(line, { key: 'ArrowRight' });
-  expect(isWide()).toBe(false);
   expect(localStorage.getItem('uam.thread:panel')).toBe('484');
-  expect(screen.getByRole('button', { name: 'Widen details' })).toBeTruthy();
+  // It is one width for all of its tabs.
+  await user.click(screen.getByRole('tab', { name: 'Files' }));
+  expect(screen.getByRole('separator', { name: 'Files' })).toBe(line);
+  expect(localStorage.getItem('uam.thread:panel')).toBe('484');
 });
 
-test('a panel that closes while wide opens at its own width again, and a narrow window has no wide state', async () => {
+test('full width ends as the panel closes, and as the window has no room for the button', async () => {
   const { user } = await openPanel();
-  await user.click(screen.getByRole('button', { name: 'Widen details' }));
-  await user.click(screen.getByRole('button', { name: 'Close changes' }));
-  await waitFor(() => expect(screen.queryByRole('complementary', { name: 'Changes' })).toBeNull());
+  await user.click(screen.getByRole('button', { name: 'Full width' }));
+  await user.click(screen.getByRole('button', { name: 'Close the panel' }));
+  await waitFor(() => expect(screen.queryByRole('tab')).toBeNull());
   await openFromMenu(user, /^Changes/);
-  await screen.findByRole('complementary', { name: 'Changes' });
-  await waitFor(() => expect(isWide()).toBe(false));
-  expect(screen.getByRole('button', { name: 'Widen details' })).toBeTruthy();
-  wide(900);
+  await screen.findByRole('tab', { name: /^Changes/ });
+  // Over the page in a window of 1000px, too.
+  wide(1000);
   fireEvent(window, new Event('resize'));
   await screen.findByRole('dialog', { name: 'Changes' });
-  expect(screen.queryByRole('button', { name: /^(Widen details|Restore details width)$/ })).toBeNull();
+  await user.click(screen.getByRole('button', { name: 'Full width' }));
+  expect(screen.getByRole('button', { name: 'Show beside the thread, Esc' })).toBeTruthy();
+  await user.keyboard('{Escape}');
+  expect(await screen.findByRole('button', { name: 'Full width' })).toBeTruthy();
+  wide(900);
+  fireEvent(window, new Event('resize'));
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Full width' })).toBeNull());
+  expect(screen.getByRole('dialog', { name: 'Changes' })).toBeTruthy();
 });
 
 test('Ctrl+B leaves the sidebar alone while the panel lies over the page', async () => {
@@ -75,8 +72,8 @@ test('Ctrl+B leaves the sidebar alone while the panel lies over the page', async
 test('Esc closes the panel from inside it or with nothing focused, and not from the message field', async () => {
   const { user } = await openPanel();
   const open = () => screen.queryByRole('complementary', { name: 'Changes' });
-  const close = within(panel()).getByRole('button', { name: 'Close changes' });
-  expect(close.title).toBe('Close changes (Esc)');
+  const close = within(panel()).getByRole('button', { name: 'Close the panel' });
+  expect(close.title).toBe('Close the panel (Esc)');
   composer().focus();
   await user.keyboard('{Escape}');
   expect(open()).not.toBeNull();

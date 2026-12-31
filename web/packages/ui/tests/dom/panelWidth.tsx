@@ -1,14 +1,10 @@
 import { Workspace } from '@nodaic/ui';
-import { useMemo, useState, type ReactNode } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import { PanelFrameContext } from '../../src/components/ui/side-panel';
 
-/** What the frame around the panels (task/ThreadFrame.tsx) gives to the panel in it: it can be wider, and `end`. */
+/** What the frame around the panel (task/ThreadFrame.tsx) gives to a tab in it: `end`, in the line at its top. */
 export function PanelWidth({ end = null, children }: { end?: ReactNode; children: ReactNode }) {
-  const [wide, setWide] = useState(false);
-  const frame = useMemo(
-    () => ({ tabbed: false, width: { wide, toggleWide: () => setWide((w) => !w) }, end }),
-    [wide, end],
-  );
+  const frame = useMemo(() => ({ tabbed: false, end }), [end]);
   return <PanelFrameContext value={frame}>{children}</PanelFrameContext>;
 }
 

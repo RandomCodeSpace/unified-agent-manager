@@ -478,7 +478,7 @@ test("a call's row keeps the time its requests waited for the owner apart from i
 });
 
 test('an apply_patch call changes every file its patch names, framed loosely or not', async () => {
-  const { completedChanges, patchPaths } = await import('../src/lib/transcript.ts');
+  const { patchPaths } = await import('../src/lib/transcript.ts');
   const patch =
     '*** Begin Patch\n*** Add File: new.ts\n+x\n*** Update File: a.ts\n*** Move to: b.ts\n@@\n-x\n+y\n*** Delete File: old.ts\n*** End Patch';
   assert.deepEqual([...patchPaths(patch)], ['new.ts', 'a.ts', 'b.ts', 'old.ts']);
@@ -500,7 +500,6 @@ test('an apply_patch call changes every file its patch names, framed loosely or 
     edit('c1', 'a.ts'),
   );
   assert.deepEqual(changedFiles(turn), ['new.ts', 'a.ts', 'b.ts', 'old.ts', 'z.ts']);
-  assert.equal(completedChanges(turn.map((e) => e.item)), 3);
   assert.equal(toolKind('apply_patch'), 'file');
 });
 

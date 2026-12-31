@@ -11,9 +11,10 @@ const quoted = (text: string) =>
     .map((line) => (line.trim() ? `> ${line.trimEnd()}` : '>'))
     .join('\n');
 
-const after = (before: string, quote: string) => `${before.trim() ? `${before.trimEnd()}\n\n` : ''}${quote}\n\n`;
+/** The draft with a text after it, and room to go on. */
+export const after = (before: string, text: string) => `${before.trim() ? `${before.trimEnd()}\n\n` : ''}${text}\n\n`;
 
-/** The draft with the quote after it, and room to go on. */
+/** The draft with the text after it, quoted. */
 export const withQuote = (draft: string, text: string) => after(draft, quoted(text));
 
 /** A side question about the text; one that is being typed takes it too. */

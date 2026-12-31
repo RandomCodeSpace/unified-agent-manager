@@ -65,7 +65,7 @@ test('a Critique turn names its route in its details, its reviewing phase on its
   const route = await waitFor(() => screen.getByText('Fusion High · Critique · 2 models'));
   expect(route.getAttribute('title')).toMatch(/^Using Critique/);
   expect(screen.queryByRole('region', { name: /at work$/ })).toBeNull();
-  expect(await screen.findByRole('button', { name: /^Critic reviewing.*the steps$/, expanded: true })).toBeTruthy();
+  expect(await screen.findByRole('button', { name: /^Critic reviewing/, expanded: true })).toBeTruthy();
 });
 
 test('a Fusion Thread with no agents keeps a Fusion steps row that opens the agents sheet', async () => {

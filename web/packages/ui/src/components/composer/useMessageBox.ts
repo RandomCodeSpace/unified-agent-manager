@@ -97,12 +97,12 @@ export function useFill({ text, caret, textarea, put }: MessageBoxState, given: 
   }, [fill?.n]);
 }
 
-/** Text selected in a reply, once per press: a quote in the message, or the start of a side question. A box that is sending takes it after. */
+/** Text for the message from elsewhere on the page, once per press: a quote, the start of a side question, or as it is. A box that is sending takes it after. */
 export function useQuote(
   { textarea }: MessageBoxState,
   fill: ComposerProps['fill'],
   busy: boolean,
-  take: { quote: (text: string) => void; aside: (text: string) => void },
+  take: Record<NonNullable<Fill['how']>, (text: string) => void>,
 ) {
   const taken = useRef(fill?.n);
   const put = useEffectEvent((given: Fill) => {

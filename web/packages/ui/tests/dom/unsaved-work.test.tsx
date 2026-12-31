@@ -22,12 +22,12 @@ describe("a Thread's own changes", () => {
     const button = row(inP1.id);
     expect(button.textContent).not.toMatch(/changed/);
     await user.hover(button);
-    const tip = await waitFor(() => {
-      const text = document.querySelector('[role="tooltip"]')?.textContent;
-      expect(text).toBeTruthy();
-      return text!;
-    });
-    expect(tip).toContain(`${mine} ${mine === 1 ? 'file' : 'files'} changed`);
+    // The facts come with code that the page loads after its start.
+    await waitFor(() =>
+      expect(document.querySelector('[role="tooltip"]')?.textContent).toContain(
+        `${mine} ${mine === 1 ? 'file' : 'files'} changed`,
+      ),
+    );
     expect(document.querySelector('nav[aria-label="Threads"]')!.textContent).not.toMatch(/not committed|not pushed/);
   });
 

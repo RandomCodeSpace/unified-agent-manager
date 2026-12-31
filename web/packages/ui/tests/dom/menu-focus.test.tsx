@@ -33,7 +33,7 @@ const beside = () => {
 test.each<[string, string, () => void, string | RegExp, string?]>([
   ['Changes, beside the conversation', 't-chart', beside, /^Changes/],
   ['Changes, as a sheet', 't-chart', () => {}, /^Changes/],
-  ['Published pages, on a phone', 't-chart', () => (onPhone(), seed('t-chart', { artifacts: 2 })), /^Published/],
+  ['Files, on a phone', 't-chart', () => (onPhone(), seed('t-chart', { artifacts: 2 })), /^Files/],
   ['the second run', 't3', () => {}, 'With another model…', 'Run again'],
   ['Ship', 't-chart', () => seed('t-chart', { branch: 'uam/chart', ship_base: 'main' }), 'Ship…'],
   ['Delete', 't12', () => {}, 'Delete'],

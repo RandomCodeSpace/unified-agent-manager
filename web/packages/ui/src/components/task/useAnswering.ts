@@ -6,31 +6,33 @@ import type { Interaction, SessionDetail } from '../../api';
 import { autopilotAction } from '../../lib/composer';
 import { sameData } from '../../lib/sameProps';
 import { awaitsUser } from '../../lib/transcript';
+import { useLeave } from '../../lib/visit';
 import type { Asking, Requests } from '../Composer';
 
 export function useAnswering({
   session,
   autopilotOffered,
-  setSinceMark,
+  clearSince,
   onInteractionUpdate,
 }: {
   session: SessionDetail;
   /** While the Autopilot setting is off a plan offers no autopilot action (the service refuses one); a recommended one then recommends nothing. */
   autopilotOffered: boolean;
-  setSinceMark: (mark: undefined) => void;
+  clearSince: () => void;
   onInteractionUpdate: (sessionId: string, i: Interaction) => void;
 }) {
   // The owner's last reply from here, until they work on in this Thread: then the way to the next one that waits shows.
   const [replied, setReplied] = useState(false);
   const workOn = useCallback(() => setReplied(false), []);
+  useLeave(workOn);
   // An answer starts a new turn: "Since you left" is about the visit before it.
   const onAnswered = useCallback(
     (i: Interaction) => {
-      setSinceMark(undefined);
+      clearSince();
       setReplied(true);
       onInteractionUpdate(session.id, i);
     },
-    [onInteractionUpdate, session.id, setSinceMark],
+    [onInteractionUpdate, session.id, clearSince],
   );
   const { permissions, questions, plan: plans } = session.capabilities;
   // The same list while each request in it is the same one, so a frame that changes something else draws no form again.

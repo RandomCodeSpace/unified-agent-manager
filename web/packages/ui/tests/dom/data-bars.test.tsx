@@ -13,17 +13,15 @@ vi.mock('../../src/lib/table-visual', async (importOriginal) => {
 
 const source =
   '| package | year | requests |\n|---|---:|---:|\n| router | 2024 | 48,210 |\n| auth | 2025 | 31,904 |\n| search | 2025 | 0 |\n| health | 2026 | 864 |';
-/** Each body row's cells as [text, width of the bar's filled part or null]. A bar is a track and its filled part. */
+/** How far the bar of a cell goes, or null. Nodaic draws it as the ground of the cell, so it is nothing that is read. */
+const bar = (cell: Element) =>
+  cell.hasAttribute('data-nd-share') ? (cell as HTMLElement).style.getPropertyValue('--nd-share-to') : null;
+/** Each body row's cells as [text, end of the bar or null]. */
 const cells = (table: HTMLElement) =>
   within(table)
     .getAllByRole('row')
     .slice(1)
-    .map((row) =>
-      [...row.children].map((cell) => [
-        cell.textContent,
-        cell.querySelector('rect:last-of-type')?.getAttribute('width') ?? null,
-      ]),
-    );
+    .map((row) => [...row.children].map((cell) => [cell.textContent, bar(cell)]));
 
 test('a numeric column draws one bar for each nonzero number; a year column and a zero do not', async () => {
   const view = render(<Markdown text={source} />);
@@ -50,14 +48,8 @@ test('a numeric column draws one bar for each nonzero number; a year column and 
       ['864', '1.8%'],
     ],
   ]);
-  // The bar is decoration: the right-aligned column's bar grows from the left, and the number is read as text.
-  const rect = view.getByRole('table').querySelector('rect:last-of-type')!;
-  const svg = rect.closest('svg')!;
-  expect(svg.getAttribute('aria-hidden')).toBe('true');
-  expect(rect.getAttribute('x')).toBe('0%');
-  // The exact value remains in the same cell as its decorative mark.
-  expect(svg.previousSibling?.textContent).toBe('48,210');
-  expect(view.getByRole('cell', { name: '48,210' })).toBeTruthy();
+  const cell = view.getByRole('cell', { name: '48,210' });
+  expect(cell.style.getPropertyValue('--nd-share-from')).toBe('0%');
 });
 
 test("a detector that throws leaves today's plain table", async () => {
@@ -70,7 +62,7 @@ test("a detector that throws leaves today's plain table", async () => {
     await ready();
     const table = view.getByRole('table');
     expect(visual.barColumns).toHaveBeenCalled();
-    expect(table.querySelector('rect')).toBeNull();
+    expect(table.querySelector('[data-nd-share]')).toBeNull();
     expect(cells(table).map((row) => row.map(([text]) => text))).toEqual([
       ['router', '2024', '48,210'],
       ['auth', '2025', '31,904'],
@@ -121,9 +113,8 @@ test('a short comparison keeps the scroll place and the focus through settlement
   expect(document.activeElement).toBe(box());
   expect(box().scrollLeft).toBe(30);
   const table = view.getByRole('table');
-  expect(table.querySelectorAll('[data-bar] rect:last-of-type')).toHaveLength(4);
   // A short table has one comparison to read: only the first measure has bars.
-  expect(table.querySelectorAll('svg[aria-hidden="true"] > rect:last-of-type')).toHaveLength(4);
+  expect(table.querySelectorAll('[data-nd-share]')).toHaveLength(4);
   expect(cells(table).map((row) => row[1][1])).toEqual(['12.5%', '45.3%', '100%', '18.8%']);
 });
 

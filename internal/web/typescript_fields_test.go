@@ -227,6 +227,7 @@ var knownDifferences = []struct{ how, why, fields string }{
 	{goAlwaysSends, "a page an older version stored in the browser has none, which is not the same as empty", `HistoryPage.after`},
 	{goAlwaysSends, "an older server sends none, and its runs can always start subagents", `RoutineInput.subagents`},
 	{goAlwaysSends, "an older server sends none, and the rows then say only the state", `SnapshotData.doing`},
+	{goAlwaysSends, "an older server sends none, and its requests are answered in the Thread", `Ask.id`},
 	{goAlwaysSends, "an older server sends none, and its runs have what the settings allow", `
 		RoutineInput.my_browser RoutineInput.my_computer`},
 	{goAlwaysSends, "the browser hides the control until the snapshot has it (DEFAULT_SETTINGS)", `

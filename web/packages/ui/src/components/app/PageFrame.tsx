@@ -1,14 +1,11 @@
-// The frame of the page: Nodaic's `Workspace` with the threads at its start, the view, and the terminal below a thread.
+// The frame of the page: Nodaic's `Workspace` with the threads at its start and the view.
 import { SkipLink, Workspace } from '@nodaic/ui';
 import { useCallback, useMemo, type ComponentProps, type ReactNode } from 'react';
 import { keepOldSizes } from '../../lib/oldSizes';
-import { usePage } from '../../lib/page';
-import { usePane } from '../../lib/shownPane';
 import type { useCatalog } from '../../lib/useMeta';
 import type { PageSidebar } from '../../lib/useSidebar';
 import type { ThreadViews } from '../../lib/useThreadViews';
 import { conversation } from '../../lib/useViewFocus';
-import type { useTerminalDock } from '../Panes';
 import { Sidebar } from '../Sidebar';
 import { useNeedsYou, type WorkspaceActions } from '../sidebar/controls';
 import { SidebarRail } from '../sidebar/rail';
@@ -79,7 +76,6 @@ export function PageFrame({
   actions,
   catalog: { meta, customModels },
   views,
-  terminal: { terminalOpens, terminalProject, terminalTask, terminalPanel, closeTerminal },
   children,
 }: Readonly<{
   phone: boolean;
@@ -88,15 +84,10 @@ export function PageFrame({
   settingsOpen: boolean;
   actions: WorkspaceActions;
   catalog: ReturnType<typeof useCatalog>;
-  /** The code of the search and of the terminal, once it is here. */
+  /** The code of the search, once it is here. */
   views: ThreadViews | null;
-  terminal: ReturnType<typeof useTerminalDock>;
   children: ReactNode;
 }>) {
-  const CommandRunner = views?.CommandRunner;
-  // The terminal shows below a thread only. Elsewhere it is hidden, and its command goes on.
-  const terminalShown = usePane((pane) => !!terminalProject && pane.threadOpen);
-  const folder = usePage((s) => (terminalTask ? s.sessions.find(({ id }) => id === terminalTask)?.workdir : undefined));
   const workspace = (
     <Workspace
       inert={settingsOpen}
@@ -121,25 +112,6 @@ export function PageFrame({
           </div>
         ),
       }}
-      bottom={
-        CommandRunner && terminalProject
-          ? {
-              label: 'Terminal',
-              open: terminalShown,
-              content: (
-                <div data-command-runner="" className="flex min-h-0 flex-1 flex-col">
-                  <CommandRunner
-                    key={`${terminalOpens}:${terminalProject.id}:${terminalTask ?? ''}`}
-                    ref={terminalPanel}
-                    project={terminalProject}
-                    thread={terminalTask ? { id: terminalTask, dir: folder ?? terminalProject.dir } : undefined}
-                    onClose={closeTerminal}
-                  />
-                </div>
-              ),
-            }
-          : undefined
-      }
     >
       {children}
     </Workspace>

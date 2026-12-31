@@ -1,103 +1,81 @@
-import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
 import { useApi } from '../../ApiContext';
-import { describeError, type Changes as ChangesData, type SessionSummary } from '../../api';
-import { splitPath } from './fileFacts';
+import { describeError, type Changes as ChangesData, type SessionDetail } from '../../api';
+import { arrive } from '../../lib/arrive';
+import { same } from '../../state/same';
 
-const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+/** How old the list gets while Changes is open: nothing tells of a file that a program outside UAM changed. */
+export const SLOW_LOOK_MS = 60_000;
 
-/** The Thread's changed files: the list the Task has, read again every 5 s while Changes is open and in view. */
-export function useChanges({
-  session,
-  changes,
-  changesError,
-  isDefaultPending,
-  open,
-  active,
-  onChanges,
-}: Readonly<{
-  session: SessionSummary;
-  changes: ChangesData | null;
-  changesError: string | null;
-  isDefaultPending: () => boolean;
-  open: boolean;
-  active: boolean;
-  onChanges: (changes: ChangesData) => void;
-}>) {
+/**
+ * The Thread's changed files, read again when the service says that files changed, and with Changes `open` also when the
+ * page comes back to the front and after SLOW_LOOK_MS. There is one read at a time: what changes during one is read
+ * after it, so no old list replaces a newer one.
+ */
+export function useChanges(session: SessionDetail, live: boolean, open: boolean) {
   const api = useApi();
-  // Why the last read here failed, and the list it was to replace: a list that comes in is the answer to it.
-  const [failed, setFailed] = useState<{ changes: ChangesData | null; error: string } | null>(null);
-  const [tick, setTick] = useState(0);
+  const [list, setList] = useState<{ changes: ChangesData | null; error: string | null }>({
+    changes: null,
+    error: null,
+  });
+  const [asked, setAsked] = useState(0);
   const request = useRef<AbortController | null>(null);
-  const read = useRef(false);
+  /** Files changed during a read, or while nobody looked. */
+  const missed = useRef(false);
+  const readAt = useRef(0);
+  const { id } = session;
 
-  const error = failed && failed.changes === changes ? failed.error : changesError;
-  // By folder, then name: the list reads like the tree it came from.
-  const files = useMemo(
-    () =>
-      [...(changes?.supported ? changes.files : [])].sort(
-        (a, b) => cmp(splitPath(a.path).dir, splitPath(b.path).dir) || cmp(a.path, b.path),
-      ),
-    [changes],
-  );
-
+  const read = useEffectEvent(() => {
+    missed.current = !!request.current || document.visibilityState !== 'visible';
+    if (missed.current) return;
+    const controller = new AbortController();
+    request.current = controller;
+    const came = (next: (was: typeof list) => typeof list) =>
+      arrive(() => {
+        if (request.current !== controller) return;
+        request.current = null;
+        readAt.current = performance.now();
+        setList(next);
+        if (missed.current) setAsked((n) => n + 1);
+      });
+    api.changes(id, 'task', controller.signal).then(
+      // Most tools leave the list as it is: then nothing that shows it draws again.
+      (changes) => came((was) => same(was, { changes: same(was.changes, changes), error: null })),
+      // Open Changes keeps the list it shows, under the error.
+      (e: unknown) => came((was) => ({ changes: open ? was.changes : null, error: describeError(e) })),
+    );
+  });
   const stop = useEffectEvent(() => {
     request.current?.abort();
     request.current = null;
   });
-  const refresh = useEffectEvent(() => {
-    if (!open || !active || document.visibilityState !== 'visible' || request.current || isDefaultPending()) return;
-    const controller = new AbortController();
-    request.current = controller;
-    api
-      .changes(session.id, 'task', controller.signal)
-      .then((list) => {
-        if (controller.signal.aborted) return;
-        setFailed(null);
-        read.current = true;
-        onChanges(list);
-      })
-      .catch((e: unknown) => {
-        if (!controller.signal.aborted) setFailed({ changes, error: describeError(e) });
-      })
-      .finally(() => {
-        if (request.current === controller) request.current = null;
-      });
-  });
-  // Back from another tab, a list that was read here is as old as the visit there.
-  const again = useEffectEvent(() => {
-    if (read.current) refresh();
+  useEffect(() => () => stop(), []);
+
+  // An older service says no time: there the start and the end of a turn are the sign.
+  const changedAt = session.files_at ?? String(live);
+  useEffect(() => read(), [changedAt]);
+  const readFor = useRef(0);
+  useEffect(() => {
+    // The thread came back to the screen: that is no new wish.
+    if (asked === readFor.current) return;
+    readFor.current = asked;
+    // What is asked for now needs a list of now.
+    stop();
+    read();
+  }, [asked]);
+  const back = useEffectEvent(() => {
+    if (open || missed.current) read();
   });
   useEffect(() => {
-    if (!open || !active) return;
-    again();
-    let timer: number | undefined;
-    const schedule = () => {
-      timer = window.setInterval(() => {
-        refresh();
-      }, 5000);
-    };
-    const visibility = () => {
-      window.clearInterval(timer);
-      timer = undefined;
-      if (document.visibilityState === 'visible') {
-        refresh();
-        schedule();
-      } else stop();
-    };
-    if (document.visibilityState === 'visible') schedule();
-    document.addEventListener('visibilitychange', visibility);
-    return () => {
-      window.clearInterval(timer);
-      document.removeEventListener('visibilitychange', visibility);
-      stop();
-    };
-  }, [session.id, open, active]);
+    document.addEventListener('visibilitychange', back);
+    return () => document.removeEventListener('visibilitychange', back);
+  }, []);
   useEffect(() => {
-    if (tick) {
-      stop();
-      refresh();
-    }
-  }, [tick]);
-  const reread = useCallback(() => setTick((t) => t + 1), []);
-  return { data: changes, error, files, reread };
+    if (!open || !readAt.current) return;
+    const timer = window.setTimeout(() => read(), Math.max(0, readAt.current + SLOW_LOOK_MS - performance.now()));
+    return () => window.clearTimeout(timer);
+  }, [open, list]);
+
+  const refreshChanges = useCallback(() => setAsked((n) => n + 1), []);
+  return { changes: list.changes, changesError: list.error, refreshChanges };
 }

@@ -322,7 +322,7 @@ func TestSetupReplacesTheRecordOfACopyItChanged(t *testing.T) {
 		t.Helper()
 		git, err := lookGit()
 		noErr(t, err)
-		n, err := ignoredToKeep(t.Context(), git, sum.Worktree.Path, preparedSet(&place))
+		n, _, err := ignoredToKeep(t.Context(), git, sum.Worktree.Path, preparedSet(&place))
 		noErr(t, err)
 		return n
 	}

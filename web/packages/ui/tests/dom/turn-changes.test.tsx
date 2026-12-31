@@ -239,11 +239,9 @@ test("Changes opened for an older turn's files leaves out the last turn's eviden
       session={{ id: 's1', project_id: 'p1', created_at: at, updated_at: at, state: 'completed' } as never}
       changes={changes}
       changesError={null}
-      isDefaultPending={() => false}
       inline
       open
-      active={false}
-      onChanges={() => {}}
+      onRefresh={() => {}}
       onClose={() => {}}
       onClosed={() => {}}
       onOpenFile={() => {}}

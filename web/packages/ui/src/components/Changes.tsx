@@ -1,33 +1,100 @@
-import { useBackButton } from '@nodaic/ui';
-import { useState, type ReactNode } from 'react';
-import { FileDiff, RefreshCw } from 'lucide-react';
+import {
+  DiffCount,
+  Menu,
+  MenuCheckboxItem,
+  MenuItem,
+  Note,
+  PaneFoot,
+  Text,
+  useBackButton,
+  type CodeFilesControl,
+} from '@nodaic/ui';
+import { ChevronDown, ChevronUp, Ellipsis, RefreshCw } from 'lucide-react';
+import { useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useApi } from '../ApiContext';
 import { LIVE, readOnly, type Changes as ChangesData, type SessionSummary } from '../api';
+import { arrive } from '../lib/arrive';
 import { cn } from '../lib/cn';
-import type { PanelPlace } from '../lib/panelTabs';
+import { markPlace, placeName, type PanelPlace } from '../lib/threadPanel';
+import { plural } from '../lib/plural';
+import { turnFile } from '../lib/review';
 import { readJSON, writeJSON } from '../lib/storage';
-import { CommentBatch } from './changes/comments';
-import { AwayFile } from './changes/fileView';
-import { FilesPane } from './changes/filesPane';
-import { FileSteps, HeadCounts } from './changes/head';
-import { OpenFile } from './changes/openFile';
-import { RevertDialog, useRevert } from './changes/revert';
-import { useChanges } from './changes/useChanges';
+import { awayFiles, ChangedLines, inOrder } from './changes/ChangedLines';
+import { DiffReader } from './changes/diffReader';
+import { FileList } from './changes/FileList';
+import { parsedDiff } from './changes/shownFile';
 import { useReview } from './changes/useReview';
-import { useShownFile, type ChangesTurn } from './changes/useShownFile';
-import { Note } from './common';
+import { RevertDialog, useReverts } from './changes/useReverts';
+import { Skeleton } from './common';
 import { ShipButton } from './ShipDialog';
-import { PanelHeader } from './ui/side-panel';
 import { Button } from './ui/button';
+import { PanelBar } from './ui/side-panel';
 import { Tip } from './ui/tooltip';
+
+/** What Changes opens on: a turn's edited files (it goes to the first one), or one file and line to comment on (Lens). */
+export interface ChangesTurn {
+  files: string[];
+  latest: boolean;
+  at: number;
+  /** A new-side line of the first file whose comment opens. */
+  line?: number;
+}
 
 /** Whether Changes hides the changes in white space alone, kept for this browser. */
 const WHITESPACE_KEY = 'uam.changes.hideWhitespace';
+/** The diffs that are read as Changes opens: more than a window shows. */
+const FIRST = 6;
+
+/** The diffs of the files that the reader came to, and the reader that gets them. */
+function useDiffs(sessionId: string, files: ChangesData['files']) {
+  const api = useApi();
+  const [reader] = useState(() => new DiffReader((path, signal) => api.changeFile(sessionId, 'task', path, signal)));
+  const [read, setRead] = useState(reader.read);
+  useEffect(() => {
+    const show = () => arrive(() => setRead(reader.read));
+    show();
+    const end = reader.subscribe(show);
+    return () => {
+      end();
+      reader.stop();
+    };
+  }, [reader]);
+  useEffect(() => {
+    reader.list(files);
+    reader.need(files.slice(0, FIRST).map((f) => f.path));
+  }, [reader, files]);
+  return { reader, read };
+}
+
+/** Where a turn's ask, or a comment asked for in the viewer, leads: followed once, when its file is there. */
+function useAsk({
+  turn,
+  files,
+  memory,
+  onFile,
+}: {
+  turn: ChangesTurn | null;
+  files: ChangesData['files'];
+  memory: PanelPlace;
+  onFile: (path: string, line?: number) => void;
+}) {
+  const follow = useEffectEvent(() => {
+    if (!turn || memory.turn === turn.at) return;
+    const path = turnFile(
+      files.map((f) => f.path),
+      turn.files,
+    );
+    if (!path) return;
+    markPlace(memory, { turn: turn.at });
+    onFile(path, turn.line);
+  });
+  useEffect(() => follow(), [turn, files]);
+}
 
 /**
- * This Thread's changes as a list of files by folder, one row each; a file opens in the list's place with its diff,
- * Revert and Comment on every change, and Previous and Next to step through the rest. The Task's event-driven list
- * seeds it; while open it reads the list again every 5 s, and an open file reads its diff again only when its digest
- * moves.
+ * This Thread's changes: every file in one scroll, with Revert and Comment on each part, and the list of the files a press
+ * away or, in the full width, beside them. The list is the Thread's own (useChanges), and a diff is read when the reader
+ * comes near it.
  */
 export function ChangesSheet({
   turn = null,
@@ -35,145 +102,270 @@ export function ChangesSheet({
   session,
   changes,
   changesError,
-  isDefaultPending,
   inline,
   expanded = false,
-  open,
-  active,
-  onChanges,
+  onRefresh,
   onOpenFile,
   memory,
 }: Readonly<{
-  /** Open this turn's first edited file; with `line`, open a comment there. */
   turn?: ChangesTurn | null;
+  /** The checks of the last turn. */
   evidence?: ReactNode;
   session: SessionSummary;
   changes: ChangesData | null;
   /** Why the list failed to load; null while it loads or once it has. */
   changesError: string | null;
-  /** Read at refresh time so pending Task reads do not need to rerender the panel. */
-  isDefaultPending: () => boolean;
+  /** Beside the conversation, with a tab that says the numbers. */
   inline: boolean;
   expanded?: boolean;
-  /** Whether it is in front. */
-  open: boolean;
-  active: boolean;
-  onChanges: (changes: ChangesData) => void;
+  /** Reads the list again. */
+  onRefresh: () => void;
   /** Opens the whole file in the file viewer (Lens). */
   onOpenFile: (path: string, opener: HTMLElement) => void;
-  /** Where the reader left the list and which file was open; a turn's ask opens its file instead. */
+  /** Where the reader left the lines. */
   memory: PanelPlace;
 }>) {
-  const list = useChanges({ session, changes, changesError, isDefaultPending, open, active, onChanges });
-  const { data, files, reread } = list;
+  const files = useMemo(() => (changes?.supported ? [...changes.files].sort(inOrder) : []), [changes]);
+  const editable = !readOnly(session);
+  const { reader, read } = useDiffs(session.id, files);
   const review = useReview(session);
   const { viewed, comments, drafts } = review;
-  const shown = useShownFile({ session, loaded: !!data, files, turn, memory });
-  const { listed, at, openFile, toList } = shown;
-  // On a phone Back goes from the open file to the list, before it closes the panel.
-  useBackButton(open && !inline && !!toList, () => toList?.());
-  const { revertible, revert, revertError, confirm, revertFile } = useRevert(session, reread);
-  const editable = !readOnly(session);
-  // The files of unfinished comments can leave the list.
-  const away = new Set(
-    editable && data?.supported
-      ? drafts.all.map((c) => c.path).filter((path) => !files.some((f) => f.path === path))
-      : [],
+  const reverts = useReverts(session, onRefresh);
+  const away = useMemo(
+    () => (changes?.supported ? awayFiles(files, editable ? drafts.all : [], comments, reverts.reverted) : []),
+    [changes, files, editable, drafts.all, comments, reverts.reverted],
   );
   const [hideWhitespace, setHideWhitespace] = useState(() => readJSON<boolean>(WHITESPACE_KEY, false) === true);
+  const [listed, setListed] = useState(false);
+  const [current, setCurrent] = useState<string>();
+  const lines = useRef<CodeFilesControl>(null);
+  const filesButton = useRef<HTMLButtonElement>(null);
+  // On a phone Back goes from the list to the lines, before it closes the panel.
+  useBackButton(listed && !inline, () => setListed(false));
 
+  /** The line whose comment opens as soon as its diff is there. */
+  const asked = useRef<{ path: string; line: number } | null>(null);
+  const goTo = (path: string, line?: number) => {
+    setListed(false);
+    reader.need([path]);
+    asked.current = line === undefined ? null : { path, line };
+    // The lines come back into the page first.
+    requestAnimationFrame(() => lines.current?.goTo(path));
+  };
+  useAsk({ turn, files, memory, onFile: goTo });
+  const openAsked = useEffectEvent(() => {
+    const at = asked.current;
+    const file = at && read.get(at.path)?.file;
+    if (!at || !file) return;
+    asked.current = null;
+    const text = parsedDiff(file).lines.find((l) => l.side === 'new' && l.line === at.line);
+    const isOpen = drafts.all.some((d) => d.path === at.path && d.side === 'new' && d.line === at.line);
+    if (text && editable && !isOpen) drafts.open({ ...at, side: 'new', code: text.code });
+  });
+  // The diff of the file can be here already, or come later.
+  useEffect(() => openAsked(), [read, turn]);
+
+  const known = files.every((f) => !f.counts_unknown);
+  const [added, removed] = [files.reduce((n, f) => n + f.additions, 0), files.reduce((n, f) => n + f.deletions, 0)];
+  const seen = files.filter((f) => viewed(f) === 'viewed').length;
+  const loose = files.filter((f) => f.committed !== 'committed').length;
+  const total = plural(files.length, 'file');
+  const showList = listed || expanded;
+  let instead: ReactNode;
+  if (!changes && !changesError) instead = <Skeleton label="Loading the changes…" rows={6} className="gap-2 p-3" />;
+  else if (changes && !changes.supported) instead = <Said>{changes.reason || 'Not available for this thread.'}</Said>;
+  else if (changes && !files.length && !away.length) instead = <Said>This thread changed no files.</Said>;
+  const list = showList && !instead && changes && (
+    <FileList
+      changes={changes}
+      files={files}
+      review={review}
+      current={current}
+      folders={expanded}
+      onOpen={(path) => goTo(path)}
+    />
+  );
   return (
-    <>
-      <PanelHeader
-        className="@container/changes gap-1"
-        title={
+    <div
+      className="@container/changes flex min-h-0 flex-1 flex-col"
+      onKeyDown={(e) => {
+        if (e.key !== 'Escape' || !listed || e.defaultPrevented) return;
+        e.preventDefault();
+        e.stopPropagation();
+        setListed(false);
+        filesButton.current?.focus();
+      }}
+      role="presentation"
+    >
+      <PanelBar>
+        <h2 className="sr-only">Changes</h2>
+        {!!files.length &&
+          (expanded ? (
+            <Text as="span" size="s" strong className="ml-2.5">
+              {total}
+            </Text>
+          ) : (
+            <Button
+              ref={filesButton}
+              size="sm"
+              aria-expanded={listed}
+              title={listed ? 'Show the lines' : 'Show the list of files'}
+              onClick={() => setListed(!listed)}
+            >
+              {total}
+              <ChevronDown />
+            </Button>
+          ))}
+        <Text as="span" size="s" tone="neutral" className="flex min-w-0 flex-1 items-center gap-2 truncate">
+          {!inline && known && !!files.length && <DiffCount added={added} removed={removed} />}
+          {seen > 0 && <span className="truncate @max-[420px]/changes:sr-only">{seen} viewed</span>}
+        </Text>
+        {files.length > 0 && (
           <>
-            <FileDiff aria-hidden="true" className="size-4 shrink-0 text-muted" />
-            <h2 className="shrink-0 text-title text-ink">Changes</h2>
+            <Tip label="Previous change">
+              <Button size="icon-md" aria-label="Previous change" tone="neutral" onClick={() => step(-1)}>
+                <ChevronUp />
+              </Button>
+            </Tip>
+            <Tip label="Next change">
+              <Button size="icon-md" aria-label="Next change" tone="neutral" onClick={() => step(1)}>
+                <ChevronDown />
+              </Button>
+            </Tip>
           </>
-        }
-      >
-        {data?.supported ? (
-          <HeadCounts
-            files={files}
-            committedCount={shown.committedCount}
-            viewedCount={files.filter((f) => viewed(f) === 'viewed').length}
-          />
-        ) : (
-          <span className="flex-1" />
         )}
-        {openFile && listed.length > 1 && <FileSteps at={at} count={listed.length} step={shown.step} />}
-        <ShipButton session={session} />
-        <Tip label="Refresh">
-          <Button size="icon-md" aria-label="Refresh" tone="neutral" onClick={reread}>
-            <RefreshCw />
-          </Button>
-        </Tip>
-      </PanelHeader>
-      {revertError && (
-        <Note tone="error" role="alert" className="mx-3 mb-1 shrink-0">
-          {revertError}
-        </Note>
-      )}
-      <div className={cn('flex min-h-0 flex-1', !expanded && 'flex-col')}>
-        <FilesPane
-          list={list}
-          shown={shown}
-          review={review}
-          expanded={expanded}
-          quiet={hideWhitespace}
-          // The evidence is the last turn's: an older turn's files show without it.
-          evidence={(!turn || turn.latest) && evidence}
-        />
-        {openFile && (
-          <OpenFile
-            key={openFile.path}
-            sessionId={session.id}
-            file={openFile}
-            viewed={viewed(openFile)}
-            onViewed={(v) => review.toggleViewed(openFile, v)}
-            // Files are repository paths; the viewer opens them in the Thread's folder, and nothing outside it.
-            onOpenFile={
-              openFile.path.startsWith(data?.prefix ?? '')
-                ? (opener) => onOpenFile(openFile.path.slice(data?.prefix?.length ?? 0), opener)
-                : undefined
-            }
-            comments={comments}
-            drafts={drafts}
-            onComment={editable ? review.addComment : undefined}
-            onRemoveComment={review.removeComment}
-            // Session tracking does not prove who wrote a file, so only edit-tool changes revert, and only those the service will.
-            onRevert={revertible(openFile) ? revert : undefined}
-            onRevertFile={revertible(openFile) ? () => confirm.ask(openFile) : undefined}
-            draftLine={shown.draftLine}
-            hideWhitespace={hideWhitespace}
-            onHideWhitespace={(hide) => {
+        <Menu
+          align="end"
+          trigger={
+            <Button size="icon-md" aria-label="More for Changes" tone="neutral">
+              <Ellipsis />
+            </Button>
+          }
+        >
+          <MenuCheckboxItem
+            mark="switch"
+            checked={hideWhitespace}
+            onCheckedChange={(hide) => {
               setHideWhitespace(hide);
               writeJSON(WHITESPACE_KEY, hide);
             }}
-            onAsked={shown.used}
-          />
-        )}
-      </div>
-      {away.size > 0 && (
-        <div className="flex max-h-1/2 shrink-0 flex-col gap-2 overflow-y-auto px-3 pt-2">
-          {[...away].map((path) => (
-            <AwayFile key={path} path={path} drafts={drafts} onComment={review.addComment} />
-          ))}
+          >
+            Hide whitespace changes
+          </MenuCheckboxItem>
+          <MenuItem icon={<RefreshCw />} onClick={onRefresh}>
+            Read again
+          </MenuItem>
+        </Menu>
+      </PanelBar>
+      {changesError && (
+        <Note
+          role="alert"
+          tone="danger"
+          className="mx-3 mb-2 shrink-0"
+          action={
+            <Button size="sm" variant="secondary" onClick={onRefresh}>
+              Try again
+            </Button>
+          }
+        >
+          {files.length
+            ? `These are the changes from before. ${changesError}`
+            : `Could not load the changes: ${changesError}`}
+        </Note>
+      )}
+      {changes?.supported && changes.reason && (
+        <Note tone="warning" className="mx-3 mb-2 shrink-0">
+          {changes.reason.charAt(0).toUpperCase() + changes.reason.slice(1)}.
+        </Note>
+      )}
+      {reverts.error && (
+        <Note role="alert" tone="danger" className="mx-3 mb-2 shrink-0">
+          {reverts.error}
+        </Note>
+      )}
+      {instead ?? (
+        <div className="flex min-h-0 flex-1">
+          {list && <div className={cn('flex min-h-0', expanded ? 'w-78 shrink-0' : 'min-w-0 flex-1')}>{list}</div>}
+          <div className={cn('flex min-h-0 min-w-0 flex-1 flex-col', listed && !expanded && 'hidden')}>
+            <ChangedLines
+              files={files}
+              away={away}
+              read={read}
+              reader={reader}
+              review={review}
+              reverts={reverts}
+              hideWhitespace={hideWhitespace}
+              editable={editable}
+              prefix={changes?.prefix ?? ''}
+              onOpenFile={onOpenFile}
+              onSeen={setCurrent}
+              memory={placeName(memory)}
+              control={lines}
+            />
+          </div>
         </div>
       )}
-      {editable && (comments.length > 0 || review.sendNote) && (
-        <CommentBatch
-          comments={comments}
-          working={LIVE.includes(session.state)}
-          sending={review.sending}
-          note={review.sendNote}
-          onOpen={shown.show}
-          onRemove={review.removeComment}
-          onSend={review.sendComments}
-        />
+      {/* The checks are those of the last turn: an older turn's files show without them. */}
+      {(!turn || turn.latest) && evidence}
+      <Foot session={session} review={review} editable={editable} loose={loose} />
+      <RevertDialog confirm={reverts.confirm} send={reverts.send} />
+    </div>
+  );
+
+  function step(by: 1 | -1) {
+    setListed(false);
+    requestAnimationFrame(() => lines.current?.nextChange(by));
+  }
+}
+
+/** The one line in place of the files. */
+const Said = ({ children }: Readonly<{ children: ReactNode }>) => (
+  <div className="flex-1 px-3 py-2">
+    <Text tone="neutral">{children}</Text>
+  </div>
+);
+
+/** What goes out from here: the comments that wait, and the work itself. */
+function Foot({
+  session,
+  review: { comments, sending, sendNote, sendComments },
+  editable,
+  loose,
+}: Readonly<{
+  session: SessionSummary;
+  review: ReturnType<typeof useReview>;
+  editable: boolean;
+  /** How many files are not committed. */
+  loose: number;
+}>) {
+  const n = editable ? comments.length : 0;
+  const working = LIVE.includes(session.state);
+  if (!n && !sendNote && !session.ship_base && !loose) return null;
+  return (
+    <>
+      {sendNote && (
+        <Note
+          className="mx-3 my-2 shrink-0"
+          tone={sendNote.tone === 'error' ? 'danger' : 'neutral'}
+          role={sendNote.tone === 'error' ? 'alert' : 'status'}
+        >
+          {sendNote.text}
+        </Note>
       )}
-      <RevertDialog confirm={confirm} revertFile={revertFile} />
+      <PaneFoot
+        start={
+          n > 0 && (
+            <Tip label={working ? 'Goes out after this turn, as one message.' : 'Goes to the thread as one message.'}>
+              <Button variant="secondary" loading={sending} onClick={() => sendComments()}>
+                Send {plural(n, 'comment')}
+              </Button>
+            </Tip>
+          )
+        }
+        note={loose > 0 && `${plural(loose, 'file')} not committed`}
+      >
+        <ShipButton session={session} />
+      </PaneFoot>
     </>
   );
 }

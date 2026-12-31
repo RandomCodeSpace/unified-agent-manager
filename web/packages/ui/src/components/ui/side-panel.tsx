@@ -1,30 +1,20 @@
-// What a panel at the right of a thread takes from the frame around it (task/ThreadFrame.tsx): its head, and its place.
-import { usePanelRoom } from '@nodaic/ui';
-import { ChevronsLeftRight, ChevronsRightLeft } from 'lucide-react';
-import { createContext, useCallback, useContext, type ReactNode, type RefCallback } from 'react';
+// What a tab of the panel at the right of a thread takes from the frame around it (task/ThreadFrame.tsx): the line at its
+// top, and its place.
+import { Text } from '@nodaic/ui';
+import { createContext, useCallback, useContext, type ReactNode } from 'react';
 import { cn } from '../../lib/cn';
-import { PlaceContext, markPlace } from '../../lib/panelTabs';
+import { PlaceContext, markPlace } from '../../lib/threadPanel';
 import { restoreScroll } from '../../lib/restoreScroll';
-import { Button } from './button';
-import { Tip } from './tooltip';
 
 export interface PanelFrame {
-  /** The tabs stand above the panel, with what is at the end: the name of the panel goes, and its controls get a row. */
+  /** The four tabs stand above it, with what is at their end. A narrow window has no tabs. */
   tabbed: boolean;
-  /** Beside the conversation the panel can be wider for a time; null where it has one width. */
-  width: { wide: boolean; toggleWide: () => void; button: RefCallback<HTMLButtonElement> } | null;
-  /** Expand and Close. */
+  /** Full width and Close. */
   end: ReactNode;
 }
-export const PanelFrameContext = createContext<PanelFrame>({ tabbed: false, width: null, end: null });
+export const PanelFrameContext = createContext<PanelFrame>({ tabbed: false, end: null });
 
-/** The panel's wide state, for a panel that offers it in a menu; null where it has one width, also as wide as it can be. */
-export function usePanelWidth() {
-  const { width } = useContext(PanelFrameContext);
-  return usePanelRoom() ? width : null;
-}
-
-/** For a panel's scroller: it starts where the reader left it, and says where that is. */
+/** For the part that scrolls: it starts where the reader left it, and says where that is. */
 export function useKeptScroll() {
   const place = useContext(PlaceContext);
   return useCallback(
@@ -46,50 +36,31 @@ export function useKeptScroll() {
 export const focusLost = (at: Element | null) =>
   !at?.isConnected || at === document.body || !!at.closest('[hidden], [inert]');
 
-export function PanelWidthButton() {
-  const width = usePanelWidth();
-  if (!width) return null;
-  const label = width.wide ? 'Restore details width' : 'Widen details';
+/** The line at the top of a tab: what shows, and what can be done with it. Without tabs above it Close is at its end. */
+export function PanelBar({ children, className }: Readonly<{ children?: ReactNode; className?: string }>) {
+  const { tabbed, end } = useContext(PanelFrameContext);
   return (
-    <Tip label={label}>
-      <Button ref={width.button} size="icon-md" aria-label={label} tone="neutral" onClick={width.toggleWide}>
-        {width.wide ? <ChevronsRightLeft /> : <ChevronsLeftRight />}
-      </Button>
-    </Tip>
+    <div
+      className={cn(
+        // The name at its start is a button, whose words are in line with what is below.
+        'flex shrink-0 items-center gap-1 pr-2 pl-0.5',
+        tabbed ? 'min-h-9' : 'min-h-header',
+        className,
+      )}
+    >
+      {children}
+      {!tabbed && end}
+    </div>
   );
 }
 
-/** A panel's head. Below tabs its own name goes, for they hold it, and its controls get a row. */
-export function PanelHeader({
-  before,
-  title,
-  children,
-  ownWidth = false,
-  className = 'gap-1.5',
-}: Readonly<{
-  /** The way back, ahead of the name. */
-  before?: ReactNode;
-  title: ReactNode;
-  children?: ReactNode;
-  /** The panel offers its width in a menu of its own. */
-  ownWidth?: boolean;
-  className?: string;
-}>) {
-  const { tabbed, end } = useContext(PanelFrameContext);
-  if (tabbed)
-    return (
-      <div className={cn('flex min-h-9 shrink-0 items-center pr-2 pl-3 empty:hidden', className)}>
-        {before}
-        {children}
-      </div>
-    );
+/** One line of words in a tab, for example below the line at its top. */
+export function PanelLine({ children, className }: Readonly<{ children: ReactNode; className?: string }>) {
   return (
-    <div className={cn('flex h-header shrink-0 items-center pr-2 pl-3', className)}>
-      {before}
-      {title}
-      {children}
-      {!ownWidth && <PanelWidthButton />}
-      {end}
+    <div role="status" className={cn('shrink-0 px-3 py-1.5', className)}>
+      <Text as="div" size="s" tone="neutral" className="flex flex-wrap items-center gap-x-2">
+        {children}
+      </Text>
     </div>
   );
 }

@@ -81,15 +81,11 @@ func TestCountTrackedChanges(t *testing.T) {
 		"u UU N... 100644 100644 100644 100644 a a a both.txt\x00" +
 		"1 D. N... 100644 000000 000000 a 0 gone.txt\x00"
 	status += "1 .M N... 100644 100644 100644 a a sub/with space.txt\x00"
-	n, paths := trackedChanges([]byte(status), 4)
-	if n != 5 || !slices.Equal(paths, []string{"a.txt", "new.txt", "both.txt", "gone.txt"}) {
-		t.Fatalf("count = %d, paths %q", n, paths)
+	if n := trackedChanges([]byte(status)); n != 5 {
+		t.Fatalf("count = %d", n)
 	}
-	if _, paths := trackedChanges([]byte("1 .M N... 100644 100644 100644 a a sub/with space.txt\x00"), 3); !slices.Equal(paths, []string{"sub/with space.txt"}) {
-		t.Fatalf("paths with a space = %q", paths)
-	}
-	if n, paths := trackedChanges(nil, 3); n != 0 || paths != nil {
-		t.Fatalf("empty = %d %q", n, paths)
+	if n := trackedChanges(nil); n != 0 {
+		t.Fatalf("empty = %d", n)
 	}
 }
 
@@ -277,7 +273,7 @@ func TestChangesListSessionTrackedFilesAndOthers(t *testing.T) {
 
 	// Session tracking does not prove who wrote the file: no revert.
 	var refusal *Error
-	if err := m.RevertChange(t.Context(), sum.ID, "regions.json", "", "", ""); !errors.As(err, &refusal) || refusal.Status != http.StatusBadRequest {
+	if err := revertChange(t, m, sum.ID, "regions.json", "", "", ""); !errors.As(err, &refusal) || refusal.Status != http.StatusBadRequest {
 		t.Fatalf("revert of a session-tracked file = %v", err)
 	}
 	if got, _ := os.ReadFile(filepath.Join(repo, "regions.json")); string(got) != "{}\n" {

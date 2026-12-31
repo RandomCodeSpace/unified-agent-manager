@@ -15,6 +15,7 @@ import {
   openPermissions,
 } from './harness';
 import { pickMode, script } from './activity-helpers';
+import { diffLine } from './workspace-helpers';
 
 test('a file write asks with its diff and the path once; a long reason is cut', async ({
   page,
@@ -41,12 +42,8 @@ test('a file write asks with its diff and the path once; a long reason is cut', 
   // Regression: the CLI's patch starts with a blank line, and the card showed it raw, headers and all.
   const card = request(page, 'Write a file');
   const change = card.getByRole('region', { name: 'Proposed change' });
-  await expect(
-    change.locator('[data-nd-kind="added"]').getByText('first proposed line', { exact: true }),
-  ).toBeVisible();
-  await expect(
-    change.locator('[data-nd-kind="added"]').getByText('second proposed line', { exact: true }),
-  ).toBeVisible();
+  await expect(diffLine(change, 'added', /^first proposed line$/)).toBeVisible();
+  await expect(diffLine(change, 'added', /^second proposed line$/)).toBeVisible();
   // The path stands once, as the diff's caption, relative to the Thread's folder, with none of the patch's own headers.
   await expect(card.getByText('proposed.txt', { exact: true })).toHaveCount(1);
   await expect(card).not.toContainText(workdir);

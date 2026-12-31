@@ -2,6 +2,7 @@ import { useEffect, useId, useState } from 'react';
 import { Row } from '@nodaic/ui';
 import { CircleDashed, X } from 'lucide-react';
 import { arrive } from '../lib/arrive';
+import { same } from '../state/same';
 import { cn } from '../lib/cn';
 import { useApi } from '../ApiContext';
 import type { Receipt, TurnReceipts } from '../api';
@@ -37,7 +38,7 @@ export function useReceipts(session: string | undefined, replies: readonly strin
         unrecorded: all.flatMap((one) => one?.unrecorded ?? []),
       };
       const some = receipts.contradicted.length + receipts.unrecorded.length > 0;
-      arrive(() => current && setRead(some ? { session, ids, receipts } : null));
+      arrive(() => current && setRead((was) => same(was, some ? { session, ids, receipts } : null)));
     });
     return () => {
       current = false;
@@ -151,13 +152,7 @@ export function NoRecord({ stamps, className }: Readonly<{ stamps: readonly Rece
             return (
               <li key={`${s.kind}:${s.claim}`} className="min-w-0 max-w-full">
                 {s.item_id && locate ? (
-                  <Row
-                    size="tiny"
-                    className="w-fit max-w-full"
-                    mark={glyph}
-                    title="Show the call."
-                    onClick={() => void locate(s.item_id!)}
-                  >
+                  <Row size="tiny" className="w-fit max-w-full" mark={glyph} onClick={() => void locate(s.item_id!)}>
                     {words}
                   </Row>
                 ) : (

@@ -3,7 +3,7 @@
 
 import type { Interaction, Option, SecretRequest } from '../api';
 import { hintPath } from './filePaths.ts';
-import { isRisky, shellRisk, type ShellRequest } from './shellRisk.ts';
+import { isRisky, shellRequest, type ShellRequest } from './shellRisk.ts';
 import { PERMISSION_WORDS } from './tasks.ts';
 import { stripInlineMarkdown } from './words.ts';
 
@@ -69,7 +69,7 @@ export function permissionFacts(ix: Interaction, roots: string[]): PermissionFac
   const inFolder = (path: string) => roots.map((root) => hintPath(path, root)).find(Boolean);
   const away = (path: string) => path.startsWith('/') && !inFolder(path);
   if (ix.title === 'Run shell command') {
-    const shell = shellRisk(detail, roots);
+    const shell = shellRequest(detail, roots);
     return { shell, outside: shell.outside, risky: isRisky(shell) };
   }
   if (ix.title === 'Access paths outside the workspace') {
@@ -78,7 +78,7 @@ export function permissionFacts(ix: Interaction, roots: string[]): PermissionFac
     const cut = detail.indexOf('\n\n');
     const command = cut < 0 ? '' : detail.slice(cut + 2);
     if (!command) return { text: detail, outside: true, risky: false };
-    const shell = shellRisk(command, roots);
+    const shell = shellRequest(command, roots);
     return { shell, text: detail.slice(0, cut), outside: true, risky: isRisky(shell) };
   }
   const write = writePatch(detail);

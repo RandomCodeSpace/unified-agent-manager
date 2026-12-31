@@ -8,7 +8,7 @@ import { changedTurns } from '../../lib/todos';
 import { checksResult, evidenceResult, type useTurnEvidence } from '../Finish';
 import { hasGitLab } from '../GitLabStrip';
 import type { WorkCounts } from '../StatusLine';
-import type { WorkTab } from '../task/TabStrip';
+import type { WorkFacts } from '../task/ThreadTabs';
 import { useSpecFeature } from '../task/useSpecFeature';
 import { TaskList } from '../taskActions';
 import { childRow } from '../transcript/childThread';
@@ -73,7 +73,7 @@ export function useWorkContent({
     !!totals ||
     !!session.computer ||
     linksShown;
-  const tab = useSame<WorkTab | undefined>(any ? { todos: counts.todos } : undefined);
+  const tab = useSame<WorkFacts | undefined>(any ? { todos: counts.todos } : undefined);
   return {
     todos,
     spec,

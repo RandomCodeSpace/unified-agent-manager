@@ -102,24 +102,49 @@ export async function changesPanel(page: Page) {
   return panel;
 }
 
-/** A changed file's row in the list of the Changes panel. */
-export function changeRow(panel: Locator, name: string) {
-  return panel
-    .getByRole('navigation', { name: 'Changed files' })
-    .locator(`button[data-change-file=${JSON.stringify(name)}]`);
+/** The box that scrolls the lines of all changed files. */
+export const changedLines = (panel: Locator) => panel.getByRole('group', { name: 'Changed lines' });
+
+/** Shows the list of the changed files: beside the lines, or in their place after a press on "3 files". */
+export async function changeList(panel: Locator) {
+  const list = panel.getByRole('list', { name: 'Changed files' });
+  const button = panel.getByRole('button', { name: /^\d+ files?$/ });
+  // Wait for the panel to show one of them before reading which: isVisible does not wait.
+  await expect(list.or(button).first()).toBeVisible();
+  if (!(await list.isVisible())) await button.click();
+  await expect(list).toBeVisible();
+  return list;
 }
 
-/** Opens one changed file from the list of the Changes panel, going back to the list when another file is open, and returns its region. */
+/** A changed file's row in the list of the Changes panel. */
+export const changeRow = (panel: Locator, name: string) =>
+  panel.getByRole('list', { name: 'Changed files' }).getByTitle(name, { exact: true });
+
+/** Goes to one changed file by the list of the Changes panel, and returns it: its head, its lines and what stands at them. */
 export async function changedFile(panel: Locator, name: string) {
-  const file = panel.getByRole('region', { name, exact: true });
-  const back = panel.getByRole('button', { name: 'All changed files' });
-  // Wait for the panel to show its list or a file before reading which: isVisible does not wait.
-  await expect(back.or(changeRow(panel, name)).first()).toBeVisible();
-  if (await file.isVisible()) return file;
-  if (await back.isVisible()) await back.click();
+  await changeList(panel);
   await changeRow(panel, name).click();
-  await expect(file).toBeVisible();
+  const file = panel.getByRole('group', { name, exact: true });
+  await expect(file).toBeInViewport();
   return file;
+}
+
+/** The lines of a file that say `text`, of one kind. */
+export const diffLine = (file: Locator, kind: 'added' | 'removed' | 'context', text: string | RegExp) =>
+  file
+    .locator(kind === 'context' ? '.nd-listing-line:not([data-nd-kind])' : `.nd-listing-line[data-nd-kind=${kind}]`)
+    .filter({ hasText: text });
+
+/** Picks an item of the menu at the head of a changed file. */
+export async function fileAction(page: Page, file: Locator, name: string, item: string) {
+  await file.getByRole('button', { name: `Actions for ${name}` }).click();
+  await page.getByRole('menuitem', { name: item, exact: true }).click();
+}
+
+/** Reads the list of changes again, from the panel's menu. */
+export async function readAgain(page: Page, panel: Locator) {
+  await panel.getByRole('button', { name: 'More for Changes' }).click();
+  await page.getByRole('menuitem', { name: 'Read again' }).click();
 }
 
 /** The worktrees git lists for `repo` besides the repository itself. */

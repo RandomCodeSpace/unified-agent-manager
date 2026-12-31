@@ -373,6 +373,8 @@ export interface FileEntry {
   type: 'file' | 'directory';
   /** Tree listings only: a file's git status as Changes names it (`modified`, `untracked`, `deleted`, ...), or `changed` for a folder holding changed files. */
   status?: string;
+  /** Tree listings only: a file's bytes; absent from older services and for an empty file. */
+  size?: number;
 }
 
 export interface FileList {

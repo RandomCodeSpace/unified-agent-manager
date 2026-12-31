@@ -1,12 +1,12 @@
 import { Menu, MenuGroup, MenuItem, Popover } from '@nodaic/ui';
 import {
-  AppWindow,
   ChevronRight,
   CheckCheck,
   CircleDot,
   CircleStop,
   Ellipsis,
   FileDiff,
+  Folder,
   PanelRight,
   Pencil,
   Settings,
@@ -68,16 +68,15 @@ export interface HeaderProps {
   onOpenChanges: () => void;
   /** Reads Changes again: after Set up git here, so the panel does not wait for its next poll. Stable across renders. */
   onRefreshChanges: () => void;
-  artifactsOpen: boolean;
-  onToggleArtifacts: () => void;
+  onOpenFiles: () => void;
   terminalOpen: boolean;
-  onTerminal: (projectId: string) => void;
+  /** A command of the owner runs in it, also while it is closed. */
+  terminalRuns: boolean;
+  onTerminal: () => void;
   /** The finished turn has evidence to read (checks, claims, files), or it failed to load: without git the menu leads to it. */
   evidence?: boolean;
-  /** Published pages and the spec have a way of their own on the screen: the work column, or the count line's Links. A phone has them in the menu too. */
-  linksShown: boolean;
-  /** The work column's button, while the column can sit beside the conversation: whether it shows, how many panels wait behind it, and the toggle. */
-  column?: { shown: boolean; waiting: number; onToggle: () => void } | null;
+  /** The work column's button, while the column can sit beside the conversation: whether it shows, what a press does, and the press. */
+  column?: { shown: boolean; label: string; onToggle: () => void } | null;
   /** The Thread that started this one, as the trail's first crumb (`session.spawned_by`): its name, undefined once it is gone, and its Project's badge. */
   spawnerName?: string;
   spawnerBadge?: Badge;
@@ -283,10 +282,9 @@ function NoGitWarning({
 
 /**
  * The Thread's header: its Project and state, small, over its name; then the work column's button, Terminal and the actions menu.
- * Changes and the pages on the web are in the work column, and in the actions menu too, so they stay near while the
- * column is closed; published pages are in the menu only where nothing else on the screen opens them,
- * and on a phone, where the count line that does is away at times. A phone folds Terminal into the menu. The branch is
- * on the composer's control row (PlaceFoot).
+ * Changes, Files with the published pages, and the pages on the web are in the actions menu too, so they stay near while
+ * the panel and the column are closed. A phone folds Terminal into the menu. The branch is on the composer's control row
+ * (PlaceFoot).
  */
 export const TaskHeader = memo(
   function TaskHeader({
@@ -299,12 +297,11 @@ export const TaskHeader = memo(
     failureCause,
     onOpenChanges,
     onRefreshChanges,
-    artifactsOpen,
-    onToggleArtifacts,
+    onOpenFiles,
     terminalOpen,
+    terminalRuns,
     onTerminal,
     evidence,
-    linksShown,
     column,
     spawnerName,
     spawnerBadge,
@@ -332,17 +329,14 @@ export const TaskHeader = memo(
     } else if (evidence)
       work.push({ key: 'changes', label: 'Evidence', icon: <FileDiff />, takesFocus: true, onSelect: onOpenChanges });
     work.push(...shipActions(session, actions));
-    const elsewhere = linksShown && !phone;
-    const published = session.artifacts ?? 0;
-    if (published > 0 && !elsewhere)
-      work.push({
-        key: 'artifacts',
-        label: artifactsOpen ? 'Close published pages' : 'Published pages',
-        hint: artifactsOpen ? undefined : String(published),
-        icon: <AppWindow />,
-        takesFocus: !artifactsOpen,
-        onSelect: onToggleArtifacts,
-      });
+    work.push({
+      key: 'files',
+      label: 'Files',
+      hint: session.artifacts ? plural(session.artifacts, 'page') : undefined,
+      icon: <Folder />,
+      takesFocus: true,
+      onSelect: onOpenFiles,
+    });
     const web: ActionItem[] = [];
     const page = (key: string, label: string, alone: string, icon: ReactNode, url: string) =>
       web.push({ key, label, alone, icon, href: url });
@@ -394,9 +388,10 @@ export const TaskHeader = memo(
       onPhone.push({
         key: 'terminal',
         label: terminalOpen ? 'Close terminal' : 'Open terminal',
+        hint: terminalRuns ? 'a command runs' : undefined,
         icon: <SquareTerminal />,
         takesFocus: !terminalOpen,
-        onSelect: () => onTerminal(project.id),
+        onSelect: onTerminal,
       });
     // A phone has Search behind the list of threads: three steps from here, where a desktop has two.
     const { editProject } = actions;
@@ -412,11 +407,6 @@ export const TaskHeader = memo(
     // The state is the card's still fill and its name (DESIGN.md Thread header); a read-only Thread's stage chip stands for it.
     const shown = headerState(session, state, failures, failureCause);
     const word = readOnly(session) ? stageLabel(session) : shown.word;
-    const columnLabel = column?.waiting
-      ? `Back to ${column.waiting === 1 ? 'the open panel' : `${column.waiting} open tabs`}`
-      : column?.shown
-        ? 'Close the work column'
-        : 'Open the work column';
 
     return (
       <header className="relative z-10 flex shrink-0 border-b border-hairline px-1.5 py-1.5 sm:px-2 [@media(max-height:40rem)]:py-0.5">
@@ -481,7 +471,7 @@ export const TaskHeader = memo(
           </div>
           {noGit && <NoGitWarning session={session} noGit={noGit} onDone={onRefreshChanges} />}
           {column && (
-            <Tip label={columnLabel}>
+            <Tip label={column.label}>
               <Button
                 id="work-column-toggle"
                 size="icon-md"
@@ -496,14 +486,14 @@ export const TaskHeader = memo(
             </Tip>
           )}
           {project && !phone && (
-            <Tip label={`Terminal in ${project.name}`}>
+            <Tip label={`Terminal in ${project.name}${terminalRuns ? ', a command runs' : ''}`}>
               <Button
                 id="terminal-link"
                 size="icon-md"
                 aria-pressed={terminalOpen}
-                aria-label="Terminal"
-                tone="neutral"
-                onClick={() => onTerminal(project.id)}
+                aria-label={terminalRuns ? 'Terminal, a command runs' : 'Terminal'}
+                tone={terminalRuns ? 'work' : 'neutral'}
+                onClick={onTerminal}
               >
                 <SquareTerminal />
               </Button>

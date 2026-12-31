@@ -1,19 +1,15 @@
-import { CodeBlock, ConfirmDialog, Row } from '@nodaic/ui';
+import { Row } from '@nodaic/ui';
 import { Square } from 'lucide-react';
-import { memo, useId, useRef, useState } from 'react';
-import { useApi } from '../../ApiContext';
-import { describeError, type SubagentStatus } from '../../api';
+import { memo, useId, useRef } from 'react';
 import { cn } from '../../lib/cn';
-import { commandRunning, workCount, workCountText, type BackgroundCommand } from '../../lib/subagents';
+import { commandRunning, commandStatus, workCount, workCountText, type BackgroundCommand } from '../../lib/subagents';
+import { useStopCommand } from '../StopCommand';
 import { STATUS_WORD, useActions, useScope } from '../Subagents';
+import { shellOutput } from '../../lib/commandOutput';
 import { Button } from '../ui/button';
-import { useConfirm } from '../ui/confirm';
 import { Tip } from '../ui/tooltip';
 import { Head, ROW, SECTION } from './parts';
 import { Elapsed, runMark, Runs } from './runs';
-
-const commandStatus = (c: BackgroundCommand): SubagentStatus =>
-  commandRunning(c) ? 'running' : (c.status as SubagentStatus);
 
 /**
  * A background command's row: its description over the command, and its time. A press opens its output, unless the
@@ -21,31 +17,23 @@ const commandStatus = (c: BackgroundCommand): SubagentStatus =>
  * provider refused to stop has no Stop, and says so.
  */
 function ShellRow({ sessionId, c, locked }: Readonly<{ sessionId: string; c: BackgroundCommand; locked: boolean }>) {
-  const api = useApi();
   const actions = useActions();
   const line = useId();
   const item = useRef<HTMLLIElement>(null);
-  const confirm = useConfirm<true>();
-  const [stop, setStop] = useState<{ step: 'pending' | 'requested' } | { step: 'failed'; error: string } | null>(null);
+  const { stop, ask, question } = useStopCommand(sessionId, c, () => {
+    // The stopped command leaves for the finished ones: focus stays in the section.
+    const own = item.current;
+    const head = own?.closest('[data-work-section]')?.querySelector<HTMLElement>('[data-work-head]');
+    return () => {
+      if (document.activeElement === document.body || own?.contains(document.activeElement))
+        head?.focus({ preventScroll: true });
+    };
+  });
   const running = commandRunning(c);
   const status = commandStatus(c);
   const name = c.description || c.command;
   const state = STATUS_WORD[status] ?? status;
   const stoppable = running && !locked && !c.stop_refused;
-  const kill = async () => {
-    // The stopped command leaves for the finished ones: focus stays in the section.
-    const head = item.current?.closest('[data-work-section]')?.querySelector<HTMLElement>('[data-work-head]');
-    const own = item.current;
-    setStop({ step: 'pending' });
-    try {
-      await api.cancelBackgroundTask(sessionId, c.id);
-      setStop({ step: 'requested' });
-      if (document.activeElement === document.body || own?.contains(document.activeElement))
-        head?.focus({ preventScroll: true });
-    } catch (e) {
-      setStop({ step: 'failed', error: describeError(e) });
-    }
-  };
   const row = {
     size: 'small',
     mark: runMark(status),
@@ -74,16 +62,7 @@ function ShellRow({ sessionId, c, locked }: Readonly<{ sessionId: string; c: Bac
               <span className="sr-only">, background command, {state}. Show its output</span>
             </>
           }
-          onClick={() =>
-            actions.output({
-              id: `shell:${c.id}`,
-              name: 'shell',
-              title: c.command,
-              text: '',
-              markdown: false,
-              shell: { sessionId, taskId: c.id },
-            })
-          }
+          onClick={() => actions.output(shellOutput(sessionId, c))}
         >
           {name}{' '}
         </Row>
@@ -100,7 +79,7 @@ function ShellRow({ sessionId, c, locked }: Readonly<{ sessionId: string; c: Bac
             tone="neutral"
             loading={stop?.step === 'pending'}
             disabled={stop?.step === 'requested'}
-            onClick={() => confirm.ask(true)}
+            onClick={ask}
           >
             <Square aria-hidden="true" className="!size-3" fill="currentColor" />
           </Button>
@@ -117,27 +96,7 @@ function ShellRow({ sessionId, c, locked }: Readonly<{ sessionId: string; c: Bac
           {stop.error}
         </p>
       )}
-      <ConfirmDialog
-        {...confirm.props}
-        title={c.description ? `Stop “${c.description}”?` : 'Stop this command?'}
-        description="This kills the process. Output it has not written yet is lost, and the agent is not told."
-        confirmLabel="Stop command"
-        variant="danger"
-        onConfirm={() => {
-          confirm.close();
-          void kill();
-        }}
-      >
-        <CodeBlock
-          translate="no"
-          variant="quiet"
-          copy="none"
-          wrap="anywhere"
-          height="small"
-          code={c.command}
-          className="mt-3"
-        />
-      </ConfirmDialog>
+      {question}
     </li>
   );
 }

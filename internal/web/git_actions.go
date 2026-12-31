@@ -190,19 +190,24 @@ func (m *Manager) beginWrite(top string) (func(), error) {
 	done := make(chan struct{})
 	m.gitWrites[top] = done
 	m.mu.Unlock()
-	end := func() {
+	release := func() {
 		m.mu.Lock()
 		delete(m.gitWrites, top)
 		m.mu.Unlock()
 		close(done)
 	}
 	// Checked once the action holds the repository: a turn that started
-	// before shows here, and one starting from now on waits for end.
+	// before shows here, and one starting from now on waits for release.
 	if busy := m.repoBusy(top); busy != "" {
-		end()
+		release()
 		return nil, &Error{Status: http.StatusConflict, Code: codeGitBusy, Message: busy}
 	}
-	return end, nil
+	return func() {
+		m.mu.Lock()
+		m.filesChangedLocked(top, true)
+		m.mu.Unlock()
+		release()
+	}, nil
 }
 
 // openWriteRepo opens the Task's repository for a write action.

@@ -80,12 +80,10 @@ test('Changes with no file says it in one short sentence', async () => {
       session={{ id: 's1', project_id: 'p1', created_at: at, updated_at: at, state: 'completed' } as never}
       changes={{ scope: 'task', label: 'This thread', supported: true, files: [] } as never}
       changesError={null}
-      isDefaultPending={() => false}
       inline
       open
-      active={false}
       memory={{ top: 0 }}
-      onChanges={nothing}
+      onRefresh={nothing}
       onClose={nothing}
       onClosed={nothing}
       onOpenFile={nothing}

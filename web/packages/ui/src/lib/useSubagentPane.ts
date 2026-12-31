@@ -30,7 +30,7 @@ export function useSubagentPane({
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || e.defaultPrevented || !agentOf({ agentView }, store.now().selectedId)) return;
       if (keysTaken() || editing()) return;
-      if (e.target instanceof Element && e.target.closest('[data-command-runner], aside')) return;
+      if (e.target instanceof Element && e.target.closest('[data-terminal], aside')) return;
       // A side panel closes first, by a listener of its own on the window, which can come after this one.
       window.setTimeout(() => e.defaultPrevented || showAgent(null));
     };

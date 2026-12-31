@@ -3,6 +3,7 @@ import { useApi } from '../../ApiContext';
 import type { Answer, Interaction } from '../../api';
 import { formAnswers } from '../../lib/answer';
 import { useArrivalGuard } from '../../lib/arrivalGuard';
+import { useLeave } from '../../lib/visit';
 import { autopilotAction } from '../../lib/composer';
 import { shapeOf } from '../../lib/requests';
 import { rememberFormAnswers } from '../../lib/transcript';
@@ -76,6 +77,8 @@ export function useAnswer({
   const secretId = secret ? id! : '';
   const [typedSecret, setTypedSecret] = useState({ id: '', value: '' });
   if (typedSecret.id !== secretId) setTypedSecret({ id: secretId, value: '' });
+  // A thread that stays ready behind another keeps no password.
+  useLeave(() => setTypedSecret({ id: '', value: '' }));
   const secretValue =
     !secret || typedSecret.id !== secretId ? '' : secret.input === 'confirm' ? 'yes' : typedSecret.value;
 

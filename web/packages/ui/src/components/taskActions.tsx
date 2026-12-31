@@ -52,6 +52,8 @@ export interface TaskActions {
   reopen: (id: string) => void;
   /** Asks to ship a Thread (ShipDialog), and ends a Ship; absent where the instance cannot. */
   ship?: (id: string) => void;
+  /** Ships a Thread, without a question. It fails when nothing started. */
+  shipNow?: (id: string, merge: boolean, accept?: string) => Promise<void>;
   stopShip?: (id: string) => void;
   /** Pins or unpins an active Thread (the sidebar's Pinned section); absent where the instance cannot. */
   pin?: (id: string, pinned: boolean) => void;

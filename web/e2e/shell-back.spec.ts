@@ -13,7 +13,7 @@ import {
   rowName,
   freshTap,
 } from './harness';
-import { changeRow, startYoloThread } from './workspace-helpers';
+import { changeList, changeRow, startYoloThread } from './workspace-helpers';
 
 test('on a phone Back closes the top sheet before it leaves the Thread, and one closed otherwise costs no press', async ({
   browser,
@@ -180,11 +180,11 @@ test('on a phone Back closes an open menu, and goes from a chosen file or a Sett
       await inThread();
     }
 
-    // The list with its first file under it is one step; a file chosen in the list is one more.
+    // The panel is one step; its list of files is one more.
     const openList = async () => {
       await page.getByRole('button', { name: 'Thread actions' }).tap();
       await page.getByRole('menuitem', { name: /^Changes/ }).tap();
-      await expect(sheet.getByRole('region', { name: 'one.txt' })).toBeVisible();
+      await expect(sheet.getByRole('group', { name: 'one.txt', exact: true })).toBeVisible();
       await onEntry(page, 1);
     };
     const sheet = page.getByRole('dialog', { name: 'Changes' });
@@ -193,12 +193,16 @@ test('on a phone Back closes an open menu, and goes from a chosen file or a Sett
     await expect(sheet).toBeHidden();
     await inThread();
     await openList();
-    await changeRow(sheet, 'two.txt').tap();
-    await expect(sheet.getByRole('region', { name: 'two.txt' })).toBeVisible();
+    const list = await changeList(sheet);
     await onEntry(page, 2);
     await page.goBack();
-    await expect(sheet.getByRole('region', { name: /\.txt$/ })).toHaveCount(0);
-    await expect(changeRow(sheet, 'two.txt')).toBeFocused();
+    await expect(list).toBeHidden();
+    await expect(sheet.getByRole('group', { name: 'one.txt', exact: true })).toBeVisible();
+    await onEntry(page, 1);
+    // A file that is chosen there leads to its lines, and leaves no step behind.
+    await changeList(sheet);
+    await changeRow(sheet, 'two.txt').tap();
+    await expect(sheet.getByRole('group', { name: 'two.txt', exact: true })).toBeInViewport();
     await onEntry(page, 1);
     await page.goBack();
     await expect(sheet).toBeHidden();

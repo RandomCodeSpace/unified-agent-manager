@@ -17,6 +17,7 @@ const NO_DOCK: LiveDock = {
   offerSteps: () => () => {},
   openSteps: () => {},
   setSheet: () => {},
+  shows: () => () => {},
 };
 
 /**
@@ -67,7 +68,7 @@ export function useLiveHead({
       progress: live.progress && { ...live.progress, onOpen: () => onOpenSection?.('todos') },
       counts: onOpenSection && anyCount(others) ? <Counts counts={others} onOpen={onOpenSection} /> : undefined,
     };
-    if (open === null) return { ...head, openLabel: 'Show the steps' };
+    if (open === null) return head;
     // The turn draws its steps here itself (TurnHead).
     return { ...head, detail: <div ref={dock.setSheet} data-live-steps="" />, open, onOpenChange: dock.openSteps };
   }, [now, open, todos, dock, counts, onOpenSection]);

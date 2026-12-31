@@ -25,7 +25,7 @@ export interface WorkLinks {
 export interface WorkActions {
   openChanges: (path?: string) => void;
   openEvidence: () => void;
-  toggleArtifacts: () => void;
+  openPages: () => void;
 }
 
 const CHECK_MARK = {
@@ -35,7 +35,7 @@ const CHECK_MARK = {
   running: <CircleDashed aria-hidden="true" className={cn(GLYPH, 'text-muted')} />,
 };
 
-/** The rows under Published pages, newest first; the panel behind that row has the rest and the older versions. */
+/** The rows under Published pages, newest first; Files has the rest and the older versions. */
 const PAGE_ROWS = 5;
 
 /** The Thread's published pages by title and newest version; a press opens the page. */
@@ -109,7 +109,7 @@ export const LinksSection = memo(function LinksSection({
     glyph: ReactNode,
     text: ReactNode,
     right?: ReactNode,
-    title?: string,
+    /** What a screen reader says after it. */
     more?: string,
   ) => (
     <li key={key}>
@@ -119,7 +119,6 @@ export const LinksSection = memo(function LinksSection({
         href={href}
         target="_blank"
         rel="noopener noreferrer"
-        title={title}
         mark={glyph}
         end={
           right !== undefined || more ? (
@@ -224,10 +223,9 @@ export const LinksSection = memo(function LinksSection({
             <CircleDot aria-hidden="true" />,
             `Issue ${threadIssueName(issue)}`,
             undefined,
-            undefined,
             `where this thread started, opens on ${issueHost(issue.url)}`,
           )}
-        {pages > 0 && buttonRow('pages', <AppWindow />, 'Published pages', actions.toggleArtifacts, pages)}
+        {pages > 0 && buttonRow('pages', <AppWindow />, 'Published pages', actions.openPages, pages)}
         {pages > 0 && <PageRows sessionId={sessionId} />}
       </ul>
     </section>

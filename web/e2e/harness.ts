@@ -532,7 +532,7 @@ export async function openRoutines(page: Page, project?: Pick<Project, 'name'>) 
     await dialog.getByRole('button', { name: `Routines of ${project.name}`, exact: true }).click();
     return;
   }
-  await sidebarButton(page, /^Needs you(, \d+)?$/).click();
+  await openHome(page);
   await page
     .getByRole('region', { name: 'Home', exact: true })
     .getByRole('button', { name: 'All routines', exact: true })
@@ -719,7 +719,17 @@ export const conversation = (page: Page) => page.getByRole('region', { name: 'Co
 /** What the turn does now: the line directly over the message field, of the Thread or of the subagent that is open. */
 export const liveLine = (page: Page) => page.getByRole('main').locator('.nd-live');
 /** The live line as the button that opens the steps so far, on the sheet of the message field. */
-export const stepsSoFar = (page: Page) => liveLine(page).getByRole('button', { name: /the steps$/ });
+export const stepsSoFar = (page: Page) => liveLine(page).locator('.nd-live-line');
+
+/** The panel at the right of the thread while its tab `tab` shows: beside the conversation, or over the page of a narrow window. */
+export const panel = (page: Page, tab: 'Work' | 'Changes' | 'Files' | 'Terminal') =>
+  page.getByRole('complementary', { name: tab, exact: true }).or(page.getByRole('dialog', { name: tab, exact: true }));
+/** The panel while its tab `tab` shows what is called `name` in the line at its top: an open file or page, or an output. */
+export const panelShows = (page: Page, tab: 'Files' | 'Terminal', name: string | RegExp) =>
+  panel(page, tab).filter({ has: page.getByRole('heading', { level: 2, name }) });
+/** Beside the conversation the button closes the panel; over the page it names what shows. */
+export const closePanel = (page: Page) =>
+  page.getByRole('button', { name: /^Close (the panel|work|changes|files|terminal)$/ }).click();
 
 /**
  * The pointer leaves and comes back, so the next click is one of its own. A second click on the same place right after a

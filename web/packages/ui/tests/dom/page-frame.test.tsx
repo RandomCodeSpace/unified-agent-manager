@@ -76,7 +76,11 @@ const show = (name?: 'uam-page' | 'uam-inline') => {
       window.dispatchEvent(new MessageEvent('message', { source, data, origin })),
     loaded: async () => {
       fireEvent.load(frame());
-      await act(() => vi.advanceTimersByTimeAsync(1100));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1100);
+        // The check of a file comes with code of its own.
+        await vi.dynamicImportSettled();
+      });
     },
   };
 };

@@ -15,13 +15,13 @@ import {
   type ReactNode,
 } from 'react';
 import { cn } from '../../lib/cn';
+import type { CommandOutput } from '../../lib/commandOutput';
 import { isTitle, type RequestHead } from '../../lib/requests';
 import { stripInlineMarkdown } from '../../lib/words';
 import { FieldsBody } from '../ask/FieldsBody';
 import { LinkBody, PlanBody, SecretBody } from '../ask/OtherBodies';
 import { PermissionBody } from '../ask/PermissionBody';
 import { AskedText, ChoiceBody, SeveralBody } from '../ask/QuestionBody';
-import type { CommandOutput } from '../CommandOutput';
 import type { ToolsTrigger } from '../ComposerTools';
 import { Markdown, Note } from '../common';
 import { ActionItems, type ActionItem } from '../ui/actions';

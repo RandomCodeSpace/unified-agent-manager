@@ -23,13 +23,25 @@ export class VisualBoundary extends Component<Props, { failed: boolean; error?: 
     return { failed: true, error };
   }
 
+  private failedFor: unknown;
+
   componentDidCatch(error: unknown) {
+    this.failedFor = this.props.resetKey;
     askAgain(error);
     this.props.onFail?.();
   }
 
   componentDidUpdate(prev: Props) {
-    if (this.state.failed && prev.resetKey !== this.props.resetKey) this.setState({ failed: false, error: undefined });
+    if (prev.resetKey !== this.props.resetKey) this.tryAgain();
+  }
+
+  /** Also when a thread that stayed ready comes back to the screen: React calls no `componentDidUpdate` then. */
+  componentDidMount() {
+    if (this.failedFor !== undefined && this.failedFor !== this.props.resetKey) this.tryAgain();
+  }
+
+  private tryAgain() {
+    if (this.state.failed) this.setState({ failed: false, error: undefined });
   }
 
   render() {

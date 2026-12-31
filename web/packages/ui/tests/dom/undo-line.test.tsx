@@ -14,8 +14,8 @@ afterEach(() => vi.restoreAllMocks());
 
 const PUT_AWAY = /^(Settled|Archived)$/;
 /** The toast on screen, once it is there. */
-const line = () => screen.findByRole('dialog', { name: PUT_AWAY });
-const noLine = () => waitFor(() => expect(screen.queryByRole('dialog', { name: PUT_AWAY })).toBeNull());
+const line = () => screen.findByRole('group', { name: PUT_AWAY });
+const noLine = () => waitFor(() => expect(screen.queryByRole('group', { name: PUT_AWAY })).toBeNull());
 const row = (id: string) => document.querySelector<HTMLElement>(`nav [data-key="${id}"]`);
 const active = (id: string) => document.querySelector(`ul[aria-label="Unsettled threads"] [data-key="${id}"]`);
 /** A thread that came back at the start of the list: while a person uses the list, and 10 seconds more, it keeps its place. */
@@ -87,7 +87,7 @@ describe('nothing to lose', () => {
     const stage = vi.spyOn(api, 'stage');
     await archive(user);
     // The line of the Settle gives way to this one.
-    await waitFor(() => expect(screen.getByRole('dialog', { name: PUT_AWAY }).textContent).toContain('Archived'));
+    await waitFor(() => expect(screen.getByRole('group', { name: PUT_AWAY }).textContent).toContain('Archived'));
     await user.click(screen.getByRole('button', { name: 'Undo' }));
     await waitFor(() =>
       expect(stage.mock.calls).toEqual([
@@ -170,7 +170,7 @@ describe('something to lose keeps its question', () => {
     const guard = within(await screen.findByRole('alertdialog', { name: 'Archive with unsaved work?' }));
     await user.click(guard.getByRole('button', { name: 'Archive anyway' }));
     expect(await screen.findByText('This thread is read-only.')).toBeTruthy();
-    expect(screen.queryByRole('dialog', { name: PUT_AWAY })).toBeNull();
+    expect(screen.queryByRole('group', { name: PUT_AWAY })).toBeNull();
   });
 
   const shipping = { ship: { state: 'checks', base: 'main' } } as Partial<SessionSummary>;
@@ -192,7 +192,7 @@ describe('something to lose keeps its question', () => {
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
     expect(stage.mock.calls).toEqual([['t10', action]]);
     expect(active('t10')).toBeNull();
-    expect(screen.queryByRole('dialog', { name: PUT_AWAY })).toBeNull();
+    expect(screen.queryByRole('group', { name: PUT_AWAY })).toBeNull();
   });
 
   test('a thread that ships and has unsaved work asks once, and says both', async () => {
@@ -253,7 +253,7 @@ describe('something to lose keeps its question', () => {
     await user.click(await rowAction(user, 't10', 'Settle'));
     await line();
     await archive(user);
-    await waitFor(() => expect(screen.getByRole('dialog', { name: PUT_AWAY }).textContent).toContain('Archived'));
+    await waitFor(() => expect(screen.getByRole('group', { name: PUT_AWAY }).textContent).toContain('Archived'));
     answering('settle', async () => Promise.reject(new ApiError(503, 'UAM is stopping')));
     await user.click(screen.getByRole('button', { name: 'Undo' }));
     expect((await screen.findByRole('alert')).textContent).toBe(

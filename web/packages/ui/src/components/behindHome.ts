@@ -4,14 +4,12 @@
 import { readWindows } from './ui/late';
 
 export { TryModelDialog } from './Assist';
-export { DetailsProvider } from './Details';
 export { NotifyOffer } from './NotifyOffer';
 export { SearchDialog } from './sidebar/search';
-export { Task } from './Task';
+export { ThreadPanes } from './ThreadPanes';
 export { NewTaskPane } from './task/NewTaskPane';
 export { SettleGuard } from './SettleGuard';
 export { ShipDialog } from './ShipDialog';
-export { CommandRunner } from './CommandRunner';
 export { RestartConfirm } from './UamService';
 export { Toasts } from './Toasts';
 export { ConfirmDialog } from '@nodaic/ui';

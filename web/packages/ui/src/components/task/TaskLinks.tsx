@@ -11,7 +11,7 @@ import { SubagentScope } from '../Subagents';
 import { SessionContext, WorkdirContext, useApp } from '../common';
 import type { WorkColumnPlace } from '../workColumn/useWorkColumn';
 import type { WorkContent } from '../workColumn/useWorkContent';
-import type { TaskPanels } from './TaskSidePanels';
+import type { ThreadPanelControl } from './useThreadPanel';
 import type { TaskHistory } from './useTaskHistory';
 
 export function TaskLinks({
@@ -22,8 +22,8 @@ export function TaskLinks({
   scroller,
   gitlabItems,
   history,
-  panels,
-  column: { openColumn, leaveWorkSheet },
+  control,
+  column: { openColumn, leaveWork },
   todos,
   onSubagent,
   children,
@@ -35,7 +35,7 @@ export function TaskLinks({
   scroller: RefObject<HTMLElement | null>;
   gitlabItems: GitLabItems | null;
   history: TaskHistory;
-  panels: TaskPanels;
+  control: ThreadPanelControl;
   column: WorkColumnPlace;
   todos: WorkContent['todos'];
   onSubagent: (agentId: string | null) => void;
@@ -61,7 +61,7 @@ export function TaskLinks({
       {/* The Thread's file context for every surface, not just the transcript: subagent results, the plan, questions, handoff facts and command output link files too. */}
       <SessionContext.Provider value={session.id}>
         <WorkdirContext.Provider value={session.workdir}>
-          <PreviewContext.Provider value={panels.openFile}>
+          <PreviewContext.Provider value={control.openFile}>
             <ScrollerContext.Provider value={scroller}>
               <ArtifactsRevisionContext.Provider value={session.artifacts_revision ?? 0}>
                 <TempRootContext.Provider value={tempRoots}>
@@ -70,23 +70,20 @@ export function TaskLinks({
                     agents={agents}
                     agentSteps={agentSteps}
                     snapshotSeq={Math.max(snapshotSeq, session.seq ?? -1)}
-                    // Each leads out of the work column's sheet, also from a reader the sheet opened.
+                    // Each leads out of the work over the page, also from a reader that it opened.
                     onLocate={(id) => {
-                      leaveWorkSheet();
+                      leaveWork();
                       void history.locate(id);
                     }}
                     onJumpToReply={(key) => {
-                      leaveWorkSheet();
+                      leaveWork();
                       void history.jumpToReply(key);
                     }}
                     onShow={(id) => {
-                      leaveWorkSheet();
+                      leaveWork();
                       onSubagent(id);
                     }}
-                    onOutput={(output) => {
-                      leaveWorkSheet();
-                      panels.showOutput(output);
-                    }}
+                    onOutput={control.openOutput}
                     onTodos={(turn) => {
                       todos.onEarlierOpen({ ...todos.earlierOpen, asked: turn });
                       openColumn();

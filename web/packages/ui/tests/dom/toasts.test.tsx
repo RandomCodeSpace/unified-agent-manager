@@ -23,7 +23,7 @@ const nothing = {
   refreshing: false,
   covered: false,
 };
-const message = (name: string) => screen.queryByRole('dialog', { name });
+const message = (name: string) => screen.queryByRole('group', { name });
 const shown = async (name: string) => waitFor(() => expect(message(name)).not.toBeNull());
 const gone = async (name: string) => waitFor(() => expect(message(name)).toBeNull());
 

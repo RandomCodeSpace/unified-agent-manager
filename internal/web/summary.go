@@ -85,6 +85,7 @@ func (m *Manager) detailControlsLocked(s *webSession) SessionDetail {
 	d := SessionDetail{
 		PlanVersion:      s.plan.version,
 		PlanPath:         s.plan.path,
+		FilesAt:          cmp.Or(s.files.toldAt, m.files.since),
 		SessionSummary:   m.summaryLocked(s),
 		Seq:              m.seq,
 		TurnTimings:      timings,

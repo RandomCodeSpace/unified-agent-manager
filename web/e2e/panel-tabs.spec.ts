@@ -2,7 +2,16 @@
 import path from 'node:path';
 import type { Locator } from '@playwright/test';
 import { conversation, expect, newThread, send, test, threadState, toPhone } from './harness';
-import { changeRow, changedFile, changesPanel, openChanges, startYoloThread } from './workspace-helpers';
+import {
+  changeList,
+  changeRow,
+  changedFile,
+  changedLines,
+  changesPanel,
+  fileAction,
+  openChanges,
+  startYoloThread,
+} from './workspace-helpers';
 
 const lines = (word: string) => Array.from({ length: 200 }, (_, i) => `${word} ${i + 1}\n`).join('');
 
@@ -54,16 +63,16 @@ test('Changes and a file are two tabs: each comes back where it was left, and th
   await openChanges(page);
   const changes = await changesPanel(page);
   const long = await changedFile(changes, 'long.txt');
-  await expect(long).toContainText('line 200');
+  await expect(long).toContainText('line 2');
   // One thing open is a tab beside Work.
   await expect(page.getByRole('tab')).toHaveText(['Work', /^Changes/]);
-  const inChanges = await scroll(long);
+  const inChanges = await scroll(changedLines(changes));
   const link = conv.getByRole('link', { name: 'Open notes.txt', exact: true });
   const beside = await link.boundingBox();
 
   await link.click();
   const file = page.getByRole('complementary', { name: 'Preview notes.txt' });
-  await expect(file).toContainText('note 200');
+  await expect(file).toContainText('note 2');
   await expect(changes).toBeHidden();
   await expect(page.getByRole('tab')).toHaveText(['Work', /^Changes\s*(?:401 added\s*)?\+401$/, 'notes.txt']);
   // The edge follows the pointer, and a double click puts it back.
@@ -82,7 +91,7 @@ test('Changes and a file are two tabs: each comes back where it was left, and th
   await page.getByRole('tab', { name: 'Changes' }).click();
   await expect(long).toBeVisible();
   await expect(file).toBeHidden();
-  expect(await place(long)).toBe(inChanges);
+  expect(await place(changedLines(changes))).toBe(inChanges);
   await page.keyboard.press('ArrowRight');
   await expect(file).toBeVisible();
   await expect(page.getByRole('tab', { name: 'notes.txt' })).toBeFocused();
@@ -254,7 +263,7 @@ test('a comment that is not written to its end outlives a sixth tab, another thr
 
   await openChanges(page);
   const long = await changedFile(await changesPanel(page), 'long.txt');
-  await expect(long).toContainText('long.txt 200');
+  await expect(long).toContainText('long.txt 2');
   await scroll(long);
   const box = long.getByRole('textbox', { name: 'Comment on line 60' });
   await long.getByRole('button', { name: 'Comment on line 60', exact: true }).click();
@@ -270,7 +279,7 @@ test('a comment that is not written to its end outlives a sixth tab, another thr
   const file = (name: string) => page.getByRole('complementary', { name: `Preview ${name}` });
   for (const name of names) {
     await conv.getByRole('link', { name: `Open ${name}`, exact: true }).click();
-    await expect(file(name)).toContainText(`${name} 200`);
+    await expect(file(name)).toContainText(`${name} 2`);
   }
   await expect(tab('Changes')).toHaveCount(0);
   await openChanges(page);
@@ -338,7 +347,7 @@ test.describe('on a touch screen', () => {
     const over = () => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
 
     await link(names[0]).tap();
-    await expect(page.getByRole('complementary', { name: `Preview ${names[0]}` })).toContainText(`${names[0]} 200`);
+    await expect(page.getByRole('complementary', { name: `Preview ${names[0]}` })).toContainText(`${names[0]} 2`);
     await link(names[1]).tap();
     const tab = page.getByRole('tab');
     await expect(tab).toHaveCount(3);
@@ -350,9 +359,9 @@ test.describe('on a touch screen', () => {
     await link(`${names[0]} at line 150`).tap();
     await expect(tab).toHaveCount(3);
     await expect(page.getByRole('tab', { selected: true })).toHaveAccessibleName(names[0]);
-    const cited = page.getByRole('row').and(page.locator('[aria-current="location"]')).filter({ visible: true });
-    await expect(cited).toHaveAttribute('aria-rowindex', '150');
-    await expect(cited).toHaveAccessibleName(`150 + added ${names[0]} 150`);
+    const cited = page.locator('[role="listitem"][aria-current="location"]').filter({ visible: true });
+    await expect(cited).toHaveText(`${names[0]} 150`);
+    await expect(cited).toHaveAttribute('data-nd-kind', 'added');
     await expect(cited).toBeInViewport();
     expect(await over()).toBeLessThanOrEqual(0);
     await page.getByRole('button', { name: 'Close all tabs' }).tap();
@@ -362,7 +371,7 @@ test.describe('on a touch screen', () => {
     for (const name of [names[1], `${names[0]} at line 150`]) {
       await link(name).tap();
       const sheet = page.getByRole('dialog', { name: `Preview ${name.split(' ')[0]}` });
-      await expect(sheet).toContainText(`${name.split(' ')[0]} 200`);
+      await expect(sheet).toContainText(`${name.split(' ')[0]} 1`);
       await expect(tab).toHaveCount(0);
       // It slides in.
       await expect.poll(async () => (await sheet.boundingBox())!.x).toBe(0);
@@ -374,17 +383,19 @@ test.describe('on a touch screen', () => {
       await expect(sheet).toHaveCount(0);
       await expect(conv.getByText(/^Wrote/)).toBeVisible();
     }
-    // Changes on a chosen file (two entries in the history) gives way to that file whole: one Back closes it, no other
+    // Changes with its list open (two entries in the history) gives way to a file whole: one Back closes it, no other
     // panel comes in its place, and no entry is left.
     const entries = () =>
       page.evaluate(() => (history.state as { ndPopups?: { depth: number } } | null)?.ndPopups?.depth ?? 0);
     const thread = page.url();
     await openChanges(page);
     const changes = page.getByRole('dialog', { name: 'Changes' });
-    await changeRow(changes, names[0]).tap();
+    await changeList(changes);
     await expect.poll(entries).toBe(2);
-    await changes.getByRole('button', { name: `Open ${names[0]}` }).tap();
-    await expect(page.getByRole('dialog', { name: `Preview ${names[0]}` })).toContainText(`${names[0]} 200`);
+    await changeRow(changes, names[0]).tap();
+    await expect.poll(entries).toBe(1);
+    await fileAction(page, changes.getByRole('group', { name: names[0], exact: true }), names[0], 'Open file');
+    await expect(page.getByRole('dialog', { name: `Preview ${names[0]}` })).toContainText(`${names[0]} 2`);
     await expect(changes).toHaveCount(0);
     await expect.poll(entries).toBe(1);
     await page.goBack();

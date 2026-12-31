@@ -1,7 +1,7 @@
 ---
 id: guide/approvals-and-safety
 kind: guide
-summary: Approvals, questions, Allow all, Assisted, Autopilot, execution modes, git guard, and docked Terminal.
+summary: Approvals, questions, Allow all, Assisted, Autopilot, execution modes, git guard, and the Terminal.
 status: current
 topics: [approvals, safety, allow-all, assisted, autopilot, git-guard, terminal]
 covers:
@@ -295,18 +295,19 @@ in Assisted the reviewer judges it. Changes there can be missing from **Changes*
 that user's credentials and without agent approval checks.** Give the access
 token only to people who may have that.
 
-1. Open the Terminal from the header of a Thread, on a phone from its menu.
+1. Open **Terminal** from the header of a Thread, on a phone from its menu.
 2. Check the folder that it shows. Then type a command.
 
 Each command runs in a new shell. The folder stays, but variables do not.
 Commands that ask for input do not work.
 
-**When you open another Thread, the panel stays in the earlier folder.** Press the
-Terminal button of the new Thread to change to its folder.
+Threads that work in the same folder of a Project have the same terminal. A Thread
+with its own worktree has its own one.
 
-**Stop** or Ctrl+C ends a command. It also ends when you close the panel, reload
-the page, lose the connection, sign out or stop UAM. You cannot
-get it back.
+**A command goes on when you close the panel or open another Thread.** The Terminal
+button of the Thread is teal while it runs. **Stop** or Ctrl+C ends it. It also ends
+when you reload the page, lose the connection, sign out or stop UAM. You cannot get
+it back.
 
 A command does not see the `UAM_*` variables of the service, because they can
 hold model keys. Set the variable in the command if it needs one.

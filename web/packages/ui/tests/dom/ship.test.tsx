@@ -1,10 +1,12 @@
-// Ship: one click takes a Thread's work to a merged request. It is asked about once, from the header's menu or the
-// Changes head; the request's row in the work column says how far it is, and Stop shipping ends it.
+// Ship: one click takes a Thread's work to a merged request. It is asked about once, from the header's menu or the foot
+// of Changes; the request's row in the work column says how far it is, and Stop shipping ends it.
 import { render, screen, waitFor, within, fireEvent } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { ApiContext } from '../../src/ApiContext';
-import { api, type GitLabPipelineState, type Ship } from '../../src/api';
+import { api, type GitLabPipelineState, type SessionSummary, type Ship } from '../../src/api';
 import { GitLabItemsContext } from '../../src/components/GitLabStrip';
+import { ShipDialog } from '../../src/components/ShipDialog';
+import { TaskActionsContext } from '../../src/components/taskActions';
 import { LinksSection } from '../../src/components/workColumn/links';
 import { CICaption } from '../../src/components/transcript/captions';
 import * as data from '../../src/mock/data';
@@ -21,6 +23,13 @@ function seed(extra: object) {
   return task;
 }
 const confirmation = () => screen.findByRole('alertdialog', { name: 'Ship this thread?' });
+/** What it does, line by line. */
+const lines = (ask: HTMLElement) =>
+  within(ask)
+    .getAllByRole('term')
+    .map((term) => `${term.textContent}: ${term.nextElementSibling!.textContent}`);
+const noMerge = (user: User, ask: HTMLElement) =>
+  user.click(within(ask).getByRole('checkbox', { name: 'Merge when the checks pass' }));
 const stopItem = { name: 'Stop shipping' };
 
 test('the menu ships a Thread after one question, and stops it', async () => {
@@ -29,8 +38,8 @@ test('the menu ships a Thread after one question, and stops it', async () => {
   const { user } = await openTask(TASK);
   await user.click((await openMenu(user, 'Thread actions')).getByRole('menuitem', { name: 'Ship…' }));
   const ask = await confirmation();
-  expect(ask.textContent).toContain('pushes uam/chart and opens a request into main');
-  expect(ask.textContent).toContain('You allow the push and the merge now, in every permission mode.');
+  expect(lines(ask)).toEqual(['Commit: 4 files, on top of 1 commit', 'Push: uam/chart', 'Request: into main']);
+  expect(ask.textContent).toContain('Ship is your permission for the push and the merge, in every permission mode.');
   expect(ask.textContent).not.toContain('Ship accepts');
   await user.click(within(ask).getByRole('button', { name: 'Ship' }));
   await waitFor(() => expect(ship).toHaveBeenCalledWith(TASK, true, undefined));
@@ -39,7 +48,7 @@ test('the menu ships a Thread after one question, and stops it', async () => {
   expect((await openMenu(user, 'Thread actions')).getByRole('menuitem', { name: 'Ship…' })).toBeTruthy();
 });
 
-test('Changes offers Ship in its head, and the second choice opens the request only', async () => {
+test('Changes offers Ship in its foot, and without the check mark it opens the request only', async () => {
   wide();
   seed({ ship_base: 'main' });
   const ship = vi.spyOn(api, 'ship');
@@ -47,7 +56,10 @@ test('Changes offers Ship in its head, and the second choice opens the request o
   await user.click((await openMenu(user, 'Thread actions')).getByRole('menuitem', { name: /^Changes/ }));
   const panel = await screen.findByRole('complementary', { name: 'Changes' });
   await user.click(await within(panel).findByRole('button', { name: 'Ship…' }));
-  await user.click(within(await confirmation()).getByRole('button', { name: 'Open it, do not merge' }));
+  const ask = await within(panel).findByRole('dialog', { name: 'Ship this thread?' });
+  await noMerge(user, ask);
+  expect(ask.textContent).toContain('Ship is your permission for the push, in every permission mode.');
+  await user.click(within(ask).getByRole('button', { name: 'Ship' }));
   await waitFor(() => expect(ship).toHaveBeenCalledWith(TASK, false, undefined));
   await within(panel).findByRole('button', stopItem);
 });
@@ -111,7 +123,6 @@ describe('a Ship that needs you for the faults of a review', () => {
     expect(question.textContent).toContain(
       'found faults in the newest commit; they are in the thread. Ship accepts them.',
     );
-    expect(question.textContent).toContain('UAM merges it when its checks pass.');
     await user.click(within(question).getByRole('button', { name: 'Ship' }));
     await waitFor(() => expect(send).toHaveBeenCalledWith(TASK, true, 'a1'));
   });
@@ -133,7 +144,10 @@ describe('a Ship that needs you for the faults of a review', () => {
     seed({ ship_base: 'main', ship });
     const send = vi.spyOn(api, 'ship');
     const { user } = await openTask(TASK);
-    await user.click(within(await ask(user)).getByRole('button', { name: 'Open it, do not merge' }));
+    const question = await ask(user);
+    await noMerge(user, question);
+    expect(question.textContent).not.toContain('Ship accepts');
+    await user.click(within(question).getByRole('button', { name: 'Ship' }));
     await waitFor(() => expect(send).toHaveBeenCalledWith(TASK, false, undefined));
   });
 
@@ -147,18 +161,38 @@ describe('a Ship that needs you for the faults of a review', () => {
     await waitFor(() => expect(send).toHaveBeenCalledWith(TASK, true, undefined));
   });
 
-  test('a question that is too old is asked again as things are now', async () => {
+  test('the question says what is true now, and the click accepts only that', () => {
     const task = seed({ ship_base: 'main', ship });
-    const { user } = await openTask(TASK);
-    const old = await ask(user);
-    task.ship = { ...ship, accept_review: undefined, theirs: 1 };
-    await user.click(within(old).getByRole('button', { name: 'Ship' }));
-    await waitFor(async () =>
-      expect((await confirmation()).textContent).toContain('1 commit that is not from this thread'),
+    const shipNow = vi.fn(() => new Promise<void>(() => {}));
+    const page = (session: SessionSummary) => (
+      <ApiContext.Provider value={{ ...api, uncommitted: () => new Promise(() => {}) }}>
+        <TaskActionsContext.Provider value={{ shipNow }}>
+          <ShipDialog session={session} anchor={null} open onOpenChange={() => {}} onClosed={() => {}} />
+        </TaskActionsContext.Provider>
+      </ApiContext.Provider>
     );
-    expect((await confirmation()).textContent).not.toContain('found faults');
-    expect(document.body.textContent).toContain('nothing was accepted or started');
+    const { rerender } = render(page(task));
+    const question = screen.getByRole('alertdialog', { name: 'Ship this thread?' });
+    expect(question.textContent).toContain('found faults');
+    rerender(page({ ...task, ship: { ...ship, accept_review: undefined, theirs: 1 } }));
+    expect(question.textContent).toContain('1 commit that is not from this thread');
+    expect(question.textContent).not.toContain('found faults');
+    fireEvent.click(within(question).getByRole('button', { name: 'Ship' }));
+    expect(shipNow.mock.calls).toEqual([[TASK, true, undefined]]);
   });
+});
+
+test('a Ship that did not start says so in its question, which stays', async () => {
+  seed({ ship_base: 'main' });
+  vi.spyOn(api, 'ship').mockRejectedValueOnce(new Error('the remote does not answer'));
+  const { user } = await openTask(TASK);
+  await user.click((await openMenu(user, 'Thread actions')).getByRole('menuitem', { name: 'Ship…' }));
+  const ask = await confirmation();
+  await user.click(within(ask).getByRole('button', { name: 'Ship' }));
+  await within(ask).findByText('It did not start.');
+  expect(document.body.textContent).toContain('the remote does not answer');
+  await user.click(within(ask).getByRole('button', { name: 'Ship' }));
+  await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
 });
 
 const url = 'https://gitlab.example.com/group/repo/-/merge_requests/5';
@@ -193,8 +227,8 @@ test('the merge request row says the state of its Ship, and why it needs you', (
       { iid: 4, title: 'Older', state: 'merged', draft: false, web_url: `${url}4` },
     ],
   );
-  expect(screen.getByRole('link', { name: 'Merge request !5 Needs you' }).getAttribute('href')).toBe(url);
-  expect(screen.getByRole('link', { name: 'Merge request !4 Merged' })).toBeTruthy();
+  expect(screen.getByRole('link', { name: /^Merge request !5\b.* Needs you$/ }).getAttribute('href')).toBe(url);
+  expect(screen.getByRole('link', { name: /^Merge request !4 Merged ?, Older$/ })).toBeTruthy();
   expect(screen.getAllByRole('listitem')).toHaveLength(3);
   expect(box.textContent).toMatch(/Needs you\s*the conflict with main is still there/);
 });

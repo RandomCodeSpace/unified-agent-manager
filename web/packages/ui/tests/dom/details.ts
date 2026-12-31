@@ -1,4 +1,4 @@
-import { fireEvent, screen } from '@testing-library/react';
+import { fireEvent } from '@testing-library/react';
 
 /** Opens the details under each line of the conversation in `root`: what UAM and other agents did stands only there. */
 export function openDetails(root: ParentNode = document.body) {
@@ -6,7 +6,7 @@ export function openDetails(root: ParentNode = document.body) {
     fireEvent.click(line);
   // A running turn has its line and its steps over the message field.
   if (root.querySelector('[data-docked]') && !document.querySelector('[data-live-steps]'))
-    fireEvent.click(screen.getByRole('button', { name: /Show the steps$/ }));
+    fireEvent.click(document.querySelector('form .nd-live-line[aria-expanded="false"]')!);
 }
 
 /** The words of a step's line: what it tells, without its clock, state, result and time. */

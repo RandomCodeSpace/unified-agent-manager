@@ -3,11 +3,11 @@ import { Code, CodeBlock, CopyButton, IconButton, Text, type CodeFilesControl } 
 import { PanelRight, TriangleAlert } from 'lucide-react';
 import { Suspense, useRef, type ReactNode } from 'react';
 import type { SessionDetail } from '../../api';
+import type { CommandOutput } from '../../lib/commandOutput';
 import { lazyAgain } from '../../lib/lazyAgain';
 import { plural } from '../../lib/plural';
 import type { PermissionFacts } from '../../lib/requests';
 import type { ShellRequest } from '../../lib/shellRisk';
-import type { CommandOutput } from '../CommandOutput';
 import { Note, useApp } from '../common';
 import { DirectoryAccess } from '../DirectoryAccess';
 import { assistedNote } from '../interactions/permission';
@@ -15,7 +15,7 @@ import { Button } from '../ui/button';
 import { COMMAND, MarkedCommand } from './MarkedCommand';
 import type { Asking } from '../composer/shared';
 
-const InlinePatch = lazyAgain(() => import('../changes/fileView').then((m) => ({ default: m.InlinePatch })));
+const InlinePatch = lazyAgain(() => import('../changes/inlinePatch').then((m) => ({ default: m.InlinePatch })));
 
 export function PermissionBody({
   asking: { interaction, permitted },

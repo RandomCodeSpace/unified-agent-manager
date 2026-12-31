@@ -150,9 +150,9 @@ test('a file reference tag opens the preview at the cited line, and a Markdown l
   const preview = page.getByRole('complementary', { name: 'Preview app.go' });
   await expect(preview).toBeVisible();
   await expect(preview.getByText('// line 12', { exact: true })).toBeVisible();
-  const marked = preview.getByRole('row').and(page.locator('[aria-current="location"]'));
-  await expect(marked).toHaveAttribute('aria-rowindex', '12');
-  await expect(marked).toHaveAccessibleName('12 // line 12');
+  const marked = preview.locator('[aria-current="location"]');
+  await expect(marked).toHaveText('// line 12');
+  await expect(marked.locator('[data-nd-new]')).toHaveAttribute('data-nd-new', '12');
   await expect(marked).toBeInViewport();
   await page.keyboard.press('Escape');
   await expect(preview).toHaveCount(0);

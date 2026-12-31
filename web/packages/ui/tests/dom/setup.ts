@@ -117,22 +117,50 @@ Element.prototype.getClientRects = function (this: Element) {
   return (inView(this) ? [this.getBoundingClientRect()] : []) as unknown as DOMRectList;
 };
 
-// A list draws only the rows near its view. Here its view has room for every thread of the demo.
+// A list, or the lines of files, draws only what is near its view. Here it has room for every thread of the demo.
 const { get: clientHeight } = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientHeight')!;
 Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
   configurable: true,
   get(this: HTMLElement) {
-    return this.classList.contains('nd-items') ? 2400 : (clientHeight!.call(this) as number);
+    return this.matches('.nd-items, .nd-listing') ? 2400 : (clientHeight!.call(this) as number);
   },
 });
 
 // Its rows have a height and stand below each other, so it knows which ones are in view.
 const ROW = 52;
+// So do the lines of a file, with the heads, the bars and what stands between them.
+const LINE = 20;
+const UNITS = '.nd-listing-head, .nd-listing-bar, .nd-listing-line, .nd-listing-place';
+function lineRect(el: Element, view: Element): DOMRect | undefined {
+  if (el === view) return new DOMRect(0, 0, 300, view.clientHeight);
+  const body = view.querySelector<HTMLElement>('.nd-listing-body');
+  if (!body?.contains(el)) return;
+  const units = [...body.querySelectorAll(UNITS)];
+  const own = units.filter((unit) => el.contains(unit) || unit.contains(el)).length;
+  const above = units.filter((unit) => unit.compareDocumentPosition(el) === Node.DOCUMENT_POSITION_FOLLOWING).length;
+  const start = Number.parseFloat(body.style.marginBlockStart) || 0;
+  return new DOMRect(0, start + above * LINE - view.scrollTop, 300, own * LINE);
+}
 const rect = Element.prototype.getBoundingClientRect;
 Element.prototype.getBoundingClientRect = function (this: Element) {
+  const lines = this.closest('.nd-listing');
+  const line = lines && lineRect(this, lines);
+  if (line) return line;
   if (!this.parentElement?.classList.contains('nd-items-list')) return rect.call(this);
   const above = Array.prototype.indexOf.call(this.parentElement.children, this) * ROW;
   return new DOMRect(0, above - (this.closest('.nd-items')?.scrollTop ?? 0), 300, ROW);
+};
+// A range of lines is as high as they are.
+const rangeRect = Range.prototype.getBoundingClientRect;
+Range.prototype.getBoundingClientRect = function (this: Range) {
+  const [first, last] = [
+    this.startContainer.childNodes[this.startOffset],
+    this.endContainer.childNodes[this.endOffset - 1],
+  ];
+  if (!(first instanceof Element && last instanceof Element && first.closest('.nd-listing')))
+    return rangeRect.call(this);
+  const { top } = first.getBoundingClientRect();
+  return new DOMRect(0, top, 300, last.getBoundingClientRect().bottom - top);
 };
 
 const saved = {

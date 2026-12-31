@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useLeave } from '../../lib/visit';
 
 /**
  * What a confirmation (Nodaic's `ConfirmDialog`) needs from UAM: the target it asks about, and the control that asked.
@@ -55,6 +56,10 @@ export function useConfirm<T>() {
   const [target, setTarget] = useState<T | null>(null);
   const [anchor, setAnchor] = useState<Element | null>(null);
   const [open, setOpen] = useState(false);
+  useLeave(() => {
+    setOpen(false);
+    setTarget(null);
+  });
   return {
     target,
     ask: (t: T) => {
