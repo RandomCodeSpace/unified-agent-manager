@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Page } from '@playwright/test';
-import { editProject, expect, openHome, openNewThread, openSearch, test, type Project, rowName } from './harness';
+import { editProject, expect, openAddProject, openHome, openSearch, test, type Project, rowName } from './harness';
 import { git } from './workspace-helpers';
 
 /** The mock model as the provider lists it. */
@@ -11,9 +11,7 @@ const unsettled = (page: Page) => page.getByRole('list', { name: 'Unsettled thre
 
 /** Opens Add project with the folder picker showing `dir`. */
 async function pickerAt(page: Page, dir: string) {
-  const palette = await openNewThread(page);
-  await palette.getByRole('button', { name: 'Add project', exact: true }).click();
-  const picker = page.getByRole('dialog', { name: 'Choose a project folder' });
+  const picker = await openAddProject(page);
   await picker.getByRole('textbox', { name: 'Folder path' }).fill(dir);
   await picker.getByRole('button', { name: 'Open folder path' }).click();
   return picker;

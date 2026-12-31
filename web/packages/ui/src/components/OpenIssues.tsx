@@ -239,8 +239,6 @@ export function useOpenIssues({
     /** An issue that did not start is still ticked. */
     again: failures.some((f) => !f.started && chosen.some((i) => i.url === f.url)),
     starting,
-    /** UAM picked the worktree each of several issues gets. */
-    worktreeEach: !!ownPlace && chosen.length > 1,
     /** On GitLab, where the ticked issues are from, and the ones that the page does not show now. */
     from: issuesPlaceText(chosen, project.name),
     unseen: gitlab ? chosen.filter((i) => !rows.some((r) => r.url === i.url)).map(issueName) : [],
@@ -386,8 +384,8 @@ function IssuesHead({ control }: Readonly<{ control: Control }>) {
   const { gitlab, issues, query, setQuery } = control;
   if (gitlab)
     return (
-      <div className="flex min-h-9 flex-wrap items-center gap-x-3 gap-y-2 px-2">
-        <NdHeading level={2} size="m" id="open-issues" className="max-sm:sr-only">
+      <div className="flex min-h-8 flex-wrap items-center gap-x-3 gap-y-2">
+        <NdHeading level={2} size="s" id="open-issues" className="max-sm:sr-only">
           Issues
         </NdHeading>
         <Segmented
@@ -409,8 +407,8 @@ function IssuesHead({ control }: Readonly<{ control: Control }>) {
       </div>
     );
   return (
-    <div className="flex min-h-9 flex-wrap items-center gap-x-4 gap-y-2 px-2">
-      <NdHeading level={2} size="m" id="open-issues">
+    <div className="flex min-h-8 flex-wrap items-center gap-x-4 gap-y-2">
+      <NdHeading level={2} size="s" id="open-issues">
         Open issues
       </NdHeading>
       {issues.length > SEARCH_FROM && (
@@ -443,23 +441,19 @@ export function OpenIssuesList({ control }: Readonly<{ control: Control }>) {
         <Skeleton
           label={reading ? 'Reading the issue…' : 'Reading the open issues…'}
           rows={reading ? 1 : 5}
-          className="gap-3 px-2"
+          className="gap-3"
         />
       )}
       {error && (
-        <p className="flex flex-wrap items-center gap-x-2 gap-y-1 px-2 text-ui text-muted">
+        <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-ui text-muted">
           <span className="min-w-0 [overflow-wrap:anywhere]">{error}</span>
           <Button size="sm" variant="secondary" onClick={control.retry}>
             Try again
           </Button>
         </p>
       )}
-      {refused && (
-        <Note role="status" className="mx-2">
-          {refused}
-        </Note>
-      )}
-      {!loading && !error && !refused && !rows.length && <Note className="mx-2">{emptyText(control)}</Note>}
+      {refused && <Note role="status">{refused}</Note>}
+      {!loading && !error && !refused && !rows.length && <Note>{emptyText(control)}</Note>}
       {rows.length > 0 && (
         <ul className="flex flex-col">
           {rows.map((issue) => {
@@ -477,35 +471,28 @@ export function OpenIssuesList({ control }: Readonly<{ control: Control }>) {
           })}
         </ul>
       )}
-      {control.foundNote && (
-        <Note role="status" className="mx-2">
-          {control.foundNote}
-        </Note>
-      )}
+      {control.foundNote && <Note role="status">{control.foundNote}</Note>}
     </section>
   );
 }
 
-/** What the owner needs beside the composer while issues are ticked or starting: always in view, whatever the list's scroll. */
+/** What the owner needs under the field while issues are ticked or starting. Its line is there at all times, so that no tick moves the list. */
 export function OpenIssuesNotes({ control }: Readonly<{ control: Control }>) {
   const { chosen, failures, starting } = control;
-  const lines = [
-    control.worktreeEach && 'Each thread gets its own worktree.',
-    control.from,
-    control.unseen.length > 0 && `Also ticked: ${control.unseen.join(', ')}.`,
-    control.waits,
-    chosen.length >= MAX_ISSUES && `At most ${MAX_ISSUES} at once.`,
-  ].filter(Boolean);
-  if (starting)
-    return (
-      <Note role="status" className="mx-2 mb-1.5">
-        Starting {starting.at} of {starting.of}…
-      </Note>
-    );
+  const words = starting
+    ? `Starting ${starting.at} of ${starting.of}…`
+    : [
+        control.from,
+        control.unseen.length > 0 && `Also ticked: ${control.unseen.join(', ')}.`,
+        control.waits,
+        chosen.length >= MAX_ISSUES && `At most ${MAX_ISSUES} at once.`,
+      ]
+        .filter(Boolean)
+        .join(' ');
   return (
-    <>
-      {failures.length > 0 && (
-        <div role="alert" className="flex flex-wrap items-center gap-x-3 gap-y-1 px-2 pb-1.5 text-caption text-error">
+    <div className="min-h-6 pt-1">
+      {!starting && failures.length > 0 && (
+        <div role="alert" className="flex flex-wrap items-center gap-x-3 gap-y-1 pb-1.5 text-caption text-error">
           <ul className="flex max-h-28 min-w-0 flex-1 basis-60 flex-col gap-0.5 overflow-y-auto [overflow-wrap:anywhere]">
             {failures.map((f) => (
               <li key={f.url}>{issueFailureText(f)}</li>
@@ -518,7 +505,7 @@ export function OpenIssuesNotes({ control }: Readonly<{ control: Control }>) {
           )}
         </div>
       )}
-      {lines.length > 0 && <Note className="mx-2 mb-1.5">{lines.join(' ')}</Note>}
-    </>
+      {words && <Note role={starting ? 'status' : undefined}>{words}</Note>}
+    </div>
   );
 }

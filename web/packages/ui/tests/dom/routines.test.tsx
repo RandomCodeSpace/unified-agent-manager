@@ -7,7 +7,10 @@ import { AppProvider, type AppContextValue } from '../../src/components/common';
 import { RoutinesView } from '../../src/components/Routines';
 import { seed } from '../../src/mock/data';
 import { install } from '../../src/mock/install';
-import { renderApp, sidebar, checked, pickOption } from './render';
+import { checked, pickOption, renderApp, sidebar } from './render';
+
+/** The branch that the folder of the mock's p1 is on. */
+const BRANCH = 'feat/web-project-defaults-and-sidebar-revamp';
 
 /** The Routines view alone over the mock service, filtered to one Project or (null) listing every one. */
 function Routines({
@@ -490,12 +493,10 @@ describe('routines', () => {
     );
   });
 
-  test('the sidebar’s Routines lists every project’s routines under its name, and closes again', async () => {
+  test('Home’s All routines lists every project’s routines under its name, and closes again', async () => {
     const { user } = renderApp();
-    const side = await sidebar();
-    const button = side.getByRole('button', { name: 'New thread' });
+    const button = await screen.findByRole('button', { name: 'All routines' });
     await user.click(button);
-    await user.click(await screen.findByRole('button', { name: 'All routines' }));
     expect(await screen.findByRole('heading', { level: 1, name: 'Routines' })).toBeTruthy();
     expect(window.location.hash).toBe('#routines');
     const uam = within(await screen.findByRole('region', { name: 'unified-agent-manager' }));
@@ -510,14 +511,12 @@ describe('routines', () => {
     await waitFor(() => expect(document.activeElement).toBe(button));
   });
 
-  test('the collapsed rail has Routines too', async () => {
-    localStorage.setItem('uam.sidebar', 'false');
+  test('with a project filter, Home opens the routines of that project', async () => {
+    localStorage.setItem('uam.projectFilter', JSON.stringify('p3'));
     const { user } = renderApp();
-    const rail = within(await screen.findByRole('navigation', { name: 'Sidebar' }));
-    await user.click(await rail.findByRole('button', { name: 'New thread' }));
-    await user.click(await screen.findByRole('button', { name: 'All routines' }));
-    expect(await screen.findByRole('region', { name: 'notes-site' })).toBeTruthy();
-    expect(window.location.hash).toBe('#routines');
+    await user.click(await screen.findByRole('button', { name: 'Routines' }));
+    expect(await screen.findByRole('region', { name: 'Broken link check' })).toBeTruthy();
+    expect(window.location.hash).toBe('#routines=p3');
   });
 
   test('the project filter narrows the list, kept in the URL', async () => {
@@ -527,12 +526,12 @@ describe('routines', () => {
     const filter = screen.getByRole('button', { name: 'Project: All projects' });
     expect(within(filter).getByText('All projects').className).not.toMatch(/hidden|sr-only/);
     await user.click(filter);
-    await user.click(within(await screen.findByRole('dialog')).getByRole('option', { name: /notes-site/ }));
+    await user.click(await screen.findByRole('option', { name: /notes-site/ }));
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Dependency check' })).toBeNull());
     expect(screen.getByRole('region', { name: 'Broken link check' })).toBeTruthy();
     expect(window.location.hash).toBe('#routines=p3');
     await user.click(screen.getByRole('button', { name: 'Project: notes-site' }));
-    await user.click(within(await screen.findByRole('dialog')).getByRole('option', { name: /All projects/ }));
+    await user.click(await screen.findByRole('option', { name: /All projects/ }));
     expect(await screen.findByRole('region', { name: 'Dependency check' })).toBeTruthy();
     expect(window.location.hash).toBe('#routines');
   });
@@ -691,9 +690,8 @@ describe('routines', () => {
 
   test('with no routines anywhere, the view says what one is and New routine asks for the project', async () => {
     const { user } = renderApp();
-    const side = await sidebar();
+    await sidebar();
     for (const id of ['r1', 'r2', 'r3']) await fetch(`/api/routines/${id}`, { method: 'DELETE' });
-    await user.click(side.getByRole('button', { name: 'New thread' }));
     await user.click(await screen.findByRole('button', { name: 'All routines' }));
     expect(await screen.findByRole('heading', { name: 'No routines yet' })).toBeTruthy();
     expect(screen.getByText(/Start a thread on a schedule/)).toBeTruthy();
@@ -734,19 +732,19 @@ describe('routines', () => {
     expect(fact(old, 'Runs in')).toBe('Project folder');
     await user.click(screen.getByRole('button', { name: 'New routine' }));
     const dialog = within(await screen.findByRole('dialog', { name: 'New routine' }));
-    const where = within(dialog.getByRole('radiogroup', { name: 'Where each run works' }));
-    expect(checked(where.getByRole('radio', { name: 'Project folder' }))).toBe('true');
+    expect(dialog.getByRole('button', { name: /^Place: Project folder on / })).toBeTruthy();
     expect(dialog.getByText(/works in the Project folder/)).toBeTruthy();
-    // An unattended run takes the folder as it is: no branch to switch it to.
-    expect(dialog.queryByRole('button', { name: /^Branch / })).toBeNull();
-    await user.click(where.getByRole('radio', { name: 'New worktree' }));
-    expect(await dialog.findByText(/gets its own worktree and branch/)).toBeTruthy();
-    await user.click(dialog.getByRole('button', { name: /^Branch / }));
-    const menu = within(await screen.findByRole('dialog', { name: 'Worktree branch' }));
-    // A run never takes over an existing branch: New branch is the only row.
+    await user.click(dialog.getByRole('button', { name: /^Place: / }));
+    const menu = within(await screen.findByRole('dialog', { name: 'Where each run works' }));
     await waitFor(() => expect(menu.queryByText('Reading branches…')).toBeNull());
-    expect(menu.getAllByRole('option').map((o) => o.textContent)).toEqual(['New branch from origin/main']);
-    await user.keyboard('{Escape}');
+    // An unattended run takes the folder as it is and never takes over an existing branch.
+    expect(menu.getAllByRole('option').map((o) => o.textContent)).toEqual([
+      'origin/mainthe newest commit there',
+      `${BRANCH}as the folder has it`,
+      `As it is, on ${BRANCH}`,
+    ]);
+    await user.click(menu.getAllByRole('option')[0]);
+    expect(await dialog.findByText(/gets its own worktree and branch/)).toBeTruthy();
     await user.type(dialog.getByRole('textbox', { name: 'Name' }), 'Nightly smoke');
     await user.type(
       dialog.getByRole('textbox', { name: 'What the agent should do' }),
@@ -761,9 +759,8 @@ describe('routines', () => {
     // Its form opens on the saved choice, and saves a change back to the Project folder.
     await choose(user, card, 'Edit');
     const edit = within(await screen.findByRole('dialog', { name: 'Edit routine' }));
-    expect(checked(edit.getByRole('radio', { name: 'New worktree' }))).toBe('true');
-    expect(edit.getByRole('button', { name: 'Branch New branch from origin/main' })).toBeTruthy();
-    await user.click(edit.getByRole('radio', { name: 'Project folder' }));
+    await user.click(edit.getByRole('button', { name: 'Place: New worktree from origin/main' }));
+    await user.click(await screen.findByRole('option', { name: /^Project folder / }));
     await user.click(edit.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Edit routine' })).toBeNull());
     expect(update.mock.calls[0][1].place).toEqual({ mode: 'current' });
@@ -776,7 +773,7 @@ describe('routines', () => {
     await user.click(await screen.findByRole('button', { name: 'New routine' }));
     const dialog = within(await screen.findByRole('dialog', { name: 'New routine' }));
     expect(dialog.queryByText('Runs in')).toBeNull();
-    expect(dialog.queryByRole('radio', { name: 'New worktree' })).toBeNull();
+    expect(dialog.queryByRole('button', { name: /^Place: / })).toBeNull();
     await user.type(dialog.getByRole('textbox', { name: 'Name' }), 'Tidy');
     await user.type(dialog.getByRole('textbox', { name: 'What the agent should do' }), 'Tidy the dotfiles.');
     await user.click(dialog.getByRole('button', { name: 'Create routine' }));

@@ -3,7 +3,17 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Page } from '@playwright/test';
-import { conversation, expect, lastUserText, newThread, openHome, tempRoot, test, threadState } from './harness';
+import {
+  conversation,
+  expect,
+  lastUserText,
+  newThread,
+  openHome,
+  placeButton,
+  tempRoot,
+  test,
+  threadState,
+} from './harness';
 import { ownService } from './shell-helpers';
 import { git, worktrees } from './workspace-helpers';
 
@@ -68,7 +78,7 @@ test('ticked issues each start a Thread with the title and link, one that fails 
     await ofProject();
     for (const name of ['#12 Login fails after an hour', '#15 Export as CSV', '#9 Add a feed'])
       await list.getByRole('checkbox', { name }).click();
-    await expect(page.getByText('Each thread gets its own worktree.')).toBeVisible();
+    await expect(placeButton(page)).toHaveAccessibleName(/^Place: 3 new worktrees from /);
     await page.getByRole('textbox', { name: 'Message' }).fill('Fix this.');
     await page.getByRole('button', { name: 'Start 3 threads' }).click();
 

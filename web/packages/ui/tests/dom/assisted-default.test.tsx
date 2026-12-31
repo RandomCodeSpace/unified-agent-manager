@@ -2,7 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, test, vi } from 'vitest';
 import { api, ApiError, type Capabilities } from '../../src/api';
 import * as data from '../../src/mock/data';
-import { renderApp, shown, offered, pickOption } from './render';
+import { findNewThread, offered, pickOption, projectRow, renderApp, shown } from './render';
 
 /** The mock's state with New threads defaulting to `mode` and Copilot's capabilities changed by `caps`. */
 function fixture(mode: 'safe' | 'assisted', caps: Partial<Capabilities> = {}) {
@@ -39,8 +39,8 @@ async function newThread() {
   const { user } = renderApp();
   const nav = within(await screen.findByRole('navigation', { name: 'Sidebar' }));
   await user.click(await nav.findByRole('button', { name: 'New thread' }));
-  await user.click(within(await screen.findByRole('dialog')).getByRole('option', { name: /notes-site/ }));
-  await screen.findByText('New thread in notes-site');
+  await user.click(await projectRow(/notes-site/));
+  await findNewThread('notes-site');
   return user;
 }
 

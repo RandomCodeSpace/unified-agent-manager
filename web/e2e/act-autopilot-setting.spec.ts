@@ -17,7 +17,6 @@ import {
   test,
   threadState,
 } from './harness';
-import { openTool } from './composer-helpers';
 import { keepSettings, openSettings } from './settings-helpers';
 
 /** What the CLI sends the model between autopilot turns. */
@@ -241,7 +240,8 @@ test('a new thread draft chooses Autopilot and a budget where a running Thread d
     await expect(menu).toBeHidden();
     await expect(trigger).toHaveAccessibleName(/^Permissions: (.+ · )?Safe · Autopilot$/);
 
-    const tools = await openTool(page, 'Usage');
+    await page.getByRole('button', { name: /^Agent: / }).click();
+    const tools = page.getByRole('dialog', { name: 'Agent, style, skills and budget' });
     const budget = tools.getByRole('region', { name: 'Budget' });
     await expect(budget).toContainText('Starts with the first message');
     await budget.getByRole('button', { name: 'Set a budget' }).click();

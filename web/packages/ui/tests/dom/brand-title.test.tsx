@@ -3,7 +3,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, test } from 'vitest';
 import { Markdown } from '../../src/components/common';
 import { Login } from '../../src/components/Login';
-import { renderApp, sidebar } from './render';
+import { projectRow, renderApp, sidebar } from './render';
 
 describe('the UAM logo', () => {
   test('the same standalone mark opens and closes the sidebar', async () => {
@@ -48,7 +48,7 @@ describe('the tab title', () => {
     await user.click(side.getByRole('button', { name: /^Doctor: add terminal line/ }));
     await waitFor(() => expect(document.title).toBe('(9) UAM · 4 working - Doctor: add terminal line'));
     await user.click(side.getByRole('button', { name: 'New thread' }));
-    await user.click(within(await screen.findByRole('dialog')).getByRole('option', { name: /notes-site/ }));
+    await user.click(await projectRow(/notes-site/));
     await waitFor(() => expect(document.title).toBe('(9) UAM · 4 working - New thread'));
   });
 
@@ -59,7 +59,6 @@ describe('the tab title', () => {
     await screen.findByRole('heading', { level: 1, name: /Settings/ });
     await user.click(screen.getByRole('button', { name: 'Close' }));
     await waitFor(() => expect(document.title).toBe('(9) UAM · 4 working'));
-    await user.click((await sidebar()).getByRole('button', { name: 'New thread' }));
     await user.click(await screen.findByRole('button', { name: 'All routines' }));
     await waitFor(() => expect(document.title).toBe('(9) UAM · 4 working - Routines'));
   });

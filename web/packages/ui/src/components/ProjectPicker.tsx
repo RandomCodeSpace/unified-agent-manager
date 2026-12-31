@@ -1,23 +1,12 @@
-import {
-  ChoiceList,
-  Kbd,
-  Popover,
-  Row,
-  RowGroup,
-  RowList,
-  SearchDialog,
-  SearchInput,
-  type ChoiceHint,
-} from '@nodaic/ui';
-import { Check, ChevronDown, Clock, Layers, FolderPlus, Settings } from 'lucide-react';
+import { ChoiceList, Popover, Row, RowGroup, RowList, SearchInput, type ChoiceHint } from '@nodaic/ui';
+import { Check, ChevronDown, Clock, Layers, Settings } from 'lucide-react';
 import { useMemo, useRef, useState, type RefObject } from 'react';
 import type { Project } from '../api';
 import { searchProjects } from '../lib/tasks';
 import { HostMark, ProjectBadge } from './common/status';
-import { useApp } from './common/primitives';
 import { Button } from './ui/button';
 
-/** The keys of Search and New thread. */
+/** The keys of Search. */
 export const KEY_HINTS: readonly ChoiceHint[] = [
   { keys: '↑ ↓', label: 'Navigate' },
   { keys: 'Enter', label: 'Select' },
@@ -189,125 +178,5 @@ function FilterList({
         empty="No project matches"
       />
     </>
-  );
-}
-
-/* ---------- New task palette ---------- */
-
-const DIGIT = /^Digit([1-9])$/;
-
-/**
- * New task: a command palette listing every Project with its directory; the filtered
- * Project (else the most recently active one) starts highlighted. Enter, a click or Alt+1…9
- * (each Project's place in the full list, kept while searching) pick one; the draft opens once
- * the palette has closed, and its composer keeps the focus. Search only filters the Project list.
- */
-export function NewTaskPalette({
-  open,
-  onOpenChange,
-  projects,
-  start,
-  onPick,
-  onAddProject,
-  onNewRoutine,
-  onAllRoutines,
-}: Readonly<{
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  projects: Project[];
-  /** The Project that has the highlight at the start. */
-  start: string | undefined;
-  onPick: (projectId: string) => void;
-  onAddProject: () => void;
-  onNewRoutine: () => void;
-  onAllRoutines: () => void;
-}>) {
-  const { loaded } = useApp();
-  const [query, setQuery] = useState('');
-  const pending = useRef<(() => void) | null>(null);
-  // A draft and the Add project dialog take the focus themselves. Other actions need it back on the opener.
-  const [takesFocus, setTakesFocus] = useState(false);
-  const choose = (action: () => void, ownFocus = false) => {
-    pending.current = action;
-    setTakesFocus(ownFocus);
-    onOpenChange(false);
-  };
-  const matches = useMemo(() => searchProjects(projects, query), [projects, query]);
-  const options = useMemo(
-    () =>
-      matches.map((project) => {
-        const place = projects.indexOf(project) + 1;
-        return {
-          value: project.id,
-          label: project.name,
-          // UAM's own folder of No Project stays unnamed.
-          detail: project.scratch ? undefined : <span title={project.dir}>{project.dir}</span>,
-          mark: <ProjectBadge badge={project.badge} size="m" />,
-          end:
-            place < 10 ? (
-              <span className="contents pointer-coarse:hidden">
-                <Kbd quiet>Alt+{place}</Kbd>
-              </span>
-            ) : undefined,
-        };
-      }),
-    [matches, projects],
-  );
-  const pick = (id: string) => choose(() => onPick(id), true);
-  return (
-    <SearchDialog
-      open={open}
-      onOpenChange={onOpenChange}
-      finalFocus={takesFocus ? false : undefined}
-      onClosed={() => {
-        setQuery('');
-        setTakesFocus(false);
-        const action = pending.current;
-        pending.current = null;
-        action?.();
-      }}
-      label="New thread"
-      fieldLabel="Search projects"
-      placeholder="Search projects…"
-      query={query}
-      onQueryChange={setQuery}
-      onKeyDown={(e) => {
-        const digit = e.altKey && !e.ctrlKey && !e.metaKey ? DIGIT.exec(e.code)?.[1] : undefined;
-        // A Project's number is its place in the full list; it picks the Project while the search shows it.
-        const hit = digit && matches.find((m) => m === projects[Number(digit) - 1]);
-        if (!hit) return;
-        e.preventDefault();
-        pick(hit.id);
-      }}
-      title="New thread in"
-      options={options}
-      detailPlace="below"
-      // The start row has the highlight at the start and with an empty search.
-      start={query.trim() ? undefined : start}
-      onTake={pick}
-      loading={!loaded}
-      empty={projects.length ? 'No project matches' : 'No projects yet'}
-      hints={KEY_HINTS}
-      foot={
-        <div className="flex flex-wrap items-center gap-1">
-          <Button size="sm" onClick={() => choose(onAddProject, true)}>
-            <FolderPlus className="max-sm:hidden" />
-            Add project
-          </Button>
-          <div className="flex flex-1 items-center gap-1">
-            {projects.length > 0 && (
-              <Button size="sm" onClick={() => choose(onNewRoutine)}>
-                <Clock className="max-sm:hidden" />
-                New routine
-              </Button>
-            )}
-            <Button size="sm" className="ml-auto" tone="neutral" onClick={() => choose(onAllRoutines)}>
-              All routines
-              <ChevronDown className="-rotate-90 max-sm:hidden" />
-            </Button>
-          </div>
-        </div>
-      }
-    />
   );
 }

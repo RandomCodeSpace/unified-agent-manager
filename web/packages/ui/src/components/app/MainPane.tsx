@@ -22,6 +22,10 @@ type Props = Readonly<{
   /** Opens Settings on a provider's account. */
   onAccount: (provider: string) => void;
   onHome: () => void;
+  /** Opens the page of a new thread for another project. */
+  onProject: (projectId: string) => void;
+  onAddProject: () => void;
+  onRoutine: (projectId: string) => void;
   thread: ReactNode;
   home: ReactNode;
 }>;
@@ -87,6 +91,9 @@ function PaneContent({
   onNotice,
   onAccount,
   onHome,
+  onProject,
+  onAddProject,
+  onRoutine,
   thread,
   home,
 }: Props) {
@@ -112,12 +119,14 @@ function PaneContent({
   if (kind === 'new' && newTask && draftProject && NewTaskPane)
     return (
       <NewTaskPane
-        key={newTask.projectId}
         project={draftProject}
         defaults={newTask.defaults}
         onSend={onSend}
         onNotice={onNotice}
         onLeave={onHome}
+        onProject={onProject}
+        onAddProject={onAddProject}
+        onRoutine={onRoutine}
         leading={leading}
       />
     );

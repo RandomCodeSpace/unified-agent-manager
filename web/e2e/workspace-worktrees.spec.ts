@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { type Page } from '@playwright/test';
-import { conversation, expect, newThread, openHome, send, test, threadState } from './harness';
+import { conversation, expect, newThread, openHome, send, test, threadState, openPlaces, placeButton } from './harness';
 import { useMockUtility } from './composer-helpers';
 import { keepSettings, openSettings } from './settings-helpers';
 import { allowEach, bash, capturedTurn, commit, git, startWorktreeThread, worktrees } from './workspace-helpers';
@@ -135,17 +135,12 @@ test('New worktree on an existing branch checks that branch out: its commits lan
   );
   await openHome(page);
   await newThread(page, project);
-  await page
-    .getByRole('radiogroup', { name: 'Where this thread runs' })
-    .getByRole('radio', { name: 'New worktree' })
-    .click();
-  await page.getByRole('button', { name: 'Branch New branch from main', exact: true }).click();
-  const menu = page.getByRole('dialog', { name: 'Worktree branch' });
-  await expect(menu.getByRole('option').first()).toHaveText('New branch from main');
-  await menu.getByRole('option', { name: /^feature\/x/ }).click();
+  // The branches for a worktree of their own show once a name is searched, or a worktree is chosen.
+  const menu = await openPlaces(page);
+  await menu.getByRole('combobox', { name: 'Find a branch' }).fill('feature/x');
+  await menu.getByRole('option', { name: /^New worktree on a branch that exists feature\/x/ }).click();
   await expect(menu).toBeHidden();
-  // Local/Remote is about a new branch only.
-  await expect(page.getByRole('button', { name: /^(Local|Remote): / })).toHaveCount(0);
+  await expect(placeButton(page)).toHaveAccessibleName('Place: New worktree on feature/x');
   await send(page, 'work on feature x');
   await expect(page).toHaveURL(/#task=[0-9a-f-]{36}$/);
   await allowEach(page, 1);
@@ -462,10 +457,7 @@ test('a new Thread starts in a new worktree from the newest commit on the remote
   model.reply('start without a choice', 'Started without a choice.');
   await openHome(page);
   await newThread(page, project);
-  const place = page.getByRole('radiogroup', { name: 'Where this thread runs' });
-  await expect(place.getByRole('radio', { name: 'New worktree' })).toBeChecked();
-  await expect(page.getByRole('button', { name: /^Remote: / })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Branch New branch from origin/main', exact: true })).toBeVisible();
+  await expect(placeButton(page)).toHaveAccessibleName('Place: New worktree from origin/main');
   await send(page, 'start without a choice');
   await expect(conversation(page).getByText('Started without a choice.')).toBeVisible();
   const [tree] = worktrees(workdir);
@@ -485,7 +477,7 @@ test('a new Thread starts in a new worktree from the newest commit on the remote
       .toBe(true);
     await openHome(page);
     await newThread(page, project);
-    await expect(place.getByRole('radio', { name: 'Project folder' })).toBeChecked();
+    await expect(placeButton(page)).toHaveAccessibleName('Place: Project folder on topic');
   } finally {
     await restore();
   }

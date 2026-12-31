@@ -640,7 +640,8 @@ func TestOwnerAtMovesWithTheOwnerAlone(t *testing.T) {
 	}
 	var conv *agenttest.Conversation
 	step("a view", false, func() error { return m.View(context.Background(), id) })
-	step("a rename", false, func() error { return errOf2(m.Rename(id, "A new title")) })
+	step("a rename", true, func() error { return errOf2(m.Rename(id, "A new title")) })
+	step("a rename by an agent", false, func() error { return errOf2(m.rename(id, "Its title", time.Time{})) })
 	step("a pin", false, func() error { return errOf2(m.Pin(id)) })
 	step("a message", true, func() error {
 		conv = prov.Last()

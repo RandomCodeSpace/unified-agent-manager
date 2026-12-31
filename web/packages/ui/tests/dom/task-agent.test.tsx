@@ -2,13 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { api } from '../../src/api';
 import * as data from '../../src/mock/data';
-import { composer, openTool, renderApp, sidebar, type User, checked } from './render';
-
-/** Opens Tools on its Agent tab, from the settings menu, and returns the panel. */
-async function agentTab(user: User) {
-  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Tools' })).toBeNull());
-  return openTool(user, 'Agent');
-}
+import { checked, composer, openStartAgent, openTool, projectRow, renderApp, sidebar, type User } from './render';
 
 async function close(user: User) {
   await user.keyboard('{Escape}');
@@ -24,16 +18,18 @@ describe('custom agent', () => {
     const main = within(screen.getByRole('main'));
     await waitFor(() => expect(main.getByRole('button', { name: 'New thread' }).hasAttribute('disabled')).toBe(false));
     await user.click(main.getByRole('button', { name: 'New thread' }));
-    await user.click(within(await screen.findByRole('dialog')).getByRole('option', { name: /notes-site/ }));
+    await user.click(await projectRow(/notes-site/));
     expect(await screen.findByRole('textbox', { name: 'Message' })).toBeTruthy();
 
-    // The default agent unless picked; the tab lists the Project's agents with their descriptions.
-    let panel = await agentTab(user);
-    expect(await panel.findByRole('radio', { name: /Reviewer.*Reviews a change before it is committed/ })).toBeTruthy();
-    expect(checked(panel.getByRole('radio', { name: /Default/ }))).toBe('true');
-    await user.click(panel.getByRole('radio', { name: /Reviewer/ }));
-    await waitFor(() => expect(checked(panel.getByRole('radio', { name: /Reviewer/ }))).toBe('true'));
-    await close(user);
+    // The default agent unless picked; the menu lists the Project's agents with their descriptions.
+    const start = await openStartAgent(user);
+    expect(await start.findByRole('radio', { name: /Reviewer.*Reviews a change before it is committed/ })).toBeTruthy();
+    expect(checked(start.getByRole('radio', { name: /Default/ }))).toBe('true');
+    await user.click(start.getByRole('radio', { name: /Reviewer/ }));
+    await waitFor(() => expect(checked(start.getByRole('radio', { name: /Reviewer/ }))).toBe('true'));
+    await user.keyboard('{Escape}');
+    // The control says the choice.
+    expect(await screen.findByRole('button', { name: 'Agent: Reviewer' })).toBeTruthy();
     await user.type(composer(), 'Review the parser change');
     await user.keyboard('{Enter}');
     await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
@@ -55,7 +51,7 @@ describe('custom agent', () => {
     await shown((p) => expect(p.getByText('The agent changes between turns.', { selector: 'p' })).toBeTruthy());
     await close(user);
     await shown((p) => expect(p.queryByText('The agent changes between turns.', { selector: 'p' })).toBeNull());
-    panel = within(screen.getByRole('dialog', { name: 'Tools' }));
+    const panel = within(screen.getByRole('dialog', { name: 'Tools' }));
     expect(checked(await panel.findByRole('radio', { name: /Reviewer/ }))).toBe('true');
     await user.click(panel.getByRole('radio', { name: /Default/ }));
     await waitFor(() => expect(settings).toHaveBeenCalledWith(expect.any(String), { agent: '' }));

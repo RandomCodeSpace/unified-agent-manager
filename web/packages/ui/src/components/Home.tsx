@@ -19,6 +19,7 @@ import {
   taskStatus,
 } from '../lib/tasks';
 import { comingTime, untilText } from '../lib/routines';
+import { ALL_ROUTINES } from '../lib/useHashRoute';
 import { LineCounts, Num, ProjectBadge, Sep, TaskTitle, TONE_TEXT, type Tone } from './common/status';
 import { relTime, useMedia, useMinuteTick } from './common/primitives';
 import { dateTime } from '../lib/clock';
@@ -58,7 +59,7 @@ export function Home({
   onMarkRead: (ids: string[]) => void;
   /** The routines' coming runs, soonest first, as the event stream tells them. */
   nextRuns?: readonly NextRun[];
-  /** Opens the routines of a Project. */
+  /** Opens the routines of a Project, or all of them (`ALL_ROUTINES`). */
   onRoutines?: (projectId: string) => void;
   /** Settings' custom models, so a failure on one is worded for its provider. */
   customModels?: readonly CustomModel[];
@@ -92,11 +93,9 @@ export function Home({
   const last = quiet
     ? active.filter(({ session }) => shownState(session) === 'completed' && !session.unread && !inProgress(session))
     : [];
-  const coming = quiet
-    ? nextRuns
-        .filter((run) => projectById.has(run.project_id) && (!scopedProject || run.project_id === scopedProject.id))
-        .slice(0, QUIET_CAP)
-    : [];
+  const coming = nextRuns
+    .filter((run) => projectById.has(run.project_id) && (!scopedProject || run.project_id === scopedProject.id))
+    .slice(0, QUIET_CAP);
   const budgets = active.filter(({ session }) => session.budget?.credits || session.budget?.quota_percent);
   const realProjects = useMemo(() => projects.filter((project) => !project.scratch), [projects]);
   const scratchProject = useMemo(() => projects.find((project) => project.scratch), [projects]);
@@ -113,7 +112,7 @@ export function Home({
     if (projectCount === 1) introduction = `An agent works in ${[...projectById.values()][0].name}.`;
   } else if (!needs.length) {
     title = 'Nothing needs you';
-    if (!scopedProject && ![ready, going, coming, last].some((part) => part.length))
+    if (!scopedProject && ![ready, going, last].some((part) => part.length))
       introduction = 'Threads that ask you something or finish come here.';
   }
   // Only a chosen Project is named beside the headings.
@@ -208,32 +207,6 @@ export function Home({
               />
             </Part>
           )}
-          {!firstRun && coming.length > 0 && (
-            <Part title="Next routines" where={where}>
-              <Card padding="none">
-                <ul className="p-1">
-                  {coming.map((run) => {
-                    const project = projectById.get(run.project_id)!;
-                    return (
-                      <HomeRow
-                        key={run.routine_id}
-                        leading={<ProjectBadge badge={project.badge} />}
-                        title={<span className={ROW_TITLE}>{run.name}</span>}
-                        project={project}
-                        line={{
-                          text: comingTime(run.at),
-                          tone: 'muted',
-                        }}
-                        time={run.at}
-                        when={untilText(run.at)}
-                        onClick={() => onRoutines?.(project.id)}
-                      />
-                    );
-                  })}
-                </ul>
-              </Card>
-            </Part>
-          )}
           {!firstRun && last.length > 0 && (
             <Part title="Last finished" where={where}>
               <Rows rows={last.slice(0, QUIET_CAP)} onOpen={onSelect} line={readyLine} />
@@ -242,6 +215,44 @@ export function Home({
           {!firstRun && budgets.length > 0 && (
             <Part title="Budgets" where={where}>
               <Rows rows={budgets} onOpen={onSelect} line={({ session }) => budgetStatus(session.budget!)} />
+            </Part>
+          )}
+          {!firstRun && onRoutines && (
+            <Part
+              title="Next routines"
+              where={where}
+              end={
+                <Button size="sm" onClick={() => onRoutines(scopedProject?.id ?? ALL_ROUTINES)}>
+                  {scopedProject ? 'Routines' : 'All routines'}
+                </Button>
+              }
+            >
+              {coming.length ? (
+                <Card padding="none">
+                  <ul className="p-1">
+                    {coming.map((run) => {
+                      const project = projectById.get(run.project_id)!;
+                      return (
+                        <HomeRow
+                          key={run.routine_id}
+                          leading={<ProjectBadge badge={project.badge} />}
+                          title={<span className={ROW_TITLE}>{run.name}</span>}
+                          project={project}
+                          line={{
+                            text: comingTime(run.at),
+                            tone: 'muted',
+                          }}
+                          time={run.at}
+                          when={untilText(run.at)}
+                          onClick={() => onRoutines(project.id)}
+                        />
+                      );
+                    })}
+                  </ul>
+                </Card>
+              ) : (
+                <p className="px-1 text-ui text-muted min-[960px]:px-2.5">No routine has a next run.</p>
+              )}
             </Part>
           )}
         </div>
@@ -263,14 +274,19 @@ function progressText(s: SessionSummary, customModels?: readonly CustomModel[]):
 }
 
 /** A part of Home under its heading: what goes on, what comes, what ended last, and the budgets. */
-function Part({ title, where, children }: Readonly<{ title: string; where: string; children: ReactNode }>) {
+function Part({
+  title,
+  where,
+  end,
+  children,
+}: Readonly<{ title: string; where: string; end?: ReactNode; children: ReactNode }>) {
   return (
     <section aria-label={title} className="mt-8">
-      <div className="mb-1.5 flex items-center justify-between px-1 min-[960px]:px-2.5">
+      <div className="mb-1.5 flex items-center justify-between gap-3 px-1 min-[960px]:px-2.5">
         <NdHeading level={2} size="m">
           {title}
         </NdHeading>
-        {where && <p className="text-caption text-muted">{where}</p>}
+        {end ?? (where && <p className="text-caption text-muted">{where}</p>)}
       </div>
       {children}
     </section>

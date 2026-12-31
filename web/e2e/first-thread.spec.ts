@@ -5,7 +5,8 @@ import {
   expect,
   newThread,
   openHome,
-  openNewThread,
+  newThreadPage,
+  openAddProject,
   send,
   startThread,
   test,
@@ -25,10 +26,9 @@ test('a Project picked before the provider list has loaded opens its draft once 
     await route.continue();
   });
   await openHome(page);
-  const palette = await openNewThread(page);
-  await palette.getByRole('option', { name: new RegExp(`^${project.name} `) }).click();
-  await expect(palette).toBeHidden();
-  const draft = page.getByText(`New thread in ${project.name}`, { exact: true });
+  await page.goto(`/#new=${project.id}`);
+  const draft = newThreadPage(page, project);
+  await expect(page.getByRole('region', { name: 'Home', exact: true })).toBeVisible();
   await expect(draft).toHaveCount(0);
   answer();
   await expect(draft).toBeVisible();
@@ -51,9 +51,7 @@ test('a Project added with the folder picker gets its first Thread on the first 
     .title('first message here', 'Mock title for the first thread');
 
   await openHome(page);
-  const palette = await openNewThread(page);
-  await palette.getByRole('button', { name: 'Add project', exact: true }).click();
-  const picker = page.getByRole('dialog', { name: 'Choose a project folder' });
+  const picker = await openAddProject(page);
   await picker.getByRole('textbox', { name: 'Folder path' }).fill(path.dirname(workdir));
   await picker.getByRole('button', { name: 'Open folder path' }).click();
   await picker

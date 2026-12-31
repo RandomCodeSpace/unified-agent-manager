@@ -10,6 +10,10 @@ import {
   newThread,
   openHome,
   openNewThread,
+  openRoutines,
+  pickPlace,
+  placeButton,
+  projectRow,
   openSearch,
   pressMenuKey,
   send,
@@ -482,7 +486,11 @@ test('Settled: settling while it is closed flashes its header; open, it lists al
   // A row settled while the shelf is closed: its header flashes where it went.
   await (await settleOf(rowOf(page, names[10]))).click();
   await expect(header).toHaveAccessibleName('Settled 11');
-  await expect(threads(page).locator('[data-nd-flash]').filter({ has: header })).toHaveCount(1);
+  await expect(
+    threads(page)
+      .locator('[data-nd-flash]')
+      .filter({ has: page.getByRole('button', { name: /^Settled \d+/ }) }),
+  ).toHaveCount(1);
 
   await header.click();
   await expect(header).toHaveAttribute('aria-expanded', 'true');
@@ -619,10 +627,9 @@ test("the draft picks where the Thread runs; a row's tip names the worktree's br
   await openHome(page);
   await filterTo(page, project);
   await newThread(page, project);
-  const place = page.getByRole('radiogroup', { name: 'Where this thread runs' });
-  await expect(place.getByRole('radio', { name: 'Project folder' })).toBeChecked();
-  await place.getByRole('radio', { name: 'New worktree' }).click();
-  await expect(place.getByRole('radio', { name: 'New worktree' })).toBeChecked();
+  await expect(placeButton(page)).toHaveAccessibleName('Place: Project folder on main');
+  await pickPlace(page, /^New worktree with a new branch, from main /);
+  await expect(placeButton(page)).toHaveAccessibleName('Place: New worktree from main');
   await send(page, 'run me in a worktree');
   await expect(conversation(page).getByText('Running in the worktree.')).toBeVisible();
   const trees = execFileSync('git', ['worktree', 'list', '--porcelain'], { cwd: workdir })
@@ -683,7 +690,7 @@ test('Search and New thread share one header row on desktop and in the phone dra
   await search.hover();
   await expect(page.getByRole('tooltip')).toContainText(project.name);
   await filterTo(page, null);
-  // One Project row in both lists, the name over its folder, and the same key hints under each.
+  // A Project's row has the name over its folder, and the keys are named below the list.
   const { dialog: found } = await openSearch(page);
   const scope = found.getByRole('button', { name: new RegExp(`^${project.name}($| /)`) });
   await expect(scope).toContainText(project.dir);
@@ -693,14 +700,15 @@ test('Search and New thread share one header row on desktop and in the phone dra
   await expect(found).toContainText(hints);
   await page.keyboard.press('Escape');
   await expect(found).toBeHidden();
-  const palette = await openNewThread(page);
-  const option = palette.getByRole('option', { name: new RegExp(`^${project.name} `) });
-  await expect(option).toContainText(project.dir);
-  await expect(option).toHaveCSS('height', '52px');
-  await expect(palette).toContainText(hints);
-  await expect(palette.getByRole('button', { name: 'Add project', exact: true })).toBeVisible();
-  await expect(palette.getByRole('button', { name: 'New routine', exact: true })).toBeVisible();
-  await palette.getByRole('button', { name: 'All routines', exact: true }).click();
+  // The page of a new Thread has the Projects below its field, each on one line with its folder.
+  await openNewThread(page);
+  const row = await projectRow(page, project);
+  await expect(row).toContainText(project.dir);
+  await expect(page.getByRole('button', { name: /^Add a project/ })).toBeVisible();
+  await page.getByRole('button', { name: 'Start: now', exact: true }).click();
+  await expect(page.getByRole('menuitem', { name: /^On a schedule: new routine/ })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await openRoutines(page);
   await expect(page).toHaveURL(/#routines$/);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole('button', { name: /^Show sidebar/ }).click();
@@ -827,7 +835,11 @@ test('a long Settled shelf lists every row, the oldest reachable at its end', as
   await page.keyboard.press('End');
   await expect(shelfRow(names[0])).toBeFocused();
   await expect(shelfRow(names[0])).toBeInViewport();
-  for (const name of names) await expect(shelfRow(name)).toHaveCount(1);
+  // Only the rows near the view are in the page: the keys go through every one of them.
+  for (const name of names.slice(1)) {
+    await page.keyboard.press('ArrowUp');
+    await expect(shelfRow(name)).toBeFocused();
+  }
 });
 
 test('a wheel scroll over the list closes the open row tip, and the rows it brings under the pointer open none', async ({

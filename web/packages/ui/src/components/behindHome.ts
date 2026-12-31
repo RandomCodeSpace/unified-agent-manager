@@ -6,7 +6,6 @@ import { readWindows } from './ui/late';
 export { TryModelDialog } from './Assist';
 export { DetailsProvider } from './Details';
 export { NotifyOffer } from './NotifyOffer';
-export { NewTaskPalette } from './ProjectPicker';
 export { SearchDialog } from './sidebar/search';
 export { Task } from './Task';
 export { NewTaskPane } from './task/NewTaskPane';

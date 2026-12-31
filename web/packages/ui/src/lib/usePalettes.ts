@@ -1,15 +1,12 @@
-// The two dialogs of the sidebar's head: the New palette (a thread, a project, a routine) and the search.
+// The search of the sidebar's head, and what New opens.
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { useStore } from './page';
+import { newTaskProject } from './tasks';
 
 export function usePalettes() {
-  const [paletteOpen, setPaletteOpen] = useState(false);
   const sidebarOpener = useRef<Element | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
-  const closePalettes = useCallback(() => {
-    setPaletteOpen(false);
-    setSearchOpen(false);
-  }, []);
+  const closePalettes = useCallback(() => setSearchOpen(false), []);
   const searchActions = useMemo(
     () => ({
       searchOpen,
@@ -20,36 +17,37 @@ export function usePalettes() {
     }),
     [searchOpen],
   );
-  return { paletteOpen, setPaletteOpen, searchOpen, searchActions, closePalettes, sidebarOpener };
+  return { searchOpen, searchActions, closePalettes, sidebarOpener };
 }
 
-/** What New opens: the palette (`openPalette`), or for Alt+N and Home at once the draft of the only Project (`openNewTask`). */
-export function useOpenPalette({
-  palettes: { setPaletteOpen, sidebarOpener: sidebarOpenerRef },
+/**
+ * New: the page of a new Thread, in the Project of the open Thread, else in the one with the newest activity; from there
+ * another one is a press away. Without a Project it is Add project.
+ */
+export function useOpenNew({
   mismatched,
   select,
   startTask,
+  filter,
+  draftProject,
+  onAddProject,
 }: {
-  palettes: ReturnType<typeof usePalettes>;
   /** The provider signed in as another account, which blocks the app. */
   mismatched: object | null;
   select: (id: string | null) => void;
   startTask: (projectId: string) => void;
+  filter: string | null;
+  /** The Project of the new Thread that is open already. */
+  draftProject: string | undefined;
+  onAddProject: () => void;
 }) {
   const store = useStore();
-  const openPalette = useCallback(() => {
-    // Blocked: no draft, no palette; leaving Settings shows the block.
-    if (mismatched) select(null);
-    else {
-      sidebarOpenerRef.current = document.activeElement;
-      setPaletteOpen(true);
-    }
-  }, [mismatched, select, sidebarOpenerRef, setPaletteOpen]);
-  // Alt+N and Home skip the picker for a single Project. Sidebar New always offers the other actions.
-  const openNewTask = useCallback(() => {
-    const { projects } = store.now();
-    if (projects.length === 1 && !mismatched) startTask(projects[0].id);
-    else if (projects.length || mismatched) openPalette();
-  }, [store, mismatched, startTask, openPalette]);
-  return { openPalette, openNewTask };
+  return useCallback(() => {
+    // Blocked: no draft; leaving Settings shows the block.
+    if (mismatched) return select(null);
+    const { projects, sessions, selectedId, loaded } = store.now();
+    const id = draftProject ?? newTaskProject(projects, sessions, filter, selectedId)?.id;
+    if (id) startTask(id);
+    else if (loaded) onAddProject();
+  }, [store, mismatched, select, startTask, filter, draftProject, onAddProject]);
 }

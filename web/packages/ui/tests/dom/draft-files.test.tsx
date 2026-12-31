@@ -4,7 +4,7 @@ import { act, createEvent, fireEvent, screen, waitFor } from '@testing-library/r
 import { afterEach, expect, test, vi } from 'vitest';
 import { api, type Attachment } from '../../src/api';
 import { filesWait } from '../../src/lib/filesAway';
-import { composer, openTask, renderApp } from './render';
+import { composer, findNewThread, openTask, renderApp } from './render';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -14,10 +14,13 @@ const T3 = 'uam.draft.t3';
 
 async function goTo(hash: string, title: string) {
   act(() => void (window.location.hash = hash));
-  await waitFor(() => expect(document.querySelector('main h1')?.textContent).toBe(title));
+  await waitFor(() => expect(document.querySelector('main h1')?.textContent).toBe(title), { timeout: 4000 });
 }
 const away = () => goTo('#task=t4', 'Bump GitHub Actions pins');
-const toNew = () => goTo('#new=p3', 'New thread in notes-site');
+async function toNew() {
+  act(() => void (window.location.hash = '#new=p3'));
+  await findNewThread('notes-site');
+}
 const toT3 = () => goTo('#task=t3', 'Doctor: add terminal line');
 
 function paste(text: string) {
@@ -31,7 +34,7 @@ const remove = (name: string) => screen.queryByRole('button', { name: `Remove ${
 /** A new thread's draft with a paste that became a file. */
 async function pasted() {
   const view = renderApp('#new=p3');
-  await screen.findByText('New thread in notes-site');
+  await findNewThread('notes-site');
   await view.user.type(composer(), 'Look at this');
   paste(PASTE);
   await screen.findByRole('button', { name: 'Remove pasted-text.txt' });

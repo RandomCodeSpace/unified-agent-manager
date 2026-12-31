@@ -4,7 +4,7 @@ import { act, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { api, type WaitingToStart } from '../../src/api';
 import * as data from '../../src/mock/data';
-import { composer, openTask, renderApp, sidebar, checked, shown, offered, pickOption } from './render';
+import { checked, composer, offered, openTask, pickOption, projectRow, renderApp, shown, sidebar } from './render';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -68,7 +68,7 @@ describe('the start of a new Thread', () => {
   async function draft(project: RegExp) {
     const r = renderApp();
     await r.user.click((await sidebar()).getByRole('button', { name: 'New thread' }));
-    await r.user.click(within(await screen.findByRole('dialog')).getByRole('option', { name: project }));
+    await r.user.click(await projectRow(project));
     await screen.findByRole('textbox', { name: 'Message' });
     return r;
   }
@@ -83,23 +83,25 @@ describe('the start of a new Thread', () => {
     };
     await user.click(screen.getByRole('button', { name: 'Start: now' }));
     const menu = within(await screen.findByRole('menu'));
+    // Each name with what the Thread does now, under it.
     const names = menu.getAllByRole('menuitemradio').map((el) => el.textContent);
     expect(names[0]).toBe('Now');
     expect(menu.getByRole('menuitemradio', { checked: true }).textContent).toBe('Now');
     // One heading on screen, and each choice keeps the complete name for screen readers.
-    expect(menu.getByRole('group', { name: 'After' })).toBeTruthy();
-    expect(names).toContain('After Fix re-attach redraw regression');
+    expect(menu.getByRole('group', { name: 'When this thread has finished' })).toBeTruthy();
+    expect(names.some((name) => /^After Fix re-attach redraw regression *Working$/.test(name))).toBe(true);
+    expect(names.some((name) => /^After Draft the release note for v0\.12 *Needs answer$/.test(name))).toBe(true);
     // A finished Thread, or one of another Project, is no choice.
-    expect(names).not.toContain("After Chart this month's commits");
-    await user.click(menu.getByRole('menuitemradio', { name: 'After Fix re-attach redraw regression' }));
+    expect(names.join()).not.toContain("Chart this month's commits");
+    await user.click(menu.getByRole('menuitemradio', { name: /^After Fix re-attach redraw regression/ }));
     expect(screen.getByRole('button', { name: 'Start: after Fix re-attach redraw regression' })).toBeTruthy();
     await user.type(composer(), 'then this');
     expect(await send(1)).toMatchObject({ start_after: 't1' });
 
     await user.click(screen.getByRole('button', { name: /^Start: after/ }));
     const reopened = within(await screen.findByRole('menu'));
-    expect(reopened.getByRole('menuitemradio', { checked: true }).textContent).toBe(
-      'After Fix re-attach redraw regression',
+    expect(reopened.getByRole('menuitemradio', { checked: true }).textContent).toMatch(
+      /^After Fix re-attach redraw regression/,
     );
     await user.click(reopened.getByRole('menuitemradio', { name: 'Now' }));
     expect(await send(2)).not.toHaveProperty('start_after');
@@ -111,8 +113,8 @@ describe('the start of a new Thread', () => {
     const create = vi.spyOn(api, 'createSession').mockRejectedValue(new Error('refused'));
     const { user, mock } = await draft(/unified-agent-manager/);
     await user.click(screen.getByRole('button', { name: 'Start: now' }));
-    const chosen = within(await screen.findByRole('menu')).getAllByRole('menuitemradio')[1];
-    const title = chosen.textContent!.replace(/^After /, '');
+    const title = 'Fix re-attach redraw regression';
+    const chosen = within(await screen.findByRole('menu')).getByRole('menuitemradio', { name: new RegExp(title) });
     await user.click(chosen);
     await screen.findByRole('button', { name: `Start: after ${title}` });
     const { id } = seed.tasks.find((t) => (t.name || t.title) === title)!;
@@ -124,13 +126,16 @@ describe('the start of a new Thread', () => {
     expect(create.mock.lastCall![0]).not.toHaveProperty('start_after');
   });
 
-  test('is not offered in a Project where nothing works', async () => {
+  test('offers only now and a routine in a Project where nothing works', async () => {
     const state = data.seed();
     const project = state.projects.find((p) => p.name === 'notes-site')!;
     state.tasks = state.tasks.filter((t) => t.project_id !== project.id);
     vi.spyOn(data, 'seed').mockReturnValue(state);
-    await draft(/notes-site/);
-    expect(screen.queryByRole('button', { name: /^Start: / })).toBeNull();
+    const { user } = await draft(/notes-site/);
+    await user.click(screen.getByRole('button', { name: 'Start: now' }));
+    const menu = within(await screen.findByRole('menu'));
+    expect(menu.getAllByRole('menuitemradio').map((el) => el.textContent)).toEqual(['Now']);
+    expect(menu.getByRole('menuitem', { name: /^On a schedule/ })).toBeTruthy();
   });
 });
 

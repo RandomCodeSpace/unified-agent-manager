@@ -2,7 +2,7 @@ import { act, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { api } from '../../src/api';
 import * as data from '../../src/mock/data';
-import { renderApp } from './render';
+import { findNewThread, projectRow, renderApp } from './render';
 
 const seed = data.seed;
 
@@ -86,8 +86,8 @@ describe('empty-workspace sidebar', () => {
     localStorage.setItem('uam.sidebar', 'true');
     const { user } = workspace();
     await user.click(within(await rail()).getByRole('button', { name: 'New thread' }));
-    await user.click(within(await screen.findByRole('dialog')).getByRole('option', { name: /notes-site/ }));
-    expect(await screen.findByRole('heading', { name: /^New thread in / })).toBeTruthy();
+    await user.click(await projectRow(/notes-site/));
+    await findNewThread('notes-site');
     expect(await rail()).toBeTruthy();
     await act(async () => {
       await api.createSession({ project_id: 'p3', provider: 'copilot', request_id: 'empty-sidebar-first-task' });

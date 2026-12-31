@@ -6,7 +6,7 @@ import { relTime } from '../../src/components/common';
 import { Home } from '../../src/components/Home';
 import * as data from '../../src/mock/data';
 import { rowWeight } from './look';
-import { openHome, renderApp, seedUnread, sidebar } from './render';
+import { newThreadIn, openHome, projectRow, renderApp, seedUnread, sidebar } from './render';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -118,17 +118,16 @@ describe('Home', () => {
     expect(spent.getAttribute('title')).toBe('12,345');
   });
 
-  test('New task opens the project picker and composer without creating a task', async () => {
+  test('New thread opens its page without creating a thread', async () => {
     const create = vi.spyOn(api, 'createSession');
     const { user } = renderApp();
     await sidebar();
     const main = within(screen.getByRole('main'));
     await waitFor(() => expect(main.getByRole('button', { name: 'New thread' }).hasAttribute('disabled')).toBe(false));
     await user.click(main.getByRole('button', { name: 'New thread' }));
-    const palette = within(await screen.findByRole('dialog'));
-    await user.click(palette.getByRole('option', { name: /notes-site/ }));
+    await user.click(await projectRow(/notes-site/));
     expect(await screen.findByRole('textbox', { name: 'Message' })).toBeTruthy();
-    expect(screen.getByText('New thread in notes-site')).toBeTruthy();
+    expect(newThreadIn()).toBe('notes-site');
     expect(create).not.toHaveBeenCalled();
     expect(window.location.hash).toBe('#new=p3');
   });
@@ -136,14 +135,14 @@ describe('Home', () => {
   test('Esc in an empty new thread draft goes back Home; with text it stays', async () => {
     const { user } = renderApp('#new=p3');
     const box = await screen.findByRole('textbox', { name: 'Message' });
-    expect(screen.getByText('New thread in notes-site')).toBeTruthy();
+    expect(newThreadIn()).toBe('notes-site');
     await user.type(box, 'keep me');
     await user.keyboard('{Escape}');
-    expect(screen.getByText('New thread in notes-site')).toBeTruthy();
+    expect(newThreadIn()).toBe('notes-site');
     await user.clear(box);
     await user.keyboard('{Escape}');
     expect(await screen.findByRole('region', { name: 'Home' })).toBeTruthy();
-    expect(screen.queryByText('New thread in notes-site')).toBeNull();
+    expect(newThreadIn()).toBeNull();
     expect(window.location.hash).toBe('');
   });
 
@@ -179,10 +178,7 @@ describe('Home', () => {
     await waitFor(() => expect(main.getByRole('button', { name: 'New thread' }).hasAttribute('disabled')).toBe(false));
     await user.click(main.getByRole('button', { name: 'New thread' }));
     expect(await screen.findByRole('textbox', { name: 'Message' })).toBeTruthy();
-    // The bar names the place once; the page asks for the next step.
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('New thread in notes-site');
-    expect(screen.getAllByText(/New thread in/)).toHaveLength(1);
-    expect(screen.getByText('What should the agent do?')).toBeTruthy();
+    expect(newThreadIn()).toBe('notes-site');
     expect(create).not.toHaveBeenCalled();
   });
 
@@ -229,7 +225,7 @@ describe('Home', () => {
     await waitFor(() => expect(startScratch.hasAttribute('disabled')).toBe(false));
     await user.click(startScratch);
     expect(await screen.findByRole('textbox', { name: 'Message' })).toBeTruthy();
-    expect(screen.getByText('New thread in No Project')).toBeTruthy();
+    expect(newThreadIn()).toBe('No Project');
     expect(create).not.toHaveBeenCalled();
   });
 
@@ -517,7 +513,10 @@ describe('Ready for you', () => {
     // A part with nothing in it is not there, and one request takes the page back.
     rerender(show([thread('a')], []));
     expect(screen.queryByRole('region', { name: 'In progress' })).toBeNull();
-    expect(screen.queryByRole('region', { name: 'Next routines' })).toBeNull();
+    // The routines keep their place, from which all of them open.
+    expect(within(screen.getByRole('region', { name: 'Next routines' })).getByText('No routine has a next run.'));
+    await user.click(screen.getByRole('button', { name: 'All routines' }));
+    expect(onRoutines).toHaveBeenLastCalledWith('all');
     expect(names('Last finished')).toEqual(['a']);
     rerender(show([...threads, thread('asks', { state: 'awaiting_answer', pending: 1 })]));
     expect(screen.queryByRole('region', { name: 'In progress' })).toBeNull();

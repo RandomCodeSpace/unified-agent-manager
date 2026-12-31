@@ -57,6 +57,13 @@ export function leaveFiles(key: string, { chips, held }: DraftFiles): void {
   if (left.some((c) => !c.id)) away.set(key, { chips: left, held });
 }
 
+/** The files go along with a draft whose composer has closed (`moveDraft`). */
+export function moveFiles(from: string, to: string): void {
+  const files = away.get(from);
+  away.delete(from);
+  if (files) away.set(to, files);
+}
+
 /** Changes a chip where it is now. An upload that ends with no composer on screen goes into the stored draft. */
 export function changeChip(key: string, chip: string, to: (x: Pending) => Pending, ended = false): void {
   const composer = shown.get(key);

@@ -5,7 +5,7 @@ import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { api, type PlanReview } from '../../src/api';
 import { COMPOSER_FORM } from '../../src/components/composer/shared';
 import * as data from '../../src/mock/data';
-import { composer, fill, openTask, readIt, renderApp, type User } from './render';
+import { composer, fill, findNewThread, openTask, readIt, renderApp, type User } from './render';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -203,7 +203,7 @@ test('the first message of a new thread is held too', async () => {
   seed();
   const create = vi.spyOn(api, 'createSession');
   const { user, mock } = renderApp('#new=p3');
-  await screen.findByText('New thread in notes-site');
+  await findNewThread('notes-site');
   await fill(user, composer(), TEXT);
   await trySending(user, /^Send\. /);
   expect(create).not.toHaveBeenCalled();

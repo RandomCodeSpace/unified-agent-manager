@@ -81,6 +81,7 @@ function ComposerView({
   onRename,
   onSessionUpdate,
   newTask,
+  startControls,
   requests = NO_REQUESTS,
   onCommandOutput,
   editing: editProp = null,
@@ -417,6 +418,7 @@ function ComposerView({
             tools={tools}
             busy={busy}
             project={project}
+            startControls={startControls}
           />
         }
       />

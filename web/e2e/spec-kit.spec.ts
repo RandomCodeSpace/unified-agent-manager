@@ -17,7 +17,7 @@ import {
   liveLine,
 } from './harness';
 import { keepSettings } from './settings-helpers';
-import { bash, chain, worktrees } from './workspace-helpers';
+import { bash, chain, worktrees, pickNewWorktree } from './workspace-helpers';
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
@@ -56,7 +56,7 @@ const writes = (dir: string, folder: string, name: string) => [
 async function start(page: Page, project: Project, text: string, choice: string, worktree = false) {
   await openHome(page);
   await newThread(page, project);
-  if (worktree) await page.getByRole('radio', { name: 'New worktree' }).click();
+  if (worktree) await pickNewWorktree(page);
   await row(page).getByRole('button', { name: 'Use' }).click();
   await row(page).getByRole('radio', { name: choice }).click();
   await pickMode(page, 'Allow all');

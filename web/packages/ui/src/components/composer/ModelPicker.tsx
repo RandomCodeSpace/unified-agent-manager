@@ -22,7 +22,7 @@ const spokenModel = (name: string, effort: string) => (effort ? `${name} · ${ef
  * price where the provider reports usage.
  */
 export function ModelPicker({
-  task: { session, subagent },
+  task: { session, newTask, subagent },
   settings,
   disabled,
   busy,
@@ -90,6 +90,7 @@ export function ModelPicker({
   return (
     <Picker
       id="composer-model"
+      side={newTask ? 'bottom' : 'top'}
       icon={<ModelIcon model={shown} fallback={NO_ICON} />}
       label="Model"
       heading={providerLabel(meta, session.provider)}

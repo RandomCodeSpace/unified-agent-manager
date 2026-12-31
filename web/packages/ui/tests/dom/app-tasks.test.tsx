@@ -3,7 +3,19 @@ import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { api, ApiError } from '../../src/api';
 import * as data from '../../src/mock/data';
 import { keysTaken } from '../../src/lib/overlays';
-import { closeConversation, fill, openTool, renderApp, sidebar, suggestTitle, checked, rowActions } from './render';
+import {
+  checked,
+  closeConversation,
+  fill,
+  findNewThread,
+  newThreadIn,
+  openTool,
+  projectRow,
+  renderApp,
+  rowActions,
+  sidebar,
+  suggestTitle,
+} from './render';
 
 const header = () => document.querySelector<HTMLElement>('main h1') ?? screen.getByRole('heading', { level: 1 });
 
@@ -12,10 +24,9 @@ describe('new task', () => {
     const { user } = renderApp();
     const side = await sidebar();
     await user.click(side.getByRole('button', { name: 'New thread' }));
-    const palette = await screen.findByRole('dialog');
-    await user.click(within(palette).getByRole('option', { name: /notes-site/ }));
-    await waitFor(() => expect(header().textContent).toBe('New thread in notes-site'));
-    expect(screen.getByText('New thread in notes-site')).toBeTruthy();
+    await user.click(await projectRow(/notes-site/));
+    await findNewThread('notes-site');
+    expect(newThreadIn()).toBe('notes-site');
     const box = screen.getByRole('textbox', { name: 'Message' });
     await waitFor(() => expect(document.activeElement).toBe(box));
     await fill(user, box, 'Add a sitemap');
@@ -36,36 +47,34 @@ describe('new task', () => {
     vi.spyOn(api, 'meta').mockImplementation(() => held.then(real));
     return (error?: Error) => act(async () => answer(error));
   }
-  async function pickEarly() {
-    const { user } = renderApp();
+  async function pressEarly() {
+    const { user } = renderApp('#task=t8');
     const side = await sidebar();
     await user.click(side.getByRole('button', { name: 'New thread' }));
-    await user.click(within(await screen.findByRole('dialog')).getByRole('option', { name: /notes-site/ }));
-    await waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
-    expect(screen.queryByText('New thread in notes-site')).toBeNull();
+    expect(newThreadIn()).toBeNull();
     return { user, side };
   }
 
   test('a Project picked before the providers load opens its draft once they have', async () => {
     const answer = holdProviders();
-    await pickEarly();
+    await pressEarly();
     await answer();
-    expect(await screen.findByText('New thread in notes-site')).toBeTruthy();
+    await findNewThread('notes-site');
     expect(screen.queryByText(/^Could not start a thread/)).toBeNull();
   });
 
   test('a Project picked early gives way to a Thread opened meanwhile', async () => {
     const answer = holdProviders();
-    const { user, side } = await pickEarly();
+    const { user, side } = await pressEarly();
     await user.click(side.getByRole('button', { name: /Fix re-attach redraw regression/ }));
     await answer();
     await waitFor(() => expect(header().textContent).toContain('Fix re-attach redraw regression'));
-    expect(screen.queryByText('New thread in notes-site')).toBeNull();
+    expect(newThreadIn()).toBeNull();
   });
 
   test('a Project picked early says why when the providers do not load', async () => {
     const answer = holdProviders();
-    await pickEarly();
+    await pressEarly();
     await answer(new Error('offline'));
     expect(await screen.findByText(/^Could not start a thread: The provider list has not loaded yet\./)).toBeTruthy();
   });
@@ -86,8 +95,8 @@ describe('new task', () => {
     const side = await sidebar();
     expect(await screen.findByText(reason)).toBeTruthy();
     await user.click(side.getByRole('button', { name: 'New thread' }));
-    await user.click(within(await screen.findByRole('dialog')).getByRole('option', { name: /notes-site/ }));
-    await screen.findByText('New thread in notes-site');
+    await user.click(await projectRow(/notes-site/));
+    await findNewThread('notes-site');
     const box = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Message' });
     await fill(user, box, 'Add a sitemap');
     await user.click(screen.getByRole('button', { name: 'Send' }));
@@ -112,9 +121,8 @@ describe('new task', () => {
     const { user, mock } = renderApp();
     const side = await sidebar();
     await user.click(side.getByRole('button', { name: 'New thread' }));
-    const palette = await screen.findByRole('dialog');
-    await user.click(within(palette).getByRole('option', { name: /notes-site/ }));
-    await waitFor(() => expect(header().textContent).toBe('New thread in notes-site'));
+    await user.click(await projectRow(/notes-site/));
+    await findNewThread('notes-site');
     expect(screen.getByRole('button', { name: 'Send' }).getAttribute('aria-disabled')).toBe('true');
     const input = document.querySelector<HTMLInputElement>('form input[type="file"]')!;
     await user.upload(input, new File(['hello from a log\n'], 'build.log', { type: 'text/plain' }));
@@ -140,9 +148,8 @@ describe('new task', () => {
     );
     const side = await sidebar();
     await user.click(side.getByRole('button', { name: 'New thread' }));
-    const palette = await screen.findByRole('dialog');
-    await user.click(within(palette).getByRole('option', { name: /notes-site/ }));
-    await waitFor(() => expect(header().textContent).toBe('New thread in notes-site'));
+    await user.click(await projectRow(/notes-site/));
+    await findNewThread('notes-site');
     const input = document.querySelector<HTMLInputElement>('form input[type="file"]')!;
     await user.upload(input, [
       new File(['first\n'], 'a.log', { type: 'text/plain' }),
@@ -160,52 +167,78 @@ describe('new task', () => {
     expect(mock.received.filter((r) => r.route === 'prompt')).toHaveLength(0);
   });
 
-  test('Alt+N opens the palette; Escape closes it', async () => {
-    const { user } = renderApp();
+  test('Alt+N opens the page in the project of the open thread, and Alt with a number takes another one', async () => {
+    const { user } = renderApp('#task=t1');
     await sidebar();
+    await screen.findByRole('textbox', { name: /^(Message|Guide)/ });
     await user.keyboard('{Alt>}n{/Alt}');
-    const palette = await screen.findByRole('dialog');
-    expect(within(palette).getAllByRole('option').length).toBeGreaterThanOrEqual(3);
-    await user.keyboard('{Escape}');
-    await waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
+    await findNewThread('unified-agent-manager');
+    const rows = within(screen.getByRole('list', { name: 'Projects' })).getAllByText(/^Alt\+\d$/);
+    expect(rows.map((key) => key.textContent)).toEqual(['Alt+1', 'Alt+2', 'Alt+3']);
+    await user.keyboard('{Alt>}[Digit1]{/Alt}');
+    await findNewThread('dotfiles');
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Message' })));
+    expect((await projectRow(/dotfiles/)).getAttribute('aria-pressed')).toBe('true');
   });
 
-  test("the palette opens on a highlighted Project; arrows move it and Enter opens that Project's draft", async () => {
-    const { user } = renderApp();
-    await sidebar();
-    await user.keyboard('{Alt>}n{/Alt}');
-    const palette = within(await screen.findByRole('dialog'));
-    const search = palette.getByRole('combobox', { name: 'Search projects' });
-    await waitFor(() => expect(document.activeElement).toBe(search));
-    const options = palette.getAllByRole('option');
-    const at = () => options.findIndex((o) => o.id === search.getAttribute('aria-activedescendant'));
-    await waitFor(() => expect(at()).toBeGreaterThanOrEqual(0));
-    const next = Math.min(at() + 1, options.length - 1);
-    await user.keyboard('{ArrowDown}');
-    expect(at()).toBe(next);
-    const highlighted = options[next].textContent;
-    await user.keyboard('{Enter}');
-    await waitFor(() => expect(header().textContent).toBe('New thread in notes-site'));
-    expect(highlighted).toContain('notes-site');
-    expect(screen.getByText('New thread in notes-site')).toBeTruthy();
+  test('another project takes the text and the files along, and one with a draft of its own keeps that', async () => {
+    const { user } = renderApp('#new=p3');
+    const box = () => screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Message' });
+    await screen.findByRole('textbox', { name: 'Message' });
+    await fill(user, box(), 'Add a sitemap');
+    const input = document.querySelector<HTMLInputElement>('form input[type="file"]')!;
+    await user.upload(input, new File(['a line'], 'notes.txt', { type: 'text/plain' }));
+    expect(await screen.findByRole('button', { name: 'Remove notes.txt' })).toBeTruthy();
+    await user.click(await projectRow(/dotfiles/));
+    await findNewThread('dotfiles');
+    expect(box().value).toBe('Add a sitemap');
+    expect(screen.getByRole('button', { name: 'Remove notes.txt' })).toBeTruthy();
+    expect(within(await projectRow(/notes-site/)).queryByText('Draft')).toBeNull();
+
+    // A second text in the first project: each project keeps its own from here on.
+    act(() => void (window.location.hash = '#new=p3'));
+    await findNewThread('notes-site');
+    expect(box().value).toBe('');
+    expect(within(await projectRow(/dotfiles/)).getByText('Draft')).toBeTruthy();
+    await fill(user, box(), 'Fix the feed');
+    await user.click(await projectRow(/dotfiles/));
+    await findNewThread('dotfiles');
+    expect(box().value).toBe('Add a sitemap');
+    await user.click(await projectRow(/notes-site/));
+    await findNewThread('notes-site');
+    expect(box().value).toBe('Fix the feed');
   });
 
-  test('palette numbers stay with their project while searching, and no match offers Add project', async () => {
-    const { user } = renderApp();
-    await sidebar();
-    await user.keyboard('{Alt>}n{/Alt}');
-    const palette = within(await screen.findByRole('dialog'));
-    const last = palette.getAllByRole('option').at(-1)!;
-    const dir = last.querySelector('[title]')!.getAttribute('title');
-    const { name } = data.seed().projects.find((p) => p.dir === dir)!;
-    expect(last.textContent).toContain(name);
-    const key = within(last).getByText(/^Alt\+\d$/).textContent;
-    const search = palette.getByRole('combobox', { name: 'Search projects' });
-    await fill(user, search, name);
-    expect(palette.getAllByRole('option')).toHaveLength(1);
-    expect(within(palette.getByRole('option')).getByText(/^Alt\+\d$/).textContent).toBe(key);
-    await fill(user, search, 'zzzz');
-    await user.click(palette.getByRole('button', { name: 'Add project' }));
+  test('with many projects the ones used last come first, a field finds the others, and one row shows all', async () => {
+    const state = data.seed();
+    const [first] = state.projects;
+    for (let i = 1; i <= 12; i++)
+      state.projects.push({
+        ...first,
+        id: `more${i}`,
+        name: `More ${i}`,
+        dir: `/srv/more-${i}`,
+        created_at: '2020-01-01T00:00:00Z',
+      });
+    const seed = vi.spyOn(data, 'seed').mockReturnValue(state);
+    onTestFinished(() => seed.mockRestore());
+    const { user } = renderApp('#new=p3');
+    await findNewThread('notes-site');
+    const list = within(screen.getByRole('list', { name: 'Projects' }));
+    expect(list.getAllByRole('button')).toHaveLength(8 + 2);
+    expect(list.getAllByRole('button')[0].textContent).not.toMatch(/^More/);
+    expect(list.queryByRole('button', { name: /^More 12/ })).toBeNull();
+    const find = screen.getByRole('searchbox', { name: 'Find a project' });
+    await fill(user, find, 'more 12');
+    expect(list.getByRole('button', { name: /^More 12/ })).toBeTruthy();
+    await user.clear(find);
+    await user.click(list.getByRole('button', { name: `${state.projects.length - 8} more` }));
+    expect(list.getByRole('button', { name: /^More 12/ })).toBeTruthy();
+  });
+
+  test('Add a project is the last row of the projects', async () => {
+    const { user } = renderApp('#new=p3');
+    await user.click(await projectRow(/^Add a project/));
     expect(await screen.findByRole('dialog', { name: 'Choose a project folder' })).toBeTruthy();
   });
 

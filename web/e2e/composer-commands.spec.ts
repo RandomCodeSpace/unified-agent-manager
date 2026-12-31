@@ -16,6 +16,7 @@ import {
   expect,
   lastUserText,
   newThread,
+  newThreadPage,
   openHome,
   send,
   startThread,
@@ -342,7 +343,7 @@ test("/plan as a new Thread's first message starts the Thread in Plan with its t
   await refused.click({ force: true });
   await box.press('Enter');
   await expect(box).toHaveValue('/allow-all on');
-  await expect(page.getByText(`New thread in ${project.name}`, { exact: true })).toBeVisible();
+  await expect(newThreadPage(page, project)).toBeVisible();
   await expect(mode).toHaveAccessibleName(/^Permissions: (.+ · )?Safe/);
 
   await box.fill('/plan add a draft script');

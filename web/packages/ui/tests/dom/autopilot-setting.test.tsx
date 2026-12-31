@@ -3,7 +3,7 @@ import { describe, expect, test, vi } from 'vitest';
 import { api, type PlanReview, type SessionDetail } from '../../src/api';
 import * as data from '../../src/mock/data';
 import { install } from '../../src/mock/install';
-import { composer, openMenu, openTask, openTool, renderApp, checked } from './render';
+import { checked, composer, findNewThread, openMenu, openStartAgent, openTask, projectRow, renderApp } from './render';
 
 /** The mock's state with the Autopilot setting as given, and `change` applied to task `id`. */
 function fixture(autopilot: boolean, id = 't1', change: (task: SessionDetail) => void = () => {}) {
@@ -256,15 +256,15 @@ describe('a new thread draft', () => {
     const { user } = renderApp();
     const nav = within(await screen.findByRole('navigation', { name: 'Sidebar' }));
     await user.click(await nav.findByRole('button', { name: 'New thread' }));
-    await user.click(within(await screen.findByRole('dialog')).getByRole('option', { name: /notes-site/ }));
-    await screen.findByText('New thread in notes-site');
+    await user.click(await projectRow(/notes-site/));
+    await findNewThread('notes-site');
 
     const menu = await openMenu(user, /^Permissions: (.+ · )?Safe$/);
     await user.click(menu.getByRole('menuitemcheckbox', { name: /^Autopilot/ }));
     await user.keyboard('{Escape}');
     expect(await screen.findByRole('button', { name: /^Permissions: (.+ · )?Safe · Autopilot$/ })).toBeTruthy();
 
-    const panel = await openTool(user, 'Usage');
+    const panel = await openStartAgent(user);
     const budget = within(panel.getByRole('region', { name: 'Budget' }));
     expect(budget.getByText('Starts with the first message')).toBeTruthy();
     await user.click(budget.getByRole('button', { name: 'Set a budget' }));

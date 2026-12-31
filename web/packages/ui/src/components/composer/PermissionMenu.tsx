@@ -36,7 +36,7 @@ export function PermissionMenu({
   /** Where the Tools panel opens from while the ring is not on the row. */
   anchor?: RefObject<HTMLButtonElement | null>;
 }>) {
-  const { subagent, locked } = task;
+  const { newTask, subagent, locked } = task;
   const { mode, autopilot } = settings;
   const [open, setOpen] = useState(false);
   const face = permissionFace(task, settings, grantsOf(task, mode).length);
@@ -86,7 +86,7 @@ export function PermissionMenu({
   );
   if (valuesOnly)
     return (
-      <Popover side="top" aria-label="Permissions" className="w-72" trigger={trigger}>
+      <Popover side={newTask ? 'bottom' : 'top'} aria-label="Permissions" className="w-72" trigger={trigger}>
         <Value label="Permissions" tone={face.risk.tone}>
           {face.permission}
         </Value>
@@ -96,7 +96,7 @@ export function PermissionMenu({
     );
   return (
     <Menu
-      side="top"
+      side={newTask ? 'bottom' : 'top'}
       phone="sheet"
       title="Permissions"
       className="sm:w-72"

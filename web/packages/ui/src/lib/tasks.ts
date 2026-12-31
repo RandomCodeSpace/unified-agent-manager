@@ -465,6 +465,17 @@ export function mostRecentProject(
   return best ?? projects[0];
 }
 
+/** The Projects, the one whose Threads the owner touched last first; of those without a Thread, the newest first. */
+export function byLastUse(projects: readonly Project[], sessions: readonly SessionSummary[]): Project[] {
+  const used = new Map<string, string>();
+  for (const s of sessions) {
+    const at = s.owner_at ?? s.updated_at;
+    if (at > (used.get(s.project_id) ?? '')) used.set(s.project_id, at);
+  }
+  const last = (p: Project) => used.get(p.id) ?? (p.scratch ? '' : p.created_at);
+  return [...projects].sort((a, b) => (last(a) < last(b) ? 1 : last(a) > last(b) ? -1 : 0));
+}
+
 /** Local sidebar search. Every word may match the title, project, directory, the Project's branch or the Thread's own. */
 export function matchesTask(task: SessionSummary, project: Project, query: string): boolean {
   const words = query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);

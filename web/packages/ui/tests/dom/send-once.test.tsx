@@ -4,7 +4,7 @@ import { act, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { api } from '../../src/api';
 import * as data from '../../src/mock/data';
-import { composer, fill, openTask, renderApp, type User } from './render';
+import { composer, fill, findNewThread, openTask, renderApp, type User } from './render';
 
 const DRAFT = 'uam.draft.t3';
 const LOST = /^the connection was lost\. Nothing will be retried automatically\./;
@@ -208,7 +208,7 @@ test('a message that compacts first keeps its ID also when compacting is not off
 
 test('the first message of a thread keeps its ID after a switch, but not with another model', async () => {
   const view = renderApp('#new=p3');
-  await screen.findByText('New thread in notes-site');
+  await findNewThread('notes-site');
   const prompt = vi.spyOn(api, 'prompt').mockRejectedValue(new Error('the connection was lost'));
   await view.user.type(composer(), 'List the drafts');
   await view.user.click(screen.getByRole('button', { name: 'Send' }));

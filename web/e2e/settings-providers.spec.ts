@@ -2,7 +2,17 @@
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { type Page } from '@playwright/test';
-import { conversation, expect, lastUserMessage, newThread, openHome, send, test, threadState } from './harness';
+import {
+  conversation,
+  expect,
+  lastUserMessage,
+  newThread,
+  newThreadPage,
+  openHome,
+  send,
+  test,
+  threadState,
+} from './harness';
 import { binaryWith, keepSettings, openSettings, pickModel, readSettings, tag } from './settings-helpers';
 import { ownService } from './shell-helpers';
 
@@ -117,7 +127,7 @@ test('a key from an environment variable: the service refuses a name outside UAM
         ),
     ).toBeVisible();
     // The draft stays, with the message, to send once the model is changed.
-    await expect(page.getByText(`New thread in ${project.name}`, { exact: true })).toBeVisible();
+    await expect(newThreadPage(page, project)).toBeVisible();
     await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue('run without the key');
   } finally {
     await restore();
