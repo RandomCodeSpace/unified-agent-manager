@@ -197,15 +197,19 @@ export function SettingsView({
   const [utilityPaused, setUtilityPaused] = useState(false);
   const [purposes, setPurposes] = useState('');
   const [resetsAt, setResetsAt] = useState('');
+  // The page can answer before the first read does: then that read is old.
+  const newer = useRef(false);
   const onToday = useCallback((today: UtilityLog['today']) => {
+    newer.current = true;
     setUtilityPaused(today.paused);
     setPurposes(today.paused_purposes?.join(',') ?? '');
     setResetsAt(today.resets_at);
   }, []);
   useEffect(() => {
     let over = false;
+    newer.current = false;
     api.utility(undefined, 1).then(
-      (log) => over || onToday(log.today),
+      (log) => over || newer.current || onToday(log.today),
       () => {},
     );
     return () => {

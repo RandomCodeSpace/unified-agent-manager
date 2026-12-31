@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, test, vi } from 'vitest';
 import type { UtilityLog } from '../../src/api';
 import { isShown } from './look';
@@ -228,5 +228,33 @@ describe('Background AI', () => {
         /^Paused until tomorrow \(midnight on the server, .+ here\) after repeated unusable answers from the Utility model\./,
       ),
     ).toBeTruthy();
+  });
+
+  test('the first read of the rail does not take back what the page read after it', async () => {
+    const rendered = renderApp('');
+    await screen.findByRole('navigation', { name: 'Threads' });
+    const mocked = window.fetch;
+    // The first read, for the marks in the rail, is old when it comes at last.
+    let answer = () => {};
+    let asked = 0;
+    window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+      const res = await mocked(input, init);
+      if (new URL(String(input instanceof Request ? input.url : input), location.href).pathname !== '/api/utility')
+        return res;
+      const first = asked++ === 0;
+      const page = (await res.json()) as UtilityLog;
+      if (first) await new Promise<void>((go) => (answer = go));
+      return Response.json({ ...page, today: { ...page.today, paused_purposes: first ? [] : ['suggest-replies'] } });
+    };
+    await rendered.user.click(screen.getByRole('button', { name: 'Settings' }));
+    await rendered.user.click(await screen.findByRole('button', { name: 'Background AI', exact: true }));
+    const mark = { name: 'Conversation', description: 'Suggested replies are paused for today' };
+    const rail = within(screen.getByRole('navigation', { name: 'Settings sections' }));
+    await rail.findByRole('button', mark);
+    await act(async () => {
+      answer();
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    expect(rail.getByRole('button', mark)).toBeTruthy();
   });
 });
