@@ -60,14 +60,13 @@ function conversationRow(
   columns: boolean,
 ): RowItem {
   const project = projectOf.get(s.project_id);
-  const row = threadItem(s, { project, doing: doing[s.id], columns: true });
+  const row = threadItem(s, { project, doing: doing[s.id], columns });
+  const { state } = row;
   const passage = hit.snippet.map((part) => part.text).join('');
   const put = s.stage && s.stage !== 'active' ? `, ${taskStatus(s, false).label.toLowerCase()}` : '';
-  return {
-    ...row,
-    ...(!row.state && { detail: columns ? `${project?.name}${put}` : passage }),
-    ...(columns && { wide: { lines: [passage] } }),
-  };
+  if (columns) return { ...row, ...(!state && { detail: `${project?.name}${put}` }), wide: { lines: [passage] } };
+  // On a narrow page the words have the second line, with the point of the state before them.
+  return { ...row, signs: [], meter: undefined, ...(state ? { wide: { lines: [passage] } } : { detail: passage }) };
 }
 
 export function useSearch({

@@ -1,6 +1,6 @@
 // The frame of the page: Nodaic's `Workspace` with the threads at its start and the view.
 import { SkipLink, Workspace } from '@nodaic/ui';
-import { useEffect, useEffectEvent, useMemo, type ReactNode } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import { keepOldSizes } from '../../lib/oldSizes';
 import type { useCatalog } from '../../lib/useMeta';
 import type { PageSidebar } from '../../lib/useSidebar';
@@ -35,11 +35,10 @@ export function useLeading(phone: boolean, onHome: () => void) {
 
 export function PageFrame({
   phone,
-  sidebar: { open, change, fitWindow },
+  sidebar: { open, change },
   settingsOpen,
   actions,
   catalog: { meta, customModels },
-  narrow,
   children,
 }: Readonly<{
   phone: boolean;
@@ -48,15 +47,10 @@ export function PageFrame({
   settingsOpen: boolean;
   actions: WorkspaceActions;
   catalog: ReturnType<typeof useCatalog>;
-  narrow: boolean;
   children: ReactNode;
 }>) {
   // On Home and for a search the list has the full width of the page (components/Home.tsx), so there is no sidebar.
   const listShown = usePane((pane) => pane.listShown);
-  const fit = useEffectEvent(() => listShown && fitWindow());
-  useEffect(() => {
-    fit();
-  }, [narrow]);
   const rail = !open && !phone;
   const workspace = (
     <Workspace

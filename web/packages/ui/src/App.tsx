@@ -242,14 +242,7 @@ function Views() {
             onAccount={settingsOpen ? undefined : openAccount}
             onSettingsPage={openSettingsPage}
           >
-            <PageFrame
-              phone={phone}
-              sidebar={sidebar}
-              settingsOpen={settingsOpen}
-              actions={actions}
-              catalog={catalog}
-              narrow={narrow}
-            >
+            <PageFrame phone={phone} sidebar={sidebar} settingsOpen={settingsOpen} actions={actions} catalog={catalog}>
               <div id="main" tabIndex={-1} className="relative flex min-h-0 min-w-0 flex-1 flex-col outline-hidden">
                 {/* A container, so that what is in it can take a part of the height that the lines at the foot leave (cqh). */}
                 <div className="relative flex min-h-0 flex-1 flex-col [container-type:size]">

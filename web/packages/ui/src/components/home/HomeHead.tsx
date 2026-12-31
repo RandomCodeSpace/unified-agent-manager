@@ -112,7 +112,9 @@ export function HomeHead({
           )}
         </h1>
       </div>
-      <HomeNotices />
+      <div className="flex min-h-7 items-center gap-2 empty:hidden">
+        <HomeNotices />
+      </div>
       {children}
     </header>
   );
