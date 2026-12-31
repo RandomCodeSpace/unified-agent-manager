@@ -91,19 +91,6 @@ func (m *Manager) taskFiles(s *webSession, top string) (mine, others map[string]
 	return mine, others
 }
 
-// edited are the names of the files that edits touched, with false for one that
-// is not sure (still).
-func (r repoPaths) edited(edits map[string]time.Time) map[string]bool {
-	names := map[string]bool{}
-	for p, at := range edits {
-		sure := r.still(p, at)
-		for _, name := range r.written(p) {
-			names[name] = names[name] || slices.Contains(sure, name)
-		}
-	}
-	return names
-}
-
 // tasksIn returns the Tasks, not removed, for which pick holds and whose
 // directory is in the repository or folder top. pick runs under mu; paths are
 // resolved outside it.
