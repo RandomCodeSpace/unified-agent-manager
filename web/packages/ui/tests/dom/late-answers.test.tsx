@@ -89,7 +89,7 @@ test('todos: the lists of the turn before do not put the newest back to loading'
   expect(result.current.reading).toBe(false);
 });
 
-test('changes: the open sheet waits with its own read until the first list is on the page', async () => {
+test('changes: the first list shows with the other answers', async () => {
   const { read, answer } = held<Changes>();
   const list = { supported: true, files: [] } as unknown as Changes;
   const session = { id: 't1', items: [], turn_timings: [] } as unknown as SessionDetail;
@@ -101,7 +101,6 @@ test('changes: the open sheet waits with its own read until the first list is on
       useTaskSidePanels({
         session,
         live: false,
-        liveItems: session.items,
         active: true,
         expanded: false,
         onCover,
@@ -112,10 +111,8 @@ test('changes: the open sheet waits with its own read until the first list is on
   );
   await answer(0, list);
   expect(result.current.changes).toBeNull();
-  expect(result.current.isDefaultPending()).toBe(true);
   await pass(150);
   expect(result.current.changes).toBe(list);
-  expect(result.current.isDefaultPending()).toBe(false);
 });
 
 const aside = (id: string) => ({ id, turn: 'i1', question: id, asked_at: '2026-12-31T10:00:00Z' }) as unknown as Aside;

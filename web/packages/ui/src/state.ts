@@ -335,6 +335,8 @@ function threadUpdate(state: State, d: ThreadFrame): State {
       return withFacts(state, detail, { mcp_status: d.mcp_status });
     case 'skills_loaded':
       return withFacts(state, detail, { skills_loaded: d.skills_loaded });
+    case 'files':
+      return withFacts(state, detail, { files_at: d.files_at });
     case 'gitlab':
       return withFacts(state, detail, { gitlab_version: (detail.gitlab_version ?? 0) + 1 });
   }

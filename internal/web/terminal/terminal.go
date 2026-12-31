@@ -57,6 +57,8 @@ type Core interface {
 	// checks the folder and names it, while no worktree is being removed; its
 	// error holds nothing and is returned.
 	HoldFolder(claim func() (dir string, err error)) (release func(), err error)
+	// FilesChanged says that a command that ended may have changed files in dir.
+	FilesChanged(dir string)
 	// Count adds one to a number of the service's statistics.
 	Count(name string)
 }
@@ -196,6 +198,7 @@ func (f *Feature) finish(r *commandRun) {
 	delete(f.runs, r.id)
 	f.mu.Unlock()
 	r.release()
+	f.core.FilesChanged(r.dir)
 	f.running.Done()
 }
 

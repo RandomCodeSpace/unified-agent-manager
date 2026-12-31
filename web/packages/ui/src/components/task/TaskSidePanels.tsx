@@ -4,7 +4,6 @@ import {
   memo,
   useCallback,
   useEffect,
-  useEffectEvent,
   useId,
   useLayoutEffect,
   useRef,
@@ -13,8 +12,7 @@ import {
   type RefObject,
 } from 'react';
 import { useApi } from '../../ApiContext';
-import { describeError, readOnly, type Changes as ChangesData, type Item, type SessionDetail } from '../../api';
-import { arrive } from '../../lib/arrive';
+import { readOnly, type SessionDetail } from '../../api';
 import { registerRealWorkdir } from '../../lib/filePaths';
 import {
   NO_PANELS,
@@ -37,9 +35,9 @@ import {
 } from '../../lib/panelTabs';
 import type { OpenPreview, PreviewTarget } from '../../lib/previewContext';
 import { sameFacts, sameProps } from '../../lib/sameProps';
-import { completedChanges } from '../../lib/transcript';
 import { inPanels } from '../../lib/overlays';
 import { useChangesSheet } from '../../lib/useChangesSheet';
+import { useChanges } from '../changes/useChanges';
 import type { ChangesTurn } from '../changes/useShownFile';
 import { CommandOutputPanel, outputHeading, type CommandOutput } from '../CommandOutput';
 import { sameOutsideTranscript } from '../../state/same';
@@ -60,7 +58,6 @@ const loaded = new Set<PanelTab['kind']>();
 export function useTaskSidePanels({
   session,
   live,
-  liveItems,
   active,
   expanded,
   onCover,
@@ -70,7 +67,6 @@ export function useTaskSidePanels({
 }: {
   session: SessionDetail;
   live: boolean;
-  liveItems: Item[];
   active: boolean;
   expanded: boolean;
   /** Changes covers the page, or not; as it opens (no value) the window decides. */
@@ -81,9 +77,6 @@ export function useTaskSidePanels({
 }) {
   const api = useApi();
   const id = useId();
-  const [changes, setChanges] = useState<ChangesData | null>(null);
-  const [changesError, setChangesError] = useState<string | null>(null);
-  const [changesTick, setChangesTick] = useState(0);
   // A sheet never comes back by itself: it would cover the Thread.
   const [panels, setPanels] = useState(() => (sidePanelInline ? recallTabs(session.id) : NO_PANELS));
   // A window that turns narrow keeps the tab in front as its sheet; one that grows wide has the others again.
@@ -153,64 +146,7 @@ export function useTaskSidePanels({
     else if (front?.kind === 'output' && document.activeElement?.closest('[data-command-output]')) refocus(null);
   }, [closeSidePanels, giveBack, refocus, front]);
 
-  // The badge count follows turn boundaries, completed file-changing tools and captured turn changes. The open sheet
-  // also reports its refreshed default list; a tool completion during a badge read queues another.
-  const fetching = useRef(false);
-  const again = useRef(false);
-  const readFailed = useEffectEvent((e: unknown) => {
-    // The open sheet keeps the list it shows, under the error.
-    if (!sheetOpen) setChanges(null);
-    setChangesError(describeError(e));
-  });
-  useEffect(() => {
-    let mounted = true;
-    fetching.current = true;
-    api
-      .changes(session.id, 'task')
-      .then((c) =>
-        arrive(() => {
-          if (!mounted) return;
-          setChanges(c);
-          setChangesError(null);
-        }),
-      )
-      .catch((e: unknown) =>
-        arrive(() => {
-          if (mounted) readFailed(e);
-        }),
-      )
-      .finally(() =>
-        // After the list is on the page: until then the open sheet reads none, which this one would replace.
-        arrive(() => {
-          if (!mounted) return;
-          fetching.current = false;
-          if (again.current) {
-            again.current = false;
-            setChangesTick((t) => t + 1);
-          }
-        }),
-      );
-    return () => {
-      mounted = false;
-    };
-  }, [session.id, live, changesTick, api]);
-  // A turn's captured changes can land after the read at its boundary, and a shell command changes files with no file tool.
-  const captured = (session.turn_timings ?? []).flatMap((timing) => timing.changes?.event_id ?? []);
-  const edits = [...liveItems.filter((item) => completedChanges([item]) > 0).map((item) => item.id), ...captured].join(
-    '\n',
-  );
-  const seenEdits = useRef(new Set(edits.split('\n')));
-  useEffect(() => {
-    const current = new Set(edits.split('\n'));
-    const changed = [...current].some((id) => id && !seenEdits.current.has(id));
-    seenEdits.current = current;
-    if (!changed) return;
-    const timer = window.setTimeout(() => {
-      if (fetching.current) again.current = true;
-      else setChangesTick((t) => t + 1);
-    }, 1000);
-    return () => window.clearTimeout(timer);
-  }, [edits]);
+  const { changes, changesError, refreshChanges } = useChanges(session, live, sheetOpen && active);
 
   // The panel before the one in front: the last that was drawn stays while the code of that one loads. Every panel gives
   // way to the work column at once.
@@ -296,9 +232,6 @@ export function useTaskSidePanels({
       ),
     [],
   );
-  // Stable, so the memoized header can take it (Set up git here reads Changes again).
-  const refreshChanges = useCallback(() => setChangesTick((t) => t + 1), []);
-  const isDefaultPending = useCallback(() => fetching.current, []);
 
   // Warm the Changes sheet's code once the Task is on screen, so the first View changes opens at once. One that does not
   // come is asked for by that press.
@@ -322,11 +255,8 @@ export function useTaskSidePanels({
     focusTab,
     openChangesAt,
     changes,
-    setChanges,
     changesError,
-    setChangesError,
     refreshChanges,
-    isDefaultPending,
     panels,
     /** The panel that gives way to the one in front, and whether that one is drawn. */
     before: panels.tabs.some((t) => t.key === shown.before) ? shown.before : null,
@@ -416,13 +346,8 @@ function OpenPanels({
             session={session}
             changes={p.changes}
             changesError={p.changesError}
-            isDefaultPending={p.isDefaultPending}
             expanded={expanded}
-            active={active}
-            onChanges={(next) => {
-              p.setChanges(next);
-              p.setChangesError(null);
-            }}
+            onRefresh={p.refreshChanges}
             onOpenFile={p.openChangedFile}
             memory={tab.place}
           />

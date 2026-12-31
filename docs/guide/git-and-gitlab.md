@@ -241,6 +241,10 @@ column.
 To see only what one turn did, select the files in that turn's line. Comments and
 marks stay in this browser until you send them.
 
+UAM reads the list again when a tool, a command or a turn changed files, after a
+revert, and when you come back to the page. What another program changed can take
+up to one minute to show. **Refresh** reads it at once.
+
 **Hide whitespace changes** in a file's menu shows only the other changes. The
 line counts stay the same. **Revert** is off for a part or a file with a hidden
 change, so that it never undoes a change that you do not see. While you have a

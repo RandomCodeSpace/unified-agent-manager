@@ -193,11 +193,9 @@ test('an open file reverts one hunk, Viewed and comments last over a reload, a f
   await diffRead;
   await expect(noted.getByRole('row').filter({ hasText: 'Reword this note.' })).toBeVisible();
 
-  // Open on the visible Thread, the list is read again without Refresh, and the open file's diff with it.
+  // Another program changed the file: once the tab is visible again the list is read without Refresh, and the open
+  // file's diff with it.
   fs.appendFileSync(notes, 'note two\n');
-  await expect(noted.getByRole('row', { name: /\+ added note two$/ })).toBeVisible();
-  await expect(changeRow(panel, 'notes.txt')).toHaveAccessibleName(/^notes\.txt .*1 comment 2 added ?, /);
-  // And at once when the tab becomes visible again.
   const reads = await page.evaluate(() => {
     const doc = document as Document & { visibilityState: DocumentVisibilityState };
     const calls: string[] = [];
@@ -215,6 +213,8 @@ test('an open file reverts one hunk, Viewed and comments last over a reload, a f
     return calls;
   });
   expect(reads.filter((u) => u.includes('/changes?scope=task'))).toHaveLength(1);
+  await expect(noted.getByRole('row', { name: /\+ added note two$/ })).toBeVisible();
+  await expect(changeRow(panel, 'notes.txt')).toHaveAccessibleName(/^notes\.txt .*1 comment 2 added ?, /);
 
   // The inner edge resizes the panel by keyboard and by drag, double-click resets, and the width is kept.
   const handle = () => panel.getByRole('separator', { name: 'Changes' });

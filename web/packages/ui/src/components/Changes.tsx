@@ -1,5 +1,5 @@
 import { useBackButton } from '@nodaic/ui';
-import { useState, type ReactNode } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { FileDiff, RefreshCw } from 'lucide-react';
 import { LIVE, readOnly, type Changes as ChangesData, type SessionSummary } from '../api';
 import { cn } from '../lib/cn';
@@ -9,9 +9,9 @@ import { CommentBatch } from './changes/comments';
 import { AwayFile } from './changes/fileView';
 import { FilesPane } from './changes/filesPane';
 import { FileSteps, HeadCounts } from './changes/head';
+import { splitPath } from './changes/fileFacts';
 import { OpenFile } from './changes/openFile';
 import { RevertDialog, useRevert } from './changes/revert';
-import { useChanges } from './changes/useChanges';
 import { useReview } from './changes/useReview';
 import { useShownFile, type ChangesTurn } from './changes/useShownFile';
 import { Note } from './common';
@@ -20,14 +20,15 @@ import { PanelHeader } from './ui/side-panel';
 import { Button } from './ui/button';
 import { Tip } from './ui/tooltip';
 
+const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+
 /** Whether Changes hides the changes in white space alone, kept for this browser. */
 const WHITESPACE_KEY = 'uam.changes.hideWhitespace';
 
 /**
  * This Thread's changes as a list of files by folder, one row each; a file opens in the list's place with its diff,
- * Revert and Comment on every change, and Previous and Next to step through the rest. The Task's event-driven list
- * seeds it; while open it reads the list again every 5 s, and an open file reads its diff again only when its digest
- * moves.
+ * Revert and Comment on every change, and Previous and Next to step through the rest. The list is the Thread's own
+ * (useChanges), and an open file reads its diff again only when its digest moves.
  */
 export function ChangesSheet({
   turn = null,
@@ -35,12 +36,10 @@ export function ChangesSheet({
   session,
   changes,
   changesError,
-  isDefaultPending,
   inline,
   expanded = false,
   open,
-  active,
-  onChanges,
+  onRefresh,
   onOpenFile,
   memory,
 }: Readonly<{
@@ -51,32 +50,36 @@ export function ChangesSheet({
   changes: ChangesData | null;
   /** Why the list failed to load; null while it loads or once it has. */
   changesError: string | null;
-  /** Read at refresh time so pending Task reads do not need to rerender the panel. */
-  isDefaultPending: () => boolean;
   inline: boolean;
   expanded?: boolean;
   /** Whether it is in front. */
   open: boolean;
-  active: boolean;
-  onChanges: (changes: ChangesData) => void;
+  /** Reads the list again. */
+  onRefresh: () => void;
   /** Opens the whole file in the file viewer (Lens). */
   onOpenFile: (path: string, opener: HTMLElement) => void;
   /** Where the reader left the list and which file was open; a turn's ask opens its file instead. */
   memory: PanelPlace;
 }>) {
-  const list = useChanges({ session, changes, changesError, isDefaultPending, open, active, onChanges });
-  const { data, files, reread } = list;
+  // By folder, then name: the list reads like the tree it came from.
+  const files = useMemo(
+    () =>
+      [...(changes?.supported ? changes.files : [])].sort(
+        (a, b) => compare(splitPath(a.path).dir, splitPath(b.path).dir) || compare(a.path, b.path),
+      ),
+    [changes],
+  );
   const review = useReview(session);
   const { viewed, comments, drafts } = review;
-  const shown = useShownFile({ session, loaded: !!data, files, turn, memory });
+  const shown = useShownFile({ session, loaded: !!changes, files, turn, memory });
   const { listed, at, openFile, toList } = shown;
   // On a phone Back goes from the open file to the list, before it closes the panel.
   useBackButton(open && !inline && !!toList, () => toList?.());
-  const { revertible, revert, revertError, confirm, revertFile } = useRevert(session, reread);
+  const { revertible, revert, revertError, confirm, revertFile } = useRevert(session, onRefresh);
   const editable = !readOnly(session);
   // The files of unfinished comments can leave the list.
   const away = new Set(
-    editable && data?.supported
+    editable && changes?.supported
       ? drafts.all.map((c) => c.path).filter((path) => !files.some((f) => f.path === path))
       : [],
   );
@@ -93,7 +96,7 @@ export function ChangesSheet({
           </>
         }
       >
-        {data?.supported ? (
+        {changes?.supported ? (
           <HeadCounts
             files={files}
             committedCount={shown.committedCount}
@@ -105,7 +108,7 @@ export function ChangesSheet({
         {openFile && listed.length > 1 && <FileSteps at={at} count={listed.length} step={shown.step} />}
         <ShipButton session={session} />
         <Tip label="Refresh">
-          <Button size="icon-md" aria-label="Refresh" tone="neutral" onClick={reread}>
+          <Button size="icon-md" aria-label="Refresh" tone="neutral" onClick={onRefresh}>
             <RefreshCw />
           </Button>
         </Tip>
@@ -117,7 +120,7 @@ export function ChangesSheet({
       )}
       <div className={cn('flex min-h-0 flex-1', !expanded && 'flex-col')}>
         <FilesPane
-          list={list}
+          list={{ changes, error: changesError, files, onRefresh }}
           shown={shown}
           review={review}
           expanded={expanded}
@@ -134,8 +137,8 @@ export function ChangesSheet({
             onViewed={(v) => review.toggleViewed(openFile, v)}
             // Files are repository paths; the viewer opens them in the Thread's folder, and nothing outside it.
             onOpenFile={
-              openFile.path.startsWith(data?.prefix ?? '')
-                ? (opener) => onOpenFile(openFile.path.slice(data?.prefix?.length ?? 0), opener)
+              openFile.path.startsWith(changes?.prefix ?? '')
+                ? (opener) => onOpenFile(openFile.path.slice(changes?.prefix?.length ?? 0), opener)
                 : undefined
             }
             comments={comments}

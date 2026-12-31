@@ -113,6 +113,13 @@ func (c core) Thread(id string) (feature.Thread, error) {
 	return threadCopy(s), nil
 }
 
+// FilesChanged says that a command ended that may have changed files in dir.
+func (c core) FilesChanged(dir string) {
+	c.m.mu.Lock()
+	defer c.m.mu.Unlock()
+	c.m.filesChangedLocked(dir, false)
+}
+
 // Now is the service's time.
 func (c core) Now() time.Time { return c.m.now() }
 

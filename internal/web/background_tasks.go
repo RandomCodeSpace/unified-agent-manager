@@ -30,6 +30,9 @@ func (m *Manager) backgroundTasksLocked(s *webSession, snapshot agentapi.Backgro
 		task.Command = clampText(displaytext.Sanitize(task.Command), maxToolText)
 		task.Description = clampText(displaytext.Sanitize(task.Description), maxLabelText)
 	}
+	if commandEnded(s.subagents.backgroundTasks, snapshot) {
+		m.filesChangedLocked(s.workdir, false)
+	}
 	s.subagents.backgroundTasks = &snapshot
 	m.broadcastLocked("background_tasks", s.id, func(seq uint64) any {
 		return backgroundTasksEvent{Seq: seq, SessionID: s.id, BackgroundTasks: snapshot}

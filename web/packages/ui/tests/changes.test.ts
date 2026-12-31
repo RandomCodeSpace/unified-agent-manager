@@ -221,58 +221,10 @@ function find(node, predicate) {
   return null;
 }
 
-function environment() {
-  let now = 0,
-    id = 0;
-  const timers = new Map(),
-    listeners = new Set();
-  const document = {
-    visibilityState: 'visible',
-    addEventListener: (type, listener) => {
-      if (type === 'visibilitychange') listeners.add(listener);
-    },
-    removeEventListener: (type, listener) => {
-      if (type === 'visibilitychange') listeners.delete(listener);
-    },
-  };
-  return {
-    document,
-    window: {
-      setInterval(callback, ms) {
-        const key = ++id;
-        timers.set(key, { callback, ms, due: now + ms });
-        return key;
-      },
-      clearInterval(key) {
-        timers.delete(key);
-      },
-    },
-    advance(ms) {
-      const end = now + ms;
-      for (;;) {
-        const due = [...timers.values()].filter((timer) => timer.due <= end).sort((a, b) => a.due - b.due)[0];
-        if (!due) break;
-        now = due.due;
-        due.due += due.ms;
-        due.callback();
-      }
-      now = end;
-    },
-    visibility(value) {
-      document.visibilityState = value;
-      listeners.forEach((listener) => listener());
-    },
-    timerCount: () => timers.size,
-  };
-}
-
-function deferred() {
-  let resolve;
-  const promise = new Promise((done) => {
-    resolve = done;
-  });
-  return { promise, resolve };
-}
+const environment = () => ({
+  document: { visibilityState: 'visible', addEventListener() {}, removeEventListener() {} },
+  window: {},
+});
 
 const session = { id: 'owned', state: 'idle', capabilities: { session_diff: false } };
 // Every node of one component type: the list's rows (FileRow), or the open file (OpenFile).
@@ -291,88 +243,7 @@ const all = (tree, type) => {
 };
 const labelled = (tree, label) => find(tree, (node) => node.props?.['aria-label'] === label);
 
-test('the list reuses the Thread list, polls every five seconds without overlap, and stops when hidden or closed', async () => {
-  const clock = environment();
-  const listing = { supported: true, files: [{ path: 'sample.txt', additions: 1, deletions: 1, digest: 'a' }] };
-  let hold;
-  const lists = [];
-  const api = {
-    changes: async (id, scope, signal) => {
-      lists.push({ scope, signal });
-      return hold ? hold.promise : { ...listing };
-    },
-  };
-  const { ChangesSheet, FileRow, mount } = await components(api, clock);
-  let props = {
-    session,
-    changes: listing,
-    changesError: null,
-    isDefaultPending: () => false,
-    active: true,
-    open: true,
-    onChanges: (changes) => {
-      props = { ...props, changes };
-      sheet.update(props);
-    },
-  };
-  const sheet = mount(ChangesSheet, props);
-  assert.equal(all(await sheet.flush(), FileRow).length, 1);
-  assert.equal(lists.length, 0, 'opening reuses the accepted Thread list');
-  for (let i = 0; i < 20; i++) {
-    sheet.update({ ...props, session: { ...session, title: `token-${i}` } });
-    await sheet.flush();
-  }
-  clock.advance(4999);
-  assert.equal(lists.length, 0, 'unrelated renders do not read the list');
-  clock.advance(1);
-  await sheet.flush();
-  assert.deepEqual(
-    lists.map((l) => l.scope),
-    ['task'],
-    'only the Thread scope is read',
-  );
-  hold = deferred();
-  clock.advance(5000);
-  await sheet.flush();
-  clock.advance(15000);
-  await sheet.flush();
-  assert.equal(lists.length, 2, 'a slow read suppresses later ticks without queuing');
-  hold.resolve({ ...listing });
-  hold = undefined;
-  await sheet.flush();
-  clock.visibility('hidden');
-  clock.advance(10000);
-  await sheet.flush();
-  assert.equal(lists.length, 2);
-  assert.equal(clock.timerCount(), 0, 'hidden panels stop their timer');
-  clock.visibility('visible');
-  await sheet.flush();
-  assert.equal(lists.length, 3, 'visibility return refreshes immediately');
-  for (const disabled of [{ open: false }, { active: false }]) {
-    hold = deferred();
-    clock.advance(5000);
-    await sheet.flush();
-    const pending = lists.at(-1);
-    props = { ...props, ...disabled };
-    sheet.update(props);
-    await sheet.flush();
-    assert.equal(pending.signal.aborted, true, 'closing or deactivating aborts the read');
-    const count = lists.length;
-    clock.advance(10000);
-    await sheet.flush();
-    assert.equal(lists.length, count);
-    hold.resolve({ supported: true, files: [{ path: 'late.txt', additions: 1, deletions: 1 }] });
-    hold = undefined;
-    assert.doesNotMatch(JSON.stringify(await sheet.flush()), /late.txt/);
-    props = { ...props, open: true, active: true };
-    sheet.update(props);
-    await sheet.flush();
-  }
-  sheet.close();
-});
-
 test('in a subfolder Project, Open strips the folder from repository paths and is absent for files outside it', async () => {
-  const environmentClock = environment();
   const listing = {
     supported: true,
     prefix: 'sub/',
@@ -382,18 +253,13 @@ test('in a subfolder Project, Open strips the folder from repository paths and i
     ],
   };
   const opened = [];
-  const { ChangesSheet, FileRow, OpenFile, mount } = await components(
-    { changes: async () => listing },
-    environmentClock,
-  );
+  const { ChangesSheet, FileRow, OpenFile, mount } = await components({ changes: async () => listing }, environment());
   const sheet = mount(ChangesSheet, {
     session,
     changes: listing,
     changesError: null,
-    isDefaultPending: () => false,
-    active: true,
     open: true,
-    onChanges: () => {},
+    onRefresh() {},
     onOpenFile: (path) => opened.push(path),
   });
   const file = async (path) => {
@@ -419,10 +285,8 @@ test('the list stays on top with one change open under it, the first file until 
     session,
     changes: files('web/b.ts', 'README.md', 'web/a.ts'),
     changesError: null,
-    isDefaultPending: () => false,
-    active: true,
     open: true,
-    onChanges() {},
+    onRefresh() {},
   };
   const sheet = mount(ChangesSheet, props);
   let tree = await sheet.flush();
@@ -477,10 +341,8 @@ test('on a phone Back goes from a file the reader chose to the list alone, and f
     session,
     changes: listing,
     changesError: null,
-    isDefaultPending: () => false,
-    active: true,
     open: true,
-    onChanges() {},
+    onRefresh() {},
   };
   const sheet = mount(ChangesSheet, props);
   let tree = await sheet.flush();
@@ -513,10 +375,8 @@ test("a turn's ask opens its file with the comment box on its line, once: leavin
     session,
     changes: listing,
     changesError: null,
-    isDefaultPending: () => false,
-    active: true,
     open: true,
-    onChanges() {},
+    onRefresh() {},
     turn: { files: ['/repo/b.go'], latest: true, at: 1, line: 7 },
   });
   let tree = await sheet.flush();
@@ -579,42 +439,6 @@ test('an open file reads its diff once, again only when its digest moves, and ke
   card.close();
 });
 
-test('a pending Task listing suppresses timer, visibility and manual reads', async () => {
-  const clock = environment();
-  let pending = true,
-    lists = 0;
-  const api = {
-    changes: async () => {
-      lists++;
-      return { supported: true, files: [] };
-    },
-  };
-  const { ChangesSheet, mount } = await components(api, clock);
-  const sheet = mount(ChangesSheet, {
-    session,
-    changes: null,
-    changesError: null,
-    isDefaultPending: () => pending,
-    active: true,
-    open: true,
-    onChanges() {},
-  });
-  await sheet.flush();
-  clock.advance(15000);
-  await sheet.flush();
-  clock.visibility('hidden');
-  clock.visibility('visible');
-  await sheet.flush();
-  find(await sheet.flush(), (node) => node.props?.['aria-label'] === 'Refresh').props.onClick();
-  await sheet.flush();
-  assert.equal(lists, 0, 'every refresh waits for the pending Thread list');
-  pending = false;
-  clock.advance(5000);
-  await sheet.flush();
-  assert.equal(lists, 1);
-  sheet.close();
-});
-
 function memoryStorage(seed = {}) {
   const data = new Map(Object.entries(seed));
   return {
@@ -656,10 +480,8 @@ test('viewed marks hold on the list and clear when the file changes, and comment
     session: { ...session, state: 'working' },
     changes: listing('one'),
     changesError: null,
-    isDefaultPending: () => false,
     open: true,
-    active: true,
-    onChanges: () => {},
+    onRefresh() {},
   };
   const sheet = mount(ChangesSheet, props);
   let tree = await sheet.flush();
@@ -718,10 +540,8 @@ test('Revert sends one hunk as its patch text, and Revert file asks before it re
     session,
     changes: listing,
     changesError: null,
-    isDefaultPending: () => false,
     open: true,
-    active: true,
-    onChanges() {},
+    onRefresh() {},
   });
   all(await sheet.flush(), FileRow)[0].props.onOpen();
   let tree = await sheet.flush();

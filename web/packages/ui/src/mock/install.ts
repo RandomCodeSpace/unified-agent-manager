@@ -31,6 +31,7 @@ import {
   type TaskDefaults,
 } from '../api';
 import { itemCursor } from '../lib/historyWindow';
+import { CHANGE_TOOLS } from '../lib/transcript';
 import { stripInlineMarkdown } from '../lib/words';
 import { gitMock } from './git';
 import { issuesMock } from './issues';
@@ -382,6 +383,7 @@ export function install(): {
   const gen = ++generation;
   const current = () => gen === generation;
   const st: MockState = seed();
+  const servedSince = new Date().toISOString();
   // `?mock&openissues=1` starts with Open issues on the new thread page on (mock/issues.ts).
   if (new URLSearchParams(window.location.search).has('openissues'))
     st.settings = { ...st.settings, open_issues: true };
@@ -482,7 +484,7 @@ export function install(): {
   // A compact Task's detail carries its newest page and a cursor for the rest.
   const detail = (t: MockTask): SessionDetail => {
     const { agentItems: _a, ...rest } = t;
-    const whole = { ...rest, ...branchLink(t) };
+    const whole = { files_at: servedSince, ...rest, ...branchLink(t) };
     if (t.representation !== 'compact-v1') return whole;
     const start = Math.max(0, t.items.length - PAGE);
     const older =
@@ -720,8 +722,25 @@ export function install(): {
   };
   const touch = (t: MockTask, patch: Partial<MockTask> = {}) => {
     Object.assign(t, patch, { updated_at: now() });
-    if (patch.state === 'completed' && t.id !== viewing) t.unread = true;
+    if (patch.state === 'completed') {
+      if (t.id !== viewing) t.unread = true;
+      filesChanged(t.workdir);
+    }
     broadcast('session', { session: summary(t) });
+  };
+  /** The Threads whose files changed since the last `files` frames: they go out 500 ms after the first (files_event.go). */
+  const changed = new Set<MockTask>();
+  const filesChanged = (dir: string) => {
+    if (!changed.size)
+      later(() => {
+        for (const t of changed) broadcast('files', { session_id: t.id, files_at: t.files_at }, t.id);
+        changed.clear();
+      }, 500);
+    for (const t of st.tasks)
+      if (t.workdir === dir) {
+        t.files_at = now();
+        changed.add(t);
+      }
   };
   const pushItem = (t: MockTask, item: Item) => {
     const list = item.agent_id ? (t.agentItems[item.agent_id] ??= []) : t.items;
@@ -739,6 +758,9 @@ export function install(): {
       },
       t.id,
     );
+    // The demo's commands change no file, and the service sends no frame for such a one.
+    if ((item.tool?.status === 'completed' || item.tool?.status === 'failed') && CHANGE_TOOLS.includes(item.tool.name))
+      filesChanged(t.workdir);
   };
   const delta = (
     t: MockTask,
@@ -2781,11 +2803,13 @@ export function install(): {
     if ((r = m(/^\/api\/sessions\/([^/]+)\/changes\/revert$/)) && method === 'POST') {
       const t = find(decodeURIComponent(r[1]));
       if (!t) return fail(404, 'session not found');
+      filesChanged(t.workdir);
       return json(...reverts.revert(t.id, t.project_id, body as { path: string; hunk?: string; undo?: boolean }));
     }
     if ((r = m(/^\/api\/sessions\/([^/]+)\/changes\/undo$/)) && method === 'POST') {
       const t = find(decodeURIComponent(r[1]));
       if (!t) return fail(404, 'session not found');
+      filesChanged(t.workdir);
       return json(...reverts.undoRevert(t.id, String(body.undo)));
     }
     if ((r = m(/^\/api\/sessions\/([^/]+)\/changes\/file$/))) {

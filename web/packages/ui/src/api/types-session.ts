@@ -698,6 +698,8 @@ export interface SessionDetail extends SessionSummary, Representation {
   background_tasks?: BackgroundTasks;
   turn_activity?: TurnActivity;
   plan_version?: number;
+  /** When the Thread's files last changed (the `files` event), or when the service started; absent from older services. */
+  files_at?: string;
   /** The provider's scratch plan file, once known. */
   plan_path?: string;
   schedules?: ScheduleSnapshot | null;

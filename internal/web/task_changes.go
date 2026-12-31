@@ -77,6 +77,8 @@ type threadChangedFiles struct {
 	nativePathsAt time.Time
 	// changedAt is when files last changed or may have: a tool or a turn ended.
 	changedAt time.Time
+	// toldAt is when the pages were last told so (files_event.go).
+	toldAt time.Time
 	// idleToolEdits counts tool results that landed while no turn ran: a
 	// turn's native capture still in flight reads again after them
 	// (turn_changes.go).
@@ -218,6 +220,7 @@ func (m *Manager) noteHistoryLocked(s *webSession, h agentapi.History, notes []i
 	}
 	if changed {
 		m.kickDiffLocked(s)
+		m.tellFilesLocked(s)
 	}
 }
 

@@ -838,30 +838,6 @@ test('a settled question belongs to the timeline; a pending question stays an ac
   assert.equal(isWork({ interaction: q('q1', 'And?', { state: 'pending' }) }), false);
 });
 
-test('completed edit, write and create calls are counted for the live Changes count; running, failed and other tools are not', async () => {
-  const { completedChanges } = await import('../src/lib/transcript.ts');
-  const t = (name, status) => ({
-    id: `${name}-${status}`,
-    kind: 'tool',
-    time: '2026-09-25T00:00:00Z',
-    tool: { name, status, input: '{"path":"a.go"}' },
-  });
-  assert.equal(
-    completedChanges([
-      t('edit', 'completed'),
-      t('Write', 'completed'),
-      t('create', 'completed'),
-      t('edit', 'running'),
-      t('write', 'failed'),
-      t('bash', 'completed'),
-      t('read', 'completed'),
-      { id: 'u', kind: 'user', time: '', text: 'edit' },
-    ]),
-    3,
-  );
-  assert.equal(completedChanges([]), 0);
-});
-
 test('the first line of a report reads as plain text, whatever markdown it wore', () => {
   assert.equal(firstLine('## Heading order\n\nBody'), 'Body');
   assert.equal(firstLine('## Only a heading\n'), 'Only a heading');

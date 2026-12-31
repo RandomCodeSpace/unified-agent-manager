@@ -808,8 +808,11 @@ type DiffStat struct {
 type TurnTiming = store.TurnTiming
 
 type SessionDetail struct {
-	PlanVersion  uint64              `json:"plan_version,omitempty"`
-	PlanPath     string              `json:"plan_path,omitempty"`
+	PlanVersion uint64 `json:"plan_version,omitempty"`
+	PlanPath    string `json:"plan_path,omitempty"`
+	// FilesAt is when the files of the Thread last changed, as a files frame
+	// says it, or when this service started.
+	FilesAt      time.Time           `json:"files_at,omitzero"`
 	TurnTimings  []TurnTiming        `json:"turn_timings"`
 	SteeredPeers []store.SteeredPeer `json:"steered_peers,omitempty"`
 	// ChildThreads is one entry for each Thread this one started: its card.

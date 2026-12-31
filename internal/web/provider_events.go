@@ -168,6 +168,7 @@ func (m *Manager) applyItemLocked(s *webSession, item agentapi.Item) {
 	if s.noteEdits(it) {
 		m.kickDiffLocked(s)
 	}
+	m.noteFilesLocked(s, it)
 }
 
 // applyPlanPathLocked notes the plan's file and version, and tells the pages
@@ -295,6 +296,7 @@ func (m *Manager) providerExitedLocked(s *webSession, ev agentapi.Event) {
 		detail = "the provider runtime exited: " + clipRunes(displaytext.Sanitize(ev.Error), maxDetailRunes)
 	}
 	s.setBase(StateFailed, detail)
+	m.filesChangedLocked(s.workdir, true) // no turn end tells it
 	m.warnThread(s.id, "conversation closed while it worked", "reason", "the provider runtime exited", "provider", s.provider)
 }
 
@@ -314,6 +316,7 @@ func (m *Manager) applyTurnLocked(s *webSession, turn agentapi.Turn) {
 	timing := m.observeTurnTimingLocked(s, turn.State)
 	if ended {
 		m.kickDiffLocked(s) // the turn may have changed files without an edit tool
+		m.filesChangedLocked(s.workdir, true)
 		s.asks.dropAbandoned()
 	}
 	m.outcomeTurnLocked(s, turn.State, turn.Completion)
