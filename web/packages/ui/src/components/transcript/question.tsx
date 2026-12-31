@@ -6,6 +6,7 @@ import { useCopied } from '../../lib/clipboard';
 import { cn } from '../../lib/cn';
 import { subagentName } from '../../lib/subagents';
 import type { AskedQuestion } from '../../lib/transcript';
+import { askedLine, settledAnswer } from '../../lib/transcript/asked';
 import { Markdown } from '../common';
 import { useDisclosure } from '../Details';
 import { SubagentTag, useScope } from '../Subagents';
@@ -84,32 +85,6 @@ export function CodeText({ text }: Readonly<{ text: string }>) {
   return <span>{parts.map((part, i) => (i % 2 ? <Code key={i}>{part}</Code> : part))}</span>;
 }
 
-/** What a settled question got, in plain words: a marker ("You chose", "You wrote") and the answer, or the outcome alone. */
-function settledAnswer(asked: AskedQuestion): { marker?: string; answer: string; failed?: boolean } {
-  const answer = asked.answer ?? '';
-  switch (asked.outcome) {
-    case 'declined':
-      return { answer: asked.error ? `Declined: ${asked.error}` : 'Declined' };
-    case 'cancelled':
-      return { answer: asked.form ? 'Dismissed' : 'Cancelled' };
-    case 'failed':
-      return { answer: asked.error ? `Failed: ${asked.error}` : 'Failed', failed: true };
-    case 'answered':
-      break;
-    default:
-      return { answer: 'Not answered' };
-  }
-  if (asked.link) return { answer: 'Done' };
-  if (!answer) return { answer: 'Answered' };
-  if (asked.questions.length > 1 || asked.form) return { marker: 'You answered', answer };
-  // Picked: the answer is chosen labels and nothing else; anything more was typed.
-  const choices = asked.questions[0]?.choices ?? [];
-  const picked =
-    asked.chosen.length > 0 &&
-    (asked.chosen.includes(answer) || answer.split(/;\s*|,\s*/).every((p) => choices.includes(p.trim())));
-  return picked ? { marker: 'You chose', answer: asked.chosen.join(', ') } : { marker: 'You wrote', answer };
-}
-
 /** The most characters of a settled question or answer its line and its button's name have: more than fits the widest line. */
 const LINE_MAX = 240;
 /** `text` cut to `max` characters, an ellipsis marking the cut. */
@@ -123,18 +98,8 @@ function SettledQuestion({ id, asked, agentId }: Readonly<{ id: string; asked: A
   const [open, setOpen] = useDisclosure(`question:${id}`);
   const agent = useScope((d) => d.subagents.find((s) => s.id === agentId));
   const asker = agentId ? (agent ? subagentName(agent) : 'A subagent') : '';
-  const many = asked.questions.length > 1;
-  // One line of plain words: strong text shows as strong in the full question alone.
-  const flat = (s: string) =>
-    s
-      .replaceAll(/\*\*|__(?=\S)|(?<=\S)__/g, '')
-      .replaceAll(/\s+/g, ' ')
-      .trim();
-  const question =
-    (many ? asked.questions.map((q) => flat(q.text)).join(' · ') : flat(asked.questions[0]?.text ?? '')) ||
-    'The agent asked a question.';
+  const { lead, question } = askedLine(asked);
   const { marker, answer, failed } = settledAnswer(asked);
-  const lead = many ? `${asked.questions.length} questions` : '';
   const short = clip(question, LINE_MAX);
   const said = clip(answer, LINE_MAX);
   return (
@@ -177,7 +142,7 @@ function SettledQuestion({ id, asked, agentId }: Readonly<{ id: string; asked: A
 }
 
 /** Every question in full with its choices (a check on the chosen ones), then what it got once settled. */
-function QuestionDetail({ asked }: Readonly<{ asked: AskedQuestion }>) {
+export function QuestionDetail({ asked }: Readonly<{ asked: AskedQuestion }>) {
   const settled = asked.outcome === 'pending' ? null : settledAnswer(asked);
   return (
     <>

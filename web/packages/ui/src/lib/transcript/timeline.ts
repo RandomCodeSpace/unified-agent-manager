@@ -155,6 +155,22 @@ export function callWords(item: Item, live: boolean, approvals?: Interaction[], 
   return { ...w, fold, result, tone: failed ? 'error' : 'muted' };
 }
 
+/** How the step of a call stands. One that is still open after the turn ended never reported a result (`lost`). */
+export function callState(
+  { tool }: Item,
+  live: boolean,
+  { tone }: Pick<StepWords, 'tone'>,
+): 'running' | 'waiting' | 'lost' | 'failed' | 'done' {
+  if (openCall(tool?.status)) {
+    if (!live) return 'lost';
+    return tool?.status === 'running' ? 'running' : 'waiting';
+  }
+  return tone === 'error' ? 'failed' : 'done';
+}
+/** The result words of a step, without those that its state says already. */
+export const saidResult = ({ result }: StepWords): StepWords['result'] =>
+  result.length === 1 && ['no result', 'failed'].includes(result[0].text) ? [] : result;
+
 /** A step of the timeline (its `end` not finite when unrecorded): one entry, a folded run of same-kind calls, the time between two steps, or the cap's "N earlier steps". */
 export type TimelineRow =
   | { type: 'entry'; key: string; entry: Entry; start: number; end: number }
@@ -236,7 +252,8 @@ export function timelineRows(
         items,
         fold: words.fold,
         start: prev.start,
-        end: Math.max(...[prev.end, end].filter(Number.isFinite)),
+        // Not a number when one of them has no recorded end: then the end of all is not known.
+        end: Math.max(prev.end, end),
       };
       continue;
     }

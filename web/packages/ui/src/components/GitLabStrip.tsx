@@ -42,7 +42,8 @@ import {
   type GitLabOwnPipeline,
   type GitLabRef,
 } from '../lib/gitlabRefs';
-import { Note, Skeleton, clockTime, dateTime, timeAgo } from './common/primitives';
+import { Note, Skeleton, timeAgo } from './common/primitives';
+import { clockTime, dateTime } from '../lib/clock';
 import { useBodyRead } from './Details';
 import { useTaskActions } from './taskActions';
 import { Button } from './ui/button';

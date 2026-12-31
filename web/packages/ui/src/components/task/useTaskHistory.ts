@@ -280,6 +280,8 @@ export function useTaskHistory({
     before = session.history_before,
     synchronous = false,
     direction: 'older' | 'newer' = 'older',
+    /** The list draws only what is near the view by itself: there is no smaller window to widen first. */
+    ownWindow = false,
   ) {
     if (
       !historyLive.current ||
@@ -289,7 +291,7 @@ export function useTaskHistory({
       Date.now() < historyRetryAt.current
     )
       return null;
-    const widen = direction === 'older' && visibleStart > 0 && before === session.history_before;
+    const widen = !ownWindow && direction === 'older' && visibleStart > 0 && before === session.history_before;
     // With nothing earlier, the view stays pinned: a conversation emptied for a moment (a rewind's reread) puts it
     // at its top, with nothing to read there, and it must still follow what comes next.
     if (widen || before) atBottom.current = false;
@@ -832,6 +834,8 @@ export function useTaskHistory({
     knownIds,
     visibleInteractions,
     scrollToBottom,
+    loadPage: (direction: 'older' | 'newer') =>
+      loadEarlier(direction === 'older' ? session.history_before : session.history_after, false, direction, true),
     locate,
     jumpToReply,
     jumpToMessage,

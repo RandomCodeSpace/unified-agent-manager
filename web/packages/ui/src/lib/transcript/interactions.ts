@@ -49,6 +49,13 @@ const QUESTION_TONE: Record<InteractionState, 'ok' | 'denied' | 'gone'> = {
   expired: 'gone',
 };
 
+/** What a request asked for, in one line: the first line of its detail with words. */
+export const askedFor = ({ detail }: Interaction): string | undefined =>
+  detail
+    ?.split('\n')
+    .map((line) => line.trim())
+    .find(Boolean);
+
 /** The word on a tool row's approval mark and the full resolution behind it. */
 export function approvalMark(ix: Interaction): { word: string; full: string; tone: 'ok' | 'denied' | 'gone' } {
   const resolution = ix.resolution ? ` · ${ix.resolution}` : '';

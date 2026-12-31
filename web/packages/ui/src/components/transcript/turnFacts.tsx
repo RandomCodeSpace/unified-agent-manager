@@ -15,13 +15,6 @@ import { dateTime } from '../common';
 import { TurnWaybill } from '../TurnWaybill';
 import { UamMark } from '../ui/uam';
 
-/** A turn's length for its end line: "12s", "4m 10s", then whole minutes from ten minutes on ("28m"). */
-export function lineDuration(timing: TurnTiming | undefined): string | null {
-  const full = completedDuration(timing);
-  if (!full) return null;
-  return /^[1-9]\d+m \d+s$/.test(full) ? full.replace(/ \d+s$/, '') : full.replace(/m 0s$/, 'm');
-}
-
 /**
  * Text uam writes for the agent ("uam budget: …") is not an error of the owner's: say what happened in plain words, or
  * nothing.

@@ -17,10 +17,11 @@ import {
 } from '../../src/api';
 import { Markdown } from '../../src/components/common';
 import { LiveStep, type LiveNow } from '../../src/components/transcript/liveLine';
-import { wakeNews } from '../../src/components/transcript/notes';
+import { wakeNews } from '../../src/lib/transcript/notes';
 import type { Entry } from '../../src/lib/transcript';
 import { Chart as NdChart } from '@nodaic/graph/charts';
-import { ToolDetails, ToolRow, Transcript, Turn, replyEnds } from '../../src/components/Transcript';
+import { ToolDetails, ToolRow, Transcript, Turn } from '../../src/components/Transcript';
+import { replyEnds } from '../../src/lib/transcript/turns';
 import { SubagentScope } from '../../src/components/Subagents';
 import { TaskActionsContext, TaskList, type TaskActions } from '../../src/components/taskActions';
 import { VisualBoundary } from '../../src/components/VisualBoundary';

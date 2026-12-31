@@ -1,25 +1,9 @@
 // How a turn ended early: its word, the cause and what to do.
 import { Notice, type TurnState } from '@nodaic/chat';
 import type { Tone } from '@nodaic/ui';
-import type { TurnTiming } from '../../api';
 import { retryText } from '../../lib/failure';
+import { EARLY_TONE, type TurnEnding } from '../../lib/transcript/turns';
 import { useSecond } from '../common';
-import type { TurnEnding } from './shared';
-
-/** The word for a turn that ended early, and its tone: the owner's stop, uam's restart, the provider's failure. */
-export function earlyEnd(timing: TurnTiming | undefined, ending?: TurnEnding): TurnEnding | undefined {
-  if (ending) return ending;
-  if (timing?.state === 'cancelled') return { word: 'Stopped' };
-  if (timing?.state === 'failed') return { word: 'Failed' };
-  return undefined;
-}
-const EARLY_TONE = { Stopped: undefined, Interrupted: 'warning', Retrying: 'warning', Failed: 'danger' } as const;
-
-/** The most characters of a cause that the line of the turn says itself: it fits a phone in one line. */
-const SHORT = 40;
-/** Whether the line of the turn has room for the cause. */
-export const inLine = (early: TurnEnding) =>
-  !early.retry && early.word === 'Failed' && (early.sentence?.length ?? 0) <= SHORT;
 
 /** How the line of a turn says an early end that has no line of its own. */
 export function earlyState(early: TurnEnding | undefined): { state: TurnState; stateLabel?: string; tone?: Tone } {

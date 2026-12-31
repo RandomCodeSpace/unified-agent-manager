@@ -20,7 +20,8 @@ import {
 } from '../lib/tasks';
 import { comingTime, untilText } from '../lib/routines';
 import { LineCounts, Num, ProjectBadge, Sep, TaskTitle, TONE_TEXT, type Tone } from './common/status';
-import { dateTime, relTime, useMedia, useMinuteTick } from './common/primitives';
+import { relTime, useMedia, useMinuteTick } from './common/primitives';
+import { dateTime } from '../lib/clock';
 import { Button } from './ui/button';
 import { plural } from '../lib/plural';
 import { statusLabel } from '../lib/words';

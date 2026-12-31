@@ -7,6 +7,19 @@ import type { Item, Subagent, TurnTiming } from '../../api';
 import { cn } from '../../lib/cn';
 import { checkReceipt } from '../../lib/receipts';
 import { endsOf, type Entry, type TurnSummary } from '../../lib/transcript';
+import { beganWords, threadName, threadWords, type ThreadNews } from '../../lib/transcript/news';
+import {
+  earlyEnd,
+  inLine,
+  lineDuration,
+  sameEntries,
+  sameList,
+  streamingIn,
+  type ReplyEnd,
+  type StepContext,
+  type TurnChange,
+  type TurnEnding,
+} from '../../lib/transcript/turns';
 import { sameData, sameProps } from '../../lib/sameProps';
 import { plural } from '../../lib/plural';
 import { dateTime } from '../common';
@@ -18,22 +31,11 @@ import { TaskList } from '../taskActions';
 import { TurnWaybill } from '../TurnWaybill';
 import { Button } from '../ui/button';
 import { uamText } from '../ui/uam';
-import { threadName } from './arrivals';
-import { Early, earlyEnd, earlyState, inLine } from './earlyEnd';
+import { Early, earlyState } from './earlyEnd';
 import { LiveDetail, LiveDoing, LivePlace, LiveTime, useLiveState } from './liveLine';
-import { beganWords, threadWords, type ThreadNews } from './news';
-import {
-  NO_SUBAGENTS,
-  sameEntries,
-  sameList,
-  streamingIn,
-  type ReplyEnd,
-  type StepContext,
-  type TurnChange,
-  type TurnEnding,
-} from './shared';
+import { NO_SUBAGENTS } from './shared';
 import { Timeline } from './timeline';
-import { TurnFacts, hasFacts, lineDuration } from './turnFacts';
+import { TurnFacts, hasFacts } from './turnFacts';
 import { FilesPart, useTurnOutcome } from './turnOutcome';
 
 /**

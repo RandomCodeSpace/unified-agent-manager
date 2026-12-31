@@ -26,16 +26,32 @@ export function itemTook(item: Item): string | null {
   return item.ended_at ? duration(item.time, item.ended_at) : null;
 }
 
-/** How long a call's decided requests waited for the owner, in milliseconds: from each request to its decision. */
-export function waitedMs(interactions: readonly Interaction[] | undefined): number {
-  let ms = 0;
-  for (const ix of interactions ?? []) {
-    if (ix.state === 'pending' || !ix.decided_at) continue;
-    const span = Date.parse(ix.decided_at) - Date.parse(ix.time);
-    if (span > 0) ms += span;
-  }
-  return ms;
+/** From one moment to another, in milliseconds since 1970. */
+export type Span = readonly [from: number, to: number];
+
+/**
+ * When requests waited: from each request to its decision, in order. Waits at the same time are one span, and one that
+ * still waits for the owner goes on to `now`.
+ */
+export function waitSpans(interactions: readonly Interaction[] | undefined, now = Number.NaN): Span[] {
+  const spans = (interactions ?? [])
+    .map((ix): Span => {
+      const to = ix.state === 'pending' ? (awaitsUser(ix) ? now : Number.NaN) : Date.parse(ix.decided_at ?? '');
+      return [Date.parse(ix.time), to];
+    })
+    .filter(([from, to]) => to > from)
+    .sort(([a], [b]) => a - b);
+  return spans.reduce<Span[]>((all, [from, to]) => {
+    const last = all.at(-1);
+    if (last && from <= last[1]) all[all.length - 1] = [last[0], Math.max(last[1], to)];
+    else all.push([from, to]);
+    return all;
+  }, []);
 }
+/** The parts of spans that lie between two moments. */
+export const spansWithin = (spans: readonly Span[], start: number, end: number): Span[] =>
+  spans.map(([from, to]): Span => [Math.max(from, start), Math.min(to, end)]).filter(([from, to]) => to > from);
+export const spansMs = (spans: readonly Span[]): number => spans.reduce((ms, [from, to]) => ms + to - from, 0);
 
 /**
  * A call's time on its row: "waited 36s for you · <1s" when its requests waited for the owner a second or more, so
@@ -43,10 +59,10 @@ export function waitedMs(interactions: readonly Interaction[] | undefined): numb
  */
 export function callTook(item: Item, approvals: readonly Interaction[] | undefined): string | null {
   if (!item.ended_at) return null;
-  const total = Date.parse(item.ended_at) - Date.parse(item.time);
-  const waited = Math.min(waitedMs(approvals), total);
+  const [start, end] = [Date.parse(item.time), Date.parse(item.ended_at)];
+  const waited = spansMs(spansWithin(waitSpans(approvals), start, end));
   if (!(waited >= 1000)) return itemTook(item);
-  return `waited ${formatMs(waited)} for you · ${formatMs(total - waited)}`;
+  return `waited ${formatMs(waited)} for you · ${formatMs(end - start - waited)}`;
 }
 
 /** A span in milliseconds as "12s", "1m 4s", "1h 15m" or "<1s"; null when it is not a span. */
