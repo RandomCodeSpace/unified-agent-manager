@@ -1,4 +1,4 @@
-import { Card, IconButton, Link, List, ListItem } from '@nodaic/ui';
+import { Card, Code, IconButton, Link, List, ListItem } from '@nodaic/ui';
 import { useApi } from '../ApiContext';
 import { ExternalLink, RotateCw } from 'lucide-react';
 import { useEffect, useState, type ReactNode, type SubmitEvent } from 'react';
@@ -276,7 +276,7 @@ function ServerRow({
             <ul aria-label={`${s.name} tools`} className="flex flex-col gap-1">
               {tools.map((t) => (
                 <li key={t.name} className="flex min-w-0 flex-col">
-                  <code className="font-mono text-caption break-all text-ink">{t.name}</code>
+                  <Code plain>{t.name}</Code>
                   {t.description && <span className="line-clamp-2 text-caption text-muted">{t.description}</span>}
                 </li>
               ))}

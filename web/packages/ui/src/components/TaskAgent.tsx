@@ -1,3 +1,4 @@
+import { Code } from '@nodaic/ui';
 import { Cpu } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useApi } from '../ApiContext';
@@ -120,7 +121,7 @@ export function LoadedSkills({ skills }: Readonly<{ skills: readonly LoadedSkill
         <li key={s.name} className="flex min-h-8 items-start gap-2 px-2 py-1.5">
           <Cpu aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-faint" />
           <span className="flex min-w-0 flex-1 flex-col">
-            <span className="font-mono text-caption text-ink [overflow-wrap:anywhere]">{s.name}</span>
+            <Code plain>{s.name}</Code>
             {s.description && (
               <span className="line-clamp-2 text-caption text-muted [overflow-wrap:anywhere]" title={s.description}>
                 {s.description}

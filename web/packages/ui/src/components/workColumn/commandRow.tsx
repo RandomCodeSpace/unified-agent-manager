@@ -1,7 +1,7 @@
 // One background command in Work and on the page Commands: a row that a press opens in its place, with the complete
 // command, its output and Stop.
 
-import { CodeBlock, CopyButton, Row, Text } from '@nodaic/ui';
+import { Code, CodeBlock, CopyButton, Row, Text } from '@nodaic/ui';
 import { Check, Minus } from 'lucide-react';
 import { memo } from 'react';
 import { readOnly } from '../../api';
@@ -41,9 +41,9 @@ export const CommandRow = memo(function CommandRow({
           open ? undefined : running && c.stop_refused ? (
             'UAM cannot stop it. It runs until it ends.'
           ) : c.description ? (
-            <code translate="no" className="block truncate font-mono">
+            <Code plain translate="no" className="block truncate">
               {c.command}
-            </code>
+            </Code>
           ) : undefined
         }
         end={
