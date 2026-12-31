@@ -346,7 +346,7 @@ function Deleted({ item }: Readonly<{ item: Removal }>) {
     };
   }, [item]);
   return (
-    <List ref={row} compact>
+    <List ref={row} compact className="max-w-md">
       <ListItem
         title={item.routine.name}
         gone={{
