@@ -292,7 +292,9 @@ test.describe('to a finger', () => {
     // On a phone the page fills the window, and an agent opens in its row.
     await work.getByRole('button', { name: /Show every agent$/ }).tap();
     const list = agentsPage(page);
-    await list.getByRole('button', { name: /^1 (finished|ended)$/, expanded: false }).tap();
+    // First as it opens: a tap right after another one near it is no new tap (lib/pressGuard.ts).
+    await accessible(page, list);
+    await list.getByRole('button', { name: '1 finished', expanded: false }).tap();
     const row = list.getByRole('button', { name: /^Count files / });
     await expect(row).toBeVisible();
     await accessible(page, list);
