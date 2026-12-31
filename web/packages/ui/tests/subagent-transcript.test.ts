@@ -18,6 +18,7 @@ import * as samePropsLib from '../src/lib/sameProps.ts';
 import * as gitlabRefsLib from '../src/lib/gitlabRefs.ts';
 import * as turnStateLib from '../src/lib/turnState.ts';
 import * as tasksLib from '../src/lib/tasks.ts';
+import * as undrawnLib from '../src/lib/undrawn.ts';
 import * as pluralLib from '../src/lib/plural.ts';
 import * as ownMessagesLib from '../src/lib/ownMessages.ts';
 import * as clockLib from '../src/lib/clock.ts';
@@ -65,6 +66,7 @@ const modules = {
   '../lib/cardPress': cardPressLib,
   '../lib/growing': growingLib,
   '../lib/specKit': specKitLib,
+  '../lib/undrawn': undrawnLib,
   './SpecKit': { SpecKitNote: () => null },
   './Chart': { ChartCard: () => null },
   './CardPressChip': { CardPressChip: () => null },
