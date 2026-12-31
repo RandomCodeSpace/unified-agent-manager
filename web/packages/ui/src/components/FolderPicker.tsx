@@ -1,7 +1,6 @@
 import { ChoiceList, PathField, Row, type Choice } from '@nodaic/ui';
 import { ArrowUp, Folder, FolderPlus, FolderSymlink, GitBranch } from 'lucide-react';
 import { useEffect, useEffectEvent, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { flushSync } from 'react-dom';
 import { ApiError, describeError, isStatus, type DirEntry, type DirList, type Project } from '../api';
 import { useApi } from '../ApiContext';
 import { cn } from '../lib/cn';
@@ -50,8 +49,6 @@ export function useFolderChoice({ start, fallback = false }: { start: string; fa
   const [listing, setListing] = useState<Listing | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [text, setText] = useState('');
-  // The field keeps its letters itself: another number is a new field, without any.
-  const [field, setField] = useState(0);
   /** Why the written path did not open. */
   const [refused, setRefused] = useState('');
   const [creating, setCreating] = useState(false);
@@ -77,7 +74,6 @@ export function useFolderChoice({ start, fallback = false }: { start: string; fa
   const clearText = () => {
     setText('');
     setRefused('');
-    setField((n) => n + 1);
   };
   useEffect(() => {
     latest.current = want;
@@ -90,6 +86,7 @@ export function useFolderChoice({ start, fallback = false }: { start: string; fa
         if (!want.from) return;
         // The keyboard goes from the written path to its folders.
         if (root.current?.contains(document.activeElement)) focusList();
+        setSelected(null);
         clearText();
       })
       .catch((e: unknown) => {
@@ -140,7 +137,6 @@ export function useFolderChoice({ start, fallback = false }: { start: string; fa
   /** Opens what is written in the path field, or the pressed part of it. */
   function openWritten(path: string) {
     setWant({ path: cleanPath(path), hidden: want.hidden, from: here });
-    setSelected(null);
     setRefused('');
     endCreate();
   }
@@ -187,8 +183,8 @@ export function useFolderChoice({ start, fallback = false }: { start: string; fa
     target,
     shownPath,
     /** The path as the field shows it: letters are a name in the folder that shows. */
-    path: text ? shownPath : (selected ?? shownPath),
-    field,
+    path: filter ? shownPath : (selected ?? shownPath),
+    text,
     filter,
     /** A name for a new folder, or a path or a name in the field: it is not used yet. */
     typed: !!text || (creating && !!newName),
@@ -211,6 +207,8 @@ export function useFolderChoice({ start, fallback = false }: { start: string; fa
     setText: (next: string) => {
       setText(next);
       setRefused('');
+      // Letters are a name in the folder that shows, and not in the selected one.
+      if (next.trim() && !isWholePath(next)) setSelected(null);
     },
     setNewName,
     open,
@@ -279,11 +277,6 @@ export function FolderBrowser({
     if (createError) nameInput.current?.focus();
   }, [createError]);
 
-  // Letters are a name in the folder that shows, and not in the selected one: that is let go before the first letter
-  // comes, as the field forgets its letters with each new path.
-  const letGo = () => {
-    if (c.selected) flushSync(() => select(null));
-  };
   const onPathKey = (e: KeyboardEvent) => {
     const { key, target, nativeEvent } = e;
     if (!(target instanceof HTMLInputElement) || nativeEvent.isComposing) return;
@@ -305,44 +298,42 @@ export function FolderBrowser({
     <div ref={c.root} className={cn('@container/folders flex min-h-0 min-w-0 flex-col', className)}>
       <div
         className={cn(
-          'flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1',
+          // The line of the field stays where it is while the reason of a refusal stands below it.
+          'flex shrink-0 flex-wrap items-start gap-x-2 gap-y-1',
           page && 'py-2.5 pr-3 pl-1.5 sm:pt-3 sm:pr-6 sm:pb-2 sm:pl-4.5',
         )}
       >
         <Button
           size="icon-md"
           tone="neutral"
+          className="my-0.5 pointer-coarse:my-0"
           aria-label="Up to the folder above"
           disabled={!listing?.parent}
           onClick={() => listing?.parent && open(listing.parent)}
         >
           <ArrowUp />
         </Button>
-        <PathField
-          key={c.field}
-          id={`${id}-path`}
-          label="Folder path"
-          className="min-w-0 flex-1 basis-56"
-          value={c.path}
-          placeholder={phone ? 'Name or path' : 'Type a folder name, or paste a path'}
-          onValueChange={c.openWritten}
-          onTextChange={c.setText}
-          onBeforeInput={letGo}
-          onPaste={letGo}
-          onCompositionStart={letGo}
-          onKeyDown={onPathKey}
-        />
-        <Checkbox checked={c.hidden} onCheckedChange={c.showHidden} className="@max-md/folders:ml-2">
+        <div className="min-w-0 flex-1 basis-56">
+          <PathField
+            id={`${id}-path`}
+            label="Folder path"
+            value={c.path}
+            text={c.text}
+            error={c.refused || undefined}
+            placeholder={phone ? 'Name or path' : 'Type a folder name, or paste a path'}
+            onValueChange={c.openWritten}
+            onTextChange={c.setText}
+            onKeyDown={onPathKey}
+          />
+        </div>
+        <Checkbox
+          checked={c.hidden}
+          onCheckedChange={c.showHidden}
+          className="my-0.5 @max-md/folders:ml-2 pointer-coarse:my-0"
+        >
           Hidden folders
         </Checkbox>
       </div>
-      {c.refused && (
-        <div className={page ? 'px-4.5 pb-1 sm:px-6' : 'pt-1'}>
-          <Note tone="error" role="alert">
-            {c.refused}
-          </Note>
-        </div>
-      )}
       {children}
       <div className={cn('flex min-h-0 flex-1 flex-col', page ? 'px-2 pb-2 sm:px-3.5 sm:pb-3' : 'mt-2')}>
         {creating ? (
@@ -402,6 +393,7 @@ export function FolderBrowser({
         )}
         <ChoiceList
           label="Folders"
+          plain={page}
           className={page ? 'min-h-0 flex-1' : undefined}
           // eslint-disable-next-line jsx-a11y/no-autofocus -- the arrow keys work at once, as the picker opens on a press
           autoFocus
