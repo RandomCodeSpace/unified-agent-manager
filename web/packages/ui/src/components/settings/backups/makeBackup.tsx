@@ -1,4 +1,5 @@
-import { useId, useState } from 'react';
+import { Field, SettingGroup } from '@nodaic/ui';
+import { useState } from 'react';
 import { useApi } from '../../../ApiContext';
 import { describeError, type Backups } from '../../../api';
 import { backupSize, countsText, jobActive, passphraseProblem, PASSPHRASE_MIN } from '../../../lib/backups';
@@ -6,12 +7,11 @@ import { Note } from '../../common';
 import { Button } from '../../ui/button';
 import { Checkbox } from '../../ui/checkbox';
 import { Input } from '../../ui/input';
-import { Heading } from './parts';
+import { Refusal } from '../parts';
 
 /** Make a backup: what goes in, the two options, and the passphrase when keys and tokens go in too. */
 export function MakeBackup({ data, refresh }: Readonly<{ data: Backups; refresh: () => Promise<void> }>) {
   const api = useApi();
-  const id = useId();
   const [usage, setUsage] = useState(false);
   const [keys, setKeys] = useState(false);
   const [passphrase, setPassphrase] = useState('');
@@ -39,16 +39,12 @@ export function MakeBackup({ data, refresh }: Readonly<{ data: Backups; refresh:
   }
 
   return (
-    <div className="flex flex-col gap-3">
-      <div className="flex items-start gap-4">
-        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <Heading>Make a backup</Heading>
-          <p className="text-caption text-muted">{countsText(e, ', ')}, settings and daily usage totals.</p>
-          <p className="text-caption text-muted">
-            Copilot session folders can hold secrets from conversations. The passphrase covers only keys and tokens.
-          </p>
-        </div>
+    <SettingGroup
+      title="Make a backup"
+      detail={`${countsText(e, ', ')}, settings and daily usage totals.`}
+      aside={
         <Button
+          size="sm"
           variant="primary"
           loading={busy}
           disabled={jobActive(data.running) || !!problem}
@@ -56,15 +52,16 @@ export function MakeBackup({ data, refresh }: Readonly<{ data: Backups; refresh:
         >
           Make backup
         </Button>
-      </div>
-      <div className="-my-1 flex flex-col">
+      }
+    >
+      <div className="flex flex-col items-start gap-1 py-2">
         <Checkbox
           id="backup-usage"
           checked={usage}
           onCheckedChange={setUsage}
-          help={`Every request since the first install. Adds about ${backupSize(e.usage_detail_bytes)} to the file.`}
+          help="Every request since the first installation."
         >
-          Include the detailed usage database
+          Include the detailed usage database, about {backupSize(e.usage_detail_bytes)}
         </Checkbox>
         <Checkbox
           id="backup-keys"
@@ -75,50 +72,38 @@ export function MakeBackup({ data, refresh }: Readonly<{ data: Backups; refresh:
             setPassphrase('');
             setConfirm('');
           }}
-          help="Custom provider keys, GitLab tokens, the alert address and MCP server settings, encrypted with a passphrase you choose."
+          help="Custom provider keys, GitLab tokens, the alert address and MCP server settings."
         >
-          Include keys and tokens
+          Include keys and tokens, encrypted with a passphrase
         </Checkbox>
-      </div>
-      {keys && (
-        <div className="flex flex-col gap-2 pl-7">
-          <label htmlFor={`${id}-pass`} className="flex flex-col gap-1 text-caption text-muted">
-            Passphrase
-            <Input
-              id={`${id}-pass`}
-              type="password"
-              autoComplete="new-password"
-              spellCheck={false}
-              placeholder={`At least ${PASSPHRASE_MIN} characters`}
-              value={passphrase}
-              onChange={(ev) => setPassphrase(ev.target.value)}
-            />
-          </label>
-          <label htmlFor={`${id}-confirm`} className="flex flex-col gap-1 text-caption text-muted">
-            Confirm passphrase
-            <Input
-              id={`${id}-confirm`}
-              type="password"
-              autoComplete="new-password"
-              spellCheck={false}
-              aria-invalid={!!shownProblem || undefined}
-              value={confirm}
-              onChange={(ev) => setConfirm(ev.target.value)}
-            />
-          </label>
-          {shownProblem && (
-            <Note tone="error" role="alert">
-              {shownProblem}
-            </Note>
-          )}
-          <Note tone="warn">UAM cannot recover this passphrase.</Note>
-        </div>
-      )}
-      {error && (
-        <Note tone="error" role="alert">
-          {error}
+        {keys && (
+          <div className="grid w-full max-w-2xl grid-cols-1 items-start gap-3 pl-7 sm:grid-cols-2">
+            <Field label="Passphrase" hint={`At least ${PASSPHRASE_MIN} characters. UAM cannot recover it.`}>
+              <Input
+                type="password"
+                autoComplete="new-password"
+                spellCheck={false}
+                value={passphrase}
+                onChange={(ev) => setPassphrase(ev.target.value)}
+              />
+            </Field>
+            <Field label="Confirm passphrase" error={shownProblem ?? undefined}>
+              <Input
+                type="password"
+                autoComplete="new-password"
+                spellCheck={false}
+                value={confirm}
+                onChange={(ev) => setConfirm(ev.target.value)}
+              />
+            </Field>
+          </div>
+        )}
+        {error && <Refusal text={error} />}
+        <Note>
+          The folders of the conversations can hold secrets. The passphrase protects only keys and tokens. The Copilot
+          sign-in never leaves this machine.
         </Note>
-      )}
-    </div>
+      </div>
+    </SettingGroup>
   );
 }

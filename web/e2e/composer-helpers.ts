@@ -179,6 +179,30 @@ export function aside(uam: Service, question: string, answer: string) {
   uam.apply();
 }
 
+/**
+ * The form on the message field for a question that the owner started on one of their messages: its name says which
+ * ("Rewind: to before …", "Edit: …", "Branch: after …").
+ */
+export const ownForm = (page: Page, kind: 'Rewind' | 'Edit' | 'Branch' | 'Ask aside') =>
+  page.getByRole('form', { name: new RegExp(`^${kind}: `) });
+
+/** Presses an answer of a form on the message field. One that has just come takes no press for half a second, and says so. */
+export async function pressForm(form: Locator, name: string | RegExp) {
+  const early = form.getByText('This question is new. Press again to answer it.');
+  let again = true;
+  while (again) {
+    await form.getByRole('button', { name, exact: true }).click();
+    again = await early.waitFor({ timeout: 300 }).then(
+      () => true,
+      () => false,
+    );
+  }
+}
+
+/** What a rewind did, above the message field. */
+export const rewindResult = (page: Page) =>
+  page.locator('#composer-form').getByRole('status').filter({ hasText: 'Rewound.' });
+
 /** The two buttons of the message field that open a page of the work column: the context ring and "…". */
 export const contextRing = (page: Page) => page.locator('#composer-context');
 export const setupButton = (page: Page) => page.locator('#composer-setup');

@@ -176,9 +176,9 @@ test('Esc leaves the subagent after Settings opened and closed over it, with foc
   await transcript('Survey templates for missing alt text and labels');
   const settings = (await sidebar()).getByRole('button', { name: 'Settings', exact: true });
   await user.click(settings);
-  await screen.findByRole('heading', { level: 1, name: 'Settings' });
+  await screen.findByRole('navigation', { name: 'Settings pages' });
   await user.keyboard('{Escape}');
-  await waitFor(() => expect(screen.queryByRole('heading', { level: 1, name: 'Settings' })).toBeNull());
+  await waitFor(() => expect(screen.queryByRole('navigation', { name: 'Settings pages' })).toBeNull());
   await waitFor(() => expect(document.activeElement).toBe(settings));
   await transcript('Survey templates for missing alt text and labels');
   await user.keyboard('{Escape}');

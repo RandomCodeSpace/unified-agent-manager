@@ -6,6 +6,7 @@ import { AppProvider, dateTime, timeAgo, type AppContextValue } from '../../src/
 import { UsageView } from './usage-view';
 import { tokenPriceFixture, tokenUsageFixture } from '../../src/mock/token-usage';
 import { composer, renderApp, sidebar, checked, withMouse } from './render';
+import { closeSettings, openPage, toPage } from './settings-page';
 import type { AccountUsage } from '../../src/api';
 
 beforeEach(() => {
@@ -204,10 +205,12 @@ describe('Usage page', () => {
       // The chosen fill replaces the ghost tint instead of losing to it (css.test.ts).
     }
     expect(page.getAllByText('1.6B').length).toBeGreaterThan(0);
+    // It is a page, so the list stands beside it.
+    await user.click((await sidebar()).getByRole('button', { name: /^Hide sidebar/ }));
     await user.click(page.getByRole('button', { name: 'Close usage' }));
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Usage' })).toBeNull());
-    await user.click(nav.getByRole('button', { name: /^Hide sidebar/ }));
-    const rail = within(screen.getByRole('navigation', { name: 'Sidebar' }));
+    location.hash = '#task=t3';
+    const rail = within(await screen.findByRole('navigation', { name: 'Sidebar' }));
     // The rail stacks the share left, without its sign, over the work in flight.
     expect(rail.getByRole('button', { name: /^Usage/ }).textContent).toMatch(/^Usage96%/);
     await user.click(rail.getByRole('button', { name: /^Usage/ }));
@@ -257,8 +260,8 @@ describe('Usage page', () => {
   test.each([false, true])('opens Token costs from Usage after a prior Settings visit: %s', async (visited) => {
     const { user } = renderApp(visited ? '#settings' : '');
     if (visited) {
-      await user.click(await screen.findByRole('button', { name: 'Conversation', exact: true }));
-      await user.click(screen.getByRole('button', { name: 'Close' }));
+      await toPage(user, 'Conversation');
+      await closeSettings(user);
     }
     const nav = await sidebar();
     await user.click(nav.getByRole('button', { name: /^Usage/ }));
@@ -266,13 +269,13 @@ describe('Usage page', () => {
     const notice = await page.findByText(/1 model has missing prices/);
     expect(notice.closest('.sr-only')).toBeNull();
     const addPrices = page.getByRole('link', { name: 'token prices' });
-    expect(addPrices.getAttribute('href')).toBe('#settings');
+    expect(addPrices.getAttribute('href')).toBe('#settings/models');
     await user.click(addPrices);
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Usage' })).toBeNull());
-    const prices = within(await screen.findByRole('region', { name: 'Token costs' }));
-    await prices.findByText('Unpriced. Add input and output prices to estimate cost.');
-    expect(checked(prices.getByRole('checkbox', { name: 'Show all models' }))).toBe('false');
-    expect(prices.getByRole('combobox', { name: 'Model', exact: true }).textContent).toContain('gpt-6-luna');
+    // The model without a price is not in the list, so its line opens.
+    const models = await openPage('Models');
+    const others = await models.findByRole('list', { name: 'Prices of other models' });
+    expect(within(others).getByText('gpt-6-luna')).toBeTruthy();
   });
 
   test.each([

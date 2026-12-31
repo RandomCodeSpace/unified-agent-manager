@@ -9,6 +9,7 @@ import {
   modelButton,
   openSetup,
   openUsage,
+  ownForm,
   permits,
   setupPage,
   systemText,
@@ -427,11 +428,13 @@ test('Set budget saves only the budget: a draft does not start and an open edit 
   // A budget change while a sent message is being edited leaves the edit open and its turn in place.
   await conversation(page).getByRole('article', { name: 'Your message' }).filter({ hasText: 'keep this turn' }).hover();
   await conversation(page).getByRole('button', { name: 'Edit message', exact: true }).click();
-  const strip = page.getByRole('group', { name: 'Editing a past prompt' });
-  // The preview is read: from here a submit of the composer would rewind and resend.
-  await expect(strip.getByRole('status')).toHaveText('Removes this prompt and its reply');
+  const form = ownForm(page, 'Edit');
+  // What goes away is read: from here a submit of the composer would rewind and resend.
+  await expect(form.getByRole('button', { name: 'Rewind 1 message, then send' })).toBeVisible();
   await box.fill('replace this turn');
-  await openUsage(page);
+  // The form has the page in the menu of its foot.
+  await page.getByRole('button', { name: 'More actions' }).click();
+  await page.getByRole('menuitem', { name: 'Context and usage' }).click();
   const own = usagePage(page).getByRole('region', { name: 'Budget' });
   await own.getByRole('button', { name: 'Change' }).click();
   await own.getByRole('textbox', { name: 'Stop after' }).fill('20');
@@ -439,7 +442,7 @@ test('Set budget saves only the budget: a draft does not start and an open edit 
   await expect(own).toContainText('stops at 20');
   await closePage(page);
   expect(sent).toHaveLength(2);
-  await expect(strip).toBeVisible();
+  await expect(form).toBeVisible();
   await expect(box).toHaveValue('replace this turn');
   await expect(conversation(page).getByText('Kept.')).toBeVisible();
   expect(model.served().map((s) => s.fixture)).toEqual(['reply keep this turn']);
@@ -540,12 +543,12 @@ test('an output style added in Settings is offered to a new Thread, reaches the 
   try {
     const text = 'Answer as a ship captain would, in one line.';
     model.reply('style check', 'Aye.');
-    await openSettings(page, 'Output styles');
-    const library = page.getByRole('region', { name: 'Output styles' });
+    await openSettings(page, 'New threads');
+    const library = page.getByRole('group', { name: 'Output styles' });
     await library.getByRole('button', { name: 'Add style' }).click();
     await library.getByRole('textbox', { name: 'Style name' }).fill('Captain');
     await library.getByRole('textbox', { name: 'Style text' }).fill(text);
-    await library.getByRole('button', { name: 'Save library' }).click();
+    await library.getByRole('button', { name: 'Save style' }).click();
     await expect.poll(async () => (await readSettings(uam)).output_styles).toEqual([{ name: 'Captain', text }]);
 
     await openHome(page);

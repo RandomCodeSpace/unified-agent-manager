@@ -1,4 +1,4 @@
-// The in-browser fake's UAM version and restart (Settings → UAM and access → UAM and the sidebar logo menu).
+// The in-browser fake's UAM version and restart (Settings → Health, and the sidebar logo menu).
 // By default the running version is installed and idle; `?uam=installed` has a newer one installed, `?uam=busy`
 // has a newer one while two Threads are busy, `?uam=busy-same` has the same version while two Threads are busy,
 // and `?uam=error` cannot read the installed binary. A restart never comes back: the fake stays restarting.

@@ -51,8 +51,8 @@ requests are smaller, but the agent can forget details. You can still read
 everything.
 
 - Run `/compact` or press **Compact now** to do it now.
-- Copilot does it by itself at 80% of the context. **Settings → Threads → New
-  threads** changes this value. Open Threads get it when they reopen.
+- Copilot does it by itself at 80% of the context. **Settings → New threads**
+  changes this value. Open Threads get it when they reopen.
 - After it, say important limits, file names and decisions again.
 
 ## Compact first
@@ -143,7 +143,7 @@ commands.
 
 ## Session stats
 
-**Settings → Server → Session stats** counts messages, tools, failures and
+**Settings → Session stats** counts messages, tools, failures and
 permissions over all Copilot sessions of the machine. It has no text, commands or
 paths, but names of models and tools. **Scan again** updates it. The AI
 credits are those that Copilot reports. Your own models use none.
@@ -200,7 +200,7 @@ UAM makes some model calls of its own. They cost credits too. Two models do them
   messages in another alphabet. It also investigates failed GitLab pipelines;
 - the [[guide/copilot#Decision model|Decision model]] answers small questions.
 
-**Settings → Models & AI → Background AI** has both models and one daily limit.
+**Settings → Background AI** has both models and one daily limit.
 
 - The Utility model is **Cheapest** by default. **None** turns its calls
   off: a new Thread then keeps its first message as the title.
@@ -210,7 +210,7 @@ UAM makes some model calls of its own. They cost credits too. Two models do them
   at midnight on the server, or when you raise the limit.
 - After repeated answers that UAM cannot use, one kind of call stops until the next
   day.
-- **Show log** lists the calls of the last 30 days.
+- **Log of the last 30 days** lists the calls of the last 30 days.
 
 ## Token usage and estimated cost
 
@@ -230,7 +230,7 @@ stays open, and else once a day. The page shows the last totals at once, and
 minutes, because your Threads go first.
 
 **The cost is an estimate, not a bill.** It uses the prices of today, also for the
-past. Models without a price are missing from it. Set prices in **Settings → Models
-& AI → Models → Token costs**, in USD for one million tokens. An empty cache price
+past. Models without a price are missing from it. Set them in **Settings →
+Models**, with the price at the end of a model's row, in USD for one million tokens. An empty cache price
 means the input price. Enter 0 if it is free. The bill of your provider is what
 counts.

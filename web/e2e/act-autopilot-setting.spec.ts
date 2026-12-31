@@ -93,7 +93,7 @@ test('with the setting off a Thread offers no Autopilot and refuses it; Settings
     const risk = page.getByRole('region', { name: 'Features', exact: true });
     const toggle = risk.getByRole('switch', { name: 'Autopilot' });
     await expect(toggle).not.toBeChecked();
-    await expect(risk).toContainText('keeps working, turn after turn, without waiting for you');
+    await expect(risk).toContainText('The agent works turn after turn and does not wait for you.');
     await switchTarget(toggle).click();
     await expect(toggle).toBeChecked();
     await expect

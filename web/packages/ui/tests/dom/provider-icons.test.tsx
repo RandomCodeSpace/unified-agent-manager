@@ -7,7 +7,7 @@ import { renderApp, sidebar, taskRow } from './render';
 // The mock's Threads with models_used (src/mock/data.ts):
 // t1 Claude 12.4 and OpenAI 2.1; t2 Claude, OpenAI and Gemini 0.9; t3 Claude only;
 // t8 OpenAI, Claude, Gemini 1.8 and DeepSeek 0.4; t15 Claude and ollama/local-coder (no brand, 12 requests).
-const row = (id: string) => taskRow(id, document.querySelector('nav')!)!;
+const row = (id: string) => taskRow(id)!;
 /** The end of the second line: how many logos, then "+N" for the others, and the name that tells all of them. */
 const models = (id: string) => {
   const end = row(id).querySelector<HTMLElement>('.nd-items-last');

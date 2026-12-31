@@ -22,7 +22,7 @@ Part of [[guide/index]].
 
 Copilot works with the rights of your user account. The permission mode decides
 who approves what it wants to do. You choose the mode at the foot of the
-model menu below the message box, and for new Threads in **Settings → Threads → New threads**.
+model menu below the message box, and for new Threads in **Settings → New threads**.
 
 | Mode | Who approves | Use it when |
 |---|---|---|
@@ -36,7 +36,7 @@ command that runs as your user.
 ## Approvals and questions
 
 New Threads start in **Safe** unless you change the default in **Settings
-→ Threads → New threads**. In Safe, Copilot decides what needs your permission,
+→ New threads**. In Safe, Copilot decides what needs your permission,
 and in [[#Assisted]] its reviewer answers some of these requests. UAM only adds
 the question for [[#Commands that use UAM|its own commands]]. UAM and
 provider rules can also refuse an action before you see a request.
@@ -152,8 +152,8 @@ UAM still asks you in these cases:
 - The Thread has a budget. The new Thread spends outside it.
 - Another Thread started or joined the turn, with a message or with its result. This
   stays so until your next message starts a turn.
-- You turned off **Settings → Threads → Conversation → High risk → Start threads
-  without confirmation in Allow all**. It is on by default.
+- You turned off **Settings → Features → Start threads without confirmation**. It is on
+  by default.
 
 The same is true when the agent creates, changes or starts a
 [[guide/agents-and-automation#Routines|routine]].

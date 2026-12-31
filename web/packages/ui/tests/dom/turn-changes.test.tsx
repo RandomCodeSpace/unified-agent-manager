@@ -235,7 +235,7 @@ test("Changes opened for an older turn's files leaves out the last turn's eviden
   const draw = (turn: { files: string[]; latest: boolean; at: number } | null) => (
     <ChangesSheet
       turn={turn}
-      evidence={<p>Last turn evidence</p>}
+      evidence={() => <p>Last turn evidence</p>}
       session={{ id: 's1', project_id: 'p1', created_at: at, updated_at: at, state: 'completed' } as never}
       changes={changes}
       changesError={null}

@@ -1,8 +1,10 @@
 // The sidebar below 960px: the rail stays down to the phone width, an opened sidebar takes a column
-// from 760px and lays over the rail and the content below that; phones keep the drawer.
+// from 760px and lays over the rail and the content below that. A phone has none: there Home is the list.
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { describe, expect, onTestFinished, test } from 'vitest';
-import { renderApp } from './render';
+import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
+import { openProjects, renderApp, seedUnread } from './render';
+
+afterEach(() => vi.restoreAllMocks());
 
 function atWidth(width: number) {
   const before = window.innerWidth;
@@ -25,8 +27,8 @@ async function resizeTo(width: number) {
 
 async function start(width: number) {
   atWidth(width);
-  const view = renderApp();
-  await screen.findByRole('heading', { level: 1, name: /^Needs you/ });
+  const view = renderApp('#task=t3');
+  await screen.findByRole('heading', { level: 1, name: 'Doctor: add terminal line' });
   return view;
 }
 
@@ -129,39 +131,47 @@ describe('sidebar from the phone width to 759px', () => {
   });
 });
 
-describe('sidebar on a phone', () => {
-  test('keeps the drawer: no rail, and the header toggle opens the Threads drawer', async () => {
+describe('the list on a phone', () => {
+  const title = () => screen.getByRole('heading', { level: 1 }).textContent;
+  const home = () => screen.getByRole('button', { name: 'Home, 9 need you' });
+
+  test('has no sidebar and no rail: the logo at the start of the head, with the number, opens Home in the full width', async () => {
     const { user } = await start(390);
-    expect(place()).toBe('modal');
     expect(rail()).toBeNull();
-    await user.click(showButton());
-    expect(await screen.findByRole('dialog', { name: 'Threads' })).toBeTruthy();
+    expect(screen.queryByRole('navigation', { name: 'Threads' })).toBeNull();
+    await user.click(home());
+    await waitFor(() => expect(title()).toBe('All threads 20'));
+    expect(window.location.hash).toBe('');
+    // One list, not a drawer over another one.
+    expect(screen.getAllByRole('navigation', { name: 'Threads' })).toHaveLength(1);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await user.click(screen.getByRole('button', { name: /^Fix re-attach redraw regression/ }));
+    await waitFor(() => expect(title()).toBe('Fix re-attach redraw regression'));
   });
 
-  test('Ctrl+B opens the Threads drawer and closes it again, but not while a menu is open in it', async () => {
+  test('Ctrl+B opens it too, but not while a menu is open', async () => {
     const { user } = await start(390);
-    // A menu hides the rest of the page from assistive technology; the drawer's open state is its own.
-    const shown = () => document.querySelector('[role="dialog"][aria-label="Threads"]');
-    await user.keyboard('{Control>}b{/Control}');
-    const drawer = await screen.findByRole('dialog', { name: 'Threads' });
-    const row = await within(drawer).findByRole('button', { name: /Fix re-attach redraw regression/ });
-    await user.pointer({ keys: '[MouseRight]', target: row });
+    await user.click(await screen.findByRole('button', { name: 'Thread actions' }));
     expect(await screen.findByRole('menu')).toBeTruthy();
     await user.keyboard('{Control>}b{/Control}');
-    expect(shown()).not.toBeNull();
+    expect(window.location.hash).toBe('#task=t3');
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
     await user.keyboard('{Control>}b{/Control}');
-    await waitFor(() => expect(shown()).toBeNull());
+    await waitFor(() => expect(title()).toBe('All threads 20'));
   });
 
-  test('one Esc closes the drawer with a tip open inside it', async () => {
+  test('the menu of the projects has what a wide page has beside the title', async () => {
+    seedUnread();
     const { user } = await start(390);
-    await user.click(showButton());
-    const drawer = await screen.findByRole('dialog', { name: 'Threads' });
-    await user.hover(within(drawer).getByRole('button', { name: 'New thread' }));
-    await waitFor(() => expect(document.querySelector('[role="tooltip"]')).not.toBeNull());
-    await user.keyboard('{Escape}');
-    await waitFor(() => expect(document.querySelector('[role="dialog"][aria-label="Threads"]')).toBeNull());
+    await user.click(home());
+    const menu = await openProjects(user);
+    expect(menu.getByRole('button', { name: 'Routines' })).toBeTruthy();
+    await user.click(menu.getByRole('button', { name: /^Mark \d+ as read$/ }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    const again = await openProjects(user);
+    expect(again.queryByRole('button', { name: /^Mark \d+ as read$/ })).toBeNull();
+    await user.click(again.getByRole('button', { name: 'Routines' }));
+    await waitFor(() => expect(window.location.hash).toBe('#routines'));
   });
 });

@@ -11,7 +11,7 @@ import { UsageButton } from '../UsageButton';
 import { ConnectionMark } from './connection';
 import {
   CanSettleButton,
-  NeedsYouButton,
+  HomeButton,
   NewTaskButton,
   SearchButton,
   SettingsButton,
@@ -129,13 +129,13 @@ export const SidebarRail = memo(function SidebarRail({ actions }: Readonly<{ act
         />
         <NewTaskButton actions={actions} side="right" />
         <SearchButton actions={actions} project={chosen} rail />
-        {anyProject && <NeedsYouButton actions={actions} />}
+        <HomeButton actions={actions} />
         {anyProject && <RailThreads />}
-        <CanSettleButton rail />
+        <CanSettleButton actions={actions} />
       </div>
       <div className="mt-auto flex shrink-0 flex-col items-center gap-[inherit]">
         <ConnectionMark connection={connection} side="right" />
-        <WorkingButton />
+        <WorkingButton actions={actions} />
         <UsageButton variant="rail" />
         <SettingsButton actions={actions} side="right" />
       </div>

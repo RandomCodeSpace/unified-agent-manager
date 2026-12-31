@@ -63,18 +63,18 @@ The package source of a company can hold back a new version for some days. If np
 tells which version it can install, UAM offers that one. If not, UAM says that the
 source does not give out the version yet. Your version stays in use: try again later.
 
-**No answers.** **Restart Copilot runtime** makes new connections. **It stops all
+**No answers.** **Restart runtime** makes new connections. **It stops all
 Threads that work or wait.** Look at what they did before you send again.
 
 ## Models
 
 Choose the model in the message box, between turns. **Fusion** is not one model:
 Copilot chooses the models itself, and can use more than one in a turn. **Settings →
-Threads → New threads** sets the model for new Threads.
+New threads** sets the model for new Threads.
 
 ## Model visibility
 
-**Settings → Models & AI → Models** hides models from the menus, and from the agents: a
+**Settings → Models** hides models from the menus, and from the agents: a
 subagent does not run on a hidden model. If the default of its agent is hidden, it runs
 on the model of the Thread. **That model can cost more** than a small one that you hid.
 
@@ -131,7 +131,7 @@ of the Project. UAM does not edit them. Reopen a Thread after a change.
 **Hooks can run commands without asking for approval.** Look in `.github/hooks/`
 before you use a Project of somebody else.
 
-**Settings → Threads → Commits & pull requests** has your rules for commit
+**Settings → Git and pipelines → Texts** has your rules for commit
 messages and pull requests, for all Projects. By default a commit message is one
 line in the Conventional Commits pattern, and a pull request description explains
 the problem, the result and the checks. **Co-author** adds a line for the AI
@@ -149,14 +149,14 @@ OpenAI API, or System One for decisions: a small API that picks one of the given
 answers. **The endpoint gets your prompts, and its owner can charge you.** UAM calls it
 from the server.
 
-1. Open **Settings → Models & AI → Custom providers**. Choose **Add provider**.
+1. Open **Settings → Models** and choose **Add provider**.
 2. Enter a name and the base URL.
 3. Enter an **API key**. UAM stores it encrypted. Or choose **Environment
    variable** and enter a name that starts with `UAM_BYOM_`. Set the variable
    where UAM starts, then restart UAM. Agents do not get it.
 4. Set **Chat API** to **Chat Completions** or **Responses**.
 5. Check the address. Then choose **Load models**: this sends your key there.
-   Select models, or enter an ID.
+   Select models, or choose **Add an ID**.
 6. For each model, choose **Chat**, **Chat and decision** or **Decision only**.
    Turn on **Vision** only if it reads images. Under **Reasoning effort**, select
    the levels that it accepts.
@@ -171,13 +171,13 @@ Thread. Copilot CLI 1.0.129 sends an empty one for **Default** with Responses.
 ## Decision model
 
 UAM asks this model small questions: does a title still fit, is a Thread finished,
-what failed in a GitLab pipeline, which icon fits a Project. Choose it in **Settings → Models & AI → Background AI → Decision model**.
+what failed in a GitLab pipeline, which icon fits a Project. Choose it in **Settings → Background AI → Decision model**.
 
 **It gets parts of your conversations, CI logs and Project names.** Choose a
 provider that may read them.
 
 Your own model can do this too. Give it the role **Decision only** or **Chat and
-decision** under **Custom providers**. **Decision API** is **System One** by
+decision** in the form of its provider. **Decision API** is **System One** by
 default: UAM adds `/systemone` to the base URL. If your model answers in chat,
 choose the chat API. **Test** sends one example question, which can cost money.
 Save the provider, then choose the model under **Background AI**.

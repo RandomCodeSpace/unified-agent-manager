@@ -3,6 +3,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import * as data from '../../src/mock/data';
 import { openTask } from './render';
+import { onScreen } from './look';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -15,7 +16,7 @@ function withChart(change: (task: ReturnType<typeof data.seed>['tasks'][number])
 
 // The header's state is its card's fill and name (DESIGN.md Thread header), with no tooltip of its own.
 const bar = () => screen.getByRole('group', { name: /^State: / });
-const row = () => document.querySelector<HTMLElement>('nav[aria-label="Threads"] [data-key="t-chart"]')!;
+const row = () => onScreen('nav[aria-label="Threads"] [data-key="t-chart"]')[0]!;
 
 test('failed tests in the outcome stay Finished', async () => {
   withChart((t) => {

@@ -1,9 +1,11 @@
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { useApi } from '../../ApiContext';
 import { describeError, newRequestId, type PromptSettings, type SpecKitChoice } from '../../api';
+import { askedAside } from '../../lib/aside';
 import { kindOf } from '../../lib/attachments';
 import { leaveFiles, namesOf } from '../../lib/draftFiles';
-import { keepEdit, keptEdit } from '../../lib/editDraft';
+import { keepAside, keepEdit, keptAside, keptEdit } from '../../lib/editDraft';
+import type { Editing } from '../../lib/ownQuestion';
 import { asideWith } from '../../lib/quote';
 import { ASIDE_COMMAND } from '../AskAside';
 import {
@@ -19,7 +21,6 @@ import {
   type SentMessage,
 } from '../../lib/drafts';
 import type { Pending } from '../Attachments';
-import type { Editing } from '../EditResend';
 import { DRAFT_DELAY, storedUpload, type ComposerTask } from './shared';
 import type { CommandResults } from './useCommandResults';
 import type { ComposerAttachments } from './useComposerAttachments';
@@ -50,6 +51,9 @@ const draftOf = (
 });
 
 const NO_UPLOADS: Pending[] = [];
+
+/** The side question in the text, with its command; '' when it has no words. */
+const questionIn = (text: string) => (askedAside(text)?.trim() ? text : '');
 
 /**
  * The Task's draft: what the storage keeps of it, and where it waits while something else has the box. A question is
@@ -90,10 +94,7 @@ export function useKeptDraft({
   /** A side question that has the box while a draft waits, and its text when it got the box last. */
   const [aside, setAside] = useState<{ id: string; text: string } | null>(null);
   const asideDone = !!aside && parked?.id === aside.id && !(text.trim() || files.length || uploads.length);
-  if (asideDone) {
-    setAside(null);
-    setNotice(null);
-  }
+  if (asideDone) setAside(null);
   const bufferOwner =
     answeringId ?? (editing ? `edit:${editing.userItemId}` : null) ?? (aside && !asideDone ? aside.id : null);
   const hasParkedDraft = !!(parked?.text || parked?.files.length || parked?.uploads.length);
@@ -139,6 +140,14 @@ export function useKeptDraft({
   useEffect(() => {
     if (edited) keepEdit(session.id, edited.userItemId, text.trim() && text !== edited.text ? text : null);
   }, [edited, session.id, text]);
+
+  /** A side question that was left, by its form or with the thread: it can come back. */
+  const [left, setLeft] = useState(() => keptAside(session.id));
+  // One beside a draft is not in the storage of the draft.
+  const asked = aside && bufferOwner === aside.id ? questionIn(text) : null;
+  useEffect(() => {
+    if (asked !== null) keepAside(session.id, asked || left);
+  }, [asked, left, session.id]);
 
   // The draft follows the text, the picked files and the finished uploads once typing pauses;
   // leaving the Task writes it at once. An accepted send clears it (see useSend).
@@ -198,21 +207,39 @@ export function useKeptDraft({
   });
   useEffect(() => takeBack(storageKey, (message, why) => takeSent(message, why)), [storageKey]);
 
-  /** Asks aside about `quote`: beside a draft, which waits until the question is asked or taken out. */
-  function askAside(quote: string) {
-    const hasDraft = !!(text.trim() || files.length || uploads.length);
-    if (aside || !hasDraft || text.startsWith(`/${ASIDE_COMMAND} `)) {
-      const next = asideWith(ASIDE_COMMAND, text, quote);
-      box.placeCaret(next.length);
-      box.put(next);
-      return;
+  /** Puts a side question in the box: beside a draft, which waits until the question is asked or taken out. */
+  function putAside(question: string) {
+    if (text.trim() || files.length || uploads.length) setAside({ id: `aside:${newRequestId()}`, text: question });
+    else {
+      box.placeCaret(question.length);
+      box.put(question);
     }
-    setAside({ id: `aside:${newRequestId()}`, text: asideWith(ASIDE_COMMAND, '', quote) });
-    setNotice('Your draft is kept. It comes back after the question.');
+  }
+
+  /** Asks aside about `quote`, or also about it when a side question is in the box. */
+  function askAside(quote: string) {
+    if (!aside && askedAside(text) === undefined) return putAside(asideWith(ASIDE_COMMAND, '', quote));
+    const next = asideWith(ASIDE_COMMAND, text, quote);
+    box.placeCaret(next.length);
+    box.put(next);
+  }
+
+  function keepLeft(question: string) {
+    keepAside(session.id, question);
+    setLeft(question);
+  }
+
+  /** Leaves the side question unasked. What was written of it can come back. */
+  function leaveAside() {
+    const question = questionIn(text);
+    if (question) keepLeft(question);
+    if (aside) setAside(null);
+    else box.put('');
   }
 
   /** The question in the box was asked. It carries no files: those added beside it go with the draft, as they do without one. */
   function asideAsked() {
+    keepAside(session.id, left);
     box.put('');
     if (!parked) return;
     setParked({ ...parked, uploads: [...parked.uploads, ...uploads] });
@@ -267,6 +294,13 @@ export function useKeptDraft({
     queueParked,
     askAside,
     asideAsked,
+    leaveAside,
+    left,
+    putLeftBack: () => {
+      putAside(left);
+      keepLeft('');
+    },
+    dropLeft: () => keepLeft(''),
   };
 }
 

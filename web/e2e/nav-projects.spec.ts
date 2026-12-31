@@ -1,7 +1,17 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Page } from '@playwright/test';
-import { editProject, expect, openAddProject, openHome, openSearch, test, type Project, rowName } from './harness';
+import {
+  editProject,
+  expect,
+  openAddProject,
+  openHome,
+  openProjects,
+  rowName,
+  sidebar,
+  test,
+  type Project,
+} from './harness';
 import { git } from './workspace-helpers';
 
 /** The mock model as the provider lists it. */
@@ -53,11 +63,12 @@ test('adding a folder that already has a Project opens that Project; a path that
     .click();
   await add.getByRole('button', { name: 'Add project' }).click();
   await expect(add).toBeHidden();
-  const show = page.getByRole('button', { name: /^Show sidebar/ });
-  if (await show.isVisible()) await show.click();
-  await expect(page.getByRole('button', { name: `Search threads in ${project.name}`, exact: true })).toHaveText(
-    project.name,
-  );
+  // The list is filtered to it, on Home and beside a view.
+  await expect(
+    sidebar(page)
+      .getByRole('button', { name: `Search threads in ${project.name}`, exact: true })
+      .or(sidebar(page).getByRole('button', { name: `Projects: ${project.name}`, exact: true })),
+  ).toBeVisible();
   const projects = ((await uam.api('GET', '/api/projects')) as { projects: Project[] }).projects;
   expect(projects.filter((p) => p.dir === project.dir)).toHaveLength(1);
 
@@ -70,7 +81,7 @@ test('adding a folder that already has a Project opens that Project; a path that
   await expect(add.getByRole('button', { name: 'Add project' })).toBeDisabled();
 });
 
-test('the Project filter opens a Project on the web in a new tab; a Project without an origin has no link', async ({
+test('the projects of Home open a Project on the web in a new tab; a Project without an origin has no link', async ({
   page,
   context,
   uam,
@@ -84,14 +95,12 @@ test('the Project filter opens a Project on the web in a new tab; a Project with
   // The new tab is answered here: the test never reaches the real host.
   await context.route('https://github.com/**', (route) => route.fulfill({ contentType: 'text/html', body: 'site' }));
   await openHome(page);
-  const { dialog: list } = await openSearch(page);
-  await expect(list.getByRole('button', { name: `Edit ${bare.name}`, exact: true })).toBeVisible();
+  const list = await openProjects(page);
+  await expect(list.getByRole('button', { name: `Settings of ${bare.name}`, exact: true })).toBeVisible();
   await expect(list.getByRole('link', { name: `Open ${bare.name} on the web`, exact: true })).toHaveCount(0);
   const link = list.getByRole('link', { name: `Open ${linked.name} on the web`, exact: true });
   await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
   const opened = context.waitForEvent('page');
-  // A row's actions come with the pointer over it.
-  await list.getByRole('button', { name: new RegExp(`^${linked.name}($| /)`) }).hover();
   await link.click();
   await expect(await opened).toHaveURL('https://github.com/example/site');
 });

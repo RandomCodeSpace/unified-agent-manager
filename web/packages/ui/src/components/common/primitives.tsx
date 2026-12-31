@@ -35,7 +35,7 @@ export interface AppContextValue {
   settings: Settings;
   /** Opens the shared account Usage popover, revealing the sidebar on phones. */
   openUsage?: () => void;
-  /** Opens Settings on a provider's account section (sign-in); `providers` opens Custom providers. */
+  /** Opens Settings on a provider’s account (sign-in); `providers` opens Models. */
   openAccount?: (provider: string) => void;
   /** Opens Settings on Models (which models the menus show). */
   openModels?: () => void;

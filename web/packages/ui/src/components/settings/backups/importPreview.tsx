@@ -1,10 +1,10 @@
-import { Card, ConfirmDialog, Heading as NdHeading, Separator, Stat } from '@nodaic/ui';
-import { ChevronLeft } from 'lucide-react';
+import { Card, ChevronLeftIcon, Heading as NdHeading, Question, Separator, Stat } from '@nodaic/ui';
 import { backupWhen, countsText, unmapped } from '../../../lib/backups';
 import { Note, Skeleton } from '../../common';
 import { Button } from '../../ui/button';
 import { Checkbox } from '../../ui/checkbox';
 import { Input } from '../../ui/input';
+import { Refusal } from '../parts';
 import { Mark, Heading } from './parts';
 import { ProjectFolders } from './projectFolders';
 import { useImportPreview } from './useImportPreview';
@@ -35,7 +35,8 @@ export function ImportPreview({
     unlock,
     busy,
     error,
-    replace,
+    asked,
+    setAsked,
     restore,
     title,
   } = useImportPreview(id, onRestore);
@@ -43,7 +44,7 @@ export function ImportPreview({
   const crumbs = (
     <nav aria-label="Breadcrumb" className="flex items-center gap-1 text-ui">
       <Button size="sm" tone="neutral" disabled={busy} onClick={onBack}>
-        <ChevronLeft aria-hidden="true" />
+        <ChevronLeftIcon />
         Backups
       </Button>
       <span aria-hidden="true" className="text-faint">
@@ -62,7 +63,7 @@ export function ImportPreview({
   if (!preview)
     return (
       // The same section, nav and heading box as the loaded page: the heading (focused on open) stays the same element.
-      <section aria-labelledby="import-preview-title" className="flex flex-col gap-5 px-1">
+      <section aria-labelledby="import-preview-title" className="flex max-w-3xl flex-col gap-5 pt-3">
         {crumbs}
         <div className="flex flex-col gap-0.5">{heading}</div>
         {loadError ? (
@@ -90,7 +91,7 @@ export function ImportPreview({
   const tries = (n: number) => `${n} ${n === 1 ? 'try' : 'tries'} left.`;
 
   return (
-    <section aria-labelledby="import-preview-title" className="flex flex-col gap-5 px-1">
+    <section aria-labelledby="import-preview-title" className="flex max-w-3xl flex-col gap-5 pt-3">
       {crumbs}
       <div className="flex flex-col gap-0.5">
         {heading}
@@ -229,28 +230,27 @@ export function ImportPreview({
         </div>
       )}
       <Separator />
-      <div className="flex flex-wrap items-center gap-2">
-        <p className="min-w-0 flex-1 text-caption text-muted">{blocked ?? 'UAM restarts when it is done.'}</p>
-        <Button disabled={busy} onClick={onBack}>
-          Cancel
-        </Button>
-        <Button variant="secondary" disabled={!!blocked || busy} onClick={() => replace.ask(true)}>
-          Replace UAM data
-        </Button>
-      </div>
-      {error && (
-        <Note tone="error" role="alert">
-          {error}
-        </Note>
-      )}
-      <ConfirmDialog
-        {...replace.props}
-        title="Replace UAM data?"
-        description={`UAM replaces its projects, threads and settings with the ${countsText(preview.counts)} in this backup, then restarts. The current data is backed up first; Restore on that backup puts it back.`}
-        confirmLabel="Replace UAM data"
-        variant="danger"
-        onConfirm={() => restore(preview)}
-      />
+      <Question
+        open={asked}
+        title={`UAM replaces its projects, threads and settings with the ${countsText(preview.counts)} in this backup, then restarts. The current data is backed up first; Restore on that backup puts it back.`}
+        onCancel={() => setAsked(false)}
+        actions={
+          <Button variant="destructive" onClick={() => void restore(preview)}>
+            Replace UAM data
+          </Button>
+        }
+      >
+        <div className="flex flex-wrap items-center gap-2">
+          <Button variant="secondary" loading={busy} disabled={!!blocked} onClick={() => setAsked(true)}>
+            Replace UAM data…
+          </Button>
+          <Button variant="ghost" disabled={busy} onClick={onBack}>
+            Cancel
+          </Button>
+          <p className="min-w-0 flex-1 text-caption text-muted">{blocked ?? 'UAM restarts when it is done.'}</p>
+        </div>
+      </Question>
+      {error && <Refusal text={error} />}
     </section>
   );
 }

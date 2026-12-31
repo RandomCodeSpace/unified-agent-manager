@@ -287,8 +287,8 @@ A routine starts a Thread with the same message at set times.
    and **Autopilot**. Set the time and limits. Choose **Create routine**.
 4. Choose **Run now** in the list to try it.
 
-**All routines** on [[guide/threads#Home|Home]] shows failures first and paused
-routines last. Filter by Project to start a new routine there. If you close the
+**Next routines** on [[guide/threads#Home|Home]] opens all routines: failures first,
+paused routines last. Filter by Project to start a new routine there. If you close the
 form, **New routine** with the same filter brings back the draft until you reload.
 
 Open a row to change the routine or see its runs. UAM saves a field when you
@@ -383,8 +383,7 @@ repositories.** Anybody can write the title of an issue.
 
 UAM can give a failed pipeline back to the Thread that pushed the branch.
 
-Turn on **Settings → Threads → Pipelines & reviews → Send failed pipelines back to the
-thread**. It is off by default. UAM then sends the failed jobs to the Thread. This starts
+Turn on **Settings → Git and pipelines → Failed pipelines**. It is off by default. UAM then sends the failed jobs to the Thread. This starts
 a turn that costs credits, and the agent can edit files, commit and push. It stops if its
 branch did not cause the failure. **Show log** shows what UAM sent.
 
@@ -405,7 +404,7 @@ reached its budget. **Stop** ends a round and holds the next ones until you writ
 
 ## Review comments and merging
 
-**Send review comments back to the thread** asks the agent to address new
+**Settings → Git and pipelines → Review comments** asks the agent to address new
 unresolved feedback, push justified changes and explain disagreements.
 Use **Show comments** to check what it received. It considers reviewers
 with write access, including requests for changes, and skips the signed-in

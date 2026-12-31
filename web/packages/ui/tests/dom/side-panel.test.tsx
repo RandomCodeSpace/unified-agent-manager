@@ -76,13 +76,19 @@ test('in full width the message field is at the foot of each tab, in one line, w
     await user.click(screen.getByRole('tab', { name }));
     await waitFor(() => expect(foot().contains(field)).toBe(true));
   }
-  // Escape in it shows the panel beside the conversation again, and the field keeps the focus on its way.
-  await user.click(field);
+  // Escape in it changes nothing while it has a text, and the text comes along beside the conversation.
   await user.type(field, ' more');
+  await user.keyboard('{Escape}');
+  expect(foot().contains(field)).toBe(true);
+  await user.click(screen.getByRole('button', { name: /^Show beside the thread/ }));
+  await waitFor(() => expect(panel().contains(field)).toBe(false));
+  expect(field.value).toBe('Half a sentence more');
+  // While it is empty, Escape shows the panel beside the conversation again, and the field keeps the focus on its way.
+  await user.click(screen.getByRole('button', { name: 'Full width' }));
+  await user.clear(field);
   await user.keyboard('{Escape}');
   await waitFor(() => expect(panel().contains(field)).toBe(false));
   expect(document.activeElement).toBe(field);
-  expect(field.value).toBe('Half a sentence more');
   expect(composer()).toBe(field);
 });
 

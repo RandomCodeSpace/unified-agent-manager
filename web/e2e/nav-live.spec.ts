@@ -14,6 +14,7 @@ import {
   rowName,
 } from './harness';
 import { ownService } from './shell-helpers';
+import { openSettings, settingsPages } from './settings-helpers';
 
 /** The mock model as the Copilot provider lists it, for Threads made through the API. */
 const MOCK_MODEL_ID = 'mock/mock-1';
@@ -68,7 +69,7 @@ test('four tabs on plain HTTP each take live updates over one WebSocket, with no
   expect(sources).toEqual([]);
   // The last tab still answers ordinary requests at once: no connection pool is exhausted.
   await threads(tabs[3]).getByRole('button', { name: 'Settings', exact: true }).click();
-  await expect(tabs[3].getByRole('navigation', { name: 'Settings sections' })).toBeVisible();
+  await expect(settingsPages(tabs[3])).toBeVisible();
   for (const tab of tabs) await tab.close();
 });
 
@@ -243,18 +244,14 @@ test('notifications: permission is asked only when turned on; a Thread finishing
     });
     const a = await context.newPage();
     const b = await context.newPage();
-    await a.goto('/#settings');
-    await a
-      .getByRole('navigation', { name: 'Settings sections' })
-      .getByRole('button', { name: 'Appearance & notifications', exact: true })
-      .click();
+    await openSettings(a, 'Alerts');
     const toggle = a.getByRole('switch', { name: 'Notify me when a thread needs me or finishes' });
     await expect(toggle).not.toBeChecked();
     expect(await asked(a)).toBe(0);
     await switchTarget(toggle).click();
     await expect(toggle).toBeChecked();
     expect(await asked(a)).toBe(1);
-    await expect(a.getByText(/only while UAM is open in a tab/)).toBeVisible();
+    await expect(a.getByText(/only while UAM is open/)).toBeVisible();
     await openHome(b);
 
     await a.goto(url);
@@ -341,13 +338,13 @@ test('a Thread that finishes while the page is hidden offers notifications once:
 
       await turn('offer hidden', true);
       await expect(notifyOffer(page)).toContainText('Get a notification when a thread needs you or finishes?');
-      // The offer leaves the newest reply and the field clear.
+      // The offer stands between the newest reply and the field, and covers none of them.
       const [offer, field, reply] = await Promise.all([
         notifyOffer(page).boundingBox(),
         page.getByRole('textbox', { name: 'Message' }).boundingBox(),
         conversation(page).getByText('Reply to offer hidden.', { exact: true }).boundingBox(),
       ]);
-      expect(offer!.y + offer!.height).toBeLessThanOrEqual(reply!.y);
+      expect(reply!.y + reply!.height).toBeLessThanOrEqual(offer!.y);
       expect(offer!.y + offer!.height).toBeLessThan(field!.y);
       expect(await asked(page)).toBe(0);
       await notifyOffer(page).getByRole('button', { name: choice }).click();
@@ -427,10 +424,7 @@ test('the app manifest is served and the service worker registers when notificat
       true,
     );
 
-    await page
-      .getByRole('navigation', { name: 'Settings sections' })
-      .getByRole('button', { name: 'Appearance & notifications', exact: true })
-      .click();
+    await openSettings(page, 'Alerts');
     const toggle = page.getByRole('switch', { name: 'Notify me when a thread needs me or finishes' });
     await switchTarget(toggle).click();
     await expect(toggle).toBeChecked();

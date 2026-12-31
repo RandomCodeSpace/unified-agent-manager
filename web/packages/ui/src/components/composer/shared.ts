@@ -23,6 +23,7 @@ import {
   type ThreadPlace,
 } from '../../api';
 import { type Kind } from '../../lib/attachments';
+import type { OwnQuestion } from '../../lib/ownQuestion';
 import { isConstitution, splitSpecKit } from '../../lib/specKit';
 import { peerText } from '../../lib/transcript';
 import { sameData } from '../../lib/sameProps';
@@ -31,7 +32,6 @@ import type { LiveDock } from '../transcript/liveLine';
 import { sameOutsideTranscript } from '../../state/same';
 import { type Pending } from '../Attachments';
 import { type CommandOutput } from '../../lib/commandOutput';
-import { type Editing } from '../EditResend';
 
 /** Why the send button and the execution mode wait while the Thread starts. */
 export const WAIT_START = 'Wait for this thread to start.';
@@ -289,8 +289,8 @@ export interface ComposerProps {
   requests?: Requests;
   /** Shows a command's longer output in the Task's side panel; without it, the output stays under the composer. */
   onCommandOutput?: (output: CommandOutput) => void;
-  /** Set while a past owner prompt is edited here, to rewind to before it and send the edit. */
-  editing?: Editing | null;
+  /** The question that the owner started on one of their messages: it has the field, except while a request of the agent has it. */
+  own?: OwnQuestion | null;
   /** A subagent fills the Conversation pane: the composer stays, read-only, showing its settings; `onThread` goes back to write. */
   subagent?: Subagent;
   onThread?: () => void;
@@ -333,7 +333,7 @@ export function sameComposerProps(a: ComposerProps, b: ComposerProps): boolean {
     a.startControls !== b.startControls ||
     a.requests !== b.requests ||
     a.onCommandOutput !== b.onCommandOutput ||
-    a.editing !== b.editing ||
+    a.own !== b.own ||
     a.subagent !== b.subagent ||
     a.onThread !== b.onThread ||
     a.project !== b.project ||

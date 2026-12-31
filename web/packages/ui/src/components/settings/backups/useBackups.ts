@@ -3,18 +3,19 @@ import { useApi } from '../../../ApiContext';
 import { describeError, type Backups } from '../../../api';
 import { backupEventsFor, backupsEvent, jobActive, mergeBackups, RESTART_WAIT_MS } from '../../../lib/backups';
 import { useApp } from '../../common';
+import { useKept } from '../save';
 import { focusRow } from './parts';
 
 /**
- * The Backups page's data: read when it is `enabled`, kept in step by the event stream, and by reads while a restore
+ * The Backups page's data, kept in step by the event stream, and by reads while a restore
  * restarts UAM; the backup whose import preview is open; and where the focus goes as that closes.
  */
-export function useBackups(enabled: boolean) {
+export function useBackups() {
   const api = useApi();
   const { refreshMeta } = useApp();
   const [data, setData] = useState<Backups | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [preview, setPreview] = useState<{ id: string; name: string } | null>(null);
+  const [preview, setPreview] = useKept<{ id: string; name: string } | null>('backup preview', null);
   const [stalled, setStalled] = useState(false);
   const [gaveUp, setGaveUp] = useState(false);
   const [reload, setReload] = useState(0);
@@ -67,7 +68,6 @@ export function useBackups(enabled: boolean) {
   );
 
   useEffect(() => {
-    if (!enabled) return;
     // Starting a read; a new effect's read is newer than any still out from the last one.
     void refresh();
     const target = backupEventsFor(api);
@@ -84,7 +84,7 @@ export function useBackups(enabled: boolean) {
     };
     target.addEventListener('backups', onEvent);
     return () => target.removeEventListener('backups', onEvent);
-  }, [api, enabled, refresh, reload]);
+  }, [api, refresh, reload]);
 
   // A restore under way: the stream goes with the old process, so the page is read every 2 s until the job is gone.
   const restoring = data?.running?.kind === 'restore' && jobActive(data.running);

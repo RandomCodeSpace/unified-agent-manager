@@ -1,4 +1,4 @@
-// The in-browser fake's two browsers for agents (Settings → Server → My browser): the owner's one behind the forwarding,
+// The in-browser fake's two browsers for agents (Settings → Browser and computer): the owner's one behind the forwarding,
 // and a Chrome on the server, each with threads in it until Disconnect or Close it.
 import type { BrowserStatus, Settings } from '../api';
 

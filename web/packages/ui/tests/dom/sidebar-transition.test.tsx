@@ -23,9 +23,9 @@ afterEach(() => {
   delete (document as { startViewTransition?: unknown }).startViewTransition;
 });
 
-/** The app on Home with its Task list loaded, and a way to send Task list events down its stream. */
+/** The app with the list beside a Thread, and a way to send Task list events down its stream. */
 async function home() {
-  renderApp();
+  renderApp('#task=t10');
   const Source = window.EventSource;
   let sessions: SessionSummary[] = [];
   let snapshot: Record<string, unknown> = {};
@@ -176,8 +176,8 @@ describe('Task list quiet regrouping', () => {
 });
 
 describe('Task list rendering', () => {
-  test('opening a Thread changes the data of its own row at most, though its stream starts with a new snapshot', async () => {
-    const { user } = renderApp();
+  test('opening a Thread changes the data of its own row and of the one before at most, though its stream starts with a new snapshot', async () => {
+    const { user } = renderApp('#task=t10');
     const side = await sidebar();
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 300));
@@ -189,6 +189,6 @@ describe('Task list rendering', () => {
       await new Promise((resolve) => setTimeout(resolve, 300));
     });
     expect(taskRow('t17')!.getAttribute('aria-current')).toBe('true');
-    expect(new Set(made).difference(new Set(['t17']))).toEqual(new Set());
+    expect(new Set(made).difference(new Set(['t10', 't17']))).toEqual(new Set());
   });
 });

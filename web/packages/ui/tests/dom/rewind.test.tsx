@@ -34,28 +34,33 @@ async function openRewind(id = 't3') {
   const trigger = screen.getAllByRole('button', { name: 'Turn actions' })[0];
   await user.click(trigger);
   await user.click(await screen.findByRole('menuitem', { name: 'Rewind to before this prompt…' }));
-  const panel = await screen.findByRole('dialog', { name: 'Rewind to before this prompt?' });
-  return { user, mock, trigger, panel };
+  const p = within(await screen.findByRole('form', { name: /^Rewind: to before “/ }));
+  return { user, mock, trigger, p };
 }
 
 describe('native rewind', () => {
-  test('preview is anchored and undimmed, shows the inverse effect, and cancel changes nothing', async () => {
+  test('the message field asks, says what happens to each file, and Cancel changes nothing', async () => {
     const { preview } = fixture();
     const read = vi.spyOn(api, 'rewindPreview').mockResolvedValue(preview);
     const rewind = vi.spyOn(api, 'rewind');
-    const { user, mock, trigger, panel } = await openRewind();
-    expect(panel.getAttribute('aria-modal')).not.toBe('true');
+    const { user, mock, trigger, p } = await openRewind();
+    expect(screen.queryByRole('dialog')).toBeNull();
     expect(screen.getByRole('region', { name: 'Conversation' }).hasAttribute('inert')).toBe(false);
-    const p = within(panel);
-    await p.findByText(/the 1 after it/);
+    // The button says how much goes away.
+    await p.findByRole('button', { name: 'Rewind 2 messages and 2 files' });
     expect(read).toHaveBeenCalledWith('t3', 'i1', expect.anything());
-    expect(p.getByText('restored').parentElement?.textContent).toContain('+458');
-    expect(p.getByText('outside the project')).toBeTruthy();
-    expect(p.getByText(/protected and stay as they are/)).toBeTruthy();
+    const rows = () => within(p.getByRole('list', { name: '2 files' })).getAllByRole('listitem');
+    expect(rows().map((row) => row.textContent)).toEqual([
+      expect.stringMatching(/^doctor\.gocmd\/comes back458 added/),
+      expect.stringMatching(/^\/elsewhere\/notes\.mdgoes back, outside the project1 added, 3 removed/),
+    ]);
+    expect(p.getByText(/so does a file that changed after its last write/)).toBeTruthy();
     await user.click(p.getByRole('radio', { name: 'Conversation only' }));
-    expect(p.getByText(/2 edited files stay on disk/)).toBeTruthy();
+    for (const row of rows()) expect(row.textContent).toMatch(/stays as it is$/);
+    expect(p.getByRole('button', { name: 'Rewind 2 messages' })).toBeTruthy();
     await user.click(p.getByRole('button', { name: 'Cancel' }));
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Rewind to before this prompt?' })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('form', { name: /^Rewind/ })).toBeNull());
+    expect(document.querySelector('[data-cut]')).toBeNull();
     expect(rewind).not.toHaveBeenCalled();
     expect(mock.received.filter((r) => r.route === 'prompt')).toHaveLength(0);
     await waitFor(() => expect(document.activeElement).toBe(trigger));
@@ -77,17 +82,19 @@ describe('native rewind', () => {
       },
     };
     const rewind = vi.spyOn(api, 'rewind').mockResolvedValue(receipt);
-    const { user, panel } = await openRewind();
-    const p = within(panel);
-    await user.click(await p.findByRole('button', { name: 'Rewind' }));
-    await p.findByText('Files were restored, but the conversation was not rewound.');
+    const { user, p } = await openRewind();
+    await user.click(await p.findByRole('button', { name: /^Rewind 2/ }));
+    // The field is back, with the result above its text.
+    await screen.findByText('Files were restored, but the conversation was not rewound.');
+    expect(screen.queryByRole('form', { name: /^Rewind/ })).toBeNull();
     expect(rewind).toHaveBeenCalledTimes(1);
     const [, body] = rewind.mock.calls[0];
     expect(body).toMatchObject({ user_item_id: 'i1', mode: 'conversation-and-files', token: 'token-1' });
     expect(body.request_id).toMatch(/^[0-9a-f-]{36}$/);
-    expect(p.getByText('disk full')).toBeTruthy();
-    expect(p.getByText(/changed after Copilot’s last write/)).toBeTruthy();
-    expect(p.queryByRole('button', { name: 'Rewind' })).toBeNull();
+    expect(screen.getByText('disk full')).toBeTruthy();
+    expect(screen.getByText(/changed after Copilot’s last write/)).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Dismiss the result' }));
+    expect(screen.queryByText('disk full')).toBeNull();
   });
 
   test('a stale preview is read again and needs a new confirmation', async () => {
@@ -107,15 +114,14 @@ describe('native rewind', () => {
         state: 'done',
         result: { outcome: 'session-busy', restored_files: [], skipped_files: [] },
       });
-    const { user, panel } = await openRewind();
-    const p = within(panel);
-    await user.click(await p.findByRole('button', { name: 'Rewind' }));
-    await p.findByText('The files changed');
+    const { user, p } = await openRewind();
+    await user.click(await p.findByRole('button', { name: /^Rewind 2/ }));
+    await p.findByText(/files changed\. Check what goes away, then press again/);
     await waitFor(() => expect(read.mock.calls.at(-1)).toBeDefined());
-    await waitFor(() => expect(p.getByRole('button', { name: 'Rewind' }).hasAttribute('disabled')).toBe(false));
+    await waitFor(() => expect(p.getByRole('button', { name: /^Rewind 2/ }).hasAttribute('disabled')).toBe(false));
     expect(rewind).toHaveBeenCalledTimes(1);
-    await user.click(await p.findByRole('button', { name: 'Rewind' }));
-    await p.findByText('Nothing changed: the conversation was busy.');
+    await user.click(await p.findByRole('button', { name: /^Rewind 2/ }));
+    await screen.findByText('Nothing changed: the conversation was busy.');
     expect(rewind.mock.calls[1][1].token).toBe('token-2');
     expect(rewind.mock.calls[1][1].request_id).not.toBe(rewind.mock.calls[0][1].request_id);
   });
@@ -130,11 +136,10 @@ describe('native rewind', () => {
     const rewind = vi
       .spyOn(api, 'rewind')
       .mockResolvedValue({ request_id: 'r', user_item_id: 'i1', mode: 'conversation', state: 'uncertain' });
-    const { user, panel } = await openRewind();
-    const p = within(panel);
+    const { user, p } = await openRewind();
     await p.findByText(/does not track file changes/);
     expect(p.queryByRole('radio')).toBeNull();
-    await user.click(await p.findByRole('button', { name: 'Rewind' }));
+    await user.click(await p.findByRole('button', { name: /^Rewind 2/ }));
     await waitFor(() => expect(rewind).toHaveBeenCalled());
     await waitFor(() => expect(document.body.textContent).toContain('result was lost'));
     expect(rewind.mock.calls[0][1].mode).toBe('conversation');

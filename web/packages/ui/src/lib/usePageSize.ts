@@ -1,9 +1,9 @@
-// The room that the page has: whether it is a phone (the sidebar is a drawer), a narrow window, or one where
+// The room that the page has: whether it is a phone (it has no sidebar), a narrow window, or one where
 // an opened sidebar lays over the content.
 import { useMedia } from '../components/common/primitives';
 import { PHONE } from './phone';
 
-/** Below this a panel over the page leaves no room beside it, and the sidebar starts collapsed to its rail. Phones use a drawer instead of the sidebar (PHONE). */
+/** Below this a panel over the page leaves no room beside it, and the sidebar starts collapsed to its rail. A phone has the list of threads as a page (PHONE). */
 export const NARROW = '(max-width: 959px)';
 /** A window too low for the changed files above an open change, or for a long list above them (a 1280x600 laptop screen). */
 export const LOW = '(height < 700px)';

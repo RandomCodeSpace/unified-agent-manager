@@ -56,7 +56,7 @@ The log never has the words of a message, a reply or a command.
 [logThread](../../internal/web/thread_log.go#logThread) writes these lines. Set
 `UAM_DEBUG=1` before the start for more lines, also from the adapter.
 
-**Health.** Settings › Server › Health checks the disk, the sign-in, Git and the
+**Health.** Settings › Health checks the disk, the sign-in, Git and the
 service. Its report has the last log lines without IDs
 ([health.go](../../internal/web/health.go), [health_report.go](../../internal/web/health_report.go)).
 

@@ -1,6 +1,7 @@
 import { Heading } from '@nodaic/ui';
 // The main pane in each of its forms (lib/shownPane.ts chooses): another account signed in, a new thread, a thread, one
-// that could not load, the skeleton, and Home, which also says that a thread is gone.
+// that could not load, and the skeleton. Home, which also says that a thread is gone, has a place of its own
+// (components/Home.tsx).
 import { memo, Suspense, useContext, type ReactNode, type RefObject } from 'react';
 import { cn } from '../../lib/cn';
 import { CoveredContext } from '../../lib/covered';
@@ -8,7 +9,7 @@ import { usePage } from '../../lib/page';
 import { PaneContext, usePane } from '../../lib/shownPane';
 import type { useNewTask } from '../../lib/useNewTask';
 import type { PageCode } from '../../lib/usePageCode';
-import { EarlyText, EmptyPane, LoadingPane, PaneHeader, ViewLoading, WorkspacePane } from '../Panes';
+import { EarlyText, EmptyPane, LoadingPane, ViewLoading, WorkspacePane } from '../Panes';
 import { Button } from '../ui/button';
 import { Contained } from '../VisualBoundary';
 
@@ -28,7 +29,6 @@ type Props = Readonly<{
   onRoutine: (projectId: string) => void;
   /** The threads that stay ready, of which one or none shows. */
   thread: ReactNode;
-  home: ReactNode;
 }>;
 
 /** Takes what is typed while the selected thread has no message box on screen yet. */
@@ -37,16 +37,14 @@ function Early({ focusTask }: Readonly<{ focusTask: RefObject<string | null> }>)
   return id && <EarlyText key={id} id={id} focusTask={focusTask} />;
 }
 
-/** The place of the pane: it dims under Settings, and takes no input while it still shows the thread before. */
+/** The place of the pane: Settings and Routines cover it, and it takes no input while it still shows the thread before. */
 function Place({ children }: Readonly<{ children: ReactNode }>) {
   const stale = usePane((pane) => pane.stale);
   const own = usePane((pane) => pane.own);
   const covered = usePane((pane) => pane.covered);
-  const pageShown = usePane((pane) => pane.pageShown);
   return (
-    // Settings dims the workspace. Routines, Usage and the page of a project cover all of it, so it can skip its paint.
     <WorkspacePane
-      className={cn('flex min-h-0 flex-1 flex-col', pageShown && '[content-visibility:hidden]')}
+      className={cn('flex min-h-0 flex-1 flex-col', covered && '[content-visibility:hidden]')}
       stale={stale}
       own={own}
       covered={covered}
@@ -97,10 +95,10 @@ function PaneContent({
   onProject,
   onAddProject,
   onRoutine,
-  home,
 }: Omit<Props, 'thread'>) {
   const { newTask, mismatched } = useContext(PaneContext);
   const kind = usePane((pane) => pane.kind);
+  const home = usePane((pane) => pane.home);
   const draftProject = usePane((pane) => pane.draftProject);
   const chosen = usePage((s) => !!s.selectedId);
   const connected = usePage((s) => s.connection === 'connected');
@@ -132,8 +130,8 @@ function PaneContent({
         leading={leading}
       />
     );
-  // Its place is above.
-  if (kind === 'thread') return null;
+  // The thread has its place above, and Home is the list of threads itself.
+  if (kind === 'thread' || kind === 'home' || kind === 'gone' || home) return null;
   if (kind === 'failed')
     return (
       <EmptyPane leading={leading}>
@@ -146,11 +144,5 @@ function PaneContent({
         </Button>
       </EmptyPane>
     );
-  if (kind === 'loading') return <LoadingPane leading={leading} thread={chosen} />;
-  return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      {leading && <PaneHeader leading={leading} />}
-      {home}
-    </div>
-  );
+  return <LoadingPane leading={leading} thread={chosen} />;
 }

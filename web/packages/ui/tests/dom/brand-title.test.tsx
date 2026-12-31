@@ -4,6 +4,7 @@ import { describe, expect, test } from 'vitest';
 import { Markdown } from '../../src/components/common';
 import { Login } from '../../src/components/Login';
 import { projectRow, renderApp, sidebar } from './render';
+import { closeSettings } from './settings-page';
 
 describe('the UAM logo', () => {
   test('the same standalone mark opens and closes the sidebar', async () => {
@@ -13,9 +14,8 @@ describe('the UAM logo', () => {
     expect(hide.querySelector('svg')).toBeTruthy();
     expect(hide.textContent).not.toContain('UAM');
     expect(hide.querySelectorAll('svg [data-arrow]')).toHaveLength(1);
-    const home = within(await screen.findByRole('region', { name: 'Home' }));
-    expect(home.getByRole('heading', { level: 1, name: /^Needs you/ })).toBeTruthy();
-    expect(home.queryByText('UAM')).toBeNull();
+    expect(side.getByRole('heading', { level: 1, name: /^All threads/ })).toBeTruthy();
+    expect(side.queryByText('UAM')).toBeNull();
     await user.click(hide);
     const rail = within(await screen.findByRole('navigation', { name: 'Sidebar' }));
     const show = rail.getByRole('button', { name: /^Show sidebar/ });
@@ -55,11 +55,10 @@ describe('the tab title', () => {
   test('names Settings and Routines', async () => {
     const { user } = renderApp('#settings');
     await waitFor(() => expect(document.title).toBe('(9) UAM · 4 working - Settings'));
-    // The window has a Close button of its own until the view is there and brings one.
-    await screen.findByRole('heading', { level: 1, name: /Settings/ });
-    await user.click(screen.getByRole('button', { name: 'Close' }));
+    await screen.findByRole('navigation', { name: 'Settings pages' });
+    await closeSettings(user);
     await waitFor(() => expect(document.title).toBe('(9) UAM · 4 working'));
-    await user.click(await screen.findByRole('button', { name: 'All routines' }));
+    await user.click(await screen.findByRole('button', { name: 'Next routines' }));
     await waitFor(() => expect(document.title).toBe('(9) UAM · 4 working - Routines'));
   });
 });

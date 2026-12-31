@@ -4,6 +4,7 @@ import { expect, test, vi } from 'vitest';
 import type * as ChangesModule from '../../src/components/Changes';
 import type * as Common from '../../src/components/common';
 import { composer, log, openChanges, openFromMenu, openTask, sidebar, withUam } from './render';
+import { onScreen } from './look';
 
 // One reply's markdown throws while it renders; every other reply renders as usual.
 vi.mock('../../src/components/common', async (original) => {
@@ -75,7 +76,7 @@ test('a side panel that throws is one line in its place; the conversation stays 
   expect(log().getAllByText(/./).length).toBeGreaterThan(0);
   expect(composer().disabled).toBe(false);
   // The list stands behind the panel.
-  expect(document.querySelector('nav[aria-label="Threads"] [data-key="t1"]')).toBeTruthy();
+  expect(onScreen('nav[aria-label="Threads"] [data-key="t1"]')[0]).toBeTruthy();
   // Another Thread is another subject: its panel draws.
   panelThrows = false;
   const title = () => screen.getByRole('heading', { level: 1, hidden: true }).textContent;

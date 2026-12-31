@@ -3,6 +3,7 @@ import { afterEach, expect, test, vi } from 'vitest';
 import { ApiError, api } from '../../src/api';
 import { commandText } from '../../src/components/panel/OwnTerminal';
 import { composer, openFromMenu, openTask, tabLabel, wide, type User } from './render';
+import { closeSettings, toPage } from './settings-page';
 
 const DIR = '/home/user/projects/unified-agent-manager';
 
@@ -176,8 +177,8 @@ test('a running command goes on behind another tab, without the panel, in Settin
   await user.click(screen.getByRole('button', { name: 'Close the panel' }));
   expect(screen.getByRole('button', { name: 'Terminal, a command runs' }).getAttribute('aria-pressed')).toBe('false');
   await user.click(screen.getByRole('button', { name: 'Settings' }));
-  await waitFor(() => expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Settings'));
-  await user.click(screen.getByRole('button', { name: 'Close' }));
+  await screen.findByRole('navigation', { name: 'Settings pages' });
+  await closeSettings(user);
   // The terminal of another project is another one.
   await goTo('t6', 'Tidy zsh startup');
   await user.click(await screen.findByRole('button', { name: 'Terminal' }));
@@ -267,8 +268,7 @@ test('a sign-out ends the command, and the next sign-in finds an empty terminal'
   const { user } = await openTerminal();
   await run(user, 'sleep 30', 'Running');
   await user.click(screen.getByRole('button', { name: 'Settings' }));
-  const sections = within(await screen.findByRole('navigation', { name: 'Settings sections' }));
-  await user.click(sections.getByRole('button', { name: 'UAM and access', exact: true }));
+  await toPage(user, 'Access');
   await user.click(await screen.findByRole('button', { name: 'Log out' }));
   await user.type(await screen.findByLabelText('Access token'), 'token{Enter}');
   await waitFor(() => expect(screen.queryByRole('heading', { name: 'Sign in to UAM' })).toBeNull());

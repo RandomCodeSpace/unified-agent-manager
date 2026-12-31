@@ -1,6 +1,6 @@
 import { ForecastMeter, Link, type Tone } from '@nodaic/ui';
 import { useApi } from '../ApiContext';
-import { Check, Gauge, TriangleAlert, X } from 'lucide-react';
+import { Check, Gauge, TriangleAlert } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   describeError,
@@ -16,7 +16,7 @@ import { estimateCacheSaving, groupUsageModels } from '../lib/token-usage';
 import { costText, modelNames, ModelRows } from './UsageModels';
 import { Button } from './ui/button';
 import { Segmented } from './ui/segmented';
-import { ActivityHeader } from './ActivityHeader';
+import { PageHead } from './common/PageHead';
 import { daysText, QUOTA_TONES } from './UsageButton';
 
 const PERIODS: { key: TokenPeriodKey; label: string }[] = [
@@ -135,20 +135,19 @@ export function UsagePanel({
   return (
     <section aria-label="Usage" className="flex min-h-0 flex-1 flex-col text-ui">
       <UsageReader client={api} retry={retry} onRead={onRead} />
-      <ActivityHeader
+      <PageHead
         leading={leading}
-        owner={
+        above={
           <>
             <Gauge className="size-4" />
             <span className="truncate">{quotas.length === 1 ? provider(quotas[0]) : 'Account'}</span>
           </>
         }
         title="Usage"
-      >
-        <Button size="icon-md" tone="neutral" ref={close} aria-label="Close usage" onClick={onClose}>
-          <X />
-        </Button>
-      </ActivityHeader>
+        close="Close usage"
+        closeRef={close}
+        onClose={onClose}
+      />
       <div className="min-h-0 flex-1 space-y-7 overflow-y-auto overscroll-contain px-4 py-4 sm:px-6">
         {!quotas.length && (
           <section aria-label="Allowance">
@@ -204,7 +203,7 @@ export function UsagePanel({
                 Costs use{' '}
                 <Link
                   className="inline-flex min-h-6 items-center pointer-coarse:min-h-11"
-                  href="#settings"
+                  href="#settings/models"
                   onClick={(e) => {
                     e.preventDefault();
                     onAddPrices();

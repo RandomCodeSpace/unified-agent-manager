@@ -12,6 +12,7 @@ import { useViewHistory } from '../../lib/useViewHistory';
 export function PageFollowers({
   auth,
   mismatched,
+  searchOpen,
   markLooked,
   ...history
 }: Readonly<
@@ -19,13 +20,15 @@ export function PageFollowers({
     auth: Auth;
     /** The provider signed in as another account, which blocks the app. */
     mismatched: object | null;
+    /** The search has the page. */
+    searchOpen: boolean;
     markLooked: (id: string) => void;
   } & Parameters<typeof useViewHistory>[0]
 >) {
   const { view } = history;
   const selectedId = usePage((s) => s.selectedId);
   useLookedMarks({ selectedId, viewOpen: view.viewOpen, markLooked });
-  useNotifications(auth, selectedId, view, mismatched);
+  useNotifications(auth, selectedId, view.viewOpen || searchOpen || !!mismatched);
   useViewHistory(history);
   const projects = usePage((s) => s.projects);
   const sessions = usePage((s) => s.sessions);

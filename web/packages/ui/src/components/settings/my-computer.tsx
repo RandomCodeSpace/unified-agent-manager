@@ -1,39 +1,79 @@
-import { Link, List, ListItem, Separator } from '@nodaic/ui';
-import { Check, CircleAlert, Copy, Download } from 'lucide-react';
-import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'react';
+// The owner's Windows computer: the script that connects it, its key, the commands on the list, and what ran.
+import {
+  ButtonLink,
+  CheckIcon,
+  CopyIcon,
+  DownloadIcon,
+  Field,
+  InlineForm,
+  List,
+  ListCell,
+  ListItem,
+  PlusIcon,
+  SettingGroup,
+  Table,
+  Text,
+} from '@nodaic/ui';
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { useApi } from '../../ApiContext';
-import { describeError, type ComputerChange, type ComputerCommand, type ComputerStatus } from '../../api';
-import { cn } from '../../lib/cn';
+import {
+  describeError,
+  type ComputerChange,
+  type ComputerCommand,
+  type ComputerRule,
+  type ComputerStatus,
+} from '../../api';
 import { saveBlob } from '../../lib/assist';
 import { useCopied } from '../../lib/clipboard';
-import { clockTime, dateTime, Note, Skeleton } from '../common';
 import { CopyRow } from '../CopyRow';
+import { clockTime, dateTime, Skeleton, useSettings } from '../common';
 import { Button } from '../ui/button';
 import { Input, SearchInput } from '../ui/input';
-import { NumberRow, Section, type AddSetting } from './parts';
+import {
+  Fault,
+  NumberRow,
+  Refusal,
+  RowAnswer,
+  Said,
+  SettingRow,
+  type AddSetting,
+  type SearchSources,
+  Mono,
+} from './parts';
+import { useKept, useLeft, useRows } from './save';
 
 const DEFAULT_PORT = 9223;
 /** The search waits this long after a key. */
 const SEARCH_MS = 250;
+/** While a command runs, the page reads again. */
+const RUNS_MS = 5000;
 const GUIDE = 'https://github.com/RandomCodeSpace/unified-agent-manager/blob/main/docs/guide/my-computer.md';
+
+export function searchMyComputer(add: AddSetting, { settings }: SearchSources) {
+  add('computer', 'my-computer-state', 'My computer', 'windows powershell script connect tunnel ssh');
+  if (!settings.my_computer) return;
+  add('computer', 'computer-key', 'Key of My computer', 'powershell script key secret');
+  add('computer', 'computer-port', 'Port of My computer', 'computer powershell forwarding ssh 9223');
+  const rules = 'allowed commands computer powershell list rule allow always';
+  add('computer', 'computer-rules', 'Commands that run without a question', rules);
+  add('computer', 'computer-history', 'What ran', 'history computer powershell commands log audit download');
+}
 
 /** 5.1 is the one that comes with Windows. */
 const powershell = (version: string) =>
   (version.startsWith('5.') ? 'Windows PowerShell' : 'PowerShell') + ` ${version}`;
 
-/** What the look at the port found, and what to do. */
-function Connection({
-  status: { port, state, computer, user, powershell: version },
-}: Readonly<{ status: ComputerStatus }>) {
+/** What to do while the computer does not answer as it must. */
+function ConnectionFault({ status: { port, state } }: Readonly<{ status: ComputerStatus }>) {
   const start = 'Copy or download the script, and start it in PowerShell on your computer. Leave its window open.';
-  const [title, help]: [string, ReactNode] = {
-    ready: [`${computer} answers on port ${port}`, `${powershell(version)}. Commands run as ${user}.`],
+  const parts: Record<ComputerStatus['state'], [string, ReactNode]> = {
+    ready: ['', null],
     closed: [
       `Port ${port} does not answer`,
-      <>
+      <div key="closed" className="flex flex-col gap-1.5">
         <span>{start} Then add this to the ssh command of your tunnel:</span>
         <CopyRow text={`-R ${port}:localhost:${DEFAULT_PORT}`} />
-      </>,
+      </div>,
     ],
     no_answer: [`Port ${port} is open, but the script does not answer`, start],
     other: [`A different program answers on port ${port}`, 'Stop that program, or set a different port below.'],
@@ -45,177 +85,321 @@ function Connection({
       'Your computer answers, but the key is wrong',
       'The key is in the file %LOCALAPPDATA%\\UAM\\key.txt on your computer. Paste it below.',
     ],
-  }[state] as [string, ReactNode];
-  const Icon = state === 'ready' ? Check : CircleAlert;
+  };
+  const [title, help] = parts[state];
   return (
-    <div role="status" className="flex min-w-0 flex-1 basis-72 items-start gap-2">
-      <Icon
-        aria-hidden="true"
-        className={cn('mt-0.5 size-4 shrink-0', state === 'ready' ? 'text-success' : 'text-warning')}
-      />
-      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="text-ui font-medium text-ink">{title}</span>
-        <div className="flex flex-col gap-1.5 text-caption text-balance text-muted">{help}</div>
-      </div>
-    </div>
+    <Fault tone="warning" title={title}>
+      {help}
+    </Fault>
   );
 }
 
-/** The key is typed in and never shown again: the server does not send it back. */
-function KeyRow({
-  status,
-  saving,
-  save,
-}: Readonly<{ status: ComputerStatus; saving: boolean; save: (change: ComputerChange) => Promise<boolean> }>) {
-  const id = useId();
+export function MyComputer({ checks }: Readonly<{ checks: number }>) {
+  const api = useApi();
+  const { run } = useRows();
+  const [status, setStatus] = useState<ComputerStatus | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [copied, copy] = useCopied();
+  const history = useHistory(checks);
+  useEffect(() => {
+    const controller = new AbortController();
+    api.computer(controller.signal).then(
+      (next) => {
+        setStatus(next);
+        setError(null);
+      },
+      (e: unknown) =>
+        controller.signal.aborted || setError(`Could not read the state of your computer: ${describeError(e)}`),
+    );
+    return () => controller.abort();
+  }, [api, checks]);
+  const change = (id: string, next: ComputerChange, undo?: () => void) =>
+    run(id, () => api.changeComputer(next).then(setStatus), { undo });
+  async function script(take: (file: { blob: Blob; name: string }) => unknown) {
+    try {
+      await take(await api.computerScript());
+      setError(null);
+    } catch (e) {
+      setError(`Could not read the script: ${describeError(e)}`);
+    }
+  }
+  const ready = status?.state === 'ready';
+  return (
+    <>
+      <SettingGroup
+        data-setting="my-computer-state"
+        title="My computer"
+        detail={
+          ready
+            ? `${status.computer} answers. Commands run as ${status.user}, in ${powershell(status.powershell)}.`
+            : 'Agents run PowerShell commands on your Windows computer, with your rights.'
+        }
+        aside={
+          <>
+            <ButtonLink size="small" variant="quiet" href={GUIDE} target="_blank">
+              Read the guide
+            </ButtonLink>
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => void script(async (file) => copy(await file.blob.text()))}
+            >
+              {copied ? <CheckIcon /> : <CopyIcon />}
+              {copied ? 'Copied' : 'Copy the script'}
+            </Button>
+            <Button size="sm" variant="secondary" onClick={() => void script((file) => saveBlob(file.blob, file.name))}>
+              <DownloadIcon />
+              Download the script
+            </Button>
+          </>
+        }
+      >
+        {error && <Refusal text={error} />}
+        {!status && !error && <Skeleton label="Looking for your computer…" rows={2} />}
+        <div role="status">
+          {status && !ready && <ConnectionFault status={status} />}
+          {history.runs.length > 0 && <Runs runs={history.runs} />}
+        </div>
+        {status && (
+          <>
+            <KeyRow status={status} save={(key) => change('computer-key', { key })} />
+            <NumberRow
+              id="computer-port"
+              title="Port"
+              help={ready ? `${status.computer} answers on port ${status.port}.` : 'The port that your tunnel opens.'}
+              more="The port on this server that your tunnel opens, 1024 to 65535."
+              empty={String(DEFAULT_PORT)}
+              value={status.port}
+              onSave={(port) =>
+                change(
+                  'computer-port',
+                  { port: port ?? DEFAULT_PORT },
+                  () => void change('computer-port', { port: status.port }),
+                )
+              }
+            />
+          </>
+        )}
+      </SettingGroup>
+      {status && <Rules rules={status.rules} change={change} />}
+      <History {...history} />
+    </>
+  );
+}
+
+/** What runs on the computer at this moment. */
+function Runs({ runs }: Readonly<{ runs: ComputerCommand[] }>) {
+  const on = runs[0]!.computer || 'your computer';
+  return (
+    <Fault
+      tone="warning"
+      title={`${runs.length === 1 ? '1 command runs' : `${runs.length} commands run`} on ${on} now`}
+    >
+      {runs.map((c) => (
+        <div key={c.id}>
+          <Mono>{c.command}</Mono> for {c.thread}, since {clockTime(c.at)}.
+        </div>
+      ))}
+      <div>
+        To end {runs.length === 1 ? 'it' : 'them'} and the access, close the window of the script on {on}. A log there
+        keeps each command.
+      </div>
+    </Fault>
+  );
+}
+
+/** The key is typed in and never shown again: the server does not send it back, and nothing here keeps it. */
+function KeyRow({ status, save }: Readonly<{ status: ComputerStatus; save: (key: string) => Promise<boolean> }>) {
+  const { waits } = useRows();
   const [draft, setDraft] = useState<string | null>(null);
-  const typing = draft !== null || !status.has_key || !!status.key_error;
-  async function submit(e: FormEvent) {
+  const [asked, setAsked] = useState(false);
+  const busy = waits('computer-key');
+  const saved = status.has_key && !status.key_error;
+  function submit(e: FormEvent) {
     e.preventDefault();
-    if (draft?.trim() && (await save({ key: draft.trim() }))) setDraft(null);
+    if (!busy && draft?.trim()) void save(draft.trim()).then((ok) => ok && setDraft(null));
   }
   return (
-    <form className="flex min-w-0 flex-col gap-1.5" onSubmit={(e) => void submit(e)}>
-      <label htmlFor={typing ? id : undefined} className="text-ui font-medium text-ink">
-        Key
-      </label>
-      {typing ? (
-        <div className="flex max-w-xl flex-wrap items-center gap-2">
+    <SettingRow
+      id="computer-key"
+      title="Key"
+      help={
+        status.key_error ??
+        (saved ? 'A key is saved. UAM never shows it again.' : 'The script shows it when it starts.')
+      }
+      question={
+        asked
+          ? {
+              title: 'The saved key will be lost, and agents lose the computer.',
+              text: <p>The script on your computer has the key. Paste it here to use the computer again.</p>,
+              onCancel: () => setAsked(false),
+              actions: (
+                <Button
+                  variant="destructive"
+                  onClick={() => {
+                    setAsked(false);
+                    void save('');
+                  }}
+                >
+                  Remove the key
+                </Button>
+              ),
+            }
+          : null
+      }
+    >
+      {draft !== null || !saved ? (
+        <form className="flex min-w-0 items-center gap-2 max-sm:flex-wrap" onSubmit={submit}>
           <Input
-            id={id}
             type="password"
-            className="flex-1 basis-56"
+            className="w-64 max-w-full min-w-0"
             autoComplete="off"
             spellCheck={false}
             placeholder="The key that the script shows"
-            disabled={saving}
+            readOnly={busy}
             value={draft ?? ''}
             onChange={(e) => setDraft(e.target.value)}
           />
-          <Button type="submit" size="lg" variant="primary" disabled={saving || !draft?.trim()}>
+          <Button type="submit" variant="secondary" disabled={busy || !draft?.trim()}>
             Save
           </Button>
-          {status.has_key && !status.key_error && (
-            <Button size="lg" disabled={saving} onClick={() => setDraft(null)}>
+          {saved && (
+            <Button variant="ghost" disabled={busy} onClick={() => setDraft(null)}>
               Cancel
             </Button>
           )}
-        </div>
+        </form>
       ) : (
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-ui text-body">A key is saved</span>
-          <Button variant="secondary" disabled={saving} onClick={() => setDraft('')}>
+        <div className="flex gap-2">
+          <Button size="sm" variant="secondary" disabled={busy} onClick={() => setDraft('')}>
             Change
           </Button>
-          <Button disabled={saving} onClick={() => void save({ key: '' })}>
-            Remove
+          <Button size="sm" variant="secondary" disabled={busy} onClick={() => setAsked(true)}>
+            Remove…
           </Button>
         </div>
       )}
-      {status.key_error && <Note tone="error">{status.key_error}</Note>}
-    </form>
+    </SettingRow>
   );
 }
 
-const focusNow = (el: HTMLInputElement | null) => el?.focus();
-const HEADING = 'text-ui font-medium text-ink';
-const CODE = 'min-w-0 font-mono text-caption [overflow-wrap:anywhere] whitespace-pre-wrap text-ink';
+const RULES = 'computer-rules';
+const ruleKey = (rule: ComputerRule) => `${rule.exact ? 'exact' : 'open'} ${rule.text}`;
+function ruleScope({ exact, text }: ComputerRule): string {
+  if (exact || !text.includes('*')) return 'Only this text';
+  return text.includes('**') ? 'Any text' : 'Any argument';
+}
 
 /** The commands that run without a question. */
 function Rules({
-  status: { rules },
-  saving,
-  save,
-}: Readonly<{ status: ComputerStatus; saving: boolean; save: (change: ComputerChange) => Promise<boolean> }>) {
-  const id = useId();
-  const [draft, setDraft] = useState<string | null>(null);
-  async function submit(e: FormEvent) {
-    e.preventDefault();
-    if (draft?.trim() && (await save({ add_rule: draft.trim() }))) setDraft(null);
+  rules,
+  change,
+}: Readonly<{ rules: ComputerRule[]; change: (id: string, next: ComputerChange) => Promise<boolean> }>) {
+  const { waits } = useRows();
+  const [draft, setDraft] = useKept<string | null>(RULES, null);
+  const { rows, leave, leftOf, forget } = useLeft(rules.map(ruleKey));
+  /** Also the removed ones, which keep their place for a moment. */
+  const [known, setKnown] = useState(new Map<string, ComputerRule>());
+  const busy = waits(RULES);
+  const close = () => setDraft(null);
+  function remove(rule: ComputerRule) {
+    const key = ruleKey(rule);
+    // A * of an exact rule is only a character. The service has no way to add such a rule again, so it gets no Undo.
+    if (!rule.exact) {
+      setKnown(new Map(known).set(key, rule));
+      leave(key);
+    }
+    void change(key, { remove_rule: rule }).then((ok) => ok || forget(key));
   }
   return (
-    <section aria-labelledby={id} data-setting="computer-rules" className="flex flex-col">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pb-2">
-        <h3 id={id} className={HEADING}>
-          Allowed commands
-        </h3>
-        <span className="min-w-0 flex-1 text-caption text-muted">
-          <code>*</code> is one argument, <code>**</code> is any text on one line
-        </span>
-        <Button variant="secondary" disabled={saving || draft !== null} onClick={() => setDraft('')}>
-          Add
+    <SettingGroup
+      data-setting={RULES}
+      title="Commands that run without a question"
+      detail={`${rules.length ? `${rules.length}. ` : ''}A * is one argument, ** is any text on one line.`}
+      aside={
+        <Button size="sm" variant="secondary" disabled={draft !== null} onClick={() => setDraft('')}>
+          <PlusIcon />
+          Add command
         </Button>
-      </div>
-      <Separator />
+      }
+    >
       {draft !== null && (
-        <form className="flex flex-wrap items-center gap-2 py-2" onSubmit={(e) => void submit(e)}>
-          <Input
-            aria-label="Command to allow"
-            className="flex-1 basis-56"
-            code
-            ref={focusNow}
-            autoComplete="off"
-            autoCapitalize="none"
-            spellCheck={false}
-            placeholder="Get-ChildItem *"
-            disabled={saving}
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-          />
-          <Button type="submit" size="lg" variant="primary" disabled={saving || !draft.trim()}>
-            Save
-          </Button>
-          <Button size="lg" disabled={saving} onClick={() => setDraft(null)}>
-            Cancel
-          </Button>
-        </form>
+        <InlineForm
+          aria-label="Allow a command"
+          onCancel={close}
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!busy && draft.trim()) void change(RULES, { add_rule: draft.trim() }).then((ok) => ok && close());
+          }}
+          actions={
+            <>
+              <Button type="submit" variant="primary" loading={busy} disabled={!draft.trim()}>
+                Save command
+              </Button>
+              <Button variant="secondary" disabled={busy} onClick={close}>
+                Cancel
+              </Button>
+            </>
+          }
+        >
+          <Field label="Command">
+            <Input
+              code
+              autoComplete="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              placeholder="Get-ChildItem *"
+              readOnly={busy}
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+            />
+          </Field>
+          <RowAnswer id={RULES} />
+        </InlineForm>
       )}
-      {draft !== null && <Separator />}
-      {rules.length === 0 && draft === null && (
-        <p className="py-2 text-caption text-muted">None. UAM asks you before each command.</p>
+      {!rows.length && draft === null && <Said>None. UAM asks you before each command.</Said>}
+      {rows.length > 0 && (
+        <List columns dense aria-label="Commands that run without a question">
+          {rows.map((key) => {
+            const rule = rules.find((r) => ruleKey(r) === key) ?? known.get(key)!;
+            return (
+              <ListItem
+                key={key}
+                title={<Mono translate="no">{rule.text}</Mono>}
+                gone={leftOf(key, () => {
+                  forget(key);
+                  void change(key, { add_rule: rule.text });
+                })}
+                cells={<ListCell>{ruleScope(rule)}</ListCell>}
+                actions={
+                  <Button size="sm" variant="secondary" aria-label={`Remove ${rule.text}`} onClick={() => remove(rule)}>
+                    Remove
+                  </Button>
+                }
+              >
+                <RowAnswer id={key} />
+              </ListItem>
+            );
+          })}
+        </List>
       )}
-      <List compact lines>
-        {rules.map((rule) => (
-          <ListItem
-            key={`${rule.exact} ${rule.text}`}
-            className="min-h-8"
-            title={
-              <code translate="no" className={cn(CODE, 'block')}>
-                {rule.text}
-              </code>
-            }
-            actions={
-              <>
-                {rule.exact && <span className="text-caption text-muted">only this text</span>}
-                <Button
-                  size="sm"
-                  flush="end"
-                  aria-label={`Remove ${rule.text}`}
-                  disabled={saving}
-                  onClick={() => void save({ remove_rule: rule })}
-                >
-                  Remove
-                </Button>
-              </>
-            }
-          />
-        ))}
-      </List>
-    </section>
+    </SettingGroup>
   );
 }
 
 const DECIDED: Record<ComputerCommand['decided'], string> = {
   waiting: 'waits for you',
-  rule: 'on the list',
+  rule: 'the list',
   once: 'you, once',
   refused: 'refused',
   none: 'did not run',
 };
+const ran = (c: ComputerCommand) => c.decided === 'rule' || c.decided === 'once';
 
 /** How the command ended: its time, and what is not a success before it. */
-function ending({ decided, ended, exit, ms }: ComputerCommand): string {
-  if (decided !== 'rule' && decided !== 'once') return '';
+function ending(c: ComputerCommand): string {
+  if (!ran(c)) return '';
+  const { ended, exit, ms } = c;
   const time = ms < 100 ? '< 0.1 s' : ms < 10_000 ? `${(ms / 1000).toFixed(1)} s` : `${Math.round(ms / 1000)} s`;
   switch (ended) {
     case undefined:
@@ -233,33 +417,50 @@ function ending({ decided, ended, exit, ms }: ComputerCommand): string {
   }
   return `${ended}, ${time}`;
 }
+function endTone(c: ComputerCommand) {
+  if (!ran(c)) return undefined;
+  if (!c.ended) return 'work';
+  return c.ended === 'done' && !c.exit ? undefined : 'danger';
+}
 
 const today = (at: string) => new Date(at).toDateString() === new Date().toDateString();
+const timeOf = (at: string) =>
+  today(at) ? clockTime(at) : new Date(at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 
-function History({ looks }: Readonly<{ looks: number }>) {
+/** The commands that agents asked for, the newest first, read again at Check again and while one runs. */
+function useHistory(checks: number) {
   const api = useApi();
-  const id = useId();
   const [query, setQuery] = useState('');
   const [list, setList] = useState<ComputerCommand[] | null>(null);
+  const [runs, setRuns] = useState<ComputerCommand[]>([]);
+  const [reads, setReads] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  const { my_computer } = useSettings();
   useEffect(() => {
     const controller = new AbortController();
+    const text = query.trim();
     const timer = window.setTimeout(
       () =>
-        api.computerHistory(query.trim(), controller.signal).then(
+        api.computerHistory(text, controller.signal).then(
           ({ commands }) => {
             setList(commands);
+            if (!text) setRuns(commands.filter((c) => ran(c) && !c.ended));
             setError(null);
           },
           (e: unknown) => controller.signal.aborted || setError(`Could not read the history: ${describeError(e)}`),
         ),
-      query ? SEARCH_MS : 0,
+      text ? SEARCH_MS : 0,
     );
     return () => {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [api, query, looks]);
+  }, [api, query, checks, reads, my_computer]);
+  useEffect(() => {
+    if (!runs.length) return;
+    const timer = window.setTimeout(() => setReads((n) => n + 1), RUNS_MS);
+    return () => window.clearTimeout(timer);
+  }, [runs, reads]);
   async function download() {
     try {
       const file = await api.computerHistoryFile();
@@ -268,194 +469,91 @@ function History({ looks }: Readonly<{ looks: number }>) {
       setError(`Could not download the history: ${describeError(e)}`);
     }
   }
+  return { query, setQuery, list, runs, error, download };
+}
+
+function History({ query, setQuery, list, error, download }: Readonly<ReturnType<typeof useHistory>>) {
   return (
-    <section aria-labelledby={id} data-setting="computer-history" className="flex flex-col">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pb-2">
-        <h3 id={id} className={HEADING}>
-          History
-        </h3>
-        <span className="min-w-0 flex-1 basis-48 text-caption text-muted">
-          the newest 100 commands. Download has all of 90 days, at most 5,000
-        </span>
-        <SearchInput
-          label="Find in the history"
-          placeholder="Find"
-          className="w-40"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-        />
-        <Button variant="secondary" onClick={() => void download()}>
-          Download
-        </Button>
-      </div>
-      <Separator />
-      {error && (
-        <Note tone="error" role="alert" className="mt-2">
-          {error}
-        </Note>
-      )}
-      {list?.length === 0 && (
-        <p className="py-2 text-caption text-muted">
-          {query.trim() ? 'No command has this text.' : 'No commands yet.'}
-        </p>
-      )}
-      <List compact lines>
-        {list?.map((c) => (
-          <ListItem
-            key={c.id}
-            title={
-              <div className="grid grid-cols-[4.5rem_8rem_minmax(0,1fr)_auto] items-baseline gap-x-3 text-caption text-muted max-sm:grid-cols-[4.5rem_minmax(0,1fr)]">
+    <SettingGroup
+      data-setting="computer-history"
+      title="What ran"
+      detail="The newest 100. The download has 90 days, at most 5,000."
+      aside={
+        <>
+          <SearchInput
+            label="Find a command"
+            placeholder="Find a command"
+            className="w-44"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+          <Button size="sm" variant="secondary" onClick={() => void download()}>
+            <DownloadIcon />
+            Download
+          </Button>
+        </>
+      }
+    >
+      {error && <Refusal text={error} />}
+      {list && (
+        <Table
+          plain
+          size="small"
+          caption="What ran"
+          rows={list}
+          rowKey={(c) => c.id}
+          empty={query.trim() ? 'No command has this text.' : 'No commands yet.'}
+          columns={[
+            {
+              key: 'time',
+              header: 'Time',
+              cell: (c) => (
                 <time dateTime={c.at} title={dateTime(c.at)}>
-                  {today(c.at)
-                    ? clockTime(c.at)
-                    : new Date(c.at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
+                  {timeOf(c.at)}
                 </time>
-                <span className="truncate text-ui text-body" title={c.thread}>
-                  {c.thread}
-                </span>
-                {/* A long command is folded to three lines; the title and the download have all of it. */}
-                <code translate="no" title={c.command} className={cn(CODE, 'line-clamp-3 max-sm:col-span-2')}>
+              ),
+            },
+            { key: 'thread', header: 'Thread', cell: (c) => c.thread },
+            {
+              key: 'command',
+              header: 'Command',
+              // A long command is folded to three lines; the title and the download have all of it.
+              cell: (c) => (
+                <code
+                  translate="no"
+                  title={c.command}
+                  className="line-clamp-3 font-mono text-caption [overflow-wrap:anywhere] whitespace-pre-wrap"
+                >
                   {c.command}
                 </code>
-                <span className="flex gap-x-3 max-sm:col-span-2 sm:justify-end">
-                  <span
-                    className={cn(c.decided === 'refused' && 'text-warning')}
-                    title={c.rule && `Allowed by ${c.rule}`}
-                  >
-                    {DECIDED[c.decided]}
-                  </span>
-                  <span className="tabular-nums sm:min-w-16 sm:text-right">{ending(c)}</span>
-                </span>
-              </div>
-            }
-          />
-        ))}
-      </List>
-    </section>
-  );
-}
-
-/** Settings → Server → My computer: the connection, the script and its key, the list, and what ran. */
-function MyComputer() {
-  const api = useApi();
-  const [status, setStatus] = useState<ComputerStatus | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  /** Counts the presses of Check again: the history reads again too. */
-  const [looks, setLooks] = useState(0);
-  const [copied, copy] = useCopied();
-
-  useEffect(() => {
-    const controller = new AbortController();
-    api.computer(controller.signal).then(
-      (next) => {
-        setStatus(next);
-        setError(null);
-      },
-      (e: unknown) =>
-        controller.signal.aborted || setError(`Could not read the state of your computer: ${describeError(e)}`),
-    );
-    return () => controller.abort();
-  }, [api, looks]);
-
-  /** Runs one action of the page; false when it failed, with the reason on the page. */
-  async function run(action: () => Promise<unknown>): Promise<boolean> {
-    setBusy(true);
-    setError(null);
-    try {
-      await action();
-      return true;
-    } catch (e) {
-      setError(describeError(e));
-      return false;
-    } finally {
-      setBusy(false);
-    }
-  }
-  const save = (change: ComputerChange) => run(async () => setStatus(await api.changeComputer(change)));
-
-  return (
-    <div className="flex flex-col gap-5">
-      {status ? (
-        <div className="flex flex-wrap items-start gap-x-3 gap-y-2">
-          <Connection status={status} />
-          <div className="flex flex-wrap gap-2">
-            <Button
-              variant="secondary"
-              disabled={busy}
-              onClick={() => void run(async () => copy(await (await api.computerScript()).blob.text()))}
-            >
-              {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
-              {copied ? 'Copied' : 'Copy the script'}
-            </Button>
-            <Button
-              variant="secondary"
-              disabled={busy}
-              onClick={() =>
-                void run(async () => {
-                  const file = await api.computerScript();
-                  saveBlob(file.blob, file.name);
-                })
-              }
-            >
-              <Download aria-hidden="true" />
-              Download the script
-            </Button>
-            <Button variant="secondary" disabled={busy} onClick={() => setLooks((n) => n + 1)}>
-              Check again
-            </Button>
-          </div>
-        </div>
-      ) : (
-        !error && <Skeleton label="Looking for your computer…" rows={2} />
+              ),
+            },
+            {
+              key: 'decided',
+              header: 'Allowed by',
+              cell: (c) => (
+                <Text
+                  as="span"
+                  tone={c.decided === 'refused' ? 'attention' : undefined}
+                  title={c.rule && `By ${c.rule}`}
+                >
+                  {DECIDED[c.decided]}
+                </Text>
+              ),
+            },
+            {
+              key: 'result',
+              header: 'Result',
+              numeric: true,
+              cell: (c) => (
+                <Text as="span" tone={endTone(c)}>
+                  {ending(c)}
+                </Text>
+              ),
+            },
+          ]}
+        />
       )}
-      {error && (
-        <Note tone="error" role="alert">
-          {error}
-        </Note>
-      )}
-      {status && (
-        <>
-          <KeyRow status={status} saving={busy} save={save} />
-          <NumberRow
-            id="computer-port"
-            name="Port"
-            label="Port"
-            help="The port on this server that your tunnel opens, 1024 to 65535."
-            empty={String(DEFAULT_PORT)}
-            value={status.port}
-            disabled={busy}
-            onSave={(port) => save({ port: port ?? DEFAULT_PORT })}
-          />
-          <Rules status={status} saving={busy} save={save} />
-        </>
-      )}
-      <History looks={looks} />
-      <Note>
-        Commands run with your rights. The window of the script shows each one, and a log on your computer keeps it.
-        Close the window to end the access. Follow the rules of your company.{' '}
-        <Link href={GUIDE} target="_blank" rel="noopener noreferrer">
-          Read the guide
-        </Link>
-      </Note>
-    </div>
-  );
-}
-
-export function searchMyComputer(add: AddSetting) {
-  add('my-computer', 'computer-port', 'Port', 'computer powershell forwarding ssh 9223');
-  add('my-computer', 'computer-rules', 'Allowed commands', 'computer powershell list rule allow always');
-  add('my-computer', 'computer-history', 'History', 'computer powershell commands log audit download');
-}
-
-export function MyComputerPage() {
-  return (
-    <Section
-      id="my-computer"
-      title="My computer"
-      subtitle="Agents can run PowerShell commands on your Windows computer. Only commands on your list run without a question."
-    >
-      <MyComputer />
-    </Section>
+    </SettingGroup>
   );
 }

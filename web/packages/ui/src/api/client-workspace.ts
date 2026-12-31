@@ -166,7 +166,7 @@ export function workspaceEndpoints({ call, download, slow, runCommand, uploadBac
     tokenPrices: () => call<TokenPriceCatalog>('GET', '/api/usage/prices'),
     utility: (before?: number, limit = 25) =>
       call<UtilityLog>('GET', `/api/utility?limit=${limit}${before ? `&before=${before}` : ''}`),
-    /** Settings → Worktrees: the Thread worktrees, the disk and the ones removed on settling. `sizes`: the last list with the sizes measured since, which reads no branch again. */
+    /** Settings → Projects and worktrees: the Thread worktrees, the disk and the ones removed on settling. `sizes`: the last list with the sizes measured since, which reads no branch again. */
     worktrees: (sizes = false) => call<Worktrees>('GET', sizes ? '/api/worktrees?sizes=1' : '/api/worktrees'),
     /** Removes a listed worktree, keeping its branch; one with changes needs `force` (409 `worktree_unsaved` without). */
     removeWorktree: (path: string, force: boolean) => slow<void>('/api/worktrees/remove', { path, force }),
@@ -181,7 +181,7 @@ export function workspaceEndpoints({ call, download, slow, runCommand, uploadBac
     health: () => call<Health>('GET', '/api/health'),
     /** The report's file, with the checks as `health` answered them last. */
     healthReport: () => download('/api/health/report'),
-    /** Settings → My browser: the state of both browsers and of what they need. */
+    /** Settings → Browser and computer: the state of both browsers and of what they need. */
     browserStatus: (signal?: AbortSignal) => call<BrowserStatus>('GET', '/api/browser', undefined, false, signal),
     /** Looks again, also at an installed program, and lets a browser that was disconnected connect. */
     checkBrowser: () => call<BrowserStatus>('POST', '/api/browser/check', {}),
@@ -189,7 +189,7 @@ export function workspaceEndpoints({ call, download, slow, runCommand, uploadBac
     disconnectBrowser: () => call<void>('POST', '/api/browser/disconnect', {}),
     /** Closes the Chrome on the server with the tabs of all threads; the next use starts it again. */
     closeServerBrowser: () => call<void>('POST', '/api/server-browser/close', {}),
-    /** Settings → My computer: looks at the port, and gives the list. */
+    /** Settings → Browser and computer: looks at the port, and gives the list. */
     computer: (signal?: AbortSignal) => call<ComputerStatus>('GET', '/api/computer', undefined, false, signal),
     changeComputer: (body: ComputerChange) => call<ComputerStatus>('PATCH', '/api/computer', body),
     /** The newest 100 commands that have `q` in the command or in the thread's name. */

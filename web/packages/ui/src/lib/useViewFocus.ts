@@ -57,6 +57,8 @@ export function useViewFocus({
     // A second Esc before the close commits keeps the first one's target.
     restoreTo.current ??= opener.current;
     opener.current = null;
+    // Now, if it is on screen beside the view: a view that goes with the focus in it costs a layout.
+    restoreTo.current?.focus({ preventScroll: true });
     startTransition(() => {
       setUsageOpen(false);
       setSettingsOpen(false);
@@ -67,8 +69,10 @@ export function useViewFocus({
   // After the close commits: until then the Thread is still inert under the view.
   useEffect(() => {
     if (viewOpen || restoreTo.current === undefined) return;
-    const back = restoreTo.current;
+    const was = restoreTo.current;
     restoreTo.current = undefined;
+    // Home left the screen with the view that came from it: its controls are new, with the same ids.
+    const back = was && !was.isConnected && was.id ? document.getElementById(was.id) : was;
     back?.focus();
     // An opener that cannot take focus (gone, inert, in the closed drawer) gives way to the conversation.
     if (!back || document.activeElement !== back) conversation()?.focus();

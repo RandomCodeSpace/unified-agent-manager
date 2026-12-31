@@ -5,6 +5,7 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import { api, type WaitingToStart } from '../../src/api';
 import * as data from '../../src/mock/data';
 import { checked, composer, offered, openTask, pickOption, projectRow, renderApp, shown, sidebar } from './render';
+import { openSettings } from './settings-page';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -51,7 +52,7 @@ describe('a Thread that waits to start', () => {
     expect(await screen.findByText('Its account is signed out')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Start now' })).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Sign in' }));
-    expect(await screen.findByRole('heading', { level: 1, name: 'Settings' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Accounts' })).toBeTruthy();
   });
 
   test('is not paused when a paused message waits behind its own', async () => {
@@ -67,7 +68,7 @@ describe('a Thread that waits to start', () => {
 describe('the start of a new Thread', () => {
   async function draft(project: RegExp) {
     const r = renderApp();
-    await r.user.click((await sidebar()).getByRole('button', { name: 'New thread' }));
+    await r.user.click((await sidebar()).getAllByRole('button', { name: 'New thread' })[0]);
     await r.user.click(await projectRow(project));
     await screen.findByRole('textbox', { name: 'Message' });
     return r;
@@ -140,8 +141,7 @@ describe('the start of a new Thread', () => {
 });
 
 test('Settings limits the Threads that work at the same time: off, then 4, then the chosen number', async () => {
-  const { user } = renderApp('#settings');
-  await user.click(await screen.findByRole('button', { name: 'Conversation', exact: true }));
+  const { user } = await openSettings('Conversation');
   const saved = () => fetch.mock.calls.filter(([, init]) => init?.method === 'PATCH').map(([, init]) => init!.body);
   const fetch = vi.spyOn(window, 'fetch');
   const toggle = await screen.findByRole('switch', { name: 'Limit the threads that work at the same time' });

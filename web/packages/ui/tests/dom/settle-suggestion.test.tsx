@@ -1,7 +1,10 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { api } from '../../src/api';
+import * as data from '../../src/mock/data';
 import { renderApp, rowAction, sidebar } from './render';
+
+const { seed } = data;
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -13,7 +16,7 @@ const row = () => document.querySelector<HTMLElement>(`nav [data-key="${ID}"]`)!
 const words = () => row().querySelector('.nd-items-detail')?.textContent;
 
 test('a Thread the service suggests settling says "can settle" beside its Project, with the reason in its tip, and its Settle settles it', async () => {
-  const { user, mock } = renderApp();
+  const { user, mock } = renderApp('#task=t10');
   const side = await sidebar();
   const summary = (await api.sessions()).find((s) => s.id === ID)!;
   // Absent: a Thread that rests says its Project alone.
@@ -56,8 +59,12 @@ test('the suggestion leaves the row when the service drops it, and the open Thre
   expect(header()?.getAttribute('aria-label')).toBe('State: Finished');
 });
 
-test('"1 can settle" is a line above Settled, not a mark on New thread; its list settles, and the arrow keys in it leave the Thread rows alone', async () => {
-  const { user, mock } = renderApp();
+test('"1 can settle" is a line above Settled, not a mark on New thread; a press shows only these, and all again when the last one is settled', async () => {
+  // Nothing of it is unsaved, so Settle asks nothing.
+  const state = seed();
+  state.tasks.find((t) => t.id === ID)!.git_pending = undefined;
+  vi.spyOn(data, 'seed').mockReturnValue(state);
+  const { user, mock } = renderApp('#task=t10');
   const side = await sidebar();
   const summary = (await api.sessions()).find((s) => s.id === ID)!;
   expect(side.queryByRole('button', { name: /can settle$/ })).toBeNull();
@@ -70,12 +77,26 @@ test('"1 can settle" is a line above Settled, not a mark on New thread; its list
   expect(side.getByRole('button', { name: 'New thread' }).parentElement!.contains(line)).toBe(false);
 
   await user.click(line);
-  const list = within(await screen.findByRole('dialog', { name: 'Can settle' }));
-  const settle = list.getByRole('button', { name: 'Settle Sign the release archives' });
-  settle.focus();
-  await user.keyboard('{ArrowDown}');
-  expect(document.activeElement).toBe(settle);
+  expect(line.getAttribute('aria-pressed')).toBe('true');
+  const listed = () => [...document.querySelectorAll<HTMLElement>('nav ul [data-key]')].map((el) => el.dataset.key);
+  await waitFor(() => expect(listed()).toEqual([ID]));
+  // Beside a view the thread on it stays where it is.
+  expect(window.location.hash).toBe('#task=t10');
   const stage = vi.spyOn(api, 'stage');
-  await user.click(settle);
+  await user.click(await rowAction(user, ID, 'Settle'));
   await waitFor(() => expect(stage.mock.calls).toEqual([[ID, 'settle']]));
+  await waitFor(() => expect(listed().length).toBeGreaterThan(2));
+  expect(side.queryByRole('button', { name: /can settle$/ })).toBeNull();
+});
+
+test('on the rail the number opens the list with only these', async () => {
+  localStorage.setItem('uam.sidebar', 'false');
+  const state = seed();
+  state.tasks.find((t) => t.id === ID)!.settle_suggestion = REASON;
+  vi.spyOn(data, 'seed').mockReturnValue(state);
+  const { user } = renderApp('#task=t10');
+  const rail = within(await screen.findByRole('navigation', { name: 'Sidebar' }));
+  await user.click(await rail.findByRole('button', { name: '1 can settle' }));
+  await waitFor(() => expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('1 can settle'));
+  expect(window.location.hash).toBe('');
 });

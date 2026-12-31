@@ -92,7 +92,7 @@ export const UTILITY_NONE = 'none';
 export function cheapestLabel(provider: Pick<ProviderInfo, 'display_name' | 'models' | 'cheapest_model'>): string {
   const id = provider.cheapest_model;
   if (!id) return 'Cheapest (none priced)';
-  return `Cheapest (currently ${provider.models.find((m) => m.id === id)?.name || id})`;
+  return `Cheapest (now ${provider.models.find((m) => m.id === id)?.name || id})`;
 }
 
 // Copilot's catalog names no vendor, so the brand comes from the model ID, in order (`gpt-oss` before any `oss` rule).

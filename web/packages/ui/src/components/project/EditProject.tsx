@@ -233,7 +233,7 @@ export function EditProject({
         <ProjectSkills project={project} choice={skills} />
         {!scratch && (
           <>
-            <Separator className="mt-1 mb-3" />
+            <Separator className="mt-1 mb-3 [@media(max-height:40rem)]:mt-0 [@media(max-height:40rem)]:mb-1.5" />
             <ProjectFolders project={project} onTyped={setFolderTyped} />
           </>
         )}

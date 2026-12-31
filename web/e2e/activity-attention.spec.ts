@@ -21,6 +21,7 @@ import {
   request,
 } from './harness';
 import { script } from './activity-helpers';
+import { settingsPages } from './settings-helpers';
 
 test('questions: the recommended choice arrives staged, Enter sends it, several choices go together, and Decline declines', async ({
   page,
@@ -295,7 +296,7 @@ test('the same Thread in two pages: both stream, a permission answered in one le
 
   const third = await context.newPage();
   await third.goto('/#settings');
-  await expect(third.getByRole('navigation', { name: 'Settings sections' })).toBeVisible();
+  await expect(settingsPages(third)).toBeVisible();
   await third.close();
   await other.close();
 });

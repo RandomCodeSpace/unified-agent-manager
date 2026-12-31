@@ -3,15 +3,11 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { api, type AccountUsage, type Project, type Quota, type SessionSummary } from '../../src/api';
+import { api, type AccountUsage, type Quota } from '../../src/api';
 import { AppProvider, type AppContextValue } from '../../src/components/common';
-import { WorkingButton } from '../../src/components/sidebar/working';
-import { TaskList } from '../../src/components/taskActions';
 import { UsageView } from './usage-view';
-import { Page } from '../../src/lib/page';
+import * as data from '../../src/mock/data';
 import { tokenPriceFixture, tokenUsageFixture } from '../../src/mock/token-usage';
-import { initialState, type State } from '../../src/state';
-import { createPageStore } from '../../src/state/pageStore';
 import { renderApp, sidebar } from './render';
 
 beforeEach(() => {
@@ -71,75 +67,6 @@ describe('Usage', () => {
   });
 });
 
-describe('the Threads at work, on the rail', () => {
-  const PROJECTS = [{ id: 'p', name: 'Shop', badge: { text: 'S', color: 'blue' } }] as unknown as Project[];
-  const at = (id: string, name: string, state = 'working') => ({
-    id,
-    name,
-    state,
-    project_id: 'p',
-    model: 'claude-opus-5.5',
-    updated_at: '2026-10-15T11:59:00Z',
-  });
-  const SESSIONS = [
-    at('a', 'Fix the login page'),
-    at('c', 'Run the suite'),
-    at('d', 'Audit the pages'),
-    at('e', 'Between two steps'),
-    at('f', 'Quiet thread', 'completed'),
-  ] as unknown as SessionSummary[];
-
-  function setup(state: Partial<State>, sessions = SESSIONS) {
-    const openTask = vi.fn();
-    const page = createPageStore(
-      { ...initialState, sessions, projects: PROJECTS, ...state },
-      { append: () => {}, set: () => {}, delete: () => {} },
-    );
-    const view = render(
-      <Page.Provider value={page}>
-        <TaskList.Provider value={{ sessions, projects: PROJECTS, openTask }}>
-          <WorkingButton />
-        </TaskList.Provider>
-      </Page.Provider>,
-    );
-    return { view, openTask, user: userEvent.setup() };
-  }
-
-  test('nothing is there while no thread works', () => {
-    expect(setup({}, SESSIONS.slice(4)).view.container.textContent).toBe('');
-  });
-
-  test('the list says what each thread does now, and a press opens the thread', async () => {
-    const { user, openTask } = setup({
-      doing: {
-        a: { kind: 'model' },
-        c: { kind: 'local', tool: 'bash', detail: 'npm test' },
-        d: { kind: 'local', by: 'subagent' },
-      },
-      modelCalls: { threads: 1, subagents: 1, background: 2, local: 1, busy: 4 } as State['modelCalls'],
-    });
-    await user.click(screen.getByRole('button', { name: '4 working' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Working now' });
-    expect(document.getElementById(dialog.getAttribute('aria-describedby')!)?.textContent).toBe('4 threads');
-    const list = within(within(dialog).getByRole('list', { name: 'Threads at work' }));
-    expect(
-      list.getAllByRole('button').map((row) => [row.dataset.key, row.querySelector('.nd-items-state')?.textContent]),
-    ).toEqual([
-      ['a', 'Thinking'],
-      ['c', 'Running tests npm test'],
-      ['d', 'Waiting on subagents'],
-      // A service that does not say what a thread does: its state alone.
-      ['e', 'Working'],
-    ]);
-    expect(within(dialog).getByText('Background AI').closest('.nd-row')!.textContent).toMatch(
-      /^Background AI\s*2 calls\s*$/,
-    );
-    await user.click(list.getByRole('button', { name: /^Run the suite/ }));
-    expect(openTask).toHaveBeenCalledWith('c');
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-  });
-});
-
 test('the foot has Usage and the version, the count of the threads at work is above the list; the rail has Usage and the count', async () => {
   const { user } = renderApp();
   const nav = await sidebar();
@@ -156,15 +83,25 @@ test('the foot has Usage and the version, the count of the threads at work is ab
   await user.click(foot.getByRole('button', { name: /^Usage/ }));
   await screen.findByRole('region', { name: 'Allowance' });
   expect(screen.queryByRole('region', { name: 'Now' })).toBeNull();
-  await user.keyboard('{Escape}');
-  await user.click(nav.getByRole('button', { name: /^Hide sidebar/ }));
+  // It is a page, so the list stands beside it.
+  await user.click((await sidebar()).getByRole('button', { name: /^Hide sidebar/ }));
   const rail = within(screen.getByRole('navigation', { name: 'Sidebar' }));
   expect(within(rail.getByRole('button', { name: /^Usage/ })).getByText('96%')).toBeTruthy();
+  // The count opens the list with only these, each with what it does now.
   await user.click(rail.getByRole('button', { name: '4 working' }));
-  const list = within(await screen.findByRole('dialog', { name: 'Working now' }));
-  expect(
-    list.getByRole('button', { name: /^Audit every package for dead exports Working, In the background, 4 subagents/ }),
-  ).toBeTruthy();
-  await user.click(list.getByRole('button', { name: /^Fix re-attach redraw regression/ }));
+  await waitFor(() => expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('4 threads work'));
+  expect(screen.getByText('Background AI makes 1 call now.')).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: /^Fix re-attach redraw regression .*Running tests go test/ }));
   await waitFor(() => expect(location.hash).toBe('#task=t1'));
+});
+
+test('nothing on the rail counts while no thread works', async () => {
+  localStorage.setItem('uam.sidebar', 'false');
+  const state = data.seed();
+  state.tasks = state.tasks.filter((t) => t.id === 't10');
+  vi.spyOn(data, 'seed').mockReturnValue(state);
+  renderApp('#task=t10');
+  const rail = within(await screen.findByRole('navigation', { name: 'Sidebar' }));
+  await rail.findByRole('button', { name: 'Home' });
+  expect(rail.queryByRole('button', { name: /working$/ })).toBeNull();
 });

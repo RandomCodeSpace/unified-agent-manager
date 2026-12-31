@@ -401,6 +401,15 @@ export function useTaskHistory({
     scrollerRef,
   ]);
 
+  /** A part that closes can bring the end into view, and no scroll says so. */
+  const endCame = useEffectEvent((el: HTMLElement) => {
+    if (!jumpShown.current || returning.current || session.history_after || !el.clientHeight) return;
+    if (el.scrollHeight - el.scrollTop - el.clientHeight >= BOTTOM_SLACK) return;
+    atBottom.current = true;
+    jumpShown.current = false;
+    setJump(false);
+  });
+
   // Rows also grow after their own commits (a body arriving, a row expanding); a pinned view follows them.
   useEffect(() => {
     const el = scrollerRef.current,
@@ -408,6 +417,7 @@ export function useTaskHistory({
     if (!el || !content) return;
     const observer = new ResizeObserver(() => {
       if (atBottom.current) follow(el);
+      else endCame(el);
     });
     observer.observe(content);
     observer.observe(el);

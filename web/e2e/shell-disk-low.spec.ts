@@ -1,6 +1,7 @@
 // The line above the message field while a disk UAM writes to is nearly full (lib/usePageLines.ts, internal/web/disk_low.go).
 import type { Page } from '@playwright/test';
-import { expect, newThread, openHome, test } from './harness';
+import { expect, newThread, openHome, test, threadList } from './harness';
+import { settingsPage } from './settings-helpers';
 
 type DiskLow = { of: string; state: 'look' | 'broken'; free_bytes: number };
 
@@ -66,8 +67,8 @@ test('a nearly full disk is one line above the message field with the way to the
   const warning = await colour();
 
   await line.getByRole('button', { name: 'Remove old worktrees' }).click();
-  await expect(page.getByRole('button', { name: 'Projects & worktrees' })).toHaveAttribute('aria-current', 'page');
-  await expect(page.getByRole('heading', { name: 'Folder for new worktrees' })).toBeVisible();
+  await expect(settingsPage(page, 'Projects and worktrees')).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByText('Folder for new worktrees')).toBeVisible();
   await page.keyboard.press('Escape');
 
   await line.getByRole('button', { name: 'Close' }).click();
@@ -88,7 +89,7 @@ test('a nearly full disk is one line above the message field with the way to the
   say({ of: 'settings', state: 'look', free_bytes: 3 * GB });
   await expect(line.getByRole('button', { name: 'Open Health' })).toBeVisible();
   await openHome(page);
-  const home = page.getByRole('region', { name: 'Home' });
+  const home = threadList(page);
   await expect(home.getByRole('status').filter({ hasText: /Disk space low: 3(\.0)?\sGB free\./ })).toBeVisible();
   await expect(home.getByRole('button', { name: 'Open Health' })).toBeVisible();
 });
@@ -99,7 +100,6 @@ test.describe('on a phone', () => {
   test('the line fits, and a finger reaches its button and its close', async ({ page, project }) => {
     const { say, line } = await disk(page);
     await openHome(page);
-    await page.getByRole('button', { name: 'Show sidebar' }).click();
     await newThread(page, project);
     say({ of: 'settings and worktrees', state: 'broken', free_bytes: 90 * 1024 ** 2 });
     await expect(line).toHaveText(/^Disk almost full:\s*90\sMB free\. New worktrees need space\./);
@@ -121,6 +121,6 @@ test.describe('on a phone', () => {
         ).toBe(true);
     }
     await line.getByRole('button', { name: 'Remove old worktrees' }).tap();
-    await expect(page.getByRole('heading', { name: 'Projects & worktrees' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Projects and worktrees' })).toBeVisible();
   });
 });

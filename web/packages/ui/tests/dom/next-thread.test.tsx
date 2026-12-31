@@ -1,6 +1,6 @@
 // After a reply, one quiet line leads to the next thread that waits (NextThread.tsx): what brings it, what takes it away, and its order.
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { afterEach, expect, test, vi } from 'vitest';
 import type { SessionSummary } from '../../src/api';
 import { needsYouOrder } from '../../src/lib/tasks';
 import * as mockData from '../../src/mock/data';
@@ -24,7 +24,7 @@ test('an approval brings the next thread of Needs you with how many wait; a pres
   none();
   await user.click(await screen.findByRole('button', { name: 'Allow once' }));
   const line = await next();
-  // Home's order: the answers first. This thread is not counted.
+  // The order of the list. This thread is not counted.
   expect(line.textContent).toBe('Next: Draft the release note for v0.12 · 8 wait');
   // It lies over the conversation, not in it: nothing there moves.
   expect(conversation().contains(line)).toBe(false);
@@ -122,23 +122,22 @@ test('it keeps the thread it names while that one waits, also when a newer one s
   expect((await next()).textContent).toBe('Next: Draft the release note for v0.12 · 9 wait');
 });
 
-test("its order is Home's: the groups of Needs you, the chosen project first", async () => {
-  const names = () =>
-    within(screen.getByRole('region', { name: 'Needs you' }))
-      .getAllByRole('listitem')
-      .map((row) => row.querySelector('button')!.textContent!);
+test("its order is the list's, the chosen project first", async () => {
   const state = mockData.seed();
-  // A failure is of the last group, unread or not.
-  state.tasks.find((t) => t.id === 't5')!.unread = true;
   vi.spyOn(mockData, 'seed').mockReturnValue(state);
-  renderApp();
-  await screen.findByRole('heading', { level: 1, name: /^Needs you/ });
+  const { user } = renderApp();
+  await user.click(await screen.findByRole('button', { name: '9 need you' }));
+  const listed = () =>
+    [...document.querySelectorAll<HTMLElement>('nav [data-key]')]
+      .map((row) => row.dataset.key!)
+      // The head of a card stands there for its child.
+      .filter((id) => id !== 't3');
+  await waitFor(() => expect(listed()).toHaveLength(9));
   const sessions = (await (await fetch('/api/sessions')).json()) as SessionSummary[];
   const order = needsYouOrder(state.projects, sessions, null);
-  expect(order).toHaveLength(9);
-  expect(names().map((text, i) => text.startsWith(order[i].name || order[i].title))).toEqual(order.map(() => true));
+  // A card stands where its newest thread does.
+  expect(order.map((s) => s.id).filter((id) => id !== 't4')).toEqual(listed().filter((id) => id !== 't4'));
   const chosen = needsYouOrder(state.projects, sessions, 'p3');
   expect(chosen.slice(0, 2).map((s) => s.project_id)).toEqual(['p3', 'p3']);
   expect(new Set(chosen)).toEqual(new Set(order));
-  onTestFinished(() => localStorage.clear());
 });

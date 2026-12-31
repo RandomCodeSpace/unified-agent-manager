@@ -21,8 +21,10 @@ describe('custom agent', () => {
     const { user } = renderApp();
     await sidebar();
     const main = within(screen.getByRole('main'));
-    await waitFor(() => expect(main.getByRole('button', { name: 'New thread' }).hasAttribute('disabled')).toBe(false));
-    await user.click(main.getByRole('button', { name: 'New thread' }));
+    await waitFor(() =>
+      expect(main.getAllByRole('button', { name: 'New thread' }).at(-1)!.hasAttribute('disabled')).toBe(false),
+    );
+    await user.click(main.getAllByRole('button', { name: 'New thread' }).at(-1)!);
     await user.click(await projectRow(/notes-site/));
     expect(await screen.findByRole('textbox', { name: 'Message' })).toBeTruthy();
 

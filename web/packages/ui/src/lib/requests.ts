@@ -99,7 +99,7 @@ export interface RequestHead {
 }
 
 /** What a permission would do, as an order: "Run a shell command outside the project". */
-export function permissionTitle(ix: Interaction, outside: boolean): string {
+export function permissionTitle(ix: Pick<Interaction, 'title'>, outside: boolean): string {
   const words = PERMISSION_WORDS[ix.title];
   if (!words) return ix.title;
   return `${first(words)}${outside && !words.endsWith('outside the project') ? ' outside the project' : ''}`;

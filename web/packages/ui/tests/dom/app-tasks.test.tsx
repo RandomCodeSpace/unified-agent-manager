@@ -14,7 +14,10 @@ import {
   rowActions,
   sidebar,
   suggestTitle,
+  taskRow,
+  wide,
 } from './render';
+import { onScreen } from './look';
 
 const header = () => document.querySelector<HTMLElement>('main h1') ?? screen.getByRole('heading', { level: 1 });
 
@@ -22,7 +25,7 @@ describe('new task', () => {
   test('New task picks a project, and the first Send creates the task and opens it', async () => {
     const { user } = renderApp();
     const side = await sidebar();
-    await user.click(side.getByRole('button', { name: 'New thread' }));
+    await user.click(side.getAllByRole('button', { name: 'New thread' })[0]);
     await user.click(await projectRow(/notes-site/));
     await findNewThread('notes-site');
     expect(newThreadIn()).toBe('notes-site');
@@ -49,9 +52,9 @@ describe('new task', () => {
   async function pressEarly() {
     const { user } = renderApp('#task=t8');
     const side = await sidebar();
-    await user.click(side.getByRole('button', { name: 'New thread' }));
+    await user.click(side.getAllByRole('button', { name: 'New thread' })[0]);
     expect(newThreadIn()).toBeNull();
-    return { user, side };
+    return { user };
   }
 
   test('a Project picked before the providers load opens its draft once they have', async () => {
@@ -64,8 +67,8 @@ describe('new task', () => {
 
   test('a Project picked early gives way to a Thread opened meanwhile', async () => {
     const answer = holdProviders();
-    const { user, side } = await pressEarly();
-    await user.click(side.getByRole('button', { name: /Fix re-attach redraw regression/ }));
+    const { user } = await pressEarly();
+    await user.click((await sidebar()).getByRole('button', { name: /Fix re-attach redraw regression/ }));
     await answer();
     await waitFor(() => expect(header().textContent).toContain('Fix re-attach redraw regression'));
     expect(newThreadIn()).toBeNull();
@@ -93,7 +96,7 @@ describe('new task', () => {
     const { user, mock } = renderApp();
     const side = await sidebar();
     expect(await screen.findByText(reason)).toBeTruthy();
-    await user.click(side.getByRole('button', { name: 'New thread' }));
+    await user.click(side.getAllByRole('button', { name: 'New thread' })[0]);
     await user.click(await projectRow(/notes-site/));
     await findNewThread('notes-site');
     const box = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Message' });
@@ -119,7 +122,7 @@ describe('new task', () => {
   test('a first message of only an attachment creates the task and sends it without text', async () => {
     const { user, mock } = renderApp();
     const side = await sidebar();
-    await user.click(side.getByRole('button', { name: 'New thread' }));
+    await user.click(side.getAllByRole('button', { name: 'New thread' })[0]);
     await user.click(await projectRow(/notes-site/));
     await findNewThread('notes-site');
     expect(screen.getByRole('button', { name: 'Send' }).getAttribute('aria-disabled')).toBe('true');
@@ -146,7 +149,7 @@ describe('new task', () => {
         : real(id, file, progress, model),
     );
     const side = await sidebar();
-    await user.click(side.getByRole('button', { name: 'New thread' }));
+    await user.click(side.getAllByRole('button', { name: 'New thread' })[0]);
     await user.click(await projectRow(/notes-site/));
     await findNewThread('notes-site');
     const input = document.querySelector<HTMLInputElement>('form input[type="file"]')!;
@@ -314,7 +317,7 @@ describe('task lifecycle', () => {
     await user.click(within(await openMenu(user)).getByRole('menuitem', { name: 'Delete' }));
     const del = await screen.findByRole('alertdialog', { name: /Delete “Bump dependencies”\?/ });
     await user.click(within(del).getByRole('button', { name: 'Delete thread' }));
-    expect(await screen.findByRole('heading', { level: 1, name: /^Needs you/ })).toBeTruthy();
+    expect(await screen.findByRole('heading', { level: 1, name: /^All threads/ })).toBeTruthy();
     expect(window.location.hash).toBe('');
     expect(screen.queryByRole('button', { name: /Bump dependencies/ })).toBeNull();
     // The open composer's last write on the way out does not bring the deleted Thread's draft back.
@@ -517,62 +520,24 @@ describe('task lifecycle', () => {
   });
 });
 
-describe('phone drawer', () => {
-  test('mounts its rows while closed once the page is idle, then keeps the list while closed: skipped, out of reach and unread', async () => {
-    const width = window.innerWidth;
-    onTestFinished(() => {
-      window.innerWidth = width;
-    });
-    window.innerWidth = 390;
-    const state = data.seed();
-    const base = state.tasks.find((t) => t.id === 't3')!;
-    for (let i = 0; i < 60; i++) state.tasks.push({ ...structuredClone(base), id: `more-${i}`, name: `More ${i}` });
-    vi.spyOn(data, 'seed').mockReturnValue(state);
-    onTestFinished(() => {
-      vi.restoreAllMocks();
-    });
-    const { user } = renderApp();
-    await screen.findByRole('heading', { level: 1, name: /^Needs you/ });
-    const toggle = screen.getByRole('button', { name: /^Show sidebar/ });
-    // Once the page is idle the closed drawer mounts the rows near the view, so the first opening only slides it in.
-    const listed = () => document.querySelectorAll('ul[aria-label="Unsettled threads"] [data-key]').length;
-    await waitFor(() => expect(listed()).toBeGreaterThan(0), { timeout: 3000 });
-    await user.click(toggle);
-    const drawer = await screen.findByRole('dialog', { name: 'Threads' });
-    const rows = () => drawer.querySelectorAll('ul[aria-label="Unsettled threads"] [data-key]').length;
-    // All of them are in the list; only the ones near the view are in the page.
-    await waitFor(() => expect(drawer.querySelectorAll('[data-key^="more-"]').length).toBeGreaterThan(10));
-    const all = rows();
-    expect(keysTaken()).toBe(true);
-    await user.click(within(drawer).getByRole('button', { name: /^Hide sidebar/ }));
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Threads' })).toBeNull());
-    expect(drawer.isConnected).toBe(true);
-    expect(drawer.closest('[inert]')).not.toBeNull();
-    // Closed, it is no open popup: the page's shortcuts work again.
+test('on a phone the logo of a thread opens the list, which draws only the rows near its view and leaves the keys free', async () => {
+  wide(390, 844);
+  const state = data.seed();
+  const base = state.tasks.find((t) => t.id === 't3')!;
+  for (let i = 0; i < 60; i++) state.tasks.push({ ...structuredClone(base), id: `more-${i}`, name: `More ${i}` });
+  vi.spyOn(data, 'seed').mockReturnValue(state);
+  onTestFinished(() => vi.restoreAllMocks());
+  const { user } = renderApp('#task=t8');
+  await screen.findByRole('region', { name: 'Conversation' });
+  const listed = () => onScreen('ul[aria-label="Unsettled threads"] [data-key]').length;
+  for (let i = 0; i < 2; i++) {
+    expect(listed()).toBe(0);
+    await user.click(await screen.findByRole('button', { name: /^Home, \d+ need you$/ }));
+    await waitFor(() => expect(listed()).toBeGreaterThan(10));
+    expect(listed()).toBeLessThan(80);
+    // It is a page, no open popup: the shortcuts of the page work.
     expect(keysTaken()).toBe(false);
-    expect(rows()).toBe(all);
-    await user.click(toggle);
-    expect(await screen.findByRole('dialog', { name: 'Threads' })).toBe(drawer);
-    expect(drawer.closest('[inert], [aria-hidden]')).toBeNull();
-  });
-
-  test('Esc closes it every time and focus goes back to its toggle', async () => {
-    const width = window.innerWidth;
-    onTestFinished(() => {
-      window.innerWidth = width;
-    });
-    window.innerWidth = 390;
-    const { user } = renderApp();
-    await screen.findByRole('heading', { level: 1, name: /^Needs you/ });
-    const toggle = screen.getByRole('button', { name: /^Show sidebar/ });
-    for (let i = 0; i < 3; i++) {
-      await user.click(toggle);
-      const drawer = await screen.findByRole('dialog', { name: 'Threads' });
-      // The drawer holds focus, not its Hide button: a tip shown there would take the first Esc.
-      await waitFor(() => expect(document.activeElement).toBe(drawer));
-      await user.keyboard('{Escape}');
-      await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Threads' })).toBeNull());
-      await waitFor(() => expect(document.activeElement).toBe(toggle));
-    }
-  });
+    await user.click(taskRow('t8')!);
+    await screen.findByRole('region', { name: 'Conversation' });
+  }
 });

@@ -1,18 +1,9 @@
-import { Suspense, useMemo, useState, type ReactNode, type RefObject } from 'react';
+import { useMemo, useState, type ReactNode, type RefObject } from 'react';
 import { Conversation, Notice, Welcome } from '@nodaic/chat';
 import { Code, Link } from '@nodaic/ui';
 import { MessageSquareText, ShieldX } from 'lucide-react';
 import { useApi } from '../../ApiContext';
-import {
-  LIVE,
-  newRequestId,
-  readOnly,
-  type Item,
-  type Project,
-  type SessionDetail,
-  type SessionSummary,
-  type Subagent,
-} from '../../api';
+import { LIVE, newRequestId, readOnly, type Item, type Project, type SessionDetail, type Subagent } from '../../api';
 import { cn } from '../../lib/cn';
 import { UNKNOWN_FAILURE_SENTENCE } from '../../lib/failure';
 import { WAITING, waitingWhy } from '../../lib/tasks';
@@ -24,7 +15,7 @@ import { HandoffCard, InterruptedCard } from '../Handoff';
 import { HistoryAnchor } from '../HistoryAnchor';
 import { HistoryStatus } from '../HistoryStatus';
 import { QuoteBar } from '../QuoteBar';
-import { RewindHold, RewindPanel } from '../Rewind';
+import { RewindHold } from '../Rewind';
 import { Transcript } from '../Transcript';
 import { PlainConversation, Told } from '../Undrawn';
 import { Contained, VisualBoundary } from '../VisualBoundary';
@@ -44,13 +35,11 @@ import { useTaskActions } from '../taskActions';
 import { Button } from '../ui/button';
 import type { ThreadPanelControl } from './useThreadPanel';
 import { OwnMessagesRail } from './OwnMessagesRail';
-import type { useBranchAndRewind } from './useBranchAndRewind';
-import type { useEditResend } from './useEditResend';
+import type { useOwnQuestion } from './useOwnQuestion';
 import type { useStopCause } from './useStopCause';
 import type { TaskHistory } from './useTaskHistory';
 import { lazyAgain } from '../../lib/lazyAgain';
 
-const ForkPicker = lazyAgain(() => import('../Fork').then((m) => ({ default: m.ForkPicker })));
 const SubagentView = lazyAgain(() => import('../SubagentView').then((m) => ({ default: m.SubagentView })));
 
 /**
@@ -104,10 +93,9 @@ interface TaskConversationProps {
   noGit: Project['no_git'];
   answering: boolean;
   control: ThreadPanelControl;
-  branching: ReturnType<typeof useBranchAndRewind>;
-  editResend: ReturnType<typeof useEditResend>;
+  /** What the owner started on one of their messages: Rewind, Branch or Edit. */
+  question: ReturnType<typeof useOwnQuestion>;
   stopCause: ReturnType<typeof useStopCause>;
-  onSessionUpdate: (s: SessionSummary) => void;
   /** Puts the start of a reply in the composer: why the owner denied the request that ended the turn, or a quote. */
   onExplain: (text: string, how?: Fill['how']) => void;
   /** The composer asks for a secret: no quote goes there. */
@@ -123,11 +111,12 @@ interface TaskConversationProps {
 
 /** The conversation, and the bar at selected text. */
 export function TaskConversation(props: Readonly<TaskConversationProps>) {
-  const { session, viewed, scrollerRef, answering, editResend, secretAsked, onExplain } = props;
+  const { session, viewed, scrollerRef, answering, question, secretAsked, onExplain } = props;
   // Where text selected in a reply can go (QuoteBar): the message box, and the open conversation as a side question.
-  const canQuote = !viewed && session.stage !== 'archived' && !secretAsked;
+  const canQuote =
+    !viewed && session.stage !== 'archived' && !secretAsked && (!question.own || question.own.kind === 'edit');
   const canAskAside =
-    canQuote && !readOnly(session) && !!session.capabilities.aside && session.open && !answering && !editResend.editing;
+    canQuote && !readOnly(session) && !!session.capabilities.aside && session.open && !answering && !question.own;
   return (
     // 8px below the bar before the conversation clips, so scrolled content never runs into the header.
     <div className="relative mt-2 flex min-h-0 flex-1 flex-col">
@@ -175,10 +164,8 @@ function Messages({
   noGit,
   answering,
   control: { openTurnChanges, openChanges },
-  branching: { fork, chooseFork, closeFork, rewindAt, chooseRewind, closeRewind },
-  editResend: { chooseEdit, editError },
+  question,
   stopCause: { cutCall, why, failureDetail, transcriptItems },
-  onSessionUpdate,
   onExplain,
   onFault,
   dock,
@@ -377,7 +364,7 @@ function Messages({
                     !session.queued &&
                     !session.subagents_running &&
                     !session.background_tasks_running
-                      ? chooseFork
+                      ? question.branch
                       : undefined
                   }
                   onRewind={
@@ -392,10 +379,11 @@ function Messages({
                     !session.queued &&
                     !session.subagents_running &&
                     !session.background_tasks_running
-                      ? chooseRewind
+                      ? question.rewind
                       : undefined
                   }
-                  onEdit={chooseEdit}
+                  onEdit={question.edit}
+                  cut={question.cut}
                   editBlocked={editBlocked(session, {
                     live,
                     answering,
@@ -406,34 +394,11 @@ function Messages({
             </LiveStep>
           </LivePlace>
         </HistoryAnchor>
-        {rewindAt && active && connected && (
-          <RewindPanel
-            session={session}
-            userItemId={rewindAt.userItemId}
-            anchor={rewindAt.anchor}
-            onClose={closeRewind}
-          />
-        )}
         {session.rewind && <RewindHold session={session} />}
-        {editError && (
+        {question.error && (
           <Note tone="error" role="alert">
-            {editError}
+            {question.error}
           </Note>
-        )}
-        {fork && active && connected && (
-          <Suspense fallback={null}>
-            <ForkPicker
-              session={session}
-              userItemId={fork.userItemId}
-              anchor={fork.anchor}
-              onClose={closeFork}
-              onForked={(result) => {
-                closeFork();
-                onSessionUpdate(result);
-                actions.select(result.id);
-              }}
-            />
-          </Suspense>
         )}
         {session.history_after && (
           <output className="flex items-center gap-2 text-caption text-muted">

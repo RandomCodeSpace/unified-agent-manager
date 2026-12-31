@@ -10,16 +10,20 @@ import {
   askArgs,
   conversation,
   expect,
+  homeButton,
   openHome,
+  openProjects,
   send,
   startThread,
+  tally,
   test,
+  threadList,
   threadState,
   toPhone,
   type Model,
   panel,
 } from './harness';
-import { addMockModels, autopilotOn, keepSettings, openSettings } from './settings-helpers';
+import { addMockModels, autopilotOn, keepSettings, openSettings, settingsPages } from './settings-helpers';
 import { changeList, changeRow, diffLine, startWorktreeThread, commandStatus, typeCommand } from './workspace-helpers';
 
 const PHONE = { width: 390, height: 844 };
@@ -135,7 +139,7 @@ async function threadWithChanges(
 test.describe('to a finger', () => {
   test.use({ hasTouch: true });
 
-  test('Home, the sidebar and a Thread with a question react on 44x44, keep an edge in forced colours and pass axe-core', async ({
+  test('Home, its projects and a Thread with a question react on 44x44, keep an edge in forced colours and pass axe-core', async ({
     page,
     project,
     model,
@@ -147,13 +151,15 @@ test.describe('to a finger', () => {
     await accessible(page, page.locator('body'));
 
     await openHome(page);
-    await expect(page.getByRole('region', { name: 'Needs you' })).toBeVisible();
-    await accessible(page, page.locator('body'));
-    await page.getByRole('button', { name: /^Show sidebar/ }).tap();
-    const drawer = page.getByRole('dialog', { name: 'Threads' });
     // Other cases of the worker may have left Threads that wait, too.
-    await expect(drawer.getByRole('button', { name: /^[1-9]\d* needs? you$/ })).toBeVisible();
-    await usable(page, drawer);
+    await expect(tally(page, 'need you')).toBeVisible();
+    await expect(
+      threadList(page)
+        .getByRole('button', { name: /^Answer: / })
+        .first(),
+    ).toBeVisible();
+    await accessible(page, page.locator('body'));
+    await usable(page, await openProjects(page));
   });
 
   test('a Thread with changes, its actions, its diff and its queue react on 44x44, keep an edge in forced colours and pass axe-core', async ({
@@ -229,13 +235,13 @@ test.describe('to a finger', () => {
       await terminal.getByRole('button', { name: 'Close terminal' }).tap();
       await expect(terminal).toBeHidden();
 
-      await page.getByRole('button', { name: /^Show sidebar/ }).tap();
-      const drawer = page.getByRole('dialog', { name: 'Threads' });
+      await homeButton(page).tap();
+      const list = threadList(page);
       await expect(
-        drawer.getByRole('button', { name: 'Child threads of Port coordinator', expanded: true }),
+        list.getByRole('button', { name: 'Child threads of Port coordinator', expanded: true }),
       ).toBeVisible();
-      await accessible(page, drawer);
-      // Two models with names of one length: their tips stand one above the other.
+      await accessible(page, list);
+      // Two models with names of one length: their rows stand one above the other.
       const pair = ['pair-a', 'pair-b'];
       await addMockModels(
         uam,
@@ -250,11 +256,14 @@ test.describe('to a finger', () => {
           name: id,
           prompt: 'count another model',
         });
-      // No price for the mock's model, so the foot offers Add prices beside Estimates.
-      await drawer.getByRole('button', { name: /^Usage/ }).tap();
-      const usage = page.getByRole('dialog', { name: 'Usage' });
-      await expect(usage.getByRole('link', { name: 'Add prices' })).toBeVisible();
-      for (const id of pair) await expect(usage.getByRole('button', { name: `About ${id} token split` })).toBeVisible();
+      // No price for the mock's model, so the page and its row offer to add one.
+      await list.getByRole('button', { name: /^Usage/ }).tap();
+      const usage = page.getByRole('region', { name: 'Usage' });
+      await expect(usage.getByRole('link', { name: 'token prices' })).toBeVisible();
+      for (const id of pair) {
+        await expect(usage.getByRole('img', { name: new RegExp(`^${id} token split: `) })).toBeVisible();
+        await expect(usage.getByRole('button', { name: new RegExp(`^Add prices for .*${id}`) })).toBeVisible();
+      }
       await accessible(page, usage);
     } finally {
       await restore();
@@ -319,17 +328,17 @@ test.describe('to a finger', () => {
     await expect(threadState(page, 'Finished')).toBeVisible();
     await page.setViewportSize(PHONE);
     await page.goto('/#settings');
-    const settings = page.getByRole('dialog', { name: 'Settings' });
-    const nav = page.getByRole('navigation', { name: 'Settings sections' });
+    const settings = page.getByRole('main');
+    const nav = settingsPages(page);
     await expect(nav).toBeVisible();
     await accessible(page, settings);
-    for (const label of ['Conversation', 'Projects & worktrees', 'Custom providers', 'Appearance & notifications']) {
+    for (const label of ['Conversation', 'Projects and worktrees', 'Models', 'Appearance']) {
       await openSettings(page, label);
       const back = page.getByRole('button', { name: 'All settings' });
       await expect(back).toBeVisible();
-      if (label === 'Projects & worktrees') {
+      if (label === 'Projects and worktrees') {
         await expect(settings.getByRole('button', { name: /^Clean up merged/ })).toBeVisible();
-        // On a wider phone the clean-up shares a row with the counts, right under the help beside the heading.
+        // On a wider phone the clean-up shares a row with the heading and its help.
         await page.setViewportSize({ width: 430, height: 932 });
         await usable(page, settings);
         await page.setViewportSize(PHONE);
@@ -526,6 +535,15 @@ test.describe('offline on a phone', () => {
     await startThread(page, project, 'say hello');
     await expect(threadState(page, 'Finished')).toBeVisible();
     await page.setViewportSize(PHONE);
+    // The code of Settings comes with its first opening, which needs the connection.
+    const openFromList = async () => {
+      if (!(await threadList(page).isVisible())) await homeButton(page).click();
+      await threadList(page).getByRole('button', { name: 'Settings', exact: true }).click();
+      await expect(settingsPages(page)).toBeVisible();
+    };
+    await openFromList();
+    await page.keyboard.press('Escape');
+    await expect(settingsPages(page)).toBeHidden();
     await page.context().setOffline(true);
     try {
       const banner = page.getByRole('main').getByRole('status').filter({ hasText: 'Work continues' });
@@ -536,32 +554,16 @@ test.describe('offline on a phone', () => {
         bottom: el.getBoundingClientRect().bottom,
       }));
       expect(box.lines).toBe(1);
-      await page.getByRole('button', { name: /^Show sidebar/ }).click();
-      await page
-        .getByRole('dialog', { name: 'Threads' })
-        .getByRole('button', { name: 'Settings', exact: true })
-        .click();
-      const sheet = page.getByRole('dialog', { name: 'Settings' });
-      await expect(sheet).toBeVisible();
-      const warning = sheet.getByRole('status').getByText(/^(Reconnecting|Offline, retrying)\. Work continues\.$/);
-      await expect(warning).toBeInViewport({ ratio: 1 });
+      // Settings is a page above the same line, which stands at the foot.
+      await openFromList();
       await expect(page).toHaveURL(/#settings$/);
-      // The sheet slides in. Its connection line keeps its place at the top throughout.
-      const offset = () =>
-        warning.evaluate((el) => {
-          const r = el.getBoundingClientRect();
-          const frame = el.closest('[role="dialog"]')!.getBoundingClientRect();
-          return { top: Math.round(r.top - frame.top), lines: el.getClientRects().length };
-        });
-      const before = await offset();
-      await sheet.evaluate((el) => Promise.allSettled(el.getAnimations().map((animation) => animation.finished)));
-      expect(await offset()).toEqual(before);
-      expect(before.lines).toBe(1);
-      expect(before.top).toBeLessThan(28);
-      await expect(warning).toBeInViewport({ ratio: 1 });
+      await expect(short).toBeInViewport({ ratio: 1 });
+      expect(await short.evaluate((el) => el.getClientRects().length)).toBe(1);
+      const list = (await settingsPages(page).boundingBox())!;
+      expect(await short.evaluate((el) => el.getBoundingClientRect().top)).toBeGreaterThanOrEqual(list.y + list.height);
       // A wider window keeps the whole sentence.
       await page.keyboard.press('Escape');
-      await expect(sheet).toBeHidden();
+      await expect(settingsPages(page)).toBeHidden();
       await page.setViewportSize({ width: 1280, height: 900 });
       await expect(
         banner.getByText(/(Connection lost, reconnecting|Offline, retrying)\. Work continues on the server\.$/),

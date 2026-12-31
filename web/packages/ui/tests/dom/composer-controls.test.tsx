@@ -24,6 +24,7 @@ import {
   checked,
   wordsOf,
 } from './render';
+import { pageRow } from './settings-page';
 
 const box = () => within(composer().form!);
 const sendButton = (name: string | RegExp) => box().getByRole('button', { name });
@@ -48,12 +49,7 @@ describe('settings in the toolbar', () => {
     expect(menu.queryByRole('option', { name: /GPT-5 mini/ })).toBeNull();
     expect(menu.getByText(/^1 hidden model/)).toBeTruthy();
     await user.click(menu.getByRole('button', { name: 'Manage' }));
-    expect(await screen.findByRole('heading', { level: 1, name: 'Settings' })).toBeTruthy();
-    expect(
-      within(screen.getByRole('navigation', { name: 'Settings sections' }))
-        .getByRole('button', { name: 'Models', exact: true })
-        .getAttribute('aria-current'),
-    ).toBe('page');
+    expect((await pageRow('Models')).getAttribute('aria-current')).toBe('page');
   });
 
   test('a Thread on a model you hid keeps it in the menu and says so beside it', async () => {
@@ -68,11 +64,7 @@ describe('settings in the toolbar', () => {
       within(menu.getByRole('group', { name: 'Fusion' })).getByText(/^You hid this model in Settings\./),
     ).toBeTruthy();
     await user.click(menu.getByRole('button', { name: 'Manage' }));
-    expect(
-      within(await screen.findByRole('navigation', { name: 'Settings sections' }))
-        .getByRole('button', { name: 'Models', exact: true })
-        .getAttribute('aria-current'),
-    ).toBe('page');
+    expect((await pageRow('Models')).getAttribute('aria-current')).toBe('page');
   });
 
   test('choosing a model on an idle task saves it on the task', async () => {

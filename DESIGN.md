@@ -61,14 +61,36 @@ it. At the end of the second line stand the bar of the todos with "3 of 8" and t
 logos of two models at most. A title that needs you or is new is heavier. No state,
 hover or action moves the text of a row or changes its height.
 
-A line above the list counts the Threads that need you and that work. A press on a
-count shows only these.
+A line above the list starts with **Home**, always at the same place, and counts the
+Threads that need you and that work. A press on a count shows only these.
 
 A Thread and the Threads it started are one card. Its head has the bar with one part
 for each child, and each child is one line of 32px with its reason. Pinned Threads
 lie in a tray of their own tone. A line is 44px high for a finger.
 
 [[guide/threads#Sidebar]] · [[guide/threads#States shown for each session]] · [[guide/threads#Since you left]]
+
+## Home and Search
+
+Home is the same list in the full width. Each row keeps its place, its height and its two
+lines as a Thread opens and as Home comes back: Home only adds what stands to the right of
+the edge of the sidebar. In each row that is, from the left, the reason in full on two
+lines, then what you can do or the bar of the todos, then the changes. Hover and focus go
+over the full width, so the eye keeps the row.
+
+- An answer stands in the row only while the row shows all of the request. A longer or a
+  stranger one has **Review**, which opens the Thread. **Allow once** is blue only for a
+  command without a risk.
+- After an answer its word stands at the place of the buttons, and the row stays until the
+  pointer leaves it. So the next press never meets another Thread.
+- A question before work goes away opens in the row itself.
+- The search has no window. It filters the list where it is, and its field stands where the
+  button was that opened it.
+- A count above the list, the search and a Project are filters of this one list. Home has no
+  second list of the same Threads.
+- On a phone Home is one column with the buttons under the words, and there is no sidebar.
+
+[[guide/threads#Home]] · [[guide/threads#Search]] · [[guide/threads#Settle suggestion]]
 
 ## Thread header
 
@@ -94,6 +116,12 @@ Yes is blue, but not for a command that deletes, changes rights or goes outside.
 wider yes is short, and the note says all that it allows. More requests have one line
 each, and the next one opens at the same place after an answer. In the conversation, a
 request has a line only after its answer.
+
+A question that you start yourself has the same form: Rewind, Edit, Branch and Ask aside.
+Its head is quiet and has no dot, because nothing works and nobody waits. Yes says how
+much changes, for example "Rewind 1 message and 3 files", and it is red only if something
+is lost. In the conversation, a red line shows where it is cut, and all below it is pale.
+Cancel and Escape change nothing, and the draft of before comes back.
 
 [[guide/conversation#Composer layout]] · [[guide/conversation#Prompt delivery]] · [[guide/threads#Stop turn]]
 
@@ -140,6 +168,10 @@ failed, then what runs, then the ended ones in a fold. All rows have their mark 
 the logo of its model with a still badge: running, finished, failed, stopped or
 waiting for you. So many agents cost no more than one. Past the first minute a time
 has no seconds. A reason stands at one place only.
+
+The pipeline opens in its row, as a light card: the job that failed first, then those
+that did not end, then the others. The buttons stand below the jobs, and what comes later
+stands below the buttons, so that they do not move.
 
 Todos have four marks: a green check for done, the teal dot and a strong title for
 each one that runs, a crossed ring for one that waits, with the reason under it, and
@@ -203,8 +235,16 @@ place of the button, with the safe answer where the press was.
 Labels and help write UAM in letters. The mark is for the logo and for what
 UAM itself says or does in a conversation.
 
-A page has the settings of one topic and does not repeat its title or its
-group. In the list of a phone, the second line of a page is its state in at
-most about 40 characters, or it is absent.
+Settings is a page beside the list of threads, not a dialog. Its list has all
+pages in one order; what needs the owner is said there in words. In the list
+of a phone, the second line of a page is its state in at most about 40
+characters, or it is absent.
+
+A row has the name of the setting, one line on what it does, its complete rule
+behind **More**, and its control. What became of a change is said at the row:
+saved with **Undo**, or refused with the reason and **Try again**. A form opens
+under its row, and a question before a loss opens in it and names what is lost.
+What can act without the owner, or with their rights, is together under **High
+risk**.
 
 [[guide/settings]] · [[guide/approvals-and-safety#Terminal]]

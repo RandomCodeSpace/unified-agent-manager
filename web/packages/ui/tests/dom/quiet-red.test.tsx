@@ -3,67 +3,57 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { expect, onTestFinished, test, vi } from 'vitest';
 import { api } from '../../src/api';
-import { isBehind, isFilled, isRed } from './look';
-import { openMenu, openTask, renderApp } from './render';
+import { isBehind, isRed, weightOf } from './look';
+import { openMenu, openTask } from './render';
+import { openSettings, toPage } from './settings-page';
 
-const openPage = (user: ReturnType<typeof renderApp>['user'], label: string) =>
-  user.click(screen.getByRole('button', { name: label, exact: true }));
 /** What the red buttons on screen say. */
 const redButtons = () =>
   screen
     .getAllByRole('button')
-    .filter((b) => isRed(b) && !isBehind(b))
+    .filter((b) => isRed(b) && !isBehind(b) && !b.closest('nav'))
     .map((b) => b.getAttribute('aria-label') ?? b.textContent);
 
-test('Permissions: a button that removes, unlinks or signs out is not red until its confirm step', async () => {
-  const { user } = renderApp('?mismatch=1#settings');
-  await screen.findByRole('heading', { level: 1, name: 'Settings' });
+test('Permissions: a button that removes, unlinks or signs out is not red until its question', async () => {
+  const { user } = await openSettings('Accounts', '?mismatch=1');
   await api.updateWebSettings({
     trusted_domains: ['cdn.example.com'],
     output_styles: [{ name: 'Terse', text: 'Be brief.' }],
     commit_prompt: 'Short.',
   });
-  for (const [label, name] of [
-    ['GitHub Copilot', 'Sign out'],
-    ['GitHub Copilot', 'Change account'],
-    ['Projects & worktrees', /^Remove worktree /],
-    ['Custom providers', /^Remove provider /],
-    ['Output styles', 'Remove Terse'],
-    ['UAM and access', 'Remove cdn.example.com'],
-    ['Commits & pull requests', 'Reset to default'],
+  for (const [page, name] of [
+    ['Accounts', 'Sign out…'],
+    ['Accounts', 'Change account…'],
+    ['Projects and worktrees', /^Remove worktree /],
+    ['Models', /^Remove openrouter/],
+    ['New threads', 'Remove Terse'],
+    ['Access', 'Remove cdn.example.com'],
   ] as const) {
-    await openPage(user, label);
+    await toPage(user, page);
     await waitFor(() => expect(screen.getAllByRole('button', { name }).length).toBeGreaterThan(0));
-    expect(redButtons(), label).toEqual([]);
-    expect(screen.getAllByRole('button', { name }).filter(isFilled), `${name}`).toEqual([]);
+    expect(redButtons(), page).toEqual([]);
+    expect(new Set(screen.getAllByRole('button', { name }).map(weightOf)), `${name}`).toEqual(new Set(['neutral']));
   }
-  await openPage(user, 'GitHub Copilot');
-  await user.click(await screen.findByRole('button', { name: 'Sign out' }));
-  const confirm = within(await screen.findByRole('alertdialog'));
-  expect(confirm.getAllByRole('button').filter(isRed)).toHaveLength(1);
+  await toPage(user, 'Accounts');
+  await user.click(await screen.findByRole('button', { name: 'Sign out…' }));
+  expect(redButtons()).toEqual(['Sign out']);
 });
 
-test('Permissions: Log out, Sign out all other browsers and Make a new access token are quiet until their confirm step', async () => {
+test('Permissions: Log out, Sign out all others and Make a new token are quiet until their question', async () => {
   vi.spyOn(api, 'auth').mockResolvedValue({ authenticated: true, required: true });
   onTestFinished(() => void vi.restoreAllMocks());
-  const { user } = renderApp('#settings');
-  await screen.findByRole('heading', { level: 1, name: 'Settings' });
-  await openPage(user, 'UAM and access');
-  for (const name of ['Log out', 'Sign out all other browsers', 'Make a new access token']) {
+  const { user } = await openSettings('Access');
+  for (const name of ['Log out', 'Sign out all others…', 'Make a new token…']) {
     const button = await screen.findByRole('button', { name });
-    expect(isRed(button) || isFilled(button), name).toBe(false);
+    expect([isRed(button), weightOf(button)], name).toEqual([false, 'neutral']);
   }
-  await user.click(screen.getByRole('button', { name: 'Sign out all other browsers' }));
-  const confirm = within(await screen.findByRole('alertdialog'));
-  expect(confirm.getAllByRole('button').filter(isRed)).toHaveLength(1);
+  await user.click(screen.getByRole('button', { name: 'Sign out all others…' }));
+  expect(redButtons()).toHaveLength(1);
 });
 
 test('a menu’s Delete is as quiet as the entries beside it; its confirm step is red', async () => {
-  const { user } = renderApp('#settings');
-  await screen.findByRole('heading', { level: 1, name: 'Settings' });
-  await openPage(user, 'Archived');
-  await screen.findByRole('list', { name: 'Archived threads' });
-  const menu = await openMenu(user, 'Actions for Pin GitHub Actions to Node 24');
+  const { user } = await openSettings('Archived threads');
+  const menu = await openMenu(user, 'More actions for Pin GitHub Actions to Node 24');
   expect(menu.getAllByRole('menuitem').filter(isRed)).toEqual([]);
   await user.click(menu.getByRole('menuitem', { name: 'Delete' }));
   const confirm = within(await screen.findByRole('alertdialog'));

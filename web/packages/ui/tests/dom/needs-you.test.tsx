@@ -4,7 +4,17 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import * as data from '../../src/mock/data';
 import { isChosen, lineCount, rowWeight } from './look';
-import { openSearch, renderApp, seedUnread, sidebar, taskRow, threadRow, type User } from './render';
+import {
+  openProjects,
+  openSearch,
+  renderApp,
+  sectionRows,
+  seedUnread,
+  sidebar,
+  taskRow,
+  threadRow,
+  type User,
+} from './render';
 
 const row = (id: string) => within(threadRow(id));
 /** The states that have a reason on the row. */
@@ -34,7 +44,7 @@ describe('the Task list', () => {
     // Finished and unread also holds t-chart, the chart demo (mock/charts.ts), and t21, which called an MCP server's tools;
     // Working holds t22, whose subagents still run after its turn.
     seedUnread();
-    const { user } = renderApp();
+    const { user } = renderApp('#task=t10');
     const side = await sidebar();
     const list = side.getByRole('list', { name: 'Unsettled threads' });
     const you = within(list);
@@ -59,7 +69,7 @@ describe('the Task list', () => {
     // Unread, its title is semibold.
     expect(rowWeight(threadRow('t3'))).toBe('strong');
     // The attention count stays separate from threads that are working.
-    await waitFor(() => expect(document.title).toBe('(9) UAM · 4 working'));
+    await waitFor(() => expect(document.title).toBe('(9) UAM · 4 working - Bump dependencies'));
   });
 
   test('a collapsed parent keeps attention visible and opens on a search selection across projects', async () => {
@@ -68,17 +78,18 @@ describe('the Task list', () => {
     child.project_id = 'p2';
     child.state = 'awaiting_answer';
     vi.spyOn(data, 'seed').mockReturnValue(state);
-    const { user } = renderApp();
+    const { user } = renderApp('#task=t10');
     const side = await sidebar();
-    const fold = () => side.getByRole('button', { name: 'Child threads of Doctor: add terminal line' });
+    // The search takes the place of this list, so the button is another one after it.
+    const fold = () => screen.getByRole('button', { name: 'Child threads of Doctor: add terminal line' });
     await user.click(fold());
     expect(fold().getAttribute('aria-expanded')).toBe('false');
     expect(within(taskRow('t3')!).getByText(/^1 needs you/)).toBeTruthy();
     expect(side.queryByRole('button', { name: /Bump GitHub Actions pins/ })).toBeNull();
-    const { box, dialog } = await openSearch(user);
+    const { box, page } = await openSearch(user);
     await user.type(box, 'Bump GitHub');
-    const matches = dialog.getByRole('list', { name: 'Child threads of Doctor: add terminal line' });
-    await user.click(within(matches).getByRole('button', { name: /Bump GitHub Actions pins/ }));
+    await waitFor(() => expect(sectionRows('Threads')).not.toEqual([]));
+    await user.click(page.getByRole('button', { name: /^Bump GitHub Actions pins/ }));
     await waitFor(() => expect(window.location.hash).toBe('#task=t4'));
     await waitFor(() => expect(fold().getAttribute('aria-expanded')).toBe('true'));
     const parent = taskRow('t3');
@@ -104,7 +115,7 @@ describe('the Task list', () => {
     child('t21');
     child('t17', { stage: 'settled', settled_at: state.tasks[0].updated_at });
     vi.spyOn(data, 'seed').mockReturnValue(state);
-    const { user } = renderApp();
+    const { user } = renderApp('#task=t10');
     const side = await sidebar();
     const card = side.getByRole('list', { name: 'Child threads of Doctor: add terminal line' });
     const head = taskRow('t3', card)!;
@@ -139,7 +150,7 @@ describe('the Task list', () => {
     const state = data.seed();
     state.tasks.find((t) => t.id === 't1')!.spawned_by = 't3';
     vi.spyOn(data, 'seed').mockReturnValue(state);
-    const { user } = renderApp();
+    const { user } = renderApp('#task=t10');
     const side = await sidebar();
     const says = () => within(taskRow('t3')!).getByText('1 failed, 1 working, 0 of 2 done');
     expect(says()).toBeTruthy();
@@ -163,14 +174,12 @@ describe('the Task list', () => {
     child('t16', settled);
     child('t6', settled); // Of the Project dotfiles.
     vi.spyOn(data, 'seed').mockReturnValue(state);
-    const { user } = renderApp();
-    const side = await sidebar();
+    const { user } = renderApp('#task=t10');
+    await sidebar();
     const done = () => taskRow('t3')!.textContent;
     expect(done()).toContain('2 of 3 done');
     expect(taskRow('t4')!.dataset.tone).toBeUndefined();
-    await user.click(side.getByRole('button', { name: 'Search threads' }));
-    await user.type(await screen.findByRole('searchbox', { name: 'Search threads' }), 'unified');
-    await user.keyboard('{Enter}{Escape}');
+    await user.click((await openProjects(user)).getByRole('button', { name: /^unified-agent-manager / }));
     await waitFor(() => expect(done()).toContain('1 of 2 done'));
   });
 
@@ -182,7 +191,7 @@ describe('the Task list', () => {
     );
     for (const id of ['t3', 't6']) state.tasks.find((t) => t.id === id)!.pinned = true;
     vi.spyOn(data, 'seed').mockReturnValue(state);
-    const { user } = renderApp();
+    const { user } = renderApp('#task=t10');
     const side = await sidebar();
     const pins = side.getByRole('list', { name: 'Pinned' });
     expect(pins.querySelectorAll('[data-key]')).toHaveLength(3);
@@ -223,19 +232,23 @@ describe('the Task list', () => {
     expect(tray.children).toHaveLength(3);
   });
 
-  test('a line above the list counts the threads that need you and that work; a press shows only these, and Overview opens Home', async () => {
+  test('a line above the list starts with Home, then counts the threads that need you and that work; a press on a count shows only these', async () => {
     const { user, unmount } = renderApp('#task=t3');
     const side = await sidebar();
     await waitFor(() => expect(header().textContent).toBe('Doctor: add terminal line'));
     await waitFor(() => expect(document.title).toBe('(9) UAM · 4 working - Doctor: add terminal line'));
     expect(side.getByRole('button', { name: 'Hide sidebar' }).textContent).toBe('');
     const tally = within(side.getByRole('group', { name: 'Show only' }));
+    expect(tally.getAllByRole('button').map((button) => button.textContent.trim())).toEqual([
+      'Home',
+      '9 need you',
+      '4 working',
+    ]);
     const you = tally.getByRole('button', { name: '9 need you' });
     const work = tally.getByRole('button', { name: '4 working' });
     const list = side.getByRole('list', { name: 'Unsettled threads' });
     const tones = () => new Set(Array.from(list.querySelectorAll<HTMLElement>('[data-key]'), (el) => el.dataset.tone));
     const shown = () => [...list.querySelectorAll('[data-key]')].length;
-    expect(tally.queryByRole('button', { name: 'Overview' })).toBeNull();
     expect(shown()).toBe(20);
 
     await user.click(you);
@@ -251,20 +264,24 @@ describe('the Task list', () => {
     // All threads again. How many of them stand in the page needs a layout: web/e2e/nav-sidebar.spec.ts counts them.
     await waitFor(() => expect(tones().size).toBeGreaterThan(2));
 
-    // Home has the same threads with what each waits for, and the sidebar stays.
+    // Home has the same list, with the same filter, and what each thread waits for.
     await user.click(you);
-    await user.click(tally.getByRole('button', { name: 'Overview' }));
-    await waitFor(() => expect(header().textContent).toBe('Needs you 9'));
+    await user.click(tally.getByRole('button', { name: 'Home' }));
+    await waitFor(() => expect(header().textContent).toBe('9 threads need you'));
     expect(window.location.hash).toBe('');
-    expect(screen.getByRole('navigation', { name: 'Threads' })).toBeTruthy();
+    expect(screen.getAllByRole('navigation', { name: 'Threads' })).toHaveLength(1);
     unmount();
-    // Only t10, which rests: nothing to count, so there is no line.
+    // Only t10, which rests: nothing to count, and Home is still there.
     const state = data.seed();
     state.tasks = state.tasks.filter((t) => t.id === 't10');
     vi.spyOn(data, 'seed').mockReturnValue(state);
-    renderApp();
+    renderApp('#task=t10');
     await screen.findByRole('button', { name: /^Bump dependencies/ });
-    expect(screen.queryByRole('group', { name: 'Show only' })).toBeNull();
+    expect(
+      within(screen.getByRole('group', { name: 'Show only' }))
+        .getAllByRole('button')
+        .map((button) => button.textContent.trim()),
+    ).toEqual(['Home']);
   });
 
   test('the last working thread finishing clears the count and the title together, and the list shows all threads again', async () => {
@@ -288,7 +305,7 @@ describe('the Task list', () => {
   });
 
   test('the header combines project filtering with Search and creation in one button', async () => {
-    renderApp();
+    renderApp('#task=t10');
     const side = await sidebar();
     const search = side.getByRole('button', { name: 'Search threads' });
     const bar = within(search.closest('header')!);
@@ -298,7 +315,7 @@ describe('the Task list', () => {
   });
 
   test('a Needs you row only says what it waits on; answering happens in the Task', async () => {
-    const { user } = renderApp();
+    const { user } = renderApp('#task=t10');
     await sidebar();
     for (const id of ['t17', 't6']) {
       expect(row(id).queryByRole('button', { name: /^(Answer|Reply…|Allow|Don’t allow|Don't allow)$/ })).toBeNull();
@@ -309,7 +326,7 @@ describe('the Task list', () => {
   });
 
   test('a thread has two lines: its title and its time, then why it is in its state, or its Project when it rests', async () => {
-    const { user } = renderApp();
+    const { user } = renderApp('#task=t10');
     const side = await sidebar();
     const rows = side
       .getByRole('list', { name: 'Unsettled threads' })
@@ -351,7 +368,7 @@ describe('the Task list', () => {
   });
 
   test('a Thread’s branch is in its tip only, its worktree’s rather than the Project folder’s', async () => {
-    const { user } = renderApp();
+    const { user } = renderApp('#task=t10');
     await sidebar();
     const worktree = taskRow('t15')!;
     expect(within(worktree).queryByText('uam/remove-unused-exports')).toBeNull();
@@ -368,7 +385,7 @@ describe('the Task list', () => {
     delete state.projects.find((p) => p.id === 'p1')!.branch;
     state.tasks.find((t) => t.id === 't19')!.branch = 'topic/off-default';
     vi.spyOn(data, 'seed').mockReturnValue(state);
-    const { user } = renderApp();
+    const { user } = renderApp('#task=t10');
     await sidebar();
     expect(row('t19').queryByText('topic/off-default')).toBeNull();
     expect(await tipOf(user, row('t19').getByRole('button', { name: /^Cross-compile/ }))).toContain(
@@ -378,7 +395,7 @@ describe('the Task list', () => {
 
   test('the reason has the tone of its state; what waits on the owner and what is unread has a semibold title, a read rested Thread a normal one', async () => {
     seedUnread();
-    const { user } = renderApp();
+    const { user } = renderApp('#task=t10');
     await sidebar();
     const tone = (id: string) => taskRow(id)!.dataset.tone;
     const weight = (id: string) => rowWeight(threadRow(id));
@@ -403,7 +420,7 @@ describe('the Task list', () => {
     const state = data.seed();
     for (const t of state.tasks) t.pinned = ['t6', 't17', 't21'].includes(t.id);
     vi.spyOn(data, 'seed').mockReturnValue(state);
-    renderApp();
+    renderApp('#task=t10');
     const side = await sidebar();
     const pins = within(side.getByRole('list', { name: 'Pinned' }));
     expect(pins.getByRole('button', { name: /^Sign the release archives unified-agent-manager / })).toBeTruthy();
@@ -412,7 +429,7 @@ describe('the Task list', () => {
   });
 
   test('the logo only hides and shows the sidebar: the working count is above the list, and on the rail', async () => {
-    const { user } = renderApp();
+    const { user } = renderApp('#task=t10');
     const side = await sidebar();
     const logo = side.getByRole('button', { name: 'Hide sidebar' });
     expect(logo.textContent).toBe('');
@@ -424,7 +441,7 @@ describe('the Task list', () => {
   });
 
   test('only the open thread has the selected background', async () => {
-    const { user } = renderApp();
+    const { user } = renderApp('#task=t10');
     const side = await sidebar();
     await user.click(row('t17').getByRole('button', { name: /^Set up the dependency lockfile/ }));
     await waitFor(() => expect(header().textContent).toBe('Set up the dependency lockfile'));
@@ -463,7 +480,7 @@ describe('the Task list', () => {
   });
 
   test('Alt+J, Alt+K and Alt+N still work while a tooltip is open', async () => {
-    const { user } = renderApp();
+    const { user } = renderApp('#task=t10');
     const side = await sidebar();
     const first = Array.from(side.getByRole('list', { name: 'Unsettled threads' }).querySelectorAll('[data-key]'))
       .find((el) => within(el as HTMLElement).queryByRole('img', { name: /^Needs (answer|permission),/ }))!

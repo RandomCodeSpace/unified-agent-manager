@@ -131,7 +131,7 @@ func TestWebCustomModelUnreadableKeyFailsClearly(t *testing.T) {
 	h := openWeb(t)
 	h.p.SetCustomModels([]agentapi.CustomModel{{Name: "acme", BaseURL: "https://llm.example/v1", ModelID: "coder", KeyError: "the saved API key cannot be used: the key file is missing; enter the key again"}})
 	err := h.conv.SetModel(context.Background(), "acme/coder", "", "default")
-	if err == nil || !strings.Contains(err.Error(), "saved key cannot be read") || !strings.Contains(err.Error(), "Custom providers") || strings.Contains(err.Error(), "environment variable") {
+	if err == nil || !strings.Contains(err.Error(), "saved key cannot be read") || !strings.Contains(err.Error(), "Settings → Models") || strings.Contains(err.Error(), "environment variable") {
 		t.Fatalf("SetModel = %v", err)
 	}
 	if len(h.fs.modelRequests) != 0 || len(h.fs.added) != 0 {

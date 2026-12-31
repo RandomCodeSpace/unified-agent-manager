@@ -13,6 +13,7 @@ import {
   threadState,
   toggleDetails,
   turnDetails,
+  homeButton,
 } from './harness';
 import { PNG } from './composer-helpers';
 import { yolo } from './transcript-helpers';
@@ -380,7 +381,7 @@ test('every file link is one chip that keeps the height of its line: in prose, a
   // On a phone a long name is cut in its middle, and a finger has 44px, with the line as high as before.
   await page.setViewportSize({ width: 390, height: 844 });
   // The sidebar leaves its column a moment after the window is narrow.
-  await expect(page.getByRole('button', { name: /^Show sidebar/ })).toBeVisible();
+  await expect(homeButton(page)).toBeVisible();
   const cut = line('The long one').getByRole('link');
   await expect(cut).toHaveText(long);
   // The end of the name stands whole, its start gives way, and the name stays on one line.

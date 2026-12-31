@@ -1,4 +1,4 @@
-import { ContextMenu, Count, MenuGroup, MenuSeparator, Tag, say } from '@nodaic/ui';
+import { ContextMenu, MenuGroup, MenuSeparator, Tag, say } from '@nodaic/ui';
 import { CheckCheck, RotateCw, X } from 'lucide-react';
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -28,8 +28,7 @@ import { ActionItems } from '../ui/actions';
 
 /**
  * The sidebar toggle (Ctrl/Cmd+B). In the sidebar header it hides the sidebar; at the start
- * of the main pane's header, once hidden, it brings it back. On a narrow screen it opens
- * and closes the drawer instead.
+ * of the rail, once hidden, it brings it back.
  */
 export function SidebarToggle({
   id,
@@ -37,7 +36,7 @@ export function SidebarToggle({
   onToggle,
   size = 'icon',
   inHeader = false,
-  count = 0,
+  phone = false,
   side,
   onSuggestSettle,
 }: Readonly<{
@@ -46,14 +45,15 @@ export function SidebarToggle({
   onToggle: () => void;
   size?: 'icon' | 'icon-md';
   inHeader?: boolean;
-  /** Tasks that need you, shown on the button (beside the logo in the sidebar header); hidden at zero. */ count?: number;
+  /** A phone has no sidebar: there the logo shows all threads. */
+  phone?: boolean;
   side?: TipSide;
   /** Gives the logo a right-click (long-press) menu, with no visible hint: Suggest auto settle, then a short line on what it started. */
   onSuggestSettle?: () => Promise<number>;
 }>) {
   const api = useApi();
   const { meta, refreshMeta } = useApp();
-  const label = (open ? 'Hide sidebar' : 'Show sidebar') + (count > 0 ? `, ${count} need you` : '');
+  const label = phone ? 'Show all threads' : open ? 'Hide sidebar' : 'Show sidebar';
   const [shell, setShell] = useState<HTMLSpanElement | null>(null);
   const metaService = meta?.service ?? null;
   const [fetchedService, setFetchedService] = useState<ServiceStatus | null>(null);
@@ -172,29 +172,27 @@ export function SidebarToggle({
     await runRestart(current, false, 'start');
   }
   const toggle = (
-    <Count count={count} tone="attention" label={false}>
-      <Tip
-        side={side}
-        label={
-          <>
-            <span className="block">UAM</span>
-            {label}
-            <span className="block text-muted">Ctrl+B</span>
-          </>
-        }
+    <Tip
+      side={side}
+      label={
+        <>
+          <span className="block">UAM</span>
+          {label}
+          {!phone && <span className="block text-muted">Ctrl+B</span>}
+        </>
+      }
+    >
+      <Button
+        id={id}
+        size={inHeader ? 'icon-md' : size}
+        aria-label={label}
+        aria-expanded={phone ? undefined : open}
+        aria-keyshortcuts={phone ? undefined : 'Control+B Meta+B'}
+        onClick={onToggle}
       >
-        <Button
-          id={id}
-          size={inHeader ? 'icon-md' : size}
-          aria-label={label}
-          aria-expanded={open}
-          aria-keyshortcuts="Control+B Meta+B"
-          onClick={onToggle}
-        >
-          <UamMark className="size-5 text-ink" />
-        </Button>
-      </Tip>
-    </Count>
+        <UamMark className="size-5 text-ink" />
+      </Button>
+    </Tip>
   );
   const canRestartMenu = !!service && !service.error;
   if (!onSuggestSettle && !canRestartMenu) return toggle;

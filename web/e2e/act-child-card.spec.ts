@@ -113,10 +113,10 @@ test.describe('with a touch pointer', () => {
     await page.goto(parent);
     await expect(conv.getByText('Child finished.')).toBeVisible();
     const line = conv.locator('[data-arrival]');
-    await expect(line).toHaveCount(0);
     await expect(conv.locator('[data-turn-end]')).toHaveCount(1);
     await expect(turnDetails(page)).toHaveAccessibleName(/Port helper finished/);
-    await toggleDetails(turnDetails(page));
+    // The details were open when the owner left, so they are open again.
+    await expect(turnDetails(page)).toHaveAttribute('aria-expanded', 'true');
     await expect(card.getByText('Completed', { exact: true })).toBeVisible();
     await expect(card.getByText('1 question answered')).toBeVisible();
     await expect(card.getByRole('button', { name: /^Answer/ })).toHaveCount(0);
@@ -130,6 +130,11 @@ test.describe('with a touch pointer', () => {
     await expect(line.locator('.nd-work-title')).toHaveText(/^Port helper\s*finished: Port noted\.$/);
     await expect(conv.getByText(WAKE, { exact: false })).toHaveCount(0);
     await expect(conv.getByRole('button', { name: 'Edit message' })).toHaveCount(1);
+    // Closed, all of the conversation is in view, and nothing offers a way to its end.
+    await toggleDetails(turnDetails(page));
+    await expect(card).toHaveCount(0);
+    await expect(line).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Go to the newest message' })).toHaveCount(0);
     // The agent still got the notes the transcript no longer draws.
     const woke = JSON.stringify(model.served().find((s) => s.fixture === `reply ${WAKE}`)!.request.messages);
     expect(woke).toContain('ended its turn: completed');

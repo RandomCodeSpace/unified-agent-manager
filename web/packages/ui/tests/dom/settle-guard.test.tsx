@@ -3,7 +3,8 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import { api, ApiError } from '../../src/api';
 import { useUnsavedGuard, type UnsavedTarget } from '../../src/lib/useUnsavedGuard';
 import * as data from '../../src/mock/data';
-import { renderApp, rowAction, sidebar, taskRow, type User } from './render';
+import { renderApp, rowAction, sidebar, taskRow, wide, type User } from './render';
+import { onScreen } from './look';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -31,7 +32,7 @@ function expectAnchoredTo(dialog: HTMLElement, id: string) {
 }
 
 /** Whether the Thread is in the list of the ones that are not settled. */
-const listed = (id: string) => !!taskRow(id, document.querySelector('ul[aria-label="Unsettled threads"]')!);
+const listed = (id: string) => !!taskRow(id, onScreen('ul[aria-label="Unsettled threads"]')[0]!);
 
 // In the mock, unified-agent-manager (p1) has 4 files not committed and 1 commit not pushed, and its Thread t15 runs in
 // its own worktree with 2 not committed and 3 not pushed; notes-site (p3) is clean. The mock refuses on those counts.
@@ -39,7 +40,7 @@ describe('settling or archiving with unsaved git work', () => {
   const files = data.seed().changes.p1.map((c) => c.path);
 
   test('a thread in its own worktree: the row says Settle…, asks at once beside the row with the counts, and Settle anyway settles', async () => {
-    const { user } = renderApp();
+    const { user } = renderApp('#task=t17');
     await sidebar();
     const stage = vi.spyOn(api, 'stage');
     // Its name ends with the points: a press asks first.
@@ -64,7 +65,7 @@ describe('settling or archiving with unsaved git work', () => {
   });
 
   test("a Thread in a shared folder: the folder's counts do not decide, the service's refusal opens the confirmation with its files", async () => {
-    const { user } = renderApp();
+    const { user } = renderApp('#task=t17');
     await sidebar();
     const stage = vi.spyOn(api, 'stage');
     // The folder's counts are not this Thread's changes: its name has no points.
@@ -90,7 +91,7 @@ describe('settling or archiving with unsaved git work', () => {
   });
 
   test('work the summary did not know yet: the refusal opens the confirmation beside the row, and Escape keeps the Thread active', async () => {
-    const { user } = renderApp();
+    const { user } = renderApp('#task=t17');
     await sidebar();
     const real = api.stage.bind(api);
     const stage = vi
@@ -114,7 +115,7 @@ describe('settling or archiving with unsaved git work', () => {
   });
 
   test('Cancel keeps the Thread active; a clean Thread settles with no question', async () => {
-    const { user } = renderApp();
+    const { user } = renderApp('#task=t17');
     await sidebar();
     await user.click(await rowAction(user, 't3', 'Settle'));
     const guard = within(await screen.findByRole('alertdialog', { name: 'Settle with unsaved work?' }));
@@ -162,6 +163,47 @@ describe('settling or archiving with unsaved git work', () => {
     await act(async () => result.current.guard.onConfirm());
     expect(asks).not.toHaveBeenCalled();
     expect(second).toHaveBeenCalledOnce();
+  });
+
+  test('on Home the question opens in the row of its thread, with the files, and the next one waits for it', async () => {
+    wide();
+    const { user } = renderApp();
+    await sidebar();
+    const stage = vi.spyOn(api, 'stage');
+    const question = (id: string) => within(taskRow(id)!.closest('li')!).findByRole('group');
+    // The service names the files of a shared folder in its refusal.
+    await user.click(await rowAction(user, 't3', 'Settle'));
+    const first = await question('t3');
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(first.textContent).toContain('4 files are not committed and 1 commit is not pushed.');
+    expect(
+      within(within(first).getByRole('list', { name: 'Not committed' }))
+        .getAllByRole('listitem')
+        .map((li) => li.textContent.replace(/, and.*/, '')),
+    ).toEqual(files.slice(0, 3));
+    await user.click(await rowAction(user, 't15', 'Settle…'));
+    expect(within(taskRow('t15')!.closest('li')!).queryByRole('group')).toBeNull();
+    await user.click(within(await question('t3')).getByRole('button', { name: 'Keep it' }));
+    // It keeps the Thread, and now the other one asks.
+    const second = await question('t15');
+    expect(listed('t3')).toBe(true);
+    expect(second.textContent).toContain('2 files are not committed and 3 commits are not pushed.');
+    await user.click(within(second).getByRole('button', { name: 'Settle anyway' }));
+    await waitFor(() => expect(listed('t15')).toBe(false));
+    expect(stage.mock.calls).toEqual([
+      ['t3', 'settle'],
+      ['t15', 'settle', { force: true }],
+    ]);
+  });
+
+  test('Open Changes in the row opens the changes of the thread', async () => {
+    wide();
+    const { user } = renderApp();
+    await sidebar();
+    await user.click(await rowAction(user, 't3', 'Settle'));
+    await user.click(await screen.findByRole('button', { name: 'Open Changes' }));
+    await waitFor(() => expect(window.location.hash).toBe('#task=t3'));
+    expect(await screen.findByRole('tab', { name: /^Changes/ })).toBeTruthy();
   });
 
   test("Archive from the Thread menu asks the same way, and Open Changes shows the Thread's changes", async () => {
@@ -253,7 +295,7 @@ describe('settling or archiving with unsaved git work', () => {
 
   test('two threads with work to lose, archived one after the other, each ask', async () => {
     const answer = heldChecks();
-    const { user } = renderApp();
+    const { user } = renderApp('#task=t17');
     await sidebar();
     const stage = vi.spyOn(api, 'stage');
     for (const id of ['t3', 't10']) await archiveRow(user, id);
@@ -279,7 +321,7 @@ describe('settling or archiving with unsaved git work', () => {
 
   test('a Ship that starts while the dry run of an Archive runs is asked about', async () => {
     const answer = heldChecks();
-    const { user, mock } = renderApp();
+    const { user, mock } = renderApp('#task=t17');
     await sidebar();
     const stage = vi.spyOn(api, 'stage');
     await archiveRow(user, 't10');
@@ -295,7 +337,7 @@ describe('settling or archiving with unsaved git work', () => {
     [0, /^UAM could not read what is not committed here\. Settling moves/, null],
     [3, /^UAM could not read all that is not committed here\. Settling moves/, 'At least 3 not committed'],
   ])('files that UAM could not read are no small number: %i', async (n, says, count) => {
-    const { user } = renderApp();
+    const { user } = renderApp('#task=t17');
     await sidebar();
     vi.spyOn(api, 'stage').mockRejectedValueOnce(
       new ApiError(409, 'unsaved work', {
@@ -315,7 +357,7 @@ describe('settling or archiving with unsaved git work', () => {
   });
 
   test('any other refusal is the notice line, not the confirmation', async () => {
-    const { user } = renderApp();
+    const { user } = renderApp('#task=t17');
     await sidebar();
     vi.spyOn(api, 'stage').mockRejectedValueOnce(new ApiError(409, 'stop the turn first'));
     await user.click(await rowAction(user, 't10', 'Settle'));

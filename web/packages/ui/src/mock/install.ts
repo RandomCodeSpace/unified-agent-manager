@@ -71,11 +71,14 @@ import { seedAsides } from './asides';
 import { seedUtility, utilityLog } from './utility';
 import { manyChanges } from './manyChanges';
 import { publishedPages } from './pages';
+import { ARRIVED, homeState, putHomeState } from './home';
 import { cleanPath } from '../lib/folders';
 import { tokenPriceFixture, tokenUsageFixture } from './token-usage';
 
 /** The settings PATCH takes that are not switches: a value, on by default, or always in the answer. */
 const VALUE_SETTINGS: ReadonlySet<string> = new Set([
+  'hidden_models',
+  'title_model',
   'default_project_dir',
   'token_prices',
   'send_default',
@@ -86,6 +89,7 @@ const VALUE_SETTINGS: ReadonlySet<string> = new Set([
   'suggest_replies',
   'suggest_settle',
   'compact_threshold',
+  'settle_check_minutes',
   'browser_port',
   'thread_limit',
   'spec_kit_constitution',
@@ -404,6 +408,7 @@ export function install(): {
     st.settings = { ...st.settings, spec_kit: true };
     st.tasks.push(specKit.seed(st.tasks.find((t) => t.id === 't10')!));
   }
+  putHomeState(st);
   const received: Received[] = [];
   // Each Task's kept asides, oldest first; a new one is kept and sent as the service does.
   const asides = seedAsides();
@@ -625,9 +630,9 @@ export function install(): {
   const reverts = revertsMock(() => st.changes);
   /** The files that are in no commit: the folder's for a Thread in its own worktree or with unsaved work, else its own. */
   const uncommittedOf = (t: MockTask): Uncommitted => {
-    const files = (st.changes[t.project_id] ?? []).filter(
-      (f) => t.worktree || t.git_pending?.uncommitted || f.by?.includes(t.id),
-    );
+    const files = (st.changes[t.project_id] ?? [])
+      .filter((f) => t.worktree || t.git_pending?.uncommitted || f.by?.includes(t.id))
+      .slice(0, t.git_pending?.uncommitted);
     return { total: files.length, files: files.slice(0, 200).map(({ path, status }) => ({ path, status })) };
   };
   // The commit panel's routes; a Task's files are the ones its edit tools name.
@@ -749,6 +754,12 @@ export function install(): {
         changed.add(t);
       }
   };
+  if (homeState() === 'arrives')
+    later(() => {
+      const t = st.tasks.find((one) => one.id === 't8')!;
+      t.interactions.push(ARRIVED);
+      touch(t, { pending: t.interactions.length, state: 'awaiting_permission' });
+    }, 2000);
   const pushItem = (t: MockTask, item: Item) => {
     const list = item.agent_id ? (t.agentItems[item.agent_id] ??= []) : t.items;
     const i = list.findIndex((x) => x.id === item.id);
@@ -1529,6 +1540,15 @@ export function install(): {
         st.settings = (value ? { ...rest, [key]: true } : rest) as Settings;
         broadcast('settings', { settings: st.settings });
       }
+      for (const key of ['hidden_models', 'title_model'] as const) {
+        if (body[key] === undefined) continue;
+        // As the service: only the providers that are named change, and an empty choice is absent.
+        const all = { ...st.settings[key], ...(body[key] as Record<string, string | string[]>) };
+        const { [key]: _, ...rest } = st.settings;
+        const chosen = Object.entries<string | string[]>(all).filter(([, choice]) => choice.length);
+        st.settings = chosen.length ? ({ ...rest, [key]: Object.fromEntries(chosen) } as Settings) : rest;
+        broadcast('settings', { settings: st.settings });
+      }
       if (typeof body.decision_model === 'string') {
         st.settings = { ...st.settings, decision_model: body.decision_model };
         broadcast('settings', { settings: st.settings });
@@ -1580,6 +1600,12 @@ export function install(): {
           return fail(400, 'compact_threshold must be 50 to 90');
         const { compact_threshold: _, ...rest } = st.settings;
         st.settings = t === null || t === 80 ? rest : { ...rest, compact_threshold: t };
+        broadcast('settings', { settings: st.settings });
+      }
+      if (body.settle_check_minutes !== undefined) {
+        const { settle_check_minutes: _, ...rest } = st.settings;
+        const minutes = body.settle_check_minutes as number | null;
+        st.settings = minutes ? { ...rest, settle_check_minutes: minutes } : rest;
         broadcast('settings', { settings: st.settings });
       }
       if (body.browser_port !== undefined) {

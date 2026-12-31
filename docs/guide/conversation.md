@@ -310,7 +310,9 @@ in the queue, and only some of them run during a turn.
 
 Ask a question without disturbing the work: `/btw What does that error mean?`
 The current model answers from the conversation, without tools. The agent never
-sees the question or the answer.
+sees the question or the answer. While you write it, the message box says **Ask aside**
+and has **Cancel**. Escape cancels too. A question that you cancel, or leave when you
+open another Thread, stays above the message box: **Put it back** gives it back to you.
 
 `/btw` alone opens the last answers of the Thread. The page **Asides** in the work column
 has all of them, by message. The **btw** mark below a reply opens it at the asides of that
@@ -350,7 +352,7 @@ turn. It is off when the message has another model, effort or context size, and
 its tooltip says so. With a limit of working Threads, the line also tells
 [[guide/threads#Threads that wait to start|why the message waits]].
 
-**Settings → Threads → Conversation → Enter while a thread is running** sets
+**Settings → Conversation → Enter while a thread is running** sets
 what Enter and Send do. The default is **Send now**. Ctrl+Enter (Cmd+Enter on a
 Mac) does the other. The arrow beside Send opens a menu with both.
 
@@ -375,7 +377,7 @@ The check gate runs your Project's tests after a turn that changed files, and
 sends the failures back to the agent. It works only in Threads in **Allow all**.
 
 1. Turn on **Settings → Features → Check gate**. It is off by default.
-2. Choose **Check commands** there and look at the command of each Project. UAM
+2. Open **Check command of each project** there and look at the commands. UAM
    suggests a test target of a Makefile, a test script of a package, or
    `go test ./...`. Without a command there is no check.
 
@@ -396,7 +398,7 @@ prompt** puts the last message back into the message box. Nothing is sent until
 you do it.
 
 **UAM continues some turns by itself.** This is on by default. To turn it off, use
-**Settings → Threads → Conversation → Retry failed turns**. UAM asks the agent to
+**Settings → Conversation → Retry failed turns**. UAM asks the agent to
 continue. It never sends a message again that the agent has. Messages that wait in
 the queue follow. The queue waits for you when it was paused before that turn, or
 when one of its messages may have arrived: the failed turn gave it back, and then
@@ -416,7 +418,7 @@ the time of the next try.
 - To continue at once, send a message.
 - **Stop**, a new message, settling, archiving and a reached budget end the wait. A
   restart of UAM does not end it.
-- The Thread does not count under **Needs you** and sends no notification. Its
+- The Thread does not count as one that needs you and sends no notification. Its
   creator, or the routine that started it, waits too. The time limit of a routine
   still applies.
 - With a limit of working Threads, the try can also
@@ -427,7 +429,7 @@ When UAM gives up, the Thread shows **Error**, you get the notification, and the
 queue stays paused. UAM gives up after the last try, when you are signed out, when
 compacting fails, or when the agent possibly has the retry already.
 
-**Fusion for a rate limit.** With Fusion, Copilot chooses the models itself. With **Settings → Threads → Conversation → Offer
+**Fusion for a rate limit.** With Fusion, Copilot chooses the models itself. With **Settings → Conversation → Offer
 Fusion when a model is rate-limited**, Copilot asks you if Fusion may finish the
 request. It is off by default. The question is **Fusion fallback**. The cost
 on Fusion can be different. This is a preview feature of Copilot. Open Threads get
@@ -443,8 +445,7 @@ stops it and tells the main agent. If the main agent waits, UAM starts a new tur
 
 UAM can suggest your next message in the empty message box. Press Right Arrow,
 or tap the arrow, to take it. Nothing is sent. The Utility model writes it, which
-costs credits. Turn it off with **Settings → Threads → Conversation → Suggest
-replies**.
+costs credits. Turn it off with **Settings → Conversation → Suggest replies**.
 
 ## Outcome line
 
@@ -455,8 +456,9 @@ Read the tests and the failed commands in the details of the turn's line.
 
 Continue from an earlier reply in a new Thread. The first Thread does not change.
 
-1. Open the menu of a finished reply. Choose **Branch from here**.
-2. Select a model.
+1. Open the menu of a finished reply. Choose **Branch from here**. The message box asks,
+   and names the reply that the new Thread starts after.
+2. Select a model, then **Branch thread**. **Cancel** or Escape changes nothing.
 3. Write in the new Thread. It waits for your first message.
 
 **The files are those of now, not of that reply.** Both Threads normally use the
@@ -468,13 +470,17 @@ branch**. **Dismiss** lets you start again. A Copilot session can remain.
 ## Rewind to before this prompt
 
 A rewind removes a message and everything after it. The Thread must be idle,
-with an empty queue. Choose it in the menu of the reply. UAM shows how many
-messages you lose.
+with an empty queue. Choose it in the menu of the reply.
 
+In the conversation, a red line shows where it is cut, and all that goes away is pale. The
+message box asks, and its red button says how much goes away, for example **Rewind 1
+message and 3 files**. Nothing changes until you press it. **Cancel** or Escape leaves all
+as it is, and the text that you wrote before is still in the message box.
+
+- **Conversation and files** also takes the files back. The list says for each file if it
+  goes back, comes back, or is new and goes away. A file that somebody changed after
+  Copilot stays. You cannot choose it when another active Thread uses the folder.
 - **Conversation only** does not change files.
-- **Conversation and files** also restores the files in the list. It does not
-  touch a file that somebody changed after Copilot. It is not available when
-  another active Thread uses the folder.
 
 **UAM can restore files before the conversation changes.** Look at the result of
 each file if a rewind stops in the middle. When UAM does not know the result, it
@@ -486,8 +492,10 @@ Credits that you spent stay spent.
 
 **Edit** on a message that started a turn puts it back into the message box.
 Change it and send. UAM first rewinds to before that message, then sends the new
-one. **Conversation only** is the default. You can also restore the files, as in
-[[#Rewind to before this prompt]]. Cancel brings back your draft.
+one. The button says how much goes away, for example **Rewind 1 message, then send**.
+**Conversation only** is the default. You can also restore the files, as in
+[[#Rewind to before this prompt]]. **Cancel** or Escape brings back your draft. If you
+changed the text, the change is there when you edit the message again.
 
 If sending fails after the rewind, the conversation is already shorter. Read the
 reason before you try again.

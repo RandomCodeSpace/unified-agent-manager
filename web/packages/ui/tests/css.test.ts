@@ -240,7 +240,7 @@ const LOOKS = [
     "the Thread header's bar is a flat 36px box",
   ],
   [
-    'components/Sidebar.tsx',
+    'components/sidebar/parts.tsx',
     /<header className=\{cn\(BAR_ROW[^>]*>\s*<div className="(?![^"]*(shadow-|bg-raised))[^"]*\bh-9\b/,
     "the sidebar's top row is flat on the rail, in the same 36px box",
   ],
@@ -272,7 +272,7 @@ const LOOKS = [
   [
     'components/settings/parts.tsx',
     /\bborder border-hairline bg-raised p-5\b/,
-    'a Settings section draws no card of its own inside the dialog',
+    'a page of Settings draws no card of its own',
     false,
   ],
   [
@@ -281,28 +281,8 @@ const LOOKS = [
     'a select is as wide as its longest option, from 160px to at most 320px',
   ],
   [
-    'components/settings/browser.tsx',
-    /<span aria-hidden="true" className="sm:hidden"> ?System ?<\/span><span className="max-sm:sr-only">\{label\}<\/span>/,
-    'Motion reads System on a phone, where four segments share the width, and keeps the name Match system',
-  ],
-  [
-    'components/SettingsNav.tsx',
-    /<ScrollArea\s+ref=\{area\}\s+label="All pages"\s+fade\b/,
-    'the Settings rail fades at its foot while pages are below',
-  ],
-  [
-    'components/Home.tsx',
-    /<div className="flex min-w-0 flex-1 flex-col max-\[960px\]:basis-full /,
-    "Home's title and scope take a row of their own under 960px",
-  ],
-  [
-    'components/settings/worktree-rows.tsx',
-    /href=\{entry\.url\}[^>]*\bpointer-coarse:min-h-11\b/,
-    'the link to the request that keeps a branch is 44px high to a touch',
-  ],
-  [
     'components/Usage.tsx',
-    /<Link\s+className="inline-flex min-h-6 items-center pointer-coarse:min-h-11"\s+href="#settings"/,
+    /<Link\s+className="inline-flex min-h-6 items-center pointer-coarse:min-h-11"\s+href="#settings\/models"/,
     'the link to token prices takes a 24px press, 44px to a touch',
   ],
   [
@@ -314,11 +294,6 @@ const LOOKS = [
     'components/Usage.tsx',
     /<Button size="sm" onClick=\{[^\n]*\}>\s*Retry prices/,
     'the note has a Nodaic button to retry the price estimate',
-  ],
-  [
-    'components/settings/worktree-rows.tsx',
-    /<RowGround as="li"[^]*?<RowPress [^>]*?onClick=\{\(\) => actions\.select\(entry\.task_id!\)\}/,
-    "a worktree's row opens its thread at a press anywhere on the row",
   ],
   [
     '@nodaic/ui/css/row.css',
@@ -373,11 +348,6 @@ const LOOKS = [
   ],
   ['components/common/status.tsx', /Error: \{ icon: TriangleAlert, tone: 'error', rung: 'bad' \}/, 'Error is red'],
   [
-    'components/settings/worktrees.tsx',
-    /const card = '(?![^']*(?:bg-raised|shadow-|border))[^']*'/,
-    'Projects & worktrees draws no card of its own inside the dialog, as the other Settings pages',
-  ],
-  [
     'components/sidebar/working.tsx',
     /<WorkingMark \/>\s*<span className="text-meta leading-none">\{n\}/,
     'the rail counts differ in shape: Working is a dot before its number',
@@ -385,25 +355,14 @@ const LOOKS = [
   ['components/Subagents.tsx', /\bbg-badge-/, "a subagent's mark is its number: a hue would read as a state", false],
   ['components/Subagents.tsx', /BADGE_TEXT/, "a subagent's name is ink, never a hue that reads as a state", false],
   [
-    'components/Settings.tsx',
-    /-canvas/,
-    'nothing paints the canvas in the Settings dialog, which has its own surface',
-    false,
-  ],
-  [
     'components/SettingsNav.tsx',
-    /chosen=\{chosen\}\s+chosenAs="page"/,
+    /chosen=\{page\.id === current\}\s+chosenAs="page"/,
     'the open Settings page is the chosen Row, which Nodaic marks',
   ],
   [
     'components/FilePreview.tsx',
     /title=\{`Preview \$\{target\.name\}`\}[^>]*?className=\{cn\('min-h-64 flex-1', published \? 'bg-canvas' : 'bg-\[#fff\]'/,
     'an HTML preview sits on white in either theme, so a page with no colours of its own stays readable; a published page gets those of the theme',
-  ],
-  [
-    'components/SettingsNav.tsx',
-    /<span id=\{`\$\{id\}-values`\} aria-hidden="true" className="line-clamp-2">/,
-    "on a phone a Settings page's values take two lines before they are cut",
   ],
   [
     'components/changes/ChangedLines.tsx',
@@ -417,8 +376,8 @@ const LOOKS = [
   ],
   [
     'components/settings/models.tsx',
-    /<Note tone="warn">\s*\{p\.custom\.api_key_env/,
-    'a missing key is amber on Models as on Custom providers: nothing is lost, so it is not red',
+    /tone="warning"\s+title="The key is missing"/,
+    'a missing key is amber: nothing is lost, so it is not red',
   ],
   [
     'components/task/ThreadFrame.tsx',

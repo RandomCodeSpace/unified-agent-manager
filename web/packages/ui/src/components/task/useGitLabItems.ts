@@ -13,7 +13,7 @@ export function useGitLabItems(session: SessionDetail, working: boolean) {
     const { commit, pipeline } = gitlabState;
     const own =
       commit && pipeline && pipeline.sha === commit.sha ? { sha: commit.sha, pipelineId: pipeline.id } : undefined;
-    return { sessionId: session.id, origin, own, state: gitlabState, update: updateGitlab };
-  }, [session.id, gitlabState, updateGitlab]);
+    return { sessionId: session.id, origin, own, state: gitlabState, branch: session.branch, update: updateGitlab };
+  }, [session.id, session.branch, gitlabState, updateGitlab]);
   return { gitlabState, gitlabItems };
 }

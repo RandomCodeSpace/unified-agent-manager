@@ -83,8 +83,8 @@ function FileEnd({
   ];
   const name = `Actions for ${f.path}`;
   return (
-    // The room between them is what each needs for a finger.
-    <span className="flex items-center gap-2 pointer-coarse:gap-4 pointer-coarse:pr-0.5">
+    // Each part stands in the head itself: in a narrow panel the labels go to a line of their own, and no control is cut.
+    <>
       {risk && (
         <Tip label={risk.detail}>
           <Tag tone="warning">{risk.label}</Tag>
@@ -101,13 +101,8 @@ function FileEnd({
           <Tag>Session tracking</Tag>
         </Tip>
       )}
-      <Checkbox
-        className="pointer-coarse:min-w-11 pointer-coarse:justify-center"
-        aria-label={`Viewed ${f.path}`}
-        checked={viewed === 'viewed'}
-        onCheckedChange={onViewed}
-      >
-        <Text as="span" size="s" tone="neutral" className="@max-[420px]/changes:sr-only">
+      <Checkbox aria-label={`Viewed ${f.path}`} checked={viewed === 'viewed'} onCheckedChange={onViewed}>
+        <Text as="span" size="s" tone="neutral">
           Viewed
         </Text>
       </Checkbox>
@@ -121,7 +116,7 @@ function FileEnd({
       >
         <ActionItems items={items(() => document.querySelector(`[aria-label="${CSS.escape(name)}"]`))} />
       </Menu>
-    </span>
+    </>
   );
 }
 

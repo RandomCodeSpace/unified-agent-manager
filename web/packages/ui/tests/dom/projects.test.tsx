@@ -17,11 +17,16 @@ import {
   renderApp,
   sidebar,
   type User,
+  openProjects,
+  sectionRows,
+  taskRow,
+  wide,
 } from './render';
 
 /** Opens the page that adds a project, from the sidebar. */
 async function openAdd(user: User) {
-  await user.click((await sidebar()).getByRole('button', { name: 'New thread' }));
+  // Home has it twice: over the list, as beside a thread, and in words beside the title.
+  await user.click((await sidebar()).getAllByRole('button', { name: 'New thread' })[0]);
   await user.click(await projectRow(/^Add a project/));
   return addPage();
 }
@@ -70,8 +75,7 @@ describe('add project', () => {
     const suggestions = requests.mock.calls.filter(([url]) => String(url).endsWith('/icon'));
     expect(suggestions).toHaveLength(1);
     expect(JSON.parse(String(suggestions[0][1]?.body))).toEqual({ assign: true });
-    await user.click((await sidebar()).getByRole('button', { name: 'Search threads' }));
-    expect(await screen.findByRole('button', { name: /^Scratch pad / })).toBeTruthy();
+    expect((await openProjects(user)).getByRole('button', { name: /^Scratch pad / })).toBeTruthy();
   });
 
   test('what is written stays when the page closes, and is gone once the project is added', async () => {
@@ -102,7 +106,7 @@ describe('add project', () => {
     await user.click(folders.getByRole('option', { name: /^dotfiles.*is a project/ }));
     await user.click(addButton(page));
     await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Search threads in dotfiles' }).textContent).toBe('dotfiles'),
+      expect(screen.getByRole('button', { name: 'Projects: dotfiles' }).textContent).toBe('dotfiles'),
     );
     expect(localStorage.getItem('uam.projectFilter')).toBe('"p2"');
     await addGone();
@@ -193,8 +197,7 @@ describe('add project', () => {
     await user.click(page.getByRole('checkbox', { name: /Let AI choose an icon/ }));
     await user.click(addButton(page));
     await addGone();
-    await user.click((await sidebar()).getByRole('button', { name: 'Search threads' }));
-    expect(await screen.findByRole('button', { name: /^archive / })).toBeTruthy();
+    expect((await openProjects(user)).getByRole('button', { name: /^archive / })).toBeTruthy();
     expect(suggest).not.toHaveBeenCalled();
   });
 
@@ -456,7 +459,7 @@ describe('edit project', () => {
     expect(button.textContent).toBe('🐙');
   });
 
-  test('a new name is saved as its field is left, shows in the sidebar, and Undo takes it back', async () => {
+  test('a new name is saved as its field is left, shows in the search, and Undo takes it back', async () => {
     const { user } = renderApp();
     const page = await editProject(user, 'notes-site');
     const input = page.getByRole('textbox', { name: 'Name' });
@@ -466,10 +469,9 @@ describe('edit project', () => {
     await user.tab();
     expect(await page.findByRole('heading', { level: 1, name: 'blog' })).toBeTruthy();
     expect(input).toHaveProperty('value', 'blog');
-    const search = await openSearch(user);
-    expect(search.dialog.getByRole('button', { name: 'Edit blog' })).toBeTruthy();
+    await user.type((await openSearch(user)).box, 'blog');
+    await waitFor(() => expect(sectionRows('Projects')).toHaveLength(1));
     await user.keyboard('{Escape}');
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     await user.click(page.getByRole('button', { name: 'Undo' }));
     expect(await page.findByRole('heading', { level: 1, name: 'notes-site' })).toBeTruthy();
     expect((await savedProject()).name).toBe('notes-site');
@@ -611,13 +613,12 @@ describe('edit project', () => {
     await user.click(within(question()!).getByRole('button', { name: 'Remove project' }));
     await editGone();
     expect(await api.projects()).toHaveLength(before - 1);
-    const search = await openSearch(user);
-    expect(search.dialog.queryByRole('button', { name: 'Edit scratch' })).toBeNull();
+    expect((await openProjects(user)).queryByRole('button', { name: 'Settings of scratch' })).toBeNull();
   });
 
   test('a removal the server refuses shows its reason', async () => {
     const reason =
-      '1 worktree of this project is still on disk (/home/user/dotfiles.worktrees/uam-x). Remove it under Settings → Projects & worktrees first.';
+      '1 worktree of this project is still on disk (/home/user/dotfiles.worktrees/uam-x). Remove it under Settings → Projects and worktrees first.';
     const refuse = vi.spyOn(api, 'deleteProject').mockRejectedValue(new ApiError(409, reason));
     const onRemoved = vi.fn();
     try {
@@ -758,35 +759,35 @@ describe('edit project', () => {
 
 describe('project filter', () => {
   test('filtering to one project keeps only its tasks and is remembered', async () => {
-    const { user } = renderApp();
-    const side = await sidebar();
-    await user.click(side.getByRole('button', { name: 'Search threads' }));
-    const search = await screen.findByRole('searchbox', { name: 'Search threads' });
-    await user.type(search, 'notes');
+    const { user } = renderApp('#task=t8');
+    const { box, page } = await openSearch(user);
+    await user.type(box, 'notes-site');
+    await waitFor(() => expect(sectionRows('Projects')).toHaveLength(1));
     await user.keyboard('{Enter}');
-    expect(document.activeElement).toBe(search);
-    expect(search).toHaveProperty('value', '');
+    expect(document.activeElement).toBe(box);
+    expect(box).toHaveProperty('value', '');
+    // The search goes on in the project, with its threads below.
+    expect(page.getByRole('button', { name: /^Remove .*notes-site$/ })).toBeTruthy();
     await user.keyboard('{Escape}');
-    await waitFor(() =>
-      expect(side.getByRole('button', { name: 'Search threads in notes-site' }).textContent).toBe('notes-site'),
-    );
+    const button = await screen.findByRole('button', { name: 'Search threads in notes-site' });
+    expect(button.textContent).toBe('notes-site');
+    const side = within(screen.getByRole('navigation', { name: 'Threads' }));
     expect(side.queryByRole('button', { name: /Fix re-attach redraw regression/ })).toBeNull();
     expect(side.getByRole('button', { name: /Accessibility pass on the post template/ })).toBeTruthy();
     expect(localStorage.getItem('uam.projectFilter')).toBe('"p3"');
   });
 
-  test('a Project whose web address is known has Open on the web in the filter list; one without has no link', async () => {
+  test('a Project whose web address is known has Open on the web in the projects of Home; one without has no link', async () => {
     const { user } = renderApp();
-    await user.click((await sidebar()).getByRole('button', { name: 'Search threads' }));
-    const picker = within(await screen.findByRole('dialog'));
-    const link = picker.getByRole('link', { name: 'Open notes-site on the web' });
+    const menu = await openProjects(user);
+    const link = menu.getByRole('link', { name: 'Open notes-site on the web' });
     expect(link.getAttribute('href')).toBe('https://gitlab.example.com/web/notes-site');
     expect(link.getAttribute('target')).toBe('_blank');
     expect(link.getAttribute('rel')).toBe('noopener noreferrer');
     // dotfiles has no address: its row keeps its other buttons and gets no link, not a disabled one.
-    expect(picker.getByRole('button', { name: 'Edit dotfiles' })).toBeTruthy();
-    expect(picker.queryByRole('link', { name: /dotfiles/ })).toBeNull();
-    expect(picker.getAllByRole('link')).toHaveLength(2);
+    expect(menu.getByRole('button', { name: 'Settings of dotfiles' })).toBeTruthy();
+    expect(menu.queryByRole('link', { name: /dotfiles/ })).toBeNull();
+    expect(menu.getAllByRole('link')).toHaveLength(2);
   });
 
   test('the Thread menu opens the Project on the web when its address is known, and has no such item otherwise', async () => {
@@ -808,75 +809,56 @@ describe('project filter', () => {
 
   test('Search scopes thread names and conversations, then clears the scope without losing the query', async () => {
     const { user } = renderApp();
-    const { box, dialog } = await openSearch(user);
-    const dotfiles = dialog.getByRole('button', { name: /^dotfiles / });
-    await user.keyboard('{ArrowDown}{ArrowDown}');
-    expect(document.activeElement).toBe(dotfiles);
-    await user.click(dotfiles);
+    const { box, page } = await openSearch(user);
+    await user.type(box, 'dotfiles{Enter}');
     await user.type(box, 'release');
-    expect(await dialog.findByText('No thread names match')).toBeTruthy();
-    expect(await dialog.findByText('No conversation mentions it.')).toBeTruthy();
-    await user.click(dialog.getByRole('button', { name: /^Remove .*dotfiles$/ }));
+    const title = () => screen.getByRole('heading', { level: 1 }).textContent;
+    await waitFor(() => expect(title()).toBe('Nothing found for “release”'));
+    await user.click(page.getByRole('button', { name: /^Remove .*dotfiles$/ }));
     expect(box).toHaveProperty('value', 'release');
     expect(document.activeElement).toBe(box);
-    expect(
-      await within(dialog.getByRole('list', { name: 'Matching threads' })).findByText('Sign the release archives'),
-    ).toBeTruthy();
-    expect(
-      (await within(dialog.getAllByRole('list', { name: 'In conversations' })[0]).findAllByRole('button')).length,
-    ).toBeGreaterThan(0);
+    await waitFor(() =>
+      expect(sectionRows('Threads').some((row) => row.textContent.startsWith('Sign the release archives'))).toBe(true),
+    );
+    await waitFor(() => expect(sectionRows('In conversations')).not.toEqual([]));
   });
 
-  test('phone search keeps the full scope for screen readers and has a text Close button', async () => {
-    const width = window.innerWidth;
-    onTestFinished(() => {
-      window.innerWidth = width;
-    });
-    window.innerWidth = 390;
-    const { user } = renderApp();
-    await screen.findByRole('heading', { level: 1, name: /^Needs you/ });
-    await user.click(screen.getByRole('button', { name: /^Show sidebar/ }));
-    const drawer = within(await screen.findByRole('dialog', { name: 'Threads' }));
-    await user.click(await drawer.findByRole('button', { name: 'Search threads' }));
-    const dialog = within(await screen.findByRole('dialog', { name: 'Search threads' }));
-    const box = dialog.getByRole('searchbox', { name: 'Search threads' });
-    expect(box).toHaveProperty('placeholder', 'Search all');
+  test('on a phone the search field is on Home, and without words the list is back', async () => {
+    wide(390, 844);
+    const { user } = renderApp('#task=t8');
+    await user.click(await screen.findByRole('button', { name: 'Home, 9 need you' }));
+    const { box } = await openSearch(user);
     expect(box.getAttribute('aria-description')).toBe('Search projects, threads, conversations and settings');
-    await user.click(dialog.getByRole('button', { name: /^dotfiles / }));
-    expect(box).toHaveProperty('placeholder', 'Search');
-    expect(box.getAttribute('aria-description')).toBe('Search threads, conversations and settings');
-    const close = dialog.getByRole('button', { name: 'Close' });
-    expect(close.textContent).toBe('Close');
-    await user.click(close);
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Search threads' })).toBeNull());
-  });
-
-  test('Search supports keyboard project selection, clearing, and Escape back to the trigger', async () => {
-    const { user } = renderApp();
-    const side = await sidebar();
-    const opener = side.getByRole('button', { name: 'Search threads' });
-    const { box, dialog } = await openSearch(user);
-    await user.keyboard('{ArrowDown}{ArrowDown}{Enter}');
-    expect(dialog.getByRole('button', { name: /^dotfiles / }).getAttribute('aria-pressed')).toBe('true');
-    expect(document.activeElement).toBe(box);
-    await user.keyboard('{Backspace}');
-    expect(dialog.getByRole('button', { name: 'All projects' }).getAttribute('aria-pressed')).toBe('true');
-    await user.type(box, 'zzzz');
-    await user.keyboard('{Enter}');
-    expect(dialog.getByText('No thread names match')).toBeTruthy();
-    await user.keyboard('{Escape}');
-    await waitFor(() => expect(document.activeElement).toBe(opener));
-  });
-
-  test('the task search lists only the matching Threads, and leaves the list as it is', async () => {
-    const { user } = renderApp();
-    const side = await sidebar();
-    const { box, dialog } = await openSearch(user);
     await user.type(box, 'zsh');
-    expect(await dialog.findByRole('button', { name: /Tidy zsh startup/ })).toBeTruthy();
-    expect(dialog.queryByRole('button', { name: /Fix re-attach redraw regression/ })).toBeNull();
-    // The list behind the dialog keeps every Thread.
-    expect(side.getByRole('button', { name: /Fix re-attach redraw regression/, hidden: true })).toBeTruthy();
+    await waitFor(() => expect(sectionRows('Threads')).toHaveLength(1));
+    await user.clear(box);
+    await waitFor(() => expect(taskRow('t1')).not.toBeNull());
+    expect(document.activeElement).toBe(box);
+  });
+
+  test('Backspace in the empty field takes the project away; Back and Escape go to the view before', async () => {
+    const { user } = renderApp('#task=t8');
+    const { box, page } = await openSearch(user);
+    await user.type(box, 'dotfiles{Enter}');
+    expect(page.getByRole('button', { name: 'Projects: dotfiles' })).toBeTruthy();
+    await user.keyboard('{Backspace}');
+    expect(page.getByRole('button', { name: 'Projects: All projects' })).toBeTruthy();
+    await user.type(box, 'zzzz{Enter}');
+    expect(window.location.hash).toBe('#task=t8');
+    await user.click(page.getByRole('button', { name: 'Back' }));
+    await waitFor(() => expect(document.activeElement?.id).toBe('search-threads'));
+    expect(screen.queryByRole('searchbox', { name: 'Search threads' })).toBeNull();
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Accessibility pass on the post template');
+  });
+
+  test('the search lists only the matching Threads, and the list has them all again after it', async () => {
+    const { user } = renderApp();
+    const { box, page } = await openSearch(user);
+    await user.type(box, 'zsh');
+    await waitFor(() => expect(page.queryByRole('button', { name: /^Fix re-attach redraw regression/ })).toBeNull());
+    expect(page.getByRole('button', { name: /^Tidy zsh startup/ })).toBeTruthy();
+    await user.keyboard('{Escape}');
+    expect(await page.findByRole('button', { name: /^Fix re-attach redraw regression/ })).toBeTruthy();
   });
 });
 

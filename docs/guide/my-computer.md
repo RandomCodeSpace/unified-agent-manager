@@ -30,11 +30,11 @@ You need Windows PowerShell 5.1, which comes with Windows, and an SSH connection
 computer to the server. You do not need administrator rights or an SSH server.
 
 1. Turn on **Settings → Features → My computer**.
-2. Open **Settings → Server → My computer**. Press **Copy the script** or **Download the
+2. Open **Settings → Browser and computer**. Press **Copy the script** or **Download the
    script**. Read the script. Save it on your computer as `uam-windows.ps1`.
 3. On your computer, start it in PowerShell: `.\uam-windows.ps1`. A window stays open while
    agents can use the computer. When it starts for the first time, it shows a key.
-4. Paste the key in **Settings → Server → My computer → Key**. UAM keeps it encrypted and
+4. Paste the key in **Settings → Browser and computer → Key**. UAM keeps it encrypted and
    does not show it again.
 5. Forward the port to the server. Add one of these to the SSH connection that you have:
    - in the command: `-R 9223:localhost:9223`
@@ -127,7 +127,7 @@ Large and small letters count.
 
 ## History
 
-**Settings → Server → My computer → History** shows the newest 100 commands: the time, the
+**Settings → Browser and computer → What ran** shows the newest 100 commands: the time, the
 thread, the command, how it was decided, its exit code and its time. **Download** gives all
 of them, one JSON line for each. UAM keeps 90 days and at most 5,000 commands. The history
 does not have the output. The commands of a deleted thread stay.

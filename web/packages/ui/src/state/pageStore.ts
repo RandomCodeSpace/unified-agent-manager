@@ -92,6 +92,12 @@ export function pageOfThread(store: PageStore, id: string): PageStore {
   };
 }
 
+/** The page as it is now, for a part that rests: nothing that comes later reaches it. What a press sends is the page's own. */
+export function pageAtRest(store: PageStore): PageStore {
+  const last = store.shown();
+  return { ...store, shown: () => last, subscribe: () => () => {} };
+}
+
 export function createPageStore(first: State, texts: GrowingTexts): PageStore {
   let state = first;
   let shown = first;

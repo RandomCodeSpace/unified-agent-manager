@@ -362,7 +362,7 @@ func (m *Manager) removeProject(id string) error {
 		if len(left) > 3 {
 			shown += ", …"
 		}
-		return newError(http.StatusConflict, "%d %s of this project %s still on disk (%s). Remove %s under Settings → Projects & worktrees first.",
+		return newError(http.StatusConflict, "%d %s of this project %s still on disk (%s). Remove %s under Settings → Projects and worktrees first.",
 			len(left), feature.Plural(len(left), "worktree", "worktrees"), feature.Plural(len(left), "is", "are"), shown, feature.Plural(len(left), "it", "them"))
 	}
 	// The Project's routines go with it, in the same write.

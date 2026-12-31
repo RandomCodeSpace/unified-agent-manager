@@ -1,620 +1,378 @@
-import { Row as ListRow, Card, Note, Heading as NdHeading } from '@nodaic/ui';
-import { ChevronRight, CircleX, Clock3, FolderOpen, MessageCircleQuestion, SquarePen } from 'lucide-react';
-import { createContext, Fragment, useContext, useMemo, useState, type ReactNode } from 'react';
-import { readOnly, type CustomModel, type NextRun, type Project, type SessionSummary } from '../api';
-import { cn } from '../lib/cn';
-import { formatCredits } from '../lib/cost';
-import { shipWords } from '../lib/ship';
+// Home and Search: the list of threads in the full width of the page. It is the list that stands beside a thread, with
+// its rows continued to the right, so no row moves when a thread opens or Home comes back.
+import type { RowItem, RowsControl } from '@nodaic/ui';
 import {
-  byActivity,
-  endedUnread,
-  filteredProject,
-  isWorkingThread,
-  needKind,
-  needsYouNow,
-  outcomeFailures,
-  reportedAbove,
-  shownState,
-  taskNeed,
-  taskStatus,
-} from '../lib/tasks';
-import { comingTime, untilText } from '../lib/routines';
-import { ALL_ROUTINES } from '../lib/useHashRoute';
-import { LineCounts, Num, ProjectBadge, Sep, TaskTitle, TONE_TEXT, type Tone } from './common/status';
-import { relTime, useMedia, useMinuteTick } from './common/primitives';
-import { dateTime } from '../lib/clock';
-import { HomeNotices } from './app/PageNotices';
-import { Button } from './ui/button';
+  memo,
+  startTransition,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type RefObject,
+} from 'react';
+import { cn } from '../lib/cn';
+import { usePage } from '../lib/page';
 import { plural } from '../lib/plural';
-import { statusLabel } from '../lib/words';
-import { hintPath } from '../lib/filePaths';
+import { usePane } from '../lib/shownPane';
+import { openAtTurn } from '../lib/turnTarget';
+import { ALL_ROUTINES } from '../lib/useHashRoute';
+import type { Only } from '../lib/useListView';
+import type { useCatalog } from '../lib/useMeta';
+import type { useUnsavedGuard } from '../lib/useUnsavedGuard';
+import type { ThreadViews } from '../lib/useThreadViews';
+import { useVisit } from '../lib/visit';
+import { HomeFoot, searchedWords } from './home/HomeFoot';
+import { HomeRows } from './home/HomeRows';
+import { HomeHead, HomeTools, NarrowHead, ProjectMenu, useMarkRead } from './home/HomeHead';
+import { NoList } from './home/NoList';
+import { useAnswers } from './home/useAnswers';
+import { useListRoom } from './home/useListRoom';
+import { SearchField } from './home/SearchField';
+import { useSearch } from './home/useSearch';
+import type { WorkspaceActions } from './sidebar/controls';
+import { Button } from './ui/button';
+import type { WideList } from './sidebar/items';
+import { ListFoot, ListHead, Tally } from './sidebar/parts';
+import { useThreadSections } from './sidebar/threadRows';
+import { useThreadList, type ThreadList } from './sidebar/useThreadList';
+import { useTaskActions } from './taskActions';
 
-export function Home({
-  projects,
-  sessions,
-  filter = null,
-  onShowAll,
-  newTaskReady = true,
-  onNewTask,
-  onAddProject,
-  onStartScratch,
-  onSelect,
-  onMarkRead,
-  nextRuns = [],
-  onRoutines,
-  customModels,
-}: Readonly<{
-  projects: Project[];
-  sessions: SessionSummary[];
-  /** The sidebar's Project scope (one per shell): Home lists that Project alone, and says what needs you elsewhere. */
-  filter?: string | null;
-  /** Clears the sidebar's Project scope. */
-  onShowAll?: () => void;
-  newTaskReady?: boolean;
-  onNewTask: () => void;
-  onAddProject: () => void;
-  /** Opens a new Thread draft in the built-in No Project (scratch) folder, when the service offers one. */
-  onStartScratch?: (projectId: string) => void;
-  onSelect: (id: string) => void;
-  /** Marks these Threads as read, in every browser. */
-  onMarkRead: (ids: string[]) => void;
-  /** The routines' coming runs, soonest first, as the event stream tells them. */
-  nextRuns?: readonly NextRun[];
-  /** Opens the routines of a Project, or all of them (`ALL_ROUTINES`). */
-  onRoutines?: (projectId: string) => void;
-  /** Settings' custom models, so a failure on one is worded for its provider. */
-  customModels?: readonly CustomModel[];
-}>) {
-  useMinuteTick();
-  const phone = useMedia('(max-width: 639px)');
-  const projectById = useMemo(() => new Map(projects.map((project) => [project.id, project])), [projects]);
-  // The sidebar's scope; a removed Project falls back to all of them, as the sidebar does.
-  const scopedProject = filteredProject(projects, filter);
+const TITLES = {
+  you: (n: number) => (n === 1 ? '1 thread needs you' : `${n} threads need you`),
+  work: (n: number) => (n === 1 ? '1 thread works' : `${n} threads work`),
+  settle: (n: number) => `${n} can settle`,
+};
 
-  // Active Threads only, newest first; Home shows what needs your action, what is ready and active budgets.
-  const everywhere = useMemo(
-    () =>
-      sessions
-        .filter((session) => !readOnly(session) && projectById.has(session.project_id))
-        .map((session) => ({ session, project: projectById.get(session.project_id)! }))
-        .sort((a, b) => byActivity(a.session, b.session)),
-    [sessions, projectById],
+/** What the list has now, and how many of them where the words do not say it. */
+function titleOf({
+  loaded,
+  starts,
+  only,
+  query,
+  search,
+  list: { active, listed },
+}: {
+  loaded: boolean;
+  /** There is no thread yet. */
+  starts: boolean;
+  only: Only;
+  query: string;
+  search: ReturnType<typeof useSearch>;
+  list: ThreadList;
+}): [string, number?] {
+  if (!loaded) return ['Loading threads…'];
+  if (search?.count) return [`${plural(search.count, 'result')} for “${query}”`];
+  if (search) return [`${search.waits ? 'Searching for' : 'Nothing found for'} “${query}”`];
+  if (starts) return ['Start your first thread'];
+  // After the last answer the list still has its row.
+  if (only && listed.length) return [TITLES[only](listed.length)];
+  return !only && active.length ? ['All threads', active.length] : ['Nothing needs you'];
+}
+
+/** The question about unsaved work, in the row of its thread. Another view, or a row that is gone, takes it away. */
+function useRowQuestion(
+  { target, onClose, onConfirm }: ReturnType<typeof useUnsavedGuard>['rowGuard'],
+  order: readonly string[] | null,
+  views: ThreadViews | null,
+) {
+  const asking = target && order?.includes(target.id) ? target : null;
+  const lost = !!target && !asking;
+  const close = useEffectEvent(() => {
+    if (target) onClose();
+  });
+  useEffect(() => {
+    if (lost) close();
+  }, [lost]);
+  useEffect(() => () => close(), []);
+  return {
+    contentOf: () => asking && views && <views.SettleQuestion target={asking} onKeep={onClose} onConfirm={onConfirm} />,
+    opened: asking && views ? asking.id : null,
+    onOpenedChange: onClose,
+  };
+}
+
+/** The result that Enter opens: the first one, until the arrow keys choose another one. */
+function useMarked(order: readonly string[], searches: boolean, onType: (words: string) => void) {
+  const [chose, choose] = useState<string>();
+  const type = (words: string) => {
+    onType(words);
+    choose(undefined);
+  };
+  return { marked: searches ? (chose && order.includes(chose) ? chose : order[0]) : undefined, choose, type };
+}
+
+/** What another view ends, so that the next visit starts without it. Nobody sees it, so it waits for that view. */
+function useEnd(shown: boolean, end: () => void) {
+  const ends = useEffectEvent(end);
+  useEffect(() => {
+    if (!shown) startTransition(() => ends());
+  }, [shown]);
+}
+
+/** The settled threads as the rows of the list itself. */
+function useRested(
+  { settled, projectOf, doing }: ThreadList,
+  shown: boolean,
+  wide: WideList,
+  customModels: ReturnType<typeof useCatalog>['customModels'],
+) {
+  const sections = useMemo(
+    () => (shown ? { pinned: [], others: settled.map((thread) => ({ thread, children: [] })) } : NO_BRANCHES),
+    [shown, settled],
   );
-  const inScope = (row: Row) => !scopedProject || row.project.id === scopedProject.id;
-  const active = everywhere.filter(inScope);
-  const needs = active.filter(({ session }) => needsYouNow(session));
-  // What the scope hides still needs you: the header's badges count it, and Home says where.
-  const elsewhere = scopedProject ? everywhere.filter((row) => !inScope(row) && needsYouNow(row.session)) : [];
-  // What finished unseen. A Thread that another one reports for has no row; marking the list read covers it too.
-  const ended = active.filter(({ session }) => endedUnread(session));
-  const ready = ended.filter(({ session }) => !reportedAbove(session, sessions));
-  // With nothing to answer, Home says what goes on, what comes and what ended last. A Thread stands in one part alone.
-  const quiet = !needs.length;
-  const going = quiet ? active.filter(({ session }) => inProgress(session)) : [];
-  const last = quiet
-    ? active.filter(({ session }) => shownState(session) === 'completed' && !session.unread && !inProgress(session))
-    : [];
-  const coming = nextRuns
-    .filter((run) => projectById.has(run.project_id) && (!scopedProject || run.project_id === scopedProject.id))
-    .slice(0, QUIET_CAP);
-  const budgets = active.filter(({ session }) => session.budget?.credits || session.budget?.quota_percent);
-  const realProjects = useMemo(() => projects.filter((project) => !project.scratch), [projects]);
-  const scratchProject = useMemo(() => projects.find((project) => project.scratch), [projects]);
-  const projectCount = projectById.size;
-  const hasTasks = sessions.some((session) => projectById.has(session.project_id));
-  // Clean first run: no real projects added yet and no threads created yet (built-in No Project may exist).
-  const firstRun = realProjects.length === 0 && !hasTasks;
+  return useThreadSections({ sections, projectOf, doing, customModels, title: 'Settled', wide });
+}
 
-  let title = 'Needs you';
-  let introduction = '';
-  if (!hasTasks) {
-    title = 'Start your first thread';
-    introduction = 'An agent works in the project that you choose.';
-    if (projectCount === 1) introduction = `An agent works in ${[...projectById.values()][0].name}.`;
-  } else if (!needs.length) {
-    title = 'Nothing needs you';
-    if (!scopedProject && ![ready, going, last].some((part) => part.length))
-      introduction = 'Threads that ask you something or finish come here.';
-  }
-  // Only a chosen Project is named beside the headings.
-  const where = scopedProject?.name ?? '';
+const idsOf = (rows: readonly RowItem[]): string[] => rows.flatMap((row) => [row.id, ...idsOf(row.rows ?? [])]);
+/** The ground of the part that the list has beside a thread too, with the line of a sidebar at its end. */
+const SIDE = 'bg-rail shadow-[inset_-1px_0_var(--nd-line)]';
+const NO_BRANCHES = { pinned: [], others: [] };
 
+export const Home = memo(function Home({
+  shown,
+  catalog: { meta, customModels },
+  actions,
+  views,
+  question,
+  rail,
+  phone,
+  takeFocusRef,
+  onStart,
+  onRoutines,
+  onNotice,
+}: Readonly<{
+  /** Behind another view it stays ready (components/app/Resting.tsx). */
+  shown: boolean;
+  catalog: ReturnType<typeof useCatalog>;
+  actions: WorkspaceActions;
+  /** The code that comes after the page. */
+  views: ThreadViews | null;
+  /** Asks in its row before Settle or Archive takes away work that is saved nowhere else. */
+  question: ReturnType<typeof useUnsavedGuard>['rowGuard'];
+  /** The rail is beside it: the sidebar is closed. */
+  rail: boolean;
+  phone: boolean;
+  /** Somebody pressed Home: it takes the focus. */
+  takeFocusRef: RefObject<boolean>;
+  /** Opens the page of a new thread. */
+  onStart: (projectId: string) => void;
+  /** Opens the routines of a project, or all of them (`ALL_ROUTINES`). */
+  onRoutines: (projectId: string) => void;
+  onNotice: (notice: string) => void;
+}>) {
+  const { select } = useTaskActions();
+  const { only, filter, onFilter, searchOpen, onSearchChange } = actions;
+  const loaded = usePage((s) => s.loaded);
+  const atHome = usePane((pane) => pane.home);
+  const page = useRef<HTMLElement>(null);
+  const field = useRef<HTMLInputElement>(null);
+  const control = useRef<RowsControl>(null);
+
+  const { side, columns, fits } = useListRoom(page, rail);
+  const asked = views?.askedRow;
+  const wide = useMemo<WideList>(() => ({ columns, asked, fits }), [columns, asked, fits]);
+
+  const [typed, setTyped] = useState('');
+  const query = typed.trim();
+  const [stays, setStays] = useState<ReadonlySet<string>>();
+  const list = useThreadList({ filter, only, shown: true, customModels, wide, stays });
+  const { projects, sessions, projectOf, chosen, active, settled } = list;
+
+  // No thread is active: the settled ones stand in the list itself.
+  const quiet = !only && !active.length && settled.length > 0;
+  const rested = useRested(list, quiet, wide, customModels);
+
+  const search = useSearch({ query, list, wide, views });
+  const rows = quiet ? rested : list.sections;
+  const sections = search?.sections ?? rows;
+  const order = useMemo(() => sections.flatMap((section) => idsOf(section.rows)), [sections]);
+
+  const { marked, choose, type } = useMarked(order, !!search, setTyped);
+
+  const rowQuestion = useRowQuestion(question, shown ? order : null, views);
+  const sessionOf = useMemo(() => new Map(sessions.map((s) => [s.id, s])), [sessions]);
+  const answers = useAnswers({
+    asked,
+    fits,
+    settles: only === 'settle' && !query,
+    settling: rowQuestion.opened,
+    sessionOf,
+    order,
+    view: `${useVisit()} ${only} ${filter} ${query}`,
+    onNotice,
+  });
+  if (answers.stays !== stays) setStays(answers.stays);
+  const { forget } = answers;
+  useEnd(shown, () => {
+    type('');
+    forget();
+  });
+  useLayoutEffect(() => {
+    if (searchOpen) field.current?.focus();
+  }, [searchOpen]);
+  useLayoutEffect(() => {
+    if (!takeFocusRef.current) return;
+    takeFocusRef.current = false;
+    page.current?.querySelector<HTMLElement>('[aria-current="page"]')?.focus({ preventScroll: true });
+  });
+
+  /** Back to the view before the search. */
+  const leave = () => {
+    type('');
+    if (!searchOpen) return;
+    onSearchChange(false);
+    requestAnimationFrame(() => document.getElementById(rail ? 'search-rail' : 'search-threads')?.focus());
+  };
+  const open = (id: string) => {
+    const project = search?.projectOf(id);
+    const setting = search?.settingOf(id);
+    if (project) {
+      onFilter(project.id);
+      type('');
+      field.current?.focus();
+    } else if (setting) actions.onSettings({ page: setting.page, setting: setting.id });
+    else {
+      const hit = search?.hitOf(id);
+      if (hit?.turn) openAtTurn(id, hit.turn, hit.snippet);
+      select(id);
+    }
+  };
+  const move = (step: 1 | -1) => {
+    const next = order[Math.max(0, Math.min(order.indexOf(marked!) + step, order.length - 1))];
+    choose(next);
+    control.current?.goTo(next);
+  };
+  const escape = (e: KeyboardEvent) => {
+    if (e.key !== 'Escape' || e.defaultPrevented || e.nativeEvent.isComposing || (!typed && !searchOpen)) return;
+    e.preventDefault();
+    leave();
+  };
+
+  // The mouse has no Esc. On Home itself the field is enough: its cross takes the words away.
+  const back = searchOpen && (
+    <Button size="sm" onClick={leave}>
+      Back
+    </Button>
+  );
+  const read = useMarkRead(active, onNotice);
+  const hasThreads = sessions.some((s) => projectOf.has(s.project_id));
+  const starts = loaded && !hasThreads && !query;
+  const nothing = search && !search.count && !search.waits;
+  const [title, count] = titleOf({ loaded, starts, only, query, search, list });
+
+  const allRoutines = () => onRoutines(chosen?.id ?? ALL_ROUTINES);
+  const foot = (
+    <ListFoot
+      actions={actions}
+      settled={quiet && !query ? [] : settled}
+      projectOf={projectOf}
+      chosen={chosen}
+      rail={rail}
+      version={meta?.version}
+    />
+  );
   return (
-    <OnPhone value={phone}>
-      <section aria-label="Home" className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
-        {/* Fills the pane (no centred column). Needs you is the page; only the clean first run is a centred launcher. */}
-        <div
-          className={cn(
-            'w-full px-5 pb-12 min-[960px]:px-10',
-            firstRun ? 'pt-16 min-[960px]:pt-24' : 'pt-3 min-[960px]:pt-6',
+    // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- every row and field inside is focusable; this only takes Escape from them.
+    <nav
+      ref={page}
+      aria-label="Threads"
+      data-view=""
+      aria-busy={!loaded || undefined}
+      className={cn(
+        'absolute inset-0 isolate grid grid-rows-[auto_minmax(0,1fr)_auto] text-body [--nd-surface:var(--nd-rail)]',
+        columns ? 'grid-cols-[var(--list)_minmax(0,1fr)] bg-canvas' : 'grid-cols-[minmax(0,1fr)] bg-rail',
+      )}
+      style={{ '--list': `${side}px` } as React.CSSProperties}
+      onKeyDown={escape}
+    >
+      <div className={cn('min-w-0', columns && SIDE)}>
+        <ListHead
+          actions={actions}
+          rail={rail}
+          phone={phone}
+          search={
+            <SearchField
+              fieldRef={field}
+              typed={typed}
+              onType={type}
+              chosen={chosen}
+              onAllProjects={() => onFilter(null)}
+              marked={marked}
+              onMove={move}
+              onOpen={open}
+            />
+          }
+        />
+        <Tally actions={actions} home={atHome && !query} stays={answers.stays.size > 0}>
+          {!columns && (
+            <>
+              {back}
+              <ProjectMenu list={list} actions={actions} narrow={{ ...read, onAllRoutines: allRoutines }} />
+            </>
           )}
-        >
-          {firstRun ? (
-            <div className="mx-auto flex max-w-[650px] flex-col gap-3">
-              <HomeNotices />
-              <NdHeading level={1} size="l">
-                Start your first thread
-              </NdHeading>
-              <Card className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <div className="flex min-w-0 items-center gap-3">
-                  <FolderOpen aria-hidden="true" className="size-4 shrink-0 text-accent" />
-                  <div className="min-w-0">
-                    <p className="text-ui font-semibold text-ink">Work in a project</p>
-                    <p className="text-caption text-muted">Choose a folder on this host.</p>
-                  </div>
-                </div>
-                <Button variant="primary" size="md" onClick={onAddProject}>
-                  <FolderOpen aria-hidden="true" />
-                  Open a project
-                </Button>
-              </Card>
-              {scratchProject && onStartScratch && (
-                <div className="flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
-                  <div className="flex min-w-0 items-center gap-3">
-                    <SquarePen aria-hidden="true" className="size-4 shrink-0 text-muted" />
-                    <div className="min-w-0">
-                      <p className="text-ui font-semibold text-ink">Use a scratch folder</p>
-                      <p className="text-caption text-muted">Start with an empty folder of your own.</p>
-                    </div>
-                  </div>
-                  <Button
-                    variant="secondary"
-                    size="md"
-                    disabled={!newTaskReady}
-                    onClick={() => onStartScratch(scratchProject.id)}
-                  >
-                    <SquarePen aria-hidden="true" />
-                    Start without a project
-                  </Button>
-                </div>
-              )}
-            </div>
-          ) : (
-            <div className="mb-2.5 flex min-h-9 flex-wrap items-center gap-3 px-1 min-[960px]:mb-3.5 min-[960px]:px-2.5">
-              <div className="flex min-w-0 flex-1 flex-col max-[960px]:basis-full min-[960px]:flex-row min-[960px]:items-baseline min-[960px]:gap-3">
-                <NdHeading level={1} size="l">
-                  {title}
-                  {needs.length > 0 && (
-                    <>
-                      {' '}
-                      <span className="font-medium text-muted tabular-nums">{needs.length}</span>
-                    </>
-                  )}
-                </NdHeading>
-                {(introduction || where) && <p className="text-caption text-muted">{introduction || where}</p>}
-              </div>
-              <HomeNotices />
-              <Button variant="primary" size="lg" disabled={!newTaskReady} onClick={onNewTask}>
-                <SquarePen aria-hidden="true" />
-                New thread
-              </Button>
-            </div>
+        </Tally>
+        {!columns && <NarrowHead title={title} count={count} />}
+      </div>
+      {columns && (
+        <HomeHead scope={<ProjectMenu list={list} actions={actions} />} title={title} count={count}>
+          {(query || searchOpen) && (
+            <p className="pb-0.5 text-caption text-muted pointer-coarse:hidden">
+              {marked ? 'Enter opens the marked one, ↑ and ↓ choose, Esc goes back' : 'Esc goes back'}
+            </p>
           )}
-
-          {!firstRun && elsewhere.length > 0 && <Elsewhere rows={elsewhere} onShowAll={onShowAll} />}
-          {!firstRun && needs.length > 0 && <NeedsYou rows={needs} onOpen={onSelect} customModels={customModels} />}
-          {!firstRun && ready.length > 0 && (
-            <Ready
-              rows={ready}
-              where={where}
-              onOpen={onSelect}
-              onMarkRead={() => onMarkRead(ended.map(({ session }) => session.id))}
+          {back}
+          {!query && (
+            <HomeTools
+              actions={actions}
+              list={list}
+              read={read}
+              start={loaded && !starts && !searchOpen ? !!meta : undefined}
             />
           )}
-          {!firstRun && going.length > 0 && (
-            <Part title="In progress" where={where}>
-              <Rows
-                rows={going.slice(0, QUIET_CAP * 2)}
-                onOpen={onSelect}
-                line={({ session }) => ({ text: progressText(session, customModels), tone: 'muted' })}
-              />
-            </Part>
-          )}
-          {!firstRun && last.length > 0 && (
-            <Part title="Last finished" where={where}>
-              <Rows rows={last.slice(0, QUIET_CAP)} onOpen={onSelect} line={readyLine} />
-            </Part>
-          )}
-          {!firstRun && budgets.length > 0 && (
-            <Part title="Budgets" where={where}>
-              <Rows rows={budgets} onOpen={onSelect} line={({ session }) => budgetStatus(session.budget!)} />
-            </Part>
-          )}
-          {!firstRun && onRoutines && (
-            <Part
-              title="Next routines"
-              where={where}
-              end={
-                <Button size="sm" onClick={() => onRoutines(scopedProject?.id ?? ALL_ROUTINES)}>
-                  {scopedProject ? 'Routines' : 'All routines'}
-                </Button>
-              }
-            >
-              {coming.length ? (
-                <Card padding="none">
-                  <ul className="p-1">
-                    {coming.map((run) => {
-                      const project = projectById.get(run.project_id)!;
-                      return (
-                        <HomeRow
-                          key={run.routine_id}
-                          leading={<ProjectBadge badge={project.badge} />}
-                          title={<span className={ROW_TITLE}>{run.name}</span>}
-                          project={project}
-                          line={{
-                            text: comingTime(run.at),
-                            tone: 'muted',
-                          }}
-                          time={run.at}
-                          when={untilText(run.at)}
-                          onClick={() => onRoutines(project.id)}
-                        />
-                      );
-                    })}
-                  </ul>
-                </Card>
-              ) : (
-                <p className="px-1 text-ui text-muted min-[960px]:px-2.5">No routine has a next run.</p>
-              )}
-            </Part>
+        </HomeHead>
+      )}
+      <HomeRows
+        {...{ list, quiet, search, query, marked, columns, side, customModels, answers, actions }}
+        sections={rows}
+        found={control}
+        question={rowQuestion}
+        onOpen={open}
+      >
+        {(!loaded || starts || nothing) && (
+          <NoList
+            side={columns ? SIDE : undefined}
+            loads={!loaded}
+            searched={nothing ? `${columns ? '' : `${title}. `}${search.note || searchedWords(list)}` : undefined}
+            projects={projects}
+            ready={!!meta}
+            onStart={onStart}
+            onAddProject={actions.onAddProject}
+          />
+        )}
+      </HomeRows>
+      <div className={cn('flex min-w-0 flex-col justify-end', columns && SIDE)}>
+        {!columns && !nothing && search?.note && <p className="px-4.5 py-2 text-caption text-muted">{search.note}</p>}
+        {foot}
+      </div>
+      {columns && (
+        <div className="flex min-w-0 flex-col justify-end">
+          {!nothing && (
+            <HomeFoot
+              views={views}
+              list={list}
+              searches={!!search}
+              failed={search?.waits ? '' : search?.note}
+              works={only === 'work'}
+              onRoutines={onRoutines}
+              onAll={allRoutines}
+            />
           )}
         </div>
-      </section>
-    </OnPhone>
-  );
-}
-
-/** How many rows a part of an idle Home shows; what goes on, twice as many. */
-const QUIET_CAP = 3;
-
-/** A Thread at work, or one that goes on by itself later: it waits to start, or for its next try. */
-const inProgress = (s: SessionSummary) => isWorkingThread(s) || !!s.waiting || !!s.retry;
-
-/** The state of a Thread in progress, with its subagents while it works and nothing else is to say. */
-function progressText(s: SessionSummary, customModels?: readonly CustomModel[]): string {
-  const { text } = taskStatus(s, false, undefined, customModels);
-  return text === 'Working' && s.subagents_running ? `Working · ${plural(s.subagents_running, 'subagent')}` : text;
-}
-
-/** A part of Home under its heading: what goes on, what comes, what ended last, and the budgets. */
-function Part({
-  title,
-  where,
-  end,
-  children,
-}: Readonly<{ title: string; where: string; end?: ReactNode; children: ReactNode }>) {
-  return (
-    <section aria-label={title} className="mt-8">
-      <div className="mb-1.5 flex items-center justify-between gap-3 px-1 min-[960px]:px-2.5">
-        <NdHeading level={2} size="m">
-          {title}
-        </NdHeading>
-        {end ?? (where && <p className="text-caption text-muted">{where}</p>)}
-      </div>
-      {children}
-    </section>
-  );
-}
-
-type Row = { session: SessionSummary; project: Project };
-type Line = { text: ReactNode; tone: Tone; detail?: string; facts?: ReactNode };
-
-/** The Needs you groups, in order. The heading says what a row owes, in the attention tone, so the row carries the request alone. */
-const GROUPS = [
-  { kind: 'answer', label: 'Answers', note: 'The agent asked you something' },
-  { kind: 'permission', label: 'Permissions', note: 'Allow or deny one action' },
-  // Needs you without a request: an error or interruption, a Ship that is stuck, or a Thread message held for your OK.
-  { kind: 'other', label: 'Other', note: 'Stopped, stuck, or holding a message' },
-] as const;
-
-/** "4 need you in other projects · UAM Playground 2, ui-ledger 2", and the way back to every Project. */
-function Elsewhere({ rows, onShowAll }: Readonly<{ rows: Row[]; onShowAll?: () => void }>) {
-  const counts = new Map<string, { project: Project; n: number }>();
-  for (const { project } of rows) {
-    const count = counts.get(project.id) ?? { project, n: 0 };
-    count.n++;
-    counts.set(project.id, count);
-  }
-  return (
-    <section aria-label="Needs you in other projects" className="mb-5.5">
-      <Note tone="attention" className="flex min-h-10 flex-wrap items-center gap-x-3 gap-y-1">
-        <MessageCircleQuestion aria-hidden="true" className="size-4 shrink-0" />
-        <p className="min-w-0 flex-1">
-          <span className="font-medium">{`${rows.length} need${rows.length === 1 ? 's' : ''} you in other projects`}</span>
-          {' · '}
-          {[...counts.values()].map(({ project, n }) => `${project.name} ${n}`).join(', ')}
-        </p>
-        {onShowAll && (
-          <Button variant="ghost" size="sm" onClick={onShowAll}>
-            Show all projects
-            <ChevronRight aria-hidden="true" />
-          </Button>
-        )}
-      </Note>
-    </section>
-  );
-}
-
-/** Leading icon for an Other row: error for failed, warning for interrupted or held. */
-function needLeading(session: SessionSummary): ReactNode {
-  if (shownState(session) === 'failed') return <CircleX aria-hidden="true" className="size-4 shrink-0 text-error" />;
-  return <Clock3 aria-hidden="true" className="size-4 shrink-0 text-warning" />;
-}
-
-/** Needs you, grouped by what you owe, each group in the list's order; a group without rows is not shown. */
-function NeedsYou({
-  rows,
-  onOpen,
-  customModels,
-}: Readonly<{ rows: Row[]; onOpen: (id: string) => void; customModels?: readonly CustomModel[] }>) {
-  return (
-    <section aria-label="Needs you">
-      {GROUPS.map(({ kind, label, note }) => {
-        const owed = rows.filter(({ session }) => needKind(session) === kind);
-        if (!owed.length) return null;
-        // A glyph every row shares says nothing the heading does not: those rows lead with their Project, as Budgets.
-        const mixed = kind === 'other' && new Set(owed.map(({ session }) => shownState(session) === 'failed')).size > 1;
-        return (
-          <section key={kind} aria-label={label} className="mt-5.5 first:mt-0">
-            <div className="mb-1.5 flex items-baseline gap-2 px-1 text-caption min-[960px]:px-2.5">
-              <h2 className="font-semibold text-attention">
-                {label} <span className="font-medium text-muted tabular-nums">{owed.length}</span>
-              </h2>
-              <p className="text-muted">{note}</p>
-            </div>
-            <Rows
-              rows={owed}
-              onOpen={onOpen}
-              leading={mixed ? ({ session }) => needLeading(session) : undefined}
-              line={(row) => needLine(row, customModels)}
-            />
-          </section>
-        );
-      })}
-    </section>
-  );
-}
-
-/** What a Needs you row says under its title: the request alone, else (nothing asked) the Thread's status. */
-function needLine({ session }: Row, customModels?: readonly CustomModel[]): Line {
-  const need = taskNeed(session);
-  const text = need?.text ?? taskStatus(session, !!session.unread, undefined, customModels).text;
-  // A permission's command or path under it, a path relative to the Thread's folder.
-  const detail = need?.detail && (hintPath(need.detail, session.workdir) ?? need.detail);
-  return { text: text.charAt(0).toUpperCase() + text.slice(1), tone: 'muted', ...(detail ? { detail } : {}) };
-}
-
-/** The rows Ready for you shows before "Show all": what a low window (600px) or a phone holds, and a tall window. */
-const READY_CAP = { low: 6, tall: 12 };
-
-/** Ready for you: what finished while no page showed it, newest first, so it is also the summary of a night's work. */
-function Ready({
-  rows,
-  where,
-  onOpen,
-  onMarkRead,
-}: Readonly<{ rows: Row[]; where: string; onOpen: (id: string) => void; onMarkRead: () => void }>) {
-  const [all, setAll] = useState(false);
-  const cap = useMedia('(min-width: 960px) and (min-height: 800px)') ? READY_CAP.tall : READY_CAP.low;
-  // One more than the cap shows too: the button would take the room of the row it hides.
-  const capped = rows.length > cap + 1;
-  return (
-    <section aria-label="Ready for you" className="mt-8">
-      <div className="mb-1.5 flex min-h-7 items-center gap-2 px-1 min-[960px]:px-2.5">
-        <NdHeading level={2} size="m">
-          Ready for you <span className="font-medium text-muted tabular-nums">{rows.length}</span>
-        </NdHeading>
-        {where && <p className="min-w-0 truncate text-caption text-muted">{where}</p>}
-        <Button variant="ghost" size="sm" className="ml-auto" tone="neutral" onClick={onMarkRead}>
-          Mark all as read
-        </Button>
-      </div>
-      <Rows rows={capped && !all ? rows.slice(0, cap) : rows} onOpen={onOpen} line={readyLine} />
-      {capped && (
-        <Button variant="ghost" size="sm" className="mt-1" tone="neutral" onClick={() => setAll(!all)}>
-          {all ? 'Show fewer' : `Show all (${rows.length})`}
-        </Button>
       )}
-    </section>
+      <output className="sr-only">{query ? [title, search?.note].filter(Boolean).join('. ') : ''}</output>
+    </nav>
   );
-}
-
-/**
- * A Ready for you row: how the turn ended, then what must not be cut with a long outcome line: failed tests, the files
- * the Thread changed and its merge request. Each is said once, so the outcome line leaves out what the facts say.
- */
-function readyLine({ session }: Row): Line {
-  const { diff, merge_request: mr, outcome } = session;
-  const failures = outcomeFailures(outcome);
-  const said = (outcome ?? '')
-    .split('; ')
-    .filter((part) => !(diff?.files && /^\d+ files? changed$/.test(part)) && !outcomeFailures(part))
-    .join('; ');
-  const status = taskStatus(session, false);
-  const requestState = mr?.draft && mr.state === 'opened' ? 'draft' : statusLabel(mr?.state ?? '');
-  const request = (session.ship ? shipWords(session.ship) : requestState).toLowerCase();
-  const text = status.label === 'Finished' && !session.budget?.reached ? said || 'Finished' : status.text;
-  return {
-    text: text.charAt(0).toUpperCase() + text.slice(1),
-    tone: 'muted',
-    facts: (failures || !!diff?.files || mr) && (
-      <>
-        {failures && (
-          <span className="text-error">
-            <Sep />
-            {failures}
-          </span>
-        )}
-        {!!diff?.files && (
-          <span>
-            <Sep />
-            {plural(diff.files, 'file')} <LineCounts additions={diff.additions} deletions={diff.deletions} />
-          </span>
-        )}
-        {mr && (
-          <span>
-            <Sep />
-            MR !{mr.iid} {request}
-          </span>
-        )}
-      </>
-    ),
-  };
-}
-
-/** A Thread budget in a few words: reached, else what is spent of each limit set. */
-function budgetStatus(b: NonNullable<SessionSummary['budget']>): { text: ReactNode; tone: Tone } {
-  if (b.reached) return { text: 'Budget reached', tone: 'warning' };
-  const parts: ReactNode[] = [];
-  if (b.credits)
-    parts.push(
-      <>
-        <Num value={b.spent} format={formatCredits} /> of <Num value={b.credits} format={formatCredits} /> AI credits
-      </>,
-    );
-  if (b.quota_percent)
-    parts.push(
-      <>
-        quota {b.quota_used === undefined ? 'not read yet' : `${formatCredits(b.quota_used)}%`} of {b.quota_percent}%
-      </>,
-    );
-  return {
-    text: parts.map((part, i) => (
-      <Fragment key={i}>
-        {i > 0 && ' · '}
-        {part}
-      </Fragment>
-    )),
-    tone: 'muted',
-  };
-}
-
-const ROW_TITLE = 'min-w-0 truncate';
-
-/** A Home list: a Thread per row inside a raised surface, opening it, with its Project's badge or `leading` before it. */
-function Rows({
-  rows,
-  onOpen,
-  leading,
-  line,
-}: Readonly<{
-  rows: Row[];
-  onOpen: (id: string) => void;
-  leading?: (row: Row) => ReactNode;
-  line: (row: Row) => Line;
-}>) {
-  return (
-    <Card padding="none">
-      <ul className="p-1">
-        {rows.map((row) => {
-          const { session, project } = row;
-          const badge = <ProjectBadge badge={project.badge} />;
-          return (
-            <HomeRow
-              key={session.id}
-              leading={leading ? leading(row) : badge}
-              badge={leading && <ProjectBadge badge={project.badge} className="mx-0" />}
-              title={<TaskTitle session={session} className={ROW_TITLE} />}
-              project={project}
-              line={line(row)}
-              time={session.updated_at}
-              when={relTime(session.updated_at)}
-              onClick={() => onOpen(session.id)}
-            />
-          );
-        })}
-      </ul>
-    </Card>
-  );
-}
-
-/** Read once for all rows. */
-const OnPhone = createContext(false);
-
-/**
- * Title and Project on one line, `line` on one line under it with its `facts` beside it, the time and chevron opposite.
- * Under 960px nothing hovers, so the Project moves into the second line, which wraps to two, and the facts take a line
- * of their own. A phone has no room for the chevron.
- */
-function HomeRow({
-  leading,
-  badge,
-  title,
-  project,
-  line: shown,
-  time,
-  when,
-  onClick,
-}: Readonly<{
-  leading: ReactNode;
-  /** The Project's badge beside its name, when another glyph leads the row. */
-  badge?: ReactNode;
-  title: ReactNode;
-  project: Project;
-  line: Line;
-  /** The row's moment, and the words for it. */
-  time: string;
-  when: string;
-  onClick: () => void;
-}>) {
-  const phone = useContext(OnPhone);
-  const place = (
-    <>
-      <Sep />
-      {project.name}
-    </>
-  );
-  return (
-    <li className="max-[959px]:py-1">
-      <ListRow
-        size="large"
-        wrap
-        arrow={!phone}
-        center={!phone}
-        mark={<span className="flex w-6 justify-center">{leading}</span>}
-        detail={
-          <span className="flex min-w-0 flex-col min-[960px]:flex-row min-[960px]:items-baseline min-[960px]:gap-3">
-            <span
-              title={typeof shown.text === 'string' ? shown.text : undefined}
-              className={cn('line-clamp-2 min-w-0 min-[960px]:block min-[960px]:truncate', TONE_TEXT[shown.tone])}
-            >
-              <span className="text-muted min-[960px]:hidden">
-                {place}
-                <span aria-hidden="true" className="mx-1.5">
-                  ·
-                </span>
-              </span>
-              <Sep />
-              {shown.text}
-            </span>
-            {shown.facts && (
-              <span className="flex shrink-0 flex-wrap items-baseline gap-x-3 tabular-nums">{shown.facts}</span>
-            )}
-          </span>
-        }
-        below={
-          shown.detail ? (
-            <span title={shown.detail} className="block truncate font-mono text-caption text-muted">
-              {shown.detail}
-            </span>
-          ) : undefined
-        }
-        end={
-          <time dateTime={time} title={dateTime(time)}>
-            <Sep />
-            {when}
-          </time>
-        }
-        onClick={onClick}
-      >
-        <span className="flex min-w-0 items-center gap-2 font-medium">
-          {title}
-          <span className="hidden min-w-0 shrink-[10] items-center gap-1 truncate text-meta font-normal text-muted min-[960px]:inline-flex">
-            {badge}
-            <span className="truncate">{place}</span>
-          </span>
-        </span>{' '}
-      </ListRow>
-    </li>
-  );
-}
+});

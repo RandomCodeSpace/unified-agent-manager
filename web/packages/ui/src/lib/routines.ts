@@ -15,7 +15,7 @@ export const SCHEDULE_KINDS: { value: ScheduleKind; label: string }[] = [
   { value: 'once', label: 'Once, on a date' },
 ];
 
-/** The repository events a routine can fire on (Settings › Event triggers for routines). */
+/** The repository events a routine can fire on (Settings → Features). */
 export const EVENT_KINDS: { value: ScheduleKind; label: string }[] = [
   { value: 'issue_label', label: 'When an issue gets a label' },
   { value: 'request_opened', label: 'When a pull request or merge request opens' },

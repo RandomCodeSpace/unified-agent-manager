@@ -1,13 +1,11 @@
 import { ConfirmDialog, type OpenDetails } from '@nodaic/ui';
 import { ArrowUpFromLine, FilePen } from 'lucide-react';
-import type { UnsavedTarget } from '../lib/useUnsavedGuard';
+import { SETTLE_WORDS, type UnsavedTarget } from '../lib/useUnsavedGuard';
 import { Blocks } from './ui/blocks';
 
-const VERB = { settle: 'Settle', archive: 'Archive' } as const;
-const BACK = { settle: 'Reopen', archive: 'Unarchive' } as const;
 const WHERE = {
   settle: 'Settling moves this thread out of Active (Reopen brings it back)',
-  archive: 'Archiving moves this thread to Settings → Archived (Unarchive brings it back)',
+  archive: 'Archiving moves this thread to Settings → Archived threads (Unarchive brings it back)',
 } as const;
 
 /**
@@ -31,6 +29,7 @@ export function SettleGuard({
 }>) {
   if (!target) return null;
   const { kind, pending: p, ships, paths, openChanges, anchor } = target;
+  const { verb, back } = SETTLE_WORDS[kind];
   const more = (p?.uncommitted ?? 0) - paths.length;
   const incomplete = !!target.uncommitted?.incomplete;
   const least = incomplete ? 'at least ' : '';
@@ -44,11 +43,11 @@ export function SettleGuard({
       anchor={anchor}
       // Room for the three answers in one line beside the row.
       className={openChanges ? 'min-[40rem]:w-96' : undefined}
-      title={`${VERB[kind]} ${p ? 'with unsaved work' : 'this thread'}?`}
+      title={`${verb} ${p ? 'with unsaved work' : 'this thread'}?`}
       description={`${incomplete ? `UAM could not read ${p?.uncommitted ? 'all that' : 'what'} is not committed here. ` : ''}${WHERE[kind]}${p ? '; this work is not saved anywhere else' : ''}.${
-        ships ? ` This ends its Ship. ${BACK[kind]} does not start it again.` : ''
+        ships ? ` This ends its Ship. ${back} does not start it again.` : ''
       }`}
-      confirmLabel={`${VERB[kind]} ${p ? 'anyway' : 'thread'}`}
+      confirmLabel={`${verb} ${p ? 'anyway' : 'thread'}`}
       variant={p ? 'danger' : 'primary'}
       onConfirm={onConfirm}
       extraAction={openChanges && p && p.uncommitted > 0 ? { label: 'Open Changes', onClick: openChanges } : undefined}

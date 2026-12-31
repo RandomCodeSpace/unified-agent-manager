@@ -1,10 +1,8 @@
-import { Tag } from '@nodaic/ui';
 import { Archive, ArchiveRestore } from 'lucide-react';
 import { memo, useRef, useState, type ReactNode } from 'react';
 import type { Project } from '../../api';
 import { cn } from '../../lib/cn';
 import { sameProps, sameFacts } from '../../lib/sameProps';
-import { ASIDE_COMMAND } from '../AskAside';
 import { PlaceFoot } from '../PlacePicker';
 import { Loading } from '../common';
 import { Button } from '../ui/button';
@@ -18,11 +16,9 @@ import type { Ask } from './openRequest';
 import { permissionFace } from './permissionFace';
 import { StopButton } from './StopButton';
 import type { ComposerTask } from './shared';
-import type { ComposerAnswer } from './useAnswer';
 import type { AttachControl } from './useComposerAttachments';
 import type { ExecutionControl } from './useComposerPickers';
 import type { NextSettings, SettingsChoices } from './useNextSettings';
-import type { AnswerPicks } from './usePicks';
 import type { ComposerReopen } from './useReopen';
 import type { SendRules } from './useSendRules';
 import type { ComposerStop } from './useStop';
@@ -45,13 +41,10 @@ interface ToolbarProps {
   startControls?: ReactNode;
   /** Beside the text, in one line with it. */
   oneLine?: boolean;
-}
-
-/** A request that waits, with what is picked and typed for it; absent while the row is the message's. */
-interface AskParts {
-  ask: Ask;
-  picks: AnswerPicks;
-  answer: ComposerAnswer;
+  /** A request that waits. */
+  ask?: Ask;
+  /** The field has a form with buttons of its own: a request, an edit or a question aside. */
+  asks?: boolean;
 }
 
 /**
@@ -59,11 +52,10 @@ interface AskParts {
  * functions keep their identity, useStableHandlers).
  */
 export const ComposerToolbar = memo(
-  function ComposerToolbar(props: Readonly<ToolbarProps & Partial<AskParts>>) {
-    const { ask, picks, answer } = props;
+  function ComposerToolbar(props: Readonly<ToolbarProps>) {
     if (props.task.newTask) return <StartRow {...props} />;
-    return ask && picks && answer ? (
-      <AskRow {...props} ask={ask} picks={picks} answer={answer} />
+    return props.asks ? (
+      <AskRow {...props} />
     ) : props.oneLine && !props.task.shut ? (
       <LineRow {...props} />
     ) : (
@@ -71,7 +63,7 @@ export const ComposerToolbar = memo(
     );
   },
   (a, b) =>
-    sameProps<ToolbarProps & Partial<AskParts>>(a, b, {
+    sameProps<ToolbarProps>(a, b, {
       task: sameFacts,
       message: sameFacts,
       rules: sameFacts,
@@ -114,11 +106,9 @@ function StartRow({
   );
 }
 
-/** The start of the foot of a request that waits: what else the owner can need meanwhile. */
+/** The start of the foot of a request that waits, of an edit and of a question aside: what else the owner can need meanwhile. */
 function AskRow({
   ask,
-  picks,
-  answer,
   task,
   message,
   rules,
@@ -128,7 +118,7 @@ function AskRow({
   execution,
   stop,
   busy,
-}: Readonly<ToolbarProps & AskParts>) {
+}: Readonly<ToolbarProps>) {
   /** The model menu is open, from its button or from "More actions". */
   const [asked, setAsked] = useState(false);
   const { risky, executionChoice } = permissionFace(task, settings, grantsOf(task, settings).length);
@@ -138,8 +128,6 @@ function AskRow({
     <AskStart
       ask={ask}
       task={task}
-      picks={picks}
-      answer={answer}
       busy={busy}
       message={message}
       rules={rules}
@@ -199,9 +187,8 @@ function ControlRow({
 }: Readonly<ToolbarProps>) {
   const { session, subagent, locked, shut } = task;
   const settledRow = locked && !subagent;
-  const aside = message.cmdName === ASIDE_COMMAND && message.asideOK;
-  // The actions take the whole row on narrow phones when Send has a menu or an aside needs its label.
-  const crowded = aside || (stop.shown && rules.twoChoices && !rules.cannotSubmit);
+  // The actions take the whole row on narrow phones when Send has a menu.
+  const crowded = stop.shown && rules.twoChoices && !rules.cannotSubmit;
   return (
     // Its own width folds it, a phone's or a conversation's beside a panel: what is left keeps its words whole.
     <div className="flex min-w-0 items-center gap-1 @max-[30rem]/toolbar:gap-0">
@@ -272,14 +259,6 @@ function ControlRow({
         {busy === 'settings' && (
           <output className="shrink-0 text-caption text-muted @max-[20.5rem]/toolbar:sr-only">Saving…</output>
         )}
-        {/* The /btw mode cue, drawn with the text that names it: Send's icon alone does not say it asks aside. */}
-        {aside && (
-          <Tag tone="info">
-            <span>
-              Aside<span className="@max-[30rem]/toolbar:sr-only"> · not sent to the agent</span>
-            </span>
-          </Tag>
-        )}
         {(busy === 'stop' || stop.stopping) && (
           <output className="shrink-0 text-caption text-muted @max-[20.5rem]/toolbar:sr-only">Stopping…</output>
         )}
@@ -298,7 +277,6 @@ function ControlRow({
 function LineRow({ task, message, rules, handlers, settings, stop, busy }: Readonly<ToolbarProps>) {
   return (
     <div className="flex shrink-0 items-center gap-1">
-      {message.cmdName === ASIDE_COMMAND && message.asideOK && <Tag tone="info">Aside</Tag>}
       {(busy === 'stop' || stop.stopping) && <output className="text-caption text-muted">Stopping…</output>}
       <ContextRing task={task} onlyFull />
       <StopButton session={task.session} stop={stop} autopilot={settings.autopilot} busy={busy} locked={task.locked} />

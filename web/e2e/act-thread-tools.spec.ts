@@ -16,6 +16,7 @@ import {
 } from './harness';
 import { agentsHead, agentsPage, delegate, script, subagentAsked } from './activity-helpers';
 import { closePage, openSetup, systemText, useMockUtility, pickMode } from './composer-helpers';
+import { openSettings } from './settings-helpers';
 
 test('a todo of the page Todos says what it waits for and what then comes, each a way to that todo, and its description', async ({
   page,
@@ -311,13 +312,9 @@ test("Settings, Background AI logs uam's Utility calls, and a subagent's name co
     await expect(agentsPage(page).getByText('There are 3 files.')).toBeVisible();
     const id = page.url().split('#task=')[1];
 
-    await page.goto('/#settings');
-    await page
-      .getByRole('navigation', { name: 'Settings sections' })
-      .getByRole('button', { name: 'Background AI' })
-      .click();
+    await openSettings(page, 'Background AI');
     const section = page.getByRole('region', { name: 'Background AI' });
-    await section.getByRole('button', { name: 'Show log' }).click();
+    await section.getByText('Log of the last 30 days').click();
     await expect(section.getByText('Thread title', { exact: true }).first()).toBeVisible();
     // The log's own record: only the title asked a model.
     const log = (await uam.api('GET', '/api/utility')) as { calls: { purpose: string; task_id?: string }[] };

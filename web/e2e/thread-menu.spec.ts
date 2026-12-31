@@ -3,7 +3,17 @@
 // first-thread.spec.ts, the MCP servers in settings-mcp.spec.ts and Close conversation in nav-shell.spec.ts.
 import path from 'node:path';
 import type { Locator, Page } from '@playwright/test';
-import { expect, openHome, rowName, startThread, test, threadState, type Project } from './harness';
+import {
+  expect,
+  openHome,
+  rowName,
+  startThread,
+  test,
+  threadState,
+  type Project,
+  homeButton,
+  threadList,
+} from './harness';
 import { git } from './workspace-helpers';
 
 const actions = (page: Page) => page.getByRole('main').getByRole('button', { name: 'Thread actions' });
@@ -55,10 +65,10 @@ test('the menu has the same rows in the same order in every state, and its subme
   };
 
   await expect(threadState(page, 'Needs permission')).toBeVisible();
-  await expectRows(['Pin', 'Rename', 'Changes', ...middle, 'Settle | answer first', 'Archive']);
+  await expectRows(['Pin', 'Rename', 'Changes', 'Files', ...middle, 'Settle | answer first', 'Archive']);
   await page.getByRole('button', { name: 'Allow once' }).click();
   await expect(threadState(page, 'Finished')).toBeVisible();
-  const finished = ['Pin', 'Rename', 'Changes | 1 file', ...middle, 'Settle', 'Archive'];
+  const finished = ['Pin', 'Rename', 'Changes | 1 file', 'Files', ...middle, 'Settle', 'Archive'];
   await expectRows(finished);
 
   // The mouse: on a row its submenu opens, the pointer goes into it, and a press runs the entry.
@@ -111,10 +121,10 @@ test('the menu has the same rows in the same order in every state, and its subme
   const id = page.url().split('#task=')[1];
   await uam.api('POST', `/api/sessions/${id}/settle`, { force: true });
   await expect(page.getByRole('button', { name: 'Reopen', exact: true })).toBeVisible();
-  await expectRows(['Rename', 'Changes | 1 file', ...middle, 'Reopen', 'Archive']);
+  await expectRows(['Rename', 'Changes | 1 file', 'Files', ...middle, 'Reopen', 'Archive']);
   await uam.api('POST', `/api/sessions/${id}/archive`, { force: true });
   await expect(page.getByRole('button', { name: 'Unarchive', exact: true })).toBeVisible();
-  await expectRows(['Rename', 'Changes | 1 file', ...middle, 'Unarchive', 'Delete']);
+  await expectRows(['Rename', 'Changes | 1 file', 'Files', ...middle, 'Unarchive', 'Delete']);
 });
 
 test("Suggest a title in the sidebar's name field ends the edit and leaves out what is half typed", async ({
@@ -161,11 +171,10 @@ test.describe('on a phone', () => {
       await route.continue();
     });
     await openHome(page);
-    await page.getByRole('button', { name: /^Show sidebar/ }).tap();
-    const row = page
-      .getByRole('dialog', { name: 'Threads' })
-      .getByRole('button', { name: rowName({ title: 'First press', project: project.name }) });
-    // The drawer slides in: measured once it stands still.
+    const row = threadList(page).getByRole('button', {
+      name: rowName({ title: 'First press', project: project.name }),
+    });
+    // Measured once it can take a press.
     await row.tap({ trial: true });
     const box = (await row.boundingBox())!;
     const finger = { x: Math.round(box.x + 60), y: Math.round(box.y + box.height / 2) };
@@ -194,7 +203,7 @@ test.describe('on a phone', () => {
     await startThread(page, project, 'a phone menu');
     await expect(threadState(page, 'Finished')).toBeVisible();
     await page.setViewportSize({ width: 390, height: 844 });
-    await expect(page.getByRole('button', { name: /^Show sidebar/ })).toBeVisible();
+    await expect(homeButton(page)).toBeVisible();
 
     const inside = async (menu: Locator) => {
       // It grows in: measured once it stands still.
@@ -222,6 +231,7 @@ test.describe('on a phone', () => {
           'Pin',
           'Rename',
           'Changes',
+          'Files',
           'Run again',
           'Open on the web',
           'Export as Markdown',

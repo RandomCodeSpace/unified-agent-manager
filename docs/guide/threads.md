@@ -1,9 +1,9 @@
 ---
 id: guide/threads
 kind: guide
-summary: Projects, Threads, titles, waiting to start, sidebar ordering, Home, read state, states, settle/archive/delete, unsaved work, and history.
+summary: Projects, Threads, titles, waiting to start, sidebar ordering, Search, Home, read state, states, settle/archive/delete, unsaved work, and history.
 status: current
-topics: [projects, threads, sidebar, home, unread, settle, archive, history, since-you-left]
+topics: [projects, threads, sidebar, search, home, unread, settle, archive, history, since-you-left]
 covers:
   - internal/web/git_pending.go
   - internal/web/notify.go
@@ -103,7 +103,7 @@ resend the message from the composer.
 The page can also list the repository's open issues, so that you can
 [[guide/git-and-gitlab#Threads from open issues|start a Thread from each]].
 
-Set the first choices in **Settings → Threads → New threads**. Until you do, a new Thread
+Set the first choices in **Settings → New threads**. Until you do, a new Thread
 starts on **Fusion**, with which Copilot chooses the models itself. It has the default
 effort and context size, in **Safe**. If the chosen model is not available, look at the
 model that UAM shows before you send.
@@ -111,8 +111,8 @@ model that UAM shows before you send.
 ## Threads that wait to start
 
 Many Threads at once compete for memory, for processor time and for the rate limit
-of your account. To limit them, turn on **Settings → Threads → Conversation →
-Threads that work at the same time** and choose a number from 1 to 20. It is off by
+of your account. To limit them, turn on **Settings → Conversation → Limit the
+threads that work at the same time** and choose a number from 1 to 20. It is off by
 default and starts with 4.
 
 When that many Threads work, the next turns wait: your messages, queued messages,
@@ -155,7 +155,7 @@ a name you typed. While
 [[guide/usage-and-budgets#Background AI|Background AI]] is off or paused, UAM
 refuses and tells why.
 
-**Settings → Models & AI → Background AI → Retitle threads as they change**
+**Settings → Background AI → Retitle threads as they change**
 does this check after every third reply. It is off by default. It does not
 touch Threads that you renamed, pinned or settled.
 
@@ -177,10 +177,10 @@ state.
 A strong title needs you or is unread. Point at a Thread to see the full title, the
 Project, the branch and the changed files.
 
-- **9 need you** and **4 working**, above the list, count the Threads. Select one to
-  see only these Threads, and select it again to see all. **Overview** beside the
-  Threads that need you opens [[#Home]]. Alt+J and Alt+K go to the next and the
-  previous Thread that needs you.
+- **Home**, the first word above the list, opens [[#Home]]. Beside it, **9 need
+  you** and **4 working** count the Threads. Select one to see only these Threads,
+  also on Home, and select it again to see all. Alt+J and Alt+K go to the next and
+  the previous Thread that needs you.
 - **Keep the order.** The rows do not move while the pointer or the focus is in
   the list, and for 10 seconds after. Only their states change.
 - **Child Threads** are on one card with the Thread that started them, also when
@@ -193,8 +193,8 @@ Project, the branch and the changed files.
 - **Pin.** Right-click or long-press a Thread for its menu. A pinned Thread
   stays in the tray at the top and is not settled by itself. Settling or
   archiving removes the pin.
-- **3 can settle**, above **Settled**, counts the Threads that you can put away. See
-  [[#Settle suggestion]].
+- **3 can settle**, above **Settled**, counts the Threads that you can put away.
+  Select it to see only these. See [[#Settle suggestion]].
 - **Settled** shows the settled Threads, the newest first.
 - **Keyboard.** The arrow keys move in the list and Enter opens a Thread.
   Ctrl+B (Cmd+B on a Mac) hides or shows the sidebar.
@@ -202,46 +202,58 @@ Project, the branch and the changed files.
   that used the most AI credits. Every Claude model counts as Claude. **+N**
   names the others.
 
-**Search** finds Threads by name, title, Project or branch, also archived ones.
-From three characters, **In conversations** finds words in the conversations.
-Use at most eight words. All of them must be in the Thread. It shows up to 30
-Threads. Select one to open the Thread at the turn that has the words. Under
-**Settings** it finds up to five settings and opens the page at the one that you select.
+## Search
 
-Select a Project in **Search** to see only its Threads. Home and new Threads
-then use this Project too. **All projects** removes the filter.
+Type in the search field above the list. The list then has the full width and shows
+only what fits. The first row is marked: Enter opens it, the up and down arrows choose
+another one, and Esc goes back.
+
+- **Projects** by name or folder. Select one to see only its Threads. Its routines and
+  its settings are beside it.
+- **Threads** by name, title, Project or branch, also settled and archived ones.
+- **In conversations**, from three characters, finds words in the conversations. Use at
+  most eight words. All of them must be in the Thread. It shows up to 30 Threads. Select
+  one to open the Thread at the turn that has the words.
+- **Settings** has up to five settings. Select one to open its page at that setting.
 
 ## Home
 
-Home answers two questions: what needs you, and what is ready.
+Home is the list of Threads in the full width of the window. A row stays at its place
+when you open its Thread and when you come back. On a phone the UAM logo at the top left
+of a Thread opens Home. Its number is how many Threads need you.
 
-**Needs you** lists the Threads that ask a question or a permission, have a
-stuck Ship, or stopped with an error you have not seen.
+Beside its two lines, each row has more room for what counts now:
 
-When you answer or allow a request and more Threads wait, a line above the
-message box names the next one, in the order of **Needs you**. Press it to open
-that Thread. The line goes away when you type or scroll.
+- **What it asks:** the whole question or the command, with the answer in the row.
+  **Allow once** is blue only when UAM found nothing risky in the command. A risky one
+  names the risk. **Review** and **Answer** open the Thread at a request that is too long
+  for the row, or that needs an answer in words.
+- **What it does:** the step and the bar of the todos.
+- **What came out:** a short result, failed tests, the changed files, the GitLab merge
+  request, and what the Thread spent of its [[guide/usage-and-budgets#Budget|budget]].
 
-**Ready for you** lists the Threads whose last turn ended while you did not
-look, newest first. A row shows how the turn ended, failed tests, the changed
-files and, when UAM has read it, the state of the GitLab merge request. Open a
-row to read the Thread. **Mark all as read** clears the list.
+A Thread that you answered stays in the list until you move the pointer away. A request
+that came a moment ago ignores the first press, so that you do not answer something you
+did not read.
 
-Not listed are turns that you stopped or ended with **Deny**, and child
-Threads whose parent still works or reported after them. A turn that a time or
-credit limit stopped is listed.
+When you answer in a Thread and more Threads wait, a line above the message box names the
+next one, in the order of the list. Press it to open that Thread. The line goes away when
+you type or scroll.
 
-When nothing needs you, Home also shows what goes on, each part only when it has
-something:
+A strong title at rest is unread: its last turn ended while you did not look. **Mark 3 as
+read** clears these. Turns that you stopped or ended with **Deny** are not unread, and
+neither are child Threads whose parent still works or reported after them. A turn that a
+time or credit limit stopped is unread.
 
-- **In progress:** the Threads that work, wait to start or try again.
-- **Last finished:** the last three Threads that you have seen.
+**All projects**, above the title, has all Projects with the number of Threads that need
+you. Select one to see only its Threads. The sidebar and new Threads then use this
+Project too. Beside each Project are its routines, its page on the web and its settings.
 
-**Budgets** lists the active Threads that have a
-[[guide/usage-and-budgets#Budget|budget]], with what they spent.
+**Next routines** has the next two runs. Open a row to see the routine, or select **Next
+routines** to see all of them.
 
-**Next routines** has the next three runs. Open a row to see the routine, or
-**All routines** to see all of them.
+In a narrow window and on a phone, the Projects, **Mark as read** and **Routines** are in
+the menu at the end of the line above the list.
 
 ## States shown for each session
 
@@ -301,7 +313,7 @@ Thread's menu. While work is open, **Settle** tells there what it waits for.
 | Action | Result | To undo |
 |---|---|---|
 | **Settle** | Closes the conversation and moves the Thread to **Settled**. | Send a message, or **Reopen** |
-| **Archive** | Moves the Thread to **Settings → Threads → Archived**. | **Unarchive** |
+| **Archive** | Moves the Thread to **Settings → Archived threads**. | **Unarchive** |
 | **Delete** | Removes an archived Thread for good, with its attachments and tool images. Copilot keeps its own record. | No |
 
 Without unsaved work, both act at once. **Undo** then stands in the place of the
@@ -352,16 +364,18 @@ stop this. A Thread that UAM ships does not settle by itself. **Pin** a Thread t
 UAM can suggest which finished Threads you can settle. A suggestion never settles a
 Thread.
 
-1. Select **3 can settle** above **Settled** in the sidebar.
-2. Look at the Threads and settle them one by one.
+1. On [[#Home]], select **3 can settle** above **Settled**. Each Thread shows why.
+2. Select **Settle** for each one that you want to put away.
+
+If a Thread has work that is saved nowhere else, UAM asks first and names the files.
 
 The [[guide/copilot#Decision model|Decision model]] looks once at each finished turn:
 the last exchange, the open work and the todos. UAM does this every 15 minutes. A
 Thread with unsaved work waits until you save that work. A new turn or a rewind removes
 the suggestion.
 
-- Change the interval or turn this off with **Settings → Threads → Conversation →
-  Suggest settling**. The automatic settlement above stays.
+- Change the interval or turn this off with **Settings → Conversation → Suggest
+  settling**. The automatic settlement above stays.
 - To check all finished Threads now, right-click or long-press the UAM logo and choose
   **Suggest auto settle**. For one Thread, also one that was checked, select its state
   beside its name, such as **Finished**, **Can settle** or **Budget reached**, and
@@ -373,7 +387,7 @@ check.
 
 ## Archived
 
-**Settings → Threads → Archived** lists your archived Threads. Open one to read
+**Settings → Archived threads** lists your archived Threads. Open one to read
 it. Its menu exports it, runs it again, unarchives it or deletes it. **Search**
 finds archived Threads too.
 

@@ -32,6 +32,8 @@ export interface Renaming {
  */
 export interface TaskActions {
   select: (id: string) => void;
+  /** Opens a Thread at its Changes. */
+  openChanges?: (id: string) => void;
   /** Start an in-place rename; the matching row or header swaps its title for an input. */
   startRename: (id: string, place: Renaming['place']) => void;
   renaming: Renaming | null;

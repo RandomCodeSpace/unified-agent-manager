@@ -7,7 +7,7 @@ import { AppProvider, type AppContextValue } from '../../src/components/common';
 import { RoutinesView } from '../../src/components/Routines';
 import { seed } from '../../src/mock/data';
 import { install } from '../../src/mock/install';
-import { checked, editProject, pickOption, renderApp, sidebar } from './render';
+import { checked, openProjects, pickOption, renderApp, sidebar } from './render';
 
 /** The branch that the folder of the mock's p1 is on. */
 const BRANCH = 'feat/web-project-defaults-and-sidebar-revamp';
@@ -187,14 +187,9 @@ describe('routines', () => {
     run.mockRestore();
   });
 
-  test('Search opens a project’s routines with their next run and last outcome', async () => {
+  test('the projects of Home open a project’s routines with their next run and last outcome', async () => {
     const { user } = renderApp();
-    const side = await sidebar();
-    const search = side.getByRole('button', { name: 'Search threads' });
-    await user.click(search);
-    await user.click(
-      within(await screen.findByRole('dialog')).getByRole('button', { name: 'Routines of unified-agent-manager' }),
-    );
+    await user.click((await openProjects(user)).getByRole('button', { name: 'Routines of unified-agent-manager' }));
     expect(await screen.findByRole('heading', { level: 1, name: /^Routines/ })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Project: unified-agent-manager' })).toBeTruthy();
     const card = within(await screen.findByRole('region', { name: 'Dependency check' }));
@@ -207,7 +202,7 @@ describe('routines', () => {
     expect(paused.getByText('Paused')).toBeTruthy();
     expect(checked(paused.getByRole('switch'))).toBe('false');
     await user.click(screen.getByRole('button', { name: 'Close routines' }));
-    await waitFor(() => expect(document.activeElement).toBe(search));
+    await waitFor(() => expect(document.activeElement?.id).toBe('projects'));
   });
 
   // Whether a firing runs or is skipped is the service's rule (routines_test.go); the mock stands in for it. This checks the
@@ -472,10 +467,9 @@ describe('routines', () => {
     expect(first.queryByLabelText('Name')).toBeNull();
   });
 
-  test('Home’s All routines lists every project’s routines under its name, and closes again', async () => {
+  test('Home’s Next routines lists every project’s routines under its name, and closes again', async () => {
     const { user } = renderApp();
-    const button = await screen.findByRole('button', { name: 'All routines' });
-    await user.click(button);
+    await user.click(await screen.findByRole('button', { name: 'Next routines' }));
     expect(await screen.findByRole('heading', { level: 1, name: /^Routines/ })).toBeTruthy();
     expect(window.location.hash).toBe('#routines');
     for (const name of ['Dependency check', 'Flaky test sweep', 'Broken link check'])
@@ -484,13 +478,14 @@ describe('routines', () => {
     expect(screen.queryByRole('region', { name: 'dotfiles' })).toBeNull();
     await user.click(screen.getByRole('button', { name: /^Close/ }));
     await waitFor(() => expect(screen.queryByRole('heading', { level: 1, name: /^Routines/ })).toBeNull());
+    const button = await screen.findByRole('button', { name: 'Next routines' });
     await waitFor(() => expect(document.activeElement).toBe(button));
   });
 
   test('with a project filter, Home opens the routines of that project', async () => {
     localStorage.setItem('uam.projectFilter', JSON.stringify('p3'));
     const { user } = renderApp();
-    await user.click(await screen.findByRole('button', { name: /^Routines/ }));
+    await user.click(await screen.findByRole('button', { name: 'Next routines' }));
     expect(await screen.findByRole('region', { name: 'Broken link check' })).toBeTruthy();
     expect(window.location.hash).toBe('#routines=p3');
   });
@@ -666,7 +661,8 @@ describe('routines', () => {
     const { user } = renderApp();
     await sidebar();
     for (const id of ['r1', 'r2', 'r3']) await fetch(`/api/routines/${id}`, { method: 'DELETE' });
-    await user.click(await screen.findByRole('button', { name: 'All routines' }));
+    await screen.findByText('No routine has a next run.');
+    await user.click(screen.getByRole('button', { name: 'Next routines' }));
     expect(await screen.findByRole('heading', { name: 'No routines yet' })).toBeTruthy();
     expect(screen.getByText(/Start a thread on a schedule/)).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'New routine' }));
@@ -686,7 +682,8 @@ describe('routines', () => {
 
   test('Edit project → Routines opens that project’s routines', async () => {
     const { user } = renderApp();
-    const page = await editProject(user, 'notes-site');
+    await user.click((await openProjects(user)).getByRole('button', { name: 'Settings of notes-site' }));
+    const page = within(await screen.findByRole('region', { name: 'Edit project' }));
     await user.click(await page.findByRole('button', { name: /^Broken link check/ }));
     expect(await screen.findByRole('button', { name: 'Project: notes-site' })).toBeTruthy();
     expect(await screen.findByRole('region', { name: 'Broken link check' })).toBeTruthy();

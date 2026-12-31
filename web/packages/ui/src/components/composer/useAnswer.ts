@@ -60,16 +60,12 @@ export function useAnswer({
   const inFlight = useRef(false);
 
   // A request arriving on a desktop is an invitation to answer: its form takes focus when nothing else holds it, or when
-  // it stands in the place of the empty message field that did. Never on a touch screen, where the keyboard would rise
-  // over the conversation.
+  // it stands in the place of the empty message field that did, whose focus Nodaic gives to the whole form. Never on a
+  // touch screen, where the keyboard would rise over the conversation.
   useEffect(() => {
     if (!id || window.matchMedia(COARSE).matches) return;
     const active = document.activeElement;
-    const gone = active?.id === 'composer-text' && !!form.current && 'hide' in form.current.dataset;
-    // Nodaic gives the focus of an answer that went to the answer in its place. The next key there would answer a request
-    // that nobody read.
-    const answers = !!active?.closest('.nd-composer-answers') && !!form.current?.contains(active);
-    if (!active || active === document.body || gone || answers) focusField(form.current);
+    if (!active || active === document.body || active === form.current) focusField(form.current);
   }, [id, form]);
 
   /**

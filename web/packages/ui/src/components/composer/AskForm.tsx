@@ -5,16 +5,7 @@
 import type { ComposerAsk } from '@nodaic/chat';
 import { CodeBlock, Menu, Row, RowList, ScrollArea, Separator, Text } from '@nodaic/ui';
 import { Bot, CircleX, Cpu, Ellipsis, Gauge } from 'lucide-react';
-import {
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useRef,
-  type KeyboardEvent,
-  type ReactElement,
-  type ReactNode,
-  type RefObject,
-} from 'react';
+import { useEffect, useId, useRef, type KeyboardEvent, type ReactElement, type ReactNode, type RefObject } from 'react';
 import { cn } from '../../lib/cn';
 import type { CommandOutput } from '../../lib/commandOutput';
 import { isTitle, type RequestHead } from '../../lib/requests';
@@ -97,12 +88,6 @@ function AskQuestion({
     !interaction.detail &&
     !others.length &&
     ask.head.whole;
-
-  // The box stays when the next request comes, which starts at its top.
-  useLayoutEffect(() => {
-    const box = scrollBox(part.current);
-    if (box) box.scrollTop = 0;
-  }, []);
 
   // No key and no double click sends a form whose end nobody saw, with a choice there that the agent recommends: it first
   // goes on in the form.
@@ -410,7 +395,7 @@ function AskButton({
   );
 }
 
-/** What else the owner can need while a request waits, at the start of the foot. */
+/** What else the owner can need while a request or an edit has the field, at the start of the foot. */
 export function AskStart({
   ask,
   task,
@@ -423,7 +408,9 @@ export function AskStart({
   onModels,
   extra,
 }: Readonly<
-  FootProps & {
+  Pick<FootProps, 'task' | 'busy' | 'message' | 'rules' | 'handlers'> & {
+    /** The request; absent while a form of the owner's has the field. */
+    ask?: Ask;
     stopping: boolean;
     /** The button of the menu. */
     more: RefObject<HTMLButtonElement | null>;
@@ -433,10 +420,9 @@ export function AskStart({
     extra: ReactNode;
   }
 >) {
-  const { interaction, permitted } = ask.asking;
   const { locked, session } = task;
   const pages = useActions();
-  const permission = ask.shape === 'permission';
+  const permission = ask?.shape === 'permission';
   const items: ActionItem[] = [];
   if (pages && hasUsage(session))
     items.push({
@@ -448,7 +434,7 @@ export function AskStart({
   if (pages && hasSetup(session))
     items.push({ key: 'setup', label: PAGE_TITLE.setup, icon: <Bot />, onSelect: () => pages.open({ kind: 'setup' }) });
   if (onModels) items.push({ key: 'models', label: 'Model and permissions', icon: <Cpu />, onSelect: onModels });
-  if (interaction.elicitation && permitted)
+  if (ask?.asking.interaction.elicitation && ask.asking.permitted)
     items.push({
       key: 'cancel',
       label: 'Cancel',

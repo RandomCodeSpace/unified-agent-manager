@@ -4,18 +4,15 @@ import { useCallback } from 'react';
 import type { useThreadDialogs } from '../components/app/ThreadDialogs';
 import { usePage } from './page';
 import { hashNewTask } from './useHashRoute';
-import type { usePalettes } from './usePalettes';
 import { codeHere, useDropWaiting, useThreadViews } from './useThreadViews';
 import { agentOf, type ViewState } from './useViewState';
 
 export function usePageCode({
   view: { newTask, agentView, settingsOpen, routinesFor, projectPage },
-  palettes: { searchOpen, closePalettes },
   threadDialogs: { question, tryModel, unsaved, shipConfirm, dropThreadDialogs },
   onCodeLost,
 }: {
   view: ViewState;
-  palettes: ReturnType<typeof usePalettes>;
   threadDialogs: ReturnType<typeof useThreadDialogs>;
   /** Says that the code did not come, or gives way to a new version of the page. */
   onCodeLost: () => void;
@@ -24,17 +21,13 @@ export function usePageCode({
   const selectedId = usePage((s) => (codeHere() ? null : s.selectedId));
   const loaded = usePage((s) => s.loaded);
   const connected = usePage((s) => codeHere() || s.connection === 'connected');
-  const dialogWaits = searchOpen || question.taskDialogOpen || !!tryModel || unsaved.guard.open || shipConfirm.open;
+  const dialogWaits = question.taskDialogOpen || !!tryModel || unsaved.asks || shipConfirm.open;
   const viewWaits = selectedId ?? (newTask ? `new ${newTask.tick}` : hashNewTask());
-  const dropDialogs = useCallback(() => {
-    closePalettes();
-    dropThreadDialogs();
-  }, [closePalettes, dropThreadDialogs]);
   // A dialog that waits for the code closes unseen, so that the next press asks for it again.
   const onViewsLost = useCallback(() => {
-    dropDialogs();
+    dropThreadDialogs();
     onCodeLost();
-  }, [dropDialogs, onCodeLost]);
+  }, [dropThreadDialogs, onCodeLost]);
   const {
     views,
     failed: viewsFailed,
@@ -50,9 +43,9 @@ export function usePageCode({
     waits: dialogWaits,
     here: !!views,
     place: `${selectedId ?? newTask?.projectId ?? hashNewTask()} ${agentOf({ agentView }, selectedId)} ${settingsOpen} ${routinesFor} ${projectPage}`,
-    drop: dropDialogs,
+    drop: dropThreadDialogs,
   });
-  return { views, viewsFailed, retryViews, dropDialogs };
+  return { views, viewsFailed, retryViews, dropDialogs: dropThreadDialogs };
 }
 
 export type PageCode = ReturnType<typeof usePageCode>;

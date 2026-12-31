@@ -50,7 +50,7 @@ func (p *webProvider) customKeyErr(id string) error {
 		return nil
 	}
 	if m.KeyError != "" {
-		return fmt.Errorf("custom model %s: the saved key cannot be read; enter it again in Settings, Custom providers", id)
+		return fmt.Errorf("custom model %s: the saved key cannot be read; enter it again in Settings → Models", id)
 	}
 	return fmt.Errorf("custom model %s needs its API key in the environment variable %s, which is not set in the uam web service's environment; export it where the service starts and restart the service", id, m.APIKeyEnv)
 }
