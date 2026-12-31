@@ -617,7 +617,7 @@ describe('edit project', () => {
 
   test('a removal the server refuses shows its reason', async () => {
     const reason =
-      '1 worktree of this project is still on disk (/home/user/dotfiles.worktrees/uam-x). Remove it under Settings → Projects & worktrees first.';
+      '1 worktree of this project is still on disk (/home/user/dotfiles.worktrees/uam-x). Remove it under Settings → Projects and worktrees first.';
     const refuse = vi.spyOn(api, 'deleteProject').mockRejectedValue(new ApiError(409, reason));
     const onRemoved = vi.fn();
     try {

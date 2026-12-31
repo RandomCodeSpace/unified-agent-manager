@@ -57,6 +57,8 @@ export function useViewFocus({
     // A second Esc before the close commits keeps the first one's target.
     restoreTo.current ??= opener.current;
     opener.current = null;
+    // Now, if it is on screen beside the view: a view that goes with the focus in it costs a layout.
+    restoreTo.current?.focus({ preventScroll: true });
     startTransition(() => {
       setUsageOpen(false);
       setSettingsOpen(false);

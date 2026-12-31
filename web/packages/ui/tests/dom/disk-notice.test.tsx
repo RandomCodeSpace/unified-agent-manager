@@ -3,7 +3,8 @@ import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { expect, onTestFinished, test, vi } from 'vitest';
 import type { DiskLow } from '../../src/api';
 import { lineWith, showNotices } from './notices';
-import { inFront, renderApp, sidebar } from './render';
+import { renderApp, sidebar } from './render';
+import { closeSettings, pageRow } from './settings-page';
 
 const GB = 1024 ** 3;
 const low = (over: Partial<DiskLow> = {}): DiskLow => ({
@@ -107,17 +108,18 @@ test('can be closed when the browser refuses storage', () => {
   expect(container.textContent).toBe('');
 });
 
-test('a frame of the service shows it above the message field, and its button opens the worktrees page; the gear opens Settings as before', async () => {
+test('a frame of the service shows it above the message field, and its button opens the worktrees page; the gear opens Settings on the last page', async () => {
+  // Settings loads with its first open, which takes longer than a test waits for a part of the page.
+  await import('../../src/components/Settings');
   const { mock, user } = renderApp('#task=t3');
   await sidebar();
   mock.broadcast('disk_status', { disk_low: low() });
   await user.click(await screen.findByRole('button', { name: 'Remove old worktrees' }));
-  const page = async (name: string) =>
-    expect((await screen.findByRole('button', { name, exact: true })).getAttribute('aria-current')).toBe('page');
-  await page('Projects & worktrees');
-  await user.click(inFront('button', 'Close'));
+  const page = async (name: string) => expect((await pageRow(name)).getAttribute('aria-current')).toBe('page');
+  await page('Projects and worktrees');
+  await closeSettings(user);
   await user.click(await screen.findByRole('button', { name: /^Settings/ }));
-  await page('Features');
+  await page('Projects and worktrees');
   mock.broadcast('disk_status', {});
   await waitFor(() => expect(screen.queryByText(line)).toBeNull());
 });

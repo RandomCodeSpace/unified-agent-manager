@@ -8,6 +8,7 @@ import * as data from '../../src/mock/data';
 import { PLAN_ONLY } from '../../src/mock/specKit';
 import { openDetails } from './details';
 import { composer, fill, openFromMenu, renderApp, wide, workColumn, checked } from './render';
+import { openPage, setting } from './settings-page';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -15,7 +16,7 @@ async function open(hash: string, query = 'speckit=1') {
   history.replaceState(null, '', `/?${query}${hash}`);
   onTestFinished(() => history.replaceState(null, '', '/'));
   const rendered = renderApp();
-  if (hash !== '#settings') await waitFor(() => expect(composer()?.disabled).toBe(false));
+  if (!hash.startsWith('#settings')) await waitFor(() => expect(composer()?.disabled).toBe(false));
   return rendered;
 }
 
@@ -203,29 +204,29 @@ describe('a thread that wrote its tasks', () => {
 });
 
 test('Settings: the switch, the missing program and the settings of the company', async () => {
-  const { user } = await open('#settings', '');
-  const features = within(await screen.findByRole('region', { name: 'Features' }));
+  const { user } = await open('#settings/features', '');
+  const features = await openPage('Features');
   expect(features.queryByRole('textbox', { name: 'Company constitution' })).toBeNull();
   const save = vi.spyOn(api, 'updateWebSettings');
   await user.click(features.getByRole('switch', { name: 'Spec Kit' }));
   const source = await features.findByRole('textbox', { name: 'Company constitution' });
   expect(features.queryByText(/^uv tool install/)).toBeNull();
   await fill(user, source, 'constitution.md');
-  await user.click(features.getByRole('button', { name: 'Save Company constitution' }));
+  await user.click(within(setting('spec-kit-constitution')).getByRole('button', { name: 'Save' }));
   expect(await screen.findByText(/must be an absolute path or an https address/)).toBeTruthy();
   expect(source).toHaveProperty('value', 'constitution.md');
   await user.clear(source);
   await fill(user, source, 'https://git.corp.example/constitution.md');
-  await user.click(features.getByRole('button', { name: 'Save Company constitution' }));
+  await user.click(within(setting('spec-kit-constitution')).getByRole('button', { name: 'Save' }));
   await waitFor(() =>
     expect(save).toHaveBeenLastCalledWith({ spec_kit_constitution: 'https://git.corp.example/constitution.md' }),
   );
   await fill(user, features.getByRole('textbox', { name: 'Extensions to install' }), 'git\n bug-report \n');
-  await user.click(features.getByRole('button', { name: 'Save Extensions to install' }));
+  await user.click(within(setting('spec-kit-extensions')).getByRole('button', { name: 'Save' }));
   await waitFor(() => expect(save).toHaveBeenLastCalledWith({ spec_kit_extensions: ['git', 'bug-report'] }));
 });
 
 test('Settings says when the server does not have the program', async () => {
-  await open('#settings', 'speckit=missing');
+  await open('#settings/features', 'speckit=missing');
   expect(await screen.findByText(/^uv tool install specify-cli/)).toBeTruthy();
 });

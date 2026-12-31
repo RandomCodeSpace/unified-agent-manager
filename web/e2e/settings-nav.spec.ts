@@ -1,97 +1,121 @@
-// Settings as a place: the rail and its search, the phone's list, help tips, this browser's theme and motion, Log out.
+// Settings as a place: the list of its pages and its search, a phone's list, "More", this browser's look, theme and motion.
 import { type Locator, type Page } from '@playwright/test';
 import { switchTarget, expect, test } from './harness';
-import { keepSettings, openSettings, readSettings } from './settings-helpers';
+import {
+  closeSettings,
+  keepSettings,
+  openSettings,
+  readSettings,
+  settingsPage,
+  settingsPages,
+} from './settings-helpers';
 
-const rail = (page: Page) => page.getByRole('navigation', { name: 'Settings sections' });
-// A search field that becomes a combobox with its list of results.
-const find = (page: Page) => rail(page).getByLabel('Find a setting', { exact: true });
-const railPage = (page: Page, label: string) => rail(page).getByRole('button', { name: label, exact: true });
+const find = (page: Page) => settingsPages(page).getByLabel('Find a setting', { exact: true });
+const results = (page: Page) => settingsPages(page).getByRole('listbox', { name: 'Matching settings' });
+const PAGES = [
+  'Features',
+  'New threads',
+  'Conversation',
+  'Projects and worktrees',
+  'Archived threads',
+  'Git and pipelines',
+  'Models',
+  'Background AI',
+  'Accounts',
+  'Browser and computer',
+  'Health',
+  'Access',
+  'Alerts',
+  'Backups',
+  'Session stats',
+  'Appearance',
+];
 
-test('the rail lists the pages by group; Find a setting narrows them by words, Enter opens the first, and a page keeps its form once shown', async ({
+test('the list has all pages in one order, the address names the open one; Find a setting goes to the setting, and a page keeps its form', async ({
   page,
 }) => {
   await page.goto('/#settings');
-  const pagesOf = (group: string) => rail(page).getByRole('list', { name: group, exact: true }).getByRole('button');
-  await expect(pagesOf('Threads')).toHaveText([
-    'New threads',
-    'Conversation',
-    'Output styles',
-    'Projects & worktrees',
-    'Archived',
-    'Commits & pull requests',
-    'Pipelines & reviews',
-  ]);
-  await expect(pagesOf('Models & AI')).toHaveText(['Models', 'Background AI', 'Custom providers']);
-  // What shows: the words of a page's mark are for a screen reader alone.
-  await expect(pagesOf('Accounts')).toHaveText(['GitHub Copilot', 'GitLab'], { useInnerText: true });
-  await expect(railPage(page, 'Features')).toBeVisible();
-  await expect(pagesOf('Server')).toHaveText([
-    'UAM and access',
-    'Health',
-    'Alerts to a web address',
-    'My browser',
-    'Session stats',
-  ]);
-  await expect(pagesOf('This browser')).toHaveText(['Appearance & notifications']);
-  // A wide screen opens on Features; a page not shown yet is not in the document.
-  await expect(railPage(page, 'Features')).toHaveAttribute('aria-current', 'page');
+  const links = settingsPages(page).getByRole('list', { name: 'All pages' }).getByRole('link');
+  await expect(links).toHaveCount(PAGES.length);
+  for (const [at, name] of PAGES.entries()) await expect(links.nth(at)).toHaveAccessibleName(new RegExp(`^${name}`));
+  // A page that is off stays in the list and says so.
+  await expect(settingsPage(page, 'Backups')).toHaveAccessibleName('Backups Off');
+  await expect(settingsPage(page, 'Accounts')).toHaveAccessibleName('Accounts Signed out');
+  // A wide screen opens on a page: Features, before another one was open.
+  await expect(page).toHaveURL(/#settings\/features$/);
+  await expect(settingsPage(page, 'Features')).toHaveAttribute('aria-current', 'page');
   await expect(page.getByRole('region', { name: 'Features' })).toBeVisible();
-  const providers = page.getByRole('region', { name: 'Custom providers', includeHidden: true });
-  await expect(providers).toHaveCount(0);
 
-  // Every word must match: "key" alone also finds Conversation (keyboard), "byom key" only Custom providers.
-  await find(page).fill('key');
-  await expect(rail(page).getByRole('button')).toHaveText(['Conversation', 'Custom providers']);
+  // Every word must match: the setting, then the page.
   await find(page).fill('byom key');
-  await expect(rail(page).getByRole('button')).toHaveText(['Custom providers']);
-  await expect(page.getByRole('button', { name: 'Models & AI Custom providers' })).toBeVisible();
-  await expect(page.getByRole('region', { name: 'Features' })).toBeHidden();
+  await expect(results(page).getByRole('option')).toHaveText([/^Add provider/, /^Models/]);
+  await find(page).fill('suggest replies');
+  await expect(results(page).getByRole('option').first()).toHaveAccessibleName('Conversation Suggest replies Now: On');
   await find(page).press('Enter');
   await expect(find(page)).toHaveValue('');
-  await expect(railPage(page, 'Custom providers')).toHaveAttribute('aria-current', 'page');
-  await expect(rail(page).getByRole('button')).toHaveCount(19);
-  await expect(page.getByRole('region', { name: 'Custom providers' })).toBeVisible();
+  await expect(page).toHaveURL(/#settings\/conversation$/);
+  await expect(page.getByRole('switch', { name: 'Suggest replies' })).toBeFocused();
+  await expect(links).toHaveCount(PAGES.length);
 
-  // The page stays mounted, hidden, once shown: its open form keeps what was typed.
-  await page.getByRole('region', { name: 'Custom providers' }).getByRole('button', { name: 'Add provider' }).click();
+  // What is typed in a form stays while another page is open, and while Settings is closed.
+  await openSettings(page, 'Models');
+  await page.getByRole('button', { name: 'Add provider' }).click();
   const name = page.getByRole('form', { name: 'Add a provider' }).getByRole('textbox', { name: 'Provider name' });
   await name.fill('kept-while-away');
-  await railPage(page, 'Conversation').click();
+  await openSettings(page, 'Conversation');
   await expect(page.getByRole('region', { name: 'Conversation' })).toBeVisible();
-  await expect(page.getByRole('region', { name: 'Custom providers' })).toBeHidden();
-  await expect(providers).toHaveCount(1);
-  await railPage(page, 'Custom providers').click();
+  await expect(name).toHaveCount(0);
+  await page.getByRole('button', { name: 'Close Settings' }).click();
+  await expect(settingsPages(page)).toHaveCount(0);
+  await openSettings(page, 'Models');
   await expect(name).toHaveValue('kept-while-away');
 
   // No match says so; Escape clears the search first and leaves Settings open.
   await find(page).fill('zzzz nothing');
-  await expect(rail(page).getByRole('status')).toHaveText('No setting matches “zzzz nothing”.');
-  await expect(rail(page).getByRole('button')).toHaveCount(0);
+  await expect(settingsPages(page).getByRole('status')).toHaveText('No setting matches “zzzz nothing”.');
   await find(page).press('Escape');
   await expect(find(page)).toHaveValue('');
-  await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible();
   await expect(name).toHaveValue('kept-while-away');
 });
 
-test('the rail is one tab stop on the open page: arrow keys, Home and End move between the pages, and Tab leaves for the page', async ({
+test('the addresses that the pages had before go to the page that has their settings now', async ({ page }) => {
+  for (const [before, now] of [
+    ['composer', 'conversation'],
+    ['providers', 'models'],
+    ['copilot', 'accounts'],
+    ['pipelines', 'git'],
+    ['uam', 'health'],
+  ]) {
+    await page.goto(`/#settings/${before}`);
+    await expect(page, before).toHaveURL(new RegExp(`#settings/${now}$`));
+    await expect(settingsPages(page).locator('[aria-current="page"]')).toHaveAttribute('href', `#settings/${now}`);
+  }
+  // The address without a page opens the last one.
+  await page.goto('/#settings/alerts');
+  await expect(page.getByRole('region', { name: 'Alerts' })).toBeVisible();
+  await closeSettings(page);
+  await page.goto('/#settings');
+  await expect(page).toHaveURL(/#settings\/alerts$/);
+});
+
+test('the list is one tab stop on the open page: arrow keys, Home and End move between the pages, and Tab leaves for the page', async ({
   page,
 }) => {
-  await page.goto('/#settings');
-  await expect(railPage(page, 'Features')).toHaveAttribute('aria-current', 'page');
+  await page.goto('/#settings/features');
+  await expect(settingsPage(page, 'Features')).toHaveAttribute('aria-current', 'page');
   await find(page).focus();
   await page.keyboard.press('Tab');
-  await expect(railPage(page, 'Features')).toBeFocused();
+  await expect(settingsPage(page, 'Features')).toBeFocused();
   await page.keyboard.press('ArrowDown');
-  await expect(railPage(page, 'New threads')).toBeFocused();
+  await expect(settingsPage(page, 'New threads')).toBeFocused();
   await page.keyboard.press('End');
-  await expect(railPage(page, 'Appearance & notifications')).toBeFocused();
+  await expect(settingsPage(page, 'Appearance')).toBeFocused();
   await page.keyboard.press('Home');
-  await expect(railPage(page, 'Features')).toBeFocused();
-  // Moving opens nothing; one Tab leaves the rail.
-  await expect(railPage(page, 'Features')).toHaveAttribute('aria-current', 'page');
+  await expect(settingsPage(page, 'Features')).toBeFocused();
+  // Moving opens nothing; one Tab leaves the list.
+  await expect(settingsPage(page, 'Features')).toHaveAttribute('aria-current', 'page');
   await page.keyboard.press('Tab');
-  await expect(rail(page).locator(':focus')).toHaveCount(0);
+  await expect(settingsPages(page).locator(':focus')).toHaveCount(0);
 });
 
 test.describe('at phone width', () => {
@@ -104,107 +128,84 @@ test.describe('at phone width', () => {
     const restore = await keepSettings(uam, ['suggest_replies']);
     try {
       await page.goto('/#settings');
-      await expect(railPage(page, 'Features')).toHaveAccessibleDescription('0 of 8 on');
-      const conversation = railPage(page, 'Conversation');
-      await expect(conversation).toHaveAccessibleDescription('Enter while running: Send now');
+      await expect(settingsPage(page, 'Features')).toContainText(/\d of \d on, high risk: /);
+      const conversation = settingsPage(page, 'Conversation');
+      await expect(conversation).toContainText('Enter while running: Send now');
       // A page with no state worth a line has its name alone.
-      await expect(railPage(page, 'Archived')).toHaveAccessibleDescription('');
-      await expect(railPage(page, 'UAM and access')).toHaveAccessibleDescription(/^Running \S+$/);
-      await expect(railPage(page, 'Appearance & notifications')).toHaveAccessibleDescription('Theme: Match system');
-      await expect(railPage(page, 'Custom providers')).toHaveAccessibleDescription(/^mock · \d+ models?$/);
-      await expect(railPage(page, 'GitHub Copilot')).toHaveAccessibleDescription(/^Signed out/);
+      await expect(settingsPage(page, 'Archived threads')).toHaveText('Archived threads');
+      await expect(settingsPage(page, 'Health')).toContainText(/UAM \S+ is running/);
+      await expect(settingsPage(page, 'Appearance')).toContainText('Theme: Match system');
+      await expect(settingsPage(page, 'Models')).toContainText(/\d+ of \d+ in the menus/);
+      await expect(settingsPage(page, 'Accounts')).toContainText('Signed out');
       // The list is the whole view: no page beside it.
-      await expect(page.getByRole('region', { name: 'New threads' })).toBeHidden();
+      await expect(page.getByRole('region', { name: 'New threads' })).toHaveCount(0);
 
       await conversation.click();
       const back = page.getByRole('button', { name: 'All settings' });
       await expect(back).toBeFocused();
-      await expect(page.getByRole('heading', { level: 1 })).toHaveText('Conversation · Settings');
-      await expect(rail(page)).toBeHidden();
-      await switchTarget(
-        page.getByRole('region', { name: 'Conversation' }).getByRole('switch', { name: 'Suggest replies' }),
-      ).click();
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText('Conversation');
+      await expect(settingsPages(page)).toHaveCount(0);
+      await switchTarget(page.getByRole('switch', { name: 'Suggest replies' })).click();
       await expect.poll(async () => (await readSettings(uam)).suggest_replies).toBe(false);
 
       await back.click();
       await expect(conversation).toBeFocused();
-      await expect(page.getByRole('region', { name: 'Conversation' })).toBeHidden();
+      await expect(page.getByRole('region', { name: 'Conversation' })).toHaveCount(0);
       await expect(page.getByRole('heading', { level: 1 })).toHaveText('Settings');
+      // Back of the browser goes from a page to the list too.
+      await conversation.click();
+      await expect(back).toBeFocused();
+      await page.goBack();
+      await expect(conversation).toBeFocused();
     } finally {
       await restore();
     }
   });
 
-  test('a page starts right under its head, with its help in words where the head took the title', async ({ page }) => {
+  test('a page starts right under its head, with its help in words', async ({ page }) => {
     await page.goto('/#settings');
     const bar = page.locator('header', { has: page.getByRole('button', { name: 'All settings' }) });
     const gap = async (first: Locator) => {
       await expect(first).toBeVisible();
       return (await first.boundingBox())!.y - (await bar.boundingBox())!.y - (await bar.boundingBox())!.height;
     };
-    await railPage(page, 'Appearance & notifications').click();
-    // The page's own top padding (16px) and no empty title line under it.
-    expect(await gap(page.getByRole('region', { name: 'Appearance & notifications' }))).toBeLessThanOrEqual(17);
-    expect(await gap(page.locator('[data-setting]:visible').first())).toBeLessThanOrEqual(17);
+    await settingsPage(page, 'Appearance').click();
+    expect(await gap(page.getByRole('heading', { level: 2, name: 'This browser' }))).toBeLessThanOrEqual(17);
     await page.getByRole('button', { name: 'All settings' }).click();
-    await railPage(page, 'Models').click();
-    // The text is centred on its help tip, 24px high.
-    expect(await gap(page.locator('[data-page-help]:visible'))).toBeLessThanOrEqual(20);
+    await settingsPage(page, 'Features').click();
+    expect(await gap(page.getByText('A feature that is off shows no settings.'))).toBeLessThanOrEqual(17);
   });
 });
 
-test.describe('help tips', () => {
+test.describe('More', () => {
   // A tap needs a touch screen; the mouse and the keyboard work beside it.
   test.use({ hasTouch: true });
 
-  test("a help tip beside a label opens on hover, on keyboard focus and on a tap; a disabled control's reason stays on the page", async ({
+  test('a setting says in one line what it does, and "More" opens its complete rule with the mouse, a finger and the keyboard', async ({
     page,
   }) => {
     await openSettings(page, 'Conversation');
-    const composer = page.getByRole('region', { name: 'Conversation' });
-    const help = composer.getByRole('button', { name: 'About Suggest replies' });
-    const toggle = composer.getByRole('switch', { name: 'Suggest replies' });
-    const tip = page.getByRole('tooltip').filter({ hasText: 'written by the Utility model' });
+    const toggle = page.getByRole('switch', { name: 'Suggest replies' });
+    const more = page.getByRole('button', { name: /^(More|Less) Suggest replies$/ });
+    const rule = page.getByText('It writes none when no reply is clearly likely.');
     await expect(toggle).toBeChecked();
-    await expect(tip).toBeHidden();
-
-    await help.hover();
-    await expect(tip).toBeVisible();
-    // The taps happen with the mouse resting on the button: desktop Chromium keeps a mouse a phone does not have,
-    // and reports it leaving when the page under it changes, which would close the tip a tap opened.
-    // A press on a tip that the pointer opened keeps it; the next one closes it, and one more opens it.
-    await help.tap();
-    await expect(tip).toBeVisible();
-    await help.tap();
-    await expect(tip).toBeHidden();
-    await help.tap();
-    await expect(tip).toBeVisible();
-    await page.getByRole('heading', { level: 1, name: 'Settings' }).click();
-    await expect(tip).toBeHidden();
-
-    // Tab from the control before it: the keyboard reaches the tip's button.
-    await composer.getByRole('radio', { name: 'After this turn' }).focus();
-    await page.keyboard.press('Tab');
-    await expect(help).toBeFocused();
-    await expect(tip).toBeVisible();
-    await page.keyboard.press('Escape');
-    await expect(tip).toBeHidden();
-    await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible();
-    // Reading the help changed nothing.
+    await expect(page.getByText('The Utility model writes the reply that you would likely send next.')).toBeVisible();
+    await expect(rule).toBeHidden();
+    await more.click();
+    await expect(rule).toBeVisible();
+    await more.tap();
+    await expect(rule).toBeHidden();
+    await more.focus();
+    await page.keyboard.press('Enter');
+    await expect(rule).toBeVisible();
+    // Reading the rule changed nothing.
     await expect(toggle).toBeChecked();
 
-    // The mock model has no effort levels: the reason is on the page, not behind a tip.
+    // The mock model has no effort levels: the reason is on the page.
     await openSettings(page, 'New threads');
-    const threads = page.getByRole('region', { name: 'New threads' });
-    const effort = threads.getByRole('combobox', { name: 'Effort' });
+    const effort = page.getByRole('combobox', { name: 'Effort' });
     await expect(effort).toBeDisabled();
-    await expect(effort).toHaveAccessibleDescription('Model default.');
-    await expect(threads.getByRole('button', { name: 'About Effort' })).toHaveCount(0);
-    await expect(threads.getByRole('button', { name: 'About Mode' })).toBeVisible();
-    // On the page means drawn at its size; help behind a tip is kept for screen readers in one pixel.
-    const drawn = async (text: string) => (await threads.getByText(text, { exact: true }).first().boundingBox())!.width;
-    expect(await drawn('Model default.')).toBeGreaterThan(40);
-    expect(await drawn('Asks before risky actions')).toBeLessThanOrEqual(1);
+    await expect(effort).toHaveAccessibleDescription(/\S/);
   });
 });
 
@@ -214,10 +215,8 @@ test('Look is kept in this browser: Transit loads its styles when it is chosen, 
   await page.emulateMedia({ colorScheme: 'light' });
   const styles: string[] = [];
   page.on('request', (r) => /transit.*\.css/.test(r.url()) && styles.push(r.url()));
-  await openSettings(page, 'Appearance & notifications');
-  const look = page
-    .getByRole('region', { name: 'Appearance & notifications' })
-    .getByRole('radiogroup', { name: 'Look' });
+  await openSettings(page, 'Appearance');
+  const look = page.getByRole('radiogroup', { name: 'Look' });
   const root = page.locator('html');
   const canvas = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
   await expect(look.getByRole('radio', { name: 'Paper' })).toBeChecked();
@@ -234,10 +233,10 @@ test('Look is kept in this browser: Transit loads its styles when it is chosen, 
   await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute('content', '#fff');
 
   await page.reload();
-  await expect(page.getByRole('dialog', { name: 'Settings', exact: true })).toBeVisible();
+  await expect(look).toBeVisible();
   await expect(root).toHaveAttribute('data-nd-look', 'transit');
   expect(await canvas()).toBe(transit);
-  await openSettings(page, 'Appearance & notifications');
+  await openSettings(page, 'Appearance');
   await look.getByRole('radio', { name: 'Paper' }).click();
   await expect(root).toHaveAttribute('data-nd-look', 'paper');
   expect(await canvas()).toBe(paper);
@@ -248,8 +247,8 @@ test('Theme and Motion are kept in this browser, applied at once and still after
   uam,
 }) => {
   await page.emulateMedia({ colorScheme: 'light' });
-  await openSettings(page, 'Appearance & notifications');
-  const section = page.getByRole('region', { name: 'Appearance & notifications' });
+  await openSettings(page, 'Appearance');
+  const section = page.getByRole('region', { name: 'Appearance' });
   const theme = section.getByRole('radiogroup', { name: 'Theme' });
   const motion = section.getByRole('radiogroup', { name: 'Motion' });
   const root = page.locator('html');
@@ -280,7 +279,7 @@ test('Theme and Motion are kept in this browser, applied at once and still after
   await page.reload();
   expect(await page.evaluate(() => (window as unknown as { early: string }).early)).toBe('dark');
   await expect(root).toHaveAttribute('data-theme', 'dark');
-  await openSettings(page, 'Appearance & notifications');
+  await openSettings(page, 'Appearance');
   await expect(theme.getByRole('radio', { name: 'Dark' })).toBeChecked();
   await expect(motion.getByRole('radio', { name: 'Off', exact: true })).toBeChecked();
   await expect(root).toHaveAttribute('data-theme', 'dark');

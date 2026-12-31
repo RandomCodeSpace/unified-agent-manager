@@ -169,7 +169,7 @@ async function gitlabService(browser: Browser, mockURL: string, dir: string, tra
   };
 }
 
-test('Settings → GitLab saves a personal access token for a host, shows it only as Saved, and Check access signs in with it', async ({
+test('Settings → Accounts saves a personal access token for a host, says only that it is saved, and signs in with it', async ({
   browser,
   uam,
   workdir,
@@ -177,17 +177,17 @@ test('Settings → GitLab saves a personal access token for a host, shows it onl
   const own = await gitlabService(browser, uam.mock.url, workdir);
   try {
     const { page } = own;
-    await openSettings(page, 'GitLab');
+    await openSettings(page, 'Accounts');
     await page.getByRole('button', { name: 'Add host' }).click();
     await page.getByRole('textbox', { name: 'Host' }).fill(own.gitlab.host);
     await page.getByRole('combobox', { name: 'Sign in with' }).selectOption({ label: 'Personal access token' });
     const field = page.getByLabel('Personal access token');
     await expect(field).toHaveAttribute('type', 'password');
     await field.fill(TOKEN);
-    await page.getByRole('button', { name: 'Save hosts' }).click();
-    const host = page.getByRole('region', { name: own.gitlab.host });
-    await expect(host.getByText('Saved', { exact: true })).toBeVisible();
-    await expect(host.locator('input[type="password"]')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Save host' }).click();
+    const gitlab = page.getByRole('group', { name: 'GitLab', exact: true });
+    await expect(gitlab.getByText('Personal access token, token saved')).toBeVisible();
+    await expect(gitlab.locator('input[type="password"]')).toHaveCount(0);
     // The token goes to the server once and never comes back, to the page or the API.
     const settings = (await (await page.request.get('/api/settings')).json()) as { gitlab_hosts?: unknown[] };
     expect(settings.gitlab_hosts).toEqual([
@@ -196,10 +196,9 @@ test('Settings → GitLab saves a personal access token for a host, shows it onl
     expect(JSON.stringify(settings)).not.toContain(TOKEN);
     expect(await page.content()).not.toContain(TOKEN);
 
-    await page.getByRole('button', { name: 'Check access' }).click();
-    await expect(page.getByRole('region', { name: 'GitLab' }).getByRole('status')).toContainText('Authenticated');
+    await page.getByRole('button', { name: 'Check again' }).click();
     await expect(page.getByRole('definition').filter({ hasText: '@tester' })).toHaveText('Test Er @tester');
-    await expect(page.getByText('Signed in with personal access token')).toBeVisible();
+    await expect(page.getByRole('definition').filter({ hasText: /^personal access token$/ })).toBeVisible();
     await expect(page.getByText(/glab not installed/i)).toHaveCount(0);
     expect(own.gitlab.requests.some((r) => r.path === '/api/v4/user' && r.authorized)).toBe(true);
   } finally {

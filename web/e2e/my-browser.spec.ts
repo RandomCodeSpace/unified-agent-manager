@@ -60,12 +60,16 @@ test('a thread waits for Allow, goes on without the browser or with it, and Disc
     expect(toolResult(model, 'call_with')).toContain(`playwright-cli ${session} <command>`);
     expect(fs.readFileSync(path.join(uam.home, 'session'), 'utf8')).toBe(`${session}\n`);
 
-    await openSettings(page, 'My browser');
-    await expect(page.getByText(`Version 0.1.26 at ${stub}`)).toBeVisible();
-    await expect(page.getByText('The browser asks you for each thread')).toBeVisible();
-    await expect(page.getByText('Connected: 1 thread')).toBeVisible();
-    await page.getByRole('button', { name: 'Disconnect' }).click();
-    await expect(page.getByText('Connected: 1 thread')).toHaveCount(0);
+    await openSettings(page, 'Browser and computer');
+    const mine = page.getByRole('group', { name: 'My browser' });
+    await expect(page.getByText('playwright-cli 0.1.26')).toBeVisible();
+    await expect(mine.getByText('The browser asks you for each thread')).toBeVisible();
+    await expect(mine.getByText('1 thread uses it now.')).toBeVisible();
+    await mine.getByRole('button', { name: 'Disconnect…' }).click();
+    // The question says who loses it.
+    await expect(mine.getByText('1 thread loses the browser at once.')).toBeVisible();
+    await mine.getByRole('button', { name: 'Disconnect the browser' }).click();
+    await expect(mine.getByText('1 thread uses it now.')).toHaveCount(0);
   } finally {
     edge.close();
     fs.rmSync(stub);
@@ -110,10 +114,14 @@ test('an agent uses the Chrome on the server with playwright-cli in its shell, a
     await expect(conversation(page).getByText('I sent it.', { exact: true })).toBeVisible();
     expect(toolResult(model, 'call_send')).toContain('Sent: Yes');
 
-    await openSettings(page, 'My browser');
-    await expect(page.getByText('Runs, 1 thread')).toBeVisible();
-    await page.getByRole('button', { name: 'Close it' }).click();
-    await expect(page.getByRole('button', { name: 'Close it' })).toHaveCount(0);
+    await openSettings(page, 'Browser and computer');
+    const server = page.getByRole('group', { name: 'Browser on the server' });
+    await expect(server.getByText('1 thread uses it now.')).toBeVisible();
+    const close = server.getByRole('button', { name: 'Close Chrome…' });
+    await close.click();
+    await expect(server.getByText('1 thread loses its tab.')).toBeVisible();
+    await server.getByRole('button', { name: 'Close Chrome', exact: true }).click();
+    await expect(close).toHaveCount(0);
     expect((await state()).server.runs).toBe(false);
   } finally {
     site.close();

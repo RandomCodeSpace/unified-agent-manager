@@ -2,17 +2,20 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { api, ApiError, type ServiceStatus } from '../../src/api';
 import { restartWaitCaption } from '../../src/lib/restart';
+import { pageRow } from './settings-page';
 import { withUam, renderApp } from './render';
 
 const NOTICE = 'UAM v0.16.0 installed; restart to run it';
 
-/** The Version group of Settings → UAM and access → UAM. */
+/** The row of UAM in Settings, Health. */
 async function card() {
-  const page = await screen.findByRole('button', { name: 'UAM and access', exact: true });
-  if (page.getAttribute('aria-current') !== 'page') page.click();
-  const region = within(await screen.findByRole('region', { name: 'UAM' }));
-  return within(await region.findByRole('group', { name: 'Version' }));
+  if (!screen.queryByRole('region', { name: 'Health' })) (await pageRow('Health')).click();
+  const page = within(await screen.findByRole('region', { name: 'Health' }));
+  return within(await page.findByRole('list', { name: 'UAM' }));
 }
+
+/** What the row asks while Threads are busy. */
+const question = async () => within(await screen.findByRole('group', { name: /^Restart UAM\? / }));
 
 /** Opens the sidebar logo's right-click menu and returns its popup. */
 async function openLogoMenu() {
@@ -28,44 +31,42 @@ afterEach(() => {
 });
 
 describe('UAM version and restart', () => {
-  test('same version running: Restart UAM is always shown with subtitle, no dot, and idle press restarts without confirm', async () => {
+  test('same version running: Restart UAM is always there, no word at Health, and a press while idle restarts at once', async () => {
     const { user } = renderApp('#settings');
     const group = await card();
-    expect(await group.findByText('dev-mock')).toBeTruthy();
-    expect(
-      group.getByText(withUam('Starts the installed UAM again, with the same flags and environment.')),
-    ).toBeTruthy();
+    expect(await group.findByRole('heading', { name: 'UAM dev-mock is running' })).toBeTruthy();
+    expect(group.getByText('A restart keeps the flags and the environment.')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Settings', description: NOTICE })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'UAM and access', description: 'Restart available' })).toBeNull();
+    expect(within(await pageRow('Health')).queryByTitle('Restart available')).toBeNull();
 
     const restart = group.getByRole('button', { name: 'Restart UAM' });
     await user.click(restart);
-    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(screen.queryByRole('group', { name: /^Restart UAM\?/ })).toBeNull();
     expect(await group.findByText(withUam('Restarting UAM dev-mock…'))).toBeTruthy();
   });
 
-  test('a newer version installed puts a dot on Settings and UAM and access, names both versions and offers Restart onto vX', async () => {
+  test('a newer version installed puts a dot on Settings and Restart at Health, names both versions and offers Restart onto vX', async () => {
     const { user } = renderApp('?uam=installed');
     const settings = await screen.findByRole('button', { name: 'Settings', description: NOTICE });
     expect(settings.querySelector('[data-tone="warning"][aria-hidden="true"]')).toBeTruthy();
     await user.click(settings);
-    const tab = await screen.findByRole('button', { name: 'UAM and access', description: 'Restart available' });
-    expect(tab.querySelector('[data-tone="warning"][aria-hidden="true"]')).toBeTruthy();
+    expect(within(await pageRow('Health')).getByTitle('Restart available').textContent).toBe('Restart');
     const group = await card();
-    expect(await group.findByText(withUam('UAM v0.16.0 is installed (running dev-mock).'))).toBeTruthy();
+    expect(await group.findByRole('heading', { name: 'UAM dev-mock is running' })).toBeTruthy();
+    expect(group.getByText('UAM v0.16.0 is installed. A restart runs it.')).toBeTruthy();
     await user.click(group.getByRole('button', { name: 'Restart onto v0.16.0' }));
-    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(screen.queryByRole('group', { name: /^Restart UAM\?/ })).toBeNull();
     expect(await group.findByText(withUam('Restarting UAM v0.16.0…'))).toBeTruthy();
   });
 
-  test('pressing Restart with busy threads opens the confirm with names, states and focused Restart now, and supports Cancel, Restart when idle and Restart now', async () => {
+  test('Restart with busy threads asks in its row with their names and states, and supports Cancel, Restart when idle and Restart now', async () => {
     const { user } = renderApp('?uam=busy#settings');
     const group = await card();
     const trigger = await group.findByRole('button', { name: 'Restart onto v0.16.0' });
     await user.click(trigger);
 
-    const dialog = within(await screen.findByRole('alertdialog'));
-    expect(dialog.getByText(withUam('Restart UAM? 2 threads are busy'))).toBeTruthy();
+    const dialog = await question();
+    expect(dialog.getByText('Restart UAM? 2 threads are busy')).toBeTruthy();
     expect(
       dialog.getByText(
         'Restart now stops them. Those in Allow all go on by themselves afterwards; the others show Interrupted.',
@@ -76,33 +77,25 @@ describe('UAM version and restart', () => {
     expect(dialog.getByText('Bump katex override')).toBeTruthy();
     expect(dialog.getByText('Needs answer')).toBeTruthy();
 
-    const buttons = dialog.getAllByRole('button');
-    expect(buttons.map((b) => b.textContent?.trim())).toEqual([
-      'Restart now (stops 2 threads)',
-      'Cancel',
-      'Restart when idle',
-    ]);
-    await waitFor(() => expect(document.activeElement).toBe(buttons[0]));
-
-    // Cancel leaves the service unchanged.
-    await user.click(buttons[1]);
-    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(dialog.getByRole('button', { name: 'Restart now (stops 2 threads)' })).toBeTruthy();
+    expect(dialog.getByRole('button', { name: 'Restart when idle' })).toBeTruthy();
+    // Cancel stands where the first press was, with the focus. It leaves the service unchanged.
+    const cancel = group.getByRole('button', { name: /^Cancel/ });
+    await waitFor(() => expect(document.activeElement).toBe(cancel));
+    await user.click(cancel);
+    await waitFor(() => expect(screen.queryByRole('group', { name: /^Restart UAM\?/ })).toBeNull());
     expect(group.getByRole('button', { name: 'Restart onto v0.16.0' })).toBeTruthy();
 
     // Restart when idle enters waiting state with busy thread names, Restart now and Cancel restart.
     await user.click(group.getByRole('button', { name: 'Restart onto v0.16.0' }));
-    const confirm2 = within(await screen.findByRole('alertdialog'));
+    const confirm2 = await question();
     await user.click(confirm2.getByRole('button', { name: 'Restart when idle' }));
-    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('group', { name: /^Restart UAM\?/ })).toBeNull());
     expect(
       await group.findByText(
-        (_, el) =>
-          el?.tagName === 'P' &&
-          el.textContent ===
-            'Restarts when no thread is working or waiting. Waiting for Fix session timeout (Working) and Bump katex override (Needs answer).',
+        'Restarts when no thread is working or waiting. Waiting for Fix session timeout (Working) and Bump katex override (Needs answer).',
       ),
     ).toBeTruthy();
-    expect(group.getByText(withUam('UAM v0.16.0 is installed (running dev-mock).'))).toBeTruthy();
     expect(group.queryByRole('button', { name: 'Restart onto v0.16.0' })).toBeNull();
     expect(group.getByRole('button', { name: 'Restart now (stops 2 threads)' })).toBeTruthy();
     expect(group.getByRole('button', { name: 'Cancel restart' })).toBeTruthy();
@@ -114,7 +107,7 @@ describe('UAM version and restart', () => {
     // Restart now from the confirm sends { now: true } and starts restarting.
     const spy = vi.spyOn(api, 'restartService');
     await user.click(group.getByRole('button', { name: 'Restart onto v0.16.0' }));
-    const confirm3 = within(await screen.findByRole('alertdialog'));
+    const confirm3 = await question();
     await user.click(confirm3.getByRole('button', { name: 'Restart now (stops 2 threads)' }));
     expect(spy).toHaveBeenCalledWith({ now: true });
     expect(await group.findByText(withUam('Restarting UAM v0.16.0…'))).toBeTruthy();
@@ -123,8 +116,8 @@ describe('UAM version and restart', () => {
   test('waiting state Restart now forces the pending restart immediately', async () => {
     const { user } = renderApp('?uam=busy-same#settings');
     const group = await card();
-    await user.click(await group.findByRole('button', { name: 'Restart UAM' }));
-    const dialog = within(await screen.findByRole('alertdialog'));
+    await user.click(await group.findByRole('button', { name: 'Restart UAM…' }));
+    const dialog = await question();
     await user.click(dialog.getByRole('button', { name: 'Restart when idle' }));
 
     const force = await group.findByRole('button', { name: 'Restart now (stops 2 threads)' });
@@ -165,7 +158,7 @@ describe('UAM version and restart', () => {
     // Selecting while busy opens the same confirm anchored to the logo.
     await user.click(restartItem);
     const dialog = within(await screen.findByRole('alertdialog'));
-    expect(dialog.getByText(withUam('Restart UAM? 2 threads are busy'))).toBeTruthy();
+    expect(dialog.getByText('Restart UAM? 2 threads are busy')).toBeTruthy();
     await user.click(dialog.getByRole('button', { name: 'Restart when idle' }));
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
 
@@ -218,11 +211,7 @@ describe('UAM version and restart', () => {
     renderApp('#settings');
     const group = await card();
     expect(
-      await group.findByText(
-        (_, el) =>
-          el?.tagName === 'P' &&
-          el.textContent === 'UAM restarted on dev-mock. Interrupted: Fix session timeout, Bump katex override.',
-      ),
+      await group.findByText('UAM restarted on dev-mock. Interrupted: Fix session timeout and Bump katex override.'),
     ).toBeTruthy();
     expect(sessionStorage.getItem('uam.restart')).toBeNull();
   });
@@ -290,19 +279,19 @@ describe('UAM version and restart', () => {
       await group.findByText(withUam('Could not read the installed UAM: run uam version: exit status 3')),
     ).toBeTruthy();
     expect(group.queryByRole('button', { name: /Restart/ })).toBeNull();
-    expect(group.queryByText(/is installed \(running/)).toBeNull();
+    expect(group.queryByText(/is installed/)).toBeNull();
   });
 
-  test('UAM and access shown again reads the status again', async () => {
+  test('Health shown again reads the status again', async () => {
     const { user } = renderApp('?uam=installed#settings');
     const group = await card();
-    expect(await group.findByText(withUam('UAM v0.16.0 is installed (running dev-mock).'))).toBeTruthy();
+    expect(await group.findByText('UAM v0.16.0 is installed. A restart runs it.')).toBeTruthy();
     const read = vi.spyOn(api, 'service').mockResolvedValue({
       running: 'dev-mock',
       restart: 'none',
       error: 'run uam version: exit status 3',
     });
-    await user.click(screen.getByRole('button', { name: 'New threads', exact: true }));
+    await user.click(await pageRow('New threads'));
     expect(read).not.toHaveBeenCalled();
     const again = await card();
     expect(
@@ -330,11 +319,11 @@ describe('UAM version and restart', () => {
       busy_total: 4,
     });
     // Showing the page again reads the status with the busy Threads.
-    await user.click(screen.getByRole('button', { name: 'New threads', exact: true }));
+    await user.click(await pageRow('New threads'));
     const again = await card();
-    await user.click(await again.findByRole('button', { name: 'Restart UAM' }));
-    const dialog = within(await screen.findByRole('alertdialog'));
-    expect(dialog.getByText(withUam('Restart UAM? 4 threads are busy'))).toBeTruthy();
+    await user.click(await again.findByRole('button', { name: 'Restart UAM…' }));
+    const dialog = await question();
+    expect(dialog.getByText('Restart UAM? 4 threads are busy')).toBeTruthy();
     for (const label of ['Starting', 'Needs permission', 'Queued', 'compacting'])
       expect(dialog.getByText(label)).toBeTruthy();
   });
@@ -342,8 +331,8 @@ describe('UAM version and restart', () => {
   test('a refused Cancel restart in Settings says why and keeps the waiting restart', async () => {
     const { user } = renderApp('?uam=busy-same#settings');
     const group = await card();
-    await user.click(await group.findByRole('button', { name: 'Restart UAM' }));
-    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Restart when idle' }));
+    await user.click(await group.findByRole('button', { name: 'Restart UAM…' }));
+    await user.click((await question()).getByRole('button', { name: 'Restart when idle' }));
     const cancel = await group.findByRole('button', { name: 'Cancel restart' });
     vi.spyOn(api, 'cancelRestartService').mockRejectedValue(new ApiError(500, 'disk full'));
     await user.click(cancel);
@@ -375,9 +364,7 @@ describe('UAM version and restart', () => {
     sessionStorage.setItem('uam.restart', '{not json');
     renderApp('#settings');
     const group = await card();
-    expect(
-      await group.findByText(withUam('Starts the installed UAM again, with the same flags and environment.')),
-    ).toBeTruthy();
+    expect(await group.findByText('A restart keeps the flags and the environment.')).toBeTruthy();
     expect(group.queryByText(withUam(/UAM restarted on/))).toBeNull();
   });
 

@@ -13,7 +13,7 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 )
 
-// Settings → Projects & worktrees says why each branch uam made is still here,
+// Settings → Projects and worktrees says why each branch uam made is still here,
 // by the same decision the clean-up takes (mergedWork), and lets the owner run
 // that clean-up now, or delete one branch it cannot prove merged.
 

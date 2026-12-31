@@ -37,7 +37,7 @@ it. As the user that runs UAM:
 npm install -g @playwright/cli@latest
 ```
 
-**Settings → Server → My browser** shows if UAM finds it. After an installation, press
+**Settings → Browser and computer** shows if UAM finds it. After an installation, press
 **Check again**.
 
 | UAM says | What to do |
@@ -73,7 +73,7 @@ You need Edge or Chrome and an SSH connection from your computer to the server.
 
    VS Code with Remote-SSH uses the SSH config too. Connect again after you change the
    file. The **Ports** view of VS Code forwards only in the other direction.
-4. Open **Settings → Server → My browser**. The page shows what it finds.
+4. Open **Settings → Browser and computer**. The page shows what it finds.
 
 If port 9222 is not free on the server, use a different first number, for example
 `-R 9333:localhost:9222`. Set the same number in **Port** on that page.
@@ -130,7 +130,7 @@ failed pipeline can never use it. This does not apply to the [[#Browser on the s
 
 ## Stop it
 
-- **Disconnect** in **Settings → Server → My browser** takes the browser from all threads.
+- **Disconnect** in **Settings → Browser and computer** takes the browser from all threads.
   They get it again only after **Check again**, or after a new start of UAM. To keep it
   away, turn off the feature.
 - Settle, archive or delete the thread, or turn off the feature.
@@ -182,8 +182,8 @@ agent uses this one, and yours only for a page that needs your sign-in.
   storage in it. The profile is empty at each start.
 - The tabs of a thread close when you settle, archive or delete it, and after 10 minutes
   without a command. Chrome ends with the last of them.
-- **Settings → Server → My browser** shows how many threads use it. **Close it** ends
-  Chrome for all threads. The next use starts it again.
+- **Settings → Browser and computer** shows how many threads use it. **Close Chrome**
+  ends Chrome for all threads. The next use starts it again.
 
 | UAM says | What to do |
 |---|---|

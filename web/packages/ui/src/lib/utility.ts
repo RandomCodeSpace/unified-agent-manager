@@ -22,9 +22,11 @@ export function purposeLabel(purpose: string): string {
   return PURPOSES[purpose] ?? purpose.replaceAll('-', ' ');
 }
 
-/** When a pause ends: "midnight on the server, Wed 00:00 here". */
+/** When a pause ends: "midnight", or "midnight on the server (Wed 08:00 here)" where the clocks differ. */
 export function resumeText(resetsAt: string): string {
-  return `midnight on the server, ${new Date(resetsAt).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' })} here`;
+  const at = new Date(resetsAt);
+  if (!at.getHours() && !at.getMinutes()) return 'midnight';
+  return `midnight on the server (${at.toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' })} here)`;
 }
 
 const SKIPPED: Record<string, string> = {

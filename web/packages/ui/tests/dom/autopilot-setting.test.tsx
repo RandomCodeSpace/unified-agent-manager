@@ -16,6 +16,8 @@ import {
   projectRow,
   renderApp,
 } from './render';
+import { describedBy } from './ask';
+import { openSettings } from './settings-page';
 
 /** The mock's state with the Autopilot setting as given, and `change` applied to task `id`. */
 function fixture(autopilot: boolean, id = 't1', change: (task: SessionDetail) => void = () => {}) {
@@ -133,14 +135,11 @@ describe('the Autopilot setting, off', () => {
 
   test('Settings turns it on, with the risk said beside the switch', async () => {
     const state = fixture(false);
-    const { user } = renderApp('#settings');
-    await user.click(await screen.findByRole('button', { name: 'Features', exact: true }));
-    const card = within(await screen.findByRole('region', { name: 'Features' }));
-    const toggle = card.getByRole('switch', { name: 'Autopilot' });
+    const { user, page } = await openSettings('Features');
+    const risky = within(page.getByRole('group', { name: 'High risk' }));
+    const toggle = risky.getByRole('switch', { name: 'Autopilot' });
     expect(checked(toggle)).toBe('false');
-    expect(document.getElementById(toggle.getAttribute('aria-describedby')!)?.textContent).toMatch(
-      /keeps working, turn after turn, without waiting for you/,
-    );
+    expect(describedBy(toggle)).toMatch(/works turn after turn and does not wait for you/);
     await user.click(toggle);
     await waitFor(() => expect(checked(toggle)).toBe('true'));
     await waitFor(() => expect(state.settings.autopilot).toBe(true));

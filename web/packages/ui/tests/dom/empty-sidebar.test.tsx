@@ -114,7 +114,7 @@ describe('empty-workspace sidebar', () => {
     const { user } = workspace(false);
     await user.click(within(await rail()).getByRole('button', { name: /^Show sidebar/ }));
     await user.click(within(await taskList()).getByRole('button', { name: 'Settings' }));
-    await screen.findByRole('heading', { name: 'Settings', level: 1 });
+    await screen.findByRole('navigation', { name: 'Settings pages' });
     vi.spyOn(window, 'fetch').mockResolvedValueOnce(new Response('{}', { status: 401 }));
     await act(async () => {
       await expect(api.meta()).rejects.toThrow();

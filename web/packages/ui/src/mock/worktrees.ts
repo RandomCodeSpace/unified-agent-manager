@@ -1,4 +1,4 @@
-// Settings → Worktrees in mock mode: the Thread worktrees under ~/.uam/worktrees, the disk, and the removal log.
+// Settings → Projects and worktrees in mock mode: the Thread worktrees under ~/.uam/worktrees, the disk, and the removal log.
 // `?mock&disk=low` drops free space under the 10% line; `?mock&worktree=unread` has one whose files cannot be read.
 import type {
   CleanResult,

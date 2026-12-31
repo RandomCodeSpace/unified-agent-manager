@@ -232,10 +232,10 @@ describe('changes', () => {
     const front = () => screen.queryByRole('tab', { selected: true, hidden: true })?.textContent ?? null;
     const overSettings = async (user: User, label: RegExp) => {
       await user.click((await sidebar()).getByRole('button', { name: 'Settings' }));
-      await screen.findByRole('heading', { level: 1, name: 'Settings' });
+      await screen.findByRole('navigation', { name: 'Settings pages' });
       await user.click(screen.getByRole('searchbox', { name: 'Find a setting' }));
       await user.keyboard('{Escape}');
-      await waitFor(() => expect(screen.queryByRole('heading', { level: 1, name: 'Settings' })).toBeNull());
+      await waitFor(() => expect(screen.queryByRole('navigation', { name: 'Settings pages' })).toBeNull());
       expect(front()).toMatch(label);
       // Focus came back to the sidebar's Settings; a panel takes Esc from the page, not from another region.
       (document.activeElement as HTMLElement).blur();

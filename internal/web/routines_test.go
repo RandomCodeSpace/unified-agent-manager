@@ -912,7 +912,7 @@ func TestRoutineWorktreeLimit(t *testing.T) {
 	for range routineWorktrees {
 		threads = append(threads, start("below the limit"))
 	}
-	want := fmt.Sprintf("%d earlier runs still have worktrees. Settle those threads, or remove the worktrees in Settings → Projects & worktrees.", routineWorktrees)
+	want := fmt.Sprintf("%d earlier runs still have worktrees. Settle the threads, or remove the worktrees in Settings → Projects and worktrees.", routineWorktrees)
 	listed, opens := len(m.List()), len(prov.Opens())
 	skipped := func(what string, run store.WebRoutineRun, trigger string) {
 		t.Helper()

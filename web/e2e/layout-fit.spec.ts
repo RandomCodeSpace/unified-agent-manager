@@ -4,20 +4,13 @@ import type { Locator } from '@playwright/test';
 import { delegate, subagentAsked } from './activity-helpers';
 import { attach, uploadsDone, modelButton } from './composer-helpers';
 import { askArgs, conversation, expect, openHome, openSearch, send, startThread, test, toPhone } from './harness';
-import { openSettings, usageButton } from './settings-helpers';
+import { openSettings, settingsPage, settingsPages, usageButton } from './settings-helpers';
 import { git, startWorktreeThread } from './workspace-helpers';
 
 const fits = (area: Locator) =>
   area.evaluate((el) => {
     const r = el.getBoundingClientRect();
     return { left: r.left >= 0, right: r.right <= innerWidth, page: document.documentElement.scrollWidth };
-  });
-
-// ScrollArea fades the bottom of the content while there are more rows to read.
-const fadedBelow = (area: Locator) =>
-  area.evaluate((el) => {
-    const style = getComputedStyle(el);
-    return style.maskImage !== 'none' && parseFloat(style.getPropertyValue('--nd-fade-end')) > 0;
   });
 
 /** The pressable span of `target` through its centre, in px, on each axis: its box plus any hit area around it. */
@@ -46,82 +39,63 @@ const hitSpan = (target: Locator) =>
     };
   });
 
-test('Settings pages have one frame, selects no wider than 320px, a rail fade while pages are below, and Motion on one line on a phone', async ({
+test('Settings pages have no frame, selects no wider than 320px, all pages in view beside them, and Motion on one line on a phone', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1366, height: 768 });
   await openSettings(page, 'New threads');
   const pane = page.getByRole('region', { name: 'New threads' });
-  const model = pane.getByRole('combobox').first();
-  await expect(model).toBeVisible();
-  // The dialog is the one raised surface: a section draws no card of its own.
-  const frame = await pane.evaluate((el) => {
-    const s = getComputedStyle(el);
-    return { border: s.borderTopWidth, background: s.backgroundColor };
-  });
-  expect(frame).toEqual({ border: '0px', background: 'rgba(0, 0, 0, 0)' });
+  await expect(pane.getByRole('combobox').first()).toBeVisible();
+  // The page is the raised surface: a group draws no card of its own.
+  const framed = (area: Locator) =>
+    area.evaluate((el) => {
+      const s = getComputedStyle(el);
+      return [s.borderLeftWidth, s.backgroundColor, s.boxShadow];
+    });
+  for (const group of await pane.getByRole('group').all())
+    expect(await framed(group)).toEqual(['0px', 'rgba(0, 0, 0, 0)', 'none']);
   for (const select of await pane.getByRole('combobox').all())
     expect((await select.boundingBox())!.width).toBeLessThanOrEqual(320);
-  // A select is as wide as its value: "Safe" is not set in a 320px box.
-  expect((await pane.getByRole('combobox', { name: 'Mode', exact: true }).boundingBox())!.width).toBeLessThan(200);
 
-  const nav = page.getByRole('navigation', { name: 'Settings sections' });
-  const pages = nav.getByRole('region', { name: 'All pages' });
-  const fadeFollows = async () => {
-    await pages.evaluate((el) => el.scrollTo({ top: 0 }));
-    await expect.poll(() => fadedBelow(pages)).toBe(true);
-    await pages.evaluate((el) => el.scrollTo({ top: el.scrollHeight }));
-    await expect.poll(() => fadedBelow(pages)).toBe(false);
-    const last = (await pages.getByRole('button').last().boundingBox())!;
-    const view = (await pages.boundingBox())!;
-    expect(last.y + last.height).toBeLessThanOrEqual(view.y + view.height + 0.5);
-  };
-  await fadeFollows();
+  // Every page of the list is in view, also in a low window.
+  const last = settingsPage(page, 'Appearance');
+  for (const size of [
+    { width: 1366, height: 768 },
+    { width: 1440, height: 900 },
+    { width: 1280, height: 600 },
+  ]) {
+    await page.setViewportSize(size);
+    await expect(settingsPage(page, 'Features')).toBeInViewport({ ratio: 1 });
+    await expect(last).toBeInViewport({ ratio: 1 });
+  }
 
-  // Projects & worktrees has no cards of its own either.
-  await openSettings(page, 'Projects & worktrees');
-  const folders = page.getByRole('region', { name: 'Folders' });
-  await expect(folders).toBeVisible();
-  expect(
-    await folders.evaluate((el) => [getComputedStyle(el).backgroundColor, getComputedStyle(el).boxShadow]),
-  ).toEqual(['rgba(0, 0, 0, 0)', 'none']);
-
-  // At 1440x900 every page of the rail fits.
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await expect.poll(() => pages.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(0);
-  await expect.poll(() => fadedBelow(pages)).toBe(false);
-
-  // A phone shows the rail as the list of pages.
+  // A phone shows the list first, and its end can be reached.
   await page.setViewportSize({ width: 375, height: 667 });
   await page.getByRole('button', { name: 'All settings' }).click();
-  await expect(nav).toBeVisible();
-  await fadeFollows();
+  await expect(settingsPages(page)).toBeVisible();
+  await last.scrollIntoViewIfNeeded();
+  await expect(last).toBeInViewport({ ratio: 1 });
 
-  // A phone names the page once, in the sheet's head, and a switch sits at the end of its label's line.
-  await nav.getByRole('button', { name: /^Conversation/ }).click();
+  // A phone names the page once, in its head, and a switch sits at the end of its row, in the middle.
+  await settingsPage(page, 'Conversation').click();
   const conversationPage = page.getByRole('region', { name: 'Conversation' });
-  await expect(conversationPage.getByRole('heading', { level: 2, name: 'Conversation' })).toBeHidden();
+  await expect(conversationPage.getByRole('heading', { name: 'Conversation' })).toHaveCount(1);
   const label = (await conversationPage.getByText('Suggest replies', { exact: true }).boundingBox())!;
-  const toggle = (await conversationPage.getByRole('switch', { name: 'Suggest replies' }).boundingBox())!;
-  expect(Math.abs(toggle.y + toggle.height / 2 - (label.y + label.height / 2))).toBeLessThan(8);
+  const switchOf = conversationPage.getByRole('switch', { name: 'Suggest replies' });
+  const toggle = (await switchOf.boundingBox())!;
+  const row = (await conversationPage
+    .locator('[data-setting]')
+    .filter({ has: page.getByRole('switch', { name: 'Suggest replies' }) })
+    .boundingBox())!;
+  expect(Math.abs(toggle.y + toggle.height / 2 - (row.y + row.height / 2))).toBeLessThan(8);
+  expect(toggle.x).toBeGreaterThan(label.x + label.width);
   await page.getByRole('button', { name: 'All settings' }).click();
 
-  await openSettings(page, 'Appearance & notifications');
+  await settingsPage(page, 'Appearance').click();
   const motion = page.getByRole('radiogroup', { name: 'Motion' });
-  const system = motion.getByRole('radio', { name: 'Match system' });
-  // The short word shows; the full one stays the radio's name.
-  const choice = motion.locator('label').filter({ has: page.getByRole('radio', { name: 'Match system' }) });
-  await expect(system).toHaveAccessibleName('Match system');
-  const short = choice.getByText('System', { exact: true });
-  await expect(short).toBeVisible();
-  await expect(short).toHaveText('System');
-  const heights = await motion
-    .locator('label')
-    .evaluateAll((els) => els.map((el) => el.getBoundingClientRect().height));
-  expect(new Set(heights).size).toBe(1);
-  await page.setViewportSize({ width: 1366, height: 768 });
-  await expect(short).toBeHidden();
-  await expect(choice).toHaveText('Match system', { useInnerText: true });
+  await expect(motion).toBeInViewport({ ratio: 1 });
+  const tops = await motion.locator('label').evaluateAll((els) => els.map((el) => el.getBoundingClientRect().top));
+  expect(new Set(tops).size).toBe(1);
 });
 
 test('the model button keeps its logo and its marks whole in a full row', async ({ page, project, model, workdir }) => {
@@ -385,29 +359,24 @@ test('a phone keeps Search and New thread inside the screen when a Project folde
 test.describe('with a finger', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
-  test('a worktree row in Settings names its Thread and the whole row reacts to a finger', async ({
-    page,
-    project,
-    model,
-  }) => {
+  test('a worktree row in Settings names its Thread, and the name takes a finger', async ({ page, project, model }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     model.reply('tree link', 'Tree reply.');
     const tree = await startWorktreeThread(page, project, 'tree link');
     await expect(conversation(page).getByText('Tree reply.')).toBeVisible();
     await page.setViewportSize({ width: 375, height: 667 });
     expect(await page.evaluate(() => matchMedia('(pointer: coarse)').matches)).toBe(true);
-    await openSettings(page, 'Projects & worktrees');
+    await openSettings(page, 'Projects and worktrees');
     const row = page
-      .getByRole('list', { name: 'Worktrees and branches' })
+      .getByRole('list', { name: 'Worktrees', exact: true })
       .getByRole('listitem')
       .filter({ has: page.getByText(tree.branch, { exact: true }) });
     const link = row.getByRole('button').first();
     await expect(link).not.toHaveAccessibleName(/^Remove/);
     await link.scrollIntoViewIfNeeded();
     const hit = await hitSpan(link);
-    // The button is the name; what reacts is the row around it, but for the space to the next row.
+    // The name opens the thread. The rest of the row says what removing it loses, and holds the question.
     expect(hit.height).toBeGreaterThanOrEqual(44);
-    expect(hit.height).toBeGreaterThanOrEqual((await row.boundingBox())!.height * 0.85);
     expect(hit.width).toBeGreaterThanOrEqual(44);
   });
 

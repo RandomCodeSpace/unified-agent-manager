@@ -15,6 +15,7 @@ import {
 } from './harness';
 import { modelButton, modelMenu } from './composer-helpers';
 import { changeList, changeRow, startYoloThread } from './workspace-helpers';
+import { settingsPage } from './settings-helpers';
 
 test('on a phone Back closes the top sheet before it leaves the Thread, and one closed otherwise costs no press', async ({
   browser,
@@ -87,7 +88,11 @@ test('on a phone Back closes the top sheet before it leaves the Thread, and one 
     const closings = [
       () => page.keyboard.press('Escape'),
       () => page.touchscreen.tap(380, 420),
-      () => drawer.getByRole('button', { name: /^Hide sidebar/ }).tap(),
+      // It stands where the drawer was opened: a tap right after that one would count as a double tap.
+      async () => {
+        await freshTap();
+        await drawer.getByRole('button', { name: /^Hide sidebar/ }).tap();
+      },
     ];
     for (const close of closings) {
       await openDrawer();
@@ -213,12 +218,12 @@ test('on a phone Back closes an open menu, and goes from a chosen file or a Sett
     await inThread();
 
     await page.evaluate(() => (location.hash = '#settings'));
-    const pages = page.getByRole('navigation', { name: 'Settings sections' });
-    await pages.getByRole('button', { name: /^Conversation/ }).tap();
+    const row = settingsPage(page, 'Conversation');
+    await row.tap();
     await expect(page.getByRole('button', { name: 'All settings' })).toBeVisible();
-    await onEntry(page, 1);
+    await expect(page).toHaveURL(/#settings\/conversation$/);
     await page.goBack();
-    await expect(pages.getByRole('button', { name: /^Conversation/ })).toBeFocused();
+    await expect(row).toBeFocused();
     await expect(page).toHaveURL(/#settings$/);
     await onEntry(page, 0);
     await page.goBack();

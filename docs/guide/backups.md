@@ -27,7 +27,7 @@ before SQLite. You can still import an earlier backup.
 
 1. Turn on **Settings → Features → Backups**. It is off by default.
 2. Wait until no Thread works or waits for you.
-3. Open **Settings → Server → Backups** and choose **Make backup**.
+3. Open **Settings → Backups** and choose **Make backup**.
 4. Choose **Download** to keep a copy on another machine. UAM keeps the five newest
    backups and removes older ones.
 

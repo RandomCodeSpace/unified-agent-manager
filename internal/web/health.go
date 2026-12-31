@@ -360,7 +360,7 @@ func (m *Manager) checkGH(ctx context.Context) HealthCheck {
 }
 
 // checkGitLab reads the sign-in of each GitLab host the Projects use, with
-// the check of Settings → GitLab.
+// the check of Settings → Accounts.
 func (m *Manager) checkGitLab(ctx context.Context) []HealthCheck {
 	m.mu.Lock()
 	var dirs []string

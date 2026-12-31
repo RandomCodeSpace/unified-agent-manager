@@ -1,4 +1,4 @@
-// What the browser knows to be broken without a check (Settings → Server → Health), from the catalogs it holds.
+// What the browser knows to be broken without a check (Settings → Health), from the catalogs it holds.
 import type { ProviderInfo } from '../api';
 
 /** Why no Copilot model can run for want of a sign-in, '' when nothing is wrong. */

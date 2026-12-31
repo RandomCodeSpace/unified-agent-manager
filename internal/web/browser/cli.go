@@ -169,7 +169,7 @@ func (f *Feature) program() (string, error) {
 	case cliBroken:
 		is = "does not start on this server"
 	}
-	return "", fmt.Errorf("%s %s. Tell the owner that Settings, My browser, shows what to do. Do not install it yourself: continue without the browser, and say what you could not do", cliName, is)
+	return "", fmt.Errorf("%s %s. Tell the owner that Settings → Browser and computer shows what to do. Do not install it yourself: continue without the browser, and say what you could not do", cliName, is)
 }
 
 // answer tells an agent how to use its session s.

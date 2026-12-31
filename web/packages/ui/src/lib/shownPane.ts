@@ -91,6 +91,7 @@ export function shownPane(
     /** The page of a Project that is gone. */
     projectLost: !!projectPage && state.loaded && !projectKnown,
     projectShown,
+    /** Routines, Usage or the page of a Project. */
     pageShown: covered && !settingsOpen,
     covered,
     /** The pane waits on the stream. Settings, routines, the page of a Project and a new Task do not; the skeleton's own loading line is its one ring. */

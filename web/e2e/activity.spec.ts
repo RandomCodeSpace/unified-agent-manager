@@ -13,6 +13,7 @@ import {
   liveLine,
   request,
 } from './harness';
+import { settingsPages } from './settings-helpers';
 
 test('Allow once runs the shell command and shows its output', async ({ page, project, model, workdir }) => {
   model.toolRound(
@@ -201,10 +202,10 @@ test('the live mark pauses while Settings covers the working Thread and runs aga
     .getByRole('navigation', { name: 'Threads' })
     .getByRole('button', { name: 'Settings', exact: true })
     .click();
-  await expect(page.getByRole('navigation', { name: 'Settings sections' })).toBeVisible();
+  await expect(settingsPages(page)).toBeVisible();
   await expect.poll(steps).toBe(0);
   await page.keyboard.press('Escape');
-  await expect(page.getByRole('navigation', { name: 'Settings sections' })).toBeHidden();
+  await expect(settingsPages(page)).toBeHidden();
   await expect.poll(steps).toBeGreaterThan(1);
   await page.getByRole('button', { name: 'Stop turn' }).click();
   await expect(threadState(page, 'Stopped')).toBeVisible();

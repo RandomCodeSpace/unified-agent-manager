@@ -2,7 +2,8 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import * as mockData from '../../src/mock/data';
-import { composer, fill, liveLines, openTask, renderApp } from './render';
+import { composer, fill, liveLines, openTask } from './render';
+import { openSettings } from './settings-page';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -35,10 +36,11 @@ test('Settings has a setup command for each Project that can have a worktree, of
   const state = mockData.seed();
   state.projects.find((p) => p.id === 'p2')!.unavailable = ['worktree'];
   vi.spyOn(mockData, 'seed').mockReturnValue(state);
-  const { user } = renderApp('#settings');
-  await screen.findByRole('heading', { level: 1, name: 'Settings' });
-  await user.click(screen.getByRole('button', { name: 'Projects & worktrees', exact: true }));
-  const card = within(await screen.findByRole('region', { name: 'Worktree setup' }));
+  const { user, page } = await openSettings('Projects and worktrees');
+  const closed = page.getByText('Setup command of each project').closest('summary')!;
+  expect(closed.textContent).toContain('0 of ');
+  await user.click(closed);
+  const card = within(page.getByRole('list', { name: 'Setup commands' }));
   const names = card.getAllByRole('button').map((b) => b.getAttribute('aria-label'));
   expect(names).toContain('Set the setup command of notes-site');
   expect(names).toHaveLength(state.projects.filter((p) => !p.scratch).length - 1);

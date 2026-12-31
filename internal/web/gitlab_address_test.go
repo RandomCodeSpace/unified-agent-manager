@@ -144,7 +144,7 @@ func newOwnGitLab(t *testing.T, g *ownGitLab, remote string, setup func(c *gitLa
 	return h
 }
 
-// known has c know a GitLab host as Settings → GitLab does.
+// known has c know a GitLab host as Settings → Accounts does.
 func known(host string) func(c *gitLabClient) {
 	return func(c *gitLabClient) {
 		c.getenv = func(string) string { return "" }

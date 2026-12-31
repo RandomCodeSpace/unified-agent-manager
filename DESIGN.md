@@ -184,8 +184,16 @@ place of the button, with the safe answer where the press was.
 Labels and help write UAM in letters. The mark is for the logo and for what
 UAM itself says or does in a conversation.
 
-A page has the settings of one topic and does not repeat its title or its
-group. In the list of a phone, the second line of a page is its state in at
-most about 40 characters, or it is absent.
+Settings is a page beside the list of threads, not a dialog. Its list has all
+pages in one order; what needs the owner is said there in words. In the list
+of a phone, the second line of a page is its state in at most about 40
+characters, or it is absent.
+
+A row has the name of the setting, one line on what it does, its complete rule
+behind **More**, and its control. What became of a change is said at the row:
+saved with **Undo**, or refused with the reason and **Try again**. A form opens
+under its row, and a question before a loss opens in it and names what is lost.
+What can act without the owner, or with their rights, is together under **High
+risk**.
 
 [[guide/settings]] · [[guide/approvals-and-safety#Terminal]]

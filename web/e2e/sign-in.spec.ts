@@ -3,6 +3,7 @@ import path from 'node:path';
 import type { Page } from '@playwright/test';
 import { expect, openHome, test } from './harness';
 import { ownService } from './shell-helpers';
+import { openSettings } from './settings-helpers';
 
 const WRONG =
   'This is not the token of the computer of UAM. Run uam web there again and copy the token that it prints.';
@@ -64,11 +65,7 @@ test('Log out ends the session on the server, a new token ends the others, and s
     const replay = async () => (await fetch(`${own.url}/api/sessions`, { headers: { Cookie: cookie } })).status;
     expect(await replay()).toBe(200);
 
-    await page.goto('/#settings');
-    await page
-      .getByRole('navigation', { name: 'Settings sections' })
-      .getByRole('button', { name: 'UAM and access', exact: true })
-      .click();
+    await openSettings(page, 'Access');
     await page.getByRole('button', { name: 'Log out' }).click();
     await expect(signIn(page)).toBeVisible();
     await expect(page).toHaveTitle('UAM');

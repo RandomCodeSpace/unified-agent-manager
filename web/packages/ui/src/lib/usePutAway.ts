@@ -33,6 +33,13 @@ export function usePutAway({
     },
     [threadNow],
   );
+  const openChanges = useCallback(
+    (id: string) => {
+      select(id);
+      setChangesRequest({ id, at: Date.now() });
+    },
+    [select, setChangesRequest],
+  );
   /** This machine's Thread in the confirmation: its forced request, and Open Changes. */
   const localTarget = useCallback(
     (id: string, kind: UnsavedTarget['kind']) =>
@@ -44,11 +51,10 @@ export function usePutAway({
         force: () => runTask(id, () => api.stage(id, kind, { force: true }), `${kind} the thread`),
         openChanges: () => {
           setUnsavedOpen(false);
-          select(id);
-          setChangesRequest({ id, at: Date.now() });
+          openChanges(id);
         },
       }),
-    [runTask, api, select, shipsNow, setUnsavedOpen, setChangesRequest],
+    [runTask, api, openChanges, shipsNow, setUnsavedOpen],
   );
   const { last, show: offerUndo, end: endUndo } = useLastPutAway(api);
   const undo = useCallback(
@@ -121,6 +127,7 @@ export function usePutAway({
   );
   const putAwayActions = useMemo(
     () => ({
+      openChanges,
       // Known unsaved work goes straight to its confirmation, which says too that it ends the Ship.
       settle: (id: string) => {
         const s = threadNow(id);
@@ -133,7 +140,7 @@ export function usePutAway({
         else checkedPutAway(id, 'archive');
       },
     }),
-    [threadNow, putAway, checkedPutAway],
+    [openChanges, threadNow, putAway, checkedPutAway],
   );
   const undoLine = useMemo(() => ({ last, undo, end: endUndo }), [last, undo, endUndo]);
   return { putAwayActions, undoLine };

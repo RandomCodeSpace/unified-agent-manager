@@ -14,6 +14,7 @@ import {
   rowName,
 } from './harness';
 import { line, lines, offsetOf, settledScrollTop, threadId, topItem, yolo } from './transcript-helpers';
+import { closeSettings, settingsPages } from './settings-helpers';
 
 test('a Thread that worked while you were away says what happened, and Jump to where you stopped shows the first new message', async ({
   page,
@@ -143,9 +144,9 @@ test('Settings and Routines over a Thread give it back at its scroll position wi
 
   const sidebar = page.getByRole('navigation', { name: 'Threads' });
   await sidebar.getByRole('button', { name: 'Settings', exact: true }).click();
-  await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible();
+  await expect(settingsPages(page)).toBeVisible();
   await expect(conv).toBeHidden();
-  await page.getByRole('button', { name: 'Close', exact: true }).click();
+  await closeSettings(page);
   await backAsLeft();
 
   await openRoutines(page, project);

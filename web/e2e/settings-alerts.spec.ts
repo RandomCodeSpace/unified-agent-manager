@@ -1,7 +1,8 @@
-// Settings → Server → Alerts to a web address: a Thread's end reaches the owner's web address, and a problem there is a line on Health.
+// Settings → Alerts: a Thread's end reaches the owner's web address, and a problem there is a line on Health.
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { Page } from '@playwright/test';
+import { reactions } from './access-helpers';
 import { switchTarget, expect, startThread, test, threadState } from './harness';
 import { openSettings } from './settings-helpers';
 
@@ -25,7 +26,7 @@ async function alertTarget() {
   return target;
 }
 
-const alerts = (page: Page) => page.getByRole('region', { name: 'Alerts to a web address', exact: true });
+const alerts = (page: Page) => page.getByRole('region', { name: 'Alerts', exact: true });
 
 test('alerts go to a saved address of which only the host is shown; a finished Thread arrives there, and a failure is a line on Health', async ({
   page,
@@ -36,25 +37,27 @@ test('alerts go to a saved address of which only the host is shown; a finished T
   model.on({ userMessage: 'Say hello' }, { content: 'Hello from the agent.' });
   const target = await alertTarget();
   try {
-    await openSettings(page, 'Alerts to a web address');
-    const on = alerts(page).getByRole('switch', { name: 'Send alerts to a web address' });
+    await openSettings(page, 'Alerts');
+    const on = alerts(page).getByRole('switch', { name: 'Send alerts' });
     await expect(on).not.toBeChecked();
     await expect(on).toBeDisabled();
     const address = alerts(page).getByRole('textbox', { name: 'Address' });
     await address.fill('http://ntfy.example.com/topic');
     await address.press('Enter');
-    await expect(alerts(page).getByRole('alert')).toContainText('the address must start with https://');
+    await expect(alerts(page).getByText('the address must start with https://', { exact: false })).toBeVisible();
+    // The refused address stays, to correct.
+    await expect(address).toHaveValue('http://ntfy.example.com/topic');
     await address.fill(target.url);
     await address.press('Enter');
     await expect(alerts(page).getByText(target.host, { exact: true })).toBeVisible();
     await switchTarget(on).click();
     await expect(on).toBeChecked();
     await alerts(page).getByRole('button', { name: 'Send a test' }).click();
-    await expect(alerts(page).getByRole('status')).toHaveText('The address took the test alert.');
+    await expect(alerts(page).getByText('The address took the test alert.')).toBeVisible();
     expect(JSON.parse(target.got[0])).toMatchObject({ kind: 'test', title: 'Test alert', url: `${uam.url}/` });
     // The saved address does not come back to a browser.
     await page.reload();
-    await openSettings(page, 'Alerts to a web address');
+    await openSettings(page, 'Alerts');
     await expect(alerts(page).getByText(target.host, { exact: true })).toBeVisible();
     await expect(on).toBeChecked();
     expect(await page.content()).not.toContain(SECRET);
@@ -68,14 +71,16 @@ test('alerts go to a saved address of which only the host is shown; a finished T
     expect(target.got[1]).not.toContain('Hello from the agent');
 
     target.status = 403;
-    await openSettings(page, 'Alerts to a web address');
+    await openSettings(page, 'Alerts');
     await alerts(page).getByRole('button', { name: 'Send a test' }).click();
-    await expect(alerts(page).getByRole('status')).toHaveText('The address answered with error 403.');
+    await expect(alerts(page).getByText('The address answered with error 403.')).toBeVisible();
     await openSettings(page, 'Health');
-    const line = page.getByRole('list', { name: 'Checks' }).getByRole('listitem').filter({ hasText: 'Alerts' });
-    await expect(line).toContainText(/was not sent\. The address answered with error 403\./, { timeout: 20_000 });
-    await line.getByRole('button', { name: 'Open Alerts' }).click();
-    await alerts(page).getByRole('button', { name: 'Remove' }).click();
+    await expect(page.getByText(/was not sent\. The address answered with error 403\./)).toBeVisible({
+      timeout: 20_000,
+    });
+    await page.getByRole('button', { name: 'Open Alerts' }).click();
+    await alerts(page).getByRole('button', { name: 'Remove…' }).click();
+    await alerts(page).getByRole('button', { name: 'Remove the address' }).click();
     await expect(alerts(page).getByRole('textbox', { name: 'Address' })).toBeVisible();
     await expect(on).not.toBeChecked();
   } finally {
@@ -90,34 +95,20 @@ test.describe('on a phone', () => {
   test('the page fits the width, and each control takes a finger', async ({ page, uam }) => {
     await uam.api('PATCH', '/api/alerts', { url: 'https://hooks.example.invalid:8443/services/pack' });
     try {
-      await openSettings(page, 'Alerts to a web address');
+      await openSettings(page, 'Alerts');
       await expect(alerts(page).getByText('hooks.example.invalid:8443', { exact: true })).toBeVisible();
-      const fits = async (count: number) => {
-        const { wide, view } = await page.evaluate(() => ({
-          wide: document.documentElement.scrollWidth,
-          view: document.documentElement.clientWidth,
-        }));
-        expect(wide).toBeLessThanOrEqual(view);
-        const controls = [
-          ...(await alerts(page).getByRole('textbox').all()),
-          // A help tip keeps its small box and reacts on 44px around it (control-access.spec.ts measures that).
-          ...(await alerts(page)
-            .getByRole('button', { name: /^(?!About )/ })
-            .all()),
-          ...(await alerts(page).getByRole('radiogroup').all()),
-          ...(await alerts(page).locator('label:has(input[type="checkbox"]:not([role="switch"]))').all()),
-        ];
-        expect(controls.length).toBe(count);
-        for (const control of controls) {
-          const box = (await control.boundingBox())!;
-          expect(box.height, (await control.textContent()) ?? '').toBeGreaterThanOrEqual(44);
-          expect(box.x).toBeGreaterThanOrEqual(0);
-          expect(box.x + box.width).toBeLessThanOrEqual(390);
-        }
+      const fits = async () => {
+        expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(
+          0,
+        );
+        // The area that takes the press, not the drawn box, which is smaller for a small button.
+        const controls = await reactions(alerts(page));
+        expect(controls.length).toBeGreaterThanOrEqual(12);
+        expect(controls.filter((c) => c.width < 44 || c.height < 44 || c.taken)).toEqual([]);
       };
-      await fits(10);
+      await fits();
       await alerts(page).getByRole('button', { name: 'Change' }).tap();
-      await fits(11);
+      await fits();
       await alerts(page).getByText('A thread finished', { exact: true }).tap();
       await expect(alerts(page).getByRole('checkbox', { name: 'A thread finished' })).not.toBeChecked();
       await alerts(page).getByRole('radio', { name: 'ntfy' }).tap();

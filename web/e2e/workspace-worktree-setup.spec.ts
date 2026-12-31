@@ -18,8 +18,9 @@ function shareEnv(dir: string) {
 
 /** Sets the Project's setup command in Settings, as the owner does. */
 async function setCommand(page: Page, project: Project, command: string) {
-  await openSettings(page, 'Projects & worktrees');
-  const card = page.getByRole('region', { name: 'Worktree setup' });
+  await openSettings(page, 'Projects and worktrees');
+  await page.getByText('Setup command of each project').click();
+  const card = page.getByRole('list', { name: 'Setup commands' });
   await card.getByRole('button', { name: `Set the setup command of ${project.name}` }).click();
   await card.getByRole('textbox', { name: `Setup command of ${project.name}` }).fill(command);
   await card.getByRole('button', { name: 'Save' }).click();

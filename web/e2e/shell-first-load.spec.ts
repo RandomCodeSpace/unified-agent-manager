@@ -211,18 +211,19 @@ test('a search whose code does not load loads the page anew once, and opens when
 });
 
 test('Settings whose code did not come once opens at the next press', async ({ page }) => {
-  let lost = 0;
+  // One press can ask for it two times: ahead, and again once its styles are there.
+  let lost = true;
   await page.route(/\/assets\/Settings-[\w-]+\.js$/, (route) =>
-    lost++ ? route.continue() : route.abort('connectionfailed'),
+    lost ? route.abort('connectionfailed') : route.continue(),
   );
   await openHome(page);
   const settings = page.getByRole('button', { name: 'Settings', exact: true });
   const failure = page.getByText('Settings cannot be drawn.');
   await settings.click();
   await expect(failure).toBeVisible();
-  await page.getByRole('button', { name: 'Close', exact: true }).click();
+  await page.getByRole('button', { name: 'Close Settings' }).click();
   await expect(failure).toHaveCount(0);
+  lost = false;
   await settings.click();
   await expect(page.getByRole('searchbox', { name: 'Find a setting' })).toBeVisible();
-  expect(lost).toBe(2);
 });

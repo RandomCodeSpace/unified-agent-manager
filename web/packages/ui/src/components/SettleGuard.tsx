@@ -7,7 +7,7 @@ const VERB = { settle: 'Settle', archive: 'Archive' } as const;
 const BACK = { settle: 'Reopen', archive: 'Unarchive' } as const;
 const WHERE = {
   settle: 'Settling moves this thread out of Active (Reopen brings it back)',
-  archive: 'Archiving moves this thread to Settings → Archived (Unarchive brings it back)',
+  archive: 'Archiving moves this thread to Settings → Archived threads (Unarchive brings it back)',
 } as const;
 
 /**

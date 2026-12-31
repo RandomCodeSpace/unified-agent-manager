@@ -16,6 +16,7 @@ import {
 } from './harness';
 import { git, startWorktreeThread, worktrees } from './workspace-helpers';
 import type { Page } from '@playwright/test';
+import { openSettings } from './settings-helpers';
 
 const unsettled = (page: Page) => page.getByRole('list', { name: 'Unsettled threads' });
 /** The sidebar row of the Thread titled `title`: its name is "<project> <state> <title> <time>". */
@@ -237,11 +238,7 @@ test('an archived Thread is found in Settings, unarchives as Finished without a 
   await expect(search).toBeHidden();
 
   const archived = async () => {
-    await page.goto('/#settings');
-    await page
-      .getByRole('navigation', { name: 'Settings sections' })
-      .getByRole('button', { name: 'Archived', exact: true })
-      .click();
+    await openSettings(page, 'Archived threads');
     return page.getByRole('list', { name: 'Archived threads' });
   };
   let list = await archived();

@@ -244,8 +244,7 @@ UAM does not look for its own new releases.
 
 1. Run the commands of [step 2](#2-install-uam) again. They replace
    `~/.local/bin/uam`.
-2. Choose **Settings → Server → UAM and access → Restart onto
-   \<version\>**. [[guide/running-the-service#Restart UAM]] tells what
+2. Choose **Settings → Health → Restart onto \<version\>**. [[guide/running-the-service#Restart UAM]] tells what
    happens to Threads that work.
 
 **After an update from a version before 0.24.40**, also run `uam web stop` one time, and
