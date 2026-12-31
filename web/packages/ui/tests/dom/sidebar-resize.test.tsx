@@ -21,7 +21,8 @@ async function openPage() {
     if (this.tagName === 'DIV' || this.getAttribute('aria-label') !== 'Threads') return asked.call(this);
     return new DOMRect(0, 0, parseFloat(width()) || NORMAL, 768);
   });
-  const rendered = renderApp();
+  // Beside a view: Home has the list in the full width, at the same size.
+  const rendered = renderApp('#task=t10');
   await sidebar();
   return rendered;
 }
@@ -113,8 +114,8 @@ describe('desktop sidebar width resize', () => {
 
   test('narrow mobile layout omits the resize handle', async () => {
     wide(390);
-    renderApp();
-    await screen.findByRole('heading', { level: 1, name: /^Needs you/ });
+    renderApp('#task=t10');
+    await screen.findByRole('heading', { level: 1, name: 'Bump dependencies' });
     expect(screen.queryByRole('separator', { name: 'Threads' })).toBeNull();
   });
 

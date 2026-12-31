@@ -1,19 +1,18 @@
 // A hit of the conversation search opens its Thread at the turn, reading older pages when it has to.
-import { screen, waitFor, within } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import { api } from '../../src/api';
 import * as mockData from '../../src/mock/data';
-import { composer, log, openSearch, renderApp } from './render';
+import { composer, log, openSearch, renderApp, sectionRows } from './render';
 
 afterEach(() => vi.restoreAllMocks());
 
 /** Search's hit for `words`, in Thread t3 unless the answer is given. */
 async function pick(user: ReturnType<typeof renderApp>['user'], words: string) {
-  const { box, dialog } = await openSearch(user);
+  const { box } = await openSearch(user);
   await user.type(box, words);
-  const hits = within(await dialog.findAllByRole('list', { name: 'In conversations' }).then((all) => all[0]));
   const hit = await waitFor(() => {
-    const found = hits.getAllByRole('button')[0];
+    const [found] = sectionRows('In conversations');
     expect(found).toBeTruthy();
     return found;
   });

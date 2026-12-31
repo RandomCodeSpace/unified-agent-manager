@@ -134,7 +134,7 @@ describe('composer attachments', () => {
     vi.spyOn(api, 'prompt').mockRejectedValue(new Error('the service is busy'));
     const { user } = renderApp();
     const side = await sidebar();
-    await user.click(side.getByRole('button', { name: 'New thread' }));
+    await user.click(side.getAllByRole('button', { name: 'New thread' })[0]);
     await user.click(await projectRow(/notes-site/));
     await findNewThread('notes-site');
     const input = document.querySelector<HTMLInputElement>('form input[type="file"]')!;
@@ -152,7 +152,7 @@ describe('composer attachments', () => {
     vi.spyOn(api, 'prompt').mockRejectedValueOnce(new ApiError(413, 'prompt is too large'));
     const { user } = renderApp();
     const side = await sidebar();
-    await user.click(side.getByRole('button', { name: 'New thread' }));
+    await user.click(side.getAllByRole('button', { name: 'New thread' })[0]);
     await user.click(await projectRow(/notes-site/));
     await findNewThread('notes-site');
     await user.type(composer(), 'Summarize the build log');

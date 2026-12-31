@@ -3,7 +3,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { pageMatches, SETTINGS_PAGES } from '../../src/components/SettingsNav';
 import * as data from '../../src/mock/data';
-import { openMenu, openSearch, renderApp, sidebar } from './render';
+import { openMenu, openSearch, sectionRows, renderApp, sidebar } from './render';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -107,12 +107,10 @@ describe('Settings → Archived', () => {
     const side = await sidebar();
     expect(side.queryByRole('button', { name: /^Archived/ })).toBeNull();
     expect(side.queryByRole('button', { name: /Pin GitHub Actions to Node 24/ })).toBeNull();
-    const { box, dialog } = await openSearch(user);
+    const { box, page } = await openSearch(user);
     await user.type(box, 'Node 24');
-    const found = await dialog.findByRole('list', { name: 'Matching threads' });
-    // One thread; the group that names the state holds it.
-    expect(found.querySelectorAll('[data-key]')).toHaveLength(1);
-    await user.click(dialog.getByRole('button', { name: /Pin GitHub Actions to Node 24/ }));
+    await waitFor(() => expect(sectionRows('Threads')).toHaveLength(1));
+    await user.click(page.getByRole('button', { name: /Pin GitHub Actions to Node 24/ }));
     await waitFor(() => expect(window.location.hash).toBe('#task=t12'));
   });
 });

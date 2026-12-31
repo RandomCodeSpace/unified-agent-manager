@@ -17,7 +17,8 @@ describe("a Thread's own changes", () => {
   const mine = st.changes.p1.filter((f) => f.by?.includes(inP1.id)).length;
 
   test("a row leaves the files its Thread changed to its tip, never its folder's counts", async () => {
-    const { user } = renderApp();
+    // Beside a thread: on Home the row of a thread with its own worktree says what is not saved there.
+    const { user } = renderApp('#task=t10');
     await sidebar();
     const button = row(inP1.id);
     expect(button.textContent).not.toMatch(/changed/);

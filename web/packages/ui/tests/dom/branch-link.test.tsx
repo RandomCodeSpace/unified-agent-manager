@@ -1,7 +1,7 @@
 import { screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import * as data from '../../src/mock/data';
-import { editProject, follow, openMenu, openSearch, openSubmenu, openTask, type User } from './render';
+import { editProject, follow, openMenu, openProjects, openSubmenu, openTask, taskRow, type User } from './render';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -43,7 +43,7 @@ test('a Thread with no page on the web has no row for one', async () => {
   expect(menu.queryByRole('menuitem', { name: /web|is not pushed/ })).toBeNull();
 });
 
-test('a self-hosted GitLab project keeps its mark in Search and the Thread menu', async () => {
+test('a self-hosted GitLab project keeps its mark in the projects and the Thread menu', async () => {
   const state = data.seed();
   const project = state.projects.find((p) => p.id === 'p3')!;
   const url = 'https://code.example.com:8443/team/web/notes-site';
@@ -51,11 +51,11 @@ test('a self-hosted GitLab project keeps its mark in Search and the Thread menu'
   project.branch_link = `${url}/-/tree/{branch}`;
   vi.spyOn(data, 'seed').mockReturnValue(state);
   const { user } = await openTask('t8');
-  const { dialog } = await openSearch(user);
-  const link = dialog.getByRole('link', { name: 'Open notes-site on the web' });
+  const link = (await openProjects(user)).getByRole('link', { name: 'Open notes-site on the web' });
   expect(link.getAttribute('href')).toBe(url);
   expect(mark(link)).toMatch(new RegExp(`^${GITLAB_PATH}`));
   await user.keyboard('{Escape}');
+  await user.click(taskRow('t8')!);
   await openMenu(user, 'Thread actions');
   const web = await openSubmenu(user, 'Open on the web');
   expect(mark(web.getByRole('menuitem', { name: 'Project' }))).toMatch(new RegExp(`^${GITLAB_PATH}`));
@@ -89,6 +89,7 @@ test('Edit project detects, refuses and saves the branch link, and the Thread me
     name: 'notes-site',
     branch_link: 'https://code.example.com/notes/tree/{branch}',
   });
+  await user.click(taskRow('t8')!);
   const plain = await branchItem(user, 'Branch main');
   expect(plain.href).toBe('https://code.example.com/notes/tree/main');
   expect(plain.svg.classList.contains('lucide-external-link')).toBe(true);
@@ -103,6 +104,8 @@ test('Edit project detects, refuses and saves the branch link, and the Thread me
   dialog = await editProject(user, 'notes-site');
   await user.clear(dialog.getByRole('textbox', { name: 'Branch link' }));
   await user.click(dialog.getByRole('button', { name: 'Save' }));
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: /Edit project/ })).toBeNull());
+  await user.click(taskRow('t8')!);
   const menu = await openMenu(user, 'Thread actions');
   expect(menu.queryByRole('menuitem', { name: 'Open on the web' })).toBeNull();
   expect(menu.getByRole('menuitem', { name: 'Open project on the web' })).toBeTruthy();

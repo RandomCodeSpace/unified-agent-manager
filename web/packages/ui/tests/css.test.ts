@@ -250,7 +250,7 @@ const LOOKS = [
     "the Thread header's bar is a flat 36px box",
   ],
   [
-    'components/Sidebar.tsx',
+    'components/sidebar/parts.tsx',
     /<header className=\{cn\(BAR_ROW[^>]*>\s*<div className="(?![^"]*(shadow-|bg-raised))[^"]*\bh-9\b/,
     "the sidebar's top row is flat on the rail, in the same 36px box",
   ],
@@ -299,11 +299,6 @@ const LOOKS = [
     'components/SettingsNav.tsx',
     /<ScrollArea\s+ref=\{area\}\s+label="All pages"\s+fade\b/,
     'the Settings rail fades at its foot while pages are below',
-  ],
-  [
-    'components/Home.tsx',
-    /<div className="flex min-w-0 flex-1 flex-col max-\[960px\]:basis-full /,
-    "Home's title and scope take a row of their own under 960px",
   ],
   [
     'components/settings/worktree-rows.tsx',

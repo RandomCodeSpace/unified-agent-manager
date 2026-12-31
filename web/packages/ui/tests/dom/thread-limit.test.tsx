@@ -67,7 +67,7 @@ describe('a Thread that waits to start', () => {
 describe('the start of a new Thread', () => {
   async function draft(project: RegExp) {
     const r = renderApp();
-    await r.user.click((await sidebar()).getByRole('button', { name: 'New thread' }));
+    await r.user.click((await sidebar()).getAllByRole('button', { name: 'New thread' })[0]);
     await r.user.click(await projectRow(project));
     await screen.findByRole('textbox', { name: 'Message' });
     return r;

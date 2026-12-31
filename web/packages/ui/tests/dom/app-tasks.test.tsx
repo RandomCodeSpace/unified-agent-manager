@@ -23,7 +23,7 @@ describe('new task', () => {
   test('New task picks a project, and the first Send creates the task and opens it', async () => {
     const { user } = renderApp();
     const side = await sidebar();
-    await user.click(side.getByRole('button', { name: 'New thread' }));
+    await user.click(side.getAllByRole('button', { name: 'New thread' })[0]);
     await user.click(await projectRow(/notes-site/));
     await findNewThread('notes-site');
     expect(newThreadIn()).toBe('notes-site');
@@ -50,7 +50,7 @@ describe('new task', () => {
   async function pressEarly() {
     const { user } = renderApp('#task=t8');
     const side = await sidebar();
-    await user.click(side.getByRole('button', { name: 'New thread' }));
+    await user.click(side.getAllByRole('button', { name: 'New thread' })[0]);
     expect(newThreadIn()).toBeNull();
     return { user, side };
   }
@@ -94,7 +94,7 @@ describe('new task', () => {
     const { user, mock } = renderApp();
     const side = await sidebar();
     expect(await screen.findByText(reason)).toBeTruthy();
-    await user.click(side.getByRole('button', { name: 'New thread' }));
+    await user.click(side.getAllByRole('button', { name: 'New thread' })[0]);
     await user.click(await projectRow(/notes-site/));
     await findNewThread('notes-site');
     const box = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Message' });
@@ -120,7 +120,7 @@ describe('new task', () => {
   test('a first message of only an attachment creates the task and sends it without text', async () => {
     const { user, mock } = renderApp();
     const side = await sidebar();
-    await user.click(side.getByRole('button', { name: 'New thread' }));
+    await user.click(side.getAllByRole('button', { name: 'New thread' })[0]);
     await user.click(await projectRow(/notes-site/));
     await findNewThread('notes-site');
     expect(screen.getByRole('button', { name: 'Send' }).getAttribute('aria-disabled')).toBe('true');
@@ -147,7 +147,7 @@ describe('new task', () => {
         : real(id, file, progress, model),
     );
     const side = await sidebar();
-    await user.click(side.getByRole('button', { name: 'New thread' }));
+    await user.click(side.getAllByRole('button', { name: 'New thread' })[0]);
     await user.click(await projectRow(/notes-site/));
     await findNewThread('notes-site');
     const input = document.querySelector<HTMLInputElement>('form input[type="file"]')!;

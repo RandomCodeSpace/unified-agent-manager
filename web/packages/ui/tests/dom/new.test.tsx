@@ -1,8 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { expect, onTestFinished, test, vi } from 'vitest';
 import * as data from '../../src/mock/data';
-import { rowLines } from './look';
-import { findNewThread, newThreadIn, projectRow, renderApp, sidebar } from './render';
+import { findNewThread, newThreadIn, openProjects, projectRow, renderApp, sidebar } from './render';
 
 test('New thread opens the page of the only project, in the sidebar and with Alt+N', async () => {
   const state = data.seed();
@@ -11,8 +10,8 @@ test('New thread opens the page of the only project, in the sidebar and with Alt
   const seed = vi.spyOn(data, 'seed').mockReturnValue(state);
   onTestFinished(() => seed.mockRestore());
   const { user } = renderApp();
-  const rail = within(await screen.findByRole('navigation', { name: 'Sidebar' }));
-  await user.click(rail.getByRole('button', { name: 'New thread' }));
+  const list = within(await screen.findByRole('navigation', { name: 'Threads' }));
+  await user.click(await list.findByRole('button', { name: 'New thread' }));
   await findNewThread('notes-site');
   await user.keyboard('{Escape}');
   expect(newThreadIn()).toBeNull();
@@ -54,22 +53,12 @@ test('Start has a new routine of the project, and the text of the thread is ther
   expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Message' }).value).toBe('keep me');
 });
 
-test('Search lists a Project in one row, name over its folder, and ends in key hints', async () => {
-  const state = data.seed();
-  const project = state.projects[2];
-  const seed = vi.spyOn(data, 'seed').mockReturnValue(state);
-  onTestFinished(() => seed.mockRestore());
+test('the projects of Home stand in one row each, name over its folder, with what can be done beside it', async () => {
   localStorage.clear();
-  history.replaceState(null, '', '/');
   const { user } = renderApp();
-  const rail = await sidebar();
-  await user.click(rail.getByRole('button', { name: 'Search threads' }));
-  const search = await screen.findByRole('dialog', { name: 'Search threads' });
-  const scope = search.querySelector<HTMLElement>(`[data-scope="${project.id}"]`)!;
-  const box = scope.parentElement!;
-  expect(box.hasAttribute('data-two')).toBe(true);
-  expect(rowLines(box)).toEqual([project.name, project.dir]);
-  // The trailing slot holds the Project's actions.
-  expect(within(box).getByRole('button', { name: `Routines of ${project.name}` })).toBeTruthy();
-  expect(within(search).getByText(/Navigate$/)).toBeTruthy();
+  const menu = await openProjects(user);
+  const row = menu.getByRole('button', { name: /^notes-site / });
+  expect(row.textContent).toContain('/home/user/projects/notes-site');
+  expect(menu.getByRole('button', { name: 'Routines of notes-site' })).toBeTruthy();
+  expect(menu.getByRole('button', { name: 'Settings of notes-site' })).toBeTruthy();
 });

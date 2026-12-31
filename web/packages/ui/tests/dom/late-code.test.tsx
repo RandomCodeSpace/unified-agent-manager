@@ -6,7 +6,7 @@ import { afterEach, expect, test, vi } from 'vitest';
 import { api } from '../../src/api';
 import { DataTable } from '../../src/components/DataTable';
 import { readAhead, useLateCode } from '../../src/lib/useLateCode';
-import { openMenu, openSearch, renderApp, sidebar, wide } from './render';
+import { openMenu, openSearch, sectionRows, renderApp, sidebar, wide } from './render';
 
 /** A module whose file does not come for its first `times` reads. */
 function missing(path: string, times: number) {
@@ -45,14 +45,14 @@ test('a long table whose code does not come shows all its rows', async () => {
 });
 
 test('settings that the search could not read are found by the next search', async () => {
-  const read = missing('../../src/components/sidebar/settingHits', 2);
+  const read = missing('../../src/components/home/settingHits', 2);
   const { user } = renderApp();
-  const { box, dialog } = await openSearch(user);
+  const { box } = await openSearch(user);
   await user.type(box, 'merge when');
   await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
   await user.clear(box);
   await user.type(box, 'merge when');
-  expect(await dialog.findAllByRole('list', { name: 'Settings' }).then((all) => all[0])).toBeTruthy();
+  await waitFor(() => expect(sectionRows('Settings')).not.toEqual([]));
 });
 
 test('Settings whose code does not come says so, closes, and opens at the next press', async () => {
