@@ -120,8 +120,8 @@ test('a long command names what is dangerous in it with its lines, and a press o
   await waitFor(() =>
     expect(askForm().querySelector('.nd-listing-line[aria-current]')?.textContent).toContain('chmod 0644 ~/.zshrc'),
   );
-  // A line is no answer.
-  expect(ask().getByText('Deletes files')).toBeTruthy();
+  // A line is no answer. The marked line says to a screen reader why it is marked.
+  expect(ask().getAllByText('Deletes files')).toHaveLength(2);
   // The right column has all of it, with the same lines marked.
   await user.click(button('Read it in the right column'));
   const reader = await screen.findByRole('region', { name: 'The command that waits' });

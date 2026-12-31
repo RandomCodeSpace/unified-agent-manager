@@ -445,7 +445,7 @@ test.describe('with a finger', () => {
   });
 });
 
-test('at 1024x600 a question shows every option, or says that more are below', async ({ page, project, model }) => {
+test('at 1024x600 a question shows every option, also twelve of them', async ({ page, project, model }) => {
   await page.setViewportSize({ width: 1024, height: 600 });
   model.toolRound(
     'pick a region',
@@ -467,9 +467,6 @@ test('at 1024x600 a question shows every option, or says that more are below', a
   const question = page.getByRole('radiogroup', { name: 'Which region should I analyse?' });
   for (const region of ['North', 'South', 'East', 'West'])
     await expect(question.getByRole('radio', { name: region })).toBeInViewport({ ratio: 1 });
-  const composer = page.locator('form').filter({ has: page.getByRole('textbox', { name: 'Your answer' }) });
-  const area = composer.getByRole('region', { name: 'Question', exact: true });
-  await expect.poll(() => fadedBelow(area)).toBe(false);
 
   model.toolRound(
     'pick platforms',
@@ -490,9 +487,8 @@ test('at 1024x600 a question shows every option, or says that more are below', a
   await expect(conversation(page).getByText('Region noted.')).toBeVisible();
   await send(page, 'pick platforms');
   const platforms = page.getByRole('radiogroup', { name: 'Which platforms should the release build?' });
-  await expect.poll(() => fadedBelow(area)).toBe(true);
-  await platforms.getByRole('radio', { name: 'platform 12' }).scrollIntoViewIfNeeded();
-  await expect.poll(() => fadedBelow(area)).toBe(false);
+  for (let i = 1; i <= 12; i++)
+    await expect(platforms.getByRole('radio', { name: `platform ${i}`, exact: true })).toBeInViewport({ ratio: 1 });
 });
 
 test('on a phone each fact stands below its label with the full width, and a long value wraps inside the pane', async ({

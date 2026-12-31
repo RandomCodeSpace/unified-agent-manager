@@ -1,6 +1,6 @@
 // A command that waits for a password or a token is answered on the composer in a field of its own. The value goes
 // to the answer route only: never into the message box, the tab's or the browser's storage, or the transcript.
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { createEvent, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, onTestFinished, test } from 'vitest';
 import type { Interaction, ToolCall } from '../../src/api';
 import { questionOf } from '../../src/lib/transcript';
@@ -107,6 +107,14 @@ describe('a command that waits for a secret', () => {
     await user.click(box.getByRole('button', { name: 'Decline' }));
     await waitFor(() => expect(mock.received).toHaveLength(1));
     expect(mock.received[0].body).toEqual({ reject: true });
+  });
+
+  test('takes no file, and a file that is dropped on it does not open in place of UAM', async () => {
+    const { box, send } = await openSecret('token');
+    expect(box.queryByRole('button', { name: /^Attach/ })).toBeNull();
+    const over = createEvent.dragOver(send, { dataTransfer: { types: ['Files'], dropEffect: 'copy' } });
+    fireEvent(send, over);
+    expect(over.defaultPrevented).toBe(true);
   });
 
   test('a draft written before the request comes back after it', async () => {

@@ -1,6 +1,6 @@
 import { useApi } from '../ApiContext';
 import { ChatTranslation, Composer as MessageComposer } from '@nodaic/chat';
-import { memo, useMemo, useRef } from 'react';
+import { memo, useMemo, useRef, type DragEvent } from 'react';
 import { LIVE, newRequestId, readOnly, type PromptMode, type QueuedPrompt } from '../api';
 import { pruneFiles } from '../lib/composer';
 import { withQuote } from '../lib/quote';
@@ -67,6 +67,13 @@ export {
 
 const NO_QUEUE: QueuedPrompt[] = [];
 const NO_REQUESTS: Requests = { list: [], open: null, show: () => {} };
+
+/** A browser opens a file that is dropped where nothing takes it, in place of UAM. */
+function refuseFiles(event: DragEvent) {
+  if (!event.dataTransfer.types.includes('Files')) return;
+  event.preventDefault();
+  event.dataTransfer.dropEffect = 'none';
+}
 
 export const Composer = memo(function Composer(props: ComposerProps) {
   return (
@@ -238,13 +245,15 @@ function ComposerView({
     onSend: handlers.onSend,
   });
   const { gateNote, attach } = attachments;
-  const taken = shut
-    ? { onFiles: undefined }
-    : {
-        onFiles: attach.addFiles,
-        filesOff: attach.reason || undefined,
-        accept: attach.answerImages?.mime_types.join(','),
-      };
+  // Attach stands where a file can go with the text of the field, or could after the answer.
+  const taken =
+    shut || (ask && !ask.field)
+      ? { onFiles: undefined, onDragOverCapture: refuseFiles }
+      : {
+          onFiles: attach.addFiles,
+          filesOff: attach.reason || undefined,
+          accept: attach.answerImages?.mime_types.join(','),
+        };
   const specRow =
     specKit.offered && !(command.draftCmd ?? cmd) ? (
       <SpecKitRow choice={specKit.choice} onChoice={specKit.setChoice} missing={specKit.missing} />
