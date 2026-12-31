@@ -122,9 +122,10 @@ const REFUSED = /^Denied by preToolUse hook:\s*/;
 const DECLINED_FORM = 'The user is not available to respond';
 
 /**
- * An `ask_user` form's answer in the owner's words, and the choices it picked. The CLI hands the
- * model "name=value, ..." (CLI 1.0.129): each value reads as its choice's label, and with several
- * fields each is named by its title ("Target: Beta; Ready: Yes"). Null when the answer is not that.
+ * An `ask_user` form's answer in the owner's words, and the choices it picked. The CLI hands the model the value
+ * alone when one field was answered, and "name=value, ..." for more (CLI 1.0.129): each value reads as its choice's
+ * label, and in a form of several fields each is named by its title ("Target: Beta; Ready: Yes"). Null when the answer
+ * is not that.
  */
 function askFormAnswer(fields: AskField[], answer: string): { text: string; chosen: string[] } | null {
   const read = (f: AskField, raw: string) => {
@@ -134,12 +135,16 @@ function askFormAnswer(fields: AskField[], answer: string): { text: string; chos
   };
   if (fields.length === 1) {
     const prefix = `${fields[0].name}=`;
-    return answer.startsWith(prefix) ? read(fields[0], answer.slice(prefix.length)) : null;
+    return read(fields[0], answer.startsWith(prefix) ? answer.slice(prefix.length) : answer);
   }
   // Split at each known field name, in the order the fields come back.
   const names = fields.map((f) => f.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
   const hits = [...answer.matchAll(new RegExp(`(?:^|, )(${names.join('|')})=`, 'g'))];
-  if (!hits.length || hits[0].index !== 0) return null;
+  if (!hits.length || hits[0].index !== 0) {
+    // One field of several was answered: its value names no field, so it is the one field that lists that value.
+    const listed = fields.map((f) => ({ f, ...read(f, answer) })).filter((x) => x.chosen.length);
+    return listed.length === 1 ? { text: `${listed[0].f.title}: ${listed[0].text}`, chosen: listed[0].chosen } : null;
+  }
   const parts = hits.map((m, i) => {
     const f = fields.find((x) => x.name === m[1])!;
     const raw = answer.slice(m.index! + m[0].length, i + 1 < hits.length ? hits[i + 1].index : undefined);

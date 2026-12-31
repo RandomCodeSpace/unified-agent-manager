@@ -67,6 +67,68 @@ test("the agent's reason stays in the conversation, the question card shows each
   await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue('');
 });
 
+test('an answered question shows the text of each choice, not the key the agent gave it', async ({
+  page,
+  project,
+  model,
+}) => {
+  const list = (choices: Record<string, string>) =>
+    Object.entries(choices).map(([key, title]) => ({ const: key, title }));
+  const form = (id: string, properties: Record<string, unknown>) => ({
+    id,
+    name: 'ask_user',
+    arguments: { message: 'The plan leaves this open.', requestedSchema: { properties } },
+  });
+  script(model, { userMessage: 'plan the discount' }, [
+    [
+      form('call_one', {
+        rule: { type: 'string', title: 'Which rule?', oneOf: list({ A: 'Ten percent', B: 'None' }) },
+      }),
+    ],
+    [
+      form('call_many', {
+        os: {
+          type: 'array',
+          title: 'Which systems?',
+          items: { anyOf: list({ k1: 'Linux', k2: 'macOS', k3: 'Windows' }) },
+        },
+      }),
+    ],
+    [form('call_yes', { ship: { type: 'boolean', title: 'Ship it?' } })],
+    // Two fields, and an answer for one: Copilot hands on its value without the name of the field.
+    [
+      form('call_part', {
+        a_shape: { type: 'string', title: 'Shape', oneOf: list({ s1: 'Flat list', s2: 'Tree' }) },
+        b_note: { type: 'string', title: 'Note' },
+      }),
+    ],
+    'All settled.',
+  ]);
+  await startThread(page, project, 'plan the discount');
+  const answer = page.getByRole('button', { name: 'Answer', exact: true });
+  const line = (question: string) => conversation(page).getByRole('button', { name: question });
+
+  await page.getByRole('radio', { name: 'Ten percent' }).click();
+  await answer.click();
+  await expect(line('Which rule?')).toContainText('You choseTen percent');
+  await page.getByRole('checkbox', { name: 'Linux' }).click();
+  await page.getByRole('checkbox', { name: 'Windows' }).click();
+  await answer.click();
+  await expect(line('Which systems?')).toContainText('You choseLinux, Windows');
+  await page.getByRole('radio', { name: 'Yes' }).click();
+  await answer.click();
+  await expect(line('Ship it?')).toContainText('You choseYes');
+  await page.getByRole('radio', { name: 'Flat list' }).click();
+  await answer.click();
+  await expect(conversation(page).getByText('All settled.')).toBeVisible();
+  await expect(line('2 questions')).toContainText('You answeredShape: Flat list');
+
+  // The agent gets its own keys, and the opened question marks the choice.
+  expect(toolResult(model, 'call_one')).toContain('A');
+  await line('Which rule?').click();
+  await expect(conversation(page).getByRole('listitem').filter({ hasText: 'Ten percent' })).toContainText('(chosen)');
+});
+
 test('a question that does not say why it asks goes back to the agent once, and the owner reads the one that does', async ({
   page,
   project,

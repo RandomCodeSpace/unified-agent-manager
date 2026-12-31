@@ -391,6 +391,13 @@ test("an ask_user form reads back its question, choices and answer in the owner'
     elicitation: { mode: 'form' },
   };
   assert.equal(questionOf(undefined, live, true).questions[0].text, 'The build passed. Where should it go?');
+  // The CLI names no field when one alone was answered: the value still reads as its choice.
+  const bare = questionOf(tool('ask_user', single, { output: 'User responded: beta' }), undefined, false);
+  assert.equal(bare.answer, 'Beta (Recommended)');
+  assert.deepEqual(bare.chosen, ['Beta (Recommended)']);
+  const own = questionOf(tool('ask_user', single, { output: 'User responded: beta, but later' }), undefined, false);
+  assert.equal(own.answer, 'beta, but later');
+  assert.deepEqual(own.chosen, []);
   // A typed answer stays as typed, even one that looks like another field.
   const typed = questionOf(
     tool('ask_user', single, { output: 'User responded: target=dev, target=prod' }),
@@ -426,6 +433,13 @@ test("an ask_user form reads back its question, choices and answer in the owner'
   ]);
   assert.equal(got.answer, 'Target: Beta; Platforms: linux, windows');
   assert.deepEqual(got.chosen, ['Beta', 'linux', 'windows']);
+  // One field of several answered: the one that lists the value; a typed text names none.
+  const part = questionOf(tool('ask_user', several, { output: 'User responded: beta' }), undefined, false);
+  assert.equal(part.answer, 'Target: Beta');
+  assert.deepEqual(part.chosen, ['Beta']);
+  const note = questionOf(tool('ask_user', several, { output: 'User responded: neither' }), undefined, false);
+  assert.equal(note.answer, 'neither');
+  assert.deepEqual(note.chosen, []);
   // The CLI's words for a declined form, and UAM's refusal of a bare one before it was shown.
   const away = 'The user is not available to respond and will review your work later. Work autonomously.';
   assert.equal(questionOf(tool('ask_user', single, { output: away }), undefined, false).outcome, 'declined');
