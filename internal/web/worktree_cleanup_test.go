@@ -911,3 +911,23 @@ func TestRemovedLogIsReadWithoutTheLock(t *testing.T) {
 		t.Fatalf("lock free while it is read %v, removed = %+v", free, got)
 	}
 }
+
+// A worktree stays while an action works in it, also for a forced removal.
+func TestWorktreeRemovalWaitsForAnAction(t *testing.T) {
+	t.Parallel()
+	ts := newTestServer(t, ServerConfig{})
+	sum, _ := worktreeThread(t, ts, worktreeRepo(t), "")
+	dir := sum.Worktree.Path
+	end, err := ts.m.beginWrite(filepath.Join(dir, "docs"))
+	noErr(t, err)
+	for _, force := range []bool{false, true} {
+		var busy *Error
+		if err := ts.m.RemoveWorktree(t.Context(), dir, force); !errors.As(err, &busy) || busy.Code != codeGitBusy || worktreeGone(dir) {
+			t.Fatalf("force %v: %v", force, err)
+		}
+	}
+	end()
+	if err := ts.m.RemoveWorktree(t.Context(), dir, false); err != nil || !worktreeGone(dir) {
+		t.Fatalf("after the action: %v", err)
+	}
+}
