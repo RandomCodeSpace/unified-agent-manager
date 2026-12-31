@@ -3,7 +3,7 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import { api, ApiError } from '../../src/api';
 import { useUnsavedGuard, type UnsavedTarget } from '../../src/lib/useUnsavedGuard';
 import * as data from '../../src/mock/data';
-import { renderApp, sidebar, threadRow, type User } from './render';
+import { renderApp, rowAction, sidebar, taskRow, type User } from './render';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -21,7 +21,7 @@ function place(control: Element, box: DOMRect) {
 
 /** The confirmation hangs below the row that asked, never in the middle of the window. */
 function expectAnchoredTo(dialog: HTMLElement, id: string) {
-  const row = document.querySelector(`nav [data-task-row="${id}"]`)!.parentElement!;
+  const row = document.querySelector(`nav [data-key="${id}"]`)!.parentElement!;
   // Only the row has this place, so only a question that hangs from it can stand below it.
   const measured = place(row, new DOMRect(0, 100, 200, 40));
   fireEvent(window, new Event('resize'));
@@ -30,6 +30,9 @@ function expectAnchoredTo(dialog: HTMLElement, id: string) {
   measured.mockRestore();
 }
 
+/** Whether the Thread is in the list of the ones that are not settled. */
+const listed = (id: string) => !!taskRow(id, document.querySelector('ul[aria-label="Unsettled threads"]')!);
+
 // In the mock, unified-agent-manager (p1) has 4 files not committed and 1 commit not pushed, and its Thread t15 runs in
 // its own worktree with 2 not committed and 3 not pushed; notes-site (p3) is clean. The mock refuses on those counts.
 describe('settling or archiving with unsaved git work', () => {
@@ -37,14 +40,10 @@ describe('settling or archiving with unsaved git work', () => {
 
   test('a thread in its own worktree: the row says Settle…, asks at once beside the row with the counts, and Settle anyway settles', async () => {
     const { user } = renderApp();
-    const side = await sidebar();
+    await sidebar();
     const stage = vi.spyOn(api, 'stage');
     // Its name ends with the points: a press asks first.
-    const settle = side.getByRole('button', { name: 'Settle Remove unused exports across packages…' });
-    expect(settle.getAttribute('title') ?? settle.getAttribute('aria-label')).toBe(
-      'Settle Remove unused exports across packages…',
-    );
-    await user.click(settle);
+    await user.click(await rowAction(user, 't15', 'Settle…'));
     const dialog = await screen.findByRole('alertdialog', { name: 'Settle with unsaved work?' });
     // The worktree's work is all the Thread's own: it asks without a request the service would refuse, beside the row.
     expect(stage).not.toHaveBeenCalled();
@@ -60,20 +59,16 @@ describe('settling or archiving with unsaved git work', () => {
     expect(guard.getByText('3 not pushed').closest<HTMLElement>('[data-tone]')!.dataset.tone).toBe('warning');
     expect(guard.getByText('2 files not committed', { selector: '.sr-only' })).toBeTruthy();
     await user.click(guard.getByRole('button', { name: 'Settle anyway' }));
-    await waitFor(() =>
-      expect(side.queryByRole('button', { name: /^Settle Remove unused exports across packages/ })).toBeNull(),
-    );
+    await waitFor(() => expect(listed('t15')).toBe(false));
     expect(stage.mock.calls).toEqual([['t15', 'settle', { force: true }]]);
   });
 
   test("a Thread in a shared folder: the folder's counts do not decide, the service's refusal opens the confirmation with its files", async () => {
     const { user } = renderApp();
-    const side = await sidebar();
+    await sidebar();
     const stage = vi.spyOn(api, 'stage');
-    const settle = side.getByRole('button', { name: 'Settle Doctor: add terminal line' });
-    // The row still shows the folder's counts, but they are not this Thread's changes.
-    expect(settle.getAttribute('aria-label')).toBe('Settle Doctor: add terminal line');
-    await user.click(settle);
+    // The folder's counts are not this Thread's changes: its name has no points.
+    await user.click(await rowAction(user, 't3', 'Settle'));
     const dialog = await screen.findByRole('alertdialog', { name: 'Settle with unsaved work?' });
     expect(stage.mock.calls).toEqual([['t3', 'settle']]);
     expectAnchoredTo(dialog, 't3');
@@ -85,10 +80,9 @@ describe('settling or archiving with unsaved git work', () => {
         .map((li) => li.textContent),
     ).toEqual([...files.slice(0, 3), `and ${files.length - 3} more`]);
     // Nothing moved yet.
-    const unsettled = document.querySelector<HTMLElement>('ul[aria-label="Unsettled threads"]')!;
-    expect(within(threadRow('t3', unsettled)).getByRole('button', { name: /^Settle /, hidden: true })).toBeTruthy();
+    expect(listed('t3')).toBe(true);
     await user.click(guard.getByRole('button', { name: 'Settle anyway' }));
-    await waitFor(() => expect(side.queryByRole('button', { name: 'Settle Doctor: add terminal line' })).toBeNull());
+    await waitFor(() => expect(listed('t3')).toBe(false));
     expect(stage.mock.calls).toEqual([
       ['t3', 'settle'],
       ['t3', 'settle', { force: true }],
@@ -97,7 +91,7 @@ describe('settling or archiving with unsaved git work', () => {
 
   test('work the summary did not know yet: the refusal opens the confirmation beside the row, and Escape keeps the Thread active', async () => {
     const { user } = renderApp();
-    const side = await sidebar();
+    await sidebar();
     const real = api.stage.bind(api);
     const stage = vi
       .spyOn(api, 'stage')
@@ -109,28 +103,27 @@ describe('settling or archiving with unsaved git work', () => {
         });
       })
       .mockImplementation(real);
-    await user.click(side.getByRole('button', { name: 'Settle Bump dependencies' }));
+    await user.click(await rowAction(user, 't10', 'Settle'));
     const dialog = await screen.findByRole('alertdialog', { name: 'Settle with unsaved work?' });
     expectAnchoredTo(dialog, 't10');
     expect(within(dialog).getByText('notes.md')).toBeTruthy();
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
     expect(stage).toHaveBeenCalledTimes(1);
-    expect(document.querySelector('ul[aria-label="Unsettled threads"] [data-task-row="t10"]')).not.toBeNull();
+    expect(listed('t10')).toBe(true);
   });
 
   test('Cancel keeps the Thread active; a clean Thread settles with no question', async () => {
     const { user } = renderApp();
-    const side = await sidebar();
-    await user.click(side.getByRole('button', { name: 'Settle Doctor: add terminal line' }));
+    await sidebar();
+    await user.click(await rowAction(user, 't3', 'Settle'));
     const guard = within(await screen.findByRole('alertdialog', { name: 'Settle with unsaved work?' }));
     await user.click(guard.getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
-    expect(side.getByRole('button', { name: 'Settle Doctor: add terminal line' })).toBeTruthy();
+    expect(listed('t3')).toBe(true);
 
-    const clean = side.getByRole('button', { name: 'Settle Bump dependencies' });
-    await user.click(clean);
-    await waitFor(() => expect(side.queryByRole('button', { name: 'Settle Bump dependencies' })).toBeNull());
+    await user.click(await rowAction(user, 't10', 'Settle'));
+    await waitFor(() => expect(listed('t10')).toBe(false));
     expect(screen.queryByRole('alertdialog')).toBeNull();
   });
 
@@ -253,7 +246,7 @@ describe('settling or archiving with unsaved git work', () => {
   }
   /** Picks Archive on the thread's row in the list. */
   async function archiveRow(user: User, id: string) {
-    fireEvent.contextMenu(document.querySelector(`nav [data-task-row="${id}"]`)!);
+    fireEvent.contextMenu(document.querySelector(`nav [data-key="${id}"]`)!);
     await user.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name: 'Archive' }));
     await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
   }
@@ -300,9 +293,9 @@ describe('settling or archiving with unsaved git work', () => {
 
   test('any other refusal is the notice line, not the confirmation', async () => {
     const { user } = renderApp();
-    const side = await sidebar();
+    await sidebar();
     vi.spyOn(api, 'stage').mockRejectedValueOnce(new ApiError(409, 'stop the turn first'));
-    await user.click(side.getByRole('button', { name: 'Settle Bump dependencies' }));
+    await user.click(await rowAction(user, 't10', 'Settle'));
     expect(await screen.findByText(/Could not settle the thread: stop the turn first/)).toBeTruthy();
     expect(screen.queryByRole('alertdialog')).toBeNull();
   });

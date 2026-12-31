@@ -35,7 +35,7 @@ import { useTaskHistory } from './task/useTaskHistory';
 import { useTaskStatus } from './task/useTaskStatus';
 import { useTurnOver } from './task/useTurnOver';
 import { useTaskActions } from './taskActions';
-import { useLivePlace } from './transcript/liveLine';
+import { useLiveDock } from './transcript/liveLine';
 import { TaskWork } from './workColumn/TaskWork';
 import { useEvidence } from './workColumn/useEvidence';
 import { useWorkColumn } from './workColumn/useWorkColumn';
@@ -141,6 +141,7 @@ export const Task = memo(function Task({
     changesRequest,
     scrollerRef: scroller,
   });
+  const liveDock = useLiveDock();
   const history = useTaskHistory({
     session,
     compactWindow: session.representation === 'compact-v1',
@@ -153,6 +154,7 @@ export const Task = memo(function Task({
     dispatch,
     onHistoryReset,
     scrollerRef: scroller,
+    liveDock,
     onClearSince: () => setSinceMark(undefined),
   });
   // A prompt sent or queued from the composer brings the latest into view; a steer leaves the reader where they are.
@@ -168,7 +170,6 @@ export const Task = memo(function Task({
   const renameInHeader = useCallback(() => startRename(session.id, 'header'), [startRename, session.id]);
   // "Tell the agent why" after a Deny puts the start of a reply in the composer; `n` tells one press from the next.
   const [fill, setFill] = useState<Fill | undefined>();
-  const livePlace = useLivePlace();
   const explain = useCallback(
     (text: string, how?: Fill['how']) => setFill((f) => ({ text, how, n: (f?.n ?? 0) + 1 })),
     [],
@@ -298,7 +299,7 @@ export const Task = memo(function Task({
             onInteractionUpdate={onCardDecided}
             onExplain={explain}
             secretAsked={!!question?.secret}
-            livePlace={livePlace}
+            liveDock={liveDock}
             dock={
               <TaskDock
                 session={session}
@@ -314,7 +315,7 @@ export const Task = memo(function Task({
                 replied={replied}
                 onWork={workOn}
                 onThread={backToThread}
-                livePlace={livePlace}
+                liveDock={liveDock}
               >
                 <Composer
                   key={session.id}
@@ -331,6 +332,9 @@ export const Task = memo(function Task({
                   fill={fill}
                   spec={work.spec}
                   waiting={!active}
+                  liveDock={liveDock}
+                  counts={!column.columnShown && !countsHidden ? work.counts : undefined}
+                  onOpenSection={column.openSection}
                 />
               </TaskDock>
             }

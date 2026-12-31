@@ -534,6 +534,12 @@ export async function openHome(page: Page) {
   await expect(page.getByRole('region', { name: 'Home' })).toBeVisible();
 }
 
+/** The counts above the list of Threads, "2 need you" and "1 working": a press shows only these Threads. */
+export const tally = (page: Page, which: 'need you' | 'working') =>
+  page
+    .getByRole('group', { name: 'Show only' })
+    .getByRole('button', { name: which === 'working' ? /^\d+ working$/ : /^\d+ needs? you$/ });
+
 /** Opens the app, starts a Thread in `project` with `prompt` and returns its URL. */
 export async function startThread(page: Page, project: Project, prompt: string) {
   await openHome(page);
@@ -573,15 +579,28 @@ export function askArgs(question: string, choices: string[] = []) {
 }
 
 /**
- * A Thread row's accessible name: "<title>, <time>, <project>, <state>" on two lines, "<title>, <project>, <state>,
- * <time>" on one, with its child Threads and models before the state. What is left out matches anything.
+ * A Thread row's accessible name: its title, its second line with the state and the Project, its marks and models, and
+ * the time. What is left out matches anything. `child`: it is in the card of the Thread that started it.
  */
-export const rowName = ({ title = '.+', project = '[^,]+', state = '[^,]+' } = {}) => {
-  const time = '(?:now|\\d+[mhd])';
-  const children = '(?: ?, child threads: [^,]+(?: ?, [^,]+)*)?';
-  const parts = `${project} ?, (.+ ?, )?${state}${children}`;
-  return new RegExp(`^(Started by a routine: )?${title} ?, (?:${time} ?, ${parts}|${parts} ?, ${time})$`);
+export const rowName = ({ title = '.+', project = '[^,]+', state = '[^,]+', child = false } = {}) => {
+  // What asks for a look starts its line with the state, and else the Project does. A card tells of its children first.
+  // A Thread under the one that started it does not name the Project again. Quiet words follow it: "uam, can settle".
+  const quiet = state.charAt(0).toLowerCase() + state.slice(1);
+  const line = child
+    ? `${state}(?:, .+)?`
+    : `(?:${state}(?:, .+)?, ${project}|${project}(?:, .+)? ${state}|${project}, ${quiet}(?:: .+)?|.+ ${project}, ${state})`;
+  return new RegExp(`^${title} ${line}(?: .+)? (?:now|\\d+[mhd])$`);
 };
+
+/** The Settle of a Thread's row (`row`, its button): only the row under the pointer or with the focus has small buttons. */
+export async function settleOf(row: Locator) {
+  await row.hover();
+  return row.locator('..').getByRole('button', { name: /^Settle…?$/ });
+}
+
+/** A row of a list of todos, as a screen reader names it: "Running Read code". */
+export const todoRow = (todos: Locator, title: string, state: 'Running' | 'Waiting' | 'Not started' | 'Done') =>
+  todos.getByRole('button', { name: new RegExp(`^${state} ${title}\\b`) });
 
 /** The open Thread's state, as its header group names it ("State: Finished"). */
 export const threadState = (page: Page, state: string) => page.getByRole('group', { name: `State: ${state}` });
@@ -632,9 +651,9 @@ export async function pressMenuKey(page: Page) {
 export const conversation = (page: Page) => page.getByRole('region', { name: 'Conversation' });
 
 /** What the turn does now: the line directly over the message field, of the Thread or of the subagent that is open. */
-export const liveLine = (page: Page) => page.getByRole('main').locator('[data-live-line]');
-/** The live line as the button that opens the steps so far, at the end of the conversation. */
-export const stepsSoFar = (page: Page) => liveLine(page).getByRole('button', { name: /the steps so far$/ });
+export const liveLine = (page: Page) => page.getByRole('main').locator('.nd-live');
+/** The live line as the button that opens the steps so far, on the sheet of the message field. */
+export const stepsSoFar = (page: Page) => liveLine(page).getByRole('button', { name: /the steps$/ });
 
 /**
  * The pointer leaves and comes back, so the next click is one of its own. A second click on the same place right after a

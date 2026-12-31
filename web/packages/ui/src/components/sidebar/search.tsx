@@ -1,7 +1,15 @@
 import { Dialog, Row, RowArea, RowGroup, RowList, SearchFilter, SearchInput, Text } from '@nodaic/ui';
 import { memo, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useApi } from '../../ApiContext';
-import { describeError, taskName, type Project, type SearchResults, type SessionSummary } from '../../api';
+import {
+  describeError,
+  taskName,
+  type CustomModel,
+  type Project,
+  type SearchResults,
+  type SessionSummary,
+} from '../../api';
+import { usePage } from '../../lib/page';
 import { sidebarTasks, threadTree } from '../../lib/tasks';
 import { openAtTurn } from '../../lib/turnTarget';
 import { useLateCode } from '../../lib/useLateCode';
@@ -12,7 +20,7 @@ import { KEY_HINTS, SearchProjects } from '../ProjectPicker';
 import { useTaskActions } from '../taskActions';
 import { uamText } from '../ui/uam';
 import type { WorkspaceActions } from './controls';
-import { ThreadLists, type RenderRow } from './tree';
+import { ThreadRows, useThreadSections } from './threadRows';
 import { POPUP } from '../../lib/overlays';
 
 /** The pages of Settings name what can be found, and are read with the first word typed here; without them the search goes on. */
@@ -106,25 +114,62 @@ function ConversationHits({
   );
 }
 
+/** The Threads whose names match, as the list of threads shows them: a match stands in the card of the thread that started it. */
+function NameHits({
+  threads,
+  sessions,
+  projectOf,
+  customModels,
+  onOpen,
+}: Readonly<{
+  threads: SessionSummary[];
+  sessions: SessionSummary[];
+  projectOf: ReadonlyMap<string, Project>;
+  customModels: readonly CustomModel[];
+  onOpen: (id: string) => void;
+}>) {
+  const doing = usePage((s) => s.doing);
+  const current = usePage((s) => s.selectedId) ?? undefined;
+  const tree = useMemo(
+    () =>
+      threadTree(
+        threads,
+        sessions.filter((s) => projectOf.has(s.project_id)),
+      ),
+    [threads, sessions, projectOf],
+  );
+  const sections = useThreadSections({ sections: tree, projectOf, doing, customModels, current, title: 'Threads' });
+  return (
+    <ThreadRows
+      label="Matching threads"
+      fits
+      sections={sections}
+      projectOf={projectOf}
+      customModels={customModels}
+      current={current}
+      onOpen={onOpen}
+    />
+  );
+}
+
 /** Search threads: the Projects, the Thread names and the conversations that hold the words. Closed, it starts empty. */
 export const SearchDialog = memo(function SearchDialog({
   projects,
   sessions,
-  context,
+  projectOf,
+  customModels,
   actions,
   chosen,
-  renderThread,
 }: Readonly<{
   projects: Project[];
   sessions: SessionSummary[];
-  /** The Threads of the Projects shown, for the creators of the matches. */
-  context: SessionSummary[];
+  projectOf: ReadonlyMap<string, Project>;
+  customModels: readonly CustomModel[];
   actions: WorkspaceActions;
   /** The Project the sidebar is filtered to. */
   chosen: Project | null;
-  /** The list's own row, so a match looks and acts as it does there. */
-  renderThread: RenderRow;
 }>) {
+  const { select } = useTaskActions();
   const [query, setQuery] = useState('');
   const search = useRef<HTMLInputElement>(null);
   const phone = useMedia(PHONE);
@@ -142,29 +187,33 @@ export const SearchDialog = memo(function SearchDialog({
   };
   const searching = !!query.trim();
   const settings = useLateCode(query.trim().length >= SETTINGS_QUERY && loadHits, useCodeLost());
-  const matches = useMemo(
-    () => (spotlight && searching ? sidebarTasks(projects, sessions, actions.filter, query) : []),
+  // The search, spotlight-style: the names that match (cut at SPOTLIGHT_CAP), then the conversations that hold the words.
+  const named = useMemo(
+    () =>
+      spotlight && searching ? sidebarTasks(projects, sessions, actions.filter, query).slice(0, SPOTLIGHT_CAP) : [],
     [spotlight, searching, projects, sessions, actions.filter, query],
   );
-
-  // The search, spotlight-style: the names that match (cut at SPOTLIGHT_CAP), then the conversations that hold the words.
-  const named = searching ? matches.slice(0, SPOTLIGHT_CAP) : [];
   const spotlightBody = searching && (
     <>
       {/* It stays in the page, because a screen reader says only a change of its text. */}
       <output className="block px-2 not-empty:py-2">
-        {!matches.length && (
+        {!named.length && (
           <Text as="span" size="s" tone="neutral">
             No thread names match
           </Text>
         )}
       </output>
-      {matches.length > 0 && (
-        <ThreadLists
-          label="Matching threads"
-          title="Threads"
-          sections={threadTree(named, context)}
-          render={renderThread}
+      {named.length > 0 && (
+        <NameHits
+          threads={named}
+          sessions={sessions}
+          projectOf={projectOf}
+          customModels={customModels}
+          onOpen={(id) => {
+            select(id);
+            setPicked(true);
+            setSpotlight(false);
+          }}
         />
       )}
       <ConversationHits
@@ -195,7 +244,7 @@ export const SearchDialog = memo(function SearchDialog({
     }
     const typing = target === search.current;
     if (typing ? event.key !== 'ArrowDown' && !(event.key === 'Enter' && searching) : event.key !== 'ArrowUp') return;
-    const first = target.closest(POPUP)?.querySelector<HTMLElement>('[data-scope], [data-task-row], [data-hit]');
+    const first = target.closest(POPUP)?.querySelector<HTMLElement>('[data-scope], [data-key], [data-hit]');
     if (!first || (!typing && target !== first)) return;
     // Up from the first row goes back to the words; the list has its other keys itself.
     event.preventDefault();
@@ -242,7 +291,7 @@ export const SearchDialog = memo(function SearchDialog({
         onKeyDown: searchKeys,
         // On bubble, after the row's own click: closed in capture, the dialog can unmount before the row hears it.
         onClick: (e) => {
-          if (!(e.target as Element).closest('[data-task-row], [data-hit]')) return;
+          if (!(e.target as Element).closest('[data-hit]')) return;
           setPicked(true);
           setSpotlight(false);
         },

@@ -184,6 +184,27 @@ function ComposerQueueView({
       : 'It will not be sent; nothing else changes.';
   }
 
+  /** The question before a discard. For one message it is a part of the list, so the list stays open under it. */
+  const question = (discard.target || discard.props.open) && (
+    <ConfirmDialog
+      {...discard.props}
+      title={describeDiscard()}
+      description={describeDiscardLoss()}
+      confirmLabel={discard.target?.kind === 'all' ? 'Clear all' : 'Cancel message'}
+      variant="danger"
+      cancelLabel="Keep"
+      onConfirm={confirmDiscard}
+    >
+      {discard.target?.kind === 'one' && (
+        <Card>
+          <p className="line-clamp-3" title={discard.target.label}>
+            {discard.target.label}
+          </p>
+        </Card>
+      )}
+    </ConfirmDialog>
+  );
+
   return (
     <>
       {!subagent && queueStrip.mounted && (
@@ -337,28 +358,11 @@ function ComposerQueueView({
                 </li>
               ))}
             </ol>
+            {discard.target?.kind === 'one' && question}
           </QueueStrip>
         </Collapse>
       )}
-      {(discard.target || discard.props.open) && (
-        <ConfirmDialog
-          {...discard.props}
-          title={describeDiscard()}
-          description={describeDiscardLoss()}
-          confirmLabel={discard.target?.kind === 'all' ? 'Clear all' : 'Cancel message'}
-          variant="danger"
-          cancelLabel="Keep"
-          onConfirm={confirmDiscard}
-        >
-          {discard.target?.kind === 'one' && (
-            <Card>
-              <p className="line-clamp-3" title={discard.target.label}>
-                {discard.target.label}
-              </p>
-            </Card>
-          )}
-        </ConfirmDialog>
-      )}
+      {discard.target?.kind !== 'one' && question}
     </>
   );
 }

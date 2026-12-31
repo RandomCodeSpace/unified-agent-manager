@@ -5,7 +5,8 @@ import { api, type SessionSummary } from '../../src/api';
 import { relTime } from '../../src/components/common';
 import { Home } from '../../src/components/Home';
 import * as data from '../../src/mock/data';
-import { renderApp, seedUnread, sidebar } from './render';
+import { rowWeight } from './look';
+import { openHome, renderApp, seedUnread, sidebar } from './render';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -428,13 +429,16 @@ describe('Ready for you', () => {
     seedUnread();
     const { user } = renderApp();
     await sidebar();
-    const unread = () => document.querySelectorAll('[data-task-row][data-unread] [data-rung="done"]').length;
+    const unread = () =>
+      [...document.querySelectorAll('nav [data-key]')].filter(
+        (row) => rowWeight(row.parentElement!) === 'strong' && row.textContent.includes('Finished'),
+      ).length;
     const before = unread();
     expect(before).toBeGreaterThan(2);
     const title = 'Replay focus events on re-attach';
     await user.click(within(list()).getByRole('button', { name: new RegExp(title) }));
     await waitFor(() => expect(unread()).toBe(before - 1));
-    await user.click((await sidebar()).getByRole('button', { name: /^Needs you,/ }));
+    await openHome(user);
     expect(within(list()).queryByText(title)).toBeNull();
 
     const refused = vi.spyOn(api, 'markRead').mockRejectedValueOnce(new Error('offline'));

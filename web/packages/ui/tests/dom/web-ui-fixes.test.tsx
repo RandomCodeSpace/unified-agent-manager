@@ -6,7 +6,7 @@ import { api, ApiError } from '../../src/api';
 import { ImageThumbs, Lightbox } from '../../src/components/Attachments';
 import { Button } from '../../src/components/ui/button';
 import * as data from '../../src/mock/data';
-import { composer, log, openTask, renderApp, sidebar } from './render';
+import { composer, log, openTask, renderApp, rowAction, sidebar } from './render';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -14,13 +14,15 @@ const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0];
 
 describe('sidebar shelves', () => {
   test("Settled sits under the Task list's scroller and scrolls on its own within 40% of the screen; there is no Done section", async () => {
-    renderApp();
+    const { user } = renderApp();
     const side = await sidebar();
     // Each list scrolls in its own box, and a settled row is quiet by colour, not opacity (css.test.ts).
     const tasks = document.querySelector('ul[aria-label="Unsettled threads"]')!.parentElement!;
-    expect(tasks.contains(side.getByRole('button', { name: /^Settled/ }))).toBe(false);
+    const settled = side.getByRole('button', { name: /^Settled/ });
+    expect(tasks.contains(settled)).toBe(false);
     expect(side.queryByRole('button', { name: /^Done/ })).toBeNull();
-    expect(document.querySelector('nav[aria-label="Threads"] button[data-task-row="t11"]')).not.toBeNull();
+    await user.click(settled);
+    expect(side.getByRole('list', { name: 'Settled threads' }).querySelector('[data-key="t11"]')).not.toBeNull();
   });
 });
 
@@ -157,7 +159,8 @@ describe('composer attachments', () => {
   test('a message the Thread takes leaves a notice about something else', async () => {
     const { user } = await openTask('t10');
     vi.spyOn(api, 'stage').mockRejectedValueOnce(new ApiError(409, 'stop the turn first'));
-    await user.click((await sidebar()).getByRole('button', { name: 'Settle Bump dependencies' }));
+    await sidebar();
+    await user.click(await rowAction(user, 't10', 'Settle'));
     expect(await screen.findByText(/Could not settle the thread: stop the turn first/)).toBeTruthy();
     await user.type(composer(), 'Run the build again');
     await user.keyboard('{Enter}');

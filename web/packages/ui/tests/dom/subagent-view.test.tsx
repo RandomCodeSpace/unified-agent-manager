@@ -4,7 +4,7 @@ import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import * as data from '../../src/mock/data';
 import { agentNow } from '../../src/components/transcript/liveLine';
 import { PHONE } from '../../src/lib/phone';
-import { openTool, renderApp, sidebar, wide } from './render';
+import { COUNT, openTool, renderApp, sidebar, wide } from './render';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -65,7 +65,7 @@ test('on a phone the trail folds the levels above into "…"', async () => {
 test("the count line keeps the Thread's work as in the Thread", async () => {
   renderApp('#task=t8&agent=a1');
   await transcript('Survey templates for missing alt text and labels');
-  expect(screen.getByRole('button', { name: /^Agents, .*Show them$/ })).toBeTruthy();
+  expect(screen.getByRole('button', { name: COUNT.agents })).toBeTruthy();
   expect(screen.queryByRole('group', { name: 'Subagents' })).toBeNull();
   // The bar's state is its fill and name, not a tooltip over the crumbs.
   expect(screen.getByRole('group', { name: 'State: Running' }).hasAttribute('title')).toBe(false);
@@ -167,9 +167,7 @@ test("a reply's whole bold name or inline-code id of one of its subagents opens 
 test("a todo row's subagent is a button that shows it", async () => {
   wide();
   const { user } = renderApp('#task=t8');
-  await user.click(
-    await screen.findByRole('button', { name: /^Check contrast of the theme tokens.*Show its detail$/ }),
-  );
+  await user.click(await screen.findByRole('button', { name: /^Running Check contrast of the theme tokens/ }));
   const reader = await screen.findByRole('dialog', { name: 'Todos' });
   await within(reader).findByRole('region', { name: /^Turn 4/ });
   await user.click(within(reader).getByRole('button', { name: 'Run the accessibility linter' }));

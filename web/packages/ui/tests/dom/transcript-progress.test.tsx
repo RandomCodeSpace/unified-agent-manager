@@ -5,6 +5,7 @@ import { api, type Interaction, type Item, type SessionDetail, type TurnTiming }
 import { InteractionCard } from '../../src/components/Interactions';
 import { Transcript } from '../../src/components/Transcript';
 import { mergeItems } from '../../src/lib/historyWindow';
+import { countsOf, stepCalled } from './details';
 
 const at = (s: number) => new Date(Date.UTC(2026, 11, 18, 12, 0, s)).toISOString();
 const user: Item = { id: 'u', kind: 'user', text: 'Check the build.', time: at(0) };
@@ -40,16 +41,18 @@ test('the live line keeps its place through parallel events and replay, and its 
   expect(progress?.contains(button)).toBe(true);
   fireEvent.click(button);
   expect(view.container.querySelectorAll('#item-check')).toHaveLength(1);
-  expect(view.getByText('Running build project')).toBeTruthy();
-  expect(view.getByText('Running check project')).toBeTruthy();
+  expect(stepCalled('Running build project')).toBeTruthy();
+  expect(stepCalled('Running check project')).toBeTruthy();
+  expect(countsOf()).toBe('2 steps');
   const failure: Item = { ...check, tool: { ...check.tool!, status: 'failed', output: 'error: missing config' } };
   const settled = [user, build, failure, items[3]];
   view.rerender(draw(mergeItems(settled, items, 'older')));
   expect(view.container.querySelector('[data-turn-progress]')).toBe(progress);
   expect(view.getByRole('button', { name: activity })).toBe(button);
   expect(button.getAttribute('aria-expanded')).toBe('true');
-  expect(view.getByText('1 failed: error: missing config')).toBeTruthy();
-  expect(view.queryByText('Running check project')).toBeNull();
+  expect(countsOf()).toBe('2 steps, 1 failed');
+  expect(stepCalled('Ran check project')!.textContent).toContain('error: missing config');
+  expect(stepCalled('Running check project')).toBeNull();
   expect(view.container.querySelectorAll('#item-build')).toHaveLength(1);
   expect(view.getByText('The preview still uses the old cache.')).toBeTruthy();
 });
@@ -63,8 +66,8 @@ test('a new background call does not restart a cut-off call, including in the st
   expect(view.queryByText(/new build|old build/)).toBeNull();
   fireEvent.click(view.getByRole('button', { name: activity }));
   expect(view.getByText('No result')).toBeTruthy();
-  expect(view.queryByText('Running old build')).toBeNull();
-  expect(view.getByText('Running new build')).toBeTruthy();
+  expect(stepCalled('Running old build')).toBeNull();
+  expect(stepCalled('Running new build')).toBeTruthy();
   view.rerender(
     <Transcript
       {...props}
@@ -75,7 +78,7 @@ test('a new background call does not restart a cut-off call, including in the st
     />,
   );
   expect(view.container.querySelector('[data-turn-end]')!.textContent).toMatch(/^Stopped · 11s/);
-  expect(view.queryByText('Running new build')).toBeNull();
+  expect(stepCalled('Running new build')).toBeNull();
   expect(view.getByRole('button', { name: activity }).getAttribute('aria-expanded')).toBe('true');
 });
 
@@ -172,10 +175,10 @@ test('test failures stay in the steps while work continues, and the end line is 
   const view = render(draw([user, failure]));
   expect(view.queryByText(/3 failed/)).toBeNull();
   fireEvent.click(view.getByRole('button', { name: activity }));
-  expect(view.getByText('2 passed · 3 failed')).toBeTruthy();
+  expect(view.getByTitle('3 failed, 2 passed')).toBeTruthy();
   // A new attempt starts: the failed run stays a step.
   view.rerender(draw([user, failure, run('retry', 4, 'go test ./...')]));
-  expect(view.getByText('2 passed · 3 failed')).toBeTruthy();
+  expect(view.getByTitle('3 failed, 2 passed')).toBeTruthy();
   expect(view.queryByRole('button', { name: /3 failed\. Show the command/ })).toBeNull();
 });
 
@@ -199,37 +202,7 @@ test('a native continuation keeps the first checkpoint inspectable and the last 
   expect(view.queryByText('First pass done.')).toBeNull();
   expect(view.getByText('Both passes done.')).toBeTruthy();
   fireEvent.click(view.getByRole('button', { name: activity }));
-  // The details count it and hold it in the timeline, as the agent wrote it.
-  expect(view.container.querySelector('[data-turn-details]')!.textContent).toContain('Progress update');
-  expect(view.getByText('First pass done.')).toBeTruthy();
-});
-
-test("a turn's details count its changed files anew when the plan file is known after the turn ended", () => {
-  const edit = (id: string, s: number, path: string): Item => ({
-    id,
-    kind: 'tool',
-    time: at(s),
-    tool: { name: 'edit', status: 'completed', path, display_arg: path },
-  });
-  const items = [user, edit('plan', 1, '/state/plan.md'), edit('code', 2, '/w/a.go'), say('done', 'Both are written.')];
-  const ended: TurnTiming = { ...timing, state: 'completed', ended_at: at(4) };
-  // Outside Git the end line has no files part of its own, so the count in the details is the only one.
-  const draw = (planPath?: string) => (
-    <Transcript
-      {...props}
-      items={items}
-      turnTimings={turnTimings}
-      live={false}
-      working={false}
-      changedLine={false}
-      planPath={planPath}
-    />
-  );
-  const turnTimings = [ended];
-  const view = render(draw());
-  fireEvent.click(view.getByRole('button', { name: activity }));
-  expect(view.getByText('2 files changed')).toBeTruthy();
-  view.rerender(draw('/state/plan.md'));
-  expect(view.queryByText('2 files changed')).toBeNull();
-  expect(view.getByText('1 file changed')).toBeTruthy();
+  // The steps count it and hold it, as the agent wrote it.
+  expect(countsOf()).toBe('1 step');
+  expect(view.getByText('First pass done.').closest('li')).toBeTruthy();
 });

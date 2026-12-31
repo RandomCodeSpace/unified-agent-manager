@@ -2,9 +2,10 @@
 // turn or what it is told changes.
 import type { Interaction, Item, Subagent, TurnPeer, TurnTiming } from '../../api';
 import type { GitLabOrigin } from '../gitlabRefs.ts';
-import { changedFiles, editCounts, promoted, summarizeTurn } from './activity.ts';
+import { changedFiles, editCounts, promoted } from './activity.ts';
 import type { Block } from './conversation.ts';
 import { foldsOf, isError, kept, madeGood, type BlockTurn } from './folds.ts';
+import { isWork } from './interactions.ts';
 import { isNews } from './news.ts';
 import { callProduct } from './tools.ts';
 import {
@@ -127,16 +128,10 @@ export const viewOf = kept(
       caption,
       retried,
       steps,
-      summary: summarizeTurn(entries, {
-        live: turn.live,
-        liveSince: turn.liveSince,
-        streamingId: turn.streamingId,
-        approvals: told.approvals,
-        scratch,
+      hasSteps:
+        entries.some(isWork) ||
         // The answer itself is no remark.
-        notes: exchange && lastReply ? new Set([...steps.notes!].filter((item) => item !== lastReply)) : steps.notes,
-        subagentOf: told.subagentOf,
-      }),
+        [...steps.notes!].some((item) => !exchange || item !== lastReply),
       edits:
         told.changedLine && changed.length > 0
           ? turnChangeFor(
@@ -219,7 +214,7 @@ export const hasHead = ({ turns, away, runs, ending }: Block, view: TurnView) =>
     turns.length + away.length > 1 ||
     runs ||
     last.showEnd ||
-    view.summary.count > 0 ||
+    view.hasSteps ||
     last.spawned.length > 0 ||
     !!last.end ||
     !!view.edits ||

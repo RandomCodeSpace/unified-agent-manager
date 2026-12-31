@@ -27,7 +27,8 @@ test('todo dependencies draw as rails beside the list: a row to do with a rail w
   // The work column keeps the list once the turn ended: the open rows, and the done one under its fold.
   const todos = page.getByRole('complementary', { name: 'Work' }).getByRole('region', { name: 'Todos' });
   await expect(todos.getByRole('heading', { name: 'Todos 1 of 5' })).toBeVisible();
-  const kept = (title: string) => todos.getByRole('button', { name: new RegExp(`^${title} ?, .*Show its detail$`) });
+  const kept = (title: string) =>
+    todos.getByRole('button', { name: new RegExp(`^(?:Done|Not started|Waiting) ${title}\\b`) });
   await todos.getByRole('button', { name: '1 done' }).click();
   for (const title of ['Read code', 'Write fix', 'Test fix', 'Ship fix', 'Write notes']) {
     await expect(kept(title)).toBeVisible();
@@ -98,10 +99,7 @@ test("the todo reader counts the turns that changed the list, as the strip does,
   // Both turns changed the list, the last one a part of it; only the first added rows, so the reader draws one turn section.
   const todos = page.getByRole('region', { name: 'Todos' });
   await expect(todos.getByRole('button', { name: /^Earlier turns/ })).toHaveText('Earlier turns 2 lists');
-  await todos
-    .getByRole('button', { name: /Show its detail$/ })
-    .first()
-    .click();
+  await todos.getByRole('button', { name: /^Not started Write fix/ }).click();
   const reader = page.getByRole('dialog', { name: 'Todos' });
   await expect(reader.getByRole('region', { name: /^Turn 1/ })).toContainText('“plan two rows”');
   await expect(reader.getByText('1 done of 2', { exact: true })).toBeVisible();

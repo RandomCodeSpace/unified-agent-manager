@@ -148,23 +148,25 @@ touch Threads that you renamed, pinned or settled.
 ## Sidebar
 
 The sidebar lists your active Threads, the latest activity first. Each Thread
-has two lines: its title and the time of its last activity, then its Project and
-its state.
+has two lines: its title and the time of its last activity, then why it is in its
+state.
 
 | On the second line you see | Meaning |
 |---|---|
-| **Needs answer** or **Needs permission** | The Thread waits for you. |
-| **Working**, with a dot | It works. |
-| **Waiting to start** | It starts by itself when there is [[#Threads that wait to start|room]]. |
+| An orange point with a question, a command or **Ship stuck** | The Thread waits for you. |
+| A teal point with a step, such as **Thinking** or **Running tests** | It works. The bar and **3 of 8** show how many todos are done. |
 | **Retrying** | The turn failed. UAM [[guide/conversation#Failure recovery|tries again]] by itself. |
-| **Ship stuck** | UAM cannot continue its [[guide/git-and-gitlab#Ship|Ship]]. Open the Thread. |
-| **Error**, **Stopped** or **Interrupted** | It ended this way. |
-| The Project alone | It finished. |
+| A red point with a cause | It ended with an error. |
+| A green point with the changed files or a short result | It finished, and you did not read it. |
+| The Project, also with a word such as **stopped**, **can settle** or **starts after** another Thread | It is at rest. See also [[#Threads that wait to start]]. |
 
-A strong title needs you or is unread. An unread Thread with two lines also has a
-blue dot. A grey title is read. Point at a Thread to see the full title, the Project, the
-branch and the changed files.
+A strong title needs you or is unread. Point at a Thread to see the full title, the
+Project, the branch and the changed files.
 
+- **9 need you** and **4 working**, above the list, count the Threads. Select one to
+  see only these Threads, and select it again to see all. **Overview** beside the
+  Threads that need you opens [[#Home]]. Alt+J and Alt+K go to the next and the
+  previous Thread that needs you.
 - **Keep the order.** The rows do not move while the pointer or the focus is in
   the list, and for 10 seconds after. Only their states change.
 - **Child Threads** are on one card with the Thread that started them, also when
@@ -177,19 +179,14 @@ branch and the changed files.
 - **Pin.** Right-click or long-press a Thread for its menu. A pinned Thread
   stays in the tray at the top and is not settled by itself. Settling or
   archiving removes the pin.
-- **Needs you** opens [[#Home]]. Alt+J and Alt+K go to the next and the
-  previous Thread that needs you.
 - **3 can settle**, above **Settled**, counts the Threads that you can put away. See
   [[#Settle suggestion]].
-- **Settled** shows the ten Threads settled last. **Show all** shows the rest.
-- **4 working**, at the bottom, is there while Threads work. Select it to see what each
-  one does now: **Thinking**, **Running a tool** or **Subagents at work**. Select a Thread
-  there to open it. In a narrow or hidden sidebar, only the dot with the number stays.
+- **Settled** shows the settled Threads, the newest first.
 - **Keyboard.** The arrow keys move in the list and Enter opens a Thread.
   Ctrl+B (Cmd+B on a Mac) hides or shows the sidebar.
 - **Provider marks.** A Thread ends with the marks of the 2 model providers
   that used the most AI credits. Every Claude model counts as Claude. **+N**
-  lists the others. A card shows them only while its second line has room.
+  names the others.
 
 **Search** finds Threads by name, title, Project or branch, also archived ones.
 From three characters, **In conversations** finds words in the conversations.
@@ -236,7 +233,7 @@ something:
 |---|---|
 | Starting, Working or Compacting | Follow the turn. Compaction makes room in the conversation. |
 | Waiting to start | Nothing, or choose **Start now**. The waiting message tells what it waits for. See [[#Threads that wait to start]]. |
-| Needs answer or Needs permission (**Answer** or **Permission** where the sidebar has one line) | Open the request and respond. |
+| Needs answer or Needs permission | Open the request and respond. |
 | Finished | Review the reply and check for background work. |
 | Stopped | Check the reason. You, Copilot or a routine limit may have stopped the turn. |
 | Retrying | Nothing. UAM [[guide/conversation#Failure recovery|tries again]] by itself. To go on at once, send a message. |

@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { useReducer, useRef, useState } from 'react';
 import { expect, onTestFinished, test, vi } from 'vitest';
 import { api, type HistoryPage, type Item, type SessionDetail } from '../../src/api';
+import { useLiveDock } from '../../src/components/transcript/liveLine';
 import { useTaskHistory } from '../../src/components/task/useTaskHistory';
 import { Collapse } from '../../src/components/ui/collapse';
 import { ACTIVE_BYTES } from '../../src/lib/historyWindow';
@@ -34,6 +35,7 @@ function Reader({
       ...more,
     } as SessionDetail,
   });
+  const liveDock = useLiveDock();
   const history = useTaskHistory({
     session: state.detail!,
     compactWindow: !legacy,
@@ -44,6 +46,7 @@ function Reader({
     itemSeq: 0,
     historyRequest: state.historyRequest,
     dispatch,
+    liveDock,
     scrollerRef,
     onHistoryReset: vi.fn(),
     onClearSince: vi.fn(),

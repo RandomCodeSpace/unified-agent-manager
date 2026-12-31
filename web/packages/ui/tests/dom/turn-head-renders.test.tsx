@@ -45,14 +45,13 @@ test("an ended turn's head holds while the turn draws again for something else",
       working={false}
       planVersion={planVersion}
       planPath={planPath}
-      changedLine={false}
     />
   );
   const view = render(draw(1));
   const first = drawn.n;
   expect(first).toBeGreaterThan(0);
   view.rerender(draw(2));
-  // The plan file is known, and the turn did not edit it: the count says the same.
+  // The plan file is known, and the turn did not edit it: its line says the same.
   view.rerender(draw(2, '/state/plan.md'));
   expect(drawn.n).toBe(first);
   view.rerender(draw(2, '/w/a.go'));

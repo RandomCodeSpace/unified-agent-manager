@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { StrictMode, useReducer, useRef, type ReactElement } from 'react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { api, type HistoryPage, type Item, type SessionDetail } from '../../src/api';
+import { useLiveDock } from '../../src/components/transcript/liveLine';
 import { useTaskHistory } from '../../src/components/task/useTaskHistory';
 import { itemCursor } from '../../src/lib/historyWindow';
 import { MAX_PAGES, openAtTurn, turnTarget } from '../../src/lib/turnTarget';
@@ -50,6 +51,7 @@ function Reader({
       subagents: [],
     } as unknown as SessionDetail,
   });
+  const liveDock = useLiveDock();
   const history = useTaskHistory({
     session: { ...state.detail!, history: record } as SessionDetail,
     compactWindow: true,
@@ -60,6 +62,7 @@ function Reader({
     itemSeq: 0,
     historyRequest: state.historyRequest,
     dispatch,
+    liveDock,
     scrollerRef,
     onHistoryReset: vi.fn(),
     onClearSince: vi.fn(),

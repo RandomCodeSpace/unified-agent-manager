@@ -53,7 +53,12 @@ export function useWorkContent({
   const linksShown = hasLinks(links, hasGitLab(gitlabState));
   const counts: WorkCounts = {
     todos: todoCounts?.total ? { done: todoCounts.done ?? 0, total: todoCounts.total } : undefined,
-    agents: hasAgents(session) ? workCount(session.subagents.map((s) => s.status === 'running')) : undefined,
+    agents: hasAgents(session)
+      ? {
+          ...workCount(session.subagents.map((s) => s.status === 'running')),
+          failed: session.subagents.filter((s) => s.status === 'failed').length,
+        }
+      : undefined,
     threads: threads?.length ? workCount(threads.map((t) => t.running)) : undefined,
     commands: commands.length ? workCount(commands.map(commandRunning)) : undefined,
     spec: spec ?? undefined,

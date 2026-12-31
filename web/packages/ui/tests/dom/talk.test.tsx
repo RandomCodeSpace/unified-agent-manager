@@ -2,7 +2,7 @@
 import { screen, within } from '@testing-library/react';
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import * as data from '../../src/mock/data';
-import { openDetails, titleOf } from './details';
+import { countsOf, openDetails, titleOf } from './details';
 import { renderApp } from './render';
 
 afterEach(() => vi.restoreAllMocks());
@@ -93,5 +93,5 @@ test('a message to a subagent that is gone counts as a failed step of the turn',
   });
   await screen.findByText('I told it.');
   await user.click(screen.getAllByRole('button', { name: /this turn's details$/ }).at(-1)!);
-  expect(screen.getByText(/^1 failed/)).toBeTruthy();
+  expect(countsOf()).toMatch(/^\d+ steps, 1 failed$/);
 });

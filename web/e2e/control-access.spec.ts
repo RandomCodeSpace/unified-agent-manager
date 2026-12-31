@@ -151,7 +151,7 @@ test.describe('to a finger', () => {
     await page.getByRole('button', { name: /^Show sidebar/ }).tap();
     const drawer = page.getByRole('dialog', { name: 'Threads' });
     // Other cases of the worker may have left Threads that wait, too.
-    await expect(drawer.getByRole('button', { name: /^Needs you, [1-9]/ })).toBeVisible();
+    await expect(drawer.getByRole('button', { name: /^[1-9]\d* needs? you$/ })).toBeVisible();
     await usable(page, drawer);
   });
 
@@ -229,7 +229,9 @@ test.describe('to a finger', () => {
 
       await page.getByRole('button', { name: /^Show sidebar/ }).tap();
       const drawer = page.getByRole('dialog', { name: 'Threads' });
-      await expect(drawer.getByRole('button', { name: 'Collapse child threads of Port coordinator' })).toBeVisible();
+      await expect(
+        drawer.getByRole('button', { name: 'Child threads of Port coordinator', expanded: true }),
+      ).toBeVisible();
       await accessible(page, drawer);
       // Two models with names of one length: their tips stand one above the other.
       const pair = ['pair-a', 'pair-b'];
@@ -281,7 +283,7 @@ test.describe('to a finger', () => {
     // Beside the conversation, where the work column has a row for each kind of work.
     await passesAxe(page);
     await page.setViewportSize(PHONE);
-    await page.getByRole('button', { name: /^Agents, 1\. Show them$/ }).tap();
+    await page.getByRole('button', { name: /^1 agent\. Show them$/ }).tap();
     const work = page.getByRole('dialog', { name: 'Work' });
     await usable(page, work);
     await passesAxe(page);

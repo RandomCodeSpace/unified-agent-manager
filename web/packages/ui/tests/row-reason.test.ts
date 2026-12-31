@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { rowReason } from '../src/lib/rowReason.ts';
+import { needsYouNow } from '../src/lib/tasks.ts';
 
 const thread = (extra = {}) => ({
   id: 't',
@@ -33,7 +34,33 @@ test('a thread that waits for you says what it asks', () => {
   assert.equal(says({ state: 'awaiting_permission' }), 'attention: Needs permission');
   assert.equal(says({ state: 'interrupted' }), 'attention: Interrupted');
   assert.equal(says({ state: 'interrupted', queue_paused: true }), 'attention: Interrupted | queue paused');
-  assert.equal(says({ state: 'completed', queue_paused: true }), 'attention: Queue paused');
+});
+
+test('a colour that asks for you is only for the threads that the count "need you" has', () => {
+  const asks = (extra) => /^(attention|danger):/.test(says(extra) ?? '');
+  const states = ['idle', 'starting', 'working', 'awaiting_permission', 'awaiting_answer', 'completed', 'cancelled'];
+  const extras = [
+    {},
+    { queue_paused: true },
+    { waiting: { reason: 'limit', limit: 1 } },
+    { waiting: { reason: 'limit', limit: 1 }, queue_paused: true },
+    { retry: { attempt: 1, of: 3 } },
+    { ship: { state: 'stuck', reason: 'checks failed' } },
+    { settle_suggestion: 'merged' },
+    { subagents_running: 1 },
+  ];
+  for (const state of [...states, 'failed', 'interrupted'])
+    for (const extra of extras) {
+      // Only a failed turn is tried again.
+      if (extra.retry && state !== 'failed') continue;
+      const s = { state, ...extra };
+      assert.equal(asks(s), needsYouNow(thread(s)), JSON.stringify(s));
+    }
+  assert.equal(says({ state: 'completed', queue_paused: true }), 'neutral: Queue paused');
+  assert.equal(
+    says({ state: 'completed', queue_paused: true, waiting: { reason: 'limit', limit: 1 } }),
+    'neutral: Waiting to start | 1 of 1 thread works',
+  );
 });
 
 test('a thread at work says its step, and only that it works until the service names one', () => {
@@ -57,7 +84,7 @@ test('a thread at work says its step, and only that it works until the service n
 
 test('a failed thread says why', () => {
   assert.match(says({ state: 'failed', state_detail: 'gradle: exit code 1' }), /^danger: ./);
-  assert.match(says({ state: 'failed', retry: {}, state_detail: 'rate limit' }), /^attention: Retrying/);
+  assert.match(says({ state: 'failed', retry: {}, state_detail: 'rate limit' }), /^neutral: Retrying/);
 });
 
 test('a finished thread says its result until you read it, then nothing', () => {

@@ -47,7 +47,7 @@ test("a Thread in a new worktree works on its own uam/ branch, and the Project f
   const chip = page.getByRole('button', { name: `Worktree from main, branch ${tree.branch}`, exact: true });
   await expect(chip).toBeVisible();
   await expect(chip).toHaveText(tree.branch);
-  await page.getByRole('button', { name: /^Changes .*2 files ?\. Show them$/ }).click();
+  await page.getByRole('button', { name: /^Changes 2 files\b.*Show them$/ }).click();
   const files = page
     .getByRole('complementary', { name: 'Changes' })
     .getByRole('navigation', { name: 'Changed files' })

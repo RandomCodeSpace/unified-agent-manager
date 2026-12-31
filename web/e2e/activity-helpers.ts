@@ -59,6 +59,12 @@ export const row = (page: Page, projectName: string, name: string) =>
     .getByRole('navigation', { name: 'Threads' })
     .getByRole('button', { name: rowName({ title: name, project: projectName }) });
 
+/** The sidebar row of a Thread in the card of the one that started it. */
+export const childRow = (page: Page, name: string) =>
+  page
+    .getByRole('navigation', { name: 'Threads' })
+    .getByRole('button', { name: rowName({ title: name, child: true }) });
+
 /** The prompt uam gives a subagent ends with the parent's `task` prompt. */
 export const subagentAsked = (prompt: string): FixtureMatch => ({
   predicate: (req) => {

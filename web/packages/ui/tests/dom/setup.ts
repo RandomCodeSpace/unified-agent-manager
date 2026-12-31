@@ -117,6 +117,24 @@ Element.prototype.getClientRects = function (this: Element) {
   return (inView(this) ? [this.getBoundingClientRect()] : []) as unknown as DOMRectList;
 };
 
+// A list draws only the rows near its view. Here its view has room for every thread of the demo.
+const { get: clientHeight } = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientHeight')!;
+Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
+  configurable: true,
+  get(this: HTMLElement) {
+    return this.classList.contains('nd-items') ? 2400 : (clientHeight!.call(this) as number);
+  },
+});
+
+// Its rows have a height and stand below each other, so it knows which ones are in view.
+const ROW = 52;
+const rect = Element.prototype.getBoundingClientRect;
+Element.prototype.getBoundingClientRect = function (this: Element) {
+  if (!this.parentElement?.classList.contains('nd-items-list')) return rect.call(this);
+  const above = Array.prototype.indexOf.call(this.parentElement.children, this) * ROW;
+  return new DOMRect(0, above - (this.closest('.nd-items')?.scrollTop ?? 0), 300, ROW);
+};
+
 const saved = {
   fetch: window.fetch,
   EventSource: window.EventSource,

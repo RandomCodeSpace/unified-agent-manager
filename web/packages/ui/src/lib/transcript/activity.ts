@@ -1,29 +1,12 @@
 import type { Interaction, Item, Subagent, TurnTiming } from '../../api';
-import { plural } from '../plural.ts';
 import { isRealUserTurn, openCall } from '../turnState.ts';
-import { askedOn, awaitsUser, isWork, todoSql, type Entry } from './interactions.ts';
-import {
-  BUDGET_STOPPED,
-  CHANGE_TOOLS,
-  changePaths,
-  firstErrorLine,
-  isSubagentCall,
-  mainArgument,
-  stepResult,
-  toolKind,
-  toolLabel,
-} from './tools.ts';
-import { questionOf, type AskedQuestion } from './asked.ts';
+import { askedOn, awaitsUser, type Entry } from './interactions.ts';
+import { CHANGE_TOOLS, changePaths, isSubagentCall, toolKind, toolLabel } from './tools.ts';
 import { isUamCall } from './uamCalls.ts';
 
 /** "12s", "1m 4s" or "<1s" between two ISO timestamps; null when they are not in order. */
 export function duration(from: string, to: string): string | null {
   return formatMs(new Date(to).getTime() - new Date(from).getTime());
-}
-
-/** How long a tool call or thought took, from its recorded start and end; null while it runs or when unrecorded. */
-export function itemTook(item: Item): string | null {
-  return item.ended_at ? duration(item.time, item.ended_at) : null;
 }
 
 /** From one moment to another, in milliseconds since 1970. */
@@ -53,18 +36,6 @@ export const spansWithin = (spans: readonly Span[], start: number, end: number):
   spans.map(([from, to]): Span => [Math.max(from, start), Math.min(to, end)]).filter(([from, to]) => to > from);
 export const spansMs = (spans: readonly Span[]): number => spans.reduce((ms, [from, to]) => ms + to - from, 0);
 
-/**
- * A call's time on its row: "waited 36s for you · <1s" when its requests waited for the owner a second or more, so
- * the wait is not taken for the call's own work; else what `itemTook` says. Null while it runs or when unrecorded.
- */
-export function callTook(item: Item, approvals: readonly Interaction[] | undefined): string | null {
-  if (!item.ended_at) return null;
-  const [start, end] = [Date.parse(item.time), Date.parse(item.ended_at)];
-  const waited = spansMs(spansWithin(waitSpans(approvals), start, end));
-  if (!(waited >= 1000)) return itemTook(item);
-  return `waited ${formatMs(waited)} for you · ${formatMs(end - start - waited)}`;
-}
-
 /** A span in milliseconds as "12s", "1m 4s", "1h 15m" or "<1s"; null when it is not a span. */
 export function formatMs(ms: number): string | null {
   if (!Number.isFinite(ms) || ms < 0) return null;
@@ -75,11 +46,8 @@ export function formatMs(ms: number): string | null {
   return `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m`;
 }
 
-/** A run's tone: a failure first, then a call waiting for the user, else quiet. */
-function activityTone(failed: number, waiting: boolean): 'muted' | 'error' | 'attention' {
-  if (failed) return 'error';
-  return waiting ? 'attention' : 'muted';
-}
+/** A span in its largest unit, for a narrow column: "12s", "1m", "2h" or "<1s". */
+export const shortMs = (ms: number) => formatMs(ms)?.split(' ')[0];
 
 /** The current turn includes every segment across steer messages. */
 export function foregroundItems(items: Item[]): Item[] {
@@ -144,9 +112,8 @@ export function elapsedSince(start: string | undefined, now: number): string | n
 
 // ---------------------------------------------------------------------------------------
 // The compact activity model (DESIGN.md Transcript, "Turn line"): one line per turn instead
-// of one activity row per run of work. How a turn's thoughts and tool calls are counted for
-// its head row, which entries still stand in the answer (promotion) and the current step for
-// the live foot line.
+// of one activity row per run of work. Which entries still stand in the answer (promotion) and
+// the current step for the live foot line.
 
 export interface ActivityContext {
   /** The provider still holds the turn: an open call may still report. */
@@ -155,8 +122,6 @@ export interface ActivityContext {
   streamingId?: string;
   /** Requests by the tool item they sit on. */
   approvals?: Map<string, Interaction[]>;
-  /** The Task's scratch plan file (`scratchPlan`): editing it changes no file of the Task. */
-  scratch?: (path: string) => boolean;
   /** What stands only in the turn's details: short remarks of the agent, and news of UAM and of other agents. */
   notes?: ReadonlySet<Item>;
   /** A subagent's own transcript, whose running UAM tool has a row. */
@@ -180,152 +145,6 @@ export function scratchPlan(planPath: string | undefined, workdir: string): ((pa
 /** A background continuation must not restart calls left unfinished by its earlier turn. */
 export function itemLive(item: Item, ctx: Pick<ActivityContext, 'live' | 'liveSince'>): boolean {
   return ctx.live && (ctx.liveSince === undefined || !(Date.parse(item.time) < ctx.liveSince));
-}
-
-export interface SummaryPart {
-  /** "5 thoughts (42s)", "3 commands", "2 files read", "1 failed"… */
-  text: string;
-  /** `error` for the failures; the rest stay `muted`. */
-  tone: 'muted' | 'error';
-  /** The files-changed count, which the turn card's change chip states instead when it shows. */
-  kind?: 'changed';
-  /** The failures: what the last failed call said broke (`firstErrorLine`), when its output is here. */
-  reason?: string;
-}
-
-export interface TurnSummary {
-  /** The counts in order; empty when the turn folded nothing. */
-  parts: SummaryPart[];
-  /** The parts joined by " · ". */
-  label: string;
-  /** `error` when a call failed; `attention` while a call waits for the user's permission or answer. */
-  tone: 'muted' | 'error' | 'attention';
-  /** How many entries the line stands for. */
-  count: number;
-}
-
-/**
- * The turn line's counts (DESIGN.md turn line), counts only (the durations are on the steps): finished thoughts, then
- * what the tools did by kind (commands, files changed and read by distinct path, searches,
- * other tools), the questions answered or declined and the requests decided, then what stays
- * explicit: failures, calls a stop cut, calls without a result, questions without an answer and images returned.
- * A call still running and thinking still streaming are not counted: the live foot line names
- * them. An identified subagent is counted by its own chip. Failed launches without an agent remain here.
- */
-export function summarizeTurn(entries: Entry[], ctx: ActivityContext): TurnSummary {
-  let count = 0,
-    thoughts = 0,
-    commands = 0,
-    searches = 0,
-    other = 0,
-    failed = 0,
-    noResult = 0,
-    stopped = 0,
-    decided = 0,
-    images = 0,
-    budgetStopped = 0;
-  const changed = new Set<string>();
-  const read = new Set<string>();
-  const outcomes: AskedQuestion['outcome'][] = [];
-  let waiting = false;
-  let reason = '';
-  for (const entry of entries) {
-    // A subagent's call is not counted here: the reply's subagent chip counts its subagents.
-    if (!isWork(entry)) continue;
-    if (entry.item && isSubagentCall(entry.item) && (!ctx.subagentOf || ctx.subagentOf(entry.item))) continue;
-    count++;
-    if (entry.interaction) {
-      if (entry.interaction.kind === 'question')
-        outcomes.push(questionOf(undefined, entry.interaction, ctx.live)!.outcome);
-      else decided++;
-      continue;
-    }
-    const item = entry.item;
-    if (item.kind === 'reasoning') {
-      if (item.id === ctx.streamingId || (!item.text?.trim() && !item.compact?.has_reasoning)) continue;
-      thoughts++;
-      continue;
-    }
-    const t = item.tool;
-    images += item.images?.length ?? 0;
-    const live = itemLive(item, ctx);
-    const asked = askedOn(item, ctx.approvals, live);
-    if (asked && asked.outcome !== 'pending') {
-      outcomes.push(asked.outcome);
-      continue;
-    }
-    if (t?.budget_stopped) {
-      budgetStopped++;
-      continue;
-    }
-    // A call the owner denied failed by their choice: it is a decided request, not a failure.
-    if (t?.status === 'failed' && ctx.approvals?.get(item.id)?.at(-1)?.state === 'rejected') {
-      decided++;
-      continue;
-    }
-    // A completed call that exited non-zero failed all the same, as its step says. A test run with failing
-    // tests stays a command: the sign-off's check (checkReceipt) says it failed, as its step leaves out the exit.
-    if (t?.status === 'failed' || (t?.status === 'completed' && t.exit_code && stepResult(t)?.kind !== 'tests')) {
-      failed++;
-      reason = firstErrorLine(t.output) || reason;
-      continue;
-    }
-    if (t?.status === 'stopped') {
-      stopped++;
-      continue;
-    }
-    if (t?.status !== 'completed') {
-      if (live) waiting ||= !!ctx.approvals?.get(item.id)?.some(awaitsUser);
-      else noResult++;
-      continue;
-    }
-    // The todo card reports successful updates. Their original results remain steps.
-    if (todoSql(item)) continue;
-    const name = t.name.toLowerCase();
-    switch (toolKind(name)) {
-      case 'command':
-        commands++;
-        break;
-      case 'file': {
-        if (CHANGE_TOOLS.includes(name)) {
-          const paths = changePaths(t);
-          for (const p of paths.length ? paths : [item.id]) if (!ctx.scratch?.(p)) changed.add(p);
-        } else read.add(t.path ?? (mainArgument(name, t.input) || item.id));
-        break;
-      }
-      case 'search':
-        searches++;
-        break;
-      default:
-        other++;
-    }
-  }
-  count += ctx.notes?.size ?? 0;
-  const notes = [...(ctx.notes ?? [])].filter((item) => item.kind === 'assistant').length;
-  const asked = (outcome: AskedQuestion['outcome']) => outcomes.filter((o) => o === outcome).length;
-  failed += asked('failed');
-  const quiet = (text: string | 0, kind?: SummaryPart['kind']): SummaryPart | null =>
-    text ? { text, tone: 'muted', ...(kind && { kind }) } : null;
-  const parts = [
-    quiet(thoughts && plural(thoughts, 'thought')),
-    quiet(commands && plural(commands, 'command')),
-    quiet(changed.size && `${plural(changed.size, 'file')} changed`, 'changed'),
-    quiet(read.size && `${plural(read.size, 'file')} read`),
-    quiet(searches && plural(searches, 'search', 'searches')),
-    quiet(other && plural(other, 'tool')),
-    quiet(asked('answered') && `${plural(asked('answered'), 'question')} answered`),
-    quiet(asked('declined') && `${plural(asked('declined'), 'question')} declined`),
-    quiet(asked('cancelled') && `${plural(asked('cancelled'), 'question')} cancelled`),
-    quiet(decided && `${plural(decided, 'request')} decided`),
-    failed && { text: `${failed} failed`, tone: 'error' as const, ...(reason && { reason }) },
-    quiet(stopped && `${stopped} stopped`),
-    quiet(noResult && `${noResult} without a result`),
-    quiet(budgetStopped && `${budgetStopped} ${BUDGET_STOPPED}`),
-    quiet(asked('none') && `${plural(asked('none'), 'question')} not answered`),
-    quiet(images && plural(images, 'image')),
-    quiet(notes && (notes === 1 ? 'Progress update' : `${notes} progress updates`)),
-  ].filter(Boolean) as SummaryPart[];
-  return { parts, label: parts.map((p) => p.text).join(' · '), tone: activityTone(failed, waiting), count };
 }
 
 /**

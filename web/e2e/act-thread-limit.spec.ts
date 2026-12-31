@@ -84,7 +84,7 @@ test('one Thread works at a time: the next waits and says why, starts by itself,
     await launch(own, 'bravo works');
     await expect(row(page, 'bravo works', 'Waiting to start')).toBeVisible();
     await expect(threadState(page, 'Waiting to start')).toBeVisible();
-    await expect(page.getByText('1 of 1 thread works')).toBeVisible();
+    await expect(page.getByRole('main').getByText('1 of 1 thread works')).toBeVisible();
     release('alpha');
     await expect(row(page, 'bravo works', 'Working')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Start now' })).toHaveCount(0);
@@ -97,9 +97,9 @@ test('one Thread works at a time: the next waits and says why, starts by itself,
 
     // After a chosen Thread: its end is not enough while no place is free.
     await launch(own, 'delta works', 'bravo works');
-    await expect(page.getByText('Starts after bravo works')).toBeVisible();
+    await expect(page.getByRole('main').getByText('Starts after bravo works')).toBeVisible();
     release('bravo');
-    await expect(page.getByText('1 of 1 thread works')).toBeVisible();
+    await expect(page.getByRole('main').getByText('1 of 1 thread works')).toBeVisible();
 
     // A restart cuts the working Thread. The one that waits never had a turn, keeps its place and starts; the cut turn
     // goes on after it.

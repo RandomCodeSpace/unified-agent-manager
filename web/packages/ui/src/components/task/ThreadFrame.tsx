@@ -366,7 +366,7 @@ export function ThreadFrame({
       <div className="isolate flex min-h-0 flex-1">
         {children}
         {columnMounted && (
-          <aside aria-label="Work" hidden={open} className={cn('w-78 shrink-0', !open && 'flex')}>
+          <aside aria-label="Work" hidden={open} className={cn('w-78 shrink-0 bg-rail', !open && 'flex')}>
             <Separator orientation="vertical" />
             <h2 className="sr-only">Work</h2>
             <div ref={inPanel ? null : place} className="flex min-h-0 min-w-0 flex-1 flex-col" />

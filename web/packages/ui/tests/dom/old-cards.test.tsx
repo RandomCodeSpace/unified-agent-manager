@@ -35,7 +35,7 @@ test('an old card is a line in the steps of its turn, without an error', async (
   expect(log().queryByText('Card')).toBeNull();
   await user.click(log().getByRole('button', { name: /this turn's details$/ }));
   const row = (await log().findByText('Card')).closest('button')!;
-  expect(titleOf(row.closest('.nd-work')!)).toBe('UAM Card');
+  expect(titleOf(row.closest('.nd-work')!).trim()).toBe('UAM Card');
   expect(screen.queryByRole('alert')).toBeNull();
 });
 

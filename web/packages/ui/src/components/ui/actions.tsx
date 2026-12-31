@@ -1,5 +1,5 @@
-import { MenuItem, MenuSeparator, MenuSubmenu } from '@nodaic/ui';
-import { Fragment, type ReactNode } from 'react';
+import { MenuItem, MenuSeparator, MenuSubmenu, type ItemAction } from '@nodaic/ui';
+import { Fragment, type ReactElement, type ReactNode } from 'react';
 
 /** One action, for a menu of a button, for the menu of a right-click, and for the header's menu. */
 export interface ActionItem {
@@ -44,6 +44,36 @@ function drawn(items: ActionItem[]): ActionItem[] {
     separator = false;
     return [out];
   });
+}
+
+/**
+ * `items` for the rows of a list, which has one menu for all of them: data, that the list asks for when somebody opens it.
+ * `inRow`: the action that the row also has as a small button, while it can be done.
+ */
+export function menuData(items: ActionItem[], inRow?: string): ItemAction[] {
+  return drawn(items).map(({ key, items: more, ...item }) => {
+    const row = {
+      value: key,
+      label: item.label,
+      icon: item.icon as ReactElement,
+      group: item.separator,
+      hint: item.hint,
+      detail: item.detail,
+      danger: item.danger,
+      off: item.disabled ? (item.title ?? item.reason ?? '') : undefined,
+    };
+    if (more) return { ...row, items: menuData(more) };
+    return { ...row, href: item.href, movesFocus: item.takesFocus, inRow: key === inRow && !item.disabled };
+  });
+}
+
+/** What the action with this key does, also one of a submenu. */
+export function pressOf(items: ActionItem[], key: string): (() => void) | undefined {
+  for (const item of items) {
+    const press = item.key === key ? item.onSelect : item.items && pressOf(item.items, key);
+    if (press) return press;
+  }
+  return undefined;
 }
 
 /** The items of a Nodaic menu for `items`. */

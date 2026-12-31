@@ -209,11 +209,11 @@ export const SettledTurn = memo(
     const folds = blockFolds(block, shared);
     const views = blockViews(block, shared, folds, useSteady(folds.names, hold), gitlab?.origin);
     /** What the head of one turn is told: the block's, when it has no other turn. */
-    const headOf = ({ turn, steps, early, summary, edits, caption, gitlab, noReply }: TurnView) => ({
+    const headOf = ({ turn, steps, early, hasSteps, edits, caption, gitlab, noReply }: TurnView) => ({
       early,
       agentId,
       at: turn.timing?.ended_at ?? turn.end?.at,
-      summary,
+      hasSteps,
       entries: turn.entries,
       ctx: steps,
       subagents: turn.spawned,

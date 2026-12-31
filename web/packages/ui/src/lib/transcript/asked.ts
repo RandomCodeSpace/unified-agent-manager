@@ -183,12 +183,6 @@ export function questionOf(
   // A form refused before it was shown is an ordinary failed call.
   if (isForm && !interaction && tool.status === 'failed') return null;
   const q: AskedQuestion = { questions: [], chosen: [], outcome: 'pending' };
-  if (tool?.question_outcome && !tool.input && !interaction)
-    return {
-      ...q,
-      outcome: tool.question_outcome === 'pending' && !live ? 'none' : tool.question_outcome,
-      ...(isForm ? { form: true } : {}),
-    };
   if (isForm) {
     const title = inputOf(tool)?.title;
     q.form = true;

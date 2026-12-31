@@ -1,5 +1,5 @@
-// What a click costs: a Thread switch leaves the outgoing pane's style alone until someone reaches for it, the sidebar
-// and Settled's "Show all" mount their rows a batch a frame, and a wheel scroll opens no row tips.
+// What a click costs: a Thread switch leaves the outgoing pane's style alone until someone reaches for it, a list of
+// Threads has only the rows near its view in the page, and a wheel scroll opens no row tips.
 import { act, createEvent, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { expect, onTestFinished, test, vi } from 'vitest';
 import { EarlyText, WorkspacePane } from '../../src/components/Panes';
@@ -162,49 +162,19 @@ test('text typed for a Thread with no box on screen goes into its draft, after w
   expect(document.activeElement).toBe(document.body);
 });
 
-/** Counts the Thread list's rows after each commit, as the commit lands (before any frame). */
-function rowsPerCommit() {
-  const counts: number[] = [];
-  const watch = new MutationObserver(() => {
-    const n = document.querySelectorAll('ul[aria-label="Unsettled threads"] [data-task-row]').length;
-    if (n && n !== counts.at(-1)) counts.push(n);
-  });
-  watch.observe(document.body, { childList: true, subtree: true });
-  onTestFinished(() => watch.disconnect());
-  return counts;
-}
-
-test('a long sidebar mounts a screenful of rows first, then the rest a batch a frame', async () => {
-  const counts = rowsPerCommit();
-  renderApp('?threads=120');
-  await sidebar();
-  const all = await waitFor(() => {
-    const n = document.querySelectorAll('ul[aria-label="Unsettled threads"] [data-task-row]').length;
-    expect(n).toBeGreaterThan(40);
-    return n;
-  });
-  expect(counts[0]).toBeLessThanOrEqual(24);
-  expect(counts.at(-1)).toBeGreaterThanOrEqual(all);
-});
-
-test('Show all on a long Settled shelf paints the click at once and adds the rows a batch a frame', async () => {
-  const { user } = renderApp('?threads=120');
+test('a long list of Threads has only the rows near its view in the page, and Settled opens in one step', async () => {
+  const { user } = renderApp('?threads=330');
   const side = await sidebar();
+  const rows = (name: string) => side.getByRole('list', { name }).querySelectorAll('[data-key]').length;
+  // The view of the tests has room for about 46 rows (setup.ts).
+  await waitFor(() => expect(rows('Unsettled threads')).toBeGreaterThan(20));
+  expect(rows('Unsettled threads')).toBeLessThan(160);
   const shelf = side.getByRole('button', { name: /^Settled \d+/ });
-  if (shelf.getAttribute('aria-expanded') !== 'true') await user.click(shelf);
-  const total = Number(/\d+/.exec(shelf.textContent ?? '')![0]);
-  expect(total).toBeGreaterThan(80);
-  const more = await side.findByRole('button', { name: `Show all ${total}` });
-  const shelfRows = () =>
-    side.getByRole('list', { name: 'Settled threads' }).querySelectorAll('[data-task-row]').length;
-  expect(shelfRows()).toBe(10);
-  fireEvent.click(more);
-  // The click's own commit adds no rows: they follow in frames.
-  expect(more.textContent!.trim()).toBe('Show fewer');
-  expect(shelfRows()).toBe(10);
-  await waitFor(() => expect(shelfRows()).toBe(total));
-  fireEvent.click(more);
-  expect(shelfRows()).toBe(10);
+  expect(shelf.getAttribute('aria-expanded')).toBe('false');
+  expect(Number(/\d+/.exec(shelf.textContent ?? '')![0])).toBeGreaterThan(200);
+  await user.click(shelf);
+  expect(rows('Settled threads')).toBeGreaterThan(20);
+  expect(rows('Settled threads')).toBeLessThan(160);
 });
 
 test('a wheel scroll closes the open tip, and rows the scroll brings under the pointer open none until it rests', async () => {

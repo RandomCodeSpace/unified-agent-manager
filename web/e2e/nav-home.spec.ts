@@ -8,6 +8,7 @@ import {
   openHome,
   openSearch,
   send,
+  tally,
   test,
   threadState,
   type Project,
@@ -118,10 +119,18 @@ test('Home and the Needs you count: only No Project, nothing needs you with New 
       await send(page, prompt);
       await expect(threadState(page, 'Needs permission')).toBeVisible();
     }
-    const inbox = page.getByRole('button', { name: /^Needs you,/ });
+    // A press on the count shows only these Threads in the list, with the way to Home beside it.
+    const inbox = tally(page, 'need you');
     await inbox.click();
+    await expect(
+      page.getByRole('list', { name: 'Unsettled threads' }).getByRole('button', { name: /^Waiting / }),
+    ).toHaveCount(2);
+    await expect(
+      page.getByRole('list', { name: 'Unsettled threads' }).getByRole('button', { name: /^Budgeted / }),
+    ).toHaveCount(0);
+    await page.getByRole('button', { name: 'Overview' }).click();
     await expect(page).toHaveTitle('(2) UAM');
-    await expect(inbox).toHaveAccessibleName('Needs you, 2');
+    await expect(inbox).toHaveText('2 need you');
     const needs = home.getByRole('region', { name: 'Needs you' });
     await expect(heading('Needs you 2')).toBeVisible();
     await expect(needs.getByRole('button')).toHaveCount(2);
@@ -149,7 +158,7 @@ test('Home and the Needs you count: only No Project, nothing needs you with New 
     await expect(home.getByText('No Project', { exact: true })).toBeVisible();
     const elsewhere = home.getByRole('region', { name: 'Needs you in other projects' });
     await expect(elsewhere).toContainText(`2 need you in other projects · ${project.name} 2`);
-    await expect(inbox).toHaveAccessibleName('Needs you, 2');
+    await expect(inbox).toHaveText('2 need you');
     await elsewhere.getByRole('button', { name: 'Show all projects' }).click();
     await expect(heading('Needs you 2')).toBeVisible();
     await expect(elsewhere).toHaveCount(0);
@@ -168,7 +177,7 @@ test('Home and the Needs you count: only No Project, nothing needs you with New 
     await conversation(page).getByRole('button', { name: 'Allow once' }).click();
     await expect(conversation(page).getByText('One written.')).toBeVisible();
     await expect(page).toHaveTitle('(1) UAM - Waiting one');
-    await expect(inbox).toHaveAccessibleName('Needs you, 1');
+    await expect(inbox).toHaveText('1 needs you');
     await expect.poll(badge).toBe(1);
     await openHome(page);
     await expect(needs.getByRole('button')).toHaveCount(1);

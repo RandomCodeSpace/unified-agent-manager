@@ -85,7 +85,7 @@ for (const [what, size, touch] of [
         })
         .toBe(true);
       // A phone has no room for both: the counts are back after it.
-      const counts = page.getByRole('button', { name: /^Changes, .*Show them$/ });
+      const counts = page.getByRole('button', { name: /^\d+ files?\b.*Show them$/ });
       if (touch) await expect(page.locator('[data-counts]')).toBeAttached();
       await expect(counts).toHaveCount(0);
       const message = page.getByRole('textbox', { name: 'Message' });

@@ -15,7 +15,7 @@ async function thoughtRow(user: User) {
   return thought();
 }
 
-const row = (id: string) => document.querySelector<HTMLElement>(`nav[aria-label="Threads"] [data-task-row="${id}"]`)!;
+const row = (id: string) => document.querySelector<HTMLElement>(`nav[aria-label="Threads"] [data-key="${id}"]`)!;
 
 test('an open Thought row stays open after a reload', async () => {
   const { user } = await openTask('t3');

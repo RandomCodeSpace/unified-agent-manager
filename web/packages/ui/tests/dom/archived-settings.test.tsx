@@ -67,8 +67,9 @@ describe('Settings → Archived', () => {
     await user.click(menu.getByRole('menuitem', { name: 'Unarchive' }));
     await waitFor(() => expect(window.location.hash).toBe('#task=t12'));
     const side = await sidebar();
-    const task = await side.findByRole('button', { name: /^Pin GitHub Actions to Node 24.*Finished/ });
-    expect(within(task).getByText('Finished')).toBeTruthy();
+    // At rest, a row has no word for its state.
+    await side.findByRole('button', { name: /^Pin GitHub Actions to Node 24/ });
+    expect(await screen.findByRole('group', { name: /^State: Finished/ })).toBeTruthy();
     expect(screen.queryByText('This thread is read-only.')).toBeNull();
     expect(await screen.findByRole('textbox', { name: 'Message' })).toHaveProperty('disabled', false);
     expect(mock.received).toHaveLength(0);
@@ -110,7 +111,7 @@ describe('Settings → Archived', () => {
     await user.type(box, 'Node 24');
     const found = await dialog.findByRole('list', { name: 'Matching threads' });
     // One thread; the group that names the state holds it.
-    expect(found.querySelectorAll('[data-task-row]')).toHaveLength(1);
+    expect(found.querySelectorAll('[data-key]')).toHaveLength(1);
     await user.click(dialog.getByRole('button', { name: /Pin GitHub Actions to Node 24/ }));
     await waitFor(() => expect(window.location.hash).toBe('#task=t12'));
   });

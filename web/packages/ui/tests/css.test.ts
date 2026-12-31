@@ -35,7 +35,7 @@ test('no movement of UAM is its own: each endless one is a mark of Nodaic', () =
 test('a pane that holds much has an opaque background and nothing in it that comes into view unpainted', () => {
   // Without a background of its own the browser draws the whole page again for each step of a scroll: 18 pictures a
   // second in place of 59 on a machine without a graphics card.
-  assert.match(source('components/Sidebar.tsx'), /overflow-y-auto overscroll-contain bg-rail [^"]*">\s*\{body\}/);
+  assert.match(source('@nodaic/ui/css/rows.css'), /\.nd-items\{[^}]*background:var\(--nd-surface\)/);
   // The diff of an open file scrolls in Nodaic's Diff, on a ground of its own.
   assert.match(source('components/changes/fileView.tsx'), /scroll="box"/);
   assert.match(source('@nodaic/ui/css/diff.css'), /\.nd-diff-view\{[^}]*background:var\(--nd-surface\)/);
@@ -44,7 +44,7 @@ test('a pane that holds much has an opaque background and nothing in it that com
     /\.nd-conversation-view\{[^}]*background:var\(--nd-surface\)/,
   );
   // Such a pane scrolls without the page's thread, which paints a skipped row or slice too late.
-  assert.doesNotMatch(source('components/sidebar/row.tsx'), /content-visibility/);
+  assert.doesNotMatch(source('@nodaic/ui/css/rows.css'), /content-visibility/);
 });
 
 test('the mark of work that runs is no animation, so it costs a picture for each step and not for each frame', () => {
@@ -171,11 +171,16 @@ const LOOKS = [
     /\.nd-row-title,\.nd-row-detail\{[^}]*white-space:nowrap/,
     "a row's title and second line stay on one line and are cut at their end",
   ],
-  ['components/sidebar/row.tsx', /^\s*wrap(=|\s*$)/m, 'no Thread row asks its Row to wrap', false],
   [
-    'components/sidebar/rowContent.tsx',
-    /<StateLabel(?:(?!\/>)[\s\S])*\bplain\b/,
-    'a state on a Thread row is coloured text without a fill',
+    '@nodaic/ui/css/rows.css',
+    /\.nd-items-name,\.nd-items-detail,\.nd-items-state\{[^}]*text-overflow:ellipsis;[^}]*overflow:hidden/,
+    'the title and the reason of a Thread row stay on one line each and are cut at their end',
+  ],
+  [
+    '@nodaic/ui/css/rows.css',
+    /\.nd-items-state\{[^}]*background/,
+    'the reason on a Thread row is coloured text without a fill',
+    false,
   ],
   [
     'components/FilePreview.tsx',
@@ -184,24 +189,15 @@ const LOOKS = [
     false,
   ],
   [
-    'components/sidebar/row.tsx',
-    /chosen=\{selected \|\| holdsSelected\}\s+chosenAs=/,
-    'only the open Thread row, or the card that hides it, is marked as chosen',
+    '@nodaic/ui/css/rows.css',
+    /\.nd-items-row\[data-current\]\{[^}]*background:var\(--nd-over\)/,
+    'the open Thread row, or the card that hides it, has the selected ground',
   ],
+  ['@nodaic/ui/css/rows.css', /box-shadow/, 'a Thread row is flat on the rail: no shadow and no ring', false],
+  ['components/sidebar/threadRows.tsx', /<Rows cards\b/, 'a Thread and those it started are one card'],
   [
-    'components/sidebar/row.tsx',
-    /rowClass = cn\(\s*threadRowClass\(line\),(?:(?!;)[\s\S])*?(shadow-raised|shadow-float|ring-|bg-raised|\blift\b)/,
-    'a Thread row is flat on the rail: no elevation shadow, ring or raised surface',
-    false,
-  ],
-  [
-    'components/sidebar/tree.tsx',
-    /<RowGroup\s+key=\{thread\.id\}\s+card\b[^]*?data-branch=\{thread\.id\}/,
-    'a Thread and those it started are one card',
-  ],
-  [
-    'components/sidebar/tree.tsx',
-    /card="quiet"\s+title="Pinned"/,
+    'components/sidebar/threadRows.tsx',
+    /title: 'Pinned',[^}]*look: 'tray'/,
     'the pinned Threads lie in a tray of their own tone',
   ],
   [
@@ -267,12 +263,12 @@ const LOOKS = [
   ],
   [
     'components/Sidebar.tsx',
-    /<div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto\b/,
+    /label="Unsettled threads"\s+className="min-h-0 flex-1"/,
     'the Thread list scrolls in its own box',
   ],
   [
     'components/sidebar/shelf.tsx',
-    /<div className="max-h-\[min\(25dvh,15rem\)\] overflow-y-auto overscroll-contain pb-1\.5">/,
+    /label="Settled threads"\s+fits\s+className="[^"]*max-h-\[min\(25dvh,15rem\)\]"/,
     'an open shelf (Settled) scrolls on its own within a quarter of the screen, at most 15rem, so the Thread list keeps most of it',
   ],
   [
@@ -327,13 +323,17 @@ const LOOKS = [
     /<RowGround as="li"[^]*?<RowPress [^>]*?onClick=\{\(\) => actions\.select\(entry\.task_id!\)\}/,
     "a worktree's row opens its thread at a press anywhere on the row",
   ],
-  ['components/sidebar/row.tsx', /look: selected \|\| strong \? 'strong' : 'quiet'/, 'a shelf row is quiet'],
   [
     '@nodaic/ui/css/row.css',
     /\.nd-row\[data-look=quiet\] \.nd-row-title\{color:var\(--nd-dim\)/,
     'a quiet row is quiet by colour',
   ],
-  ['components/sidebar/row.tsx', /\bopacity-/, 'a shelf row is never quiet by opacity, so its title keeps AA', false],
+  [
+    '@nodaic/ui/css/rows.css',
+    /\.nd-items-name\{[^}]*opacity/,
+    'a row is never quiet by opacity, so its title keeps AA',
+    false,
+  ],
   [
     'components/Attachments.tsx',
     /size=\{size \? 'full' : 'content'\}[^]*?className="size-full object-contain"[^]*?<img src=\{src\} alt=\{alt\} \/>/,
@@ -356,7 +356,7 @@ const LOOKS = [
   ],
   [
     'components/transcript/timeline.tsx',
-    /item\.kind === 'assistant'\)\s+return \(\s+<Step[^]*?icon=\{<Signpost[^]*?<Turn item=\{item\}[^>]* note \/>/,
+    /function StepWords\([^]*?<Step\s[^]*?icon=\{<Signpost[^]*?<Turn item=\{item\}[^>]* note \/>/,
     'a progress note is a step with its signpost and note style',
   ],
   [
@@ -370,9 +370,9 @@ const LOOKS = [
     'quiet prose is muted, never faint, so it keeps AA',
   ],
   [
-    'components/transcript/turnFacts.tsx',
-    /p\.tone === 'error' && 'text-error'/,
-    "a turn's failures in its details are in the error tone",
+    'components/transcript/timeline.tsx',
+    /<Text as="span" tone="danger">\s*\{`\$\{failed\} failed`\}/,
+    'how many steps of a turn failed is in the error tone',
   ],
   ['components/common/status.tsx', /Error: \{ icon: TriangleAlert, tone: 'error', rung: 'bad' \}/, 'Error is red'],
   [
@@ -382,7 +382,7 @@ const LOOKS = [
   ],
   [
     'components/sidebar/working.tsx',
-    /const DotCount[^]*?<WorkingMark \/>\s*<span/,
+    /<WorkingMark \/>\s*<span className="text-meta leading-none">\{n\}/,
     'the rail counts differ in shape: Working is a dot before its number',
   ],
   ['components/Subagents.tsx', /\bbg-badge-/, "a subagent's mark is its number: a hue would read as a state", false],
@@ -435,13 +435,18 @@ const LOOKS = [
   ],
   [
     'components/task/ThreadFrame.tsx',
-    /<aside aria-label="Work" hidden=\{open\} className=\{cn\('w-78 shrink-0'[^>]*>\s*<Separator orientation="vertical" \/>/,
-    'the work column is 312px wide, parted from the conversation by one line',
+    /<aside aria-label="Work" hidden=\{open\} className=\{cn\('w-78 shrink-0 bg-rail'[^>]*>\s*<Separator orientation="vertical" \/>/,
+    'the work column is 312px wide, on the ground of the list, parted from the conversation by one line',
   ],
   [
-    'components/workColumn/todos.tsx',
-    /current \? 'font-semibold' : t\.status === 'done' \? 'text-muted' : undefined/,
-    'the todo the work is at is in ink at weight 600; done rows are muted',
+    '@nodaic/ui/css/task-list.css',
+    /\.nd-task\[data-state=running\]\{color:var\(--nd-ink\)!important;font-weight:var\(--nd-weight-strong\)/,
+    'a todo that runs is in ink and strong',
+  ],
+  [
+    '@nodaic/ui/css/task-list.css',
+    /\.nd-task:is\(\[data-state=done\],\[data-state=waiting\]\)\{color:var\(--nd-dim\)/,
+    'done and waiting todos are quiet',
   ],
   ...['WorkColumn.tsx', ...readdirSync(`${base}/components/workColumn`).map((file) => `workColumn/${file}`)].map(
     (file) => [

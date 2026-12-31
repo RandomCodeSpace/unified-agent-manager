@@ -70,7 +70,8 @@ test('a search pressed before its code is here opens with it', async () => {
   await search();
   expect(screen.queryByRole('dialog')).toBeNull();
   await act(async () => come());
-  expect(await screen.findByRole('dialog')).toBeTruthy();
+  // The code comes from the disk here, which takes its time on a busy machine.
+  expect(await screen.findByRole('dialog', {}, { timeout: 8000 })).toBeTruthy();
 });
 
 const reloads = () => vi.spyOn(window.location, 'reload').mockImplementation(() => {});

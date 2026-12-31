@@ -419,7 +419,7 @@ export const TaskHeader = memo(
         : 'Open the work column';
 
     return (
-      <header className="relative z-10 flex shrink-0 border-b border-hairline px-1.5 py-1.5 sm:px-2">
+      <header className="relative z-10 flex shrink-0 border-b border-hairline px-1.5 py-1.5 sm:px-2 [@media(max-height:40rem)]:py-0.5">
         <div
           role="group"
           aria-label={`State: ${word}`}

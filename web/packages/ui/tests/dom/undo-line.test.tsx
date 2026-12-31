@@ -6,7 +6,7 @@ import { useLastPutAway } from '../../src/lib/undo';
 import * as data from '../../src/mock/data';
 import { pass, stopClock } from './clock';
 import { pageOf } from './page';
-import { renderApp, sidebar, type User } from './render';
+import { renderApp, rowAction, sidebar, type User } from './render';
 
 // The toast stands for 10 seconds.
 beforeEach(stopClock);
@@ -16,8 +16,19 @@ const PUT_AWAY = /^(Settled|Archived)$/;
 /** The toast on screen, once it is there. */
 const line = () => screen.findByRole('dialog', { name: PUT_AWAY });
 const noLine = () => waitFor(() => expect(screen.queryByRole('dialog', { name: PUT_AWAY })).toBeNull());
-const row = (id: string) => document.querySelector<HTMLElement>(`nav [data-task-row="${id}"]`);
-const active = (id: string) => document.querySelector(`ul[aria-label="Unsettled threads"] [data-task-row="${id}"]`);
+const row = (id: string) => document.querySelector<HTMLElement>(`nav [data-key="${id}"]`);
+const active = (id: string) => document.querySelector(`ul[aria-label="Unsettled threads"] [data-key="${id}"]`);
+/** A thread that came back at the start of the list: while a person uses the list, and 10 seconds more, it keeps its place. */
+const isBack = async (id: string) => {
+  await pass(11_000);
+  await waitFor(() => {
+    // Without a layout, the list looks what is in view only when it scrolls.
+    const list = document.querySelector('nav .nd-items')!;
+    list.scrollTop = list.scrollTop ? 0 : 1;
+    fireEvent.scroll(list);
+    expect(active(id)).not.toBeNull();
+  });
+};
 
 /** Starts the app with some Threads as `change` leaves them. */
 function seeded(id: string, change: Partial<SessionSummary>) {
@@ -70,8 +81,8 @@ describe('nothing to lose', () => {
 
   test('a settled thread that was archived is settled again', async () => {
     const { user } = renderApp('#task=t10');
-    const side = await sidebar();
-    await user.click(side.getByRole('button', { name: 'Settle Bump dependencies' }));
+    await sidebar();
+    await user.click(await rowAction(user, 't10', 'Settle'));
     expect(within(await line()).getByText('Settled')).toBeTruthy();
     const stage = vi.spyOn(api, 'stage');
     await archive(user);
@@ -89,17 +100,17 @@ describe('nothing to lose', () => {
 
   test('Settle has the same line, and Undo reopens', async () => {
     const { user } = renderApp();
-    const side = await sidebar();
-    await user.click(side.getByRole('button', { name: 'Settle Bump dependencies' }));
+    await sidebar();
+    await user.click(await rowAction(user, 't10', 'Settle'));
     await waitFor(() => expect(active('t10')).toBeNull());
     await user.click(within(await line()).getByRole('button', { name: 'Undo' }));
-    await waitFor(() => expect(active('t10')).not.toBeNull());
+    await isBack('t10');
     await noLine();
   });
 
   test('the toast goes by itself, and with a thread that moved on', async () => {
     renderApp();
-    const side = await sidebar();
+    await sidebar();
     /** As from another tab. */
     const reopened = async () => {
       const done = api.stage('t10', 'reopen');
@@ -107,7 +118,8 @@ describe('nothing to lose', () => {
       await done;
     };
     const settle = async () => {
-      fireEvent.click(side.getByRole('button', { name: 'Settle Bump dependencies' }));
+      fireEvent.contextMenu(row('t10')!);
+      fireEvent.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name: 'Settle' }));
       return line();
     };
     const shown = await settle();
@@ -117,6 +129,7 @@ describe('nothing to lose', () => {
     await noLine();
 
     await reopened();
+    await isBack('t10');
     await settle();
     // Reopened in another tab: there is nothing left to undo.
     await reopened();
@@ -185,8 +198,8 @@ describe('something to lose keeps its question', () => {
   test('a thread that ships and has unsaved work asks once, and says both', async () => {
     seeded('t15', shipping);
     const { user } = renderApp('#task=t15');
-    const side = await sidebar();
-    await user.click(side.getByRole('button', { name: 'Settle Remove unused exports across packages…' }));
+    await sidebar();
+    await user.click(await rowAction(user, 't15', 'Settle…'));
     const guard = within(await screen.findByRole('alertdialog', { name: 'Settle with unsaved work?' }));
     expect(
       guard.getByText(/not saved anywhere else\. This ends its Ship\. Reopen does not start it again\.$/),
@@ -203,8 +216,8 @@ describe('something to lose keeps its question', () => {
 
   test('an Undo that fails says so and leaves the thread where it is, and offers Undo again', async () => {
     const { user } = renderApp();
-    const side = await sidebar();
-    await user.click(side.getByRole('button', { name: 'Settle Bump dependencies' }));
+    await sidebar();
+    await user.click(await rowAction(user, 't10', 'Settle'));
     let fail!: (e: unknown) => void;
     vi.spyOn(api, 'stage').mockImplementationOnce(() => new Promise((_, reject) => (fail = reject)));
     await user.click(within(await line()).getByRole('button', { name: 'Undo' }));
@@ -214,7 +227,7 @@ describe('something to lose keeps its question', () => {
     expect(await screen.findByText(/Could not bring the thread back: UAM is stopping/)).toBeTruthy();
     expect(active('t10')).toBeNull();
     await user.click(within(await line()).getByRole('button', { name: 'Undo' }));
-    await waitFor(() => expect(active('t10')).not.toBeNull());
+    await isBack('t10');
     await noLine();
     expect(screen.queryByRole('alert')).toBeNull();
   });
@@ -236,8 +249,8 @@ describe('something to lose keeps its question', () => {
 
   test('an archived thread that came back and was not settled again is active, and the notice says so', async () => {
     const { user } = renderApp('#task=t10');
-    const side = await sidebar();
-    await user.click(side.getByRole('button', { name: 'Settle Bump dependencies' }));
+    await sidebar();
+    await user.click(await rowAction(user, 't10', 'Settle'));
     await line();
     await archive(user);
     await waitFor(() => expect(screen.getByRole('dialog', { name: PUT_AWAY }).textContent).toContain('Archived'));
@@ -246,7 +259,7 @@ describe('something to lose keeps its question', () => {
     expect((await screen.findByRole('alert')).textContent).toBe(
       'The thread is back and active. It was not settled again: UAM is stopping',
     );
-    await waitFor(() => expect(active('t10')).not.toBeNull());
+    await isBack('t10');
   });
 });
 

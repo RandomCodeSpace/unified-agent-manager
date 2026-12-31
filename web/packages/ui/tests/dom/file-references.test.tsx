@@ -11,6 +11,7 @@ import { PanelWidth, PreviewBeside } from './panelWidth';
 import { PlaceContext, type PanelPlace } from '../../src/lib/panelTabs';
 import { PreviewContext, TempRootContext, type PreviewTarget } from '../../src/lib/previewContext';
 import { stepName } from './details';
+import { isBehind } from './look';
 import { checked, wide } from './render';
 
 const path = 'CODE-REVIEW-2026-10-05.md';
@@ -509,7 +510,7 @@ for (const [gone, role, name] of [
     const panel = await screen.findByRole(role, { name });
     expect(await within(panel).findByText('This file is no longer available.')).toBeTruthy();
     const panels = [...screen.queryAllByRole('complementary'), ...screen.queryAllByRole('dialog')];
-    expect(panels.map((el) => el === panel)).toEqual([true]);
+    expect(panels.filter((el) => !isBehind(el))).toEqual([panel]);
     // Nothing is offered for a file that is not there.
     expect(within(panel).queryByRole('link')).toBeNull();
     expect(screen.getByRole('link', { name: `Open ${gone}`, hidden: true })).toBeTruthy();

@@ -72,7 +72,6 @@ export {
 } from './transcript/interactions.ts';
 
 export {
-  callTook,
   changedFiles,
   completedDuration,
   currentStep,
@@ -81,19 +80,16 @@ export {
   elapsedSince,
   foregroundItems,
   formatMs,
-  itemTook,
+  shortMs,
   itemLive,
   localToolMs,
   promoted,
   scratchPlan,
   showTurnEnd,
-  summarizeTurn,
   timingForTurn,
   turnElapsed,
   type ActivityContext,
   type Step,
-  type SummaryPart,
-  type TurnSummary,
 } from './transcript/activity.ts';
 
 export {
@@ -112,8 +108,11 @@ export {
   agentIdOf,
   callState,
   callWords,
+  cappedRows,
   foldLabel,
+  foldNames,
   saidResult,
+  stepFailed,
   timelineRows,
   type StepIcon,
   type StepWords,
@@ -130,3 +129,4 @@ export {
   unquote,
   type ThreadArrival,
 } from './transcript/arrivals.ts';
+export { firstRun, waitedWords, workFrom, workOf } from './transcript/work.ts';

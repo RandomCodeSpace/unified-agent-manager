@@ -64,9 +64,9 @@ describe('native task branching', () => {
     // A new branch is Idle, never Closed, in its header and its row.
     const state = screen.getByRole('group', { name: 'State: Idle' });
     expect(state.contains(heading)).toBe(true);
-    const row = document.querySelector('[data-task-row="native-branch"]')!;
-    expect(row.textContent).toContain('Idle');
-    expect(row.textContent).not.toContain('Closed');
+    const row = document.querySelector('[data-key="native-branch"]')!;
+    // Its row has no word for that.
+    expect(row.textContent).not.toMatch(/Closed|Working|Finished/);
     const [sourceId, request] = fork.mock.calls[0];
     expect(sourceId).toBe(source.id);
     expect(source.items.some((it) => it.kind === 'user' && !it.delivery && it.id === request.user_item_id)).toBe(true);

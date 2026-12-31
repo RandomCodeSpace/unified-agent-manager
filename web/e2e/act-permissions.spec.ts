@@ -221,7 +221,7 @@ test('switching to yolo allows the waiting request; later requests run with no c
     .last()
     .click();
   await expect(
-    conversation(page).getByRole('button', { name: /Ran printf two > two\.txt Done ok · auto-approved/ }),
+    conversation(page).getByRole('button', { name: /Ran printf two > two\.txt Done ok, auto-approved/ }),
   ).toBeVisible();
 });
 

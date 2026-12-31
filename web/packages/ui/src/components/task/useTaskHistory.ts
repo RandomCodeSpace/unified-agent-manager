@@ -26,6 +26,7 @@ import { isRealUserTurn } from '../../lib/turnState';
 import { findTurn, foundIn, onTurnTarget, takeTurnTarget, turnPage, turnTarget } from '../../lib/turnTarget';
 import { type Action, type HistoryRequest } from '../../state';
 import { historyRow, placeOf, showPlace, type Place } from '../HistoryAnchor';
+import type { LiveDock } from '../transcript/liveLine';
 import { keptMap } from '../../lib/kept';
 
 /** Distance from the bottom, in px, under which the view counts as "at the bottom". */
@@ -58,16 +59,10 @@ const TOUCH_WEBKIT = typeof CSS !== 'undefined' && CSS.supports('-webkit-touch-c
 /** The gap left above a row the view lands on. */
 const LAND_MARGIN = 16;
 
-/** The button that opens the details of the first turn line in `el`; that of a running turn stands over the message field. */
-const turnToggle = (el?: Element | null) => {
-  const steps = el?.querySelector('[data-turn-steps]');
-  return (
-    steps?.querySelector<HTMLElement>('button[aria-expanded]') ??
-    (steps?.id
-      ? document.querySelector<HTMLElement>(`[data-steps-in="${CSS.escape(steps.id)}"] button[aria-expanded]`)
-      : null)
-  );
-};
+/** Opens what a button folds. */
+function unfold(toggle?: HTMLElement | null) {
+  if (toggle?.getAttribute('aria-expanded') === 'false') flushSync(() => toggle.click());
+}
 
 /** The place each Thread was left at. One left at its end has none: it opens at its end. */
 const places = keptMap<Place>(100);
@@ -101,6 +96,7 @@ export function useTaskHistory({
   dispatch,
   onHistoryReset,
   scrollerRef,
+  liveDock,
   onClearSince,
 }: {
   session: SessionDetail;
@@ -114,6 +110,7 @@ export function useTaskHistory({
   dispatch: (a: Action) => void;
   onHistoryReset: (id: string) => void;
   scrollerRef: RefObject<HTMLElement | null>;
+  liveDock: LiveDock;
   onClearSince: () => void;
 }) {
   const api = useApi();
@@ -280,8 +277,6 @@ export function useTaskHistory({
     before = session.history_before,
     synchronous = false,
     direction: 'older' | 'newer' = 'older',
-    /** The list draws only what is near the view by itself: there is no smaller window to widen first. */
-    ownWindow = false,
   ) {
     if (
       !historyLive.current ||
@@ -291,7 +286,7 @@ export function useTaskHistory({
       Date.now() < historyRetryAt.current
     )
       return null;
-    const widen = !ownWindow && direction === 'older' && visibleStart > 0 && before === session.history_before;
+    const widen = direction === 'older' && visibleStart > 0 && before === session.history_before;
     // With nothing earlier, the view stays pinned: a conversation emptied for a moment (a rewind's reread) puts it
     // at its top, with nothing to read there, and it must still follow what comes next.
     if (widen || before) atBottom.current = false;
@@ -527,13 +522,35 @@ export function useTaskHistory({
     if (TOUCH_WEBKIT) await waitScrollSettled();
   }
 
+  /** Whether `el` is a step of the running turn, whose steps open over the message field and not in the conversation. */
+  const overField = (el: HTMLElement) => !!liveDock.get().sheet?.contains(el);
+
   /** Scroll the conversation only (scrollIntoView also scrolls clipped ancestors, sliding the app) so `el` starts just under its top and stays there while the turns around it are drawn, and flash it. */
   function land(el: HTMLElement, margin = LAND_MARGIN) {
+    // A step of the running turn: its list has a scroll place of its own, and the conversation stays where it is.
+    if (overField(el)) {
+      const list = el.closest<HTMLElement>('[role="group"]');
+      if (list) list.scrollTop += el.getBoundingClientRect().top - list.getBoundingClientRect().top - LAND_MARGIN;
+      flash(el);
+      return;
+    }
     returning.current = undefined;
     atBottom.current = false;
     if (scrollerRef.current && log.current) showPlace(scrollerRef.current, log.current, el, margin);
     // On an own message the light lies on its card, not on the complete row.
     flash(el.querySelector('article[data-from=user]') ?? el);
+  }
+
+  /** Opens the steps that the first turn in `el` folds; false when it folds none. A running turn has its line over the message field. */
+  function unfoldTurn(el?: Element | null): boolean {
+    const steps = el?.matches('[data-turn-steps]') ? el : el?.querySelector('[data-turn-steps]');
+    if (steps?.hasAttribute('data-docked')) {
+      flushSync(() => liveDock.openSteps(true));
+      return true;
+    }
+    const line = steps?.querySelector<HTMLElement>('button[aria-expanded]');
+    unfold(line);
+    return !!line;
   }
 
   /**
@@ -559,11 +576,15 @@ export function useTaskHistory({
       );
       return;
     }
+    const followed = atBottom.current;
     atBottom.current = false;
+    // The steps of the running turn open over the message field, not in the conversation.
+    const everywhere = <E extends Element>(selector: string) =>
+      [log.current, liveDock.get().sheet].flatMap((root) => [...(root?.querySelectorAll<E>(selector) ?? [])]);
     const own = () => {
-      const row = log.current?.querySelector<HTMLElement>(
+      const row = everywhere<HTMLElement>(
         `#${CSS.escape(`item-${toolCallId}`)}, [data-history-anchor="${CSS.escape(toolCallId)}"]`,
-      );
+      )[0];
       return row?.closest('[inert]') ? null : row;
     };
     // Its row, else what folds the call: the reply's subagent chip, else the turn's activity, opened.
@@ -571,22 +592,24 @@ export function useTaskHistory({
     if (!own()) {
       const folds = () =>
         ['subagent', 'history']
-          .flatMap((kind) => [...(log.current?.querySelectorAll<HTMLElement>(`[data-${kind}-items]`) ?? [])])
+          .flatMap((kind) => everywhere<HTMLElement>(`[data-${kind}-items]`))
           .filter((node) =>
             (JSON.parse(node.dataset.subagentItems ?? node.dataset.historyItems ?? '[]') as string[]).includes(
               toolCallId,
             ),
           );
       fold = folds()[0];
-      const toggle = fold?.matches('button') ? fold : fold && (turnToggle(fold) ?? fold.querySelector('button'));
-      if (toggle?.getAttribute('aria-expanded') === 'false') flushSync(() => toggle.click());
+      if (fold?.matches('button')) unfold(fold);
+      else if (fold && !unfoldTurn(fold)) unfold(fold.querySelector('button'));
       // The details of a block hold each of its turns, a long turn shows its last steps first, and a run of calls of one
       // kind is one step.
       while (!own() && !fold?.dataset.subagentItems) {
         fold = folds().at(-1);
         const next = fold?.matches('li')
           ? fold.querySelector<HTMLElement>('button[aria-expanded="false"]')
-          : fold?.closest('[data-turn-inner], [data-reply]')?.querySelector<HTMLElement>('[data-steps-more]');
+          : fold?.hasAttribute('data-docked')
+            ? liveDock.get().sheet?.querySelector<HTMLElement>('[data-steps-more]')
+            : fold?.closest('[data-turn-inner], [data-reply]')?.querySelector<HTMLElement>('[data-steps-more]');
         if (!next) break;
         flushSync(() => next.click());
       }
@@ -603,6 +626,7 @@ export function useTaskHistory({
     if (!el || !wanted()) return;
     // A quarter of the view down, so the rows above it (the one that spawned it) stay in sight.
     land(el, Math.max(LAND_MARGIN, Math.round((scrollerRef.current?.clientHeight ?? 0) / 4)));
+    if (overField(el)) atBottom.current = followed;
     // A message or activity row takes focus outside the tab order so a keyboard can read on from there.
     const target = el.querySelector<HTMLElement>('[data-subagent-toggle]') ?? el;
     if (!target.matches('button')) target.tabIndex = -1;
@@ -625,9 +649,8 @@ export function useTaskHistory({
       root?.querySelector<HTMLElement>(`[data-${name}="${CSS.escape(value)}"]`) ?? null;
     const turn = find('turn-part');
     // Nothing of the turn stands in the conversation: what its block folds opens.
-    const line = turn?.childElementCount ? null : turnToggle(turn?.closest('[data-reply]'));
-    if (line?.getAttribute('aria-expanded') === 'false') flushSync(() => line.click());
-    const row = line
+    const unfolded = !!turn && !turn.childElementCount && unfoldTurn(turn.closest('[data-reply]'));
+    const row = unfolded
       ? (find('turn-inner') ?? turn!.closest<HTMLElement>('[data-reply]')!)
       : ((turn?.firstElementChild as HTMLElement | null) ?? find('reply') ?? find('history-anchor', id));
     if (!row) return;
@@ -834,8 +857,6 @@ export function useTaskHistory({
     knownIds,
     visibleInteractions,
     scrollToBottom,
-    loadPage: (direction: 'older' | 'newer') =>
-      loadEarlier(direction === 'older' ? session.history_before : session.history_after, false, direction, true),
     locate,
     jumpToReply,
     jumpToMessage,

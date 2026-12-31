@@ -1,5 +1,5 @@
 import { EarlierSteps, Step, StepList, StepPause } from '@nodaic/chat';
-import { useText } from '@nodaic/ui';
+import { Duration, Text, useText } from '@nodaic/ui';
 import {
   Brain,
   FilePen,
@@ -9,20 +9,30 @@ import {
   ShieldQuestionMark,
   Signpost,
   Terminal,
+  Users,
   type LucideIcon,
 } from 'lucide-react';
-import { useContext, type ReactNode } from 'react';
-import type { Interaction, Item } from '../../api';
+import { useContext, useMemo, type ReactNode } from 'react';
+import type { Interaction, Item, TurnTiming } from '../../api';
 import { useItemText } from '../../lib/growing';
+import { plural } from '../../lib/plural';
+import { subagentName } from '../../lib/subagents';
 import {
   approvalMark,
   askedOn,
+  cappedRows,
   firstLine,
+  firstRun,
   foldLabel,
+  foldNames,
   formatMs,
-  itemTook,
   itemLive,
+  shortMs,
+  stepFailed,
   timelineRows,
+  waitedWords,
+  workFrom,
+  workOf,
   type Entry,
   type StepWords,
   type TimelineRow,
@@ -30,11 +40,14 @@ import {
 import type { StepContext } from '../../lib/transcript/turns';
 import { BodyNotice, useDisclosure, useItemBody } from '../Details';
 import { askedFor } from '../../lib/transcript/interactions';
+import { longestWait, stepScale, waitsFrom } from '../../state/stepScale';
+import { clockTime, useSecond } from '../common';
 import { APPROVAL_ICONS } from '../interactions/parts';
+import { SubagentTag } from '../Subagents';
 import { ChildCard } from './childThread';
 import { ThoughtText, Turn, useThinkingOpen } from './messages';
 import { NewsStep } from './news';
-import { CLOCKS, StepClock, type RowProps } from './row';
+import { StepBars, StepTime, useStepPlace, type RowProps } from './row';
 import { StartedThreads, contained } from './shared';
 import { ToolRow } from './toolStep';
 
@@ -45,7 +58,7 @@ const FOLD_ICONS: Record<NonNullable<StepWords['fold']>, LucideIcon> = {
   command: Terminal,
 };
 
-/** A run of same-kind calls as one step, "Read 3 files", from its first call's start to its last one's end; it opens onto the calls, without a clock. */
+/** A run of same-kind calls as one step, "Read 3 files post.html, base.html", from its first call's start to its last one's end; it opens onto the calls. */
 function StepFold({
   row,
   live,
@@ -61,44 +74,114 @@ function StepFold({
 }>) {
   const [open, setOpen] = useDisclosure(`fold:${agentId ?? ''}:${row.key}`);
   const Icon = FOLD_ICONS[row.fold];
+  const placeOf = useStepPlace();
+  const [{ time }] = row.items;
+  // The end of all is not known when one of them has none.
+  const known = !Number.isNaN(row.end);
   return (
     <Step
       data-history-items={JSON.stringify(row.items.map((item) => item.id))}
-      clock={<StepClock at={row.items[0].time} />}
+      {...placeOf(
+        time,
+        { at: row.start, to: known ? row.end : undefined },
+        row.fold === 'edit' ? 'success' : undefined,
+      )}
       icon={<Icon aria-hidden="true" />}
-      title={foldLabel(row.fold, row.items.length)}
-      time={formatMs(row.end - row.start)}
+      subject={foldLabel(row.fold, row.items.length)}
+      title={foldNames(row.fold, row.items)}
+      time={<StepTime start={time} ms={known ? row.end - row.start : undefined} />}
       open={open}
       onOpenChange={setOpen}
       steps={() =>
         row.items.map((item) => (
-          <ToolRow key={item.id} item={item} live={live} sessionId={sessionId} approvals={approvals.get(item.id)} />
+          <ToolRow
+            key={item.id}
+            item={item}
+            live={live}
+            sessionId={sessionId}
+            approvals={approvals.get(item.id)}
+            placed
+          />
         ))
       }
     />
   );
 }
 
-/** A thought as a step, "Thought · its first line", its duration; it opens onto its text with Copy thinking. */
+type Started = Extract<TimelineRow, { type: 'agents' }>['agents'][number];
+const AGENT_STATES = { running: 'running', failed: 'failed' } as const;
+
+/** The start of one subagent, as long as its first run: its name opens its view. */
+function StepAgent({ item, agent }: Readonly<Started>) {
+  const placeOf = useStepPlace();
+  const { status, since, work, error } = firstRun(item, agent);
+  const state = AGENT_STATES[status as keyof typeof AGENT_STATES] ?? 'done';
+  return (
+    <Step
+      id={`item-${item.id}`}
+      {...placeOf(since, { ...work, state })}
+      icon={<Users aria-hidden="true" />}
+      state={state}
+      subject="Started"
+      title={null}
+      control={<SubagentTag id={agent.id} name={subagentName(agent)} />}
+      result={error ?? (status === 'cancelled' && 'stopped')}
+      tone={error ? 'danger' : undefined}
+      time={<StepTime start={since} ms={work.took} since={state === 'running' ? since : undefined} />}
+    />
+  );
+}
+
+/** Subagents that started one after the other, as one step that opens onto each of them. */
+function StepAgents({ agents, id }: Readonly<{ agents: Started[]; id: string }>) {
+  const [open, setOpen] = useDisclosure(id);
+  const placeOf = useStepPlace();
+  const runs = agents.map(({ item, agent }) => firstRun(item, agent));
+  const at = Math.min(...runs.map(({ work }) => work.at!));
+  const ends = runs.map(({ work }) => work.to ?? Number.NaN);
+  const to = Math.max(...ends);
+  const failed = runs.filter(({ error }) => error).length;
+  const running = runs.some(({ status }) => status === 'running');
+  const state = running ? 'running' : failed === runs.length ? 'failed' : 'done';
+  const since = new Date(at).toISOString();
+  const took = running || Number.isNaN(to) ? undefined : to - at;
+  return (
+    <Step
+      data-history-items={JSON.stringify(agents.map(({ item }) => item.id))}
+      {...placeOf(since, { at, to: took === undefined ? undefined : to, state })}
+      icon={<Users aria-hidden="true" />}
+      state={state}
+      subject={`Started ${plural(agents.length, 'agent')}`}
+      title={agents.map(({ agent }) => subagentName(agent)).join(', ')}
+      result={failed > 0 && `${failed} failed`}
+      tone={failed ? 'danger' : undefined}
+      time={<StepTime start={since} ms={took} since={running ? since : undefined} />}
+      open={open}
+      onOpenChange={setOpen}
+      steps={() => agents.map((one) => <StepAgent key={one.item.id} {...one} />)}
+    />
+  );
+}
+
+/** A thought as a step, "Thought its first line", with its time; it opens onto its text with Copy thinking. */
 function StepThought({ item, streaming }: Readonly<{ item: Item; streaming: boolean }>) {
   // Remembered in this tab the way the Thinking row is: open stays open across a reload and a Thread switch.
   const [open, toggle] = useThinkingOpen(item);
   const { item: full, body, attach, retry } = useItemBody(item, open);
   const { text } = useText(useItemText(item));
   const first = firstLine(text);
+  const placeOf = useStepPlace();
+  const work = workFrom(Date.parse(item.time), streaming ? undefined : item.ended_at);
+  const state = streaming ? 'running' : 'done';
   return (
     <Step
       ref={attach}
-      clock={<StepClock at={item.time} />}
-      state={streaming ? 'running' : 'done'}
+      {...placeOf(item.time, { ...work, state })}
+      state={state}
       icon={<Brain aria-hidden="true" />}
-      title={
-        <>
-          {streaming ? 'Thinking…' : 'Thought'}
-          {first && <span className="text-muted"> · {first}</span>}
-        </>
-      }
-      time={!streaming && itemTook(item)}
+      subject={streaming && 'Thinking'}
+      title={<Text as="span" tone="neutral">{`${streaming ? '' : 'Thought '}${first}`}</Text>}
+      time={<StepTime start={item.time} ms={work.took} since={streaming ? item.time : undefined} />}
       open={open}
       onOpenChange={toggle}
       detail={() => (
@@ -114,27 +197,32 @@ function StepThought({ item, streaming }: Readonly<{ item: Item; streaming: bool
 /** A decided request or settled question as a step: its title, its first line and the outcome word, the full resolution in its tooltip. */
 function StepDecided({
   interaction,
-  at = interaction.time,
-  time,
+  item,
   below,
-}: Readonly<{ interaction: Interaction; at?: string; time?: ReactNode; below?: ReactNode }>) {
+}: Readonly<{
+  interaction: Interaction;
+  /** The call that asked. */
+  item?: Item;
+  below?: ReactNode;
+}>) {
+  const placeOf = useStepPlace();
   const { word, full, tone } = approvalMark(interaction);
   const Icon =
     interaction.kind === 'question' ? MessageCircleQuestion : tone === 'ok' ? ShieldQuestionMark : APPROVAL_ICONS[tone];
-  const detail = askedFor(interaction);
+  const { time, decided_at = time } = interaction;
+  const { work, waited } = item
+    ? workOf(item, [interaction])
+    : { work: { at: Date.parse(decided_at), to: undefined, took: undefined }, waited: 0 };
+  const start = item?.time ?? time;
   return (
     <Step
-      clock={<StepClock at={at} />}
+      {...placeOf(start, work)}
       icon={<Icon aria-hidden="true" />}
       stateLabel={full}
-      title={
-        <>
-          {interaction.title}
-          {detail && <span className="text-muted"> · {detail}</span>}
-        </>
-      }
-      result={<span title={full}>{word}</span>}
-      time={time}
+      subject={interaction.title}
+      title={askedFor(interaction) || null}
+      result={<span title={full}>{[word, waitedWords(waited)].filter(Boolean).join(', ')}</span>}
+      time={<StepTime start={start} ms={work.took} />}
       below={below}
     />
   );
@@ -143,113 +231,162 @@ function StepDecided({
 /** The step of a question that has its answer: the Thread that its call started has its card under it. */
 function StepAnswered({ interaction, item }: Readonly<{ interaction: Interaction; item: Item }>) {
   const started = useContext(StartedThreads).get(item.id);
+  return <StepDecided interaction={interaction} item={item} below={started && <ChildCard thread={started} />} />;
+}
+
+/** An own remark of the agent between two steps. */
+function StepWords({ item, sessionId }: Readonly<{ item: Item; sessionId?: string }>) {
+  const placeOf = useStepPlace();
   return (
-    <StepDecided
-      interaction={interaction}
-      at={item.time}
-      time={itemTook(item)}
-      below={started && <ChildCard thread={started} />}
+    <Step
+      {...placeOf(item.time)}
+      icon={<Signpost aria-hidden="true" />}
+      title={contained(item, <Turn item={item} sessionId={sessionId} streaming={false} note />)}
+      wrap
+    />
+  );
+}
+
+interface TimelineProps {
+  id: string;
+  entries: Entry[];
+  ctx: StepContext;
+  agentId?: string;
+  timing?: TurnTiming;
+  /** What stands here before the first step. */
+  empty?: ReactNode;
+  /** The first step tells why the turn began and is its head: what stands at its end and under it. */
+  head?: Pick<RowProps, 'time' | 'actions' | 'below'>;
+}
+
+/** One line of the steps. */
+function stepRow(row: TimelineRow, { ctx, agentId, head }: TimelineProps, showAll: () => void): ReactNode {
+  switch (row.type) {
+    case 'gap':
+      return <StepPause key={row.key}>{formatMs(row.ms)} waiting on you</StepPause>;
+    case 'more':
+      return <EarlierSteps key={row.key} data-steps-more="" count={row.hidden} onShow={showAll} />;
+    case 'agents':
+      return row.agents.length === 1 ? (
+        <StepAgent key={row.key} {...row.agents[0]} />
+      ) : (
+        <StepAgents key={row.key} id={`${agentId ?? ''}:${row.key}`} agents={row.agents} />
+      );
+    case 'fold':
+      return (
+        <StepFold
+          key={row.key}
+          row={row}
+          live={ctx.live}
+          sessionId={ctx.sessionId}
+          approvals={ctx.approvals}
+          agentId={agentId}
+        />
+      );
+  }
+  const { entry } = row;
+  if (entry.interaction) return <StepDecided key={row.key} interaction={entry.interaction} />;
+  const item = entry.item;
+  if (item.kind === 'user' || item.kind === 'notice')
+    return (
+      <NewsStep
+        key={row.key}
+        item={item}
+        peers={ctx.peers}
+        began={ctx.began}
+        {...(item.id === ctx.began?.id && head)}
+      />
+    );
+  if (item.kind === 'assistant') return <StepWords key={row.key} item={item} sessionId={ctx.sessionId} />;
+  if (item.kind === 'reasoning')
+    return <StepThought key={row.key} item={item} streaming={item.id === ctx.streamingId} />;
+  // A settled question stands in the answer as its card; the step marks its place.
+  const live = itemLive(item, ctx);
+  const asked = askedOn(item, ctx.approvals, live);
+  const question =
+    asked && asked.outcome !== 'pending' ? ctx.approvals.get(item.id)?.find((ix) => ix.kind === 'question') : undefined;
+  if (question) return <StepAnswered key={row.key} interaction={question} item={item} />;
+  return (
+    <ToolRow
+      key={row.key}
+      item={item}
+      live={live}
+      sessionId={ctx.sessionId}
+      approvals={ctx.approvals.get(item.id)}
+      placed
     />
   );
 }
 
 /**
- * A turn's steps, in order (DESIGN.md steps): one list with a clock, the same in the main thread and in a subagent's
- * work. Each thought, call and decided request is a line; runs of one kind fold; the time between steps over 30s is a
- * line; over 20 steps the first, "N earlier steps" and the last 12, every step one press away.
+ * A turn's steps, in order (DESIGN.md steps): one list, the same in the main thread and in a subagent's work. Each
+ * thought, call and decided request is a line with a bar that shows when it worked; runs of one kind fold; over 20 steps
+ * the first, "N earlier steps" and the last 12, every step one press away. The head counts the steps and has the ends of
+ * the time.
  */
-export function Timeline({
-  id,
-  entries,
-  ctx,
-  agentId,
-  head,
-}: Readonly<{
-  id: string;
-  entries: Entry[];
-  ctx: StepContext;
-  agentId?: string;
-  /** The first step tells why the turn began and is its head: what stands at its end and under it. */
-  head?: Pick<RowProps, 'time' | 'actions' | 'below'>;
-}>) {
+export function Timeline(props: Readonly<TimelineProps>) {
+  const { id, entries, ctx, agentId, timing, empty, head } = props;
   const [all, setAll] = useDisclosure(`steps:${id}`);
-  const rows = timelineRows(entries, {
-    live: ctx.live,
-    liveSince: ctx.liveSince,
-    approvals: ctx.approvals,
-    skip: (item) => !!ctx.subagentOf?.(item),
-    all,
-    notes: ctx.notes,
-    agent: ctx.agent,
-  });
+  const rows = useMemo(
+    () =>
+      timelineRows(entries, {
+        live: ctx.live,
+        liveSince: ctx.liveSince,
+        approvals: ctx.approvals,
+        subagentOf: ctx.subagentOf,
+        all: true,
+        notes: ctx.notes,
+        agent: ctx.agent,
+      })
+        // The bars show the time of the model as the place between them.
+        .filter((row) => row.type !== 'gap' || row.you),
+    [entries, ctx],
+  );
+  const steps = rows.filter((row) => row.type !== 'gap' && row.type !== 'more');
+  const now = useSecond(ctx.live);
+  const start = Math.min(...steps.map((row) => row.start), Date.parse(timing?.started_at ?? '') || Infinity);
+  const lastEnd = Math.max(...steps.map((row) => (Number.isNaN(row.end) ? row.start : row.end)));
+  const end = Math.max(ctx.live ? now : Date.parse(timing?.ended_at ?? '') || lastEnd, start);
+  const waits = useMemo(() => waitsFrom(start, [...ctx.approvals.values()].flat()), [start, ctx.approvals]);
+  const most = longestWait(start, end, waits);
+  const scale = useMemo(() => stepScale(start, waits, most), [start, waits, most]);
+  // While only the time goes on, they are the same elements, and no row is drawn.
+  const lines = useMemo(
+    () =>
+      (all ? rows : cappedRows(rows)).map((row) =>
+        stepRow(row, { id, entries, ctx, agentId, head }, () => setAll(true)),
+      ),
+    [rows, all, id, entries, ctx, agentId, head, setAll],
+  );
+  if (!steps.length) return empty;
+  const failed = steps.filter((row) => stepFailed(row, ctx)).length;
+  const leftOut = scale.leftOut(end);
+  const started = new Date(start).toISOString();
   return (
-    <StepList joined id={id} label="Steps" clocks={CLOCKS}>
-      {rows.map((row) => {
-        switch (row.type) {
-          case 'gap':
-            return (
-              <StepPause key={row.key}>
-                {formatMs(row.ms)} {row.you ? 'waiting on you' : 'model'}
-              </StepPause>
-            );
-          case 'more':
-            return <EarlierSteps key={row.key} data-steps-more="" count={row.hidden} onShow={() => setAll(true)} />;
-          case 'fold':
-            return (
-              <StepFold
-                key={row.key}
-                row={row}
-                live={ctx.live}
-                sessionId={ctx.sessionId}
-                approvals={ctx.approvals}
-                agentId={agentId}
-              />
-            );
-        }
-        const { entry } = row;
-        if (entry.interaction) return <StepDecided key={row.key} interaction={entry.interaction} />;
-        const item = entry.item;
-        if (item.kind === 'user' || item.kind === 'notice')
-          return (
-            <NewsStep
-              key={row.key}
-              item={item}
-              peers={ctx.peers}
-              began={ctx.began}
-              {...(item.id === ctx.began?.id && head)}
-            />
-          );
-        if (item.kind === 'assistant')
-          return (
-            <Step
-              key={row.key}
-              clock={<StepClock at={item.time} />}
-              icon={<Signpost aria-hidden="true" />}
-              title={contained(item, <Turn item={item} sessionId={ctx.sessionId} streaming={false} note />)}
-              wrap
-            />
-          );
-        if (item.kind === 'reasoning')
-          return <StepThought key={row.key} item={item} streaming={item.id === ctx.streamingId} />;
-        // A settled question stands in the answer as its card; the step marks its place.
-        const live = itemLive(item, ctx);
-        const asked = askedOn(item, ctx.approvals, live);
-        const question =
-          asked && asked.outcome !== 'pending'
-            ? ctx.approvals.get(item.id)?.find((ix) => ix.kind === 'question')
-            : undefined;
-        if (question) return <StepAnswered key={row.key} interaction={question} item={item} />;
-        return (
-          <ToolRow
-            key={row.key}
-            item={item}
-            live={live}
-            sessionId={ctx.sessionId}
-            approvals={ctx.approvals.get(item.id)}
-            clock
-          />
-        );
-      })}
-    </StepList>
+    <StepBars value={scale.barOf}>
+      <StepList
+        id={id}
+        label="Steps"
+        scale={{ length: scale.place(end) }}
+        head={{
+          text: (
+            <>
+              <b>{plural(steps.length, 'step')}</b>
+              {failed > 0 && (
+                <>
+                  , <Text as="span" tone="danger">{`${failed} failed`}</Text>
+                </>
+              )}
+              {leftOut && <Text as="span" size="s" tone="neutral">{`, ${leftOut}`}</Text>}
+            </>
+          ),
+          from: clockTime(started),
+          to: ctx.live ? 'now' : clockTime(new Date(end).toISOString()),
+          total: ctx.live ? <Duration short since={started} /> : shortMs(end - start),
+        }}
+      >
+        {lines}
+      </StepList>
+    </StepBars>
   );
 }

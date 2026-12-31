@@ -33,7 +33,7 @@ test('the work column comes with the first change; its header button closes it f
     'Wrote both notes.',
   );
   const column = page.getByRole('complementary', { name: 'Work' });
-  const count = page.getByRole('button', { name: 'Changes, +3, 2 files. Show them' });
+  const count = page.getByRole('button', { name: '2 files, +3. Show them' });
   const toggle = page.getByRole('button', { name: 'Work column' });
   const conv = conversation(page);
   const widthOf = async () => Math.round((await conv.boundingBox())!.width);
@@ -53,7 +53,7 @@ test('the work column comes with the first change; its header button closes it f
   await expect(files).toHaveCount(2);
   for (const [index, name] of ['a.txt', 'b.txt'].entries()) {
     const row = files.nth(index).getByRole('button');
-    await expect(row).toHaveAccessibleName(`${name} ${index + 1} added`);
+    await expect(row).toHaveAccessibleName(`${name} +${index + 1}`);
     await expect(row.getByText(`+${index + 1}`, { exact: true })).toBeVisible();
   }
   await expect(count).toHaveCount(0);
@@ -132,17 +132,27 @@ test('an earlier turn unfolds its todos in the column, one at a time and for as 
   await expect(turnRow(page, 'plan the site')).toHaveText('“plan the site” 1 of 4');
   await turnRow(page, 'plan the site').click();
   await expect(kept.getByRole('listitem')).toHaveText([
-    'Publish the site, blockedNo token on this machine',
-    'Build the index page, in progress',
-    'Build the about page, to do',
-    'Read the brief, done',
+    /^1 done/,
+    /^\s*Read the brief/,
+    /^\s*Publish the site\s+No token on this machine/,
+    /^\s*Build the index page\s+Not finished when the turn ended/,
+    /^\s*Build the about page/,
   ]);
+  for (const [title, state] of [
+    ['Read the brief', 'Done'],
+    ['Publish the site', 'Waiting'],
+    ['Build the index page', 'Not started'],
+    ['Build the about page', 'Not started'],
+  ])
+    await expect(
+      kept.getByRole('listitem').filter({ hasText: title }).getByRole('img', { name: state, exact: true }),
+    ).toHaveCount(1);
   await expect(todos.getByText('Changed in this turn')).toHaveCount(0);
 
   // The second turn changed one row of the four.
   await turnRow(page, 'finish the index').click();
   await expect(turnRow(page, 'plan the site')).toHaveAttribute('aria-expanded', 'false');
-  await expect(kept.getByRole('listitem')).toHaveText(['Build the index page, done']);
+  await expect(kept.getByRole('listitem')).toHaveText([/^1 done/, /^\s*Build the index page/]);
   await expect(todos.getByText('Changed in this turn')).toBeVisible();
 
   // Another Thread and back: the turn is still unfolded.
@@ -151,7 +161,7 @@ test('an earlier turn unfolds its todos in the column, one at a time and for as 
   await page.evaluate((to) => {
     window.location.hash = to;
   }, new URL(url).hash);
-  await expect(kept.getByRole('listitem')).toHaveCount(4);
+  await expect(kept.getByRole('listitem')).toHaveCount(5);
 
   // Its title brings the turn into view: its reply starts just under the top.
   await expect(conversation(page).getByText('Planned.')).not.toBeInViewport();

@@ -69,17 +69,19 @@ test('a side panel that throws is one muted line in its place; the conversation 
   const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
   panelThrows = true;
   const { user } = await openTask('t1');
-  await openChanges(user, /^Changes .*3 files\. Show them$/);
+  await openChanges(user, /^Changes 3 files\b.*Show them$/);
   expect(await screen.findByText('This panel could not be shown.')).toBeTruthy();
   expect(screen.queryByText(withUam('UAM could not show this page'))).toBeNull();
   expect(log().getAllByText(/./).length).toBeGreaterThan(0);
   expect(composer().disabled).toBe(false);
-  await sidebar();
+  // The list stands behind the panel.
+  expect(document.querySelector('nav[aria-label="Threads"] [data-key="t1"]')).toBeTruthy();
   // Another Thread is another subject: its panel draws.
   panelThrows = false;
-  const title = screen.getByRole('heading', { level: 1 }).textContent;
+  const title = () => screen.getByRole('heading', { level: 1, hidden: true }).textContent;
+  const before = title();
   window.location.hash = '#task=t3';
-  await waitFor(() => expect(screen.getByRole('heading', { level: 1 }).textContent).not.toBe(title));
+  await waitFor(() => expect(title()).not.toBe(before));
   await waitFor(() => expect(screen.queryByText('This panel could not be shown.')).toBeNull());
   await openFromMenu(user, /^Changes/);
   expect(await screen.findByRole('dialog', { name: 'Changes' })).toBeTruthy();

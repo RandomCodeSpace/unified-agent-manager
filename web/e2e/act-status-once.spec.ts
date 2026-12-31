@@ -37,7 +37,9 @@ test('a permission card: the header keeps its Needs permission pill, no live lin
   await expect(threadState(page, 'Needs permission')).toBeVisible();
   const card = conversation(page).getByRole('group', { name: 'Run shell command' });
   await expect(card.getByRole('heading', { name: 'Run shell command' })).toBeVisible();
-  await expect(row(page, project, 'Waiting thread').getByText('Needs permission')).toBeVisible();
+  await expect(row(page, project, 'Waiting thread')).toHaveAccessibleName(
+    / Needs permission, Run a shell command, printf hi > hi\.txt, /,
+  );
   // The header keeps its pill; the card does not repeat it, and the turn has no live line while it waits.
   await expect(threadState(page, 'Needs permission').getByText('Needs permission')).toHaveCount(1);
   await expect(card.getByText('Needs permission')).toHaveCount(0);
@@ -72,7 +74,7 @@ test('a question in the composer: the header keeps its Needs answer pill, the co
   await startThread(page, project, 'ask the colour');
   await expect(threadState(page, 'Needs answer')).toBeVisible();
   await expect(page.getByRole('radiogroup', { name: 'Which colour?' })).toBeVisible();
-  await expect(row(page, project, 'Asking thread').getByText('Needs answer')).toBeVisible();
+  await expect(row(page, project, 'Asking thread')).toHaveAccessibleName(/ Needs answer, Which colour\?, /);
   // The header keeps its pill: the question can scroll out of view with the conversation. The composer's card has no chip.
   await expect(threadState(page, 'Needs answer').getByText('Needs answer')).toHaveCount(1);
   await expect(page.getByRole('main').getByText('Needs answer', { exact: true })).toHaveCount(1);

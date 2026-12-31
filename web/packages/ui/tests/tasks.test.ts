@@ -691,7 +691,8 @@ test('"Input" is no Thread state label: waiting states read Needs answer or Need
   // "Needs you" is only the aggregate count, never one Thread's state.
   for (const file of [
     'components/common/status.tsx',
-    'components/sidebar/rowContent.tsx',
+    'components/sidebar/items.tsx',
+    'lib/rowReason.ts',
     'components/StatusLine.tsx',
     'components/SubagentView.tsx',
     'lib/tasks.ts',
@@ -700,10 +701,7 @@ test('"Input" is no Thread state label: waiting states read Needs answer or Need
     const src = readFileSync(new URL(`../src/${file}`, import.meta.url), 'utf8');
     assert.doesNotMatch(src, /'Input'/, file);
     assert.doesNotMatch(src, /\bInput: \{/, file);
-    // The inbox buttons show the aggregate. Only individual rows must use the specific state.
-    const rows = file === 'components/sidebar/rowContent.tsx' ? src.slice(src.indexOf('function StateWord(')) : src;
-    if (file === 'components/sidebar/rowContent.tsx') assert.match(rows, /<StateLabel/);
-    assert.doesNotMatch(rows, /'Needs you'/, file);
+    assert.doesNotMatch(src, /'Needs you'/, file);
   }
 });
 

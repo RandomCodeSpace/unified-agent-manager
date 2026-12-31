@@ -87,7 +87,7 @@ async function startWork(browser: Browser, mockURL: string, workdir: string): Pr
     await send(page, 'delegate the count');
     await expect(conversation(page).getByText('Counter is at work.')).toBeVisible();
     await expect(agentRow(page, 'Run counter', 'running')).toBeVisible();
-    await expect(liveLine(page)).toHaveText(/In the background: 1 subagent\s*\d+s$/);
+    await expect(liveLine(page)).toHaveText(/In the background: 1 subagent\b.*\d+s/);
   } catch (err) {
     await own.stop();
     throw err;
@@ -117,7 +117,7 @@ const watchPage = (page: Page) =>
     };
     const look = () => {
       add(seen.states, document.querySelector('[role="group"][aria-label^="State: "]')?.getAttribute('aria-label'));
-      add(seen.lines, document.querySelector('[data-live-line]')?.textContent?.replace(/\s*(?:\d+m )?\d+s$/, ''));
+      add(seen.lines, document.querySelector('.nd-live-line')?.textContent?.replace(/\s*(?:\d+m )?\d+s$/, ''));
       for (const p of document.querySelectorAll('[role="log"] p')) add(seen.texts, p.textContent);
       for (const b of document.querySelectorAll('form button[aria-label^="Stop "]'))
         add(seen.states, b.getAttribute('aria-label'));
@@ -165,14 +165,15 @@ test('while a subagent works longer than the prompt cache lives, UAM keeps it wi
     await expect(threadState(page, 'Working')).toBeVisible();
     const seen = await seenOnPage(page);
     expect(seen.states.toSorted()).toEqual(['State: Working', 'Stop thread']);
-    expect(seen.lines).toEqual(['In the background: 1 subagent']);
+    expect(seen.lines).toEqual(['In the background: 1 subagent Run counter']);
     expect(seen.texts).toEqual(['delegate the count', 'Counter is at work.']);
-    const line = conv.locator('[data-clock]').filter({ hasText: /kept the cache active/ });
+    const line = conv.locator('.nd-work').filter({ hasText: /kept the cache active/ });
     await expect(line).toHaveCount(0);
     await toggleDetails(turnDetails(page));
     await expect(line).toHaveCount(1);
     await expect(line).toBeVisible();
-    await expect(line.locator('time')).toHaveAttribute('datetime', waits.notes[0].time);
+    // Its mark stands at its time in the bar of the turn.
+    await expect(line.locator('.nd-lane')).toHaveCount(1);
 
     // The subagent ends, and the agent goes on: one turn, with one end line.
     await expect(conv.getByText('Counter said 3.')).toBeVisible({ timeout: WORK * 1000 });

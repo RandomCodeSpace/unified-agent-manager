@@ -26,7 +26,13 @@ test('the rail lists the pages by group; Find a setting narrows them by words, E
   // What shows: the words of a page's mark are for a screen reader alone.
   await expect(pagesOf('Accounts')).toHaveText(['GitHub Copilot', 'GitLab'], { useInnerText: true });
   await expect(railPage(page, 'Features')).toBeVisible();
-  await expect(pagesOf('Server')).toHaveText(['UAM and access', 'Health', 'Alerts to a web address', 'Session stats']);
+  await expect(pagesOf('Server')).toHaveText([
+    'UAM and access',
+    'Health',
+    'Alerts to a web address',
+    'My browser',
+    'Session stats',
+  ]);
   await expect(pagesOf('This browser')).toHaveText(['Appearance & notifications']);
   // A wide screen opens on Features; a page not shown yet is not in the document.
   await expect(railPage(page, 'Features')).toHaveAttribute('aria-current', 'page');
@@ -44,7 +50,7 @@ test('the rail lists the pages by group; Find a setting narrows them by words, E
   await find(page).press('Enter');
   await expect(find(page)).toHaveValue('');
   await expect(railPage(page, 'Custom providers')).toHaveAttribute('aria-current', 'page');
-  await expect(rail(page).getByRole('button')).toHaveCount(18);
+  await expect(rail(page).getByRole('button')).toHaveCount(19);
   await expect(page.getByRole('region', { name: 'Custom providers' })).toBeVisible();
 
   // The page stays mounted, hidden, once shown: its open form keeps what was typed.
@@ -98,7 +104,7 @@ test.describe('at phone width', () => {
     const restore = await keepSettings(uam, ['suggest_replies']);
     try {
       await page.goto('/#settings');
-      await expect(railPage(page, 'Features')).toHaveAccessibleDescription('0 of 10 on');
+      await expect(railPage(page, 'Features')).toHaveAccessibleDescription('0 of 8 on');
       const conversation = railPage(page, 'Conversation');
       await expect(conversation).toHaveAccessibleDescription('Enter while running: Send now');
       // A page with no state worth a line has its name alone.

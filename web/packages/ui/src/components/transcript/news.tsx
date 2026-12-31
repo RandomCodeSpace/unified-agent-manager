@@ -10,7 +10,7 @@ import { Turn } from './messages';
 import { PeerLine, SubagentEnds, ThreadLine } from './arrivals';
 import { CICaption, KeptCacheCaption, UamPromptCaption } from './captions';
 import { CheckGateNote, ResumeWarning, UamNotes } from './notes';
-import { StepClock, rowOf, type RowProps } from './row';
+import { rowOf, useStepPlace, type RowProps } from './row';
 import { contained } from './shared';
 
 /** News as a step of the turn's details, at its own time. `head`: what stands at its end and under it when it is the head of its turn. */
@@ -26,12 +26,13 @@ export function NewsStep({
     began?: Began;
   } & Pick<RowProps, 'time' | 'actions' | 'below'>
 >) {
+  const placeOf = useStepPlace();
   // Ends that came together each have a line of their own under it.
   const ids = endsOf(item).map((one) => one.id);
   const row: RowProps = {
     ...head,
     'data-news': '',
-    clock: <StepClock at={item.time} />,
+    ...placeOf(item.time),
     ...(ids.length > 1 ? { 'data-history-items': JSON.stringify(ids) } : { 'data-history-anchor': item.id }),
   };
   return contained(item, <News item={item} peers={peers} began={began} row={row} />);

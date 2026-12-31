@@ -399,10 +399,10 @@ function blockEntries(
   ];
   const cause = causeOf(early);
   if (cause) make.line(`cause:${block.id}`, { text: cause, tone: EARLY_TONE[early!.word] });
-  const { summary, turn } = view;
+  const { turn } = view;
   const opens =
     away.length > 0 ||
-    summary.count > 0 ||
+    view.hasSteps ||
     turn.spawned.length > 0 ||
     !!timing?.output_tokens ||
     !!timing?.budget_wrap_at ||

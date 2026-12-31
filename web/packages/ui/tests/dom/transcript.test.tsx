@@ -25,7 +25,7 @@ import { replyEnds } from '../../src/lib/transcript/turns';
 import { SubagentScope } from '../../src/components/Subagents';
 import { TaskActionsContext, TaskList, type TaskActions } from '../../src/components/taskActions';
 import { VisualBoundary } from '../../src/components/VisualBoundary';
-import { openDetails as openEach, ownButtons, shownText, stepName, titleOf } from './details';
+import { countsOf, openDetails as openEach, ownButtons, shownText, stepCalled, stepName, titleOf } from './details';
 import {
   withUam,
   composer,
@@ -57,7 +57,7 @@ const conversation = () =>
 const headOf = (el: Element) => el.closest('[data-reply]')!.querySelector('[data-turn-end]') as HTMLElement;
 /** The control that opens a turn's details: its end line, or while it runs its live line. */
 const DETAILS = /this turn's details$|the steps so far$/;
-/** Opens the details of the turn `el` is in from its end line, and returns them. */
+/** Opens the details of the turn `el` is in from its end line, and returns what a turn used, under its steps. */
 const openDetails = (el: Element) => {
   const button = within(headOf(el)).getByRole('button', { name: DETAILS });
   if (button.getAttribute('aria-expanded') !== 'true') fireEvent.click(button);
@@ -827,7 +827,8 @@ describe('messages', () => {
     // The failed command's own text is not on the line; the provider's notice is in the details, once.
     expect(notice.textContent).not.toContain('Bad credentials');
     expect(headOf(failed[0]).textContent).not.toContain('Bad credentials');
-    const details = openDetails(failed[0]);
+    openDetails(failed[0]);
+    const details = failed[0].closest<HTMLElement>('[data-reply]')!;
     expect(within(details).getAllByText('Error: provider process exited (code 1).')).toHaveLength(1);
   });
 
@@ -1465,7 +1466,9 @@ describe('started threads', () => {
     expect(within(line).getAllByText('Raw child reply', { exact: false })).toHaveLength(2);
     // The answer stays in the conversation.
     expect(turnOf(line)).toBe('w');
-    expect(line.previousElementSibling).toBeNull();
+    // Only the head of the list stands before it.
+    expect(line.previousElementSibling!.textContent).toMatch(/^2 steps/);
+    expect(line.previousElementSibling!.previousElementSibling).toBeNull();
     expect(view.getByText('The token thread finished.').closest('[data-turn-part]')).toBeTruthy();
   });
 
@@ -1785,11 +1788,7 @@ describe('activity', () => {
     expect(head.getAttribute('aria-expanded')).toBe('false');
     await user.click(head);
     await waitFor(() => expect(head.getAttribute('aria-expanded')).toBe('true'));
-    expect(
-      log()
-        .getAllByText(/1 thought/)[0]
-        .closest('[data-turn-details]'),
-    ).toBeTruthy();
+    expect(countsOf(conversation())).toMatch(/^\d+ steps$/);
     const edit = await log().findByRole('button', { name: stepName(/^Edited doctor\.go/) });
     await user.click(edit);
     await waitFor(() => expect(edit.getAttribute('aria-expanded')).toBe('true'));
@@ -1807,7 +1806,7 @@ describe('activity', () => {
     await fill(user, composer(), 'Run the tests please');
     await user.keyboard('{Enter}');
     const line = await stepsSoFar(8000);
-    expect(liveLines()).toEqual([line.closest('[data-live-line]')]);
+    expect(liveLines()).toEqual([line.closest('.nd-live')]);
     // It stands over the message field, not among the words.
     expect(conversation().contains(line)).toBe(false);
     // The running call is no row in the words, and its output is nowhere there; the streaming thought never stands there either.
@@ -1815,13 +1814,13 @@ describe('activity', () => {
     expect(log().queryByRole('button', { name: /^bash.*go test \.\/\.\.\. -count=1.*running$/ })).toBeNull();
     expect(log().queryByRole('figure', { name: 'Live output, last lines' })).toBeNull();
     expect(conversation().textContent).not.toContain('a small, safe change');
-    // The line opens the steps so far; once the call completes the details count it.
+    // The line opens the steps so far over the message field, on the sheet of the line, and not among the words.
     await user.click(line);
     await waitFor(() => expect(line.getAttribute('aria-expanded')).toBe('true'));
-    // The steps open at the end of the conversation, right over the line.
-    const details = () => [...conversation().querySelectorAll('[data-turn-details]')].at(-1)!;
-    await waitFor(() => expect(details().textContent).toMatch(/1 thought·1 command/), { timeout: 6000 });
-    expect(details().closest('[data-reply]')!.lastElementChild!.contains(details())).toBe(true);
+    const steps = () => document.querySelector<HTMLElement>('[data-live-steps]')!;
+    await waitFor(() => expect(countsOf(steps())).toBe('2 steps'), { timeout: 6000 });
+    await waitFor(() => expect(stepCalled('Ran go test ./... -count=1', steps())).toBeTruthy(), { timeout: 6000 });
+    expect(conversation().contains(steps())).toBe(false);
   }, 20000);
 
   test("the live line names what runs, in the activity tone, the command in mono and the step's clock, and keeps its place", () => {
@@ -1999,7 +1998,7 @@ describe('activity', () => {
     );
     expect(view.container.textContent).not.toContain('npm test');
     fireEvent.click(view.getByRole('button', { name: /the steps so far$/ }));
-    expect(view.getByText('Running npm test').closest('[data-reply]')).toBeTruthy();
+    expect(stepCalled('Running npm test')!.closest('[data-reply]')).toBeTruthy();
   });
 
   test('a pending call stays still in its row; in a live turn it is a step the live line opens, not a row of its own', () => {
@@ -2258,7 +2257,7 @@ describe('activity', () => {
       },
     };
     const { getByRole } = render(<ToolRow item={item} live={false} />);
-    expect(getByRole('button', { name: /^Edited web\/a\.html Done/ })).toBeTruthy();
+    expect(getByRole('button', { name: stepName(/^Edited web\/a\.html Done/) })).toBeTruthy();
     fireEvent.click(getByRole('button', { name: 'Actions for apply_patch web/a.html' }));
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Copy input' }));
     await waitFor(() =>
@@ -2331,9 +2330,11 @@ describe('activity', () => {
     });
     const toneOfResult = (el: HTMLElement) => el.closest<HTMLElement>('.nd-work-result')!.dataset.tone;
     const failing = render(<ToolRow item={run('b1', { passed: 12, failed: 2 })} live={false} />);
-    const counts = failing.getByTitle('12 passed · 2 failed');
-    expect(toneOfResult(counts)).toBe('danger');
-    expect(counts.textContent).toContain('12 passed · 2 failed');
+    // First what failed, and only that in red: a narrow row cuts the end.
+    const counts = failing.getByTitle('2 failed, 12 passed');
+    expect(counts.textContent).toBe('2 failed, 12 passed');
+    expect(within(counts).getByText('2 failed').dataset.tone).toBe('danger');
+    expect(toneOfResult(counts)).toBeUndefined();
     expect(failing.queryByText(/\d+\/\d+/)).toBeNull();
     failing.unmount();
     const passing = render(<ToolRow item={run('b2', { passed: 15, failed: 0 })} live={false} />);
@@ -2345,7 +2346,7 @@ describe('activity', () => {
     expect(toneOfResult(partial.getByTitle('exit 2'))).toBe('danger');
     partial.unmount();
     const none = render(<ToolRow item={run('b4', { passed: 0, failed: 3 })} live={false} />);
-    expect(none.getByTitle('0 passed · 3 failed')).toBeTruthy();
+    expect(none.getByTitle('3 failed, 0 passed')).toBeTruthy();
     none.unmount();
     const plain = render(<ToolRow item={run('b3')} live={false} />);
     expect(plain.queryByText(/passed/)).toBeNull();
@@ -2362,7 +2363,7 @@ describe('activity', () => {
       />,
     );
     expect(piped.queryByTitle('exit 0')).toBeNull();
-    expect(toneOfResult(piped.getByText('exit 0 · piped'))).not.toBe('success');
+    expect(toneOfResult(piped.getByTitle('exit 0, piped'))).not.toBe('success');
     piped.unmount();
     const broke = render(<ToolRow item={run('b5', undefined, 2, 'failed')} live={false} />);
     expect(toneOfResult(broke.getByTitle('exit 2'))).toBe('danger');
@@ -2397,7 +2398,7 @@ describe('activity', () => {
     edited.unmount();
     // Counts without file rows stand on the step row.
     const bare = render(<ToolRow item={{ ...edit, tool: { ...edit.tool!, edit_event_id: undefined } }} live={false} />);
-    expect(within(bare.getByRole('button', { name: /^Edited a\.go/ })).getByTitle('+12 −3').textContent).toBe('+12 −3');
+    expect(shownText(within(bare.getByRole('button', { name: /^Edited a\.go/ })).getByTitle('+12 −3'))).toBe('+12−3');
     bare.unmount();
   });
 
@@ -2880,9 +2881,7 @@ describe('turn card', () => {
       const activity = view.getByRole('button', { name: DETAILS });
       expect(activity.getAttribute('aria-expanded')).toBe('false');
       fireEvent.click(activity);
-      expect(
-        view.getByText('Fixed both.').closest('[data-reply]')!.querySelector('[data-turn-details]')!.textContent,
-      ).toContain('3 progress updates');
+      expect(countsOf()).toBe('4 steps');
       expect(view.getByText(/Confirmed the bug/).closest('[data-note]')).toBeTruthy();
       expect(
         view.getAllByText('Running tests.').map((el) => el.closest('[data-note]')?.getAttribute('data-history-anchor')),
@@ -2956,8 +2955,8 @@ describe('turn card', () => {
     expect(within(head).getByRole('button', { name: /^8s · 2 files\s*\. Show this turn's details$/ })).toBeTruthy();
     const details = openDetails(view.getByText('Fixed both.'));
     expect(details.textContent).toMatch(/Model 4s · local 1s · waiting on you 1s · ended /);
-    // The counts are in the details too.
-    expect(details.textContent).toContain('2 files changed');
+    // What it changed is in its steps.
+    expect(stepCalled('Edited 2 files secret-a.go, secret-b.go')).toBeTruthy();
   });
 
   test('a running turn keeps its failures in the steps its live line opens, without its tokens or a row for the running call', () => {
@@ -3004,9 +3003,9 @@ describe('turn card', () => {
     expect(view.container.querySelectorAll('.nd-spinner')).toHaveLength(1);
     expect(line.querySelector('.nd-spinner')).toBeTruthy();
     fireEvent.click(line);
-    const details = line.closest('[data-reply]')!.querySelector('[data-turn-details]') as HTMLElement;
-    expect(within(details).getByText('1 failed').className).toContain('text-error');
-    expect(details.textContent).not.toMatch(/tokens|tok\/s/);
+    expect(countsOf()).toBe('2 steps, 1 failed');
+    expect(view.getByText('1 failed').dataset.tone).toBe('danger');
+    expect(line.closest('[data-reply]')!.textContent).not.toMatch(/tokens|tok\/s/);
   });
 
   test('a turn whose only step failed keeps the failed command off its end line: its time and the chevron, the failure in the details', () => {
@@ -3035,11 +3034,12 @@ describe('turn card', () => {
     const head = steps.closest('[data-history-anchor^="turn-head-"]') as HTMLElement;
     expect(head.textContent).not.toMatch(/failed|boom/);
     fireEvent.click(steps);
-    const details = head.closest('[data-reply]')!.querySelector('[data-turn-details]') as HTMLElement;
-    expect(within(details).getByText(/^1 failed/).className).toContain('text-error');
+    expect(countsOf()).toBe('1 step, 1 failed');
+    expect(view.getByText('1 failed').dataset.tone).toBe('danger');
+    expect(stepCalled('Ran go test ./...')!.textContent).toContain('boom');
   });
 
-  test("a turn's counts in its details are parted by separators, its failure says what broke, and each received step shows at once while the turn runs", () => {
+  test("the head of a turn's steps counts them, a failed one says what broke, and each received step shows at once while the turn runs", () => {
     const thought: Item = {
       id: 'th',
       kind: 'reasoning',
@@ -3089,14 +3089,13 @@ describe('turn card', () => {
     );
     const view = render(draw([thought, ran]));
     fireEvent.click(view.getByRole('button', { name: /the steps so far$/ }));
-    const details = () => view.container.querySelector('[data-turn-details]') as HTMLElement;
-    const parts = () => [...details().querySelectorAll('p:first-child > span')].map((p) => p.textContent);
-    expect(parts()).toEqual(['1 thought·', '1 command']);
+    expect(countsOf()).toBe('2 steps');
     // Each item the stream brings shows in the same render: the count grows, the running call is a step.
     view.rerender(draw([thought, ran, failed, running]));
-    expect(parts()).toEqual(['1 thought·', '1 command·', '1 failed: --- FAIL: TestRedraw (0.01s)']);
-    expect(details().querySelector('p:first-child > span:last-child')!.className).toContain('text-error');
-    expect(view.getByText('go vet ./...', { exact: false })).toBeTruthy();
+    expect(countsOf()).toBe('4 steps, 1 failed');
+    expect(view.getByText('1 failed').dataset.tone).toBe('danger');
+    expect(stepCalled('Ran go test ./...')!.textContent).toContain('--- FAIL: TestRedraw (0.01s)');
+    expect(stepCalled('Running go vet ./...')).toBeTruthy();
   });
 
   test('the live status follows turn changes, even when timing and state arrive separately', async () => {
@@ -3193,7 +3192,7 @@ describe('turn card', () => {
     openDetails(view.getByText('I finished the edits.'));
     const receipt = view.getByRole('button', { name: 'Last check · 3 passed. Show the command' });
     fireEvent.click(receipt);
-    expect(view.getByText('Ran go test ./...')).toBeTruthy();
+    expect(stepCalled('Ran go test ./...')).toBeTruthy();
     view.rerender(
       draw([
         check,
@@ -3239,7 +3238,7 @@ describe('turn card', () => {
     );
     fireEvent.click(view.getByRole('button', { name: DETAILS }));
     // The state is a word of its own, before the result.
-    const name = stepName(/^Ran go vet \.\/\.\.\. Failed exit 1 · redraw\.go:88:2: unreachable code\b/);
+    const name = stepName(/^Ran go vet \.\/\.\.\. Failed exit 1, redraw\.go:88:2: unreachable code\b/);
     expect(view.getByRole('button', { name })).toBeTruthy();
   });
 
@@ -3276,7 +3275,7 @@ describe('turn card', () => {
     );
   });
 
-  test('open steps are one clock-stamped timeline: a run of one kind folds, its duration on the row, its calls indented without a clock', async () => {
+  test('open steps are one list in time: a run of one kind folds, with its duration on the row and its start in a tooltip', async () => {
     const user = userEvent.setup();
     const view = render(
       <Transcript
@@ -3296,16 +3295,17 @@ describe('turn card', () => {
     expect(head.textContent).not.toMatch(/\(/);
     await user.click(head);
     const fold = await view.findByRole('button', { name: stepName(/^Edited 2 files/) });
-    // Its clock (the full date in its tooltip), and its span from the first call's start to the last one's end.
-    expect(within(fold).getByRole('time').title).toBeTruthy();
-    expect(fold.querySelector('.nd-work-time')!.textContent).toBe('3s');
+    // Its span from the first call's start to the last one's end, on the row and as its bar; the full date in the tooltip.
+    const took = fold.querySelector('.nd-work-time')!;
+    expect(took.textContent).toBe('3s');
+    expect(took.querySelector<HTMLElement>('[title]')!.title).toMatch(/^3s, started .*2026/);
+    expect(fold.querySelector('.nd-lane')).toBeTruthy();
     expect(view.queryByRole('button', { name: stepName(/^Edited secret-b\.go/) })).toBeNull();
     await user.click(fold);
     const call = await view.findByRole('button', { name: stepName(/^Edited secret-b\.go/) });
-    // Per-step file names stay, behind the head; an unfolded call has its duration and no clock.
+    // Per-step file names stay, behind the head; an unfolded call has its duration.
     const callRow = call.closest('li')!;
     expect(callRow.textContent).toContain('1s');
-    expect(callRow.querySelector('time, [title]:not(button)')).toBeNull();
     // A call opens onto its raw input.
     await user.click(call);
     await waitFor(() => expect(call.getAttribute('aria-expanded')).toBe('true'));
@@ -3385,10 +3385,9 @@ describe('history', () => {
     expect(await screen.findByRole('region', { name: 'Transcript of Audit the remaining packages' })).toBeTruthy();
     await user.click(within(screen.getByRole('navigation', { name: 'Trail' })).getAllByRole('button')[0]);
     await waitFor(() => expect(screen.queryByRole('region', { name: /^Transcript of / })).toBeNull());
-    // Its turn's end line holds its call: the conversation lands there and opens the details, where its reply's chip is.
-    await waitFor(() => expect(conversation().querySelector('[data-turn-end][data-nd-flash]')).toBeTruthy());
-    const line = conversation().querySelector<HTMLElement>('[data-turn-end][data-nd-flash]')!;
-    expect(line.dataset.historyItems).toContain('h-audit');
+    // The conversation lands at the step that started it, in the open details of its turn, where its reply's chip is.
+    await waitFor(() => expect(conversation().querySelector('#item-h-audit[data-nd-flash]')).toBeTruthy());
+    const line = conversation().querySelector<HTMLElement>('#item-h-audit')!;
     const chip = within(line.closest('[data-reply]') as HTMLElement).getByRole('button', {
       name: /^1 subagent · [\d.]+M tokens · 1 finished/,
     });

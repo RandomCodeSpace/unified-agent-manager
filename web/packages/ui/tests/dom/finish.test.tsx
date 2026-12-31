@@ -31,7 +31,7 @@ describe('since you left', () => {
       expect(scroll.mock.contexts.some((el) => (el as Element).querySelector('[role="log"]'))).toBe(true),
     );
     // The sidebar may bring the opened Thread's row into view; nothing in the conversation uses scrollIntoView.
-    expect(into.mock.contexts.filter((el) => !(el as Element).closest('[data-task-row]'))).toEqual([]);
+    expect(into.mock.contexts.filter((el) => !(el as Element).closest('[data-key]'))).toEqual([]);
     expect(screen.queryByText(/^Since you left/)).toBeNull();
     into.mockRestore();
     scroll.mockRestore();
@@ -503,7 +503,7 @@ describe('evidence inside Changes', () => {
     const { user } = await openTask('t1');
     expect(screen.queryByRole('heading', { name: 'Finished — check the evidence' })).toBeNull();
     // The count is the Thread's own changed files, never its folder's.
-    const head = await screen.findByRole('button', { name: /^Changes .*\d+ files?\. Show them$/ });
+    const head = await screen.findByRole('button', { name: /^Changes \d+ files?\b.*Show them$/ });
     expect(screen.queryByRole('button', { name: /Show the evidence$/ })).toBeNull();
     await user.click(head);
     expect(await screen.findByRole('complementary', { name: 'Changes' })).toBeTruthy();

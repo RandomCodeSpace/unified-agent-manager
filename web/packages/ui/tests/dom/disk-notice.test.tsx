@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { expect, onTestFinished, test, vi } from 'vitest';
 import type { DiskLow } from '../../src/api';
 import { DiskNotice } from '../../src/components/DiskNotice';
-import { renderApp, sidebar } from './render';
+import { inFront, renderApp, sidebar } from './render';
 
 const GB = 1024 ** 3;
 const low = (over: Partial<DiskLow> = {}): DiskLow => ({
@@ -121,7 +121,7 @@ test('a frame of the service shows it over the pane, and its link opens the work
   const page = async (name: string) =>
     expect((await screen.findByRole('button', { name, exact: true })).getAttribute('aria-current')).toBe('page');
   await page('Projects & worktrees');
-  await user.click(screen.getByRole('button', { name: 'Close' }));
+  await user.click(inFront('button', 'Close'));
   await user.click(await screen.findByRole('button', { name: /^Settings/ }));
   await page('Features');
   mock.broadcast('disk_status', {});

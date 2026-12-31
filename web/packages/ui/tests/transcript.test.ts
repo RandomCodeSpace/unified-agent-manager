@@ -7,6 +7,8 @@ import {
   DECLINED_OUTPUT,
   approvalMark,
   callProduct,
+  callWords,
+  changedFiles,
   firstLine,
   interruptedCall,
   isFileDeclaration,
@@ -22,7 +24,7 @@ import {
   readableInput,
   sessionGrants,
   subagentSummary,
-  summarizeTurn,
+  timelineRows,
   toolLabel,
   transcriptWindowStart,
   UAM_TOOL_WORDS,
@@ -70,10 +72,10 @@ test('a recorded file declaration folds into activity without a separate file ca
     promoted({ item: call }, { live: false, approvals: new Map() }, (item) => callProduct(item) === 'chart'),
     false,
   );
-  // The call itself is counted on the turn line (and drawn in its timeline) like any other tool.
+  // The call itself is a step like that of any other tool.
   assert.deepEqual(
-    summarizeTurn([{ item: call }], { live: false }).parts.map((p) => p.text),
-    ['1 tool'],
+    timelineRows([{ item: call }], { live: false }).map((row) => row.key),
+    ['call-1'],
   );
   assert.equal(call.agent_id, 'child-1');
   for (const tool of [
@@ -103,8 +105,8 @@ test('a call that returned images folds; only its images stand in the answer', (
   assert.equal(callProduct({ id: 'm1', kind: 'assistant', time: view.time, text: 'Done.', images: shot.images }), null);
   assert.equal(promoted({ item: shot }, { live: false }), true);
   assert.deepEqual(
-    summarizeTurn([{ item: shot }], { live: false }).parts.map((p) => p.text),
-    ['1 file read', '1 image'],
+    timelineRows([{ item: shot }], { live: false }).map((row) => row.key),
+    ['v1'],
   );
 });
 
@@ -664,15 +666,14 @@ test('the turns between two messages of the owner are one block, and its time is
 });
 
 test('a turn and its thoughts are timed alike, so a part never reads longer than its whole', async () => {
-  const { completedDuration, formatMs, itemTook } = await import('../src/lib/transcript.ts');
+  const { completedDuration, formatMs, workOf } = await import('../src/lib/transcript.ts');
   const at = (ms) => new Date(Date.parse('2026-10-06T00:41:32Z') + ms).toISOString();
   // The turn ran 1.73s and its thought 1.62s inside it.
   const turn = { id: 'turn', user_item_id: 'u', state: 'completed', started_at: at(251), ended_at: at(1981) };
   const reasoning = { id: 'r', kind: 'reasoning', time: at(336), ended_at: at(1956), text: 'Thinking' };
   assert.equal(completedDuration(turn), '2s');
-  // The thought's step reads its time; the turn line counts it without one.
-  assert.equal(itemTook(reasoning), '2s');
-  assert.equal(summarizeTurn([{ item: reasoning }], { live: false }).parts[0].text, '1 thought');
+  // The thought's step has its time in its tooltip.
+  assert.equal(formatMs(workOf(reasoning, undefined).work.took), '2s');
   // Past a minute both keep the seconds, and past an hour both read hours and minutes.
   assert.equal(completedDuration({ ...turn, ended_at: at(251 + 64_400) }), '1m 4s');
   assert.equal(formatMs(64_400), '1m 4s');
@@ -972,13 +973,7 @@ test('compact tool labels and exact semantic paths preserve summaries without de
   };
   const b = { ...a, id: 'b', tool: { ...a.tool, display_arg: 'a different clipped label' } };
   assert.deepEqual(toolLabel(a.tool), { name: 'edit', arg: '/long/exact/…' });
-  assert.equal(
-    summarizeTurn(
-      [a, b].map((item) => ({ item })),
-      { live: false },
-    ).label,
-    '1 file changed',
-  );
+  assert.deepEqual(changedFiles([a, b].map((item) => ({ item }))), ['/long/exact/path.ts']);
   assert.equal(
     subagentSummary({ status: 'running', preview: 'Reviewing parser behavior' }, undefined, undefined),
     'Reviewing parser behavior',
@@ -1011,7 +1006,7 @@ test("a done subagent's line is its own result, never a generated summary an old
   assert.equal(subagentSummary({ ...child, status: 'cancelled' }, undefined, undefined), 'The check failed.');
 });
 
-test('a cancelled elicitation counts and marks as cancelled, not declined', () => {
+test('a cancelled elicitation marks as cancelled, not declined', () => {
   const form = (id, resolution) => ({
     id,
     kind: 'question',
@@ -1025,12 +1020,7 @@ test('a cancelled elicitation counts and marks as cancelled, not declined', () =
   assert.equal(questionOf(undefined, form('c', 'cancelled'), false).outcome, 'cancelled');
   assert.equal(questionOf(undefined, form('d', 'declined'), false).outcome, 'declined');
   assert.equal(approvalMark(form('c', 'cancelled')).word, 'cancelled');
-  assert.deepEqual(
-    summarizeTurn([{ interaction: form('c', 'cancelled') }, { interaction: form('d', 'declined') }], {
-      live: false,
-    }).parts.map((p) => p.text),
-    ['1 question declined', '1 question cancelled'],
-  );
+  assert.equal(approvalMark(form('d', 'declined')).word, 'declined');
 });
 
 test("interruptedCall names the last turn's started call that never ended", () => {
@@ -1234,10 +1224,8 @@ test('a call the budget denied reads as stopped by the budget, not as a failure'
     tool: { name: 'bash', status: 'failed', display_arg: 'echo w2', budget_stopped: true },
   };
   assert.deepEqual(stepResult(denied.tool), { kind: 'budget' });
-  assert.deepEqual(
-    summarizeTurn([{ item: denied }], { live: false }).parts.map((p) => [p.text, p.tone]),
-    [[`1 ${BUDGET_STOPPED}`, 'muted']],
-  );
+  const words = callWords(denied, false);
+  assert.deepEqual([words.result, words.tone], [[{ text: BUDGET_STOPPED, tone: 'muted' }], 'muted']);
   const failed = { ...denied, id: 'c3', tool: { ...denied.tool, budget_stopped: undefined } };
   assert.deepEqual(stepResult(failed.tool), { kind: 'failed' });
 });

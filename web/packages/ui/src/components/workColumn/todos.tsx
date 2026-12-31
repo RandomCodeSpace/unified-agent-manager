@@ -1,5 +1,5 @@
-import { List, ListItem, Row } from '@nodaic/ui';
-import { ArrowUpRight, Ban, Check, Circle, History } from 'lucide-react';
+import { Row, TaskList, type TaskItem } from '@nodaic/ui';
+import { ArrowUpRight, History } from 'lucide-react';
 import { memo, useEffect, useEffectEvent, useId, useRef, useState } from 'react';
 import type { Todo, TodoHistory, TodoView, TurnTiming } from '../../api';
 import { cn } from '../../lib/cn';
@@ -13,30 +13,33 @@ import {
   todoSections,
   todoTally,
   todoTurns,
-  todoWord,
   tallyWords,
   turnList,
   type TodoTurn,
 } from '../../lib/todos';
 import { clockTime } from '../common';
-import { WorkingMark } from '../common/status';
+import { useDisclosure } from '../Details';
 import { useActions, useScope } from '../Subagents';
 import { TodoReader, type ReaderParts } from '../Todos';
 import { Button } from '../ui/button';
-import { SECTION, ROW, GLYPH, Head, Fold, KeptFold, showRow } from './parts';
+import { SECTION, ROW, GLYPH, Head, Fold, showRow } from './parts';
 import type { TodoRecords, EarlierOpen } from './useTodos';
 import { plural } from '../../lib/plural';
 import { sameData, sameProps } from '../../lib/sameProps';
 
-/** The four marks. A row runs only while the thread works: one that a turn left in progress is open again. */
-const TODO_MARK = {
-  in_progress: <WorkingMark />,
-  pending: <Circle aria-hidden="true" className={cn(GLYPH, 'text-faint')} />,
-  blocked: <Ban aria-hidden="true" className={cn(GLYPH, 'text-faint')} />,
-  done: <Check aria-hidden="true" className={cn(GLYPH, 'text-success')} strokeWidth={2.5} />,
-};
-const markOf = ({ status }: Todo, working: boolean) =>
-  TODO_MARK[status === 'in_progress' && !working ? 'pending' : status];
+const STATE = { in_progress: 'running', pending: 'open', blocked: 'waiting', done: 'done' } as const;
+
+/** A todo as a row. It runs only while the thread works: one that a turn left in progress is open again. */
+const taskOf = ({ id, title, status, changed_at }: Todo, working: boolean, detail?: string): TaskItem => ({
+  id,
+  title,
+  state: status === 'in_progress' && !working ? 'open' : STATE[status],
+  detail,
+  end: status === 'done' && changed_at ? clockTime(changed_at) : undefined,
+});
+
+/** What an earlier turn left of a row that is not done. */
+const LEFT: Partial<Record<Todo['status'], string>> = { in_progress: 'Not finished when the turn ended' };
 
 /** The current list's open rows: those that run, the one the work is at first, then the others in the list's order. */
 export function openTodos({ todos, now }: Pick<TodoView, 'todos' | 'now'>): Todo[] {
@@ -92,22 +95,13 @@ function TurnTodos({
       {list ? (
         <>
           {list.partial && <p className="py-0.5 text-meta text-muted">Changed in this turn</p>}
-          <List compact aria-label="Todos as this turn left them">
-            {list.todos.map((t) => (
-              <ListItem
-                key={t.id}
-                mark={markOf(t, false)}
-                title={
-                  <span className={t.status === 'done' ? 'text-muted' : 'text-body'}>
-                    {t.title}
-                    <span className="sr-only">{`, ${todoWord(t.status).toLowerCase()}`}</span>
-                  </span>
-                }
-              >
-                {t.status === 'blocked' && t.note ? t.note : undefined}
-              </ListItem>
-            ))}
-          </List>
+          <TaskList
+            label="Todos as this turn left them"
+            defaultOpen
+            tasks={list.todos.map((t) =>
+              taskOf(t, false, LEFT[t.status] ?? (t.status === 'blocked' ? t.note : undefined)),
+            )}
+          />
           {list.omitted > 0 && <p className="py-0.5 text-meta text-muted">{`${list.omitted} more not kept`}</p>}
         </>
       ) : (
@@ -166,6 +160,7 @@ export const TodosSection = memo(
     const repeated = !working && (view ? view.counts.total === current?.kept.todo?.total : !records?.data);
     const earlier = repeated ? ended.slice(0, -1) : ended;
     const [reader, setReader] = useState<TodoReaderState | null>(null);
+    const [doneOpen, setDoneOpen] = useDisclosure(`work:${sessionId}:done`);
     const messages = useScope((d) => d.messages);
     // A failed agent says its reason in Agents: a todo that is blocked by it does not say it again.
     const failures = useScope((d) => d.subagents.flatMap((s) => (s.error && firstLine(s.error)) || []).join('\n'));
@@ -193,7 +188,6 @@ export const TodosSection = memo(
     const counts = view?.counts ?? turns.at(-1)?.todo ?? {};
     const done = view?.todos.filter((t) => t.status === 'done') ?? [];
     const open = view ? openTodos(view) : [];
-    const now = working ? open.find((t) => t.status === 'in_progress')?.id : undefined;
     const openReader = (kind: TodoReaderState['kind'], anchor: HTMLElement, row?: string) => {
       setReader({ kind, anchor, open: true, row });
       // The reader groups the rows by the turn that added each, which only the kept records say.
@@ -271,47 +265,20 @@ export const TodosSection = memo(
         History
       </Row>
     );
-    const row = (t: Todo) => {
-      const current = t.id === now;
-      const runs = working && t.status === 'in_progress';
-      const why = waitsFor(t, view?.todos ?? [], failures);
-      // A subagent's own row is titled by its name.
-      const agent = t.agent_id ? names.get(t.agent_id) : undefined;
-      const who = agent === t.title ? undefined : agent;
-      return (
-        <li key={t.id}>
-          <Row
-            size="small"
-            className={ROW}
-            wrap="all"
-            mark={markOf(t, working)}
-            detail={why && <span title={t.note ?? why}>{why}</span>}
-            aria-haspopup="dialog"
-            data-now={current || undefined}
-            end={
-              <>
-                {t.status === 'done' && t.changed_at && <time dateTime={t.changed_at}>{clockTime(t.changed_at)}</time>}
-                <span className="sr-only">
-                  {`, ${current ? 'now' : t.status === 'in_progress' ? 'in progress' : t.status === 'pending' ? 'to do' : t.status}${who ? `, by ${who}` : ''}. Show its detail`}
-                </span>
-              </>
-            }
-            onClick={(e) => openReader('list', e.currentTarget, t.id)}
-          >
-            <span className={runs ? 'font-semibold' : t.status === 'done' ? 'text-muted' : undefined}>{t.title}</span>
-          </Row>
-        </li>
-      );
-    };
     return (
       <section ref={section} data-work-section="todos" aria-label={title} className={SECTION}>
         <Head label={title} right={counts.total ? `${counts.done ?? 0} of ${counts.total}` : undefined} />
-        {done.length > 0 && (
-          <KeptFold label={`${done.length} done`} mark={TODO_MARK.done} storageKey={`${sessionId}:done`}>
-            <ul className="flex flex-col">{done.map(row)}</ul>
-          </KeptFold>
+        {view && view.todos.length > 0 && (
+          <TaskList
+            label={title}
+            className="-mx-1.5"
+            tasks={[...done, ...open].map((t) => taskOf(t, working, waitsFor(t, view.todos, failures)))}
+            open={doneOpen}
+            onOpenChange={setDoneOpen}
+            onOpen={(id, row) => openReader('list', row, id)}
+            opens="dialog"
+          />
         )}
-        {open.length > 0 && <ul className="flex flex-col">{open.map(row)}</ul>}
         {open.length > 0 && !working && (
           <p className="py-0.5 pl-5.5 text-meta text-muted">Not finished when the turn ended</p>
         )}

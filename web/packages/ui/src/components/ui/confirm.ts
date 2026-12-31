@@ -32,7 +32,7 @@ if (typeof document !== 'undefined') {
  */
 export function rowAnchor(): Element | null {
   // A row's box holds its button and, beside it, its small ones.
-  return lastActivated?.closest(':has(> [data-task-row])') ?? lastActivated;
+  return lastActivated?.closest('li') ?? lastActivated;
 }
 
 /** The anchor of a confirmation without `useConfirm`: read as it opens, and kept through the exit. */

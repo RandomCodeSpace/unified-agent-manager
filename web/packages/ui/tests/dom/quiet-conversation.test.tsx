@@ -7,7 +7,7 @@ import { Transcript } from '../../src/components/Transcript';
 import { openAtTurn } from '../../src/lib/turnTarget';
 import * as data from '../../src/mock/data';
 import { openDetails, shownText, titleOf } from './details';
-import { openSearch, renderApp } from './render';
+import { liveLines, openSearch, renderApp } from './render';
 
 beforeEach(() => void vi.spyOn(api, 'receipts').mockResolvedValue({}));
 afterEach(() => vi.restoreAllMocks());
@@ -94,7 +94,7 @@ test('a message of the owner has one line for all that followed it, and only the
   ]);
   expect(lines()).toEqual(['11m · 6 subagents, 1 failed · 4 threads']);
   // The turn that runs has its live line in place of its line.
-  expect(document.querySelectorAll('[data-live-line]')).toHaveLength(1);
+  expect(liveLines()).toHaveLength(1);
   expect(screen.queryByRole('region', { name: /^Started thread/ })).toBeNull();
   // One press shows every turn, in order: why it began and how long it took, then its steps.
   openDetails();
@@ -107,7 +107,7 @@ test('a message of the owner has one line for all that followed it, and only the
   ]);
   expect(shownText(details('u1'))).toMatch(/^Your message · 10m/);
   // The step that says why a turn began is its head: nothing says it a second time.
-  const head = within(details('u4')).getAllByRole('listitem')[0];
+  const head = details('u4').querySelector<HTMLElement>('li.nd-work')!;
   expect(titleOf(head)).toMatch(/^Write the release notes finished: The notes are in /);
   expect(head.querySelector('.nd-work-time')!.textContent).toBe('18s');
   expect(within(details('u4')).getAllByText(/Write the release notes/)).toHaveLength(1);
@@ -139,9 +139,10 @@ test('the line sums the time that the turns worked and their files, not the time
   openDetails();
   const sums = screen.getAllByLabelText("This turn's waybill");
   expect(sums.map((el) => el.querySelector('dd')?.textContent)).toEqual([
+    expect.stringMatching(/^1,?000 in · 100 out/),
+    expect.stringMatching(/^1,?000 in · 100 out/),
+    // The sum of both, under them.
     expect.stringMatching(/^2,?000 in · 200 out/),
-    expect.stringMatching(/^1,?000 in · 100 out/),
-    expect.stringMatching(/^1,?000 in · 100 out/),
   ]);
 });
 
@@ -415,9 +416,9 @@ test('a turn counts in one block only when the record of a message between two b
   expect(lines()).toEqual(['20s · Notes finished', '20s · Docs finished']);
   openDetails();
   expect(screen.getAllByLabelText("This turn's waybill").map((el) => /· (\d+) out/.exec(el.textContent)?.[1])).toEqual([
+    '100',
+    '100',
     '200',
-    '100',
-    '100',
     '100',
     '100',
   ]);

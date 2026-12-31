@@ -1,4 +1,4 @@
-import { SharedMenu, useMenu } from '@nodaic/ui';
+import { Code, SharedMenu, Text, useMenu } from '@nodaic/ui';
 import { Step } from '@nodaic/chat';
 import {
   BookOpen,
@@ -19,9 +19,18 @@ import {
   Workflow,
   type LucideIcon,
 } from 'lucide-react';
-import { memo, useContext } from 'react';
+import { memo, useContext, type ReactNode } from 'react';
 import type { Interaction, Item } from '../../api';
-import { agentIdOf, callState, callTook, callWords, saidResult, type StepIcon } from '../../lib/transcript';
+import {
+  agentIdOf,
+  callState,
+  callWords,
+  saidResult,
+  waitedWords,
+  workOf,
+  type StepIcon,
+  type StepWords,
+} from '../../lib/transcript';
 import { openCall } from '../../lib/turnState';
 import { FileLink } from '../common';
 import { BodyNotice, useDisclosure, useItemBody } from '../Details';
@@ -31,7 +40,7 @@ import { Button } from '../ui/button';
 import { ActionItems } from '../ui/actions';
 import { UamTool } from '../ui/uam';
 import { ChildCard } from './childThread';
-import { StepClock, resultOf } from './row';
+import { StepTime, resultOf, useStepPlace } from './row';
 import { StartedThreads } from './shared';
 import { NativeEdits, ToolDetails, ToolImages, toolProgress, useToolActions } from './tools';
 
@@ -54,6 +63,40 @@ const STEP_ICONS: Record<StepIcon, LucideIcon> = {
   subagent: Workflow,
 };
 
+/** Their label is a sentence or a title, not something that was done with a thing. */
+const IN_WORDS: readonly StepIcon[] = ['question', 'intent', 'subagent'];
+/** What they were done with is a command, a pattern, a path or an address. */
+const WITH_CODE: readonly StepIcon[] = ['command', 'search', 'find', 'fetch', 'read', 'image', 'edit', 'create'];
+
+/** "Ran go test ./..." as what was done, which the eye finds first, and with what. `file`: its name is a link beside it. */
+function titleOf(words: StepWords, running: boolean, file?: string): { subject?: ReactNode; title: ReactNode } {
+  const { label, icon, agent, uam, intent } = words;
+  if (intent)
+    return {
+      title: (
+        <Text as="span" tone="neutral">
+          {label}
+        </Text>
+      ),
+    };
+  if (agent) return { subject: label, title: <SubagentTag id={agent.id} name={agent.name} still /> };
+  if (uam)
+    return {
+      // In the line, and not a box of its own: its words stand on the line of the words after it.
+      subject: <UamTool className="inline! [&>svg]:mr-1" name={uam.name} word={uam.word} running={running} />,
+      title: file ? null : uam.arg || null,
+    };
+  if (IN_WORDS.includes(icon)) return { title: label };
+  const said = file ? label.slice(0, -file.split('/').pop()!.length).trimEnd() : label;
+  const at = said.indexOf(' ');
+  if (at < 0) return { subject: said, title: null };
+  const what = said.slice(at + 1).replace(/^· /, '');
+  // A pattern without its quotation marks: as code it needs none. "The web for “x”" are words.
+  const pattern = /^“(.*)”$/s.exec(what)?.[1];
+  const code = icon === 'search' ? pattern : WITH_CODE.includes(icon) && what;
+  return { subject: said.slice(0, at), title: code ? <Code>{code}</Code> : what };
+}
+
 /**
  * One call as a step (DESIGN.md steps): "Ran go test ./...", its result words and its time. While it runs its newest
  * output line stands under it. It opens onto its input and output, its edits by file and its images. A file that it
@@ -64,15 +107,15 @@ export const ToolRow = memo(function ToolRow({
   live,
   sessionId,
   approvals,
-  clock = false,
+  placed = false,
   className,
 }: {
   item: Item;
   live: boolean;
   sessionId?: string;
   approvals?: Interaction[];
-  /** It has a time of its own in the list: not one inside a run of the same kind. */
-  clock?: boolean;
+  /** It has a place of its own in the time of the list, by a clock or a bar. */
+  placed?: boolean;
   className?: string;
 }) {
   const [open, setOpen] = useDisclosure(`tool:${item.agent_id ?? ''}:${item.id}`);
@@ -87,11 +130,16 @@ export const ToolRow = memo(function ToolRow({
   const words = callWords(full ?? item, live, approvals, agent);
   const Icon = STEP_ICONS[words.icon];
   const state = callState(item, live, words);
+  const edits = words.icon === 'edit' || words.icon === 'create';
   // "Read redraw.go": the name is the file's link.
   const name = actions.file?.split('/').pop();
   const file = name && words.label.endsWith(` ${name}`) ? actions.file : undefined;
   const tail = running && !!t?.tail?.length;
   const progress = live && toolProgress(t);
+  const placeOf = useStepPlace();
+  const { work, waited } = workOf(item, approvals);
+  const waitedFor = work.to !== undefined && waitedWords(waited);
+  const result = [...saidResult(words), ...(waitedFor ? [{ text: waitedFor, tone: 'muted' as const }] : [])];
   return (
     <Step
       ref={attach}
@@ -99,32 +147,17 @@ export const ToolRow = memo(function ToolRow({
       className={className}
       state={state}
       icon={<Icon aria-hidden="true" />}
-      clock={clock ? !words.intent && <StepClock at={item.time} /> : undefined}
-      title={
-        words.agent ? (
-          <>
-            {words.label} · <SubagentTag id={words.agent.id} name={words.agent.name} still />
-          </>
-        ) : words.uam ? (
-          <>
-            {/* In the line, and not a box of its own: its words stand on the line of the words after it. */}
-            <UamTool
-              className="inline! [&>svg]:mr-1"
-              name={words.uam.name}
-              word={words.uam.word}
-              running={state === 'running'}
-            />
-            {words.uam.arg && !file && ` · ${words.uam.arg}`}
-          </>
-        ) : file ? (
-          words.label.slice(0, -name!.length).trimEnd()
-        ) : (
-          words.label
-        )
-      }
+      {...(placed && placeOf(item.time, { ...work, state }, edits && state === 'done' ? 'success' : undefined))}
+      {...titleOf(words, state === 'running', file)}
       control={file && <FileLink path={file} />}
-      {...resultOf(saidResult(words))}
-      time={!running && callTook(item, approvals)}
+      {...resultOf(result)}
+      time={
+        <StepTime
+          start={item.time}
+          ms={work.took}
+          since={running ? new Date(Date.parse(item.time) + waited).toISOString() : undefined}
+        />
+      }
       actions={
         <>
           <Button size="icon-sm" tone="neutral" aria-label={`Actions for ${actions.label}`} {...menu.button(item.id)}>

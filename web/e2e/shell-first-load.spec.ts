@@ -69,7 +69,7 @@ test('a Thread opened before its code is there shows a skeleton, then its reply 
   await expect(threadState(page, 'Finished')).toBeVisible();
   const { answer } = await hold(page);
   await openHome(page);
-  await page.locator(`button[data-task-row="${url.split('#task=')[1]}"]`).click();
+  await page.locator(`button[data-key="${url.split('#task=')[1]}"]`).click();
   await expect(page.getByLabel('Loading conversation')).toBeVisible();
   await expect(conversation(page)).toHaveCount(0);
   answer();
@@ -150,7 +150,7 @@ test('another Thread is asked for by itself after one whose code did not load', 
   await expect(unloaded(page)).toBeVisible();
   await mark();
   await page.unroute(THREAD_CODE);
-  await page.locator(`button[data-task-row="${one}"]`).click();
+  await page.locator(`button[data-key="${one}"]`).click();
   await expect(conversation(page).getByText('One is said.')).toBeVisible();
   expect(await same()).toBe(true);
 });

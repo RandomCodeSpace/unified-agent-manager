@@ -1,5 +1,5 @@
 import { Duration } from '@nodaic/ui';
-import { createContext, useContext, useState, type ReactNode } from 'react';
+import { createContext, useContext, useLayoutEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { SessionDetail, TurnTiming } from '../../api';
 import { cn } from '../../lib/cn';
 import { stepWords, uamCallParts, uamCallText, uamToolWord } from '../../lib/transcript';
@@ -22,38 +22,95 @@ const LiveNowContext = createContext<LiveNow | null>(null);
 /** What the turn waits for from the owner ("Needs permission"), else null. Apart, because a turn's line needs only this. */
 const LiveWaitContext = createContext<string | null>(null);
 
-/**
- * Where the live line stands: the row directly over the message field (TaskDock), so it has one place however long the
- * conversation is and wherever the reader is in it. Without a place it stands where its turn is.
- */
-export const LivePlace = createContext<HTMLElement | null>(null);
-
-/** A new place for the live line, for the dock to show. Made once, so the line comes to it without another draw of the thread. */
-export function useLivePlace(): HTMLElement {
-  const [place] = useState(() => {
-    const el = document.createElement('div');
-    el.className = 'min-w-0 empty:hidden max-sm:basis-full';
-    return el;
-  });
-  return place;
+/** What the message field has of the running turn. */
+interface Docked {
+  now: LiveNow | null;
+  /** Whether its steps are open. Null: the turn has none yet. */
+  open: boolean | null;
+  /** Where its steps are drawn while they are open: on the sheet of the field, over the live line. */
+  sheet: HTMLElement | null;
 }
 
-export function LiveStep({
-  now,
-  place,
-  children,
-}: Readonly<{
-  now: LiveNow | null;
-  /** Without it, the place around it stays. */ place?: HTMLElement;
-  children: ReactNode;
-}>) {
-  const around = useContext(LivePlace);
+/**
+ * The live line of what the pane shows, for the message field, which has it as its top edge: it has one place however
+ * long the conversation is and wherever the reader is in it. It stays outside React, so a new step draws only the field.
+ * The turn on screen draws its own steps on the sheet that the field opens.
+ */
+export interface LiveDock {
+  get: () => Docked;
+  subscribe: (changed: () => void) => () => void;
+  say: (now: LiveNow | null) => void;
+  /** The turn on screen says whether its steps are open and how they open; returns how to take that back. */
+  offerSteps: (open: boolean, setOpen: (open: boolean) => void) => () => void;
+  openSteps: (open: boolean) => void;
+  setSheet: (sheet: HTMLElement | null) => void;
+}
+
+function createLiveDock(): LiveDock {
+  let docked: Docked = { now: null, open: null, sheet: null };
+  let offer: { setOpen: (open: boolean) => void } | undefined;
+  const watchers = new Set<() => void>();
+  const change = (next: Partial<Docked>) => {
+    docked = { ...docked, ...next };
+    for (const changed of watchers) changed();
+  };
+  return {
+    get: () => docked,
+    subscribe: (changed) => {
+      watchers.add(changed);
+      return () => void watchers.delete(changed);
+    },
+    say: (now) => {
+      if (!sameLiveNow(docked.now, now)) change({ now });
+    },
+    offerSteps: (isOpen, setOpen) => {
+      const own = { setOpen };
+      offer = own;
+      if (docked.open !== isOpen) change({ open: isOpen });
+      return () => {
+        // When only `isOpen` changed, the turn offers them again in the same moment.
+        queueMicrotask(() => {
+          if (offer !== own) return;
+          offer = undefined;
+          change({ open: null });
+        });
+      };
+    },
+    openSteps: (isOpen) => offer?.setOpen(isOpen),
+    setSheet: (sheet) => {
+      if (docked.sheet !== sheet) change({ sheet });
+    },
+  };
+}
+
+/** Where the live line goes. Without it (a turn in a panel), the line stands where its turn is. */
+export const LivePlace = createContext<LiveDock | null>(null);
+
+export const useLiveDock = (): LiveDock => useState(createLiveDock)[0];
+
+/** What the dock has now. */
+export const useDocked = (dock: LiveDock) => useSyncExternalStore(dock.subscribe, dock.get, dock.get);
+
+const NO_SUBSCRIBE = () => () => {};
+/** Where a turn in the dock draws its open steps. */
+export function useLiveSheet(dock: LiveDock | null) {
+  const get = () => dock?.get().sheet ?? null;
+  return useSyncExternalStore(dock?.subscribe ?? NO_SUBSCRIBE, get, get);
+}
+
+/** Says the step to the message field while this part is on screen. */
+export function useSaysLive(now: LiveNow | null) {
+  const dock = useContext(LivePlace);
+  useLayoutEffect(() => dock?.say(now), [dock, now]);
+  useLayoutEffect(() => () => dock?.say(null), [dock]);
+}
+
+export function LiveStep({ now, children }: Readonly<{ now: LiveNow | null; children: ReactNode }>) {
+  useSaysLive(now);
   return (
-    <LivePlace value={place ?? around}>
-      <LiveNowContext value={now}>
-        <LiveWaitContext value={now?.tone === 'attention' ? now.verb : null}>{children}</LiveWaitContext>
-      </LiveNowContext>
-    </LivePlace>
+    <LiveNowContext value={now}>
+      <LiveWaitContext value={now?.tone === 'attention' ? now.verb : null}>{children}</LiveWaitContext>
+    </LiveNowContext>
   );
 }
 

@@ -16,7 +16,7 @@ function withFailed(change: (task: ReturnType<typeof data.seed>['tasks'][number]
   vi.spyOn(data, 'seed').mockReturnValue(state);
 }
 
-const row = () => document.querySelector<HTMLElement>('nav[aria-label="Threads"] [data-task-row="t4"]')!;
+const row = () => document.querySelector<HTMLElement>('nav[aria-label="Threads"] [data-key="t4"]')!;
 /** The end line of the turn whose cause the notice above it says: its details hold what the provider said. */
 const endLine = (word = 'Failed') => {
   const cause = log().getByText(
@@ -211,12 +211,13 @@ test('while UAM retries by itself nothing reads as an error: the row, the header
   const word = within(head).getByText('Retrying');
   expect(word.title).toBe('Rate limit reached');
   expect(toneOf(word)).toBe('warning');
-  expect(toneOf(within(row()).getByText('Retrying'))).toBe('warning');
+  // It goes on by itself, so its row asks for nothing.
+  expect(row().dataset.tone).toBeUndefined();
+  expect(within(row()).getByText('Retrying: Rate limit reached')).toBeTruthy();
   // Red is for what is lost.
   for (const el of [line, end, head, row()]) expect(el.querySelector('.text-error, [data-tone="danger"]')).toBeNull();
   await user.click(within(end).getByRole('button', { name: /this turn's details$/ }));
-  const details = end.querySelector<HTMLElement>('[data-turn-details]')!;
-  expect(within(details).getByText('429 too many requests')).toBeTruthy();
+  expect(within(end).getByText('429 too many requests')).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Resend last prompt' })).toBeNull();
 });
 

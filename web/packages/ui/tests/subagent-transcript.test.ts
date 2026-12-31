@@ -29,6 +29,7 @@ import * as newsLib from '../src/lib/transcript/news.ts';
 import * as notesLib from '../src/lib/transcript/notes.ts';
 import * as turnsLib from '../src/lib/transcript/turns.ts';
 import * as viewsLib from '../src/lib/transcript/views.ts';
+import * as stepScaleLib from '../src/state/stepScale.ts';
 
 // Render the real transcript component with local UI shells and no browser or data reads.
 const require = createRequire(import.meta.url);
@@ -86,6 +87,7 @@ const modules = {
   '../lib/transcript/notes': notesLib,
   '../lib/transcript/turns': turnsLib,
   '../lib/transcript/views': viewsLib,
+  '../state/stepScale': stepScaleLib,
   '../lib/subagents': subagentsLib,
   '../lib/filePaths': filePathsLib,
   '../lib/receipts': receiptsLib,
@@ -406,7 +408,7 @@ test('same-ID main and child turns keep disclosure state and DOM targets indepen
   }
 });
 
-test("a reply's subagents are a chip in its details, which opens the strip sheet on its reply; no live rows", () => {
+test("a reply's subagents are one step and a chip in its details, which opens the sheet of its agents; no live view", () => {
   const task = (id, description) => ({
     id,
     kind: 'tool',
@@ -446,8 +448,9 @@ test("a reply's subagents are a chip in its details, which opens the strip sheet
   try {
     const open = draw(false);
     assert.match(open, /data-reply-key="request1"[^>]*>CHIP RUNNING_AGENT,SETTLED_AGENT OF 2</);
-    // No list unfolds under the line: the chip opens the strip's sheet instead.
-    assert.doesNotMatch(open, /item-call|LIVE/);
+    // The step names those that started together. What they do is in the sheet that the chip opens.
+    assert.match(open, /Started 2 agents<\/span> RUNNING_AGENT, SETTLED_AGENT/);
+    assert.doesNotMatch(open, /LIVE/);
   } finally {
     expanded = false;
   }

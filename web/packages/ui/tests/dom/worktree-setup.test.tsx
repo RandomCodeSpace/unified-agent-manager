@@ -66,18 +66,17 @@ test('Settings has a setup command for each Project that can have a worktree, of
 
 test('while the setup runs, the live line says so with its time, the message waits for it, and Stop is there', async () => {
   const { task, mock } = await openSettingUp();
-  const line = (await screen.findByText('Setting up the worktree', { ignore: '[role=status]' })).closest(
-    '[data-live-line]',
-  )!;
-  expect(line.textContent).toMatch(/1[2-9]s/);
-  expect(liveLines()).toEqual([line]);
+  await waitFor(() => expect(liveLines()).toHaveLength(1));
+  const [line] = liveLines();
+  expect(line!.textContent).toMatch(/^Setting up the worktree/);
+  expect(line!.textContent).toMatch(/1[2-9]s/);
   expect(await screen.findByText('Sent after the setup')).toBeTruthy();
   expect(screen.getByTitle('Add dark mode')).toBeTruthy();
   expect(within(composer().form!).getByRole('button', { name: /^Stop/ })).toBeTruthy();
   // It ends: the line goes with it.
   Object.assign(task, { state: 'working', setup_started_at: undefined });
   mock.broadcast('session', { session: task });
-  await waitFor(() => expect(screen.queryByText('Setting up the worktree')).toBeNull());
+  await waitFor(() => expect(screen.queryAllByText(/Setting up the worktree/)).toEqual([]));
 });
 
 test('a message sent while the setup runs waits behind the first, with one Send and no turn to join', async () => {

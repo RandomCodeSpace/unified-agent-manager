@@ -153,12 +153,16 @@ export function readDraft(key: string): Draft | null {
 /** Whether each key holds unsent text or files, for the sidebar's marks: read from the storage once, then kept, only while watched. */
 const unsent = new Map<string, boolean>();
 const watchers = new Set<() => void>();
+/** `hasDraft` as one value, which is a new one each time that it changed for a Thread, while somebody watches. */
+let drafts = { has: hasDraft };
+export const knownDrafts = () => drafts;
 const holds = (d: Draft | null): d is Draft => !!d && !draftEmpty({ ...d, settings: undefined });
 /** Tells the watchers when `key` starts or stops holding something, not on each write. */
 function note(key: string, has = holds(stored(key))) {
   // Without a watcher nobody hears of another tab's writes either.
   if (!watchers.size || unsent.get(key) === has) return;
   unsent.set(key, has);
+  drafts = { has: hasDraft };
   for (const changed of watchers) changed();
 }
 

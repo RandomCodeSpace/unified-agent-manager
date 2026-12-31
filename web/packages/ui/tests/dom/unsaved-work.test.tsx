@@ -3,7 +3,7 @@ import { describe, expect, test } from 'vitest';
 import * as data from '../../src/mock/data';
 import { openTask, renderApp, sidebar, wide } from './render';
 
-const row = (id: string) => document.querySelector<HTMLElement>(`nav[aria-label="Threads"] [data-task-row="${id}"]`)!;
+const row = (id: string) => document.querySelector<HTMLElement>(`nav[aria-label="Threads"] [data-key="${id}"]`)!;
 
 describe("a Thread's own changes", () => {
   const st = data.seed();
@@ -35,7 +35,7 @@ describe("a Thread's own changes", () => {
     wide();
     await openTask(inP1.id);
     expect(
-      await screen.findByRole('button', { name: new RegExp(`^Changes .*\\b${mine} files?\\. Show them$`) }),
+      await screen.findByRole('button', { name: new RegExp(`^Changes ${mine} files?\\b.*Show them$`) }),
     ).toBeTruthy();
   });
 });

@@ -22,6 +22,7 @@ import {
 import type { PreviewTarget } from '../../src/lib/previewContext';
 import * as mockData from '../../src/mock/data';
 import {
+  COUNT,
   changedRow,
   composer,
   openChanges,
@@ -83,7 +84,7 @@ async function context(user: User) {
 test('one open thing is a tab beside Work; a second one goes after it, and each comes back as it was', async () => {
   wide();
   const { user } = await openTask('t1');
-  await openChanges(user, /^Changes .*3 files\. Show them$/);
+  await openChanges(user, /^Changes 3 files\b.*Show them$/);
   await screen.findByRole('complementary', { name: 'Changes' });
   expect(tabs()).toEqual(['Work', 'Changes']);
   expect(front()).toBe('Changes');
@@ -206,7 +207,7 @@ test('what opens from the work column stands beside what was open; its button go
     await user.hover(button);
     await screen.findByText(text);
   };
-  await openChanges(user, /^Changes .*3 files\. Show them$/);
+  await openChanges(user, /^Changes 3 files\b.*Show them$/);
   await screen.findByRole('complementary', { name: 'Changes' });
   expect(columnShown()).toBe(false);
   await user.click(button);
@@ -231,9 +232,9 @@ test('what opens from the work column stands beside what was open; its button go
   expect(front()).toMatch(/^go test/);
   expect(document.activeElement).toBe(button);
   // The count line shows the column too; the same thing from there comes to the front.
-  await user.click(await screen.findByRole('button', { name: /^Changes, .*Show them$/ }));
+  await user.click(await screen.findByRole('button', { name: COUNT.changes }));
   expect(columnShown()).toBe(true);
-  await user.click(workColumn().getByRole('button', { name: /^Changes .*3 files\. Show them$/ }));
+  await user.click(workColumn().getByRole('button', { name: /^Changes 3 files\b.*Show them$/ }));
   expect(tabs()).toHaveLength(3);
   expect(front()).toBe('Changes');
   // With the last tab the column is back, and its button closes it as before.
@@ -334,7 +335,7 @@ test('a closed column is a tab beside open panels all the same, and stays closed
   await user.click(button);
   expect(front()).toBe('redraw_test.go');
   // The count line brings the tab to the front too.
-  await user.click(await screen.findByRole('button', { name: /^Changes, .*Show them$/ }));
+  await user.click(await screen.findByRole('button', { name: COUNT.changes }));
   expect(front()).toBe('Work');
   await user.click(within(work()).getByRole('button', { name: 'Close all tabs' }));
   await waitFor(() => expect(rows()).toBeNull());
@@ -472,7 +473,7 @@ test('a narrow window has no tabs: the last sheet shows, and it closes alone', a
   await openWork(user);
   await screen.findByRole('dialog', { name: 'Work' });
   expect(tabs()).toEqual([]);
-  await user.click(workColumn().getByRole('button', { name: /^Changes .*3 files\. Show them$/ }));
+  await user.click(workColumn().getByRole('button', { name: /^Changes 3 files\b.*Show them$/ }));
   const changes = within(await screen.findByRole('dialog', { name: 'Changes' }));
   await user.click(await changes.findByRole('button', { name: 'Open .github/workflows/ci.yml' }));
   const file = await screen.findByRole('dialog', { name: 'Preview ci.yml' });

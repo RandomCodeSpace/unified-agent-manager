@@ -122,7 +122,7 @@ test('a shell-written file reads Session tracking and cannot be reverted; outsid
   // Changed outside the Thread, after its turn.
   fs.appendFileSync(path.join(workdir, 'outside.txt'), 'x\n');
 
-  await page.getByRole('button', { name: /^Changes .*2 files ?\. Show them$/ }).click();
+  await page.getByRole('button', { name: /^Changes 2 files\b.*Show them$/ }).click();
   const panel = await changesPanel(page);
   await panel.getByRole('button', { name: 'Refresh' }).click();
   await expect(changeRow(panel, 'shell.txt')).toContainText('Session tracking');
@@ -178,7 +178,7 @@ test('a file the Thread committed stays in Changes, and the filters split commit
   expect(git(workdir, 'log', '-1', '--format=%s')).toBe('feat: add c1');
   expect(git(workdir, 'status', '--porcelain')).toBe('?? c2.txt');
 
-  await page.getByRole('button', { name: /^Changes .*2 files ?\. Show them$/ }).click();
+  await page.getByRole('button', { name: /^Changes 2 files\b.*Show them$/ }).click();
   const panel = await changesPanel(page);
   const files = panel.getByRole('navigation', { name: 'Changed files' }).getByRole('button');
   const show = panel.getByRole('radiogroup', { name: 'Show files' });

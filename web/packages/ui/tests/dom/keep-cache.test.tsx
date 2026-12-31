@@ -7,7 +7,7 @@ import { api, type Item } from '../../src/api';
 import { Transcript } from '../../src/components/Transcript';
 import * as data from '../../src/mock/data';
 import { openDetails, shownText, titleOf } from './details';
-import { composer, renderApp } from './render';
+import { composer, liveLines, renderApp } from './render';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -52,10 +52,8 @@ test('the notes are one line with their number, and the page around them is as i
   const [first, , second] = lines();
   expect(first.closest('[data-reply]')?.textContent).toContain('Both are back');
   expect(second.closest('[data-reply]')?.textContent).toContain('One more subagent looks at the test helpers.');
-  expect(second.closest('li')?.textContent).toMatch(/^\d{1,2}:\d\d/);
-  expect(second.compareDocumentPosition(document.querySelector('[data-live-line]')!)).toBe(
-    Node.DOCUMENT_POSITION_FOLLOWING,
-  );
+  expect(second.closest('li')!.querySelector('.nd-lane')).toBeTruthy();
+  expect(second.compareDocumentPosition(liveLines()[0])).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
 });
 
 test('a note that arrives is no news: the last reply stays the one with a suggested answer, and nothing is announced', async () => {

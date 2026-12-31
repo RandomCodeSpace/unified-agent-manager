@@ -3,7 +3,7 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { expect, onTestFinished, test, vi } from 'vitest';
 import { api } from '../../src/api';
-import { isFilled, isRed } from './look';
+import { isBehind, isFilled, isRed } from './look';
 import { openMenu, openTask, renderApp } from './render';
 
 const openPage = (user: ReturnType<typeof renderApp>['user'], label: string) =>
@@ -12,7 +12,7 @@ const openPage = (user: ReturnType<typeof renderApp>['user'], label: string) =>
 const redButtons = () =>
   screen
     .getAllByRole('button')
-    .filter(isRed)
+    .filter((b) => isRed(b) && !isBehind(b))
     .map((b) => b.getAttribute('aria-label') ?? b.textContent);
 
 test('Permissions: a button that removes, unlinks or signs out is not red until its confirm step', async () => {

@@ -13,7 +13,7 @@ import { PHONE } from '../../src/lib/phone';
 import type { SessionSummary } from '../../src/api';
 import * as data from '../../src/mock/data';
 import { joinedWords } from './look';
-import { menuWords, openMenu, openSubmenu, openTask, sidebar, taskRow, wide, type User } from './render';
+import { COUNT, menuWords, openMenu, openSubmenu, openTask, sidebar, taskRow, wide, type User } from './render';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -64,7 +64,7 @@ test('the row of the sidebar has the same menu, without what only the open threa
   wide();
   await openTask('t3');
   await sidebar();
-  fireEvent.contextMenu(document.querySelector('[data-task-row="t3"]')!);
+  fireEvent.contextMenu(document.querySelector('[data-key="t3"]')!);
   expect(rows(within(await screen.findByRole('menu')))).toEqual([
     'Pin',
     'Rename',
@@ -109,7 +109,7 @@ test('on a phone the menu always has what the work column holds: the row above t
   seed('t20', { artifacts: 2 });
   const { user } = await openTask('t20');
   // That row opens the same things here.
-  await screen.findByRole('button', { name: /^Links\b.*Show the checks and links$/ });
+  await screen.findByRole('button', { name: COUNT.links });
   const menu = await openMenu(user, 'Thread actions');
   expect(menu.getByRole('menuitem', { name: 'Published pages 2' })).toBeTruthy();
   // Within each part; the parts themselves are flex boxes, which a browser reads apart.
@@ -234,12 +234,12 @@ test('the row of the sidebar suggests a title in its own field', async () => {
   wide();
   const { user } = await openTask('t10');
   await sidebar();
-  const row = document.querySelector<HTMLElement>('[data-task-row="t3"]')!;
+  const row = document.querySelector<HTMLElement>('[data-key="t3"]')!;
   fireEvent.contextMenu(row);
   await user.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name: 'Rename' }));
   const list = await sidebar();
   await user.click(await list.findByRole('button', { name: 'Suggest a title' }));
-  expect(list.queryByRole('textbox', { name: 'Thread name' })).toBeNull();
+  await waitFor(() => expect(list.queryByRole('textbox', { name: 'Thread name' })).toBeNull());
   await waitFor(() => expect(taskRow('t3')!.textContent).toContain('Regenerated title'), { timeout: 3000 });
 });
 
@@ -248,7 +248,7 @@ test('the row asks for no second title while one is written, and says why', asyn
   seed('t3', { title_pending: true });
   const { user } = await openTask('t10');
   await sidebar();
-  fireEvent.contextMenu(document.querySelector<HTMLElement>('[data-task-row="t3"]')!);
+  fireEvent.contextMenu(document.querySelector<HTMLElement>('[data-key="t3"]')!);
   await user.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name: 'Rename' }));
   const suggest = await (await sidebar()).findByRole('button', { name: 'Suggest a title' });
   expect(suggest.getAttribute('aria-disabled') ?? suggest.getAttribute('disabled')).not.toBeNull();
@@ -308,6 +308,7 @@ test.each<[string, Partial<SessionSummary>, boolean]>([
   seed('t3', over);
   await openTask('t3');
   const bar = within(document.querySelector<HTMLElement>('main header')!);
-  expect(bar.getByText(word, { exact: false })).toBeTruthy();
+  // A thread at work says it only in the name of the bar: the live line shows it.
+  expect(bar.getByRole('group', { name: new RegExp(`^State: ${word}`) })).toBeTruthy();
   expect(!!bar.queryByRole('button', { name: new RegExp(word) })).toBe(button);
 });

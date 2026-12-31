@@ -489,7 +489,7 @@ test('in the dark theme a published page does not flash white, and one with ligh
   await card.getByRole('button', { name: 'Open Light page' }).click();
   const panel = page.getByRole('complementary', { name: 'Preview Light page' });
   // Before the page is there, its frame has the colour of the panel.
-  await expect(panel.locator('iframe')).toHaveCSS('background-color', 'rgb(28, 26, 23)');
+  await expect(panel.locator('iframe')).toHaveCSS('background-color', 'rgb(33, 31, 27)');
   pages.open();
   const view = panel.locator('iframe').contentFrame();
   await expect(view.getByRole('heading', { name: 'Light page' })).toBeVisible();

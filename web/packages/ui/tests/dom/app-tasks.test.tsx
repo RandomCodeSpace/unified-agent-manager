@@ -1,9 +1,9 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
-import { api, ApiError, readOnly } from '../../src/api';
+import { api, ApiError } from '../../src/api';
 import * as data from '../../src/mock/data';
 import { keysTaken } from '../../src/lib/overlays';
-import { closeConversation, fill, openTool, renderApp, sidebar, suggestTitle, checked, rowAction } from './render';
+import { closeConversation, fill, openTool, renderApp, sidebar, suggestTitle, checked, rowActions } from './render';
 
 const header = () => document.querySelector<HTMLElement>('main h1') ?? screen.getByRole('heading', { level: 1 });
 
@@ -345,7 +345,7 @@ describe('task lifecycle', () => {
         await api.rename('t3', 'Name changed elsewhere');
       });
       await waitFor(() =>
-        expect(document.querySelector('[data-task-row="t3"]')?.textContent).toContain('Name changed elsewhere'),
+        expect(document.querySelector('[data-key="t3"]')?.textContent).toContain('Name changed elsewhere'),
       );
       expect(input).toHaveProperty('value', 'Doctor: add terminal line');
       fetch.mockClear();
@@ -412,7 +412,7 @@ describe('task lifecycle', () => {
       await api.stage('t3', 'archive', { force: true });
       await api.deleteSession('t3');
     });
-    await waitFor(() => expect(document.querySelector('[data-task-row="t3"]')).toBeNull());
+    await waitFor(() => expect(document.querySelector('[data-key="t3"]')).toBeNull());
     // Longer than the mock takes to make the title.
     await act(() => new Promise((done) => setTimeout(done, 1600)));
     expect(screen.queryByRole('dialog', { name: /^Title/ })).toBeNull();
@@ -450,7 +450,7 @@ describe('task lifecycle', () => {
         .getByRole('menuitem', { name: /^Settle/ })
         .getAttribute('aria-disabled'),
     ).toBe('true');
-    expect(rowAction('t1', /^Settle /)).toBeNull();
+    expect(await rowActions(user, 't1')).not.toContain('Settle');
     // Settle and Archive are disabled for the same reason: the menu says it in a few words, a resting pointer and a
     // screen reader get the sentence.
     for (const name of ['Settle when it is done', 'Archive']) {
@@ -483,12 +483,12 @@ describe('task lifecycle', () => {
           })
           .getAttribute('aria-disabled'),
       ).toBe('true');
-    expect(rowAction('t3', /^Settle /)).toBeNull();
+    expect(await rowActions(user, 't3')).not.toContain('Settle');
   });
 });
 
 describe('phone drawer', () => {
-  test('mounts its first rows while closed once the page is idle, the rest once open, then keeps the list while closed: skipped, out of reach and unread', async () => {
+  test('mounts its rows while closed once the page is idle, then keeps the list while closed: skipped, out of reach and unread', async () => {
     const width = window.innerWidth;
     onTestFinished(() => {
       window.innerWidth = width;
@@ -504,20 +504,15 @@ describe('phone drawer', () => {
     const { user } = renderApp();
     await screen.findByRole('heading', { level: 1, name: /^Needs you/ });
     const toggle = screen.getByRole('button', { name: /^Show sidebar/ });
-    // Once the page is idle the closed drawer mounts the rows that fill it, so the first opening only slides it in;
-    // the rest wait for it to open, or the opening would style and lay them all out at once.
-    const listed = () => document.querySelectorAll('ul[aria-label="Unsettled threads"] [data-task-row]').length;
+    // Once the page is idle the closed drawer mounts the rows near the view, so the first opening only slides it in.
+    const listed = () => document.querySelectorAll('ul[aria-label="Unsettled threads"] [data-key]').length;
     await waitFor(() => expect(listed()).toBeGreaterThan(0), { timeout: 3000 });
-    await new Promise((resolve) => setTimeout(resolve, 100));
-    expect(listed()).toBeLessThan(60);
     await user.click(toggle);
     const drawer = await screen.findByRole('dialog', { name: 'Threads' });
-    const rows = () => drawer.querySelectorAll('ul[aria-label="Unsettled threads"] [data-task-row]').length;
-    await waitFor(() => expect(drawer.querySelectorAll('[data-task-row^="more-"]')).toHaveLength(60));
-    // Rows mount in batches of 16, so the clones can all be in before the last batch of the rest.
-    await waitFor(() => expect(rows()).toBe(state.tasks.filter((t) => !readOnly(t)).length));
+    const rows = () => drawer.querySelectorAll('ul[aria-label="Unsettled threads"] [data-key]').length;
+    // All of them are in the list; only the ones near the view are in the page.
+    await waitFor(() => expect(drawer.querySelectorAll('[data-key^="more-"]').length).toBeGreaterThan(10));
     const all = rows();
-    expect(all).toBeGreaterThan(60);
     expect(keysTaken()).toBe(true);
     await user.click(within(drawer).getByRole('button', { name: /^Hide sidebar/ }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Threads' })).toBeNull());

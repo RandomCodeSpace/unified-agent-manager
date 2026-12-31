@@ -25,6 +25,9 @@ import {
 import { type Kind } from '../../lib/attachments';
 import { isConstitution, splitSpecKit } from '../../lib/specKit';
 import { peerText } from '../../lib/transcript';
+import { sameData } from '../../lib/sameProps';
+import type { WorkCounts, WorkSection } from '../StatusLine';
+import type { LiveDock } from '../transcript/liveLine';
 import { sameOutsideTranscript } from '../../state/same';
 import { type Pending } from '../Attachments';
 import { type CommandOutput } from '../CommandOutput';
@@ -306,6 +309,12 @@ export interface ComposerProps {
   waiting?: boolean;
   /** The feature the Thread builds with Spec Kit, when it has one. */
   spec?: SpecFeature | null;
+  /** What the turn does now, for the live head of the field; absent for a new Task. */
+  liveDock?: LiveDock;
+  /** What the live head counts where the work column is not on screen. */
+  counts?: WorkCounts;
+  /** Opens the work column, or its sheet, at a section. */
+  onOpenSection?: (section: WorkSection) => void;
 }
 
 /**
@@ -333,7 +342,10 @@ export function sameComposerProps(a: ComposerProps, b: ComposerProps): boolean {
     a.onSent !== b.onSent ||
     a.fill !== b.fill ||
     a.spec !== b.spec ||
-    a.waiting !== b.waiting
+    a.waiting !== b.waiting ||
+    a.liveDock !== b.liveDock ||
+    a.onOpenSection !== b.onOpenSection ||
+    !sameData(a.counts, b.counts)
   )
     return false;
   if (a.session === b.session) return true;

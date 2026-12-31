@@ -1,12 +1,12 @@
 import { TurnLine } from '@nodaic/chat';
 import { Text } from '@nodaic/ui';
 import { ChevronRight, ChevronUp } from 'lucide-react';
-import { memo, use, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { memo, use, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type { Item, Subagent, TurnTiming } from '../../api';
 import { cn } from '../../lib/cn';
 import { checkReceipt } from '../../lib/receipts';
-import { endsOf, type Entry, type TurnSummary } from '../../lib/transcript';
+import { endsOf, type Entry } from '../../lib/transcript';
 import { beganWords, threadName, threadWords, type ThreadNews } from '../../lib/transcript/news';
 import {
   earlyEnd,
@@ -32,7 +32,7 @@ import { TurnWaybill } from '../TurnWaybill';
 import { Button } from '../ui/button';
 import { uamText } from '../ui/uam';
 import { Early, earlyState } from './earlyEnd';
-import { LiveDetail, LiveDoing, LivePlace, LiveTime, useLiveState } from './liveLine';
+import { LiveDetail, LiveDoing, LivePlace, LiveTime, useLiveSheet, useLiveState } from './liveLine';
 import { NO_SUBAGENTS } from './shared';
 import { Timeline } from './timeline';
 import { TurnFacts, hasFacts } from './turnFacts';
@@ -75,21 +75,6 @@ function lineWords(parts: ReactNode[], opens: string | false): { time: ReactNode
   };
 }
 
-const focusLine = (line: RefObject<HTMLElement | null>) =>
-  line.current?.querySelector('button')?.focus({ preventScroll: true });
-
-/** The live line leaves its place when the turn ends: the focus it had goes to the line that takes over in the conversation. */
-function KeepsFocus({ line, children }: Readonly<{ line: RefObject<HTMLElement | null>; children: ReactNode }>) {
-  useLayoutEffect(() => {
-    const live = line.current;
-    return () => {
-      if (!live?.contains(document.activeElement)) return;
-      requestAnimationFrame(() => focusLine(line));
-    };
-  }, [line]);
-  return children;
-}
-
 /** What a press on the line does, for a screen reader: the button that the line is has no other name. */
 const pressWords = (open: boolean, what: string) => `${open ? 'Hide' : 'Show'} ${what}`;
 
@@ -117,7 +102,7 @@ export const TurnHead = memo(
     working,
     timing,
     at,
-    summary,
+    hasSteps,
     entries,
     ctx,
     subagents = NO_SUBAGENTS,
@@ -161,7 +146,7 @@ export const TurnHead = memo(
     working: boolean;
     timing?: TurnTiming;
     /** When the turn ended: its recorded end, else its last reply's time. */ at?: string;
-    summary: TurnSummary;
+    hasSteps: boolean;
     entries: Entry[];
     ctx: StepContext;
     /** The subagents the reply spawned: a chip in the details that opens their list in the agents sheet. */ subagents?: Subagent[];
@@ -174,10 +159,13 @@ export const TurnHead = memo(
     const [open, setOpen] = useDisclosure(`${scope}:${scopedId}`);
     const liveState = useLiveState();
     const lineRef = useRef<HTMLDivElement>(null);
-    // While the turn runs its line stands over the message field, and its steps open here, at the end of the conversation.
+    // While the turn runs its line is the top edge of the message field, and its steps open over it, on the same sheet.
     const place = use(LivePlace);
     const docked = working && !inner ? place : null;
-    const stepsRef = useRef<HTMLDivElement>(null);
+    const sheet = useLiveSheet(docked);
+    // Apart from the details of the ended turn: those do not open by themselves when the turn ends.
+    const [openOver, setOpenOver] = useDisclosure(`live:${scope}:${scopedId}`);
+    useLayoutEffect(() => docked?.offerSteps(openOver, setOpenOver), [docked, openOver, setOpenOver]);
     const ledger = useReferenceLedger({
       id: `${scope}-${scopedId}`,
       sessionId: agentId ? undefined : ctx.sessionId,
@@ -229,12 +217,6 @@ export const TurnHead = memo(
       line?.focus({ preventScroll: true });
       setOpen(false);
     };
-    // The steps open right over the line, at the end of the conversation: a reader further up is taken there.
-    const openAtEnd = (next: boolean) => {
-      setOpen(next);
-      if (next) requestAnimationFrame(() => stepsRef.current?.scrollIntoView({ block: 'end' }));
-    };
-
     const elapsed = working ? null : lineDuration(timing);
     // Only a line that names another Thread follows the names in the list.
     const [thread, ...more] = threads;
@@ -246,7 +228,7 @@ export const TurnHead = memo(
     const news = !asked && thread && (counted || threadWords(thread, sessions));
     const details =
       !!children ||
-      summary.count > 0 ||
+      hasSteps ||
       subagents.length > 0 ||
       !!check ||
       !!ledger.summary ||
@@ -286,23 +268,27 @@ export const TurnHead = memo(
       ? early || outcome.files || contradicted.length > 0 || silent
       : says || early || outcome.files || details || outcome.actions;
     const told = {
-      summary,
       timing: working ? undefined : timing,
       at: working || inner ? undefined : at,
       entries,
       agent: !!agentId,
     };
     const left = !!check || !!todo || !!ledger.summary || subagents.length > 0 || !!outcome.chips;
-    const facts = (left || contradicted.length + unrecorded.length > 0 || hasFacts(told) || !inner) && (
-      <div data-turn-details="" className="flex flex-col gap-2 pb-2 text-caption text-muted empty:hidden">
+    // How the turn goes, before its steps.
+    const course = (route || ending?.detail) && (
+      <div className="flex flex-col gap-2 pb-2 text-caption text-muted">
         {route && <p title={route.hint}>{route.text}</p>}
-        {/* While the turn runs its files are not on a line yet: they open from here. */}
+        {ending?.detail && <p className="break-words whitespace-pre-wrap">{ending.detail}</p>}
+      </div>
+    );
+    const facts = (left || contradicted.length + unrecorded.length > 0 || hasFacts(told) || !inner) && (
+      <div data-turn-details="" className="flex flex-col gap-2 py-2 text-caption text-muted empty:hidden">
+        {/* A turn in a panel has no column beside it with its files. */}
         {working && !children && outcome.files && (
           <p className="flex items-center">
             <FilesPart {...outcome.files} />
           </p>
         )}
-        {ending?.detail && <p className="break-words whitespace-pre-wrap">{ending.detail}</p>}
         {children ? (
           <>
             {!working && timing?.output_tokens ? <TurnWaybill timing={timing} /> : null}
@@ -368,15 +354,21 @@ export const TurnHead = memo(
       'data-history-anchor': inner ? undefined : `turn-head-${id}`,
       'data-history-items': inner ? undefined : itemIds(entries),
     };
-    const detail = () => (
+    const work = () => (
       <>
-        {facts}
+        {course}
         {steps}
         {children && (
           <div id={timelineId} className="flex flex-col">
             {children}
           </div>
         )}
+      </>
+    );
+    const detail = () => (
+      <>
+        {work()}
+        {facts}
         <Button {...LINE_BUTTON} tone="neutral" onClick={collapse}>
           <ChevronUp aria-hidden="true" />
           Collapse
@@ -422,6 +414,8 @@ export const TurnHead = memo(
           entries={first ? [first, ...entries.filter((entry) => entry !== first)] : entries}
           ctx={ctx}
           agentId={agentId}
+          timing={timing}
+          empty={docked && <p className="text-caption text-muted">No steps yet.</p>}
           head={
             first && {
               time: elapsed,
@@ -442,20 +436,12 @@ export const TurnHead = memo(
         )}
       </>
     );
-    // Its steps are drawn here, not by the line, so it comes after them.
+    // Here only its place stays, for a jump to one of its steps.
     if (docked)
       line = (
-        <>
-          <div ref={stepsRef} {...where}>
-            {open && detail()}
-          </div>
-          {createPortal(
-            <KeepsFocus line={lineRef}>
-              <TurnLine {...live} data-steps-in={domId} detailPlace="elsewhere" onOpenChange={openAtEnd} />
-            </KeepsFocus>,
-            docked,
-          )}
-        </>
+        <div {...where} data-docked="">
+          {openOver && sheet && createPortal(work(), sheet)}
+        </div>
       );
     if (inner)
       return (
@@ -468,8 +454,9 @@ export const TurnHead = memo(
         >
           {!first && line}
           {outcome.reader}
-          {!first && facts}
+          {course}
           {steps}
+          {!first && facts}
         </div>
       );
     return (
@@ -488,8 +475,6 @@ export const TurnHead = memo(
   (a, b) =>
     sameProps(a, b, {
       entries: sameEntries,
-      // What it says, whatever it was counted from.
-      summary: sameData,
       subagents: (x = NO_SUBAGENTS, y = NO_SUBAGENTS) => sameList(x, y),
       early: sameData,
       threads: sameData,
@@ -536,7 +521,7 @@ export function TurnStatus({
         {liveState.state === 'waiting' && <LiveDetail />}
       </TurnLine>
     );
-    return place ? createPortal(line, place) : line;
+    return place ? null : line;
   }
   const early = earlyEnd(timing, ending);
   const elapsed = lineDuration(timing);

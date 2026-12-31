@@ -14,6 +14,7 @@ import {
   openMenu,
   openTask,
   openTool,
+  openWork,
   renderApp,
   withUam,
   wide,
@@ -398,6 +399,7 @@ describe('attachments', () => {
     expect(within(dialog).getByText('build.log')).toBeTruthy();
     await user.click(within(dialog).getByRole('button', { name: 'Cancel message' }));
     expect(await screen.findByText('1 waiting')).toBeTruthy();
+    // The list stays open for the next one.
     expect(screen.getByRole('button', { name: /^Edit waiting message: Then describe/ })).toBeTruthy();
   });
 
@@ -574,7 +576,7 @@ describe("background commands (the work column's Commands section)", () => {
 
   test("in a narrow window the question opens over the work column's sheet, which stays", async () => {
     const { user } = await openTask('t1');
-    await user.click(await screen.findByRole('button', { name: /^Commands/ }));
+    await openWork(user, 'commands');
     const commands = await section();
     await user.click(commands.getByRole('button', { name: STOP }));
     await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Cancel' }));

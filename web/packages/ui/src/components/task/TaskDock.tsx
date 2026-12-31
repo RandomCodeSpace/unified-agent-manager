@@ -1,4 +1,4 @@
-// The foot of the thread, below the conversation: what the turn does now, the counts of the work, the way to the next thread that
+// The foot of the thread, below the conversation: the counts of the work while no turn runs, the way to the next thread that
 // waits, schedules, why a jump did not land, a request that is out of view, and the composer (`children`).
 
 import { Note } from '@nodaic/ui';
@@ -11,6 +11,7 @@ import { Schedules } from '../Schedules';
 import { CountLine, type Line, type WorkCounts, type WorkSection } from '../StatusLine';
 import { WaitingLine } from '../WaitingLine';
 import { Button } from '../ui/button';
+import { useDocked, type LiveDock } from '../transcript/liveLine';
 import type { TaskHistory } from './useTaskHistory';
 
 const NO_WAITING: Interaction[] = [];
@@ -29,7 +30,7 @@ export function TaskDock({
   replied,
   onWork,
   onThread,
-  livePlace,
+  liveDock,
   children,
 }: Readonly<{
   session: SessionDetail;
@@ -48,21 +49,21 @@ export function TaskDock({
   replied: boolean;
   onWork: () => void;
   onThread: () => void;
-  /** Where the live line stands: the start of the row over the message field (LivePlace). */
-  livePlace: HTMLElement;
+  /** The live line, which the message field shows: while it is there, it has the counts too. */
+  liveDock: LiveDock;
   children: ReactNode;
 }>) {
+  const live = !!useDocked(liveDock).now;
   return (
     // A press here leaves the side panels open: the next message or command about them is typed here.
     <div onInput={onWork}>
-      {/* The row keeps its height when it is empty, so that the conversation does not move as its lines come and go. */}
-      <div className="flex min-h-8 items-center gap-2 pointer-coarse:min-h-11 max-sm:flex-wrap max-sm:has-data-next-thread:[&_[data-counts]]:hidden max-sm:has-data-status:[&_[data-next-thread]]:max-w-1/2">
-        <div ref={(el) => el?.append(livePlace)} className="contents" />
+      {/* Without a line of counts, the way to the next thread stands over the foot of the conversation, which does not move. */}
+      <div className="relative flex min-h-3 items-center gap-2 not-has-data-count-line:[&>[data-next-thread]]:absolute max-sm:flex-wrap max-sm:has-data-next-thread:[&_[data-counts]]:hidden max-sm:has-data-status:[&_[data-next-thread]]:max-w-1/2">
         <CountLine
           line={line}
           session={session}
           counts={counts}
-          showCounts={showCounts}
+          showCounts={showCounts && !live}
           hidden={countsHidden}
           error={history.locateError}
           onOpen={onOpenSection}

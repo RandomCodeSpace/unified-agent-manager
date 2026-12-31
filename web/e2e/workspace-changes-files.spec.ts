@@ -57,7 +57,7 @@ test('renamed, binary, oversized, deleted, glob-named and risky files each read 
   await expect(conversation(page).getByText('Every kind changed.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
 
-  await page.getByRole('button', { name: /^Changes .*11 files ?\. Show them$/ }).click();
+  await page.getByRole('button', { name: /^Changes 11 files\b.*Show them$/ }).click();
   const panel = await changesPanel(page);
   const files = panel.getByRole('navigation', { name: 'Changed files' }).getByRole('button');
   const row = (name: string) => changeRow(panel, name);
@@ -145,7 +145,7 @@ test('an open file reverts one hunk, Viewed and comments last over a reload, a f
   await expect(conversation(page).getByText('Edited two places.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
 
-  const open = page.getByRole('button', { name: /^Changes .*2 files ?\. Show them$/ });
+  const open = page.getByRole('button', { name: /^Changes 2 files\b.*Show them$/ });
   await open.click();
   let panel = await changesPanel(page);
   const card = (name: string) => changedFile(panel, name);
@@ -269,7 +269,7 @@ test("an edit call's recorded diff in the transcript shows 400 lines until Show 
   const created = conv
     .getByRole('listitem')
     .filter({ has: page.getByRole('link', { name: 'Open long.txt', exact: true }) });
-  await created.getByRole('button', { name: /\bCreated Done \+500\b/ }).click();
+  await created.getByRole('button', { name: /\bCreated Done 500 added \+500\b/ }).click();
   await created.getByRole('button', { name: 'Edited Done 500 added +500', exact: true }).click();
   const diff = conv.getByRole('region', { name: `Diff for ${file} +500` });
   // The limit counts added lines, excluding the hunk bar. Offscreen slices hold their lines in one cell.

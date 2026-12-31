@@ -3,7 +3,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import * as data from '../../src/mock/data';
 import { PHONE } from '../../src/lib/phone';
-import { composer, liveLines, openMenu, openTask, sidebar } from './render';
+import { composer, liveLines, openMenu, openTask, sidebar, taskRow } from './render';
 import { STATE_LABELS } from '../../src/components/common';
 
 afterEach(() => vi.restoreAllMocks());
@@ -51,13 +51,15 @@ test('a Thread held at its budget says Budget reached in the header, its sidebar
   expect(within(bar()).getByText('Budget reached')).toBeTruthy();
   expect(within(bar()).queryByText('Finished')).toBeNull();
   expect(bar().textContent).not.toContain('You can reply');
-  const row = (await sidebar()).getAllByRole('button', { name: /Chart this month's commits/ })[0];
-  // Shown on the row, not only read out: the glyph alone cannot say the Thread is held.
-  expect(within(row).getByText('Budget reached').classList.contains('sr-only')).toBe(false);
+  // Its row says it in quiet words after its Project: it asks for nothing.
+  await sidebar();
+  expect(taskRow('t-chart')!.querySelector('.nd-items-detail')!.textContent).toBe(
+    'unified-agent-manager, budget reached',
+  );
   await waitFor(() => expect(document.title).toContain("Chart this month's commits · Budget reached"));
 });
 
-test('a finished Thread whose queue waits for Resume says Queue paused on its sidebar row, before Budget reached, with no time', async () => {
+test('a finished Thread whose queue waits for Resume says queue paused on its sidebar row, before Budget reached', async () => {
   const state = data.seed();
   const task = state.tasks.find((t) => t.id === 't-chart')!;
   task.budget = { credits: 0.3, spent: 0.39, reached: true };
@@ -66,13 +68,10 @@ test('a finished Thread whose queue waits for Resume says Queue paused on its si
   task.queue_paused = true;
   vi.spyOn(data, 'seed').mockReturnValue(state);
   await openTask('t-chart');
-  const row = (await sidebar()).getAllByRole('button', { name: /Chart this month's commits/ })[0];
-  const slot = row.querySelector('[data-line]')!;
-  const label = within(slot as HTMLElement).getByText('Queue paused');
-  expect(label.classList.contains('sr-only')).toBe(false);
-  expect(label.dataset.tone).toBe('warning');
-  expect(within(row).queryByText('Budget reached')).toBeNull();
-  expect(slot.querySelector('time')).toBeNull();
+  await sidebar();
+  expect(taskRow('t-chart')!.querySelector('.nd-items-detail')!.textContent).toBe(
+    'unified-agent-manager, queue paused',
+  );
 });
 
 // A request waiting on you keeps its pill beside the title: a permission card scrolls out of view with the conversation.

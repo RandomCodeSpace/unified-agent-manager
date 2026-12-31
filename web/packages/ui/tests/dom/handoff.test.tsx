@@ -20,10 +20,8 @@ test('a Thread at its budget is Working, with no handoff yet', async () => {
   await openBudgetTask('t-wrap');
   // Wrapping up is a phase of the work, no state: the header reads Working.
   screen.getByRole('group', { name: 'State: Working' });
-  const row = within(screen.getByRole('navigation', { name: 'Threads' })).getByRole('button', {
-    name: /Port the pager tests/,
-  });
-  expect(within(row).getByText('Working')).toBeTruthy();
+  const list = within(screen.getByRole('navigation', { name: 'Threads' }));
+  expect(list.getByRole('button', { name: /^Port the pager tests.* Working, / })).toBeTruthy();
   expect(screen.queryByRole('region', { name: 'Handoff' })).toBeNull();
 });
 

@@ -175,7 +175,8 @@ export function useInlineForm<T extends HTMLElement>(onCancel: () => void, open 
             ? back
             : card?.querySelector<HTMLElement>('[data-section-add]:not(:disabled)');
         const active = document.activeElement;
-        if (target && (!active || active === document.body || !active.isConnected)) target.focus();
+        // Lost: on the page, or on the window that caught it.
+        if (target && (!active?.isConnected || active.contains(target))) target.focus();
       });
     };
   }, [open]);

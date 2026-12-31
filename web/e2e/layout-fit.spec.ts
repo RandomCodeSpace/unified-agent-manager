@@ -291,15 +291,17 @@ test('a phone gives a long thread title, subagent name and file name two lines, 
     l.evaluate((el) => Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)));
 
   const barHeight = (await bar.boundingBox())!.height;
+  const lineHeight = await name.evaluate((el) => parseFloat(getComputedStyle(el).lineHeight));
   expect([await lines(name), await lines(chip)]).toEqual([1, 1]);
   await page.setViewportSize({ width: 390, height: 844 });
   await expect.poll(async () => [await lines(name), await lines(chip)]).toEqual([2, 2]);
-  expect((await bar.boundingBox())!.height).toBe(barHeight);
+  // The name has a row of its own under the Project: the second line of it is all that the bar grows by.
+  expect((await bar.boundingBox())!.height).toBeLessThanOrEqual(barHeight + lineHeight);
   await page.getByRole('button', { name: 'Thread actions' }).click();
   await expect(page.getByRole('menu').getByText(title, { exact: true })).toBeVisible();
   await page.keyboard.press('Escape');
 
-  await page.getByRole('button', { name: /^Agents, 1\. Show them$/ }).click();
+  await page.getByRole('button', { name: /^1 agent\. Show them$/ }).click();
   await page
     .getByRole('dialog', { name: 'Work' })
     .getByRole('button', { name: /Show the subagents$/ })

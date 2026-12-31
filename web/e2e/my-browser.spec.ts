@@ -44,7 +44,7 @@ test('a thread waits for Allow on a card, goes on without the browser or with it
     await startThread(page, project, 'answer the mail');
     const card = page.getByText('This thread needs your browser');
     await expect(card).toBeVisible();
-    await expect(page.getByText(/^Press Allow in Edge or Chrome/)).toBeVisible();
+    await expect(page.getByRole('main').getByText(/^Press Allow in Edge or Chrome/)).toBeVisible();
     await page.getByRole('button', { name: 'Continue without it' }).click();
     await expect(conversation(page).getByText('I go on without it.', { exact: true })).toBeVisible();
     expect(toolResult(model, 'call_without')).toContain('the owner chose to continue without the browser');

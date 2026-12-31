@@ -10,8 +10,8 @@ const WORKS = ['wheel', 'touchmove', 'pointerdown', 'keydown'] as const;
 
 /**
  * After a reply in the Thread `after`, the way to the next one that waits: "Next: Tidy zsh startup · 6 wait", in the
- * order of Home's Needs you. It sits over the conversation's foot, on the count line's row, so nothing moves as it
- * comes and goes. It keeps the Thread it names while that one waits. `onWork`: the owner works on here, which ends it.
+ * order of Home's Needs you. It sits on the count line's row, or without one over the conversation's foot, so nothing
+ * moves as it comes and goes. It keeps the Thread it names while that one waits. `onWork`: the owner works on here, which ends it.
  */
 export function NextThread({
   after,
@@ -39,7 +39,7 @@ export function NextThread({
   if (!next) return null;
   return (
     // Raised out of the row: a gap to the message field, and the row keeps its height.
-    <div data-next-thread="" className="relative bottom-1 ml-auto min-w-0 bg-canvas sm:max-w-3/5">
+    <div data-next-thread="" className="relative right-0 bottom-1 ml-auto min-w-0 bg-canvas sm:max-w-3/5">
       <Button
         size="sm"
         tone="neutral"

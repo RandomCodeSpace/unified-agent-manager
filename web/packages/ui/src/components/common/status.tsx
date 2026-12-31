@@ -25,7 +25,7 @@ import {
   Square,
   TriangleAlert,
 } from 'lucide-react';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactElement, type ReactNode } from 'react';
 import { taskName, type Badge, type BadgeColor, type Project, type SessionSummary } from '../../api';
 import { cn } from '../../lib/cn';
 import { COMPACT_FROM, formatCount, fullNumber } from '../../lib/cost';
@@ -308,6 +308,16 @@ export function ProjectBadge({
       className={className}
     />
   );
+}
+
+/** A Project's badge as data, for the row of a list: its picture, and its symbol for when that does not load. */
+export function projectTile(badge: Badge): Pick<TileProps, 'src' | 'series'> & { icon?: ReactElement; text?: string } {
+  const [icon, , Glyph] = projectIcon(badge);
+  return {
+    src: badge.pinned ? undefined : badge.image?.url,
+    ...(Glyph ? { icon: <Glyph strokeWidth={2.25} /> } : { text: icon }),
+    series: BADGE_SERIES[badge.color],
+  };
 }
 
 /** What a Project's badge draws (ProjectBadge): its picture, else its symbol, chosen or not, in its colour. */

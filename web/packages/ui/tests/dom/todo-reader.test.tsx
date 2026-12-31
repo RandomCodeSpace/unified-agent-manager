@@ -8,7 +8,7 @@ afterEach(() => vi.restoreAllMocks());
 /** A row of the work column's Todos: it opens the list's reader. */
 /** The row's own button, not its subagent's, whose name is the same words alone. */
 const LINT = /^Run the accessibility linter.+/;
-const ROW = /^Summarise the fixes in the reply.*Show its detail$/;
+const ROW = /^Not started Summarise the fixes in the reply/;
 
 const openReader = async () => {
   wide();

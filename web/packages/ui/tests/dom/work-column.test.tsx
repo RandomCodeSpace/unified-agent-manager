@@ -22,6 +22,7 @@ import {
 import { ChangesSection } from '../../src/components/workColumn/changes';
 import { TodosSection, openTodos } from '../../src/components/workColumn/todos';
 import { useCurrentTodos } from '../../src/components/workColumn/useTodos';
+import { isBehind } from './look';
 import { openChanges, openMenu, openTask, openWork, wide } from './render';
 
 /** The words of `el`, one space between two. */
@@ -92,8 +93,11 @@ function draw(
   );
 }
 const head = () => screen.getByRole('heading', { level: 3 });
+/** The rows of the list in their order, as a screen reader says them. */
 const rowNames = () =>
-  screen.getAllByRole('button', { name: /Show its detail/ }).map((b) => b.querySelector('.nd-row-title')!.textContent);
+  within(screen.getByRole('list', { name: 'Todos' }))
+    .getAllByRole('listitem')
+    .map((row) => [within(row).queryByRole('img')?.getAttribute('aria-label'), said(row)].filter(Boolean).join(': '));
 
 // happy-dom reports the `finished` promise of a cancelled animation as unhandled; a browser does not.
 const cancel = Animation.prototype.cancel;
@@ -109,28 +113,18 @@ test('Todos: the count in the head, the done rows in one, those that run with on
   const user = userEvent.setup();
   render(draw(withTodos(listOf(rows()))));
   expect(said(head())).toBe('Todos 1 of 4');
-  expect(rowNames()).toEqual(['Build the index page', 'Build the about page', 'Sign in to the registry']);
-  const now = screen.getByRole('button', {
-    name: /^Build the index page ?, now, by Index page writer\. Show its detail$/,
-  });
-  expect(now.hasAttribute('data-now')).toBe(true);
-  // Two rows that run look the same.
-  for (const row of [now, screen.getByRole('button', { name: /^Build the about page ?, in progress\. Show/ })]) {
-    expect(row.querySelector('.font-semibold')).toBeTruthy();
-    expect(row.closest('.nd-row')!.querySelectorAll('[data-working]')).toHaveLength(1);
-  }
-  // A blocked row says why under it, quietly.
-  expect(
-    within(screen.getByRole('button', { name: /^Sign in to the registry/ })).getByText('No token on this machine'),
-  ).toBeTruthy();
+  // The rows that run look the same; a blocked one says why under it.
+  expect(rowNames()).toEqual([
+    '1 done',
+    'Running: Build the index page',
+    'Running: Build the about page',
+    'Waiting: Sign in to the registry No token on this machine',
+  ]);
   const fold = screen.getByRole('button', { name: '1 done' });
-  expect(fold.closest('.nd-row')?.getAttribute('data-look')).toBe('quiet');
   expect(fold.getAttribute('aria-expanded')).toBe('false');
-  // It is before the rows that run.
-  expect(fold.compareDocumentPosition(now) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(screen.queryByText('Plan the pages')).toBeNull();
   await user.click(fold);
-  expect(screen.getByText('Plan the pages')).toBeTruthy();
+  expect(rowNames()[1]).toMatch(/^Done: Plan the pages/);
 });
 
 test('a row that waits for another one names it, and one that a turn left in progress is open again', () => {
@@ -139,7 +133,7 @@ test('a row that waits for another one names it, and one that a turn left in pro
   expect(screen.getByText('Waits for: Build the about page')).toBeTruthy();
   expect(screen.queryByText('Not finished when the turn ended')).toBeNull();
   rerender(draw(withTodos(list, { state: 'completed', turn_timings: [{ ...timing, ended_at: timing.started_at }] })));
-  expect(document.querySelector('[data-working]')).toBeNull();
+  expect(rowNames().slice(1, 3)).toEqual(['Not started: Build the index page', 'Not started: Build the about page']);
   expect(screen.getByText('Not finished when the turn ended')).toBeTruthy();
 });
 
@@ -151,7 +145,7 @@ test('the open rows put the row the work is at first, then the others that run',
 test('a row opens the list in a reader beside it with its detail open: sections by state, read only; Esc gives focus back', async () => {
   const user = userEvent.setup();
   render(draw(withTodos(listOf(rows()))));
-  const row = screen.getByRole('button', { name: /^Sign in to the registry/ });
+  const row = screen.getByRole('button', { name: /^Waiting Sign in to the registry/ });
   expect(row.getAttribute('aria-haspopup')).toBe('dialog');
   await user.click(row);
   const reader = await screen.findByRole('dialog', { name: 'Todos' });
@@ -188,7 +182,7 @@ test('a native plan names the list "Plan" while it runs', async () => {
     ),
   );
   expect(said(head())).toBe('Plan 1 of 4');
-  await user.click(screen.getByRole('button', { name: /^Build the about page/ }));
+  await user.click(screen.getByRole('button', { name: /^Running Build the about page/ }));
   expect(
     within(await screen.findByRole('dialog', { name: 'Plan' })).getByRole('heading', { name: 'Plan' }),
   ).toBeTruthy();
@@ -198,10 +192,10 @@ test('a phone gets the reader as a sheet, modal, with a close button and no key 
   wide(390, 844);
   const user = userEvent.setup();
   render(draw(withTodos(listOf(rows()))));
-  await user.click(screen.getByRole('button', { name: /^Build the about page/ }));
+  await user.click(screen.getByRole('button', { name: /^Running Build the about page/ }));
   const sheet = await screen.findByRole('dialog', { name: 'Todos' });
   // Modal: the page behind is out of a screen reader's reach, and the focus is in the sheet.
-  expect(screen.queryAllByRole('heading', { level: 3 }).filter((h) => !sheet.contains(h))).toEqual([]);
+  expect(screen.queryAllByRole('heading', { level: 3 }).filter((h) => !sheet.contains(h) && !isBehind(h))).toEqual([]);
   await waitFor(() => expect(sheet.contains(document.activeElement)).toBe(true));
   expect(within(sheet).queryByText('Esc')).toBeNull();
   await user.click(within(sheet).getByRole('button', { name: 'Close' }));
@@ -292,7 +286,7 @@ test('a closed Thread shows the last list uam kept; History, among the earlier t
   await waitFor(() => expect(said(head())).toBe('Todos 1 of 3'));
   expect(todoHistory).toHaveBeenCalledTimes(1);
   // Idle, no row is the one the work is at.
-  expect(screen.queryByRole('button', { name: /, now/ })).toBeNull();
+  expect(screen.queryByRole('img', { name: 'Running' })).toBeNull();
   // The earlier turns: the lists before the last one, folded.
   const earlier = screen.getByRole('button', { name: /^Earlier turns/ });
   expect(said(earlier)).toBe('Earlier turns 1 list');
@@ -415,16 +409,17 @@ describe('an earlier turn', () => {
     expect(said(row('Make the site'))).toBe(`${clock(at(40))} 1 of 4`);
     expect(row('Make the site').getAttribute('aria-label')).toContain(`${clock(at(40))}: 1 of 4`);
     expect(keptRows()).toEqual([
-      'Sign in to the registry, blockedNo token here. Ask for one.',
-      'Build the index page, in progress',
-      'Build the about page, to do',
-      'Plan the pages, done',
+      '1 done',
+      'Plan the pages',
+      'Sign in to the registry No token here. Ask for one.',
+      'Build the index page Not finished when the turn ended',
+      'Build the about page',
     ]);
     // It wrote the list: nothing says that there was more.
     expect(screen.queryByText('Changed in this turn')).toBeNull();
     await user.click(row('Finish the index'));
     expect(row('Make the site').getAttribute('aria-expanded')).toBe('false');
-    expect(keptRows()).toEqual(['Build the index page, done']);
+    expect(keptRows()).toEqual(['1 done', 'Build the index page']);
     expect(screen.getByText('Changed in this turn')).toBeTruthy();
     expect(screen.getByText('2 more not kept')).toBeTruthy();
     await user.click(row('Finish the index'));
@@ -443,7 +438,7 @@ describe('an earlier turn', () => {
     expect(screen.queryByRole('button', { name: /^Turn at / })).toBeNull();
     other.unmount();
     render(draw(session, async () => history));
-    await waitFor(() => expect(keptRows()).toHaveLength(4));
+    await waitFor(() => expect(keptRows()).toHaveLength(5));
   });
 
   test("is the current list's own when it changed every row, and a turn the provider began on its own is its prompt's", async () => {
@@ -491,7 +486,7 @@ test('with the kept records a row opens the reader grouped by the turn that adde
   }));
   render(draw(withTodos(listOf(todos), { turn_timings: [first, timing] }), todoHistory));
   await user.click(screen.getByRole('button', { name: '1 done' }));
-  await user.click(screen.getByRole('button', { name: /^Plan the pages/ }));
+  await user.click(screen.getByRole('button', { name: /^Done Plan the pages/ }));
   const reader = await screen.findByRole('dialog', { name: 'Todos' });
   await waitFor(() =>
     expect(
@@ -515,11 +510,6 @@ test('with the kept records a row opens the reader grouped by the turn that adde
 test('each section renders on its own: a frame that changes nothing it shows renders it not again', () => {
   // Each section reads what it shows during its render: a count of those reads is a count of its renders.
   const renders = { todos: 0, changes: 0 };
-  const names = new Map<string, string>();
-  names.get = (id: string) => {
-    renders.todos++;
-    return id === 'sub-1' ? 'Index page writer' : undefined;
-  };
   const changes = (n: number) =>
     ({
       scope: 'task',
@@ -536,7 +526,14 @@ test('each section renders on its own: a frame that changes nothing it shows ren
       })),
     }) as Changes;
   const open = () => {};
-  const folded = { open: false };
+  const folded = {
+    open: false,
+    get asked() {
+      renders.todos++;
+      return undefined;
+    },
+  };
+  const names = new Map([['sub-1', 'Index page writer']]);
   const frame = (view: TodoView, files: Changes) => (
     <ApiContext.Provider value={{ ...api, todoHistory: unread }}>
       <TodosSection
@@ -568,7 +565,7 @@ test('each section renders on its own: a frame that changes nothing it shows ren
   expect(renders.changes).toBe(first.changes);
 });
 
-test('Changes shows at most eight files, then how many more; the head opens Changes on its first file, a row on that file', async () => {
+test('Changes shows eight files, then the others at a press; the head opens Changes on its first file, a row on that file', async () => {
   const user = userEvent.setup();
   const opened: (string | undefined)[] = [];
   const files = Array.from({ length: 12 }, (_, i) => ({
@@ -584,21 +581,15 @@ test('Changes shows at most eight files, then how many more; the head opens Chan
     />,
   );
   const section = within(screen.getByRole('region', { name: 'Changes' }));
-  const all = section.getByRole('button', { name: /^Changes 66 added, 6 removed ?\. 12 files\. Show them$/ });
+  const all = section.getByRole('button', { name: /^Changes 12 files 66 added, 6 removed ?\. Show them$/ });
   expect(said(all)).toContain('+66−6');
-  expect(section.getAllByRole('button', { name: /^src\// })).toHaveLength(8);
-  // A side with no lines is left out; each file's icon stands in the row's mark slot.
-  const firstRow = section.getByRole('button', { name: /^src\/f0\.ts/ });
-  expect(firstRow.querySelector('.nd-row-mark svg')).toBeTruthy();
-  const chip = firstRow.querySelector('[data-row-file]')!;
-  expect([chip.firstElementChild?.textContent, chip.querySelector('[title]')?.getAttribute('title')]).toEqual([
-    'f0.ts',
-    'src/f0.ts',
-  ]);
-  await user.click(section.getByRole('button', { name: /^src\/f3\.ts/ }));
-  await user.click(section.getByRole('button', { name: '4 more files' }));
-  await user.click(section.getByRole('button', { name: /^Changes .*12 files\. Show them$/ }));
-  expect(opened).toEqual(['src/f3.ts', undefined, undefined]);
+  const listed = () => section.getAllByRole('listitem').filter((row) => /^f\d+\.ts/.test(said(row)));
+  expect(listed()).toHaveLength(8);
+  await user.click(section.getByRole('button', { name: /^f3\.ts src\// }));
+  await user.click(section.getByRole('button', { name: 'Show 4 more' }));
+  expect(listed()).toHaveLength(12);
+  await user.click(section.getByRole('button', { name: /^Changes 12 files .*Show them$/ }));
+  expect(opened).toEqual(['src/f3.ts', undefined]);
 });
 
 test('Agents: failed first with its reason, then the running ones, the finished ones folded; a row opens the subagent, the head every agent', async () => {
@@ -606,7 +597,7 @@ test('Agents: failed first with its reason, then the running ones, the finished 
   const { user } = await openTask('t8');
   const agents = within(await screen.findByRole('region', { name: /^Agents/ }));
   const head = agents.getByRole('button', { name: /Show the subagents$/ });
-  expect(said(head)).toBe('Agents 3 running. Show the subagents');
+  expect(said(head)).toBe('Agents 3 running, 1 failed. Show the subagents');
   const names = agents.getAllByRole('button', { name: /Show it( |$)/ }).map(said);
   expect(names).toHaveLength(4);
   for (const [i, name] of [
@@ -627,7 +618,7 @@ test('Agents: failed first with its reason, then the running ones, the finished 
 test("a background command opens its output, and the count line opens the column's sheet at a section on a narrow screen", async () => {
   const { user } = await openTask('t1');
   expect(document.querySelector('aside[data-work-column]')).toBeNull();
-  const work = await openWork(user, /^Commands, /);
+  const work = await openWork(user, 'commands');
   expect(await screen.findByRole('dialog', { name: 'Work' })).toBeTruthy();
   await user.click(
     work.getByRole('button', { name: /^Repeat the redraw tests .*background command, running\. Show its output( |$)/ }),
@@ -643,7 +634,7 @@ test("a background command opens its output, and the count line opens the column
 
 test('in the sheet a row acts before it closes the sheet, and a fold keeps it', async () => {
   const { user } = await openTask('t8');
-  const work = await openWork(user, /^Todos, /);
+  const work = await openWork(user, 'todos');
   await screen.findByRole('dialog', { name: 'Work' });
   const agents = within(work.getByRole('region', { name: 'Agents' }));
   await user.click(agents.getByRole('button', { name: '1 finished' }));
@@ -677,9 +668,9 @@ test('a subagent that fails is said once in a live region, also while the work c
 
 test("on a narrow window a press in a reader the column's sheet opened keeps the sheet; Go to turn closes it", async () => {
   const { user } = await openTask('t8');
-  const work = await openWork(user, /^Todos, /);
+  const work = await openWork(user, 'todos');
   const sheet = await screen.findByRole('dialog', { name: 'Work' });
-  await user.click(work.getByRole('button', { name: /^Run the accessibility linter.*Show its detail( |$)/ }));
+  await user.click(work.getByRole('button', { name: /^Waiting Run the accessibility linter/ }));
   const reader = await screen.findByRole('dialog', { name: 'Todos' });
   // What it waits on opens its own row in the reader: the sheet under it stays.
   const lint = await within(reader).findByRole('button', { name: /^Run the accessibility linter/, expanded: true });
@@ -741,7 +732,7 @@ test('subagents and commands have a section each, and the head of one opens the 
   const commands = within(screen.getByRole('region', { name: 'Commands' }));
   const head = commands.getByRole('button', { name: /Show the commands$/ });
   expect(said(agents.getByRole('button', { name: /Show the subagents$/ }))).toBe(
-    'Agents 3 running. Show the subagents',
+    'Agents 3 running, 1 failed. Show the subagents',
   );
   expect(said(head)).toBe('Commands 1 running. Show the commands');
   expect(agents.queryByText(/^sleep/)).toBeNull();
@@ -878,7 +869,7 @@ test('without a current list the last turn that kept one is an earlier turn too'
   expect(screen.queryByRole('button', { name: /^Earlier turns/ })).toBeNull();
   await user.click(await screen.findByRole('button', { name: /^Earlier turns/ }));
   await user.click(screen.getByRole('button', { name: /^Turn at / }));
-  expect(keptRows()).toEqual(['Plan the pages, done']);
+  expect(keptRows()).toEqual(['1 done', 'Plan the pages']);
 });
 
 describe('a failed subagent in the live region', () => {
@@ -965,7 +956,7 @@ describe("the todos link in a turn's details", () => {
     expect(turn.getAttribute('aria-expanded')).toBe('true');
     await waitFor(() => expect(document.activeElement).toBe(turn));
     expect(screen.getByText('Changed in this turn')).toBeTruthy();
-    expect(keptRows()).toHaveLength(6);
+    expect(keptRows()).toHaveLength(7);
     await user.click(screen.getByRole('button', { name: /^Go to the turn “Add a line to `uam doctor`/ }));
     await waitFor(() =>
       expect(

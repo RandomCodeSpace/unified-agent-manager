@@ -345,7 +345,7 @@ test('the turn line counts thoughts and calls; each step is one line with its re
   await expect(counts).toHaveAttribute('aria-expanded', 'false');
   await counts.click();
   await expect(counts).toHaveAttribute('aria-expanded', 'true');
-  const steps = conv.getByRole('list', { name: 'Steps' }).getByRole('listitem');
+  const steps = conv.getByRole('list', { name: 'Steps' }).locator('li.nd-work');
   await expect(steps).toHaveCount(5);
   // Each call is one line: what ran and its result.
   const ok = steps.nth(1).getByRole('button', { name: 'Ran seq 1 10 Done ok' });

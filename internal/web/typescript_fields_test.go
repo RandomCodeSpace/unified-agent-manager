@@ -139,6 +139,8 @@ var goWords = map[string]string{
 	"DeviceSignIn.state":             "web.deviceIdle",
 	"DiskLow.state":                  "web.healthLook web.healthBroken",
 	"Elicitation.mode":               "agentapi.ElicitationForm",
+	"Doing.by":                       "web.PhaseBySubagent",
+	"Doing.kind":                     "web.PhaseModel web.PhaseLocal",
 	"EvidenceCheck.outcome":          "web.outcomePass",
 	"FormField.format":               "agentapi.FormatEmail",
 	"FormField.type":                 "agentapi.FieldString",
@@ -212,7 +214,7 @@ var knownDifferences = []struct{ how, why, fields string }{
 	{notInGo, "the browser sets it for itself", `
 		ExecutionState.disconnected OutlineItem.tool.status SessionDetail.gitlab_version
 		SessionDetail.history_after SessionDetail.history_index SessionDetail.recent_before
-		SessionDetail.recent_items ToolCall.question_outcome`},
+		SessionDetail.recent_items`},
 	{notInGo, "Go adds it outside the struct: Project.MarshalJSON, the compact snapshot, encodeFrame", `
 		Badge.image Project.web_url Representation.epoch Representation.representation SnapshotData.sessions`},
 	{notInGo, "only a snapshot and a Thread's detail have it", `Representation.detail_stream`},
@@ -224,6 +226,7 @@ var knownDifferences = []struct{ how, why, fields string }{
 		Representation.epoch Representation.representation`},
 	{goAlwaysSends, "a page an older version stored in the browser has none, which is not the same as empty", `HistoryPage.after`},
 	{goAlwaysSends, "an older server sends none, and its runs can always start subagents", `RoutineInput.subagents`},
+	{goAlwaysSends, "an older server sends none, and the rows then say only the state", `SnapshotData.doing`},
 	{goAlwaysSends, "an older server sends none, and its runs have what the settings allow", `
 		RoutineInput.my_browser RoutineInput.my_computer`},
 	{goAlwaysSends, "the browser hides the control until the snapshot has it (DEFAULT_SETTINGS)", `

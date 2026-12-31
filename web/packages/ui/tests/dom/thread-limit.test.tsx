@@ -25,10 +25,8 @@ describe('a Thread that waits to start', () => {
   test('says Waiting to start on its row and in its header, without a ring or a colour, and why in the tip and beside its message', async () => {
     seedWaiting({ reason: 'limit', limit: 4 });
     const { user } = await openTask('t-chart');
-    const label = within((await row()).querySelector<HTMLElement>('[data-line]')!).getByText('Waiting to start');
-    expect(label.dataset.rung).toBe('off');
-    expect(label.dataset.tone).toBe('neutral');
-    expect((await row()).querySelector('[data-row-mark]')).toBeNull();
+    expect(within(await row()).getByText('unified-agent-manager, waiting to start: 4 of 4 threads work')).toBeTruthy();
+    expect((await row()).dataset.tone).toBeUndefined();
     const bar = screen.getByRole('group', { name: 'State: Waiting to start' });
     expect(within(bar).getByText('Waiting to start').title).toBe('4 of 4 threads work');
     expect(screen.getAllByText('4 of 4 threads work')).toHaveLength(1);
@@ -60,7 +58,7 @@ describe('a Thread that waits to start', () => {
     seedWaiting({ reason: 'limit', limit: 1 }, { queue_paused: true });
     await openTask('t-chart');
     expect(await screen.findByText('1 of 1 thread works')).toBeTruthy();
-    expect(within(await row()).queryByText('Queue paused')).toBeNull();
+    expect(within(await row()).queryByText(/Queue paused/)).toBeNull();
     expect(screen.queryByText('Paused')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Resume' })).toBeNull();
   });

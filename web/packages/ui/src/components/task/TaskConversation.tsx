@@ -1,4 +1,4 @@
-import { Suspense, useMemo, useState, type ComponentProps, type ReactNode, type RefObject } from 'react';
+import { Suspense, useMemo, useState, type ReactNode, type RefObject } from 'react';
 import { Conversation, Notice, Welcome } from '@nodaic/chat';
 import { Code, Link } from '@nodaic/ui';
 import { MessageSquareText, ShieldX } from 'lucide-react';
@@ -30,8 +30,15 @@ import { RewindHold, RewindPanel } from '../Rewind';
 import { Transcript } from '../Transcript';
 import { Contained } from '../VisualBoundary';
 import { interruptedText, Loading, Note, Spinner, TranscriptSkeleton } from '../common';
-import { LivePlace, LiveStep, liveNow, sameLiveNow, type LiveNow } from '../transcript/liveLine';
-import { TurnStatus } from '../transcript/turnHead';
+import {
+  LivePlace,
+  LiveStep,
+  liveNow,
+  sameLiveNow,
+  useLiveDock,
+  type LiveDock,
+  type LiveNow,
+} from '../transcript/liveLine';
 import type { TurnEnding } from '../../lib/transcript/turns';
 import { useTaskActions } from '../taskActions';
 import { Button } from '../ui/button';
@@ -112,7 +119,8 @@ interface TaskConversationProps {
   /** What stands below the conversation (TaskDock). */
   dock: ReactNode;
   /** Where the dock shows the live line. */
-  livePlace: HTMLElement;
+  /** Where the live line goes: to the message field (LivePlace). */
+  liveDock: LiveDock;
 }
 
 /** The conversation, and the bar at selected text. */
@@ -152,7 +160,6 @@ function Messages({
     visibleInteractions,
     scrollToBottom,
     jumpToMessage,
-    loadPage,
   },
   historyLoading,
   historyRequest,
@@ -178,7 +185,7 @@ function Messages({
   onInteractionUpdate,
   onExplain,
   dock,
-  livePlace,
+  liveDock,
 }: Readonly<TaskConversationProps>) {
   const api = useApi();
   const actions = useTaskActions();
@@ -203,9 +210,6 @@ function Messages({
   const olderShown = working && !turnOver && !!session.history_after;
   const alone = compactingAlone || settingUp || agentsAlone || olderShown;
   const step = useLiveStep(running || alone ? liveNow(session, compacting) : null);
-  // Under a subagent's view the live line over the message field is the subagent's.
-  const [covered] = useState(() => document.createElement('div'));
-  const place = viewed ? covered : livePlace;
   // A failure or a restart is said once: on the last turn's end line, with its cause and what to do, the provider's
   // own words in that turn's details. A cut call keeps its card, which says it and offers to run it again.
   const failed = session.state === 'failed';
@@ -236,65 +240,8 @@ function Messages({
     [failed, interrupted, sentence, failureDetail, retry, waits],
   );
 
-  const transcript: ComponentProps<typeof Transcript> = {
-    sessionId: session.id,
-    planVersion: session.plan_version,
-    planPath: session.plan_path,
-    planAvailable: session.open,
-    items: transcriptItems,
-    identityItems: session.history_index,
-    liveItems,
-    turnTimings: session.turn_timings,
-    steeredPeers: session.steered_peers,
-    childThreads: session.child_threads,
-    forkWakes: session.fork_wakes,
-    interactions: visibleInteractions,
-    subagents: session.subagents,
-    liveCard: !session.history_after,
-    atEnd: !jump,
-    live: live && !session.history_after,
-    working: running,
-    connected,
-    provider: session.provider,
-    workdir: session.workdir,
-    ending,
-    onOpenChanges: openTurnChanges,
-    onOpenThreadChanges: noGit ? undefined : openChanges,
-    readersActive: active && connected,
-    readerGeneration: `${session.epoch}:${snapshotSeq}:${historyGeneration}`,
-    changedLine: !noGit,
-    onBranch:
-      session.capabilities.fork &&
-      active &&
-      connected &&
-      !live &&
-      !session.pending &&
-      !session.queued &&
-      !session.subagents_running &&
-      !session.background_tasks_running
-        ? chooseFork
-        : undefined,
-    onRewind:
-      session.capabilities.rewind &&
-      session.open &&
-      !readOnly(session) &&
-      !session.rewind &&
-      active &&
-      connected &&
-      !live &&
-      !session.pending &&
-      !session.queued &&
-      !session.subagents_running &&
-      !session.background_tasks_running
-        ? chooseRewind
-        : undefined,
-    onEdit: chooseEdit,
-    editBlocked: editBlocked(session, {
-      live,
-      answering,
-      connected: active && connected,
-    }),
-  };
+  // Under a subagent's view the live line of the message field is the subagent's.
+  const covered = useLiveDock();
 
   return (
     <Conversation
@@ -310,7 +257,7 @@ function Messages({
       over={
         // No boundary of its own: it would cover the thread with nothing until the code of the view is here.
         viewed && (
-          <LivePlace value={livePlace}>
+          <LivePlace value={liveDock}>
             <SubagentView session={session} subagent={viewed} />
           </LivePlace>
         )
@@ -326,7 +273,11 @@ function Messages({
       {historyLoading && <TranscriptSkeleton label="Loading recorded history…" />}
       <div
         ref={logRef}
-        className={cn('transcript @container flex flex-col gap-4 [content-visibility:visible]', seeking && 'invisible')}
+        // At the end is room for the way to the next thread (NextThread), which stands over it.
+        className={cn(
+          'transcript @container flex flex-col gap-4 pb-3 [content-visibility:visible]',
+          seeking && 'invisible',
+        )}
         role="log"
         aria-live="off"
         aria-busy={historyLoading || undefined}
@@ -381,16 +332,73 @@ function Messages({
           className="flex flex-col gap-3.5"
         >
           <Contained what="This conversation" of={session.id}>
-            <LiveStep now={step} place={place}>
-              <Transcript {...transcript} />
-            </LiveStep>
+            <LivePlace value={viewed ? covered : liveDock}>
+              <LiveStep now={step}>
+                <Transcript
+                  sessionId={session.id}
+                  planVersion={session.plan_version}
+                  planPath={session.plan_path}
+                  planAvailable={session.open}
+                  items={transcriptItems}
+                  identityItems={session.history_index}
+                  liveItems={liveItems}
+                  turnTimings={session.turn_timings}
+                  steeredPeers={session.steered_peers}
+                  childThreads={session.child_threads}
+                  forkWakes={session.fork_wakes}
+                  interactions={visibleInteractions}
+                  subagents={session.subagents}
+                  liveCard={!session.history_after}
+                  atEnd={!jump}
+                  live={live && !session.history_after}
+                  working={running}
+                  connected={connected}
+                  provider={session.provider}
+                  workdir={session.workdir}
+                  ending={ending}
+                  onOpenChanges={openTurnChanges}
+                  onOpenThreadChanges={noGit ? undefined : openChanges}
+                  readersActive={active && connected}
+                  readerGeneration={`${session.epoch}:${snapshotSeq}:${historyGeneration}`}
+                  changedLine={!noGit}
+                  onBranch={
+                    session.capabilities.fork &&
+                    active &&
+                    connected &&
+                    !live &&
+                    !session.pending &&
+                    !session.queued &&
+                    !session.subagents_running &&
+                    !session.background_tasks_running
+                      ? chooseFork
+                      : undefined
+                  }
+                  onRewind={
+                    session.capabilities.rewind &&
+                    session.open &&
+                    !readOnly(session) &&
+                    !session.rewind &&
+                    active &&
+                    connected &&
+                    !live &&
+                    !session.pending &&
+                    !session.queued &&
+                    !session.subagents_running &&
+                    !session.background_tasks_running
+                      ? chooseRewind
+                      : undefined
+                  }
+                  onEdit={chooseEdit}
+                  editBlocked={editBlocked(session, {
+                    live,
+                    answering,
+                    connected: active && connected,
+                  })}
+                />
+              </LiveStep>
+            </LivePlace>
           </Contained>
         </HistoryAnchor>
-        {alone && (
-          <LiveStep now={step} place={place}>
-            <TurnStatus working main />
-          </LiveStep>
-        )}
         {rewindAt && active && connected && (
           <RewindPanel
             session={session}

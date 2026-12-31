@@ -174,7 +174,7 @@ export function ComposerQuestion({
   // The composer also caps this at 60% of the window. Leave room in the pane below any notices
   // for the header, a few lines of conversation and the answer row.
   const block =
-    'flex min-h-0 max-h-[max(5rem,100cqh-12.5rem)] flex-col gap-1.5 [@media(max-height:30rem)]:max-h-[max(5rem,100cqh-10.5rem)]';
+    'flex min-h-0 max-h-[max(5rem,100cqh-13rem)] flex-col gap-1.5 [@media(max-height:30rem)]:max-h-[max(5rem,100cqh-11rem)]';
   if (!several) return <div className={block}>{body}</div>;
   const done = marks.filter((m) => m === 'answered').length;
   return (

@@ -36,6 +36,7 @@ import { useComposerPickers } from './composer/useComposerPickers';
 import { useEditPreview, useSendEdited } from './composer/useEdit';
 import { useFailedTurn } from './composer/useFailedTurn';
 import { useKeptDraft } from './composer/useKeptDraft';
+import { useLiveHead } from './composer/live';
 import { HeldRequest } from './composer/HeldRequest';
 import { useHeldRequest } from './composer/useHeldRequest';
 import { useFill, useMessageBox, useQuote } from './composer/useMessageBox';
@@ -88,6 +89,9 @@ function ComposerView({
   fill,
   waiting = false,
   spec,
+  liveDock,
+  counts,
+  onOpenSection,
 }: Readonly<ComposerProps>) {
   const { meta } = useApp();
   const api = useApi();
@@ -97,6 +101,7 @@ function ComposerView({
   // An archived Thread's composer is one row (DESIGN.md Composer): no text field, no pickers. A settled one has the
   // text field too: what is sent from it reopens the Thread.
   const shut = locked && (!!subagent || session.stage !== 'settled');
+  const head = useLiveHead({ dock: liveDock, session, subagent, counts, onOpenSection });
   const box = useMessageBox(session, newTask);
   const request = useRequest(box.textarea);
   const { answering, held, take } = useHeldRequest(asked, box.text);
@@ -278,6 +283,7 @@ function ComposerView({
         // The line of buttons folds by the width of the composer: a phone's, or a conversation's beside a panel.
         className="@container/toolbar"
         raised
+        live={head}
         value={subagent ? '' : text}
         onValueChange={(next) => updateText(next, textarea.current?.selectionStart ?? next.length)}
         marks={uamMarks}

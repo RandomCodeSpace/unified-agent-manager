@@ -46,7 +46,8 @@ export function SettleChip({
           size="sm"
           variant="ghost"
           // Its look is the state's alone: the button adds what the pointer and the keyboard show, and no room of its own.
-          className={cn('-mr-1', phone && '-ml-1')}
+          // The window ends just above it, so a finger has the rest of its 44px below, over the name.
+          className={cn('-mr-1 pointer-coarse:after:inset-y-[-0.125rem_-1.375rem]', phone && '-ml-1')}
         >
           {children}
         </Button>

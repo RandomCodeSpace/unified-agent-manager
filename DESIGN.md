@@ -51,15 +51,22 @@ movement.
 
 ## Sidebar
 
-A Thread has two lines and is 52px high. The first line holds its title and the
-time of its last activity. The second line holds its Project and its state, in
-coloured text without a fill. The title gives way first. No state, hover or
-action moves the text of a row.
+The list answers two questions at a glance: which Thread needs me, and why. A Thread
+has two lines and is 52px high. The first line holds its title and the time of its
+last activity. The second line says the reason of its state after a still point: the
+question itself or the command that waits (orange), the step that runs (teal), the
+error (red), or what it made while you did not see it (green). Only a Thread at rest
+names its Project there; for the others the tile, the tip and the screen reader have
+it. At the end of the second line stand the bar of the todos with "3 of 8" and the
+logos of two models at most. A title that needs you or is new is heavier. No state,
+hover or action moves the text of a row or changes its height.
 
-A Thread and the Threads it started are one raised card. Its head has the bar
-with one part for each child, and each child is one line of 32px. Pinned Threads
-lie in a tray of their own tone, one line of 32px each. A line is 44px high for
-a finger.
+A line above the list counts the Threads that need you and that work. A press on a
+count shows only these.
+
+A Thread and the Threads it started are one card. Its head has the bar with one part
+for each child, and each child is one line of 32px with its reason. Pinned Threads
+lie in a tray of their own tone. A line is 44px high for a finger.
 
 [[guide/threads#Sidebar]] · [[guide/threads#States shown for each session]] · [[guide/threads#Since you left]]
 
@@ -75,10 +82,12 @@ right.
 
 ## Transcript
 
-The conversation, the message field and the row with the live line and the counts are
-one frame. The row stands above the field, keeps its height and never covers text.
-The live line is the one place that says what the turn does now: the header does not
-say "Working". A reader further up has a round
+The conversation and the message field are one frame. The live line is the top edge of
+the field, and the one place that says what the turn does now: the step, the todo it
+is for, the time and the bar of the todos. The header does not say "Working". The
+arrow of the live line opens the steps of the turn above it, on the same sheet: one
+list, with the place of each step in the time of the turn as a bar in its row, and
+without the bars where the field is narrow. A reader further up has a round
 button to the newest message. In a wide window, marks at the right edge show the
 owner's messages.
 

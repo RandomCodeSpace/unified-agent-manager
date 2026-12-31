@@ -1,60 +1,39 @@
-import { Row, RowList, Text } from '@nodaic/ui';
+import { Row, Text } from '@nodaic/ui';
 import { useContext, useId, useMemo, useState } from 'react';
-import { taskName, type SessionSummary } from '../../api';
-import { cn } from '../../lib/cn';
+import { usePage } from '../../lib/page';
 import { plural } from '../../lib/plural';
 import { threadActivity, type ThreadActivity } from '../../lib/tasks';
-import { ProjectBadge, WorkingMark } from '../common/status';
-import { ModelCallsContext } from '../ModelPhase';
+import { WorkingMark } from '../common/status';
 import { TaskList } from '../taskActions';
 import { Button } from '../ui/button';
 import { ButtonPopover } from '../ui/late';
 import { Tip } from '../ui/tooltip';
-import { uamText } from '../ui/uam';
+import { threadItem } from './items';
+import { ThreadRows } from './threadRows';
 
-/** What a working Thread does now: its model or its subagents' think, or a tool runs. "Working" between two of them. */
-function useNow() {
-  const calls = useContext(ModelCallsContext);
-  const [model, subagents, local] = [calls?.model_threads, calls?.subagent_threads, calls?.local_threads].map(
-    (ids) => new Set(ids),
-  );
-  const words = ({ id }: SessionSummary) => {
-    if (local.has(id)) return 'Running a tool';
-    if (model.has(id)) return subagents.has(id) ? 'Thinking · subagents' : 'Thinking';
-    return subagents.has(id) ? 'Subagents at work' : 'Working';
-  };
-  return { words, background: calls?.background ?? 0 };
-}
-
-/** The Threads at work, each with what it does now; a press opens it. UAM's own model calls are the last line. */
+/** The Threads at work, each with its step; a press opens it. UAM's own model calls are the last line. */
 function WorkingThreads({ activity, onOpen }: Readonly<{ activity: ThreadActivity; onOpen: () => void }>) {
   const { openTask } = useContext(TaskList);
-  const { words, background } = useNow();
+  const doing = usePage((s) => s.doing);
+  const background = usePage((s) => s.modelCalls?.background ?? 0);
+  const rows = useMemo(
+    () =>
+      activity.working.map((s) => threadItem(s, { project: activity.projectOf.get(s.project_id), doing: doing[s.id] })),
+    [activity, doing],
+  );
   return (
-    // The row's own side room is taken back, so its words start where the title does.
-    <RowList label="Threads at work" className="-mx-2.5">
-      {activity.working.map((thread) => {
-        const project = activity.projectOf.get(thread.project_id)!;
-        const now = words(thread);
-        return (
-          <Row
-            key={thread.id}
-            mark={<ProjectBadge badge={project.badge} size="m" />}
-            detail={project.name}
-            detailEnd={
-              <Text as="span" size="s" tone={now === 'Running a tool' ? undefined : 'work'}>
-                {now}
-              </Text>
-            }
-            onClick={() => {
-              onOpen();
-              openTask(thread.id);
-            }}
-          >
-            {uamText(taskName(thread) || 'New thread')}
-          </Row>
-        );
-      })}
+    <>
+      <ThreadRows
+        label="Threads at work"
+        fits
+        className="-mx-2.5 max-h-[60dvh]"
+        rows={rows}
+        projectOf={activity.projectOf}
+        onOpen={(id) => {
+          onOpen();
+          openTask(id);
+        }}
+      />
       {background > 0 && (
         <Row
           look="quiet"
@@ -67,24 +46,12 @@ function WorkingThreads({ activity, onOpen }: Readonly<{ activity: ThreadActivit
           Background AI
         </Row>
       )}
-    </RowList>
+    </>
   );
 }
 
-/** Below this width of the sidebar's foot the words have no room beside the whole version: only the number stays beside the dot. */
-const WIDE = '@max-[18.5rem]/foot:hidden';
-const NARROW = '-mx-1 hidden @max-[18.5rem]/foot:inline-flex';
-
-/** The dot and the number: the sidebar's foot when narrow, and the collapsed rail. */
-const DotCount = ({ n, className = 'inline-flex' }: Readonly<{ n: number; className?: string }>) => (
-  <span className={cn('items-center gap-0.5', className)}>
-    <WorkingMark />
-    <span className="text-meta leading-none">{n}</span>
-  </span>
-);
-
-/** How many Threads work, only while one does, and the list of them. Beside Usage in the sidebar's foot and on the rail. */
-export function WorkingButton({ rail }: Readonly<{ rail?: boolean }>) {
+/** How many Threads work, only while one does, and the list of them: on the rail, which has no list of its own. */
+export function WorkingButton() {
   const { projects, sessions } = useContext(TaskList);
   const activity = useMemo(() => threadActivity(projects, sessions), [projects, sessions]);
   const [open, setOpen] = useState(false);
@@ -98,7 +65,7 @@ export function WorkingButton({ rail }: Readonly<{ rail?: boolean }>) {
     <ButtonPopover
       open={open}
       onOpenChange={setOpen}
-      side={rail ? 'right' : 'top'}
+      side="right"
       className="w-88 max-w-88"
       title={
         <span className="flex flex-wrap items-baseline justify-between gap-2">
@@ -110,25 +77,11 @@ export function WorkingButton({ rail }: Readonly<{ rail?: boolean }>) {
       }
       aria-describedby={countId}
       button={
-        <Tip label={label} side={rail ? 'right' : 'top'}>
-          <Button
-            size={rail ? 'icon' : 'xs'}
-            aria-label={label}
-            className={cn('tabular-nums', !rail && 'h-8')}
-            tone="work"
-          >
-            <span className="inline-flex">
-              {rail ? (
-                <DotCount n={n} />
-              ) : (
-                <>
-                  <span className={cn('flex items-center gap-1.5', WIDE)}>
-                    <WorkingMark />
-                    {label}
-                  </span>
-                  <DotCount n={n} className={NARROW} />
-                </>
-              )}
+        <Tip label={label} side="right">
+          <Button size="icon" aria-label={label} className="tabular-nums" tone="work">
+            <span className="inline-flex items-center gap-0.5">
+              <WorkingMark />
+              <span className="text-meta leading-none">{n}</span>
             </span>
           </Button>
         </Tip>

@@ -1,89 +1,68 @@
-import { Row, RowList } from '@nodaic/ui';
-import { memo, startTransition, useEffect, useState, type ReactNode } from 'react';
-import { Collapse, usePresence } from '../ui/collapse';
-import type { ListRow } from './order';
+import { Row, flash } from '@nodaic/ui';
+import { memo, useEffect, useMemo, useRef } from 'react';
+import type { Project, SessionSummary } from '../../api';
+import { useDrafts } from '../../lib/useDrafts';
+import { settledItem } from './items';
+import { ThreadRows } from './threadRows';
 
-/** Settled shows its latest this many rows until "Show all". */
-const SHELF_CAP = 10;
-
-/** "Show all" mounts this many more rows a frame, so the click paints at once and no one commit sets up every row. */
-const SHELF_BATCH = 40;
-
-/** A section's rows on screen: the first `SHELF_CAP` unless `all` (the first `cap` of all), plus the selected one when it is older. */
-function capRows(rows: ListRow[], all: boolean, selectedKey: string | null, cap = Infinity): ListRow[] {
-  const limit = all ? cap : SHELF_CAP;
-  if (rows.length <= limit) return rows;
-  const head = rows.slice(0, limit);
-  const picked = rows.find((r) => r.key === selectedKey);
-  return picked && !head.includes(picked) ? [...head, picked] : head;
-}
-
-/** The row that opens and closes the shelf. */
-export const SHELF_ID = 'sidebar-shelf';
-
-/** Settled, under the Task list's scroller: its open rows scroll on their own within 40% of the screen, so the Task list keeps the rest. */
+/**
+ * Settled, under the list of Threads: a row that opens and closes it, and its own list, at most 15rem or a quarter of the
+ * screen high, so the Threads keep the rest. Closed, it shows only the Thread that is open.
+ */
 export const Shelf = memo(function Shelf({
-  label,
-  rows,
-  selectedKey,
+  threads,
+  projectOf,
+  current,
   open,
   onToggle,
-  render,
-  all,
-  onAll,
 }: Readonly<{
-  label: string;
-  rows: ListRow[];
-  selectedKey: string | null;
+  threads: SessionSummary[];
+  projectOf: ReadonlyMap<string, Project>;
+  current?: string;
   open: boolean;
   onToggle: () => void;
-  /** Every row, not only the latest SHELF_CAP. */ all: boolean;
-  onAll: () => void;
-  render: (row: ListRow, compact: boolean) => ReactNode;
 }>) {
-  // The selected row moves to its pinned copy once the closing list has stepped away, not while it fades.
-  const list = usePresence(open);
-  // "Show all" adds its rows a batch a frame while the list is open.
-  const [mounted, setMounted] = useState(SHELF_CAP);
-  if (!all && mounted !== SHELF_CAP) setMounted(SHELF_CAP);
-  const more = all && open && rows.length > mounted;
+  const drafts = useDrafts();
+  const rows = useMemo(
+    () =>
+      threads
+        .filter((s) => open || s.id === current)
+        .map((s) => settledItem(s, projectOf.get(s.project_id), s.id !== current && drafts.has(s.id))),
+    [threads, open, current, projectOf, drafts],
+  );
+  // A Thread that settles goes into the closed shelf: its row says where.
+  const head = useRef<HTMLDivElement>(null);
+  const before = useRef(threads.length);
   useEffect(() => {
-    if (!more) return;
-    const frame = requestAnimationFrame(() => startTransition(() => setMounted((n) => n + SHELF_BATCH)));
-    return () => cancelAnimationFrame(frame);
-  }, [more, mounted]);
-  if (rows.length === 0) return null;
-  const pinned = !list.mounted ? rows.find((r) => r.key === selectedKey) : undefined;
-  const shown = capRows(rows, all, selectedKey, mounted);
+    if (!open && threads.length > before.current && head.current) flash(head.current);
+    before.current = threads.length;
+  }, [threads.length, open]);
+  if (threads.length === 0) return null;
   return (
     <>
-      <Row
-        id={SHELF_ID}
-        size="small"
-        look="quiet"
-        className="mt-1 shrink-0"
-        expanded={open}
-        onExpandedChange={onToggle}
-        foldPlace="end"
-        end={rows.length}
-      >
-        {label}
-      </Row>
-      <Collapse open={open} onClosed={list.onClosed}>
-        {/* The Thread list keeps most of the height: the open shelf scrolls within a quarter of the screen, at most 15rem (5 rows). */}
-        <div className="max-h-[min(25dvh,15rem)] overflow-y-auto overscroll-contain pb-1.5">
-          <RowList label={`${label} threads`}>
-            {/* The pinned copy below owns the selected row while the shelf is closed. */}
-            {shown.filter((r) => r !== pinned).map((r) => render(r, true))}
-            {rows.length > SHELF_CAP && (
-              <Row size="small" look="quiet" onClick={onAll}>
-                {all ? 'Show fewer' : `Show all ${rows.length}`}
-              </Row>
-            )}
-          </RowList>
-        </div>
-      </Collapse>
-      {pinned && <RowList label={`${label} threads`}>{render(pinned, true)}</RowList>}
+      <div ref={head}>
+        <Row
+          size="small"
+          look="quiet"
+          className="mt-1 shrink-0"
+          expanded={open}
+          onExpandedChange={onToggle}
+          foldPlace="end"
+          end={threads.length}
+        >
+          Settled
+        </Row>
+      </div>
+      {rows.length > 0 && (
+        <ThreadRows
+          label="Settled threads"
+          fits
+          className="-mx-2 max-h-[min(25dvh,15rem)]"
+          rows={rows}
+          projectOf={projectOf}
+          current={current}
+        />
+      )}
     </>
   );
 });

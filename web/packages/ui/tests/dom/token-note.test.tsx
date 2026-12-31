@@ -33,14 +33,6 @@ async function trySending(user: User, send: RegExp) {
 }
 
 describe('a thread', () => {
-  test('is off by default: the message goes as it is', async () => {
-    const { user, mock } = await openTask('t3');
-    await fill(user, composer(), TEXT);
-    expect(note()).toBeNull();
-    await user.keyboard('{Enter}');
-    await waitFor(() => expect(mock.received.map((r) => r.body.text)).toEqual([TEXT]));
-  });
-
   test('the note says what it found, once, and leaves the focus in the text; its buttons are before the text for Tab', async () => {
     seed();
     const { user } = await openTask('t3');

@@ -234,7 +234,7 @@ test('a narrow header shrinks the parent Thread crumb instead of drawing it over
 
   await page
     .getByRole('navigation', { name: 'Threads' })
-    .getByRole('button', { name: rowName({ title: 'Helper.*', state: 'Finished' }) })
+    .getByRole('button', { name: rowName({ title: 'Helper.*', state: 'Finished', child: true }) })
     .click();
   const title = page.getByRole('heading', { level: 1, name: 'Helper' });
   await expect(title).toBeVisible();
@@ -242,11 +242,12 @@ test('a narrow header shrinks the parent Thread crumb instead of drawing it over
   await page.setViewportSize({ width: 490, height: 800 });
   const crumb = page.getByRole('button', { name: parent, exact: true });
   await expect(crumb).toBeVisible();
-  // How far the crumb's right edge runs past the title's left edge.
+  // The crumb stands over the title, in one line with the Project, whose name keeps room beside it.
+  const own = page.getByRole('main').locator('header').getByText(project.name, { exact: true });
   await expect
     .poll(async () => {
-      const [c, t] = [await crumb.boundingBox(), await title.boundingBox()];
-      return Math.max(0, c!.x + c!.width - t!.x);
+      const [c, t, p] = [await crumb.boundingBox(), await title.boundingBox(), await own.boundingBox()];
+      return c!.y + c!.height / 2 < t!.y && c!.x + c!.width <= p!.x + 1;
     })
-    .toBeLessThanOrEqual(1);
+    .toBe(true);
 });

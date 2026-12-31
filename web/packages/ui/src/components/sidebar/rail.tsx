@@ -1,10 +1,8 @@
-import { Row, RowArea } from '@nodaic/ui';
 import { MessagesSquare } from 'lucide-react';
 import { cloneElement, memo, useContext, useMemo, useState, type PointerEvent } from 'react';
 import { usePage } from '../../lib/page';
 import { PaneContext } from '../../lib/shownPane';
 import { filteredProject, groupTasks, sidebarTasks, threadActivity, threadTree } from '../../lib/tasks';
-import { unclearBadges } from '../common/status';
 import { TaskList } from '../taskActions';
 import { Button } from '../ui/button';
 import { SearchInput } from '../ui/input';
@@ -19,20 +17,16 @@ import {
   SettingsButton,
   type WorkspaceActions,
 } from './controls';
-import { cardFold, threadRow } from './rowContent';
+import { NO_DOING, ThreadRows, useThreadSections } from './threadRows';
 import { SidebarToggle } from './toggle';
 import { WorkingButton } from './working';
-import { ThreadLists } from './tree';
-
-/** This list keeps the settled Threads as rows, and a settled child stands alone. */
-const NO_SETTLED: ReadonlyMap<string, number> = new Map();
 
 /** Use the same rows as the sidebar. Only build the list while the popover is open. */
 function RailThreads() {
   const { projects, sessions, openTask } = useContext(TaskList);
   // In Routines the rail marks no thread.
   const { routinesFor } = useContext(PaneContext);
-  const selectedId = usePage((s) => (routinesFor ? null : s.selectedId));
+  const selectedId = usePage((s) => (routinesFor ? null : s.selectedId)) ?? undefined;
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   // The popover opens under the pointer, so its code has to be there when the pointer comes.
@@ -42,9 +36,12 @@ function RailThreads() {
     setOpen(false);
   });
   const { projectOf, working } = useMemo(() => threadActivity(projects, sessions), [projects, sessions]);
+  const doing = usePage((s) => (open ? s.doing : NO_DOING));
+  const customModels = usePage((s) => s.settings.custom_models);
   const [closed, setClosed] = useState<Record<string, boolean>>({});
-  const unclear = useMemo(() => unclearBadges(open ? projects : []), [open, projects]);
-  const sections = useMemo(() => {
+  // This list keeps the settled Threads as rows, and a settled child stands alone.
+  const cards = useMemo(() => (query ? undefined : { closed: (id: string) => !!closed[id] }), [query, closed]);
+  const tree = useMemo(() => {
     if (!open) return { pinned: [], others: [] };
     const { active, settled, archived } = groupTasks(sidebarTasks(projects, sessions, null, query));
     const running = new Set(working);
@@ -54,6 +51,7 @@ function RailThreads() {
       query ? sessions.filter((s) => projectOf.has(s.project_id)) : undefined,
     );
   }, [open, projects, sessions, query, working, projectOf]);
+  const sections = useThreadSections({ sections: tree, projectOf, doing, customModels, current: selectedId, cards });
   const button = (
     <Button size="icon" aria-label="All threads" tone="neutral">
       <MessagesSquare />
@@ -89,48 +87,22 @@ function RailThreads() {
           onChange={(e) => setQuery(e.target.value)}
           className="shrink-0"
         />
-        {/* As wide as the popover, so the edge of a card shows. */}
-        <RowArea className="@container/threads -mx-1 max-h-[min(60dvh,36rem)] overflow-y-auto overscroll-contain">
-          <div className="px-1">
-            <ThreadLists
-              sections={sections}
-              label="All threads"
-              selectedId={selectedId}
-              fold={
-                query
-                  ? undefined
-                  : {
-                      closed: (id) => !!closed[id],
-                      toggle: (id) => setClosed((old) => ({ ...old, [id]: !old[id] })),
-                      settled: NO_SETTLED,
-                    }
-              }
-              render={(s, line, fold) => (
-                <Row
-                  key={s.id}
-                  {...threadRow({
-                    session: s,
-                    project: projectOf.get(s.project_id),
-                    selected: s.id === selectedId,
-                    unread: !!s.unread,
-                    named: unclear.has(s.project_id),
-                    line,
-                  })}
-                  {...cardFold(s, line, fold?.onFold)}
-                  chosen={s.id === selectedId}
-                  onClick={() => {
-                    setOpen(false);
-                    setQuery('');
-                    openTask(s.id);
-                  }}
-                />
-              )}
-            />
-            {!sections.others.length && !sections.pinned.length && (
-              <p className="p-2 text-caption text-muted">{query ? 'No matching threads.' : 'No threads yet.'}</p>
-            )}
-          </div>
-        </RowArea>
+        <ThreadRows
+          label="All threads"
+          fits
+          className="-mx-2 max-h-[min(60dvh,36rem)]"
+          sections={sections}
+          projectOf={projectOf}
+          customModels={customModels}
+          current={selectedId}
+          empty={query ? 'No matching threads.' : 'No threads yet.'}
+          onFold={(id, next) => setClosed((old) => ({ ...old, [id]: !next }))}
+          onOpen={(id) => {
+            setOpen(false);
+            setQuery('');
+            openTask(id);
+          }}
+        />
       </div>
     </windows.Popover>
   );
@@ -163,7 +135,7 @@ export const SidebarRail = memo(function SidebarRail({ actions }: Readonly<{ act
       </div>
       <div className="mt-auto flex shrink-0 flex-col items-center gap-[inherit]">
         <ConnectionMark connection={connection} side="right" />
-        <WorkingButton rail />
+        <WorkingButton />
         <UsageButton variant="rail" onAddPrices={() => actions.onSettings('token-prices')} />
         <SettingsButton actions={actions} side="right" />
       </div>

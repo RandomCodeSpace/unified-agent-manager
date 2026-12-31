@@ -47,9 +47,13 @@ changed, and how many subagents and other Threads took part.
 - A turn that a routine or another Thread started, with no message of yours before it,
   has its own line.
 
-While a turn runs, the **live line** directly above the message field shows what happens
-now, for example `Running tests go test ./... 12s`. It stays there while you scroll. Select
-it to see the steps so far at the end of the conversation.
+While a turn runs, the **live line** is the top edge of the message field. It shows what
+happens now and what it is for, for example **Running tests** and the todo that the agent
+works on, with the time. At its end, the bar and **3 of 8** show how many todos are done:
+select them to open [[#Each turn's todo list|the list]]. The line stays there while you
+scroll. Select it to see the steps so far at the end of the conversation. In a narrow
+window, a second line counts the agents, the changed files and what else the work column
+holds.
 
 **Short remarks go into the details.** While it works, the agent says things such as "I
 look at the tests now". When the turn ends, its short remarks before the last text go
@@ -143,10 +147,10 @@ The live line tells what the turn waits for.
   machine, and no model call runs.
 - **Waiting on you**: a request needs you.
 - **In the background: 2 subagents**: the agent ended its turn, and its subagents
-  still work. The line stays at the end of the conversation until the last one ends.
+  still work. The line stays above the message field until the last one ends.
 
-**4 working** at the bottom of the [[guide/threads#Sidebar|sidebar]] says the same for
-all Threads that work now.
+**4 working** above the list in the [[guide/threads#Sidebar|sidebar]] counts all Threads
+that work now. Select it to see only these Threads.
 
 ## Each turn's todo list
 

@@ -2,6 +2,7 @@ import { act, render, screen, waitFor, within } from '@testing-library/react';
 import { useLayoutEffect } from 'react';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { useHashRoute } from '../../src/lib/useHashRoute';
+import { isBehind } from './look';
 import { fill, openSubagentIndex, openTask, openSearch, renderApp, sidebar, taskRow } from './render';
 const visibleH1s = () =>
   Array.from(document.querySelectorAll<HTMLElement>('h1')).filter((h) => !h.closest('[inert], [aria-hidden="true"]'));
@@ -53,8 +54,8 @@ describe('app shell', () => {
 
   test('opening a task from the sidebar shows it and keeps it in the URL', async () => {
     const { user } = renderApp();
-    const side = await sidebar();
-    await user.click(side.getByRole('button', { name: /^Doctor: add terminal line.*unified-agent-manager/ }));
+    await sidebar();
+    await user.click(taskRow('t3')!);
     await waitFor(() => expect(header().textContent).toBe('Doctor: add terminal line'));
     expect(window.location.hash).toBe('#task=t3');
     // A log, but not a live region: streamed text would be read again on every delta; the status line announces.
@@ -188,7 +189,7 @@ describe('app shell', () => {
     const { user } = renderApp();
     const side = await sidebar();
     const start = history.length;
-    await user.click(side.getByRole('button', { name: /^Doctor: add terminal line.*unified-agent-manager/ }));
+    await user.click(taskRow('t3')!);
     await waitFor(() => expect(window.location.hash).toBe('#task=t3'));
     await user.click(side.getByRole('button', { name: 'Settings' }));
     await waitFor(() => expect(window.location.hash).toBe('#settings'));
@@ -289,37 +290,40 @@ describe('sidebar list keyboard', () => {
       ),
     );
   const row = (id: string) => taskRow(id, document.querySelector('nav[aria-label="Threads"]')!)!;
+  /** Comes to a row by key: only then it shows its small buttons. */
+  const toRow = async (user: User, id: string) => {
+    row(id).focus();
+    await user.keyboard('{ArrowUp}{ArrowDown}');
+    expect(document.activeElement).toBe(row(id));
+  };
 
-  test('the list is one tab stop; End reaches the Settled shelf and arrows move from it', async () => {
+  test('the list is one tab stop; End goes to its last row, and Tab from there to Settled', async () => {
     const { user } = renderApp();
     const side = await sidebar();
     const stops = () => [...new Set(controls())].filter((el) => el.tabIndex === 0);
     expect(stops()).toHaveLength(1);
-    const settles = side.getAllByRole('button', { name: /^Settle / });
-    expect(settles.length).toBeGreaterThan(0);
-    for (const settle of settles) expect(settle.tabIndex).toBe(-1);
     stops()[0].focus();
     await user.keyboard('{End}');
-    const settled = side.getByRole('button', { name: /^Settled/ });
-    expect(document.activeElement).toBe(settled);
+    const last = controls().findLast((el) => el.matches('[data-key]'))!;
+    expect(document.activeElement).toBe(last);
     await user.keyboard('{ArrowUp}');
-    expect(document.activeElement).not.toBe(settled);
-    await user.keyboard('{ArrowDown}');
+    expect(document.activeElement).not.toBe(last);
+    // The stop follows focus. Its small buttons are stops too, only while it has the focus.
+    await waitFor(() => expect(stops().filter((el) => el.matches('[data-key]'))).toEqual([document.activeElement]));
+    const settled = side.getByRole('button', { name: /^Settled/ });
+    // The small buttons of the row come first.
+    for (let i = 0; i < 3 && document.activeElement !== settled; i++) await user.tab();
     expect(document.activeElement).toBe(settled);
-    // The stop follows focus.
-    await waitFor(() => expect(stops()).toEqual([settled]));
   });
 
-  test("a row's Settle is reached with Right and left with Left", async () => {
+  test("a row's Settle is reached with Tab and left with Shift+Tab", async () => {
     const { user } = renderApp();
     const side = await sidebar();
-    const [settle] = side.getAllByRole('button', { name: /^Settle / });
-    const own = settle.closest(':has(> [data-task-row])')!.querySelector<HTMLElement>('[data-task-row]')!;
-    own.focus();
-    await user.keyboard('{ArrowRight}');
-    expect(document.activeElement).toBe(settle);
-    await user.keyboard('{ArrowLeft}');
-    expect(document.activeElement).toBe(own);
+    await toRow(user, 't9');
+    await user.tab();
+    expect(document.activeElement).toBe(side.getByRole('button', { name: 'Settle' }));
+    await user.tab({ shift: true });
+    expect(document.activeElement).toBe(row('t9'));
   });
 
   test('settling from the keyboard hands focus to the row now in its place and flashes the closed Settled header', async () => {
@@ -327,14 +331,15 @@ describe('sidebar list keyboard', () => {
     localStorage.setItem('uam.motion', 'on');
     const { user } = renderApp();
     const side = await sidebar();
-    const next = row('t9').closest('li')!.nextElementSibling!.querySelector<HTMLElement>('[data-task-row]')!;
-    row('t9').focus();
-    await user.keyboard('{ArrowRight}{Enter}');
+    const next = row('t9').closest('li')!.nextElementSibling!.querySelector<HTMLElement>('[data-key]')!;
+    await toRow(user, 't9');
+    await user.tab();
+    await user.keyboard('{Enter}');
     await waitFor(() =>
-      expect(document.querySelector('ul[aria-label="Unsettled threads"] [data-task-row="t9"]')).toBeNull(),
+      expect(document.querySelector('ul[aria-label="Unsettled threads"] [data-key="t9"]')).toBeNull(),
     );
     await waitFor(() => expect(document.activeElement).toBe(next));
-    expect(side.getByRole('button', { name: /^Settled/ }).parentElement!.hasAttribute('data-nd-flash')).toBe(true);
+    expect(side.getByRole('button', { name: /^Settled/ }).closest('[data-nd-flash]')).toBeTruthy();
   });
 
   test('F2 renames a row in place, and Enter or Esc hands focus back to the row', async () => {
@@ -370,7 +375,7 @@ describe('sidebar list keyboard', () => {
     await fill(user, box, 'Doctor: add terminal');
     const found = await dialog.findByRole('list', { name: 'Matching threads' });
     // One thread; the group that names the state holds it.
-    expect(found.querySelectorAll('[data-task-row]')).toHaveLength(1);
+    expect(found.querySelectorAll('[data-key]')).toHaveLength(1);
     await user.keyboard('{Enter}');
     await waitFor(() => expect(header().textContent).toBe('Doctor: add terminal line'));
     await waitFor(() => expect(document.querySelector('[role="dialog"][aria-label="Search threads"]')).toBeNull());
@@ -505,7 +510,7 @@ describe('collapsed sidebar rail', () => {
     await user.click(gear);
     await waitFor(() => expect(header().textContent).toBe('Settings'));
     expect(gear.getAttribute('aria-pressed')).toBe('true');
-    expect(screen.queryByRole('navigation', { name: 'Sidebar' })).toBeNull();
+    expect(isBehind(screen.getByRole('navigation', { name: 'Sidebar', hidden: true }))).toBe(true);
   });
 });
 

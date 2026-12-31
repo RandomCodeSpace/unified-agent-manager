@@ -3,7 +3,19 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Locator, Page } from '@playwright/test';
-import { askArgs, conversation, expect, openHome, startThread, test, threadState, toolResult, pause } from './harness';
+import {
+  askArgs,
+  conversation,
+  expect,
+  openHome,
+  rowName,
+  settleOf,
+  startThread,
+  test,
+  threadState,
+  toolResult,
+  pause,
+} from './harness';
 import { chain, changedFile, changesPanel, commitFixtures, openChanges, startYoloThread } from './workspace-helpers';
 
 /** The middle of a control, for a click that does not follow it when the page changes. */
@@ -171,7 +183,16 @@ test('more clicks on the same place after Settle settle no other thread', async 
     await expect(threadState(page, 'Finished')).toBeVisible();
   }
   await openHome(page);
-  const settles = page.getByRole('navigation', { name: 'Threads' }).getByRole('button', { name: /^Settle / });
+  // The pointer stays in its place, so the row that comes under it has the button there.
+  const settles = page
+    .getByRole('list', { name: 'Unsettled threads' })
+    .getByRole('button', { name: 'Settle', exact: true });
+  await settleOf(
+    page
+      .getByRole('list', { name: 'Unsettled threads' })
+      .getByRole('button', { name: rowName({}) })
+      .first(),
+  );
   const settled = async () =>
     ((await uam.api('GET', '/api/sessions')) as { project_id: string; stage: string }[]).filter(
       (s) => s.project_id === project.id && s.stage === 'settled',
@@ -216,7 +237,7 @@ test('a question that comes while you write waits beside the message, and takes 
   await expect(threadState(page, 'Working')).toBeVisible();
   await field(page).pressSequentially('When you are done, run');
   ask();
-  const waits = page.getByText('Which port may I take?', { exact: true });
+  const waits = page.getByRole('main').getByText('Which port may I take?', { exact: true });
   await expect(waits).toBeVisible();
   await expect(field(page)).toBeFocused();
   await page.keyboard.type(' the tests too');

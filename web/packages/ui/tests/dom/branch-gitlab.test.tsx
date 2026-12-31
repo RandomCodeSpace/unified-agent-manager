@@ -5,7 +5,7 @@ import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { ApiContext } from '../../src/ApiContext';
-import { clockTime } from '../../src/components/common/primitives';
+import { clockTime } from '../../src/lib/clock';
 import { api, type GitLabPipelineState } from '../../src/api';
 import { GitLabItemsContext, useGitLabOrigin } from '../../src/components/GitLabStrip';
 import { LinksSection } from '../../src/components/workColumn/links';

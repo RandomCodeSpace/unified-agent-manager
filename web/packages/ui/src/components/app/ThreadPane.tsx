@@ -125,7 +125,7 @@ export const ThreadPane = memo(function ThreadPane({
           />
         </Drawn>
       </DetailsProvider>
-      <Opened focusTask={focusTask} id={shown.id} here={here} locked={here && readOnly(shown)} />
+      <Opened focusTask={focusTask} id={shown.id} selected={selected} here={here} locked={here && readOnly(shown)} />
     </>
   );
 });

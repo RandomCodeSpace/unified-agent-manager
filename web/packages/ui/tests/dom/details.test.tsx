@@ -307,9 +307,7 @@ test('in the app, an unloaded step on the cached copy shown during a Thread swit
     String(input instanceof Request ? input.url : input).includes('/api/events/watch')
       ? new Promise<Response>(() => {})
       : served(input, init);
-  await user.click(
-    (await sidebar()).getByRole('button', { name: /^Doctor: add terminal line.*unified-agent-manager/ }),
-  );
+  await user.click((await sidebar()).getByRole('button', { name: /^Doctor: add terminal line/ }));
   await waitFor(() => expect(shownThread()).toBe('Doctor: add terminal line'));
   openStep();
   expect(await screen.findByText(SCROLL_TEXT)).toBeTruthy();

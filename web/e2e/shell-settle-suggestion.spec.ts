@@ -1,19 +1,31 @@
 import { savedThreads, writeThreads } from './state';
 import type { Locator } from '@playwright/test';
 import path from 'node:path';
-import { switchTarget, conversation, expect, newThread, openHome, send, test, threadState, rowName } from './harness';
+import {
+  switchTarget,
+  conversation,
+  expect,
+  newThread,
+  openHome,
+  send,
+  test,
+  threadState,
+  rowName,
+  freshPointer,
+  settleOf,
+} from './harness';
 import { ownService } from './shell-helpers';
 import { openSettings } from './settings-helpers';
 
 const REASON = 'The work you asked for looks finished, and nothing waits on you.';
 
 /** A row's Settle is its icon in the state's place; its tip has the word. */
-async function expectRowSettle(action: Locator, icon: 'check' | 'check-check') {
+async function expectRowSettle(action: Locator) {
   await action.hover();
   await expect(action).toHaveText('');
   await expect(action).toHaveAttribute('data-variant', 'quiet');
-  await expect(action.locator(`svg.lucide-${icon}`)).toBeVisible();
-  await expect(action).toHaveAttribute('title', /^Settle /);
+  await expect(action.locator(`svg.lucide-check-check`)).toBeVisible();
+  await expect(action).toHaveAttribute('title', 'Settle');
 }
 
 // The pack runs signed out, so no decision model judges a turn: the verdict it would leave is written into the
@@ -82,13 +94,13 @@ test('a stored "done" verdict marks the Thread Can settle after a restart; a new
     await expect(second).toHaveCount(0);
     await expect(first).toBeVisible();
 
-    // Only suggested rows show the double check.
-    await rows.getByRole('button', { name: rowName({ title: 'Second note', state: 'Finished' }) }).hover();
-    const plainSettle = page.getByRole('button', { name: 'Settle Second note', exact: true });
-    await expectRowSettle(plainSettle, 'check');
-    await first.hover();
-    const suggestedSettle = page.getByRole('button', { name: 'Settle First note', exact: true });
-    await expectRowSettle(suggestedSettle, 'check-check');
+    // A row that is not suggested has the same Settle.
+    const plainSettle = await settleOf(
+      rows.getByRole('button', { name: rowName({ title: 'Second note', state: 'Finished' }) }),
+    );
+    await expectRowSettle(plainSettle);
+    const suggestedSettle = await settleOf(first);
+    await expectRowSettle(suggestedSettle);
 
     // Acting on it is the row's existing Settle.
     await suggestedSettle.click();
@@ -139,8 +151,10 @@ test("the logo's menu and the state in the header start the settle check, which 
         });
       writeThreads(config, state);
     });
-    const row = rows.getByRole('button', { name: /Started by a routine: The note/ });
+    const row = rows.getByRole('button', { name: /^The note .*Started by a routine/ });
     await expect(row).toBeVisible({ timeout: 30_000 });
+    // A row that comes under a still pointer shows no tip.
+    await freshPointer(page);
     await row.hover();
     await expect(page.getByRole('tooltip')).toContainText('Started by a routine');
 

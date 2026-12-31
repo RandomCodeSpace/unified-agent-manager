@@ -121,7 +121,7 @@ describe('a message sent in place of the side question', () => {
   }
   const open = async (user: User, id: string) => {
     await sidebar();
-    await user.click(document.querySelector(`nav [data-task-row="${id}"]`)!);
+    await user.click(document.querySelector(`nav [data-key="${id}"]`)!);
     await waitFor(() => expect(location.hash).toBe(`#task=${id}`));
     await waitFor(() => expect(composer().value).not.toBe('Run the tests'));
   };

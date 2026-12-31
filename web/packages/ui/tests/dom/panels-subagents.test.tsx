@@ -2,8 +2,8 @@ import { screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { api } from '../../src/api';
 import * as mockData from '../../src/mock/data';
-import { joinedWords } from './look';
-import { log, openSubagentIndex, openTask, openTool, wide, type User } from './render';
+import { isBehind, joinedWords } from './look';
+import { COUNT, log, openSubagentIndex, openTask, openTool, wide, type User } from './render';
 import { openDetails } from './details';
 
 describe('subagents', () => {
@@ -81,7 +81,7 @@ describe('subagents', () => {
     expect(error.textContent).toContain('to Accessibility pass on the post template');
     expect(within(transcript).queryByRole('region', { name: 'Result' })).toBeNull();
     // The count line keeps the Thread's agents, as in the Thread; no switcher of its own.
-    expect(screen.getByRole('button', { name: /^Agents, .*Show them$/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: COUNT.agents })).toBeTruthy();
     expect(screen.queryByRole('group', { name: 'Subagents' })).toBeNull();
   });
   test("the sheet opens on its first row: the arrows move at once, a row's reader closes back to that row, and the sheet back to its button", async () => {
@@ -133,7 +133,7 @@ describe('subagents', () => {
     const peek = await screen.findByRole('dialog', { name });
     // Focus is in the reader, and the list and its search are out of reach.
     await waitFor(() => expect(peek.contains(document.activeElement)).toBe(true));
-    expect(screen.queryByRole('searchbox', { name: 'Search agents and commands' })).toBeNull();
+    expect(isBehind(screen.getByRole('searchbox', { name: 'Search agents and commands', hidden: true }))).toBe(true);
     await user.click(within(peek).getByRole('button', { name: 'Close' }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name })).toBeNull());
     await waitFor(() => expect(document.activeElement).toBe(rows[1]));
@@ -227,7 +227,7 @@ describe('subagents', () => {
     );
     vi.restoreAllMocks();
   });
-  test("a row opens the subagent in the pane; the work column's Agents head and the chip in the turn's details open the same sheet, on the list and on the reply's list", async () => {
+  test("a row opens the subagent in the pane; the work column's Agents head opens the sheet on the whole list", async () => {
     wide();
     const { user } = await openTask('t8');
     const opened = async () => {
@@ -259,13 +259,19 @@ describe('subagents', () => {
     ).toBe('Search 5 subagents');
     expect(within(fromStrip).queryByRole('button', { name: /^From / })).toBeNull();
     await closed();
-    // The chip, in the turn's details: the same sheet on the list filtered to its reply, until "From … ×" lifts it.
-    await user.click(await chip(user, /^5 subagents · [\d.]+M tokens · 1 finished · 1 failed · 3 running/));
-    const fromChip = await opened();
-    expect(fromChip.id).toBe(fromStrip.id);
+  });
+  test("the chip in a turn's details opens the same sheet as the column, on the list of its reply until “From … ×” lifts it", async () => {
+    const { user } = await openTask('t22');
+    await openSubagentIndex(user);
+    const fromStrip = (await screen.findByRole('dialog', { name: 'Agents and commands' })).id;
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await user.click(await chip(user, /^12 subagents · [\d.]+M tokens · 11 finished · 1 running/));
+    const fromChip = await screen.findByRole('dialog', { name: 'Agents and commands' });
+    expect(fromChip.id).toBe(fromStrip);
     const filter = within(fromChip).getByRole('button', { name: /^From .*show every message's subagents$/ });
-    await user.click(within(fromChip).getByRole('button', { name: 'All 5' }));
-    expect(within(fromChip).getAllByRole('button', { name: /, (running|failed|finished)/ })).toHaveLength(5);
+    await user.click(within(fromChip).getByRole('button', { name: 'All 12' }));
+    expect(within(fromChip).getAllByRole('button', { name: /, (running|failed|finished)/ })).toHaveLength(12);
     await user.click(filter);
     expect(within(fromChip).queryByRole('button', { name: /^From / })).toBeNull();
   });

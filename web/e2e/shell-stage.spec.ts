@@ -10,6 +10,7 @@ import {
   threadState,
   type Project,
   rowName,
+  settleOf,
   freshPointer,
 } from './harness';
 import { git, startWorktreeThread, worktrees } from './workspace-helpers';
@@ -23,7 +24,7 @@ const row = (page: Page, project: Project, title: string, state?: string) =>
 const settledRow = (page: Page, project: Project, title: string) =>
   page
     .getByRole('navigation', { name: 'Threads' })
-    .getByRole('button', { name: new RegExp(`^${project.name}, ${title}`) });
+    .getByRole('button', { name: new RegExp(`^${title} ${project.name}`) });
 const menu = async (page: Page) => {
   await page.getByRole('main').getByRole('button', { name: 'Thread actions' }).click();
   return page.getByRole('menu');
@@ -55,7 +56,7 @@ test('the sidebar row follows the turn through a permission request, and Settle 
   }
   await page.keyboard.press('Escape');
   await expect(items).toBeHidden();
-  await expect(page.getByRole('button', { name: 'Settle Held thread' })).toHaveCount(0);
+  await expect(await settleOf(row(page, project, 'Held thread'))).toHaveCount(0);
 
   await conversation(page).getByRole('button', { name: 'Allow once' }).click();
   await expect(conversation(page).getByText('Held file made.')).toBeVisible();
@@ -86,11 +87,9 @@ test("Settle with the Thread's own unsaved file asks once beside the row; Settle
   await expect(page.getByRole('tooltip')).toBeHidden();
 
   const guard = page.getByRole('alertdialog', { name: 'Settle with unsaved work?' });
-  const settle = page.getByRole('button', { name: 'Settle Notes thread' });
   // The open popover makes the sidebar inert, so the row is measured first.
   const at = await own.boundingBox();
-  await own.hover();
-  await settle.click();
+  await (await settleOf(own)).click();
   await expect(guard).toBeVisible();
   await expect(page.getByRole('alertdialog')).toHaveCount(1);
   await expect(guard.getByRole('list', { name: 'Not committed' })).toHaveText('notes.txt');
@@ -103,8 +102,7 @@ test("Settle with the Thread's own unsaved file asks once beside the row; Settle
   await expect(guard).toBeHidden();
   await expect(own).toBeVisible();
 
-  await own.hover();
-  await settle.click();
+  await (await settleOf(own)).click();
   await guard.getByRole('button', { name: 'Settle anyway' }).click();
   await expect(guard).toBeHidden();
   await expect(unsettled(page).getByRole('button', { name: rowName({ title: 'Notes thread' }) })).toHaveCount(0);
@@ -156,8 +154,7 @@ test('a clean Thread settles without asking, and a message reopens it in the sam
   await startThread(page, project, 'remember the word kumquat');
   await expect(threadState(page, 'Finished')).toBeVisible();
   const own = row(page, project, 'Kumquat thread', 'Finished');
-  await own.hover();
-  await page.getByRole('button', { name: 'Settle Kumquat thread' }).click();
+  await (await settleOf(own)).click();
   await expect(page.getByRole('alertdialog')).toHaveCount(0);
   await expect(own).toHaveCount(0);
   await expect(settledRow(page, project, 'Kumquat thread')).toBeVisible();
@@ -353,10 +350,7 @@ test('Archive and Settle with nothing unsaved ask nothing: a line offers Undo, a
   // Between a phone and 760 px the opened sidebar lies over the page, and part of the line.
   await page.setViewportSize({ width: 700, height: 844 });
   await page.getByRole('button', { name: 'Show sidebar' }).click();
-  await unsettled(page)
-    .getByRole('button', { name: rowName({ title: 'Away thread' }) })
-    .hover();
-  await page.getByRole('button', { name: 'Settle Away thread' }).click();
+  await (await settleOf(unsettled(page).getByRole('button', { name: rowName({ title: 'Away thread' }) }))).click();
   await expect(line).toBeVisible();
   // The pointer is away from the line, so only what covers it can hold it.
   await page.mouse.move(690, 830);

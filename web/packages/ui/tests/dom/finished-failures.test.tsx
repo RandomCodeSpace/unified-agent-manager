@@ -15,7 +15,7 @@ function withChart(change: (task: ReturnType<typeof data.seed>['tasks'][number])
 
 // The header's state is its card's fill and name (DESIGN.md Thread header), with no tooltip of its own.
 const bar = () => screen.getByRole('group', { name: /^State: / });
-const row = () => document.querySelector<HTMLElement>('nav[aria-label="Threads"] [data-task-row="t-chart"]')!;
+const row = () => document.querySelector<HTMLElement>('nav[aria-label="Threads"] [data-key="t-chart"]')!;
 
 test('failed tests in the outcome stay Finished', async () => {
   withChart((t) => {
@@ -25,8 +25,10 @@ test('failed tests in the outcome stay Finished', async () => {
   const state = await screen.findByRole('group', { name: 'State: Finished' });
   expect(state.hasAttribute('title')).toBe(false);
   expect(within(state).getByText('Finished').getAttribute('data-rung')).toBe('done');
-  await waitFor(() => expect(row().textContent).toMatch(/Review|Finished/));
-  expect(row().textContent).not.toContain('Tests fail');
+  // Read, it rests: its row has its Project, and no colour.
+  await waitFor(() => expect(within(row()).getByText('unified-agent-manager')).toBeTruthy());
+  expect(row().dataset.tone).toBeUndefined();
+  expect(row().textContent).not.toMatch(/tests fail/i);
 });
 
 test("a reply claim the turn's record contradicts leaves the Thread Finished", async () => {

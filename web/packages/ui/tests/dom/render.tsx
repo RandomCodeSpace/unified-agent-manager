@@ -12,6 +12,7 @@ import { rememberedTabs } from '../../src/lib/panelTabs';
 import * as data from '../../src/mock/data';
 import { install } from '../../src/mock/install';
 // The app loads a Thread's code on need; read here once, it is there within a tick, as it is on an idle page.
+import { isBehind } from './look';
 import '../../src/components/Task';
 
 /** Like ByText, including the original spelling inside an inline UAM mark. */
@@ -26,17 +27,21 @@ export const withUam = (expected: string | RegExp) => (_: string, el: Element | 
   return typeof expected === 'string' ? text === expected : expected.test(text);
 };
 
+/** The mouse goes on from the test before: at the same point, its first click would be the second one of a double click. */
+let at = 0;
+
 /**
  * A user whose mouse has a place: each hover and each click on another control goes to a new point, as a real one does.
  * happy-dom puts everything at 0,0, where a tip and the press guard take the pointer for one that rests while the page
  * moves below it.
  */
 export function withMouse<U extends ReturnType<typeof userEvent.setup>>(user: U): U {
-  let at = 0;
+  let moved = false;
   let on: Element | undefined;
   const click = user.click;
   const move = (target: Element) => {
     on = target;
+    moved = true;
     at += 40;
     return user.pointer({ target, coords: { clientX: at, clientY: at } });
   };
@@ -44,7 +49,7 @@ export function withMouse<U extends ReturnType<typeof userEvent.setup>>(user: U)
     hover: move,
     unhover: () => move(document.body),
     click: async (target: Element) => {
-      if (at && target !== on) await move(target);
+      if (moved && target !== on) await move(target);
       await click(target);
     },
   });
@@ -133,17 +138,29 @@ export type User = ReturnType<typeof renderApp>['user'];
 
 /** A Thread's row in the sidebar or the search: the button that opens it. */
 export const taskRow = (id: string, root: ParentNode = document) =>
-  root.querySelector<HTMLElement>(`[data-task-row="${id}"]`);
+  root.querySelector<HTMLElement>(`[data-key="${id}"]`);
 
-/** The box of a Thread's row, with its button and the small ones beside it (Settle, "+N", the card's arrow). */
+/** The box of a Thread's row, with its button and the small ones beside it (Settle, the card's arrow). */
 export const threadRow = (id: string, root: ParentNode = document) => {
   const box = taskRow(id, root)?.parentElement;
   if (!box) throw new Error(`no row of ${id}`);
   return box;
 };
 
-/** A small button of a Thread's row, or null if the row has none of that name. */
-export const rowAction = (id: string, name: string | RegExp) => within(threadRow(id)).queryByRole('button', { name });
+/** The small buttons of a Thread's row in the sidebar. They come with the pointer. */
+async function rowTools(user: User, id: string) {
+  const nav = document.querySelector('nav')!;
+  await user.hover(taskRow(id, nav)!);
+  return within(threadRow(id, nav));
+}
+export const rowAction = async (user: User, id: string, name: string | RegExp) =>
+  (await rowTools(user, id)).findByRole('button', { name });
+/** The names of all of them that can be pressed. */
+export const rowActions = async (user: User, id: string) =>
+  (await rowTools(user, id))
+    .queryAllByRole('button')
+    .filter((button) => !off(button))
+    .map((button) => button.getAttribute('aria-label'));
 
 /** The sidebar landmark once the first snapshot has listed the Projects. */
 export async function sidebar() {
@@ -155,6 +172,20 @@ export async function sidebar() {
   const aside = within(nav);
   await aside.findByRole('button', { name: /^Fix re-attach redraw regression/ });
   return aside;
+}
+
+/** The one that is not behind a window. */
+export const inFront = (role: string, name: string | RegExp) => {
+  const [found, ...more] = screen.getAllByRole(role, { name }).filter((el) => !isBehind(el));
+  if (!found || more.length) throw new Error(`${more.length + (found ? 1 : 0)} of ${role} ${name} in front`);
+  return found;
+};
+
+/** Opens Home from the line above the list: the way to it comes with the filter. */
+export async function openHome(user: User) {
+  const side = await sidebar();
+  await user.click(side.getByRole('button', { name: /^\d+ needs? you$/ }));
+  await user.click(await side.findByRole('button', { name: 'Overview' }));
 }
 
 /** Opens the Thread search from the sidebar's search icon: its box, and the dialog its results show in. */
@@ -201,13 +232,24 @@ export const workColumn = () =>
       })(),
   );
 
+/** What the button of each section says in the count line: how many, of what, then what the press does. The live head has the todos while a turn runs. */
+export const COUNT = {
+  todos: /^(Todos: \d+ of \d+|\d+ of \d+ todos\. Show them)$/,
+  agents: /^\d+ agents?\b.*\. Show them$/,
+  threads: /^\d+ threads?\b.*\. Show them$/,
+  commands: /^\d+ commands?\b.*\. Show them$/,
+  changes: /^\d+ files?\b.*\. Show them$/,
+  links: /^Links\. Show them$/,
+};
+const anyCount = (label: string) => Object.values(COUNT).some((count) => count.test(label));
+
 /**
  * Opens Changes from the work column's head (`name`): the column beside the conversation when `wide`, else the
  * column's sheet that the count line opens.
  */
 export async function openChanges(user: User, name: RegExp = /^Changes .*Show them$/) {
   const first = await screen.findByRole('button', {
-    name: (label) => name.test(label) || /^Changes, .*Show them$/.test(label),
+    name: (label) => name.test(label) || COUNT.changes.test(label),
   });
   await user.click(first);
   // The count line's opened the column's sheet: its head is there now.
@@ -220,11 +262,8 @@ export async function openFromMenu(user: User, item: string | RegExp) {
 }
 
 /** Opens the work column's sheet from the count line at `section` (the default 1024px window cannot show it beside the conversation). */
-export async function openWork(
-  user: User,
-  section: RegExp = /^(Todos|Agents|Changes|Links)\b.*Show (them|the checks and links)$/,
-) {
-  await user.click((await screen.findAllByRole('button', { name: section }))[0]);
+export async function openWork(user: User, section?: keyof typeof COUNT) {
+  await user.click((await screen.findAllByRole('button', { name: section ? COUNT[section] : anyCount }))[0]);
   return within(await waitFor(() => document.querySelector<HTMLElement>('[data-work-column]')!));
 }
 
@@ -261,7 +300,7 @@ export async function openSubagentIndex(user: User, from: 'Agents' | 'Commands' 
   const opens = from === 'Agents' ? 'Show the subagents' : 'Show the commands';
   // The section's head; at the default 1024px window, in the column's sheet the count line opens.
   const head = await screen.findByRole('button', {
-    name: (label) => label.endsWith(opens) || (label.startsWith(`${from}, `) && label.endsWith('Show them')),
+    name: (label) => label.endsWith(opens) || COUNT[from === 'Agents' ? 'agents' : 'commands'].test(label),
   });
   await user.click(head);
   if (!head.textContent.trim().endsWith(opens))
@@ -409,6 +448,6 @@ export const offered = (select: HTMLElement) =>
     .map((o) => o.textContent);
 
 /** The live line of the Thread: it stands over the message field, outside the conversation. */
-export const liveLines = () => [...document.querySelectorAll<HTMLElement>('[data-live-line]')];
+export const liveLines = () => [...document.querySelectorAll<HTMLElement>('[data-live-line], .nd-live')];
 /** Its button, which opens the steps so far at the end of the conversation. */
-export const stepsSoFar = (timeout = 4000) => screen.findByRole('button', { name: /the steps so far$/ }, { timeout });
+export const stepsSoFar = (timeout = 4000) => screen.findByRole('button', { name: /Show the steps$/ }, { timeout });

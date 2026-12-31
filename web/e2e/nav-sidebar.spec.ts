@@ -18,6 +18,7 @@ import {
   threadState,
   type Project,
   rowName,
+  settleOf,
 } from './harness';
 import { stopThreads } from './settings-helpers';
 
@@ -149,25 +150,28 @@ test('the list is one tab stop moved by arrows, End and Enter; a Thread renames 
 
   // Settings sits at the sidebar's foot, just after the list and its shelf.
   const gear = threads(page).getByRole('button', { name: 'Settings', exact: true });
+  const shelf = threads(page).getByRole('button', { name: /^Settled/ });
   await gear.focus();
+  await page.keyboard.press('Shift+Tab');
+  await expect(shelf).toBeFocused();
   await page.keyboard.press('Shift+Tab');
   await expect(b).toBeFocused();
   await page.keyboard.press('Shift+Tab');
   await expect(focusedRows).toHaveCount(0);
-  await expect(threads(page).getByRole('button', { name: /^Settled/ })).not.toBeFocused();
   await page.keyboard.press('Tab');
   await expect(b).toBeFocused();
   await page.keyboard.press('ArrowDown');
   await expect(a).toBeFocused();
-  // The stop follows focus: the list is left and re-entered at the row last focused.
+  // The stop follows focus: the list is left, over the small button of the row, and re-entered at the row last focused.
   await page.keyboard.press('Tab');
-  await expect(gear).toBeFocused();
+  await expect(a.locator('..').getByRole('button', { name: 'Settle', exact: true })).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(shelf).toBeFocused();
   await page.keyboard.press('Shift+Tab');
   await expect(a).toBeFocused();
+  await page.keyboard.press('Home');
+  await expect(b).toBeFocused();
   await page.keyboard.press('End');
-  const shelf = threads(page).getByRole('button', { name: /^Settled/ });
-  await expect(shelf).toBeFocused();
-  await page.keyboard.press('ArrowUp');
   await expect(a).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(new RegExp(`#task=${alpha}$`));
@@ -193,7 +197,7 @@ test('the list is one tab stop moved by arrows, End and Enter; a Thread renames 
 
   // A double-click opens the Thread with its rename. The new name shows before its save is answered; until then the row
   // takes no other action, so it offers no Settle either.
-  await expect(threads(page).getByRole('button', { name: 'Settle Kbd beta f2' })).toBeAttached();
+  await expect(await settleOf(rowOf(page, 'Kbd beta f2'))).toBeVisible();
   await rowOf(page, 'Kbd beta f2').dblclick();
   await expect(page).toHaveURL(new RegExp(`#task=${beta}$`));
   await expect(nameBox).toBeFocused();
@@ -243,10 +247,8 @@ test('a Thread has two lines, 52px high, that no state, hover or long name moves
     let part = list;
     while (!/auto|scroll/.test(getComputedStyle(part).overflowY)) part = part.parentElement!;
     const view = part.getBoundingClientRect();
-    const rows = [...list.querySelectorAll(':scope > li:not([data-branch]) [data-task-row]')].map((r) =>
-      // The row's box: the button and, beside it, its small ones.
-      r.parentElement!.getBoundingClientRect(),
-    );
+    // The row's box: the button and, beside it, its small ones.
+    const rows = [...list.querySelectorAll(':scope > li:not(:has(ul))')].map((r) => r.getBoundingClientRect());
     return {
       heights: [...new Set(rows.map((r) => r.height))],
       pitch: rows[1].top - rows[0].top,
@@ -256,21 +258,20 @@ test('a Thread has two lines, 52px high, that no state, hover or long name moves
   expect(boxes).toMatchObject({ heights: [52], pitch: 52 });
   expect(boxes.whole).toBeGreaterThanOrEqual(8);
 
-  // The state is whole, on the line under the title; the title gives way to the time.
-  await expect(asking).toContainText('Needs answer');
+  // What it asks, or its project, is on the line under the title; the title gives way to the time.
+  await expect(asking).toContainText('Which one?');
   const parts = (row: Locator) =>
     row.evaluate((el) => {
       const x = (s: string) => el.querySelector(s)!.getBoundingClientRect();
-      const [title, line, time, slot] = [x('.nd-row-title'), x('[data-line]'), x('time'), x('[data-line] [data-rung]')];
+      const [title, line, time] = [x('.nd-items-name'), x('.nd-items-state, .nd-items-detail'), x('time')];
       return {
         title: { left: title.left, top: title.top, width: title.width },
-        name: el.querySelector('[data-project-name]')!.textContent,
         apart: title.right <= time.left,
         under: line.top >= title.bottom - 1,
-        inside: slot.right <= el.getBoundingClientRect().right,
+        inside: line.right <= el.getBoundingClientRect().right,
       };
     });
-  expect(await parts(asking)).toMatchObject({ name: project.name, apart: true, under: true, inside: true });
+  expect(await parts(asking)).toMatchObject({ apart: true, under: true, inside: true });
   const cut = rowOf(page, long);
   await cut.scrollIntoViewIfNeeded();
   const before = await parts(cut);
@@ -278,9 +279,7 @@ test('a Thread has two lines, 52px high, that no state, hover or long name moves
   expect(before.title.width).toBeGreaterThanOrEqual(190);
 
   // Settle takes the time's place under the pointer: the text stays.
-  await cut.hover();
-  await expect(page.getByRole('button', { name: `Settle ${long}` })).toHaveCSS('opacity', '1');
-  await expect(cut.locator('time').locator('..')).toHaveCSS('opacity', '0');
+  await expect(await settleOf(cut)).toBeInViewport({ ratio: 1 });
   expect(await parts(cut)).toEqual(before);
 
   // A state that changes moves no row and no title.
@@ -294,13 +293,13 @@ test('a Thread has two lines, 52px high, that no state, hover or long name moves
   );
   await expect(threadState(page, 'Finished')).toBeVisible();
   // By its ID: a Thread of another case can have the same title.
-  const done = await parts(page.locator(`button[data-task-row="${id}"]`));
+  const done = await parts(page.locator(`button[data-key="${id}"]`));
   expect(done.title.left).toBe(waiting.title.left);
   expect(done.title.top).toBe(waiting.title.top);
   expect(await tipOf(page, 'Row 11')).toContain(project.name);
 });
 
-test('pinned threads lie in a tray of their own, one line each, and name their Project where the badge does not tell', async ({
+test('pinned threads lie in a tray of their own, over the others, and each says its Project', async ({
   page,
   uam,
   project,
@@ -316,23 +315,11 @@ test('pinned threads lie in a tray of their own, one line each, and name their P
   const pinned = page.getByRole('list', { name: 'Pinned', exact: true });
   const row = pinned.getByRole('button', { name: rowName({ title: 'Kept on top', project: project.name }) });
   await expect(row).toBeVisible();
-  expect((await row.boundingBox())!.height).toBe(32);
-  await expect(row.locator('[data-project-name]')).toHaveCount(0);
+  await expect(row).toContainText(project.name);
   // The tray has its own tone, and the other Threads start under it.
-  const tray = pinned.locator('..');
-  await expect(tray).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
-  const [box, below] = [(await tray.boundingBox())!, (await rowOf(page, 'Below the tray').boundingBox())!];
-  expect(below.y).toBeGreaterThanOrEqual(box.y + box.height + 8);
-  // Another Project with the same badge: the row names its own.
-  const dir = path.join(uam.home, 'projects', `twin-${Math.random().toString(36).slice(2, 8)}`);
-  fs.mkdirSync(dir, { recursive: true });
-  const twin = (await uam.api('POST', '/api/projects', { dir })) as Project;
-  await badge(twin.id);
-  await idleThread(uam.api, twin, 'Row of the twin');
-  await expect(row.locator('[data-project-name]')).toHaveText(project.name);
-  // Once the other one has a badge of its own, the badge tells again.
-  await badge(twin.id, '🚀');
-  await expect(row.locator('[data-project-name]')).toHaveCount(0);
+  await expect(pinned).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  const [box, below] = [(await pinned.boundingBox())!, (await rowOf(page, 'Below the tray').boundingBox())!];
+  expect(below.y).toBeGreaterThanOrEqual(box.y + box.height);
   // Nothing stays pinned for the next case.
   await uam.api('POST', `/api/sessions/${kept}/unpin`);
   await expect(row).toHaveCount(0);
@@ -457,7 +444,7 @@ test('a row counts only the files its own Thread changed, at page load and when 
   await expect(threads(page)).not.toContainText(/not committed|not pushed/);
 });
 
-test('Settled: settling while it is closed flashes its header; open, it lists the newest ten, then Show all, scrolling within 40% of the height or 12rem on a short screen', async ({
+test('Settled: settling while it is closed flashes its header; open, it lists all of them, the newest first, scrolling within a quarter of the height', async ({
   page,
   uam,
   project,
@@ -475,9 +462,10 @@ test('Settled: settling while it is closed flashes its header; open, it lists th
   await filterTo(page, project);
   const header = threads(page).getByRole('button', { name: /^Settled \d+/ });
   const shelfRow = (name: string) =>
-    threads(page).getByRole('button', { name: `${project.name}, ${name}`, exact: true });
+    page
+      .getByRole('list', { name: 'Settled threads', exact: true })
+      .getByRole('button', { name: `${name} ${project.name}`, exact: true });
   await expect(header).toHaveAccessibleName('Settled 10');
-  await expect(header.locator('.fade-rule')).toHaveCount(0);
   const [label, count, arrow] = await header.evaluate((el) => {
     // The word as it is drawn: the box of the title takes all the room that is left.
     const word = document.createRange();
@@ -492,32 +480,25 @@ test('Settled: settling while it is closed flashes its header; open, it lists th
   await expect(shelfRow(names[9])).toBeHidden();
 
   // A row settled while the shelf is closed: its header flashes where it went.
-  await rowOf(page, names[10]).hover();
-  await page.getByRole('button', { name: `Settle ${names[10]}` }).click();
+  await (await settleOf(rowOf(page, names[10]))).click();
   await expect(header).toHaveAccessibleName('Settled 11');
-  await expect
-    .poll(() => header.locator('..').evaluate((el) => el.parentElement!.querySelectorAll('[data-nd-flash]').length))
-    .toBeGreaterThan(0);
+  await expect(threads(page).locator('[data-nd-flash]').filter({ has: header })).toHaveCount(1);
 
   await header.click();
   await expect(header).toHaveAttribute('aria-expanded', 'true');
-  for (const name of names.slice(1)) await expect(shelfRow(name)).toBeVisible();
-  await expect(shelfRow(names[0])).toHaveCount(0);
+  for (const name of names) await expect(shelfRow(name)).toHaveCount(1);
   // Newest settled first; settled rows stay readable, quiet by colour and not by opacity.
   expect((await shelfRow(names[10]).boundingBox())!.y).toBeLessThan((await shelfRow(names[1]).boundingBox())!.y);
   expect(await shelfRow(names[5]).evaluate((el) => getComputedStyle(el).opacity)).toBe('1');
 
-  await threads(page).getByRole('button', { name: 'Show all 11' }).click();
-  await expect(shelfRow(names[0])).toHaveCount(1);
-  await expect(threads(page).getByRole('button', { name: 'Show fewer' })).toBeAttached();
-  // The open rows scroll on their own within 40% of the window, at most 12rem (192px) under 720px tall; the page itself does not scroll.
+  // The open rows scroll on their own within a quarter of the window, at most 15rem (240px); the page itself does not scroll.
   const scroller = await shelfRow(names[0]).evaluate((el) => {
     let box = el.parentElement;
     while (box && getComputedStyle(box).overflowY !== 'auto') box = box.parentElement;
     return box ? { client: box.clientHeight, scroll: box.scrollHeight, window: window.innerHeight } : null;
   });
   expect(scroller).not.toBeNull();
-  expect(scroller!.client).toBeLessThanOrEqual(Math.min(scroller!.window * 0.4, 192) + 1);
+  expect(scroller!.client).toBeLessThanOrEqual(Math.min(scroller!.window * 0.25, 240) + 1);
   expect(scroller!.scroll).toBeGreaterThan(scroller!.client);
   await shelfRow(names[10]).scrollIntoViewIfNeeded();
   await expect(shelfRow(names[0])).not.toBeInViewport();
@@ -575,7 +556,7 @@ test("changing a Thread's mode, effort or model leaves its time and its place in
   await idleThread(uam.api, project, 'Settings row newer');
   await openHome(page);
   await filterTo(page, project);
-  const rows = threads(page).locator('[data-task-row]').filter({ hasText: 'Settings row' });
+  const rows = threads(page).locator('[data-key]').filter({ hasText: 'Settings row' });
   const older = rows.filter({ hasText: 'Settings row older' });
   await expect(rows).toHaveCount(2);
   await expect(rows.first()).toContainText('Settings row newer');
@@ -827,12 +808,7 @@ test('opening and closing the sidebar over the content shows no tip on the toggl
   await expect(tip).toContainText('Show sidebar');
 });
 
-test('a long Settled shelf lists every row after Show all, the oldest reachable at its end', async ({
-  page,
-  uam,
-  project,
-}) => {
-  // "Show all" adds its rows a batch a frame (40); 55 takes two batches after the first ten.
+test('a long Settled shelf lists every row, the oldest reachable at its end', async ({ page, uam, project }) => {
   const names = Array.from({ length: 55 }, (_, i) => `Bulk ${String(i + 1).padStart(2, '0')}`);
   for (const name of names) {
     const id = await idleThread(uam.api, project, name);
@@ -843,15 +819,15 @@ test('a long Settled shelf lists every row after Show all, the oldest reachable 
   const header = threads(page).getByRole('button', { name: 'Settled 55' });
   if ((await header.getAttribute('aria-expanded')) !== 'true') await header.click();
   const shelfRow = (name: string) =>
-    threads(page).getByRole('button', { name: `${project.name}, ${name}`, exact: true });
-  await expect(shelfRow(names[0])).toHaveCount(0);
-  await threads(page).getByRole('button', { name: 'Show all 55' }).click();
-  await expect(threads(page).getByRole('button', { name: 'Show fewer' })).toBeAttached();
-  for (const name of names) await expect(shelfRow(name)).toHaveCount(1);
-  await shelfRow(names[0]).scrollIntoViewIfNeeded();
+    page
+      .getByRole('list', { name: 'Settled threads', exact: true })
+      .getByRole('button', { name: `${name} ${project.name}`, exact: true });
+  // The list draws more rows as you come near its end: the End key, or scrolling, brings the last one.
+  await shelfRow(names[54]).focus();
+  await page.keyboard.press('End');
+  await expect(shelfRow(names[0])).toBeFocused();
   await expect(shelfRow(names[0])).toBeInViewport();
-  await threads(page).getByRole('button', { name: 'Show fewer' }).click();
-  await expect(shelfRow(names[0])).toHaveCount(0);
+  for (const name of names) await expect(shelfRow(name)).toHaveCount(1);
 });
 
 test('a wheel scroll over the list closes the open row tip, and the rows it brings under the pointer open none', async ({

@@ -62,29 +62,24 @@ test.describe('with a touch pointer', () => {
     await expect(asks).not.toContainText('Done');
     const answer = card.getByRole('button', { name: 'Answer in Port helper' });
 
-    const branch = page
-      .getByRole('navigation', { name: 'Threads', exact: true })
-      .locator('[data-branch]')
-      .filter({
-        has: page.getByRole('button', { name: rowName({ title: 'Port helper', state: 'Needs answer' }) }),
-      });
-    const parentRow = branch.locator(`[data-task-row="${parent.split('#task=')[1]}"]`);
-    const childRow = branch
-      .getByRole('list')
-      .getByRole('button', { name: rowName({ title: 'Port helper', state: 'Needs answer' }) });
+    const threads = page.getByRole('navigation', { name: 'Threads', exact: true });
+    const parentRow = threads.locator(`[data-key="${parent.split('#task=')[1]}"]`);
+    const childRow = threads.getByRole('button', {
+      name: rowName({ title: 'Port helper', state: 'Needs answer', child: true }),
+    });
     await expect(childRow).toBeVisible();
-    // The two are one card: raised from the list, with the parent on top and how far its child is.
+    // The two are one card: on a ground of their own, with the parent on top and how far its child is.
     const above = (await parentRow.boundingBox())!;
     // A card header adds the progress bar below a 52 px row.
     const childTop = (await childRow.boundingBox())!.y;
     expect(childTop).toBeGreaterThan(above.y + 52);
     expect(childTop).toBeGreaterThanOrEqual(above.y + above.height);
-    await expect(branch).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
-    await expect(branch).not.toHaveCSS('box-shadow', 'none');
-    await expect(parentRow).toContainText('0 of 1 done');
+    await expect(parentRow).toContainText('1 needs you, 0 of 1 done');
+    const fold = threads.getByRole('button', { name: /^Child threads of / });
+    await expect(fold).toHaveAttribute('aria-expanded', 'true');
+    await fold.click();
+    await expect(fold).toHaveAttribute('aria-expanded', 'false');
     await expect(parentRow).toContainText('1 needs you');
-    await branch.getByRole('button', { name: /^Collapse child threads/ }).click();
-    await expect(page.getByRole('navigation', { name: 'Threads', exact: true }).getByText('1 needs you')).toBeVisible();
     await expect(childRow).toHaveCount(0);
 
     // On a phone the card fits the conversation and Answer is in reach.
@@ -125,9 +120,9 @@ test.describe('with a touch pointer', () => {
     await expect(card.getByText('Completed', { exact: true })).toBeVisible();
     await expect(card.getByText('1 question answered')).toBeVisible();
     await expect(card.getByRole('button', { name: /^Answer/ })).toHaveCount(0);
-    const fold = card.getByRole('button', { name: '3 events' });
-    await expect(fold).toHaveAttribute('aria-expanded', 'false');
-    await fold.click();
+    const events3 = card.getByRole('button', { name: '3 events' });
+    await expect(events3).toHaveAttribute('aria-expanded', 'false');
+    await events3.click();
     await expect(events.getByText('Started by this thread')).toBeVisible();
     await expect(events.getByText(/Which port\? · you answered 8080/)).toBeVisible();
     await expect(events.getByText(/^Turn ended · completed/)).toBeVisible();

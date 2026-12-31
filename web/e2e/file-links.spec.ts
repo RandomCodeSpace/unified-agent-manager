@@ -326,24 +326,21 @@ test('every file link is one chip that keeps the height of its line: in prose, a
     .getByRole('listitem')
     .filter({ has: page.getByRole('link', { name: 'Open store/store.go', exact: true }) });
   const step = made.getByRole('button', { name: /\bCreated Done\b/ });
-  expect((await made.boundingBox())!.height).toBe(24);
+  expect((await made.boundingBox())!.height).toBe(30);
   await made.getByRole('link', { name: 'Open store/store.go' }).click();
   const panel = page.getByRole('complementary', { name: 'Preview store.go' });
   await expect(panel).toContainText('func A()');
   await expect(step).toHaveAttribute('aria-expanded', 'false');
   await panel.getByRole('button', { name: 'Close preview' }).click();
-  await step.click({ position: { x: 4, y: 12 } });
+  await step.click({ position: { x: 4, y: 15 } });
   await expect(step).toHaveAttribute('aria-expanded', 'true');
 
   // The work column names it too, and its rows are as high as the one without a file under them.
   const work = page.getByRole('complementary', { name: 'Work' }).getByRole('region', { name: 'Changes' });
-  const changed = work.getByRole('button', { name: /^store\/store\.go/ });
-  await expect(changed.locator('[data-row-file] > [aria-hidden]')).toHaveText('store.go');
-  // The row is the link: its name has the letters of the chip, and no box in the row's own box.
-  await expect(changed.locator('[data-row-file] > [aria-hidden]')).toHaveCSS(
-    'font-family',
-    await label.evaluate((el) => getComputedStyle(el).fontFamily),
-  );
+  const changed = work.getByRole('button', { name: /^store\.go store\// });
+  // The row is the link: no box in the row's own box.
+  await expect(changed).toContainText('store.go');
+  await expect(changed.getByRole('link')).toHaveCount(0);
   const rows = await work
     .getByRole('listitem')
     .evaluateAll((all) => all.map((li) => li.getBoundingClientRect().height));

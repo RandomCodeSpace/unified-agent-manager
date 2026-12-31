@@ -6,6 +6,7 @@ import {
   openHome,
   send,
   startThread,
+  tally,
   test,
   threadState,
   liveLine,
@@ -34,21 +35,21 @@ test('a command runs as the live line, which opens its output, then shows as a f
   const conv = conversation(page);
   // The turn's one live line names the command; it opens the steps so far, the running one with its newest lines.
   const live = stepsSoFar(page);
-  await expect(live).toHaveAccessibleName(/^Running .*the steps so far$/);
+  await expect(live).toHaveAccessibleName(/^Running .*the steps$/);
   await expect(live).toContainText(COUNT);
   await live.click();
   await expect(live).toHaveAttribute('aria-expanded', 'true');
   // The newest output arrives while the command still runs.
-  await expect(conv.getByRole('figure', { name: 'Live output, last lines' })).toContainText('line2');
+  await expect(liveLine(page).getByRole('figure', { name: 'Live output, last lines' })).toContainText('line2');
   await expect(live).toBeVisible();
-  await expect(conv.getByRole('list', { name: 'Steps' }).getByRole('button', { name: `Running ${COUNT}` })).toHaveCount(
-    0,
-  );
+  // They stand over the message field, and not a second time in the conversation.
+  await expect(liveLine(page).getByRole('list', { name: 'Steps' })).toBeVisible();
+  await expect(conv.getByRole('list', { name: 'Steps' })).toHaveCount(0);
 
   await expect(conv.getByText('Counted and failed.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
   await expect(conv.getByRole('button', { name: /\bRunning\b/ })).toHaveCount(0);
-  // The command that exited 3 counts as failed, as its step reads. The details the live line opened stay open.
+  // The command that exited 3 counts as failed, as its step reads. The end line opens them.
   const details = conv.getByRole('button', { name: /this turn's details$/ });
   if ((await details.getAttribute('aria-expanded')) !== 'true') await details.click();
   const steps = conv.getByRole('list', { name: 'Steps' });
@@ -83,25 +84,28 @@ test('the sidebar and the live line tell the model phase from a local tool, and 
     { latency: 3000, chunkSize: 100_000 },
   );
   await startThread(page, project, 'phase check');
-  const working = page.getByRole('navigation', { name: 'Threads' }).getByRole('button', { name: '1 working' });
-  const now = page.getByRole('dialog', { name: 'Working now' });
+  const working = tally(page, 'working');
+  // With a press on the count, the list has the Threads that work alone, and each row says what it does.
+  const now = page.getByRole('list', { name: 'Unsettled threads' });
   // The model at work: the live line says Thinking (with no step yet it opens nothing, so it is no button).
   const live = liveLine(page);
   await expect(live).toContainText('Thinking');
+  await expect(working).toHaveText('1 working');
   await working.click();
+  await expect(working).toHaveAttribute('aria-pressed', 'true');
+  await expect(now.getByRole('button')).toHaveCount(1);
   await expect(now).toContainText('Thinking');
 
-  // A thread that waits on the owner does not work: the count and its list go.
+  // A thread that waits on the owner does not work: the count goes, and the list has all Threads again.
   await expect(threadState(page, 'Needs permission')).toBeVisible();
   await expect(working).toHaveCount(0);
-  await expect(now).toHaveCount(0);
+  await expect(now).toContainText('Run a shell command');
   await page.getByRole('button', { name: 'Allow once' }).click();
 
   await expect(live).toContainText('Running');
   await expect(live).toContainText('printf x > phase.txt && sleep 3');
-  await working.click();
-  await expect(now).toContainText('Running a tool');
-  // Beside the count, the sidebar's foot has room for the whole version of a release, also a long one.
+  await expect(now).toContainText('Running printf x > phase.txt');
+  // The sidebar's foot has room for the whole version of a release, also a long one.
   const cut = await page.locator('footer [data-version]').evaluate((version) => {
     document.createTreeWalker(version, NodeFilter.SHOW_TEXT).nextNode()!.textContent = 'v0.24.40-beta.144';
     return version.scrollWidth - version.clientWidth;

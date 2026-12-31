@@ -79,7 +79,7 @@ test('a Project added with the folder picker gets its first Thread on the first 
   const row = rows.filter({ hasText: 'Mock title for the first thread' });
   await expect(row).toHaveCount(1);
   await expect(row).toContainText(name);
-  await expect(row.locator('[data-project-icon="project"] img')).toHaveJSProperty('naturalWidth', 24);
+  await expect(row.locator('.nd-tile img')).toHaveJSProperty('naturalWidth', 24);
   expect(suggestions).toEqual([]);
   await expect(page.getByRole('heading', { level: 1, name: 'Mock title for the first thread' })).toBeVisible();
 });
@@ -112,7 +112,7 @@ test("Suggest a title, in the name's field, asks the model again from the conver
     .getByRole('list', { name: 'Unsettled threads', exact: true })
     .getByRole('listitem')
     .filter({ hasText: project.name })
-    .locator('[data-project-icon]');
+    .locator('.nd-tile');
   await expect(badge).toBeVisible();
   await expect(badge.locator('img')).toHaveCount(0);
   fs.mkdirSync(path.join(project.dir, 'public'));

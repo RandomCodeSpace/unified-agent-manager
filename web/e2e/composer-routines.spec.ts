@@ -100,10 +100,11 @@ test('a routine created in Routines starts a Thread with Run now; past its daily
     await expect(page.getByRole('heading', { level: 1 })).toContainText(name);
     // One run, one Thread, one model call: the skipped Run now started nothing.
     expect(model.served().map((s) => s.fixture)).toEqual(['complete check deps']);
-    // The run was offered the owner's computer, and not their browser.
+    // The run was offered the owner's computer. That its browser is only the one on the server is in
+    // internal/web/routine_devices_test.go: the model gets the names of these tools here, not what they do.
     const offered = JSON.stringify(model.served()[0].request);
     expect(offered).toContain('uam_powershell');
-    expect(offered).not.toContain('uam_browser');
+    expect(offered).toContain('uam_browser');
   } finally {
     await restore();
     const { routines } = (await uam.api('GET', '/api/routines')) as { routines: { id: string; name: string }[] };

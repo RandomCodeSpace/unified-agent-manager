@@ -1,6 +1,9 @@
 // States that no role, aria value or word carries. There is no style sheet in this environment, so they can be read only
 // from the classes: here, in one place, and a test names the state.
 
+/** Out of reach of the pointer, the keys and a screen reader: a window over it takes the page behind it away. The queries of the library do not look at `inert`. */
+export const isBehind = (el: Element) => !!el.closest('[inert], [aria-hidden="true"]');
+
 /** Whether the words are on the screen; the others are only for a screen reader. */
 export const isShown = (el: Element) => !el.closest('.sr-only');
 
@@ -27,10 +30,12 @@ export const weightOf = (el: Element) => {
   return variant === 'primary' ? 'primary' : tone === 'warning' ? 'warning' : 'neutral';
 };
 
-/** How heavy a Thread's row is: `strong` waits on the owner or is new, `quiet` has nothing left to do, else `plain`. */
-export const rowWeight = (box: Element) => (box as HTMLElement).dataset.look ?? 'plain';
+/** How heavy a Thread's row is: `strong` waits on the owner or is new, else `plain`. */
+export const rowWeight = (box: Element) => (box.hasAttribute('data-strong') ? 'strong' : 'plain');
 /** The row of the open Thread: it has the selected surface. */
-export const isChosen = (box: Element) => box.hasAttribute('data-chosen');
+export const isChosen = (box: Element) => box.hasAttribute('data-current');
+/** How many lines the row of a Thread has. */
+export const lineCount = (row: Element) => Number((row as HTMLElement).dataset.lines ?? 1);
 
 /** The two lines of a row, in the order they stand: its title, then what stands under it. */
 export const rowLines = (box: Element) =>

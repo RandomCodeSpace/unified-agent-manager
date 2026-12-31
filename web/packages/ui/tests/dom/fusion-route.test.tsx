@@ -4,7 +4,7 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import * as data from '../../src/mock/data';
-import { liveLines, log, openTask, stepsSoFar, wide } from './render';
+import { openTask, stepsSoFar, wide } from './render';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -62,10 +62,10 @@ test('a Critique turn names its route in its details, its reviewing phase on its
   expect(rows[2].firstElementChild!.getAttribute('data-look')).toBe('quiet');
   expect(rows[0].textContent).toMatch(/Finished\s+1m\s*$/);
   await user.click(await stepsSoFar());
-  const route = await waitFor(() => log().getByText('Fusion High · Critique · 2 models'));
+  const route = await waitFor(() => screen.getByText('Fusion High · Critique · 2 models'));
   expect(route.getAttribute('title')).toMatch(/^Using Critique/);
   expect(screen.queryByRole('region', { name: /at work$/ })).toBeNull();
-  await waitFor(() => expect(liveLines()[0]?.textContent).toMatch(/^Critic reviewing/));
+  expect(await screen.findByRole('button', { name: /^Critic reviewing.*the steps$/, expanded: true })).toBeTruthy();
 });
 
 test('a Fusion Thread with no agents keeps a Fusion steps row that opens the agents sheet', async () => {
@@ -104,7 +104,7 @@ test('a Fusion Standard turn names the model it picked and why in its details, w
   await screen.findByRole('region', { name: 'Agents' });
   expect(screen.queryByRole('list', { name: 'Fusion steps' })).toBeNull();
   await user.click(await stepsSoFar());
-  const route = await waitFor(() => log().getByText('Fusion Standard · Kimi K3'));
+  const route = await waitFor(() => screen.getByText('Fusion Standard · Kimi K3'));
   expect(route.getAttribute('title')).toMatch(/^Copilot Fusion selected Kimi K3/);
   expect(screen.queryByRole('region', { name: 'Fusion at work' })).toBeNull();
 });

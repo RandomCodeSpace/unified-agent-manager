@@ -1,16 +1,17 @@
-// The sidebar's foot and the collapsed rail: the Usage gauge, the Threads at work and the version. Mock: t8's main agent
-// and t7's compaction call the model, t8's subagent and t22's three audits run after its turn, t1 runs a tool, and one
-// Background AI call runs.
+// The sidebar's foot and the collapsed rail: the Usage gauge, the Threads at work and the version. In the mock, t7, t1, t8
+// and t22 work, and one Background AI call runs.
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { api, type AccountUsage, type ModelCalls, type Project, type Quota, type SessionSummary } from '../../src/api';
+import { api, type AccountUsage, type Project, type Quota, type SessionSummary } from '../../src/api';
 import { AppProvider, type AppContextValue } from '../../src/components/common';
-import { ModelCallsContext } from '../../src/components/ModelPhase';
 import { WorkingButton } from '../../src/components/sidebar/working';
 import { TaskList } from '../../src/components/taskActions';
 import { UsageButton } from '../../src/components/UsageButton';
+import { Page } from '../../src/lib/page';
 import { tokenPriceFixture, tokenUsageFixture } from '../../src/mock/token-usage';
+import { initialState, type State } from '../../src/state';
+import { createPageStore } from '../../src/state/pageStore';
 import { renderApp, sidebar } from './render';
 
 beforeEach(() => {
@@ -70,86 +71,87 @@ describe('Usage', () => {
   });
 });
 
-describe('the Threads at work', () => {
-  const PROJECTS = [{ id: 'p', name: 'Shop', badge: { text: 'S' } }] as unknown as Project[];
-  const at = (id: string, name: string, state = 'working') => ({ id, name, state, project_id: 'p' });
+describe('the Threads at work, on the rail', () => {
+  const PROJECTS = [{ id: 'p', name: 'Shop', badge: { text: 'S', color: 'blue' } }] as unknown as Project[];
+  const at = (id: string, name: string, state = 'working') => ({
+    id,
+    name,
+    state,
+    project_id: 'p',
+    model: 'claude-opus-5.5',
+    updated_at: '2026-10-15T11:59:00Z',
+  });
   const SESSIONS = [
     at('a', 'Fix the login page'),
-    at('b', 'Survey the docs'),
     at('c', 'Run the suite'),
     at('d', 'Audit the pages'),
     at('e', 'Between two steps'),
     at('f', 'Quiet thread', 'completed'),
   ] as unknown as SessionSummary[];
-  const CALLS: ModelCalls = {
-    threads: 2,
-    subagents: 2,
-    background: 0,
-    local: 1,
-    busy: 4,
-    model_threads: ['b', 'a'],
-    subagent_threads: ['a', 'd'],
-    local_threads: ['c'],
-  };
 
-  function setup(calls: ModelCalls | null, sessions = SESSIONS) {
+  function setup(state: Partial<State>, sessions = SESSIONS) {
     const openTask = vi.fn();
+    const page = createPageStore(
+      { ...initialState, sessions, projects: PROJECTS, ...state },
+      { append: () => {}, set: () => {}, delete: () => {} },
+    );
     const view = render(
-      <TaskList.Provider value={{ sessions, projects: PROJECTS, openTask }}>
-        <ModelCallsContext.Provider value={calls}>
+      <Page.Provider value={page}>
+        <TaskList.Provider value={{ sessions, projects: PROJECTS, openTask }}>
           <WorkingButton />
-        </ModelCallsContext.Provider>
-      </TaskList.Provider>,
+        </TaskList.Provider>
+      </Page.Provider>,
     );
     return { view, openTask, user: userEvent.setup() };
   }
-  const rows = async () =>
-    within(await screen.findByRole('dialog', { name: 'Working now' }))
-      .getAllByRole('listitem')
-      .map((row) => row.textContent!.replace(/\s+/g, ' ').trim());
 
   test('nothing is there while no thread works', () => {
-    expect(setup({ ...CALLS, background: 2 }, SESSIONS.slice(5)).view.container.textContent).toBe('');
+    expect(setup({}, SESSIONS.slice(4)).view.container.textContent).toBe('');
   });
 
   test('the list says what each thread does now, and a press opens the thread', async () => {
-    const { user, openTask } = setup({ ...CALLS, background: 2 });
-    await user.click(screen.getByRole('button', { name: '5 working' }));
+    const { user, openTask } = setup({
+      doing: {
+        a: { kind: 'model' },
+        c: { kind: 'local', tool: 'bash', detail: 'npm test' },
+        d: { kind: 'local', by: 'subagent' },
+      },
+      modelCalls: { threads: 1, subagents: 1, background: 2, local: 1, busy: 4 } as State['modelCalls'],
+    });
+    await user.click(screen.getByRole('button', { name: '4 working' }));
     const dialog = await screen.findByRole('dialog', { name: 'Working now' });
-    expect(document.getElementById(dialog.getAttribute('aria-describedby')!)?.textContent).toBe('5 threads');
-    expect(await rows()).toEqual([
-      expect.stringMatching(/^Fix the login page .*Shop Thinking · subagents$/),
-      expect.stringMatching(/^Survey the docs .*Shop Thinking$/),
-      expect.stringMatching(/^Run the suite .*Shop Running a tool$/),
-      expect.stringMatching(/^Audit the pages .*Shop Subagents at work$/),
-      expect.stringMatching(/^Between two steps .*Shop Working$/),
-      'Background AI 2 calls',
+    expect(document.getElementById(dialog.getAttribute('aria-describedby')!)?.textContent).toBe('4 threads');
+    const list = within(within(dialog).getByRole('list', { name: 'Threads at work' }));
+    expect(
+      list.getAllByRole('button').map((row) => [row.dataset.key, row.querySelector('.nd-items-state')?.textContent]),
+    ).toEqual([
+      ['a', 'Thinking'],
+      ['c', 'Running tests npm test'],
+      ['d', 'Waiting on subagents'],
+      // A service that does not say what a thread does: its state alone.
+      ['e', 'Working'],
     ]);
-    await user.click(screen.getByRole('button', { name: /^Run the suite/ }));
+    expect(within(dialog).getByText('Background AI').closest('.nd-row')!.textContent).toMatch(
+      /^Background AI\s*2 calls\s*$/,
+    );
+    await user.click(list.getByRole('button', { name: /^Run the suite/ }));
     expect(openTask).toHaveBeenCalledWith('c');
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
-
-  test('a service that does not name the threads still has the list', async () => {
-    const { user } = setup({ threads: 1, subagents: 0, background: 0, local: 1 } as ModelCalls);
-    await user.click(screen.getByRole('button', { name: '5 working' }));
-    expect((await rows())[0]).toMatch(/Shop Working$/);
-  });
 });
 
-test('the foot has Usage, the count and the version; the rail has Usage and the count', async () => {
+test('the foot has Usage and the version, the count of the threads at work is above the list; the rail has Usage and the count', async () => {
   const { user } = renderApp();
   const nav = await sidebar();
   const foot = within(nav.getByRole('button', { name: /^Usage/ }).closest('footer')!);
   await foot.findByText('96%');
   expect(foot.getByText('dev-mock').hasAttribute('data-version')).toBe(true);
-  await user.click(foot.getByRole('button', { name: '4 working' }));
-  const list = within(await screen.findByRole('dialog', { name: 'Working now' }));
-  expect(list.getByRole('button', { name: /^Audit every package for dead exports/ }).textContent).toMatch(
-    /Subagents at work\s*$/,
-  );
-  await user.click(list.getByRole('button', { name: /^Fix re-attach redraw regression/ }));
-  await waitFor(() => expect(location.hash).toBe('#task=t1'));
+  expect(foot.queryByRole('button', { name: /working$/ })).toBeNull();
+  // UAM's own calls of a model stay in the tip of the count.
+  const count = nav.getByRole('button', { name: '4 working' });
+  await user.hover(count);
+  expect((await screen.findByRole('tooltip')).textContent).toBe('4 working, and 1 call of Background AI');
+  await user.unhover(count);
   // Usage keeps to the allowance and the tokens.
   await user.click(foot.getByRole('button', { name: /^Usage/ }));
   await screen.findByRole('region', { name: 'Allowance' });
@@ -158,5 +160,11 @@ test('the foot has Usage, the count and the version; the rail has Usage and the 
   await user.click(nav.getByRole('button', { name: /^Hide sidebar/ }));
   const rail = within(screen.getByRole('navigation', { name: 'Sidebar' }));
   expect(within(rail.getByRole('button', { name: /^Usage/ })).getByText('96%')).toBeTruthy();
-  expect(rail.getByRole('button', { name: '4 working' })).toBeTruthy();
+  await user.click(rail.getByRole('button', { name: '4 working' }));
+  const list = within(await screen.findByRole('dialog', { name: 'Working now' }));
+  expect(
+    list.getByRole('button', { name: /^Audit every package for dead exports Working, In the background, 4 subagents/ }),
+  ).toBeTruthy();
+  await user.click(list.getByRole('button', { name: /^Fix re-attach redraw regression/ }));
+  await waitFor(() => expect(location.hash).toBe('#task=t1'));
 });

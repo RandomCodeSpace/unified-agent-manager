@@ -197,7 +197,7 @@ describe('a thread that wrote its tasks', () => {
 
   test('without the column, the count line leads to the block', async () => {
     const { user } = await open('#task=t-spec');
-    await user.click(await screen.findByRole('button', { name: 'Spec, 0 of 9 tasks. Show it' }));
+    await user.click(await screen.findByRole('button', { name: '0 of 9 spec tasks. Show them' }));
     expect(await screen.findByRole('region', { name: 'Spec' })).toBeTruthy();
   });
 });

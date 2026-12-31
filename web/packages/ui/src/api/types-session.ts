@@ -330,8 +330,6 @@ export interface ToolCall {
   unasked?: boolean;
   /** The Thread's budget denied it: it never ran, so it did not fail. */
   budget_stopped?: boolean;
-  /** Client-only semantic outcome retained after page eviction. */
-  question_outcome?: 'pending' | 'answered' | 'declined' | 'cancelled' | 'none' | 'failed';
 }
 
 /** An image a tool's result returned, stored with the Task; served by the attachment route. */

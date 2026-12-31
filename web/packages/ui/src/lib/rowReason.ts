@@ -1,7 +1,7 @@
 // Why a thread is in its state: the second line of its row in the list. taskStatus (lib/tasks.ts) has the word of the
 // state, which the row says to a screen reader; this has the reason, which the row shows.
 
-import type { Doing, SessionSummary } from '../api';
+import type { CustomModel, Doing, SessionSummary } from '../api';
 import { plural } from './plural.ts';
 import { failureWords } from './failure.ts';
 import { BUDGET_REACHED, shownState, taskNeed, taskStatus, waitingWhy } from './tasks.ts';
@@ -9,7 +9,8 @@ import { stepWords } from './transcript/tools.ts';
 import { uamToolWord } from './transcript/uamCalls.ts';
 
 export interface RowReason {
-  /** What the point and the words mean: it waits for you, works, failed, ended well, or only stands there. */
+  /** What the point and the words mean: it needs you, works, failed, ended well, or only stands there. The first and the third
+   * are only for a thread that the count "need you" has (needsYouNow). */
   tone: 'attention' | 'work' | 'danger' | 'success' | 'neutral';
   text: string;
   /** What `text` acts on: the command, the file or the changes; it is cut before `text`. */
@@ -49,8 +50,13 @@ function result({ diff, merge_request: mr, outcome }: SessionSummary): Omit<RowR
   return { text: outcome && outcome !== 'Answered' ? outcome : 'Finished' };
 }
 
-/** The reason of a thread's state; null for one with nothing to say, whose row names its Project. */
-export function rowReason(s: SessionSummary, unread: boolean, doing?: Doing): RowReason | null {
+/** The reason of a thread's state; null for one with nothing to say, whose row names its Project. `custom`: as in taskStatus. */
+export function rowReason(
+  s: SessionSummary,
+  unread: boolean,
+  doing?: Doing,
+  custom?: readonly Pick<CustomModel, 'name' | 'model_id'>[],
+): RowReason | null {
   const { label } = taskStatus(s, unread);
   switch (label) {
     case 'Needs permission': {
@@ -65,16 +71,17 @@ export function rowReason(s: SessionSummary, unread: boolean, doing?: Doing): Ro
     case 'Interrupted':
       return { tone: 'attention', text: label, what: s.queue_paused ? 'queue paused' : undefined };
     case 'Error':
-      return { tone: 'danger', text: failureWords(s)?.cause ?? 'Stopped with an error' };
+      return { tone: 'danger', text: failureWords(s, undefined, custom)?.cause ?? 'Stopped with an error' };
     case 'Retrying':
-      return { tone: 'attention', text: label, what: failureWords(s)?.cause };
+      // UAM tries again by itself.
+      return { tone: 'neutral', text: label, what: failureWords(s, undefined, custom)?.cause };
     case 'Starting':
     case 'Working':
       return { tone: 'work', ...step(s, doing) };
   }
   // It rests. What it waits for comes before what it did.
-  if (s.queue_paused) return { tone: 'attention', text: 'Queue paused' };
   if (s.waiting) return { tone: 'neutral', text: label, what: waitingWhy(s.waiting) };
+  if (s.queue_paused) return { tone: 'neutral', text: 'Queue paused' };
   if (label === 'Finished') {
     if (s.budget?.reached) return { tone: 'neutral', text: BUDGET_REACHED };
     if (unread) return { tone: 'success', ...result(s) };

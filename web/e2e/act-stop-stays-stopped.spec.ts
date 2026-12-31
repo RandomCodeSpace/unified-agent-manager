@@ -94,10 +94,10 @@ test('a command the stop cut reads as stopped, not as a call without a result', 
 
   await page.getByRole('button', { name: 'Stop turn' }).click();
   await expect(threadState(page, 'Stopped')).toBeVisible();
-  // The turn's details count the cut call as stopped.
+  // The step of the cut call says that it was stopped.
   await conversation(page)
     .getByRole('button', { name: /this turn's details$/ })
     .click();
-  await expect(conversation(page).getByText(/1 stopped/)).toBeVisible();
-  await expect(conversation(page).getByText(/without a result/)).toBeHidden();
+  await expect(conversation(page).getByRole('button', { name: /^Ran sleep 120 .*\bstopped/ })).toBeVisible();
+  await expect(conversation(page).getByText(/no result/i)).toHaveCount(0);
 });

@@ -29,7 +29,7 @@ test("with no priced model the Thread's own model writes its title; Utility mode
     await expect(
       page
         .getByRole('list', { name: 'Unsettled threads' })
-        .locator('[data-task-row]')
+        .locator('[data-key]')
         .filter({ hasText: 'Utility default title' }),
     ).toHaveCount(1);
     const titled = model.served().find((s) => s.fixture === 'title utility model titles this thread')!;

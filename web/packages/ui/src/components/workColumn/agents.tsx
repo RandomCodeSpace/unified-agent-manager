@@ -1,4 +1,4 @@
-import { Row } from '@nodaic/ui';
+import { Row, Text } from '@nodaic/ui';
 import { History } from 'lucide-react';
 import { memo } from 'react';
 import { modelName, type SessionDetail, type Subagent } from '../../api';
@@ -23,6 +23,7 @@ function SubagentRow({ s, onShow }: Readonly<{ s: Subagent; onShow: (id: string)
     <li>
       <Row
         size="small"
+        tone={failed ? 'danger' : undefined}
         className={ROW}
         mark={<SubagentMark status={s.status} model={s.model} waits={waits} />}
         detail={
@@ -70,13 +71,28 @@ export const AgentsSection = memo(function AgentsSection({
   const steps = route && route.pattern !== 'single' ? route.phases : [];
   const agents = useScope((d) => d.subagents) ?? NO_AGENTS;
   if (!actions || (!agents.length && !fusion)) return null;
+  const failed = agents.filter((s) => s.status === 'failed').length;
   // With Fusion the sheet has its steps too.
   const open = () => actions.open(fusion ? {} : { kind: 'subagents' });
   return (
     <section data-work-section="agents" aria-label="Agents" className={SECTION}>
       <Head
         label="Agents"
-        right={workCountText(workCount(agents.map((s) => s.status === 'running'))) || undefined}
+        right={
+          agents.length > 0 && (
+            <>
+              {workCountText(workCount(agents.map((s) => s.status === 'running')))}
+              {failed > 0 && (
+                <>
+                  {', '}
+                  <Text as="span" size="s" tone="danger" strong>
+                    {failed} failed
+                  </Text>
+                </>
+              )}
+            </>
+          )
+        }
         title="Show every agent"
         action={agents.length ? 'Show the subagents' : 'Show the Fusion steps'}
         popup="dialog"

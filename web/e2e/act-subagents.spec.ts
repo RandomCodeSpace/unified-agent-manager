@@ -216,7 +216,9 @@ test('stopping a subagent ends its running tool call, and the Thread is finished
   const live = stepsSoFar(page);
   await live.click();
   await expect(
-    transcript.getByRole('list', { name: 'Steps' }).getByRole('button', { name: /Running sleep 90\b/ }),
+    liveLine(page)
+      .getByRole('list', { name: 'Steps' })
+      .getByRole('button', { name: /Running sleep 90\b/ }),
   ).toBeVisible();
   await live.click();
   await expect(live).toHaveAttribute('aria-expanded', 'false');
@@ -229,7 +231,7 @@ test('stopping a subagent ends its running tool call, and the Thread is finished
   await expect(threadState(page, 'Stopped')).toBeVisible();
   await expect(transcript.getByRole('region', { name: 'Result' })).toContainText('Stopped by you.');
   await transcript.getByRole('button', { name: /this turn's details$/ }).click();
-  await expect(transcript.getByRole('button', { name: /sleep 90 .*no result(?: · auto-approved)?/ })).toBeVisible();
+  await expect(transcript.getByRole('button', { name: /sleep 90 .*No result(?: auto-approved)?/ })).toBeVisible();
   await expect(
     transcript.getByRole('list', { name: 'Steps' }).getByRole('button', { name: /\bRunning\b/ }),
   ).toHaveCount(0);
@@ -332,7 +334,7 @@ test('a subagent runs in the background: the Thread reads Working after its turn
   await expect(threadState(page, 'Working')).toBeVisible();
   // The live line says so too: it names what runs, with a clock.
   const live = liveLine(page);
-  await expect(live).toHaveText(/In the background: 1 subagent\s*\d+s$/);
+  await expect(live).toHaveText(/In the background: 1 subagent Run counter\s*\d+s\s*0 of 1$/);
   await expect(agentRow(page, 'Run counter', 'running')).toBeVisible();
 
   // It takes a message in that time, and the subagent goes on.
@@ -418,7 +420,7 @@ test("a message to a subagent that is gone is a failed step in the turn's detail
   await expect(conv.getByText('I told it.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
   await toggleDetails(turnDetails(page));
-  await expect(conv.getByText(/^1 failed/)).toBeVisible();
+  await expect(conv.getByText('1 failed', { exact: true })).toBeVisible();
 });
 
 test('Stop while a background subagent waits on permission finishes the Thread without a reload', async ({

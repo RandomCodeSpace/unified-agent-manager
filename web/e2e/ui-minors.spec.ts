@@ -65,7 +65,7 @@ test('the Settings dialog keeps the selected Thread and takes the sidebar out of
   await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible();
   await expect(nav).toBeHidden();
   // A modal can make the page inert without putting an inert attribute on the sidebar.
-  const selected = page.locator(`[data-task-row="${id}"][aria-current="true"]`);
+  const selected = page.locator(`[data-key="${id}"][aria-current="true"]`);
   await expect(selected).toHaveCount(1);
   await selected.evaluate((el: HTMLElement) => el.focus());
   await expect(selected).not.toBeFocused();

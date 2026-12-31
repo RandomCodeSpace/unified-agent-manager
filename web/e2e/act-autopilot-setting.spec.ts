@@ -493,7 +493,9 @@ test('a routine has Autopilot only by choice, shown with its risk, kept through 
         [...document.querySelectorAll(selector)].find((b) => b.textContent?.trim() === text);
       press(named('[role=dialog] button', 'Cancel'));
       press(document.querySelector(`[aria-label="Actions for ${second}"]`));
-      while (!named('[role=menuitem]', 'Edit')) await new Promise(requestAnimationFrame);
+      // At least one frame: the menu can be here at once, but nobody presses in it before it shows.
+      do await new Promise(requestAnimationFrame);
+      while (!named('[role=menuitem]', 'Edit'));
       press(named('[role=menuitem]', 'Edit'));
     }, other);
     await expect(page.getByRole('dialog').getByRole('textbox', { name: 'Name' })).toHaveValue(other);

@@ -130,6 +130,9 @@ export function ThreadLine({ arrival: a, row }: Readonly<{ arrival: ThreadArriva
   );
 }
 
+/** The list shows when it was. */
+const placed = (row?: RowProps) => !!row?.clock || row?.at !== undefined;
+
 function SubagentLine({ item, row }: Readonly<{ item: Item; row?: RowProps }>) {
   const id = item.subagent_end!.id;
   const agent = useScope((d) => d.subagents.find((s) => s.id === id));
@@ -140,7 +143,7 @@ function SubagentLine({ item, row }: Readonly<{ item: Item; row?: RowProps }>) {
       icon={Workflow}
       arrival={arrival}
       onName={actions && (() => actions.show(id))}
-      took={arrival.took ?? (!row?.clock && <StepClock at={item.time} />)}
+      took={arrival.took ?? (!placed(row) && <StepClock at={item.time} />)}
       row={row}
     />
   );
@@ -155,7 +158,7 @@ export function SubagentEnds({ items, row }: Readonly<{ items: Item[]; row?: Row
     <ArrivalLine
       icon={Workflow}
       arrival={{ name: '', did: words, failed }}
-      took={!row?.clock && <StepClock at={items.at(-1)!.time} />}
+      took={!placed(row) && <StepClock at={items.at(-1)!.time} />}
       row={row}
       steps={() => items.map((it) => <SubagentLine key={it.id} item={it} row={{ 'data-history-anchor': it.id }} />)}
     />

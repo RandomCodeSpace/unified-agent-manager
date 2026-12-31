@@ -8,9 +8,9 @@ import {
   TAIL_ITEMS,
 } from './historyWindow.ts';
 import { isRealUserTurn } from './turnState.ts';
-import { questionOf } from './transcript/asked.ts';
+import { ASK_TOOL, FORM_TOOL } from './transcript/asked.ts';
 
-/** Identity/grouping records survive page eviction; no deferred or chat text does. */
+/** Identity/grouping records survive page eviction; no deferred or chat text does, but a question with its answer: how it ended is in its words. */
 export function indexItem(item: Item): Item {
   const tool = item.tool;
   return {
@@ -27,7 +27,7 @@ export function indexItem(item: Item): Item {
           tool: {
             name: tool.name,
             status: tool.status,
-            question_outcome: tool.question_outcome ?? questionOf(tool, undefined, true)?.outcome,
+            ...(tool.name === ASK_TOOL || tool.name === FORM_TOOL ? { input: tool.input, output: tool.output } : {}),
           },
         }
       : {}),

@@ -41,5 +41,5 @@ test('a call of the removed uam_surface gets an answer and the turn goes on; an 
     .getByRole('button', { name: /this turn's details$/ })
     .first()
     .click();
-  await expect(conv.getByRole('button', { name: /\bUAM Card · .* Failed\b/ })).toBeVisible();
+  await expect(conv.getByRole('button', { name: /\bUAM Card .* Failed\b/ })).toBeVisible();
 });

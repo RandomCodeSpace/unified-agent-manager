@@ -275,7 +275,7 @@ test('Allow all names the request it also allows; session grants are listed in t
   await expect(conv.getByText(/waiting on you \d+s/).last()).toBeVisible();
   await expect(conv.getByText('allowed when you switched to Allow all')).toBeVisible();
   // The request that waited while the picker was open says how long it waited for the owner.
-  await expect(conv.getByText(/^waited \d+s for you · /).first()).toBeVisible();
+  await expect(conv.getByText(/waited \d+s for you$/).first()).toBeVisible();
 });
 
 test('a turn a Deny ended says Stopped by you, names the command under the turn and in Needs you, and Tell the agent why starts the reply', async ({
@@ -323,7 +323,9 @@ test('a turn a Deny ended says Stopped by you, names the command under the turn 
     .getByRole('button', { name: /this turn's details$/ })
     .last()
     .click();
-  await expect(conv).toContainText('1 request decided');
+  await expect(
+    conv.getByRole('list', { name: 'Steps' }).getByRole('button', { name: /^Ran git status/ }),
+  ).toContainText('denied');
   await expect(conv).not.toContainText(/\b1 failed\b/);
   await conv.getByRole('button', { name: 'Tell the agent why' }).click();
   const message = page.getByRole('textbox', { name: 'Message' });

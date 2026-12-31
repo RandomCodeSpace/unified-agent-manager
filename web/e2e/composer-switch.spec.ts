@@ -15,7 +15,7 @@ import {
 } from './harness';
 
 const box = (page: Page) => page.getByRole('textbox', { name: 'Message' });
-const row = (page: Page, id: string) => page.locator(`button[data-task-row="${id}"]`);
+const row = (page: Page, id: string) => page.locator(`button[data-key="${id}"]`);
 const threadId = (page: Page) => page.url().split('#task=')[1];
 const typed = (page: Page) => page.evaluate(() => document.activeElement?.id);
 
@@ -231,7 +231,7 @@ for (const fresh of [false, true])
     await expect(threadState(page, 'Working')).toBeVisible();
     await row(page, a).click();
     await expect(conversation(page).getByText('Reply in A.')).toBeVisible();
-    await expect(row(page, b)).toContainText('Needs answer');
+    await expect(row(page, b)).toHaveAccessibleName(/Needs answer/);
     if (fresh) await page.reload();
     await expect(conversation(page).getByText('Reply in A.')).toBeVisible();
     await expect(page.locator('main [data-stale]')).toHaveCount(0);

@@ -14,7 +14,7 @@ import { ATTENTION, LIVE, readOnly, type Interaction, type Retry, type SessionDe
 import { cn } from '../lib/cn';
 import { lineCountsText } from '../lib/cost';
 import { retryWords, stopWords } from '../lib/stop';
-import { backgroundCommands, commandRunning, subagentName, workCountText, type WorkCount } from '../lib/subagents';
+import { backgroundCommands, commandRunning, subagentName, type WorkCount } from '../lib/subagents';
 import { fusionStep, reviews } from '../lib/fusion';
 import { todoCue, type TodoCue } from '../lib/todos';
 import { READ_TOOLS, awaitsUser, doing, duration, isSubagentCall, uamToolWord } from '../lib/transcript';
@@ -26,6 +26,7 @@ const SubagentSheetBody = lazyAgain(() => import('./SubagentSheet').then((m) => 
 import { Button } from './ui/button';
 import { plural } from '../lib/plural';
 import { AnchoredReader } from './ui/reader';
+import { focusLost } from './ui/side-panel';
 import { sameData } from '../lib/sameProps';
 import { lazyAgain } from '../lib/lazyAgain';
 
@@ -242,7 +243,7 @@ export type WorkSection = 'todos' | 'agents' | 'threads' | 'commands' | 'spec' |
 /** What the count line counts, each only when the column holds it: the current todo list, the agents, the threads this one started, the background commands, the changes, and that it has checks and links. */
 export interface WorkCounts {
   todos?: { done: number; total: number };
-  agents?: WorkCount;
+  agents?: WorkCount & { failed?: number };
   threads?: WorkCount;
   commands?: WorkCount;
   /** The Spec Kit feature, with its tasks once they are written. */
@@ -252,11 +253,90 @@ export interface WorkCounts {
 }
 
 const NUM = 'font-medium tabular-nums text-ink';
-const RUNS = [
-  ['agents', 'Agents'],
-  ['threads', 'Threads'],
-  ['commands', 'Commands'],
-] as const;
+
+/** Whether there is something to count. */
+export const anyCount = ({ todos, agents, threads, commands, spec, changes, links }: WorkCounts) =>
+  !!(todos || agents || threads || commands || spec || changes || links);
+
+/** What the work column holds, each count a button that opens the column (or its sheet) there. The live head of the message field has the todos itself. */
+export function Counts({
+  counts,
+  onOpen,
+}: Readonly<{ counts: WorkCounts; onOpen: (section: WorkSection, opener: HTMLElement) => void }>) {
+  const { todos, agents, threads, commands, spec, changes, links } = counts;
+  // Each count is its words on the screen, which are its name too, and the section it opens.
+  const parts: { section: WorkSection; words: string; shown: ReactNode }[] = [];
+  const add = (section: WorkSection, n: string | number, noun: string, more?: ReactNode, moreWords = '') =>
+    parts.push({
+      section,
+      words: `${n} ${noun}${moreWords}`,
+      shown: (
+        <>
+          <b className={NUM}>{n}</b> {noun}
+          {more}
+        </>
+      ),
+    });
+  if (todos) add('todos', `${todos.done} of ${todos.total}`, 'todos');
+  if (agents?.n) {
+    const { n, failed = 0 } = agents;
+    const more = failed > 0 && (
+      <>
+        , <span className="font-medium text-error">{failed} failed</span>
+      </>
+    );
+    add('agents', n, n === 1 ? 'agent' : 'agents', more, failed ? `, ${failed} failed` : '');
+  } else if (agents) parts.push({ section: 'agents', words: 'Fusion steps', shown: 'Fusion steps' });
+  if (threads) add('threads', threads.n, threads.n === 1 ? 'thread' : 'threads');
+  if (commands) {
+    const { n, running } = commands;
+    const verb = n === 1 ? ' runs' : ' run';
+    add('commands', n, `${n === 1 ? 'command' : 'commands'}${running ? verb : ''}`);
+  }
+  if (spec) {
+    const { tasks, name } = spec;
+    if (tasks) add('spec', `${tasks.done} of ${tasks.total}`, 'spec tasks');
+    else parts.push({ section: 'spec', words: `Spec ${name}`, shown: 'Spec' });
+  }
+  if (changes) {
+    const { files, known, additions, deletions } = changes;
+    add(
+      'changes',
+      files,
+      files === 1 ? 'file' : 'files',
+      known && (
+        <>
+          {' '}
+          <DiffCount added={additions} removed={deletions} />
+        </>
+      ),
+      known ? `, ${lineCountsText(additions, deletions)}` : '',
+    );
+  }
+  if (links) parts.push({ section: 'links', words: 'Links', shown: 'Links' });
+  return (
+    // The end fades: over its own padding while all fit, over a count when more follow.
+    <div
+      data-counts=""
+      className="-ml-2 flex h-8 min-w-0 items-center gap-2 overflow-x-auto pointer-coarse:h-11 mask-r-from-[calc(100%-1.5rem)] pr-6 [scrollbar-width:none]"
+    >
+      {parts.map(({ section, words, shown }) => (
+        <Button
+          key={section}
+          id={section === 'changes' ? 'changes-link' : undefined}
+          variant="subtle"
+          tone="neutral"
+          size="sm"
+          className="shrink-0 px-2 tabular-nums"
+          aria-label={`${words}. Show them`}
+          onClick={(e) => onOpen(section, e.currentTarget)}
+        >
+          <span>{shown}</span>
+        </Button>
+      ))}
+    </div>
+  );
+}
 
 /**
  * The count line: the counts (`counts`, while `showCounts`: the column is not on screen), then what stopped
@@ -290,12 +370,7 @@ export const CountLine = memo(
     const cue = useCue(hidden ? null : line, session, timing?.id ?? '');
     const shown = hidden ? null : exceptional(line);
     const shownCounts = showCounts && !hidden ? counts : NO_COUNTS;
-    const { todos, spec, changes, links } = shownCounts;
-    const runs = RUNS.flatMap(([section, label]) => {
-      const count = shownCounts[section];
-      return count ? [{ section, label, n: count.n, words: workCountText(count) }] : [];
-    });
-    const any = !!(todos || runs.length || spec || changes || links);
+    const any = anyCount(shownCounts);
     return (
       <>
         <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
@@ -318,84 +393,7 @@ export const CountLine = memo(
                 <span className="sr-only">{line && lineWords(line)}</span>
               </span>
             )}
-            {any && (
-              // The end fades: over its own padding while all fit, over a count when more follow.
-              <div
-                data-counts=""
-                className="flex h-8 min-w-0 items-center gap-3 overflow-x-auto pointer-coarse:h-11 mask-r-from-[calc(100%-1.5rem)] pr-6 [scrollbar-width:none] max-sm:gap-1"
-              >
-                {todos && (
-                  <Button
-                    variant="subtle"
-                    tone="neutral"
-                    size="sm"
-                    className="shrink-0"
-                    aria-label={`Todos, ${todos.done} of ${todos.total} done. Show them`}
-                    onClick={(e) => onOpen('todos', e.currentTarget)}
-                  >
-                    Todos <span className={NUM}>{`${todos.done} of ${todos.total}`}</span>
-                  </Button>
-                )}
-                {runs.map(({ section, label, n, words }) => (
-                  <Button
-                    key={section}
-                    variant="subtle"
-                    tone="neutral"
-                    size="sm"
-                    className="shrink-0"
-                    // Fusion turns alone: the sheet has their steps, and there is no agent to count.
-                    aria-label={words ? `${label}, ${words}. Show them` : `${label}. Show the Fusion steps`}
-                    onClick={(e) => onOpen(section, e.currentTarget)}
-                  >
-                    {label} {n > 0 && <span className={NUM}>{n}</span>}
-                  </Button>
-                ))}
-                {spec && (
-                  <Button
-                    variant="subtle"
-                    tone="neutral"
-                    size="sm"
-                    className="shrink-0"
-                    aria-label={`Spec, ${spec.tasks ? `${spec.tasks.done} of ${spec.tasks.total} tasks` : spec.name}. Show it`}
-                    onClick={(e) => onOpen('spec', e.currentTarget)}
-                  >
-                    Spec {spec.tasks && <span className={NUM}>{`${spec.tasks.done} of ${spec.tasks.total}`}</span>}
-                  </Button>
-                )}
-                {changes && (
-                  <Button
-                    id="changes-link"
-                    variant="subtle"
-                    tone="neutral"
-                    size="sm"
-                    className="shrink-0"
-                    aria-label={`Changes, ${changes.known ? `${lineCountsText(changes.additions, changes.deletions)}, ` : ''}${plural(changes.files, 'file')}. Show them`}
-                    onClick={(e) => onOpen('changes', e.currentTarget)}
-                  >
-                    Changes{' '}
-                    <span className="tabular-nums">
-                      {changes.known ? (
-                        <DiffCount added={changes.additions} removed={changes.deletions} />
-                      ) : (
-                        <span className={NUM}>{changes.files}</span>
-                      )}
-                    </span>
-                  </Button>
-                )}
-                {links && (
-                  <Button
-                    variant="subtle"
-                    tone="neutral"
-                    size="sm"
-                    className="shrink-0"
-                    aria-label="Links. Show the checks and links"
-                    onClick={(e) => onOpen('links', e.currentTarget)}
-                  >
-                    Links
-                  </Button>
-                )}
-              </div>
-            )}
+            {any && <Counts counts={shownCounts} onOpen={onOpen} />}
           </div>
         )}
         <AgentsSheet session={session} error={error} />
@@ -511,8 +509,9 @@ function AgentsSheet({ session, error }: Readonly<{ session: SessionDetail; erro
         { keys: '↵', label: 'open' },
       ]}
       className="sm:w-[600px]"
-      // The list takes the focus on its first row before the reader notes what had it: the opener is named.
-      finalFocus={reader.leaving ? false : reader.opener ? { current: reader.opener } : undefined}
+      // The list takes the focus on its first row before the reader notes what had it, so the opener is named. A subagent
+      // that opened in the pane has the focus already and keeps it.
+      finalFocus={reader.leaving ? false : () => (focusLost(document.activeElement) ? reader.opener : null)}
       onClose={close}
       onClosed={() => setReader(null)}
     >
