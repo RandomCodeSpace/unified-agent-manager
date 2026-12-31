@@ -346,7 +346,7 @@ test('a plan offers no autopilot action while the setting is off; on, approving 
     // On, in Allow all: the row is back, and approving it asks first. Cancel keeps the review.
     await uam.api('PATCH', '/api/settings', { autopilot: true });
     await uam.api('PATCH', `/api/sessions/${id}`, { mode: 'yolo' });
-    await expect(modelButton(page)).toHaveAccessibleName(permits('Allow all'));
+    await expect(modelButton(page)).toHaveAccessibleName(permits('Allow all, Plan'));
     await expect(autopilotRow).toBeVisible();
     await autopilotRow.click();
     await expect(autopilotRow).toBeChecked();

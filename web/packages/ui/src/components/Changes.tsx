@@ -15,12 +15,13 @@ import { useApi } from '../ApiContext';
 import { LIVE, readOnly, type Changes as ChangesData, type SessionSummary } from '../api';
 import { arrive } from '../lib/arrive';
 import { cn } from '../lib/cn';
+import { keptMap } from '../lib/kept';
 import { markPlace, placeName, type PanelPlace } from '../lib/threadPanel';
 import { plural } from '../lib/plural';
 import { turnFile } from '../lib/review';
 import { readJSON, writeJSON } from '../lib/storage';
 import { awayFiles, ChangedLines, inOrder } from './changes/ChangedLines';
-import { DiffReader } from './changes/diffReader';
+import { DiffReader, type ReadDiff } from './changes/diffReader';
 import { FileList } from './changes/FileList';
 import { parsedDiff } from './changes/shownFile';
 import { useReview } from './changes/useReview';
@@ -28,7 +29,7 @@ import { RevertDialog, useReverts } from './changes/useReverts';
 import { Skeleton } from './common';
 import { ShipButton } from './ShipDialog';
 import { Button } from './ui/button';
-import { PanelBar } from './ui/side-panel';
+import { PanelBar, PanelLine } from './ui/side-panel';
 import { Tip } from './ui/tooltip';
 
 /** What Changes opens on: a turn's edited files (it goes to the first one), or one file and line to comment on (Lens). */
@@ -45,10 +46,15 @@ const WHITESPACE_KEY = 'uam.changes.hideWhitespace';
 /** The diffs that are read as Changes opens: more than a window shows. */
 const FIRST = 6;
 
+/** The diffs that were read, for the next time Changes opens: the lines are there at once, so the reader's place is too. */
+const keptDiffs = keptMap<ReadonlyMap<string, ReadDiff>>(8);
+
 /** The diffs of the files that the reader came to, and the reader that gets them. */
-function useDiffs(sessionId: string, files: ChangesData['files']) {
+function useDiffs(sessionId: string, files: ChangesData['files'], isRead: boolean) {
   const api = useApi();
-  const [reader] = useState(() => new DiffReader((path, signal) => api.changeFile(sessionId, 'task', path, signal)));
+  const [reader] = useState(
+    () => new DiffReader((path, signal) => api.changeFile(sessionId, 'task', path, signal), keptDiffs.get(sessionId)),
+  );
   const [read, setRead] = useState(reader.read);
   useEffect(() => {
     const show = () => arrive(() => setRead(reader.read));
@@ -57,12 +63,16 @@ function useDiffs(sessionId: string, files: ChangesData['files']) {
     return () => {
       end();
       reader.stop();
+      // One that failed is read again.
+      keptDiffs.set(sessionId, new Map([...reader.read].filter(([, { error }]) => !error)));
     };
-  }, [reader]);
+  }, [reader, sessionId]);
   useEffect(() => {
+    // Until the list is read, it says nothing about the diffs that are here.
+    if (!isRead) return;
     reader.list(files);
     reader.need(files.slice(0, FIRST).map((f) => f.path));
-  }, [reader, files]);
+  }, [reader, files, isRead]);
   return { reader, read };
 }
 
@@ -127,7 +137,7 @@ export function ChangesSheet({
 }>) {
   const files = useMemo(() => (changes?.supported ? [...changes.files].sort(inOrder) : []), [changes]);
   const editable = !readOnly(session);
-  const { reader, read } = useDiffs(session.id, files);
+  const { reader, read } = useDiffs(session.id, files, !!changes);
   const review = useReview(session);
   const { viewed, comments, drafts } = review;
   const reverts = useReverts(session, onRefresh);
@@ -170,11 +180,14 @@ export function ChangesSheet({
   const seen = files.filter((f) => viewed(f) === 'viewed').length;
   const loose = files.filter((f) => f.committed !== 'committed').length;
   const total = plural(files.length, 'file');
-  const showList = listed || expanded;
+  const none = !!changes?.supported && !files.length && !away.length;
+  // With nothing of its own the thread has no lines to show, and the other files of its folder have the room.
+  const onlyOthers = none && !!changes.others?.length;
+  const showList = listed || expanded || onlyOthers;
   let instead: ReactNode;
   if (!changes && !changesError) instead = <Skeleton label="Loading the changes…" rows={6} className="gap-2 p-3" />;
   else if (changes && !changes.supported) instead = <Said>{changes.reason || 'Not available for this thread.'}</Said>;
-  else if (changes && !files.length && !away.length) instead = <Said>This thread changed no files.</Said>;
+  else if (none && !onlyOthers) instead = <Said>{NO_FILES}</Said>;
   const list = showList && !instead && changes && (
     <FileList
       changes={changes}
@@ -283,10 +296,17 @@ export function ChangesSheet({
           {reverts.error}
         </Note>
       )}
+      {onlyOthers && <PanelLine>{NO_FILES}</PanelLine>}
       {instead ?? (
         <div className="flex min-h-0 flex-1">
-          {list && <div className={cn('flex min-h-0', expanded ? 'w-78 shrink-0' : 'min-w-0 flex-1')}>{list}</div>}
-          <div className={cn('flex min-h-0 min-w-0 flex-1 flex-col', listed && !expanded && 'hidden')}>
+          {list && (
+            <div className={cn('flex min-h-0', expanded && !onlyOthers ? 'w-78 shrink-0' : 'min-w-0 flex-1')}>
+              {list}
+            </div>
+          )}
+          <div
+            className={cn('flex min-h-0 min-w-0 flex-1 flex-col', (onlyOthers || (listed && !expanded)) && 'hidden')}
+          >
             <ChangedLines
               files={files}
               away={away}
@@ -318,6 +338,7 @@ export function ChangesSheet({
   }
 }
 
+const NO_FILES = 'This thread changed no files.';
 /** The one line in place of the files. */
 const Said = ({ children }: Readonly<{ children: ReactNode }>) => (
   <div className="flex-1 px-3 py-2">
