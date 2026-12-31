@@ -54,9 +54,10 @@ describe('the tab title', () => {
 
   test('names Settings and Routines', async () => {
     const { user } = renderApp('#settings');
-    const close = await screen.findByRole('button', { name: 'Close' });
     await waitFor(() => expect(document.title).toBe('(7) UAM · 4 working - Settings'));
-    await user.click(close);
+    // The window has a Close button of its own until the view is there and brings one.
+    await screen.findByRole('heading', { level: 1, name: /Settings/ });
+    await user.click(screen.getByRole('button', { name: 'Close' }));
     await waitFor(() => expect(document.title).toBe('(7) UAM · 4 working'));
     await user.click((await sidebar()).getByRole('button', { name: 'New thread' }));
     await user.click(await screen.findByRole('button', { name: 'All routines' }));
