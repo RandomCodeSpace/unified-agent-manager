@@ -318,11 +318,13 @@ function blockEntries(
   {
     agents,
     claims,
+    unproven,
     asides,
     peers,
   }: {
     agents: Agents;
     /** How many claims of each turn the record contradicts. */ claims: readonly number[];
+    /** A claim has nothing in the record: the details say which. */ unproven: boolean;
     asides: readonly number[];
     peers: ReadonlyMap<string, TurnPeer>;
   },
@@ -380,11 +382,11 @@ function blockEntries(
   const asked = answered && other && (counted || threadName(sessions, other.id, other.name));
   const noReply = several ? view.noReply && views.every((v) => !v.turn.lastReply && !v.turn.final) : view.noReply;
   const parts: TurnPart[] = [
-    ...filesPart(edits, changed ?? null),
     ...claimsPart(claims.reduce((n, one) => n + one, 0)),
     ...words('silent', noReply && !early && 'No reply'),
     ...words('subagents', subagentsEnded),
     ...words('news', !asked && other && (counted || threadWords(other, sessions))),
+    ...filesPart(edits, changed ?? null),
     ...words(SHOW_ASIDES, (asides.at(-1) ?? 0) > 0 && plural(asides.at(-1)!, 'side question')).map((part) => ({
       ...part,
       opens: true,
@@ -401,6 +403,7 @@ function blockEntries(
     !!timing?.budget_wrap_at ||
     !!timing?.todo?.total ||
     claims.some(Boolean) ||
+    unproven ||
     !!ending?.detail;
   const took = workedMs(timing);
   if (!opens && !several && !early && !asked && !parts.length && took === undefined && !turn.end) return make;
@@ -532,9 +535,9 @@ export function conversationEntries(): (items: Item[], facts: EntryFacts) => Ent
         holds.set(block.id, holding);
         const views = blockViews(block, shared, folds, holding, facts.origin);
         const named = namedAgents(block.turns, agents);
-        const wrong = views.map(({ turn }) =>
-          turn.end && turn.lastReply ? (claims.get(turn.lastReply.id)?.contradicted.length ?? 0) : 0,
-        );
+        const judged = views.map(({ turn }) => (turn.end && claims.get(turn.lastReply?.id ?? '')) || undefined);
+        const wrong = judged.map((one) => one?.contradicted.length ?? 0);
+        const unproven = judged.some((one) => one?.unrecorded.length);
         const aside = views.map(({ turn }) => (turn.end && asides.get(turn.end.turn)) || 0);
         part(
           `block:${block.id}`,
@@ -549,9 +552,17 @@ export function conversationEntries(): (items: Item[], facts: EntryFacts) => Ent
             ...views,
             ...named.values(),
             ...wrong,
+            unproven,
             ...aside,
           ],
-          () => blockEntries(block, views, common, { agents: named, claims: wrong, asides: aside, peers: read.peers }),
+          () =>
+            blockEntries(block, views, common, {
+              agents: named,
+              claims: wrong,
+              unproven,
+              asides: aside,
+              peers: read.peers,
+            }),
         );
       }
     }

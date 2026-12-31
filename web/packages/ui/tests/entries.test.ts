@@ -289,9 +289,19 @@ test('the changed files and the wrong claims are parts of the line', () => {
   );
   const line = list.at(-1)!;
   assert.deepEqual(plain([line])[0].parts, [
-    { id: 'files', text: '2 files', added: 52, removed: 3, opens: true },
     { id: 'claims', text: '1 claim contradicted', tone: 'danger' },
+    { id: 'files', text: '2 files', added: 52, removed: 3, opens: true },
   ]);
+});
+
+test('a turn without steps opens when a claim of it has no record', () => {
+  const items = [say('u', 'user', 0, 'Is it green?'), say('a', 'assistant', 1, 'Yes, the tests pass.')];
+  const told = { turnTimings: [turn('t', 'u', 0, 2)] };
+  const opens = (list: readonly ConversationEntry[]) => list[2].kind === 'turn' && list[2].opens;
+  assert.equal(opens(once(items, facts(told))), undefined);
+  const claim = { kind: 'tests' as const, claim: 'the tests pass', note: 'no record' };
+  const claims = new Map([['a', { contradicted: [], unrecorded: [claim] }]]);
+  assert.equal(opens(once(items, facts({ ...told, claims }))), true);
 });
 
 test('a message says what became of it', () => {
