@@ -100,9 +100,14 @@ export function stepMaker(told: Told, sources: Map<string, EntrySource>) {
       ...work,
     });
   };
-  /** The work of a subagent, from its start to its end, also when it goes on after the call that started it. */
+  /**
+   * What the start of a subagent began: its first run, also when it goes on after the call. Runs that came later, when it
+   * was used again, are not of this step.
+   */
   const agentStep = (item: Item, agent: Subagent): TimedStep => {
-    const { status, started_at: since = item.time } = agent;
+    const [run = agent, ...later] = agent.runs ?? [];
+    const { status, started_at: since = agent.started_at ?? item.time } = run;
+    const error = later.length ? undefined : agent.error;
     return stepOf(
       item.id,
       {
@@ -110,10 +115,10 @@ export function stepMaker(told: Told, sources: Map<string, EntrySource>) {
         action: 'Started',
         subject: subagentName(agent),
         state: status === 'running' || status === 'failed' ? status : status === 'cancelled' ? 'stopped' : undefined,
-        result: status === 'failed' ? firstLine(agent.error) || 'failed' : undefined,
+        result: status === 'failed' ? firstLine(error) || 'failed' : undefined,
         tone: status === 'failed' ? 'danger' : undefined,
         since,
-        ...workFrom(Date.parse(since), status === 'running' ? undefined : agent.ended_at),
+        ...workFrom(Date.parse(since), status === 'running' ? undefined : run.ended_at),
         opens: true,
       },
       { kind: 'agent', agent },

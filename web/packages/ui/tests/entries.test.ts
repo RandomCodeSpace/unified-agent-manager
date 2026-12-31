@@ -324,6 +324,23 @@ test('agents that start one after the other are one step, with the time of their
   ]);
   const [runs] = steps({ status: 'running', ended_at: undefined });
   assert.deepEqual([runs.state, runs.took], ['running', undefined]);
+  // Started again later, it goes on; what this step started was over after a minute.
+  const [again] = steps({
+    status: 'running',
+    ended_at: undefined,
+    runs: [
+      { started_at: at(1), ended_at: at(2), status: 'completed', trigger: 'spawn' },
+      { started_at: at(6), status: 'running', trigger: 'agent' },
+    ],
+  });
+  assert.deepEqual(said(again.steps![1]), {
+    action: 'Started',
+    subject: 'two',
+    state: undefined,
+    result: undefined,
+    took: 60_000,
+  });
+  assert.equal(again.state, undefined);
 });
 
 test('the line of a turn says how it ended', () => {
