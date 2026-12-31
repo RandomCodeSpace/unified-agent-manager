@@ -148,6 +148,24 @@ others.
 
 [[guide/conversation#Work column]] · [[guide/conversation#Each turn's todo list]] · [[guide/usage-and-budgets#Budget]]
 
+## Pages of the work column
+
+A list that needs more room opens as a page in the same column: Agents, Commands, Todos,
+Asides, Context and usage, Agent and MCP servers. There is no window and no shade, and
+the conversation does not move. All pages have one form (`ColumnPage`): the arrow back,
+the title, a search where the list is long, a line of counts that filter, and groups
+below the message that they belong to.
+
+- A press opens a row in its place, as a light card. One row at a time is open.
+- Back and Escape go one step back, and the focus goes to what opened the page. Work
+  stays at its place behind it. A hidden column opens for the page and hides again.
+- On a phone the page fills the window.
+- What is closed draws and reads nothing. While the agent works, only the rows that
+  change are drawn.
+- A part that a thread cannot change is a fact, not a control that is off.
+
+[[guide/conversation#Pages of the work column]] · [[guide/usage-and-budgets#Context usage]] · [[guide/copilot#MCP servers]]
+
 ## Routines
 
 One card per Project and one two-line row per routine. A press opens the
