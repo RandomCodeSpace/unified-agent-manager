@@ -42,25 +42,30 @@ export function useAnswer({
   // something else, not for an option staged before the owner could read it.
   const arrived = useArrivalGuard(id);
   const asks = !!id;
+  const permission = asks && !answering;
   /** A key that is still down answers nothing: it was pressed for what stood there before. */
   const guard = useCallback(
     (e: KeyboardEvent) => {
       const { target } = e;
+      // Beside a permission, the text is a message: Enter in it answers nothing.
+      if (permission && target instanceof HTMLTextAreaElement) return;
       if (asks && e.repeat && e.key === 'Enter' && !(target instanceof HTMLTextAreaElement && e.shiftKey)) {
         e.preventDefault();
         e.stopPropagation();
       } else arrived(e);
     },
-    [asks, arrived],
+    [asks, permission, arrived],
   );
   const inFlight = useRef(false);
 
-  // A request arriving on a desktop is an invitation to answer: its form takes focus when nothing else holds it. Never
-  // on a touch screen, where the keyboard would rise over the conversation.
+  // A request arriving on a desktop is an invitation to answer: its form takes focus when nothing else holds it, or when
+  // it stands in the place of the empty message field that did. Never on a touch screen, where the keyboard would rise
+  // over the conversation.
   useEffect(() => {
     if (!id || window.matchMedia(COARSE).matches) return;
     const active = document.activeElement;
-    if (!active || active === document.body) focusField(form.current);
+    const gone = active?.id === 'composer-text' && !!form.current && 'hide' in form.current.dataset;
+    if (!active || active === document.body || gone) focusField(form.current);
   }, [id, form]);
 
   /**

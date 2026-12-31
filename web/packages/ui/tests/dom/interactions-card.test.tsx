@@ -6,7 +6,7 @@ import { ApiContext } from '../../src/ApiContext';
 import { DirectoryAccess } from '../../src/components/DirectoryAccess';
 import { ARRIVAL_GUARD_MS } from '../../src/lib/arrivalGuard';
 import { answers, ask, askForm, describedBy, openAsk } from './ask';
-import { composer, off, openTask, readIt, said, wide } from './render';
+import { composer, off, openTask, said, wide } from './render';
 
 const PATH = '/tmp/uam-fixture-probe.txt';
 // The adapter's write detail: the path, a blank line, then the CLI's git patch as it sends it.
@@ -376,12 +376,22 @@ test('after an answer the focus goes to the message field, and to the form of th
   await waitFor(() => expect(document.activeElement).toBe(composer()));
 });
 
-test('while a permission waits, a typed message still goes to the agent and does not answer it', async () => {
+test('a form without a text field takes the focus of the empty message field in whose place it comes', async () => {
+  const { mock } = await openAsk({ ...read, id: 'one' });
+  composer().focus();
+  const several = question('Which one?', ['Red', 'Blue']);
+  several.questions!.push({ text: 'Which size?', choices: ['Small', 'Large'], custom: false });
+  mock.broadcast('interaction', { session_id: 't18', interaction: { ...read, id: 'one', state: 'expired' } });
+  mock.broadcast('interaction', { session_id: 't18', interaction: { ...several, id: 'two' } });
+  await waitFor(() => expect(document.activeElement).toBe(ask().getByRole('radio', { name: 'Red' })));
+});
+
+test('while a permission waits, a typed message goes to the agent at once and does not answer it', async () => {
+  const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
+  onTestFinished(() => clock.mockRestore());
   const { user, mock } = await openAsk(read);
   expect(composer().placeholder).toBe('Guide this turn…');
-  await user.type(composer(), 'Look at the tests first');
-  await readIt();
-  await user.keyboard('{Enter}');
+  await user.type(composer(), 'Look at the tests first{Enter}');
   await waitFor(() => expect(mock.received).toHaveLength(1));
   expect(mock.received[0].route).not.toBe('answer');
   expect(button('Allow once')).toBeTruthy();
