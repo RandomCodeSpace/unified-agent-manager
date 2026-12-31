@@ -1,0 +1,58 @@
+// The way of a test into Settings: the page beside the threads, with the list of its pages.
+import { screen, waitFor, within } from '@testing-library/react';
+import { expect, onTestFinished, vi } from 'vitest';
+import type { Settings } from '../../src/api';
+import * as data from '../../src/mock/data';
+import { renderApp, type User } from './render';
+
+/** The list of the pages, with Find a setting. */
+export const pageList = async () => within(await screen.findByRole('navigation', { name: 'Settings pages' }));
+
+/** The row of a page: a link that says its name, and at its end what needs the owner. */
+export const pageRow = async (name: string) =>
+  (await pageList()).getByRole('link', { name: (words) => words === name || words.startsWith(`${name} `) });
+
+/** The open page, once its settings are there. */
+export async function openPage(name: string) {
+  const page = await screen.findByRole('region', { name });
+  await waitFor(() => expect(page.querySelector('[aria-label="Loading settings…"]')).toBeNull());
+  return within(page);
+}
+
+/** Goes to another page from the list. */
+export async function toPage(user: User, name: string) {
+  await user.click(await pageRow(name));
+  return openPage(name);
+}
+
+/** The app with Settings open on the page `name`; `query` is for the mock. */
+export async function openSettings(name = 'Features', query = '') {
+  const app = renderApp(`${query}#settings`);
+  const page = await toPage(app.user, name);
+  return { ...app, page };
+}
+
+/** One setting, or a part of a page, by the name that the search uses. */
+export const setting = (id: string) => {
+  const row = document.querySelector<HTMLElement>(`[data-setting="${id}"]`);
+  if (!row) throw new Error(`no setting ${id} on screen`);
+  return row;
+};
+
+/** Closes Settings with its button. */
+export const closeSettings = async (user: User) => {
+  await user.click(screen.getByRole('button', { name: 'Close Settings' }));
+  await waitFor(() => expect(screen.queryByRole('navigation', { name: 'Settings pages' })).toBeNull());
+};
+
+/** The body of the last change of the settings that `fetch` sent, for a spy on `window.fetch`. */
+export const lastPatch = (fetch: { mock: { calls: Parameters<typeof window.fetch>[] } }) =>
+  fetch.mock.calls.findLast(([url, init]) => url === '/api/settings' && init?.method === 'PATCH')?.[1]?.body;
+
+/** The settings that the service has when the page opens. */
+export function savedSettings(settings: Partial<Settings>) {
+  const state = data.seed();
+  Object.assign(state.settings, settings);
+  const seed = vi.spyOn(data, 'seed').mockReturnValue(state);
+  onTestFinished(() => seed.mockRestore());
+}

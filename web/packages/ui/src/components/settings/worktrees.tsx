@@ -42,6 +42,7 @@ import {
   Page,
   Refusal,
   RowAnswer,
+  Said,
   SettingRow,
   SwitchRow,
   TextRow,
@@ -69,6 +70,7 @@ export function searchWorktrees(add: AddSetting, { settings }: SearchSources) {
     ['New worktree', 'Project folder'],
   );
   add('worktrees', 'branch-prefix', 'Branch prefix', 'branch name');
+  add('worktrees', 'worktree-folder', 'Folder for new worktrees', 'worktreePathTemplate path location');
   const remote = 'clean up origin github gitlab push';
   add(
     'worktrees',
@@ -335,14 +337,14 @@ function Lists({
             onCancel={() => setAsked(null)}
           />
         )}
-        <div role="status">{cleaned && <Note className="py-2">{cleaned}</Note>}</div>
+        <div role="status">{cleaned && <Said>{cleaned}</Said>}</div>
         {failed?.key === CLEAN && <Refusal {...failed} />}
         {worktreeRows.length ? (
           <List columns aria-label="Worktrees">
             {worktreeRows.map(row)}
           </List>
         ) : (
-          <Note className="py-2">No worktrees. A thread that starts in a new worktree is listed here.</Note>
+          <Said>No worktrees. A thread that starts in a new worktree is listed here.</Said>
         )}
       </SettingGroup>
       {branchRows.length > 0 && (

@@ -21,7 +21,7 @@ import {
   type AddSetting,
   type Catalog,
 } from './parts';
-import { OtherPrices, PriceButton, PriceForm, usePrices, type Prices } from './prices';
+import { OtherPrices, PriceButton, PriceForm, usePrices, type Prices, PRICES } from './prices';
 import { ProviderForm, draftOf, useProviderDraft } from './provider-form';
 import { useRows } from './save';
 
@@ -74,12 +74,7 @@ export function modelGroups(meta: Catalog, settings: Settings): ModelGroup[] {
 }
 
 export function searchModels(add: AddSetting) {
-  add(
-    'models',
-    'token-prices',
-    'Token costs',
-    'prices pricing usd dollars model input output cache read write litellm',
-  );
+  add('models', PRICES, 'Token costs', 'prices pricing usd dollars model input output cache read write litellm');
   add('models', 'providers', 'Add provider', 'custom byom endpoint openai compatible api key base url decision');
 }
 
@@ -95,6 +90,8 @@ export function ModelsPage() {
   const fits = (m: { name: string; id: string }) => `${m.name} ${m.id}`.toLowerCase().includes(find);
   const listed = (owner: string, id: string) =>
     groups.some((g) => g.owner === owner && g.models.some((m) => m.id === id));
+  const others = prices.catalog?.models.filter((m) => !listed(m.provider, m.model)) ?? [];
+  const priced = prices.catalog && others.every((m) => m.rates);
   const shown = groups.filter((g) => !find || g.models.some(fits));
   const form = draft && <ProviderForm models={custom} draft={draft} setDraft={setDraft} />;
   const add = (
@@ -137,7 +134,7 @@ export function ModelsPage() {
             title={g.label}
             detail={`${g.models.filter((m) => !settings.hidden_models?.[g.owner]?.includes(m.id)).length} of ${g.models.length} in the menus. A hidden model cannot be used by subagents either.`}
             aside={
-              <span data-setting="token-prices" tabIndex={-1} className="text-caption text-muted">
+              <span data-setting={priced ? PRICES : undefined} tabIndex={-1} className="text-caption text-muted">
                 USD for 1M tokens
               </span>
             }
@@ -146,7 +143,7 @@ export function ModelsPage() {
           </SettingGroup>
         ))}
       {!prices.catalog && !prices.error && <Skeleton label="Reading the prices…" rows={1} />}
-      {!find && <OtherPrices prices={prices} listed={listed} />}
+      {!find && <OtherPrices prices={prices} others={others} />}
       {shown.map(({ custom: p, ...g }) => {
         if (!p) return null;
         if (draft?.original === p.name)

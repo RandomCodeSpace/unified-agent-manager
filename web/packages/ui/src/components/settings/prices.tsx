@@ -1,13 +1,13 @@
 // The prices of the models, in USD for 1M tokens: UAM estimates the cost of the tokens with them.
 import { Field, InlineForm, Link, List, ListCell, ListItem } from '@nodaic/ui';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useContext, useEffect, useState } from 'react';
 import { useApi } from '../../ApiContext';
 import { describeError, type Model, type TokenPrice, type TokenPriceCatalog } from '../../api';
 import { MODEL_PRICE_UNIT, modelCostLine } from '../../lib/cost';
 import { useSettings } from '../common';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
-import { Refusal, RowAnswer, ClosedLine } from './parts';
+import { ClosedLine, PageFrameContext, Refusal, RowAnswer } from './parts';
 import { useKept, useRows } from './save';
 
 const FIELDS = [
@@ -18,6 +18,8 @@ const FIELDS = [
 ] as const;
 type Draft = Record<keyof TokenPrice, string>;
 type Priced = TokenPriceCatalog['models'][number];
+/** The place of the prices in the page, for the search and for "Add prices" of Usage. */
+export const PRICES = 'token-prices';
 
 const usd = (n: number) => n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 6 });
 const priceText = (rates: TokenPrice | null | undefined) =>
@@ -190,17 +192,17 @@ export function PriceForm({
   );
 }
 
-/** The models that only the records of the usage name. */
-export function OtherPrices({
-  prices,
-  listed,
-}: Readonly<{ prices: Prices; listed: (provider: string, id: string) => boolean }>) {
+/** The models that only the records of the usage name; one without a price is where "Add prices" leads. */
+export function OtherPrices({ prices, others }: Readonly<{ prices: Prices; others: Priced[] }>) {
   const { catalog, error, load } = prices;
+  const wanted = useContext(PageFrameContext).at.setting === PRICES;
+  const missing = others.find((m) => !m.rates);
   if (error) return <Refusal text={`Could not read the prices: ${error}`} again={() => void load()} />;
-  const others: Priced[] = catalog?.models.filter((m) => !listed(m.provider, m.model)) ?? [];
   if (!catalog || !others.length) return null;
   return (
     <ClosedLine
+      key={String(wanted)}
+      defaultOpen={wanted}
       title="Prices of models that are not in the list"
       holds={others
         .slice(0, 2)
@@ -211,6 +213,7 @@ export function OtherPrices({
         {others.flatMap((m) => [
           <ListItem
             key={m.model}
+            data-setting={m === missing ? PRICES : undefined}
             title={m.model}
             cells={
               <ListCell numeric width="xl">

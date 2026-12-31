@@ -7,6 +7,7 @@ import { api, newRequestId, type TurnEvidence } from '../../src/api';
 import { install } from '../../src/mock/install';
 import * as data from '../../src/mock/data';
 import { composer, log, openChanges, openFromMenu, openTask, sidebar, wide } from './render';
+import { closeSettings } from './settings-page';
 
 /** The finished turn's checks in the work column (`wide`): they say the evidence has come. */
 const checks = () => screen.findByRole('button', { name: /Show the evidence$/ });
@@ -136,7 +137,7 @@ describe('since you left', () => {
     await user.click(await screen.findByRole('button', { name: 'Dismiss' }));
     const aside = await sidebar();
     await user.click(aside.getByRole('button', { name: 'Settings' }));
-    await screen.findByRole('heading', { name: 'Settings' });
+    await screen.findByRole('navigation', { name: 'Settings pages' });
     const looked = () => (JSON.parse(localStorage.getItem('uam.looked') ?? '{}') as Record<string, string>).t20;
     const left = looked();
     expect(Date.now() - Date.parse(left)).toBeLessThan(5000);
@@ -145,8 +146,7 @@ describe('since you left', () => {
     await api.cancel('t20');
     await act(() => new Promise((r) => setTimeout(r, 100)));
     expect(looked()).toBe(left);
-    await user.click(screen.getByRole('button', { name: 'Close' }));
-    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Settings' })).toBeNull());
+    await closeSettings(user);
     // Kept under Settings, the Thread was not opened again.
     await act(() => new Promise((r) => setTimeout(r, 300)));
     expect(screen.queryByText(/^Since you left/)).toBeNull();

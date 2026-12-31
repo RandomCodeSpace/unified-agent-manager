@@ -214,7 +214,7 @@ export function GitLab({ checks }: Readonly<{ checks: number }>) {
 /** The last check of the connection. Until the present one answers, the last one of this window stands. */
 function useStatus(checks: number) {
   const api = useApi();
-  const [last, setLast] = useKept<GitLabStatus | null>('gitlab status', null);
+  const [last, setLast] = useKept<GitLabStatus | null>('last gitlab status', null);
   const [tries, setTries] = useState(0);
   const now = checks + tries;
   const [answer, setAnswer] = useState<{ check: number; error?: string }>();

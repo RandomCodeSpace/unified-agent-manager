@@ -8,6 +8,7 @@ import { ModelRows } from '../../src/components/UsageModels';
 import { groupUsageModels } from '../../src/lib/token-usage';
 import { tokenPriceFixture, tokenUsageFixture } from '../../src/mock/token-usage';
 import { composer, renderApp, sidebar, checked, withMouse } from './render';
+import { closeSettings, openPage, toPage } from './settings-page';
 import type { AccountUsage } from '../../src/api';
 
 beforeEach(() => {
@@ -297,8 +298,8 @@ describe('Usage popover', () => {
   test.each([false, true])('opens Token costs from Usage after a prior Settings visit: %s', async (visited) => {
     const { user } = renderApp(visited ? '#settings' : '');
     if (visited) {
-      await user.click(await screen.findByRole('button', { name: 'Conversation', exact: true }));
-      await user.click(screen.getByRole('button', { name: 'Close' }));
+      await toPage(user, 'Conversation');
+      await closeSettings(user);
     }
     const nav = await sidebar();
     await user.click(nav.getByRole('button', { name: /^Usage/ }));
@@ -306,13 +307,13 @@ describe('Usage popover', () => {
     const notice = await popover.findByText(/1 model unpriced/);
     expect(notice.closest('.sr-only')).toBeNull();
     const addPrices = popover.getByRole('link', { name: 'Add prices' });
-    expect(addPrices.getAttribute('href')).toBe('#settings');
+    expect(addPrices.getAttribute('href')).toBe('#settings/models');
     await user.click(addPrices);
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Usage' })).toBeNull());
-    const prices = within(await screen.findByRole('region', { name: 'Token costs' }));
-    await prices.findByText('Unpriced. Add input and output prices to estimate cost.');
-    expect(checked(prices.getByRole('checkbox', { name: 'Show all models' }))).toBe('false');
-    expect(prices.getByRole('combobox', { name: 'Model', exact: true }).textContent).toContain('gpt-6-luna');
+    // The model without a price is not in the list, so its line opens.
+    const models = await openPage('Models');
+    const others = await models.findByRole('list', { name: 'Prices of other models' });
+    expect(within(others).getByText('gpt-6-luna')).toBeTruthy();
   });
 
   test.each([

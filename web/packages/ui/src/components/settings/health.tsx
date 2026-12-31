@@ -54,7 +54,7 @@ export function HealthPage({
 }: Readonly<{ last: Health | null; onHealth: (health: Health) => void; open: Open }>) {
   const api = useApi();
   const { meta } = useApp();
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ title: string; text: string } | null>(null);
   const [runs, setRuns] = useState(0);
   const [running, setRunning] = useState(true);
   /** The report as it would be saved: it is read before it goes away from here. */
@@ -70,7 +70,7 @@ export function HealthPage({
           onHealth(next);
           if (current) setError(null);
         },
-        (e: unknown) => current && setError(describeError(e)),
+        (e: unknown) => current && setError({ title: 'The checks did not answer', text: describeError(e) }),
       )
       .finally(() => current && setRunning(false));
     return () => {
@@ -85,7 +85,7 @@ export function HealthPage({
       const file = await api.healthReport();
       setReport({ ...file, text: await file.blob.text() });
     } catch (e) {
-      setError(describeError(e));
+      setError({ title: 'Could not make the report', text: describeError(e) });
     } finally {
       setReading(false);
     }
@@ -154,8 +154,8 @@ export function HealthPage({
         </SettingGroup>
       )}
       {error && (
-        <Fault tone="danger" role="alert" title="The checks did not answer">
-          {error}
+        <Fault tone="danger" role="alert" title={error.title}>
+          {error.text}
         </Fault>
       )}
       <div className="flex flex-col gap-2 pt-1 empty:hidden" aria-busy={running}>

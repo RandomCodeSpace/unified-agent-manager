@@ -1,4 +1,4 @@
-// The in-browser fake's Backups (Settings → Server → Backups). The switch is off by default; `?backups=on` turns it
+// The in-browser fake's Backups (Settings → Backups). The switch is off by default; `?backups=on` turns it
 // on with two exports and an automatic backup, `?backups=running` adds a backup being made that never finishes,
 // `?backups=imported` opens on the banner after an import's restart, `?backups=empty` has no backups yet,
 // `?backups=failed` keeps a failed backup's row, `?backups=stuck` never comes back from a restore's restart, and `?backups=busy` refuses to make or restore a backup while 2

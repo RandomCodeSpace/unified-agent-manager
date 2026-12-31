@@ -57,7 +57,7 @@ function useJump(area: RefObject<HTMLElement | null>, at: PageFrame['at']) {
       control.focus({ preventScroll: true });
       flash(row);
     }
-    observer.observe(box, { childList: true, subtree: true });
+    observer.observe(box, { childList: true, subtree: true, attributeFilter: ['data-setting'] });
     locate();
     return () => observer.disconnect();
   }, [area, at]);

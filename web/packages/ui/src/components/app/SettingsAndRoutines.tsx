@@ -14,6 +14,8 @@ const RoutinesView = lazyAgain(() => import('../Routines').then((m) => ({ defaul
 
 /** What is typed in Settings and not saved, by the setting: it stays as long as this window is signed in. Never a secret. */
 const typed = () => new Map<string, unknown>();
+/** What Settings read last and shows until it read it again: nobody loses it with the page. */
+const isTyped = (name: string) => !name.startsWith('last ');
 
 export function SettingsOver({
   view: { settingsOpen, settingsAt },
@@ -27,9 +29,10 @@ export function SettingsOver({
   onLogout: (() => void) | undefined;
 }>) {
   const [kept] = useState(typed);
-  if (!settingsOpen) return null;
+  // `data-draft`: an update of the page waits while something here is not saved.
+  if (!settingsOpen) return [...kept.keys()].some(isTyped) ? <span hidden data-draft="" /> : null;
   return (
-    <div data-view="" className="absolute inset-0 flex flex-col bg-canvas">
+    <div data-view="" data-draft="" className="absolute inset-0 flex flex-col bg-canvas">
       <Contained what="Settings" of="settings" close={{ label: 'Close Settings', onClose: props.onClose }}>
         <Suspense fallback={<ViewLoading leading={null} />}>
           <SettingsView at={settingsAt} kept={kept} {...props} />

@@ -5,7 +5,7 @@ import type { CustomModel, Item, SessionSummary } from '../api';
 
 type FailureKind = NonNullable<SessionSummary['failure_kind']>;
 
-/** `account`: the provider's sign-in in Settings; `providers`: Settings, Custom providers, where a custom provider's key is. */
+/** `account`: the provider's sign-in in Settings; `providers`: Settings, Models, where a custom provider's key is. */
 export type FailureRecovery = 'account' | 'providers';
 
 export interface FailureWords {
@@ -42,19 +42,19 @@ const WORDS: Partial<Record<FailureKind, FailureWords>> = {
   query: { cause: 'Provider error', sentence: 'The provider stopped with an error; send your message again.' },
 };
 
-// On a custom provider's model a Copilot sign-in fixes nothing: its key and limits are in Settings, Custom providers.
+// On a custom provider's model a Copilot sign-in fixes nothing: its key and limits are in Settings, Models.
 const CUSTOM_WORDS: Partial<Record<FailureKind, FailureWords>> = {
   authentication: {
     cause: 'Provider key refused',
     sentence:
-      'The custom provider refused its API key; check the key in Settings, Custom providers, then send your message again.',
+      'The custom provider refused its API key; check the key in Settings, Models, then send your message again.',
     recovery: 'providers',
     recoveryLabel: 'Check provider',
   },
   authorization: {
     cause: 'No access',
     sentence:
-      'The custom provider refused access with this key; check the key in Settings, Custom providers, then send your message again.',
+      'The custom provider refused access with this key; check the key in Settings, Models, then send your message again.',
     recovery: 'providers',
     recoveryLabel: 'Check provider',
   },

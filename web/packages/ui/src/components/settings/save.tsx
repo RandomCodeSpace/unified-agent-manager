@@ -8,6 +8,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type ComponentProps,
   type ReactNode,
 } from 'react';
@@ -33,35 +34,46 @@ export interface Rows {
   /** Does `work` for the row `id`, which says how it went. False when it was refused; "Try again" does it once more. */
   run: (id: string, work: () => Promise<unknown>, end?: End) => Promise<boolean>;
   /**
-   * Saves a change of the settings. The page shows it at once and takes it back if the service refuses it. `secret`: a
-   * list with a key or a token, which shows as the service stored it and cannot be taken back.
+   * Saves a change of the settings. The page shows it at once and takes it back if the service refuses it. `form`: a
+   * form that stays until it is saved, so the page shows only what the service stored, and there is no Undo.
    */
-  save: (id: string, patch: SettingsPatch, secret?: boolean) => Promise<boolean>;
+  save: (id: string, patch: SettingsPatch, form?: boolean) => Promise<boolean>;
 }
 
 const nothing = () => Promise.resolve(false);
 const RowsContext = createContext<Rows>({ answerOf: () => null, waits: () => false, run: nothing, save: nothing });
 export const useRows = () => useContext(RowsContext);
 
-const KeptContext = createContext(new Map<string, unknown>());
+/** The kept state, and who shows some of it. */
+const newKept = (kept = new Map<string, unknown>()) => ({ kept, shows: new Set<() => void>() });
+const KeptContext = createContext(newKept());
 
 /**
  * State that this window keeps while the page is closed: what is typed and not saved, by the setting. Never for a key, a
- * token or a passphrase.
+ * token or a passphrase. All that use one `name` have the same state.
  */
 export function useKept<T>(name: string, first: T): [T, (next: T | ((now: T) => T)) => void] {
-  const kept = useContext(KeptContext);
-  const [value, setValue] = useState<T>(() => (kept.has(name) ? (kept.get(name) as T) : first));
-  const start = useRef(first);
+  const { kept, shows } = useContext(KeptContext);
+  const [start] = useState(first);
+  const read = useCallback(() => (kept.has(name) ? (kept.get(name) as T) : start), [kept, name, start]);
+  const value = useSyncExternalStore(
+    useCallback(
+      (show) => {
+        shows.add(show);
+        return () => shows.delete(show);
+      },
+      [shows],
+    ),
+    read,
+  );
   const keep = useCallback(
     (next: T | ((now: T) => T)) => {
-      const now = kept.has(name) ? (kept.get(name) as T) : start.current;
-      const to = next instanceof Function ? next(now) : next;
-      if (to === start.current) kept.delete(name);
+      const to = next instanceof Function ? next(read()) : next;
+      if (to === start) kept.delete(name);
       else kept.set(name, to);
-      setValue(to);
+      for (const show of shows) show();
     },
-    [kept, name],
+    [kept, name, read, shows, start],
   );
   return [value, keep];
 }
@@ -183,9 +195,9 @@ export function SettingsRows({
         return false;
       }
     };
-    const save: Rows['save'] = (id, patch, secret = false) => {
-      const back = secret ? null : backTo(now.current, patch);
-      return run(id, () => patchSettings(patch, secret ? {} : (patch as Partial<Settings>)), {
+    const save: Rows['save'] = (id, patch, form = false) => {
+      const back = form ? null : backTo(now.current, patch);
+      return run(id, () => patchSettings(patch, form ? {} : (patch as Partial<Settings>)), {
         undo: back
           ? () => void run(id, () => patchSettings(back, back as Partial<Settings>), { done: false })
           : undefined,
@@ -194,6 +206,7 @@ export function SettingsRows({
     return { run, save };
   }, [page, patchSettings]);
   const { answers } = said;
+  const [store] = useState(() => newKept(kept));
   const value = useMemo(
     () => ({
       ...rows,
@@ -203,7 +216,7 @@ export function SettingsRows({
     [rows, answers],
   );
   return (
-    <KeptContext value={kept}>
+    <KeptContext value={store}>
       <RowsContext value={value}>{children}</RowsContext>
     </KeptContext>
   );

@@ -1,4 +1,4 @@
-// The in-browser fake's Windows computer (Settings → Server → My computer): the script answers, with a saved key, a short
+// The in-browser fake's Windows computer (Settings → Browser and computer): the script answers, with a saved key, a short
 // list and some history. `?computer=closed` and the other states of ComputerStatus show what is missing.
 import type { ComputerChange, ComputerCommand, ComputerRule, ComputerStatus, Settings } from '../api';
 

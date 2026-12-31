@@ -91,10 +91,10 @@ export function SettingsView({
     if (page === 'look') markMotionNoticed();
   }, [page]);
   const [today, setToday] = useToday();
-  const [health, setHealth] = useState(() => (kept.get('health') as Health | undefined) ?? null);
+  const [health, setHealth] = useState(() => (kept.get('last health') as Health | undefined) ?? null);
   const onHealth = useCallback(
     (next: Health) => {
-      kept.set('health', next);
+      kept.set('last health', next);
       setHealth(next);
     },
     [kept],
@@ -145,6 +145,7 @@ export function SettingsView({
       query={query}
       onQuery={setQuery}
       onOpen={open}
+      onClose={onClose}
       words={words}
       states={states}
       list={!wide}

@@ -15,6 +15,7 @@ export function searchAccounts(add: AddSetting, { meta }: SearchSources) {
   for (const p of accountProviders(meta)) {
     const words = 'copilot account sign in out token change github device code';
     add('accounts', `account-${p.name}`, p.display_name, words);
+    add('accounts', 'copilot-token', p.signed_out ? 'Sign in with a token' : 'Use another token', 'copilot github pat');
     if (p.capabilities.cli_update)
       add('accounts', 'copilot-cli', 'Copilot CLI', 'version update restart runtime connections stalled');
   }

@@ -450,11 +450,12 @@ function StyleForm({
   function submit() {
     if (busy || !name || !text || clash) return;
     const style = { name, text };
-    void save(ID, {
+    const patch = {
       output_styles: d.original ? own.map((s) => (s.name === d.original ? style : s)) : [...own, style],
       // The default is saved by its name.
       ...(d.original && settings.output_style === d.original ? { output_style: name } : {}),
-    }).then((ok) => ok && close());
+    };
+    void save(ID, patch, true).then((ok) => ok && close());
   }
   return (
     <InlineForm

@@ -250,6 +250,7 @@ export function SettingsList({
   query,
   onQuery,
   onOpen,
+  onClose,
   words,
   states,
   list,
@@ -262,6 +263,7 @@ export function SettingsList({
   query: string;
   onQuery: (query: string) => void;
   onOpen: (at: SettingsPlace) => void;
+  onClose: () => void;
   words: Partial<Record<SettingsPage, PageWord>>;
   states: Partial<Record<SettingsPage, string>>;
   list: boolean;
@@ -286,11 +288,12 @@ export function SettingsList({
     [results, matches],
   );
   function onKeyDown(event: KeyboardEvent<HTMLInputElement>) {
-    // Escape clears the search first; an empty field lets it through (it closes Settings).
-    if (event.nativeEvent.isComposing || event.key !== 'Escape' || !query) return;
+    // Escape clears the search first; in an empty field it closes Settings.
+    if (event.nativeEvent.isComposing || event.key !== 'Escape') return;
     event.preventDefault();
     event.stopPropagation();
-    onQuery('');
+    if (query) onQuery('');
+    else onClose();
   }
   return (
     <nav aria-label="Settings pages" className="flex min-h-0 flex-1 flex-col">

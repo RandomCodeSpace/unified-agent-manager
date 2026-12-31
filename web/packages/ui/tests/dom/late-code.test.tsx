@@ -62,7 +62,7 @@ test('Settings whose code does not come says so, closes, and opens at the next p
   const press = async () => user.click((await sidebar()).getByRole('button', { name: /^Settings/ }));
   await press();
   expect(await screen.findByText('Settings could not be shown.')).toBeTruthy();
-  await user.click(screen.getByRole('button', { name: 'Close' }));
+  await user.click(screen.getByRole('button', { name: 'Close Settings' }));
   await waitFor(() => expect(screen.queryByText('Settings could not be shown.')).toBeNull());
   await press();
   expect(await screen.findByRole('searchbox', { name: 'Find a setting' })).toBeTruthy();
