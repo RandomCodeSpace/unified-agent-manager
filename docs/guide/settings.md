@@ -29,8 +29,8 @@ Type what you look for into **Find a setting** and press Enter to go there. This
 nothing. **Search threads** finds settings too.
 
 UAM saves a change at once and says so at its row, with **Undo** for a moment. If the
-server refuses the change, the row tells you why, and **Try again** sends it once more. The
-page applies to the server, so to all your browsers. Only **Appearance**, and the first
+server refuses the change, the row tells you why, and **Try again** sends it once more. A
+change applies to the server, so to all your browsers. Only **Appearance**, and the first
 switch of **Alerts**, apply to one browser.
 
 If you type a text and open another page or a Thread before you save, the text is still
