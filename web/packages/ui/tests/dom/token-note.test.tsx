@@ -5,7 +5,7 @@ import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { api, type PlanReview } from '../../src/api';
 import { COMPOSER_FORM } from '../../src/components/composer/shared';
 import * as data from '../../src/mock/data';
-import { composer, fill, findNewThread, openTask, readIt, renderApp, type User } from './render';
+import { composer, fill, findNewThread, openTask, renderApp, type User } from './render';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -219,7 +219,6 @@ describe('an answer', () => {
     seed();
     const { user, mock } = await openTask('t16');
     await fill(user, composer(), TEXT);
-    await readIt();
     expect(note()!.textContent).toMatch(/^GitLab token in your answer\./);
     await trySending(user, /^Answer\. /);
     expect(mock.received).toEqual([]);
@@ -234,7 +233,6 @@ describe('an answer', () => {
     const field = box().getByRole<HTMLInputElement>('textbox', { name: /^Anything specific/ });
     await fill(user, field, TEXT);
     expect(note()).not.toBeNull();
-    await readIt();
     await user.keyboard('{Enter}{Control>}{Enter}{/Control}');
     await user.click(button(/^Answer\. /));
     fireEvent.submit(form());
@@ -267,7 +265,6 @@ describe('an answer', () => {
     });
     const { user, mock } = await openTask('t16');
     await fill(user, composer(), TEXT);
-    await readIt();
     await trySending(user, /^Send feedback\. /);
     expect(mock.received).toEqual([]);
     await user.click(button('Send anyway'));
@@ -279,7 +276,7 @@ describe('an answer', () => {
     history.replaceState(null, '', '/?secret=token#task=t-secret');
     const { user, mock } = renderApp();
     const send = await screen.findByRole('button', { name: 'Run with secret' });
-    await user.type(within(send.closest('form')!).getByLabelText('NPM_TOKEN'), NPM);
+    await user.type(within(send.closest('form')!).getByLabelText('NPM_TOKEN', { selector: 'input' }), NPM);
     expect(within(send.closest('form')!).queryByText(/in your answer/)).toBeNull();
     await user.click(send);
     await waitFor(() => expect(mock.received.map((r) => r.body.answers)).toEqual([[[NPM]]]));

@@ -62,10 +62,10 @@ value stays in its field, with the reason. A new name does not rename the folder
 `.uam/icon.svg`, `favicon.ico` or `logo.svg`, of at most 512 KiB. `.uam/`
 goes first, then the usual folders such as `public`, then the other files in
 Git, but not those of tests. Without a file, UAM can ask the
-[[guide/copilot#Decision model|Decision model]] for an emoji. It sends only the
+[[guide/copilot#Decision model|Decision model]] for an icon. It sends only the
 Project name. Clear the check box when you add the Project to skip that call.
-In **Edit project**, choose the icon beside the name to set your own symbol, emoji
-and colour. **Pick one for me** looks for the file again, for example after you
+In **Edit project**, choose the icon beside the name to set your own icon and
+colour. **Pick one for me** looks for the file again, for example after you
 changed it. **Use the project’s icon file** goes back to the file.
 
 **No Project** is for work without a repository. Each new Thread or routine

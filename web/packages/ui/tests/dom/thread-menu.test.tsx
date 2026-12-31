@@ -124,10 +124,10 @@ test('on a phone a thread whose project is gone has no project settings', async 
   expect(menu.queryByRole('menuitem', { name: 'Project settings…' })).toBeNull();
 });
 
-test('beside a question, whose row has no place for the ring, More actions opens the Tools', async () => {
+test('beside a question, whose row has no place for them, More actions opens the Tools and the model menu', async () => {
   const { user } = await openTask('t2');
   const more = await openMenu(user, 'More actions');
-  expect(rows(more)).toEqual(['Tools']);
+  expect(rows(more)).toEqual(['Tools', 'Model and permissions']);
   await user.click(more.getByRole('menuitem', { name: 'Tools' }));
   const tools = within(await screen.findByRole('dialog', { name: 'Tools' }));
   await user.click(tools.getByRole('button', { name: 'MCP servers…' }));

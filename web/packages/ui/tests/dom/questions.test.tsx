@@ -7,7 +7,7 @@ import * as data from '../../src/mock/data';
 import { COMPOSER_FORM } from '../../src/components/composer/shared';
 import { ARRIVAL_GUARD_MS } from '../../src/lib/arrivalGuard';
 import { PHONE } from '../../src/lib/phone';
-import { checked, composer, log, modelButton, off, openTask, readIt, renderApp, said } from './render';
+import { checked, composer, log, modelButton, off, openTask, renderApp, said } from './render';
 
 /** The composer's surface, where the question sits (the transcript's question block repeats the text once answered). */
 const box = () => within(document.getElementById(COMPOSER_FORM)!);
@@ -110,7 +110,6 @@ describe('answering from the composer', () => {
   test('Enter in the chosen option answers with it, as a native radio submits its form; Space does not', async () => {
     const { user, mock } = await openTask('t16');
     box().getByRole('radio', { name: 'Retry once' }).focus();
-    await readIt();
     await user.keyboard(' ');
     expect(mock.received).toEqual([]);
     await user.keyboard('{Enter}');
@@ -172,7 +171,6 @@ describe('answering from the composer', () => {
     const { user, mock } = await openTask('t18');
     expect(composer().placeholder).toBe('Type your answer…');
     await user.type(composer(), 'Copilot web goes stable');
-    await readIt();
     await user.keyboard('{Enter}');
     await waitFor(() => expect(box().queryByText('Name the headline change for v0.12 in a sentence')).toBeNull());
     expect(mock.received.map((r) => r.route)).toEqual(['answer']);
@@ -191,7 +189,6 @@ describe('answering from the composer', () => {
         .some((r) => checked(r) === 'true'),
     ).toBe(false);
     expect(answerButton().getAttribute('aria-disabled')).toBeNull();
-    await readIt();
     await user.keyboard('{Enter}');
     await waitFor(() => expect(box().queryByText('Pick a bound for the retry, or describe one')).toBeNull());
     expect(mock.received.map((r) => r.route)).toEqual(['answer']);
@@ -205,7 +202,6 @@ describe('answering from the composer', () => {
     expect(checked(thrice)).toBe('true');
     await user.type(composer(), 'Only on CI');
     expect(checked(thrice)).toBe('false');
-    await readIt();
     await user.keyboard('{Enter}');
     await waitFor(() => expect(box().queryByRole('radio')).toBeNull());
     expect(mock.received.map((r) => r.route)).toEqual(['answer']);
@@ -428,13 +424,12 @@ describe('a recommended option', () => {
   });
 
   test('an Enter that lands as the question arrives sends nothing, on an empty composer too; a moment later it does', async () => {
-    const { user, mock } = await openTask('t17');
+    const { user, hasty, mock } = await openTask('t17');
     expect(composer().value).toBe('');
     composer().focus();
-    await user.keyboard('{Enter}');
+    await hasty.keyboard('{Enter}');
     expect(mock.received).toEqual([]);
     expect(checked(recommended())).toBe('true');
-    await readIt();
     await user.keyboard('{Enter}');
     await waitFor(() => expect(box().queryByRole('radio')).toBeNull());
     expect(mock.received.map((r) => r.route)).toEqual(['answer']);
@@ -644,7 +639,6 @@ describe('a form of several questions', () => {
     seedForm();
     const { user, mock } = await openSeveral();
     const top = lowWindow();
-    await readIt();
     radio('Rebase onto main (Recommended)').focus();
     await user.keyboard('{Enter}');
     expect(top()).toBe(160);

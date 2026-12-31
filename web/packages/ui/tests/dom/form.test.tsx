@@ -6,7 +6,7 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import type { Interaction, ToolCall } from '../../src/api';
 import { questionOf } from '../../src/lib/transcript';
 import { answers, ask, askForm, openAsk } from './ask';
-import { checked, composer, readIt } from './render';
+import { checked, composer } from './render';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -138,10 +138,9 @@ describe('a form with its own buttons', () => {
   });
 
   test('Enter in a line chooses the first action, once the form was there for a moment', async () => {
-    const { sent, user } = await openAsk(release);
-    await user.type(version(), '2.0{Enter}');
+    const { sent, user, hasty } = await openAsk(release);
+    await hasty.type(version(), '2.0{Enter}');
     expect(sent()).toEqual([]);
-    await readIt();
     await user.type(version(), '{Enter}');
     await waitFor(() =>
       expect(sent()).toEqual([{ decision: 'deploy', answers: [['2.0'], [], ['staging'], [], ['No']] }]),
