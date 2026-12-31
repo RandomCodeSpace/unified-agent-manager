@@ -516,6 +516,7 @@ func (m *Manager) leaveSessionLocked(sub *Subscriber) {
 		delete(set, sub)
 		if len(set) == 0 {
 			delete(m.sessionSubs, sub.session)
+			m.dropFilesMarksLocked()
 		}
 	}
 	// The idle close counts from when the last viewer left.

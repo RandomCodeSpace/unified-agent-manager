@@ -2,6 +2,7 @@ package web
 
 import (
 	"net/http"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -106,6 +107,13 @@ func TestFilesFrameFollowsWhatChangesFiles(t *testing.T) {
 		{"a command that wrote a file", command(agentapi.ToolCompleted, func() {}), 1},
 		{"one that only read", command(agentapi.ToolCompleted, func() {}), 0},
 		{"one that failed after it wrote the file again", command(agentapi.ToolFailed, func() { write("ab") }), 1},
+		{"one that wrote a text of the same length and time", command(agentapi.ToolCompleted, func() {
+			made := filepath.Join(dir, "made.txt")
+			info, err := os.Stat(made)
+			noErr(t, err)
+			write("cd")
+			noErr(t, os.Chtimes(made, time.Time{}, info.ModTime()))
+		}), 1},
 		{"a commit", command(agentapi.ToolCompleted, func() {
 			gitIn(t, dir, "add", "made.txt")
 			gitIn(t, dir, "commit", "-q", "-m", "made")
@@ -187,5 +195,52 @@ func TestFilesFrameGoesToTheThreadsOfTheRepository(t *testing.T) {
 	}
 	if at := detail(t, m, away.id).FilesAt; at.IsZero() || !at.Equal(elsewhere) {
 		t.Fatalf("files_at of a thread elsewhere = %v, was %v", at, elsewhere)
+	}
+}
+
+// A file that changed before UAM knew the repository of the folder is news for
+// each Thread of that repository too.
+func TestFilesFrameWaitsForTheRepositoryOfTheFolder(t *testing.T) {
+	shortFilesDelay(t, 300*time.Millisecond)
+	m, prov, _ := newTestManager(t)
+	dir := gitRepoFixture(t)
+	sub := filepath.Join(dir, "sub")
+	whole, part := newFilesThread(t, m, prov, dir), newFilesThread(t, m, prov, sub)
+	whole.told()
+	m.mu.Lock()
+	m.pendingTop, m.gitPending = nil, nil
+	m.mu.Unlock()
+	part.conv.EmitItem(endedTool("a", "edit", `{"path":"a.go"}`, agentapi.ToolCompleted))
+	m.refreshGitPending(t.Context(), dir, sub)
+	if n := whole.told(); n != 1 {
+		t.Fatalf("%d frames", n)
+	}
+}
+
+// What UAM keeps to compare a folder with goes with the last page that shows it.
+func TestFilesMarksGoWithTheLastPage(t *testing.T) {
+	shortFilesDelay(t, 20*time.Millisecond)
+	m, prov, _ := newTestManager(t)
+	dir := gitRepoFixture(t)
+	marks := func() int {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		return len(m.files.marks)
+	}
+	sub := filepath.Join(dir, "sub")
+	a, b := newFilesThread(t, m, prov, dir), newFilesThread(t, m, prov, sub)
+	m.refreshGitPending(t.Context(), dir, sub)
+	a.conv.EmitItem(endedTool("a", "bash", `{"command":"make"}`, agentapi.ToolCompleted))
+	a.told()
+	if n := marks(); n != 1 {
+		t.Fatalf("%d marks with two pages", n)
+	}
+	m.Unsubscribe(a.sub)
+	if n := marks(); n != 1 {
+		t.Fatalf("%d marks with one page", n)
+	}
+	m.Unsubscribe(b.sub)
+	if n := marks(); n != 0 {
+		t.Fatalf("%d marks without a page", n)
 	}
 }

@@ -265,13 +265,22 @@ path, but a replacement file at that path still qualifies. Without that
 record, Revert is unavailable for a file that no commit holds. A
 committed rename shows as one row. Reverting that row restores the old
 path and deletes the new one. If the old path is in use again, move the
-file there to a safe place first.
+file there to a safe place first. The same goes for a file or a link in the
+place of one of its folders, and for a folder with files in its place. A file
+behind a link that is newer than the Thread's edit cannot be reverted, because
+it can be another file.
+
+A revert changes no other file and runs no hook of the repository. If the file
+changes at the same moment, the revert stops and the file stays as it is. When
+UAM itself stops during a revert, the other text can be beside the file, with a
+name that starts with `.uam-`.
 
 UAM keeps what a revert takes away: up to 4 MB for one file, and 16 MB and 50
 reverts for one Thread. It keeps them in memory, so they are gone after a restart
 of UAM. An undo brings back the content, the permissions, the link and the old
 name of the file. It works only while the file is as the revert left it, so it
-never takes away what came after. Undo the last revert of a file first.
+never takes away what came after. Undo the last revert of a file first, also when
+another Thread made it.
 
 ## Ship
 

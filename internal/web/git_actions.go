@@ -59,44 +59,49 @@ func (m *Manager) gitTarget(id string) (gitTarget, error) {
 	return t, nil
 }
 
-// taskFiles returns the repository paths the Task s's edit tools touched and
-// those other Tasks' touched. They come from the Tasks' edit records, which
-// outlive trimmed and evicted transcripts; archived Tasks and branches that ran no turn of their own
+// taskFiles returns the repository paths the Task s's edit tools touched, with
+// false for one that is not sure to be the file they touched (repoPaths.still),
+// and those that other Tasks' tools or commands changed. They come from the
+// Tasks' records of edits and of tracked files, which outlive trimmed and evicted
+// transcripts; archived Tasks and branches that ran no turn of their own
 // (inheritedOnly) do not count as others.
 func (m *Manager) taskFiles(s *webSession, top string) (mine, others map[string]bool) {
 	type work struct {
 		dir   string
 		paths []string
 	}
-	var own work
 	var rest []work
 	m.mu.Lock()
+	dir, edits := s.workdir, maps.Clone(s.files.edits)
 	for _, o := range m.sessions {
-		if o.removed || len(o.files.edits) == 0 || o != s && (o.stage == StageArchived || o.inheritedOnly()) {
-			continue
-		}
-		w := work{o.workdir, slices.Collect(maps.Keys(o.files.edits))}
-		if o == s {
-			own = w
-		} else {
-			rest = append(rest, w)
+		if o != s && o.countsAsOther() {
+			rest = append(rest, work{o.workdir, slices.AppendSeq(slices.Clone(o.files.nativePaths), maps.Keys(o.files.edits))})
 		}
 	}
 	m.mu.Unlock()
-	resolve := func(dir string, paths []string, into map[string]bool) {
-		names := newRepoPaths(top, dir)
-		for _, p := range paths {
+	mine, others = newRepoPaths(top, dir).edited(edits), map[string]bool{}
+	for _, w := range rest {
+		names := newRepoPaths(top, w.dir)
+		for _, p := range w.paths {
 			for _, rel := range names.written(p) {
-				into[rel] = true
+				others[rel] = true
 			}
 		}
 	}
-	mine, others = map[string]bool{}, map[string]bool{}
-	resolve(own.dir, own.paths, mine)
-	for _, w := range rest {
-		resolve(w.dir, w.paths, others)
-	}
 	return mine, others
+}
+
+// edited are the names of the files that edits touched, with false for one that
+// is not sure (still).
+func (r repoPaths) edited(edits map[string]time.Time) map[string]bool {
+	names := map[string]bool{}
+	for p, at := range edits {
+		sure := r.still(p, at)
+		for _, name := range r.written(p) {
+			names[name] = names[name] || slices.Contains(sure, name)
+		}
+	}
+	return names
 }
 
 // tasksIn returns the Tasks, not removed, for which pick holds and whose
@@ -294,8 +299,18 @@ func runGitWrite(ctx context.Context, dir string, stdin io.Reader, args ...strin
 	return runGitWriteEnv(ctx, dir, stdin, nil, args...)
 }
 
+// runGitWriteTo is runGitWrite with git's standard output, whole, to out.
+func runGitWriteTo(ctx context.Context, dir string, out io.Writer, args ...string) error {
+	_, err := runGitWriteAll(ctx, dir, nil, out, nil, args...)
+	return err
+}
+
 // runGitWriteEnv is runGitWrite with env added to git's environment.
 func runGitWriteEnv(ctx context.Context, dir string, stdin io.Reader, env []string, args ...string) (string, error) {
+	return runGitWriteAll(ctx, dir, stdin, nil, env, args...)
+}
+
+func runGitWriteAll(ctx context.Context, dir string, stdin io.Reader, stdout io.Writer, env []string, args ...string) (string, error) {
 	git, err := lookGit()
 	if err != nil {
 		return "", err
@@ -309,6 +324,9 @@ func runGitWriteEnv(ctx context.Context, dir string, stdin io.Reader, env []stri
 		"LC_ALL=C", "GIT_PAGER=cat", "GIT_LITERAL_PATHSPECS=1"}, networkEnv(ctx, git, dir), gitCeiling(dir), env)
 	tail := &feature.Tail{Limit: maxGitOutput}
 	cmd.Stdout, cmd.Stderr = tail, tail
+	if stdout != nil {
+		cmd.Stdout = stdout
+	}
 	cmd.WaitDelay = time.Second
 	err = feature.Ended(cmd.Run())
 	out := strings.TrimSpace(displaytext.SanitizeText(tail.String()))
