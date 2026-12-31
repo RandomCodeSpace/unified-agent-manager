@@ -421,7 +421,7 @@ export function AskStart({
   extra,
 }: Readonly<
   Pick<FootProps, 'task' | 'busy' | 'message' | 'rules' | 'handlers'> & {
-    /** The request; absent while an edit of the owner has the field. */
+    /** The request; absent while a form of the owner's has the field. */
     ask?: Ask;
     stopping: boolean;
     tools: ToolsTrigger;

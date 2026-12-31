@@ -42,3 +42,6 @@ export function asideTurn(items: readonly Item[]): string {
   }
   return '';
 }
+
+/** What the text of the message field asks aside, after `/btw` and a space; undefined when it does not ask aside. */
+export const askedAside = (text: string): string | undefined => /^\/btw\s([\s\S]*)$/.exec(text)?.[1];

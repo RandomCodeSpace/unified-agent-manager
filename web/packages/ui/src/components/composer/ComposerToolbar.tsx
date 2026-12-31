@@ -1,10 +1,8 @@
-import { Tag } from '@nodaic/ui';
 import { Archive, ArchiveRestore } from 'lucide-react';
 import { memo, useState, type ReactNode, type RefObject } from 'react';
 import type { Project } from '../../api';
 import { cn } from '../../lib/cn';
 import { sameProps, sameFacts } from '../../lib/sameProps';
-import { ASIDE_COMMAND } from '../AskAside';
 import { ComposerTools, type ToolsHandle, type ToolsTrigger } from '../ComposerTools';
 import { PlaceFoot } from '../PlacePicker';
 import { Loading } from '../common';
@@ -47,7 +45,7 @@ interface ToolbarProps {
   oneLine?: boolean;
   /** A request that waits. */
   ask?: Ask;
-  /** The field has a form with buttons of its own: a request, or an edit of the owner's. */
+  /** The field has a form with buttons of its own: a request, an edit or a question aside. */
   asks?: boolean;
 }
 
@@ -110,7 +108,7 @@ function StartRow({
   );
 }
 
-/** The start of the foot of a request that waits, or of an edit: what else the owner can need meanwhile. */
+/** The start of the foot of a request that waits, of an edit and of a question aside: what else the owner can need meanwhile. */
 function AskRow({
   ask,
   task,
@@ -195,9 +193,8 @@ function ControlRow({
 }: Readonly<ToolbarProps>) {
   const { session, subagent, locked, shut } = task;
   const settledRow = locked && !subagent;
-  const aside = message.cmdName === ASIDE_COMMAND && message.asideOK;
-  // The actions take the whole row on narrow phones when Send has a menu or an aside needs its label.
-  const crowded = aside || (stop.shown && rules.twoChoices && !rules.cannotSubmit);
+  // The actions take the whole row on narrow phones when Send has a menu.
+  const crowded = stop.shown && rules.twoChoices && !rules.cannotSubmit;
   return (
     // Its own width folds it, a phone's or a conversation's beside a panel: what is left keeps its words whole.
     <div className="flex min-w-0 items-center gap-1 @max-[30rem]/toolbar:gap-0">
@@ -267,14 +264,6 @@ function ControlRow({
         {busy === 'settings' && (
           <output className="shrink-0 text-caption text-muted @max-[20.5rem]/toolbar:sr-only">Saving…</output>
         )}
-        {/* The /btw mode cue, drawn with the text that names it: Send's icon alone does not say it asks aside. */}
-        {aside && (
-          <Tag tone="info">
-            <span>
-              Aside<span className="@max-[30rem]/toolbar:sr-only"> · not sent to the agent</span>
-            </span>
-          </Tag>
-        )}
         {(busy === 'stop' || stop.stopping) && (
           <output className="shrink-0 text-caption text-muted @max-[20.5rem]/toolbar:sr-only">Stopping…</output>
         )}
@@ -293,7 +282,6 @@ function ControlRow({
 function LineRow({ task, message, rules, handlers, settings, choices, stop, tools, busy }: Readonly<ToolbarProps>) {
   return (
     <div className="flex shrink-0 items-center gap-1">
-      {message.cmdName === ASIDE_COMMAND && message.asideOK && <Tag tone="info">Aside</Tag>}
       {(busy === 'stop' || stop.stopping) && <output className="text-caption text-muted">Stopping…</output>}
       <Tools task={task} settings={settings} choices={choices} tools={tools} busy={!!busy}>
         {(trigger) => (

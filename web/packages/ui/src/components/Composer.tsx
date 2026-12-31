@@ -3,6 +3,7 @@ import { ChatTranslation, Composer as MessageComposer } from '@nodaic/chat';
 import { memo, useMemo, useRef, type DragEvent } from 'react';
 import { LIVE, newRequestId, readOnly, type PromptMode, type QueuedPrompt } from '../api';
 import { cn } from '../lib/cn';
+import { askedAside } from '../lib/aside';
 import { pruneFiles } from '../lib/composer';
 import { after, withQuote } from '../lib/quote';
 import { useVisit } from '../lib/visit';
@@ -33,7 +34,7 @@ import { useBudget } from './composer/useBudget';
 import { useCommandResults } from './composer/useCommandResults';
 import { useComposerAttachments } from './composer/useComposerAttachments';
 import { useComposerPickers } from './composer/useComposerPickers';
-import { editWords, ownAsk, useOwn, useOwnHead } from './composer/own';
+import { asideAsk, editWords, LeftAside, ownAsk, useOwn, useOwnHead } from './composer/own';
 import { useSendEdited } from './composer/useEdit';
 import { useFailedTurn } from './composer/useFailedTurn';
 import { useKeptDraft } from './composer/useKeptDraft';
@@ -158,7 +159,8 @@ function ComposerView({
   const { own, read: rewind } = form;
   const editing = own?.kind === 'edit' ? own : null;
   const liveHead = useLiveHead({ dock: liveDock, session, subagent, counts, onOpenSection });
-  const head = useOwnHead(own, useAskHead(ask, requests, liveHead));
+  const aside = !ask && !own && pickers.asideOK && askedAside(text) !== undefined;
+  const head = useOwnHead(own ?? (aside ? 'aside' : null), useAskHead(ask, requests, liveHead));
   const picks = usePicks({ task, waits, box });
   const specKit = useSpecKit(task, { project, spec, kept: box.draft?.specKit });
   /** What nearly every action of the composer works on. */
@@ -277,7 +279,8 @@ function ComposerView({
       <SpecKitRow choice={specKit.choice} onChoice={specKit.setChoice} missing={specKit.missing} />
     ) : (
       specKit.build &&
-      !own && (
+      !own &&
+      !aside && (
         <BuildRow
           feature={specKit.build}
           onBuild={() => void request.action('build', () => api.prompt(session.id, BUILD_IT, newRequestId()))}
@@ -296,6 +299,7 @@ function ComposerView({
       {form.rewind.receipt && !(form.rewind.receipt.state === 'uncertain' && session.rewind) && (
         <RewindDone receipt={form.rewind.receipt} onClose={form.rewind.dismiss} />
       )}
+      {kept.left && !own && !aside && !ask && <LeftAside kept={kept} />}
       {specRow}
       {held && (
         <HeldRequest
@@ -350,7 +354,6 @@ function ComposerView({
     hasText: !!text.trim(),
     cmdName: cmd?.name ?? '',
     cmdArgs: !!cmd?.args,
-    asideOK: pickers.asideOK,
     editing: editing ? editWords(rewind) : '',
     ownText: !!picks.ownText,
     staged: picks.staged,
@@ -358,7 +361,7 @@ function ComposerView({
   const row = (
     <ComposerToolbar
       ask={ask ?? undefined}
-      asks={!!(ask || editing)}
+      asks={!!(ask || editing || aside)}
       task={task}
       message={message}
       rules={rules}
@@ -377,6 +380,7 @@ function ComposerView({
     />
   );
   // A request has the places of the field. One without a field for a message has them too: a subagent, and an archived Thread.
+  const submit = <AnswerButton task={task} message={message} rules={rules} busy={busy} handlers={handlers} />;
   const running = stop.shown && !locked && session.capabilities.cancel;
   const foot = ask
     ? {
@@ -407,15 +411,23 @@ function ComposerView({
             workdir: session.workdir,
             busy,
             draftWaits: kept.hasParkedDraft,
-            send: <AnswerButton task={task} message={message} rules={rules} busy={busy} handlers={handlers} />,
+            send: submit,
           }),
           start: editing && row,
           running,
           onStop: stop.stop,
         }
-      : shut
-        ? { ask: { id: session.id, question: above, field: false, yes: row } }
-        : { above, bar: row };
+      : aside
+        ? {
+            above,
+            ask: asideAsk({ kept, files: !!(files.length || attachments.uploads.length), busy, send: submit }),
+            start: row,
+            running,
+            onStop: stop.stop,
+          }
+        : shut
+          ? { ask: { id: session.id, question: above, field: false, yes: row } }
+          : { above, bar: row };
   return (
     <ChatTranslation words={words}>
       {asides.card && <AsideCard asides={asides} card={asides.card} form={box.form} textarea={textarea} />}
@@ -452,7 +464,7 @@ function ComposerView({
         // this one, at most 45% of the window, and a low pane keeps a part of the conversation.
         className={cn(
           '[container:toolbar_nd-composer/inline-size] focus:outline-none',
-          (ask || own) && '[--nd-composer-view:min(75dvh,100cqh-5rem)]',
+          (ask || own || aside) && '[--nd-composer-view:min(75dvh,100cqh-5rem)]',
           // A press that was on its way as the request came answers nothing (useArrivalGuard).
           '[&[data-arrived]_:is(.nd-composer-answers,[data-request]_label)]:pointer-events-none',
         )}
@@ -473,7 +485,7 @@ function ComposerView({
         onKeyDownCapture={answer.guard}
         onKeyUpCapture={answer.guard}
         {...taken}
-        {...((ask || own) && {
+        {...((ask || own || aside) && {
           // Its name and its focus, for a form that has no field; the service checks each answer, with words of its own.
           'aria-label': `${head?.state}: ${head?.text}`,
           tabIndex: -1,
@@ -481,10 +493,11 @@ function ComposerView({
         })}
         onKeyDown={(e) => {
           // Not from a menu of the form, which is elsewhere on the page.
-          if (!own || busy || e.key !== 'Escape' || e.defaultPrevented || e.nativeEvent.isComposing) return;
+          const leave = own?.cancel ?? (aside && kept.leaveAside);
+          if (!leave || busy || e.key !== 'Escape' || e.defaultPrevented || e.nativeEvent.isComposing) return;
           if (!e.currentTarget.contains(e.target as Node)) return;
           e.preventDefault();
-          own.cancel();
+          leave();
         }}
         attachments={
           (!own || editing) &&

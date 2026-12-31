@@ -67,7 +67,8 @@ test('Ask aside starts a side question, and the draft waits for it', async () =>
   await user.click(within(bar()!).getByRole('button', { name: 'Ask aside' }));
   await waitFor(() => expect(composer().value).toBe(`/btw > ${text}\n\n`));
   expect(document.activeElement).toBe(composer());
-  expect(screen.getByText('Your draft is kept. It comes back after the question.')).toBeTruthy();
+  expect(screen.getByRole('form', { name: 'Ask aside: never sent to the agent' })).toBeTruthy();
+  expect(screen.getByText('Your draft comes back after the question')).toBeTruthy();
   // What the storage keeps is the draft.
   await settled();
   expect(JSON.parse(localStorage.getItem('uam.draft.t3')!).text).toBe('My draft');
@@ -77,7 +78,7 @@ test('Ask aside starts a side question, and the draft waits for it', async () =>
   await waitFor(() => expect(ask).toHaveBeenCalled());
   expect(ask.mock.calls[0][2]).toBe(`> ${text}\n\nWhy?`);
   await waitFor(() => expect(composer().value).toBe('My draft'));
-  expect(screen.queryByText(/^Your draft is kept/)).toBeNull();
+  expect(screen.queryByText(/^Your draft comes back/)).toBeNull();
 });
 
 test('a side question taken out gives the draft back; without a draft the box is just used', async () => {
@@ -85,7 +86,7 @@ test('a side question taken out gives the draft back; without a draft the box is
   await selectReply();
   await user.click(within(bar()!).getByRole('button', { name: 'Ask aside' }));
   await waitFor(() => expect(composer().value).toMatch(/^\/btw > /));
-  expect(screen.queryByText(/^Your draft is kept/)).toBeNull();
+  expect(screen.queryByText(/^Your draft comes back/)).toBeNull();
   await user.clear(composer());
   await user.type(composer(), 'My draft');
   await selectReply();

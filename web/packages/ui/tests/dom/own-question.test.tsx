@@ -4,10 +4,15 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { afterEach, expect, test, vi } from 'vitest';
 import { api, type Item, type RewindPreview, type TurnTiming } from '../../src/api';
 import { Transcript } from '../../src/components/Transcript';
+import { forgetAsides } from '../../src/lib/asides';
 import * as data from '../../src/mock/data';
 import { composer, openTask, type User } from './render';
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  forgetAsides();
+  sessionStorage.clear();
+});
 
 function seed() {
   const state = data.seed();
@@ -58,6 +63,53 @@ test('a red line stands before the message, and says whether more than its answe
   await start(user, 'Rewind', 0);
   expect(line()!.textContent).toBe('This message and all after it go away');
   expect(below()).toBe('i1');
+});
+
+const aside = () => screen.queryByRole('form', { name: 'Ask aside: never sent to the agent' });
+const left = () => screen.queryByText(/^Your question aside was not asked/);
+
+test('Ask aside is a form from the space after /btw on: Escape leaves it, and the question can come back', async () => {
+  seed();
+  const ask = vi.spyOn(api, 'askAside');
+  const { user } = await openTask('t3');
+  await user.type(composer(), '/btw');
+  expect(aside()).toBeNull();
+  await user.type(composer(), ' Why is it skipped?');
+  expect(within(aside()!).getByText(/^The current model answers from this conversation/)).toBeTruthy();
+  await user.keyboard('{Escape}');
+  expect(aside()).toBeNull();
+  expect(composer().value).toBe('');
+  expect(left()!.textContent).toBe('Your question aside was not asked: “Why is it skipped?”');
+  // Another message can go first. Beside a draft, the question has the field alone.
+  await user.type(composer(), 'My draft');
+  await user.click(screen.getByRole('button', { name: 'Put it back' }));
+  expect(aside()).toBeTruthy();
+  expect(left()).toBeNull();
+  expect(composer().value).toBe('/btw Why is it skipped?');
+  await user.click(await screen.findByRole('button', { name: 'Ask aside' }));
+  await waitFor(() => expect(ask.mock.calls.map((call) => call[2])).toEqual(['Why is it skipped?']));
+  await waitFor(() => expect(composer().value).toBe('My draft'));
+  expect(left()).toBeNull();
+  expect(sessionStorage.getItem('uam:aside:t3')).toBeNull();
+});
+
+test('a question aside beside a draft is there again after another thread, and the draft has the field', async () => {
+  seed();
+  const { user } = await openTask('t3');
+  await user.type(composer(), '/btw Why?');
+  await user.click(screen.getByRole('button', { name: 'Cancel' }));
+  await user.type(composer(), 'My draft');
+  await user.click(screen.getByRole('button', { name: 'Put it back' }));
+  await user.type(composer(), ' And how?');
+  go('t4');
+  await waitFor(() => expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Bump GitHub Actions pins'));
+  expect(left()).toBeNull();
+  go('t3');
+  await waitFor(() => expect(composer().value).toBe('My draft'));
+  expect(left()!.textContent).toContain('“Why? And how?”');
+  await user.click(screen.getByRole('button', { name: /^(Close|Dismiss)/ }));
+  expect(left()).toBeNull();
+  expect(sessionStorage.getItem('uam:aside:t3')).toBeNull();
 });
 
 test('a turn that an agent started has the line in the middle of the block, and what follows the block is marked too', () => {

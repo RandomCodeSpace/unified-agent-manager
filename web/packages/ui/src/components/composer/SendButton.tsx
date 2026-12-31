@@ -27,8 +27,6 @@ export interface HeldMessage {
   /** The command the text starts with, and whether it has arguments. */
   cmdName: string;
   cmdArgs: boolean;
-  /** `/btw` asks aside here. */
-  asideOK: boolean;
   /** What the button does while a past prompt is edited; '' without one. */
   editing: string;
   /** The text box answers the open request, and no option does. */
