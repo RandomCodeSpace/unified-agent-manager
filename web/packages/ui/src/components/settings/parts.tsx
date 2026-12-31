@@ -125,7 +125,7 @@ export function Page({
 export function CloseButton({ onClose }: Readonly<{ onClose: () => void }>) {
   return (
     <Tip label="Close Settings">
-      <Button size="icon" tone="neutral" aria-label="Close Settings" onClick={onClose}>
+      <Button size="icon-md" tone="neutral" aria-label="Close Settings" onClick={onClose}>
         <X />
       </Button>
     </Tip>

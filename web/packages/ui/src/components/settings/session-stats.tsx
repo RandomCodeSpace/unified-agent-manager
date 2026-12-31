@@ -57,7 +57,7 @@ const lines = (stats: SessionStats) =>
 function Card({ title, children, className }: Readonly<{ title: string; children: ReactNode; className?: string }>) {
   return (
     <section aria-label={title} className={`flex min-w-0 flex-col gap-2 ${className ?? ''}`}>
-      <NdHeading level={2} size="caption">
+      <NdHeading level={2} size="s">
         {title}
       </NdHeading>
       {children}
@@ -405,6 +405,7 @@ function EveryCounter({ list, allTime }: Readonly<{ list: Stat[]; allTime: Set<s
                     <Meter
                       aria-hidden="true"
                       label={row.name}
+                      tone="neutral"
                       size="small"
                       value={Number(row.value) || 0}
                       max={max}

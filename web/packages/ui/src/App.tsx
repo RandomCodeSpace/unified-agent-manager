@@ -245,7 +245,7 @@ function Views() {
               <PageBars
                 providers={providers}
                 noticeLine={noticeLine}
-                onAccount={openAccount}
+                onAccount={view.settingsOpen ? undefined : openAccount}
                 onSettingsPage={openSettingsPage}
               />
               {/* A container, so that what is in it can take a part of the height that the bars above leave (cqh). */}

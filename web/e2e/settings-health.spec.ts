@@ -36,7 +36,7 @@ test('Health says what needs a look and opens the page for it; Check again reads
 
   await page.getByRole('button', { name: 'Download a report' }).click();
   const report = health.getByRole('group', { name: 'Report', exact: true });
-  const text = (await report.getByRole('region', { name: 'Report text' }).textContent())!;
+  const text = (await report.getByRole('group', { name: 'Report text' }).textContent())!;
   expect(text).toContain('[look at this] GitHub Copilot sign-in: Signed out. Only custom models can run.');
   expect(text).toMatch(/\n {2}autopilot: (true|false)\n/);
   expect(text).toMatch(/\n {2}Projects: \d+\n/);

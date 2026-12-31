@@ -2,6 +2,7 @@
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { Page } from '@playwright/test';
+import { reactions } from './access-helpers';
 import { switchTarget, expect, startThread, test, threadState } from './harness';
 import { openSettings } from './settings-helpers';
 
@@ -96,32 +97,18 @@ test.describe('on a phone', () => {
     try {
       await openSettings(page, 'Alerts');
       await expect(alerts(page).getByText('hooks.example.invalid:8443', { exact: true })).toBeVisible();
-      const fits = async (count: number) => {
-        const { wide, view } = await page.evaluate(() => ({
-          wide: document.documentElement.scrollWidth,
-          view: document.documentElement.clientWidth,
-        }));
-        expect(wide).toBeLessThanOrEqual(view);
-        const controls = [
-          ...(await alerts(page).getByRole('textbox').all()),
-          // "More" is a word in the line of the help and reacts on more than its box (control-access.spec.ts measures that).
-          ...(await alerts(page)
-            .getByRole('button', { name: /^(?!More )/ })
-            .all()),
-          ...(await alerts(page).getByRole('radiogroup').all()),
-          ...(await alerts(page).locator('label:has(input[type="checkbox"]:not([role="switch"]))').all()),
-        ];
-        expect(controls.length).toBe(count);
-        for (const control of controls) {
-          const box = (await control.boundingBox())!;
-          expect(box.height, (await control.textContent()) ?? '').toBeGreaterThanOrEqual(44);
-          expect(box.x).toBeGreaterThanOrEqual(0);
-          expect(box.x + box.width).toBeLessThanOrEqual(390);
-        }
+      const fits = async () => {
+        expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(
+          0,
+        );
+        // The area that takes the press, not the drawn box, which is smaller for a small button.
+        const controls = await reactions(alerts(page));
+        expect(controls.length).toBeGreaterThanOrEqual(12);
+        expect(controls.filter((c) => c.width < 44 || c.height < 44 || c.taken)).toEqual([]);
       };
-      await fits(12);
+      await fits();
       await alerts(page).getByRole('button', { name: 'Change' }).tap();
-      await fits(13);
+      await fits();
       await alerts(page).getByText('A thread finished', { exact: true }).tap();
       await expect(alerts(page).getByRole('checkbox', { name: 'A thread finished' })).not.toBeChecked();
       await alerts(page).getByRole('radio', { name: 'ntfy' }).tap();

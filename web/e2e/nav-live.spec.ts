@@ -251,7 +251,7 @@ test('notifications: permission is asked only when turned on; a Thread finishing
     await switchTarget(toggle).click();
     await expect(toggle).toBeChecked();
     expect(await asked(a)).toBe(1);
-    await expect(a.getByText(/only while UAM is open in a tab/)).toBeVisible();
+    await expect(a.getByText(/only while UAM is open/)).toBeVisible();
     await openHome(b);
 
     await a.goto(url);

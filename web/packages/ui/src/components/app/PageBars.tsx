@@ -51,8 +51,8 @@ export const PageBars = memo(function PageBars({
 }: Readonly<{
   providers: ReturnType<typeof useProviderBars>;
   noticeLine: ReturnType<typeof useNoticeLine>;
-  /** Opens Settings on a provider's account. */
-  onAccount: (provider: string) => void;
+  /** Opens Settings on a provider's account; none while Settings is open. */
+  onAccount: ((provider: string) => void) | undefined;
   onSettingsPage: (page: string, setting?: string) => void;
 }>) {
   const loaded = usePage((s) => s.loaded);
@@ -75,9 +75,11 @@ export const PageBars = memo(function PageBars({
           role="status"
           tone="warning"
           actions={
-            <Button size="sm" variant="secondary" onClick={() => onAccount(p.name)}>
-              Open Settings
-            </Button>
+            onAccount && (
+              <Button size="sm" variant="secondary" onClick={() => onAccount(p.name)}>
+                Open Settings
+              </Button>
+            )
           }
         >
           {p.reason || `${p.display_name} is signed out. Sign in in Settings.`}
