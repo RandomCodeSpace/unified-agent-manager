@@ -70,11 +70,14 @@ const SHOWS = { you: 'need you', work: 'work', settle: 'can settle' } as const;
 export const Tally = memo(function Tally({
   actions: { only, onOnly, onHome },
   home = false,
+  stays = false,
   children,
 }: Readonly<{
   actions: WorkspaceActions;
   /** Home is on the page, without a search. */
   home?: boolean;
+  /** The list still has a row that was answered a moment ago: no other row may come to its place. */
+  stays?: boolean;
   /** Something at the end of the line. */
   children?: ReactNode;
 }>) {
@@ -83,7 +86,7 @@ export const Tally = memo(function Tally({
   const settle = usePage((s) => s.sessions.filter(canSettle).length);
   const own = usePage((s) => s.modelCalls?.background ?? 0);
   // The last one is gone: the list shows all threads again.
-  const over = !!only && !{ you, work, settle }[only];
+  const over = !!only && !stays && !{ you, work, settle }[only];
   useEffect(() => {
     if (over) onOnly(null);
   }, [over, onOnly]);

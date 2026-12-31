@@ -127,6 +127,22 @@ describe('Home', () => {
     expect(window.location.hash).toBe('');
   });
 
+  test('after the last answer the other threads come back when the pointer leaves', async () => {
+    seedWith((state) => {
+      state.tasks = state.tasks.filter((t) => ['t1', 't6'].includes(t.id));
+    });
+    const { user } = renderApp();
+    await sidebar();
+    await only(user, /needs you$/);
+    await user.click(await inRow('t6').findByRole('button', { name: 'Allow once: Tidy zsh startup' }));
+    await waitFor(() => expect(title()).toBe('Nothing needs you'));
+    expect(row('t6').textContent).toContain('Allowed once');
+    expect(taskRow('t1')).toBeNull();
+    fireEvent.pointerOut(row('t6'), { pointerType: 'mouse', relatedTarget: screen.getByRole('heading', { level: 1 }) });
+    await waitFor(() => expect(taskRow('t1')).not.toBeNull());
+    expect(title()).toMatch(/^All threads/);
+  });
+
   test('an answer that was given elsewhere says so, and the buttons are gone with the request', async () => {
     vi.spyOn(api, 'respond').mockRejectedValue(new ApiError(409, 'answered'));
     const { user } = renderApp();

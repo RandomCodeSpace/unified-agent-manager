@@ -5,6 +5,7 @@ import {
   conversation,
   expect,
   filterProject,
+  freshPointer,
   newThread,
   newThreadPage,
   openHome,
@@ -69,7 +70,7 @@ test('Home from the first start to two threads that need you: in the rows with t
     });
     const badge = () => page.evaluate(() => (window as unknown as { badges: number[] }).badges.at(-1) ?? 0);
     const home = threadList(page);
-    const heading = (name: string) => home.getByRole('heading', { level: 1, name });
+    const heading = (name: string | RegExp) => home.getByRole('heading', { level: 1, name });
 
     // With just the scratch project the launcher offers both paths.
     await api('DELETE', `/api/projects/${own.project.id}`);
@@ -175,9 +176,12 @@ test('Home from the first start to two threads that need you: in the rows with t
     await waiting.hover();
     await home.getByRole('button', { name: 'Allow once: Waiting two' }).click();
     await expect(home.getByText('Allowed once')).toBeVisible();
-    await expect(waiting).toHaveCount(1);
     await expect(inbox).toHaveCount(0);
     await expect.poll(badge).toBe(0);
+    await expect(waiting).toHaveCount(1);
+    await freshPointer(page);
+    await expect(waiting).toHaveCount(2);
+    await expect(heading(/^All threads/)).toBeVisible();
   } finally {
     await own.stop();
   }

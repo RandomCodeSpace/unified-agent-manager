@@ -64,8 +64,9 @@ function titleOf({
   if (search?.count) return [`${plural(search.count, 'result')} for “${query}”`];
   if (search) return [`${search.waits ? 'Searching for' : 'Nothing found for'} “${query}”`];
   if (starts) return ['Start your first thread'];
-  if (only) return [TITLES[only](listed.length)];
-  return active.length ? ['All threads', active.length] : ['Nothing needs you'];
+  // After the last answer the list still has its row.
+  if (only && listed.length) return [TITLES[only](listed.length)];
+  return !only && active.length ? ['All threads', active.length] : ['Nothing needs you'];
 }
 
 /** The question about unsaved work, in the row of its thread. Another view, or a row that is gone, takes it away. */
@@ -311,7 +312,7 @@ export const Home = memo(function Home({
             />
           }
         />
-        <Tally actions={actions} home={atHome && !query}>
+        <Tally actions={actions} home={atHome && !query} stays={answers.stays.size > 0}>
           {!columns && (
             <>
               {back}
