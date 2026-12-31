@@ -512,7 +512,9 @@ test('in a low window the prompt, settings and create action fit without scrolli
   await expect(dialog.getByRole('button', { name: 'Create routine' })).toBeInViewport({ ratio: 1 });
   const prompt = dialog.getByLabel('What the agent should do');
   const composer = (await dialog.locator('#routine-form').boundingBox())!;
-  expect(composer.height).toBeGreaterThanOrEqual(440);
+  // A sign-in notice can occupy part of the 600px window. The page reserves 160px for its header, hint and gaps.
+  const available = (await dialog.boundingBox())!;
+  expect(composer.height).toBeGreaterThanOrEqual(available.height - 160);
   await dialog.getByLabel('Name', { exact: true }).focus();
   await page.mouse.click(composer.x + 30, composer.y + 320);
   await expect(prompt).toBeFocused();

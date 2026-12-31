@@ -1,5 +1,6 @@
 // Routine wording (docs/guide/agents-and-automation.md, Routines). Pure, so the unit tests run in node.
 
+import { formatted } from './clock.ts';
 import type { Routine, RoutineOutcome, RoutineRun, RoutineSchedule, SessionState, ThreadPlace } from '../api';
 
 export const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'] as const;
@@ -30,7 +31,7 @@ export function isEvent(kind: ScheduleKind): boolean {
 export function clockText(time: string, locale?: string): string {
   const [h, m] = time.split(':').map(Number);
   if (!Number.isInteger(h) || !Number.isInteger(m)) return time;
-  return new Date(2000, 0, 1, h, m).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' });
+  return formatted(new Date(2000, 0, 1, h, m), 'routine-clock', { hour: '2-digit', minute: '2-digit' }, locale);
 }
 
 /** A "YYYY-MM-DD" date as this browser's locale writes it, with the year only when it is not this one: "24 Dec". */
@@ -152,12 +153,17 @@ export const TRIGGER_LABEL: Record<RoutineRun['trigger'], string> = {
 export function doneText(r: Pick<Routine, 'done_run' | 'runs'>, locale?: string): string | undefined {
   const run = doneRun(r);
   if (!run) return undefined;
-  const at = new Date(run.at).toLocaleString(locale, {
-    day: 'numeric',
-    month: 'short',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
+  const at = formatted(
+    run.at,
+    'routine-done',
+    {
+      day: 'numeric',
+      month: 'short',
+      hour: '2-digit',
+      minute: '2-digit',
+    },
+    locale,
+  );
   if (run.outcome !== 'skipped') return `Ran ${at}`;
   return `${run.trigger === 'missed' ? 'Missed' : 'Skipped'} ${at}`;
 }
@@ -169,18 +175,23 @@ export function doneRun(r: Pick<Routine, 'done_run' | 'runs'>): RoutineRun | und
 
 /** A run's moment: "Thu 1 Oct, 09:00" in this browser's locale and zone. */
 export function runTime(iso: string, locale?: string): string {
-  return new Date(iso).toLocaleString(locale, {
-    weekday: 'short',
-    day: 'numeric',
-    month: 'short',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
+  return formatted(
+    iso,
+    'routine-run',
+    {
+      weekday: 'short',
+      day: 'numeric',
+      month: 'short',
+      hour: '2-digit',
+      minute: '2-digit',
+    },
+    locale,
+  );
 }
 
 /** A moment of the coming week, which its day names: "Thu 09:00" in this browser's locale and zone. */
 export function weekTime(iso: string, locale?: string): string {
-  return new Date(iso).toLocaleString(locale, { weekday: 'short', hour: '2-digit', minute: '2-digit' });
+  return formatted(iso, 'routine-week', { weekday: 'short', hour: '2-digit', minute: '2-digit' }, locale);
 }
 
 /** A coming moment: by its day alone within the week, else with its date. */

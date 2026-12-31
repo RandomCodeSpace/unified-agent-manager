@@ -44,10 +44,10 @@ test('Start has a new routine of the project, and the text of the thread is ther
   await user.type(screen.getByRole('textbox', { name: 'Message' }), 'keep me');
   await user.click(screen.getByRole('button', { name: 'Start: now' }));
   await user.click(await screen.findByRole('menuitem', { name: /^On a schedule/ }));
-  const editor = within(await screen.findByRole('dialog', { name: 'New routine' }));
-  expect(editor.getByText('Each run starts a thread in unified-agent-manager.')).toBeTruthy();
-  await user.click(editor.getByRole('button', { name: 'Cancel' }));
-  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  const editor = within(await screen.findByRole('region', { name: 'New routine' }));
+  expect(editor.getByRole('button', { name: 'Project: unified-agent-manager' })).toBeTruthy();
+  await user.click(editor.getByRole('button', { name: 'Close new routine' }));
+  await waitFor(() => expect(screen.queryByRole('region', { name: 'New routine' })).toBeNull());
   await user.click((await sidebar()).getByRole('button', { name: 'New thread' }));
   await user.click(await projectRow(/unified-agent-manager/));
   await findNewThread('unified-agent-manager');

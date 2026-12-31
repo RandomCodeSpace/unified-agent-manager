@@ -772,7 +772,8 @@ function RunRow({
         )}
         title={run.reason}
       >
-        {run.reason && <span>{run.reason}</span>}{' '}
+        {run.reason && <span>{run.reason}</span>}
+        {run.reason && (run.event?.ref || run.trigger !== 'schedule') && ' · '}
         {run.event?.url ? (
           <Link href={run.event.url} target="_blank" rel="noreferrer" title={run.event.title}>
             {run.event.ref}
