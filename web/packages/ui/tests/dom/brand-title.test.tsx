@@ -13,9 +13,8 @@ describe('the UAM logo', () => {
     expect(hide.querySelector('svg')).toBeTruthy();
     expect(hide.textContent).not.toContain('UAM');
     expect(hide.querySelectorAll('svg [data-arrow]')).toHaveLength(1);
-    const home = within(await screen.findByRole('region', { name: 'Home' }));
-    expect(home.getByRole('heading', { level: 1, name: /^Needs you/ })).toBeTruthy();
-    expect(home.queryByText('UAM')).toBeNull();
+    expect(side.getByRole('heading', { level: 1, name: /^All threads/ })).toBeTruthy();
+    expect(side.queryByText('UAM')).toBeNull();
     await user.click(hide);
     const rail = within(await screen.findByRole('navigation', { name: 'Sidebar' }));
     const show = rail.getByRole('button', { name: /^Show sidebar/ });
@@ -59,7 +58,7 @@ describe('the tab title', () => {
     await screen.findByRole('heading', { level: 1, name: /Settings/ });
     await user.click(screen.getByRole('button', { name: 'Close' }));
     await waitFor(() => expect(document.title).toBe('(9) UAM · 4 working'));
-    await user.click(await screen.findByRole('button', { name: 'All routines' }));
+    await user.click(await screen.findByRole('button', { name: 'Next routines' }));
     await waitFor(() => expect(document.title).toBe('(9) UAM · 4 working - Routines'));
   });
 });

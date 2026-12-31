@@ -483,8 +483,8 @@ describe('the app while Copilot is signed in to another account', () => {
 
   test('the block shows on open, and Tasks and New task open nothing', async () => {
     const { user } = renderApp('?mismatch=1');
-    const aside = await sidebar();
     expect(await blocked()).toBeTruthy();
+    const aside = await sidebar();
     expect(
       screen.getByText(/^GitHub Copilot is signed in as octocat, but this server is linked to monalisa\./),
     ).toBeTruthy();
