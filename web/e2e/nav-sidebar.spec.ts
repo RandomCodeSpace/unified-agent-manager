@@ -496,7 +496,7 @@ test('Settled: settling while it is closed flashes its header; open, it lists th
   await page.getByRole('button', { name: `Settle ${names[10]}` }).click();
   await expect(header).toHaveAccessibleName('Settled 11');
   await expect
-    .poll(() => header.locator('..').evaluate((el) => el.getAnimations({ subtree: true }).length))
+    .poll(() => header.locator('..').evaluate((el) => el.parentElement!.querySelectorAll('[data-nd-flash]').length))
     .toBeGreaterThan(0);
 
   await header.click();

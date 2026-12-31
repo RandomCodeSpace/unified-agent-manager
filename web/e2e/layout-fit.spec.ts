@@ -495,7 +495,7 @@ test('at 1024x600 a question shows every option, or says that more are below', a
   await expect.poll(() => fadedBelow(area)).toBe(false);
 });
 
-test('on a phone each fact has room beside its label and a long value wraps inside the pane', async ({
+test('on a phone each fact stands below its label with the full width, and a long value wraps inside the pane', async ({
   page,
   project,
   model,
@@ -514,17 +514,17 @@ test('on a phone each fact has room beside its label and a long value wraps insi
       return {
         width: box.width,
         right: box.right,
-        after: box.left >= label.right,
-        beside: label.top < box.bottom && box.top < label.bottom,
+        below: box.top >= label.bottom - 1,
+        edge: box.left - label.left,
         overflow: value.scrollWidth - value.clientWidth,
         height: box.height,
       };
     }),
   );
   for (const row of rows) {
-    expect(row.after).toBe(true);
-    expect(row.beside).toBe(true);
-    expect(row.width).toBeGreaterThanOrEqual(200);
+    expect(row.below).toBe(true);
+    expect(row.edge).toBe(0);
+    expect(row.width).toBeGreaterThanOrEqual(300);
     expect(row.overflow).toBeLessThanOrEqual(0);
     expect(row.right).toBeLessThanOrEqual(375);
   }
