@@ -3,7 +3,6 @@ import { useApi } from '../../ApiContext';
 import { describeError, newRequestId, type ChangeFile, type SessionSummary } from '../../api';
 import {
   commentsMessage,
-  emptyReview,
   fileDigest,
   parseReview,
   serializeReview,
@@ -14,15 +13,27 @@ import {
 } from '../../lib/review';
 import { reviewKey } from '../../lib/reviewKeys';
 
-function readReview(id: string): Review {
+/** A review as this window has it, and what the storage had then: something else there is from another window. */
+interface Kept {
+  id: string;
+  raw: string | null;
+  review: Review;
+}
+
+function rawOf(id: string): string | null {
   try {
-    return parseReview(localStorage.getItem(reviewKey(id)));
+    return localStorage.getItem(reviewKey(id));
   } catch {
-    return emptyReview();
+    return null;
   }
 }
 
-function writeReview(id: string, r: Review) {
+function readReview(id: string): Kept {
+  const raw = rawOf(id);
+  return { id, raw, review: parseReview(raw) };
+}
+
+function writeReview(id: string, r: Review): Kept {
   try {
     const raw = serializeReview(r);
     if (raw) localStorage.setItem(reviewKey(id), raw);
@@ -30,6 +41,7 @@ function writeReview(id: string, r: Review) {
   } catch {
     // Storage full or unavailable: the review lasts until reload.
   }
+  return { id, raw: rawOf(id), review: r };
 }
 
 /** The comments that are being written, each in a box of its own. */
@@ -48,20 +60,20 @@ export interface CommentDrafts {
 export function useReview(session: SessionSummary) {
   const api = useApi();
   // Viewed marks and line comments, per Task in localStorage; every change writes through.
-  const [stored, setStored] = useState(() => ({ id: session.id, review: readReview(session.id) }));
-  const review = stored.id === session.id ? stored.review : readReview(session.id);
-  // The latest review, for a change that lands later (a comment send resolving): it must not undo marks made meanwhile.
+  const [stored, setStored] = useState(() => readReview(session.id));
+  const review = (stored.id === session.id ? stored : readReview(session.id)).review;
+  // The latest review, for a change that lands later (a comment send resolving): it must not undo marks made meanwhile,
+  // here or in another window.
   const latest = useRef(stored);
   const now = useCallback(() => {
-    if (latest.current.id !== session.id) latest.current = { id: session.id, review: readReview(session.id) };
+    const { id, raw } = latest.current;
+    if (id !== session.id || raw !== rawOf(session.id)) latest.current = readReview(session.id);
     return latest.current.review;
   }, [session.id]);
   const readers = useRef(new Set<() => void>());
   const keepReview = useCallback(
     (change: (r: Review) => Review) => {
-      const next = change(now());
-      writeReview(session.id, next);
-      latest.current = { id: session.id, review: next };
+      latest.current = writeReview(session.id, change(now()));
       for (const read of readers.current) read();
     },
     [session.id, now],
@@ -86,12 +98,16 @@ export function useReview(session: SessionSummary) {
         // A box with nothing in it gives way to the next one.
         updateReview((r) => ({ ...r, drafts: [...r.drafts.filter(written), { id: newRequestId(), ...at, body: '' }] })),
       write: (id, body) => {
-        const before = now().drafts.find((d) => d.id === id);
-        const same = before && written(before) === written({ ...before, body });
+        const kept = now().drafts.find((d) => d.id === id);
+        // Another window drops an empty box when it opens its own.
+        const before = kept ?? all.find((d) => d.id === id);
+        const same = kept && written(kept) === written({ ...kept, body });
         // Every letter is kept, and only the file that is open draws it.
         (same ? keepReview : updateReview)((r) => ({
           ...r,
-          drafts: r.drafts.map((d) => (d.id === id ? { ...d, body } : d)),
+          drafts: kept
+            ? r.drafts.map((d) => (d.id === id ? { ...d, body } : d))
+            : [...r.drafts, ...(before ? [{ ...before, body }] : [])],
         }));
       },
       close: (id) => updateReview((r) => ({ ...r, drafts: r.drafts.filter((d) => d.id !== id) })),
@@ -111,7 +127,9 @@ export function useReview(session: SessionSummary) {
   // A retry of the same batch reuses its request ID, so the service never takes it twice.
   const pendingSend = useRef<{ text: string; id: string } | null>(null);
   const sendComments = () => {
-    const batch = comments;
+    const batch = now().comments;
+    // They went from another window.
+    if (!batch.length) return updateReview((r) => r);
     const text = commentsMessage(batch);
     if (pendingSend.current?.text !== text) pendingSend.current = { text, id: newRequestId() };
     setSending(true);

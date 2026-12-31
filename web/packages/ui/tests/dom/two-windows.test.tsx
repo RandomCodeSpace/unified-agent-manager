@@ -1,7 +1,9 @@
 // The same thread open in two windows, which share the browser's storage. The page of the test is one; `other` writes
 // what the other one keeps.
-import { act, fireEvent, screen, waitFor } from '@testing-library/react';
-import { expect, test } from 'vitest';
+import { act, fireEvent, renderHook, screen, waitFor } from '@testing-library/react';
+import { expect, test, vi } from 'vitest';
+import { api, type SessionSummary } from '../../src/api';
+import { useReview } from '../../src/components/changes/useReview';
 import { DRAFT_DELAY } from '../../src/components/composer/shared';
 import { draftKey } from '../../src/lib/drafts';
 import { composer, openTask } from './render';
@@ -63,4 +65,38 @@ test('a message sent from here leaves the text that the other window keeps', asy
   await waitFor(() => expect(composer().value).toBe(''));
   await pause();
   expect(stored()).toBe('from the other');
+});
+
+/** The review of one thread, as one window has it. */
+const review = () => renderHook(() => useReview({ id: 't3' } as SessionSummary)).result;
+const line = (body: string) => ({ path: 'a.go', side: 'new' as const, line: 1, code: 'x', body });
+const bodies = (comments: { body: string }[]) => comments.map((c) => c.body);
+
+test('the line comments and marks of both windows stay, and what is typed in an open box', () => {
+  const [one, two] = [review(), review()];
+  act(() => two.current.drafts.open(line('')));
+  const box = two.current.drafts.all[0].id;
+  act(() => one.current.addComment(line('first')));
+  act(() => one.current.toggleViewed({ path: 'b.go', status: 'M', additions: 1, deletions: 0 }, true));
+  act(() => two.current.drafts.write(box, 'half'));
+  act(() => two.current.addComment(line('second')));
+  expect(bodies(two.current.comments)).toEqual(['first', 'second']);
+  expect(bodies(two.current.drafts.live())).toEqual(['half']);
+  const after = review();
+  expect(bodies(after.current.comments)).toEqual(['first', 'second']);
+  expect(bodies(after.current.drafts.all)).toEqual(['half']);
+  expect(after.current.viewed({ path: 'b.go', status: 'M', additions: 1, deletions: 0 })).toBe('viewed');
+});
+
+test('comments that one window sent do not go again from the other', async () => {
+  const prompt = vi.spyOn(api, 'prompt').mockResolvedValue({ status: 'accepted' } as never);
+  const one = review();
+  act(() => one.current.addComment(line('first')));
+  const two = review();
+  act(() => one.current.sendComments());
+  await waitFor(() => expect(one.current.comments).toEqual([]));
+  act(() => two.current.sendComments());
+  expect(two.current.comments).toEqual([]);
+  expect(prompt).toHaveBeenCalledTimes(1);
+  prompt.mockRestore();
 });
