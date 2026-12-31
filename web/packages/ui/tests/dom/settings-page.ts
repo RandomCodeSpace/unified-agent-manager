@@ -18,7 +18,7 @@ export const pageRow = async (name: string) =>
 /** The open page, once its settings are there. */
 export async function openPage(name: string) {
   const page = await screen.findByRole('region', { name });
-  await waitFor(() => expect(page.querySelector('[aria-label="Loading settings…"]')).toBeNull());
+  await waitFor(() => expect(within(page).queryByText('Loading settings…')).toBeNull());
   return within(page);
 }
 

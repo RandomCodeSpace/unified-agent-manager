@@ -135,7 +135,7 @@ describe('Copilot CLI version and update', () => {
   });
 
   test('a CLI UAM cannot update says why, with no Update and no notice', async () => {
-    const { user } = renderApp('?cli=manual#settings');
+    renderApp('?cli=manual#settings');
     const group = await cli();
     expect(
       await group.findByText(
@@ -147,7 +147,7 @@ describe('Copilot CLI version and update', () => {
   });
 
   test('a release the SDK refused is named, not offered', async () => {
-    const { user } = renderApp('?cli=incompatible#settings');
+    renderApp('?cli=incompatible#settings');
     const group = await cli();
     expect(await group.findByText(withUam(/^1\.0\.95 needs a newer UAM, checked/))).toBeTruthy();
     expect(group.queryByRole('button', { name: /^Update to/ })).toBeNull();

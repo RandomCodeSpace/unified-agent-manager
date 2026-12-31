@@ -82,7 +82,9 @@ describe('Settings → Projects and worktrees', () => {
     expect(row().getByText('Its files could not be read')).toBeTruthy();
     expect(row().queryByText('All saved')).toBeNull();
     await user.click(row().getByRole('button', { name: 'Remove worktree uam/doctor-terminal-line' }));
-    expect(await row().findByText(/^UAM could not read which files are not committed\. They will be lost\./)).toBeTruthy();
+    expect(
+      await row().findByText(/^UAM could not read which files are not committed\. They will be lost\./),
+    ).toBeTruthy();
     expect(remove.mock.calls.map(([, force]) => force)).toEqual([false]);
     await user.click(row().getByRole('button', { name: 'Remove' }));
     expect(await list.findByText(/^Removed, .* freed\. The branch stays\.$/)).toBeTruthy();

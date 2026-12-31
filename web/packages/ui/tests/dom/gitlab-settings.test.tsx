@@ -130,7 +130,7 @@ test('opened again, the page shows the last check at once while it checks; a fai
   await toPage(user, 'Accounts');
   expect(screen.getByText(ACCOUNT)).toBeTruthy();
   expect(screen.getByText(/^Checking again\./)).toBeTruthy();
-  expect(screen.queryByLabelText('Checking GitLab access…')).toBeNull();
+  expect(screen.queryByText('Checking GitLab access…')).toBeNull();
   answer({ ...status, username: 'sam' });
   expect(await screen.findByText('Alex Morgan @sam')).toBeTruthy();
   await toPage(user, 'Access');
@@ -144,7 +144,7 @@ test('opened again, the page shows the last check at once while it checks; a fai
   check.mockImplementationOnce(() => new Promise(() => {}));
   await toPage(user, 'Accounts');
   expect(screen.queryByText('Alex Morgan @sam')).toBeNull();
-  expect(screen.getByLabelText('Checking GitLab access…')).toBeTruthy();
+  expect(screen.getByText('Checking GitLab access…')).toBeTruthy();
 });
 
 /* ---------- per-host authentication ---------- */

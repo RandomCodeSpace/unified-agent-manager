@@ -2,7 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, test, vi } from 'vitest';
 import { api, ApiError, type Capabilities } from '../../src/api';
 import * as data from '../../src/mock/data';
-import { findNewThread, modelButton, offered, pickOption, projectRow, renderApp, shown } from './render';
+import { findNewThread, modelButton, projectRow, renderApp, shown } from './render';
 import { openSettings } from './settings-page';
 
 /** The mock's state with New threads defaulting to `mode` and Copilot's capabilities changed by `caps`. */

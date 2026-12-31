@@ -37,9 +37,9 @@ export const PageFrameContext = createContext<PageFrame>({ title: '', onClose: (
 /** What takes the focus for a setting that was asked for: the choice that is on, else the first control of its row. */
 const controlOf = (row: HTMLElement) =>
   row.querySelector<HTMLElement>('[role="switch"], input[type="radio"]:checked') ??
-  row.querySelector<HTMLElement>(
-    '.nd-setting-control :is(input, select, textarea, button), input, select, summary, button',
-  );
+  // The control of a row stands after its "More".
+  row.querySelector<HTMLElement>('.nd-setting-control :is(input, select, textarea, button)') ??
+  row.querySelector<HTMLElement>('input, select, summary, button');
 
 /** Brings the setting `at` names into view once it is there: some parts read their data after the page opens. */
 function useJump(area: RefObject<HTMLElement | null>, at: PageFrame['at']) {
@@ -55,7 +55,7 @@ function useJump(area: RefObject<HTMLElement | null>, at: PageFrame['at']) {
       row.scrollIntoView({ block: 'center' });
       const control = controlOf(row);
       // A group whose controls are still on their way takes the focus itself.
-      if (!control) row.tabIndex = -1;
+      if (!control && row.tabIndex < 0) row.tabIndex = -1;
       (control ?? row).focus({ preventScroll: true });
       flash(row);
     }
@@ -239,7 +239,8 @@ export function TextRow({
             setDraft(next.text === value && !next.unread ? null : next);
           }}
         />
-        <Button type="submit" variant="secondary" disabled={busy || !ok || text.trim() === value}>
+        {/* Not `disabled`: after a save that would take the focus from it. */}
+        <Button type="submit" variant="secondary" aria-disabled={busy || !ok || text.trim() === value || undefined}>
           Save
         </Button>
         {beside}

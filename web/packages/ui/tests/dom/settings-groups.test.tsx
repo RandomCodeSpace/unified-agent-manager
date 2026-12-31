@@ -75,6 +75,23 @@ test('the search finds a page by the words of its content and by its old names',
   }
 });
 
+test('the list is one tab stop, on the open page; the arrow keys, Home and End move in it and open nothing', async () => {
+  const { user } = await openSettings('Conversation');
+  const rows = (await pageList()).getAllByRole('link');
+  const stops = () => rows.filter((row) => row.tabIndex === 0).map((row) => row.textContent.trim());
+  await waitFor(() => expect(stops()).toEqual(['Conversation']));
+  (await pageRow('Conversation')).focus();
+  await user.keyboard('{ArrowDown}');
+  expect(document.activeElement).toBe(await pageRow('Projects and worktrees'));
+  await user.keyboard('{ArrowUp}{ArrowUp}');
+  expect(document.activeElement).toBe(await pageRow('New threads'));
+  await user.keyboard('{End}');
+  expect(document.activeElement).toBe(await pageRow('Appearance'));
+  await user.keyboard('{Home}');
+  expect(document.activeElement).toBe(await pageRow('Features'));
+  expect((await pageRow('Conversation')).getAttribute('aria-current')).toBe('page');
+});
+
 test('while the system asks for reduced motion, Appearance says it until it was on screen, once', async () => {
   reducedMotion();
   localStorage.setItem(MOTION_KEY, 'on');

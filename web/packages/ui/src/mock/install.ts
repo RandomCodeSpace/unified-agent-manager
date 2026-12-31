@@ -75,6 +75,8 @@ import { tokenPriceFixture, tokenUsageFixture } from './token-usage';
 
 /** The settings PATCH takes that are not switches: a value, on by default, or always in the answer. */
 const VALUE_SETTINGS: ReadonlySet<string> = new Set([
+  'hidden_models',
+  'title_model',
   'default_project_dir',
   'token_prices',
   'send_default',
@@ -85,6 +87,7 @@ const VALUE_SETTINGS: ReadonlySet<string> = new Set([
   'suggest_replies',
   'suggest_settle',
   'compact_threshold',
+  'settle_check_minutes',
   'browser_port',
   'thread_limit',
   'spec_kit_constitution',
@@ -1514,6 +1517,15 @@ export function install(): {
         st.settings = (value ? { ...rest, [key]: true } : rest) as Settings;
         broadcast('settings', { settings: st.settings });
       }
+      for (const key of ['hidden_models', 'title_model'] as const) {
+        if (body[key] === undefined) continue;
+        // As the service: only the providers that are named change, and an empty choice is absent.
+        const all = { ...st.settings[key], ...(body[key] as Record<string, string | string[]>) };
+        const { [key]: _, ...rest } = st.settings;
+        const chosen = Object.entries<string | string[]>(all).filter(([, choice]) => choice.length);
+        st.settings = chosen.length ? ({ ...rest, [key]: Object.fromEntries(chosen) } as Settings) : rest;
+        broadcast('settings', { settings: st.settings });
+      }
       if (typeof body.decision_model === 'string') {
         st.settings = { ...st.settings, decision_model: body.decision_model };
         broadcast('settings', { settings: st.settings });
@@ -1565,6 +1577,12 @@ export function install(): {
           return fail(400, 'compact_threshold must be 50 to 90');
         const { compact_threshold: _, ...rest } = st.settings;
         st.settings = t === null || t === 80 ? rest : { ...rest, compact_threshold: t };
+        broadcast('settings', { settings: st.settings });
+      }
+      if (body.settle_check_minutes !== undefined) {
+        const { settle_check_minutes: _, ...rest } = st.settings;
+        const minutes = body.settle_check_minutes as number | null;
+        st.settings = minutes ? { ...rest, settle_check_minutes: minutes } : rest;
         broadcast('settings', { settings: st.settings });
       }
       if (body.browser_port !== undefined) {
