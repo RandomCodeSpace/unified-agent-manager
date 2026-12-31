@@ -482,7 +482,11 @@ test('Settled: settling while it is closed flashes its header; open, it lists al
   // A row settled while the shelf is closed: its header flashes where it went.
   await (await settleOf(rowOf(page, names[10]))).click();
   await expect(header).toHaveAccessibleName('Settled 11');
-  await expect(threads(page).locator('[data-nd-flash]').filter({ has: header })).toHaveCount(1);
+  await expect(
+    threads(page)
+      .locator('[data-nd-flash]')
+      .filter({ has: page.getByRole('button', { name: /^Settled \d+/ }) }),
+  ).toHaveCount(1);
 
   await header.click();
   await expect(header).toHaveAttribute('aria-expanded', 'true');
@@ -827,7 +831,11 @@ test('a long Settled shelf lists every row, the oldest reachable at its end', as
   await page.keyboard.press('End');
   await expect(shelfRow(names[0])).toBeFocused();
   await expect(shelfRow(names[0])).toBeInViewport();
-  for (const name of names) await expect(shelfRow(name)).toHaveCount(1);
+  // Only the rows near the view are in the page: the keys go through every one of them.
+  for (const name of names.slice(1)) {
+    await page.keyboard.press('ArrowUp');
+    await expect(shelfRow(name)).toBeFocused();
+  }
 });
 
 test('a wheel scroll over the list closes the open row tip, and the rows it brings under the pointer open none', async ({

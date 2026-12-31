@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
@@ -46,7 +47,7 @@ func (m *Manager) uamWrite(ctx context.Context, id string, in uamRequest) (strin
 		if args.Name == nil {
 			return "", errors.New("name is required; an empty name shows the title again")
 		}
-		if _, err := m.Rename(id, *args.Name); err != nil {
+		if _, err := m.rename(id, *args.Name, time.Time{}); err != nil {
 			return "", err
 		}
 		return m.uamThreadRow(id)
