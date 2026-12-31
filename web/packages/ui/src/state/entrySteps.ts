@@ -1,6 +1,5 @@
 // The work of the agent as steps of Nodaic: its calls, its thoughts and the requests that were decided.
-import type { StepEntry } from '@nodaic/chat/next';
-import type { Interaction, Item } from '../api';
+import type { Interaction, Item, Subagent } from '../api';
 import { subagentName } from '../lib/subagents.ts';
 import { formatMs, itemLive, waitedMs } from '../lib/transcript/activity.ts';
 import { approvalMark, askedFor, askedOn } from '../lib/transcript/interactions.ts';
@@ -17,20 +16,31 @@ import {
 } from '../lib/transcript/timeline.ts';
 import { firstLine } from '../lib/transcript/tools.ts';
 import type { TurnView } from '../lib/transcript/views.ts';
-import { joined, newsMaker, type Agents, type EntrySource, type Told } from './entryNews.ts';
+import { joined, newsMaker, type Agents, type EntrySource, type TimedStep, type Told } from './entryNews.ts';
 
 const FOLD_ICONS = { read: 'files', search: 'search', edit: 'edit', command: 'command' } as const;
 /** Their label is a sentence or a title, not something that was done with a thing. */
 const IN_WORDS: readonly StepIcon[] = ['question', 'intent', 'subagent'];
 const FILE_STEPS: readonly StepIcon[] = ['read', 'image', 'edit', 'create'];
 
-/** How long it took. Nothing while it runs, or when it was not recorded. */
-const tookOf = (item: Item): number | undefined => {
-  const ms = item.ended_at ? Date.parse(item.ended_at) - Date.parse(item.time) : Number.NaN;
+/** The milliseconds from `at` to a recorded end. Nothing while it runs, or when no end was recorded. */
+const until = (at: number, end: string | undefined): number | undefined => {
+  const ms = end ? Date.parse(end) - at : Number.NaN;
   return ms >= 0 ? ms : undefined;
 };
+/** When the work of an item began and how long it took. The wait for the owner comes before the work and is no part of it. */
+function workOf(item: Item, approvals?: Interaction[]): Pick<TimedStep, 'at' | 'took'> & { waited?: string } {
+  const start = Date.parse(item.time);
+  const total = until(start, item.ended_at);
+  const waited = Math.min(waitedMs(approvals), total ?? Number.POSITIVE_INFINITY);
+  return {
+    at: start + waited,
+    took: total === undefined ? undefined : total - waited,
+    waited: total !== undefined && waited >= 1000 ? `waited ${formatMs(waited)} for you` : undefined,
+  };
+}
 /** "Ran go test ./..." as what was done and with what. */
-function split(label: string): Pick<StepEntry, 'action' | 'subject'> {
+function split(label: string): Pick<TimedStep, 'action' | 'subject'> {
   const at = label.indexOf(' ');
   return at < 0 ? { action: label } : { action: label.slice(0, at), subject: label.slice(at + 1) };
 }
@@ -41,16 +51,13 @@ export function stepMaker(told: Told, sources: Map<string, EntrySource>) {
   const { stepOf, check, note, news } = newsMaker(told, sources);
 
   /** One call of the agent. */
-  const call = (item: Item, live: boolean, approvals: Interaction[] | undefined, agents: Agents): StepEntry => {
+  const call = (item: Item, live: boolean, approvals: Interaction[] | undefined, agents: Agents): TimedStep => {
     const agent = agents.get(agentIdOf(item.tool));
     const words = callWords(item, live, approvals, agent);
     const state = callState(item, live, words);
     const result = saidResult(words);
-    const took = state === 'running' || state === 'waiting' ? undefined : tookOf(item);
-    // A wait for the owner is not taken for the call's own work.
-    const waited = took === undefined ? 0 : Math.min(waitedMs(approvals), took);
-    const waits = waited >= 1000;
-    const named: Pick<StepEntry, 'action' | 'subject'> = words.agent
+    const { at, took, waited } = workOf(item, approvals);
+    const named: Pick<TimedStep, 'action' | 'subject'> = words.agent
       ? { action: `${words.label} ·`, subject: subagentName(words.agent) }
       : words.uam
         ? { action: words.uam.word, subject: words.uam.arg ? `· ${words.uam.arg}` : undefined }
@@ -64,37 +71,83 @@ export function stepMaker(told: Told, sources: Map<string, EntrySource>) {
         ...named,
         file: (FILE_STEPS.includes(words.icon) && !!named.subject) || undefined,
         state: state === 'lost' ? 'stopped' : state === 'done' ? undefined : state,
-        result:
-          state === 'lost' && !result.length
-            ? 'No result'
-            : joined([...result.map((r) => r.text), waits && `waited ${formatMs(waited)} for you`]),
+        result: state === 'lost' && !result.length ? 'No result' : joined([...result.map((r) => r.text), waited]),
         tone: result.some((r) => r.tone === 'error') ? 'danger' : undefined,
-        took: waits ? took! - waited : took,
         since: item.time,
+        at,
+        took,
         opens: true,
       },
       { kind: 'call', item, live, approvals },
     );
   };
   /** A request that was decided, or a question that has its answer. */
-  const decided = (id: string, interaction: Interaction, since: string, took?: number): StepEntry => {
+  const decided = (interaction: Interaction, item?: Item): TimedStep => {
     const { word, tone } = approvalMark(interaction);
     const detail = askedFor(interaction);
-    return stepOf(id, {
+    const { waited, ...work } = item ? workOf(item, [interaction]) : {};
+    return stepOf(item?.id ?? interaction.id, {
       icon:
         interaction.kind === 'question'
           ? icons.question
           : icons[tone === 'ok' ? 'allowed' : tone === 'denied' ? 'denied' : 'lapsed'],
       action: interaction.title,
       subject: detail && `· ${detail}`,
-      result: word,
-      since,
-      took,
+      result: joined([word, waited]),
+      since: (item ?? interaction).time,
+      ...work,
     });
+  };
+  /** The work of a subagent, from its start to its end, also when it goes on after the call that started it. */
+  const agentStep = (item: Item, agent: Subagent): TimedStep => {
+    const { status, started_at: since = item.time } = agent;
+    const at = Date.parse(since);
+    return stepOf(
+      item.id,
+      {
+        icon: icons.subagent,
+        action: 'Started',
+        subject: subagentName(agent),
+        state: status === 'running' || status === 'failed' ? status : status === 'cancelled' ? 'stopped' : undefined,
+        result: status === 'failed' ? firstLine(agent.error) || 'failed' : undefined,
+        tone: status === 'failed' ? 'danger' : undefined,
+        since,
+        at,
+        took: status === 'running' ? undefined : until(at, agent.ended_at),
+        opens: true,
+      },
+      { kind: 'agent', agent },
+    );
+  };
+  /** Subagents that started one after the other are one step, which opens to each of them. */
+  const agentsStep = (steps: TimedStep[]): TimedStep => {
+    const [first, ...more] = steps;
+    if (!more.length) return first;
+    const at = Math.min(...steps.map((step) => step.at!));
+    const ends = steps.map((step) => (step.took === undefined ? Number.NaN : step.at! + step.took));
+    const failed = steps.filter((step) => step.state === 'failed').length;
+    const took = Math.max(...ends) - at;
+    return {
+      ...first,
+      id: `agents:${first.id}`,
+      action: `Started ${steps.length} agents`,
+      subject: steps.map((step) => step.subject).join(', '),
+      state: steps.some((step) => step.state === 'running')
+        ? 'running'
+        : steps.every((step) => step.state === first.state)
+          ? first.state
+          : undefined,
+      result: failed ? `${failed} failed` : undefined,
+      tone: failed ? 'danger' : undefined,
+      at,
+      took: Number.isFinite(took) ? took : undefined,
+      opens: undefined,
+      steps,
+    };
   };
 
   /** One line of a turn's steps, with the Thread that the call started right after it. */
-  const row = (row: TimelineRow, view: TurnView, agents: Agents): StepEntry[] => {
+  const row = (row: TimelineRow, view: TurnView, agents: Agents): TimedStep[] => {
     const { steps: ctx } = view;
     if (row.type === 'more') return [];
     if (row.type === 'gap')
@@ -112,7 +165,7 @@ export function stepMaker(told: Told, sources: Map<string, EntrySource>) {
       ];
     }
     const { item, interaction } = row.entry;
-    if (interaction) return [decided(interaction.id, interaction, interaction.time)];
+    if (interaction) return [decided(interaction)];
     const { id, time: since } = item;
     if (item.kind === 'user' || item.kind === 'notice') return news(item, view, agents);
     if (item.kind === 'assistant')
@@ -135,7 +188,7 @@ export function stepMaker(told: Told, sources: Map<string, EntrySource>) {
             subject: first ? `· ${first}` : undefined,
             state: streaming ? 'running' : undefined,
             since,
-            took: streaming ? undefined : tookOf(item),
+            took: streaming ? undefined : until(Date.parse(since), item.ended_at),
             opens: true,
           },
           { kind: 'thought', item, streaming },
@@ -148,7 +201,7 @@ export function stepMaker(told: Told, sources: Map<string, EntrySource>) {
       asked && asked.outcome !== 'pending' ? ctx.approvals.get(id)?.find((ix) => ix.kind === 'question') : undefined;
     const child = started.get(id);
     return [
-      settled ? decided(id, settled, since, tookOf(item)) : call(item, live, ctx.approvals.get(id), agents),
+      settled ? decided(settled, item) : call(item, live, ctx.approvals.get(id), agents),
       ...(child
         ? [
             stepOf(
@@ -161,21 +214,39 @@ export function stepMaker(told: Told, sources: Map<string, EntrySource>) {
     ];
   };
 
-  /** The steps of one turn, from its first to its last. */
-  const stepsOf = (view: TurnView, agents: Agents): StepEntry[] => {
+  /**
+   * The steps of one turn, from its first to its last. They are the same for a turn that runs, for one that is over and
+   * for the work of a subagent.
+   */
+  const stepsOf = (view: TurnView, agents: Agents): TimedStep[] => {
     const { steps: ctx, turn, caption } = view;
     const rows = timelineRows(turn.entries, {
       live: ctx.live,
       liveSince: ctx.liveSince,
       approvals: ctx.approvals,
-      skip: (item) => !!ctx.subagentOf?.(item),
       all: true,
       notes: ctx.notes,
       agent: ctx.agent,
     });
     const said = caption && turn.lastReply;
+    const steps: TimedStep[] = [];
+    let started: TimedStep[] = [];
+    const close = () => {
+      if (started.length) steps.push(agentsStep(started));
+      started = [];
+    };
+    for (const one of rows) {
+      const item = one.type === 'entry' ? one.entry.item : undefined;
+      const agent = item && ctx.subagentOf?.(item);
+      if (agent) started.push(agentStep(item, agent));
+      else {
+        close();
+        steps.push(...row(one, view, agents));
+      }
+    }
+    close();
     return [
-      ...rows.flatMap((one) => row(one, view, agents)),
+      ...steps,
       ...(said ? [stepOf(said.id, { icon: icons.intent, action: said.text ?? '', since: said.time })] : []),
     ];
   };

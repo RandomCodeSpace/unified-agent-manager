@@ -53,9 +53,10 @@ import {
 import { createPortal } from 'react-dom';
 import { useApi } from '../ApiContext';
 import type { TurnReceipts } from '../api';
-import { useTaskAsides } from '../components/AskAside';
+import { AsideChip, useTaskAsides } from '../components/AskAside';
 import { CodeBlock, Markdown, SessionContext, WorkdirContext, useOpenFile } from '../components/common';
 import { BodyNotice, useItemBody } from '../components/Details';
+import { TurnStrip } from '../components/GitLabStrip';
 import { LiveOutput } from '../components/LiveOutput';
 import { PlanNotice } from '../components/Plan';
 import { NoRecord, Receipts } from '../components/Receipts';
@@ -82,7 +83,14 @@ import { askReceipts } from '../lib/receipts';
 import { openCall } from '../lib/turnState';
 import { lazyAgain } from '../lib/lazyAgain';
 import { textId } from '../state/pageStore';
-import { SHOW_FILES, SHOW_WHOLE, conversationEntries, type ConversationEntry, type Entries } from '../state/entries';
+import {
+  SHOW_FILES,
+  SHOW_WHOLE,
+  conversationEntries,
+  type AppEntry,
+  type ConversationEntry,
+  type Entries,
+} from '../state/entries';
 import type { EntryIcon, EntrySource, Icons } from '../state/entryNews';
 
 const ICONS: Record<EntryIcon, ComponentType<{ className?: string }>> = {
@@ -140,6 +148,7 @@ function Detail({ id }: Readonly<{ id: string }>) {
   return source && <DetailOf source={source} />;
 }
 function DetailOf({ source }: Readonly<{ source: EntrySource }>): ReactNode {
+  const sessionId = use(SessionContext) ?? '';
   switch (source.kind) {
     case 'thought':
     case 'call':
@@ -150,24 +159,30 @@ function DetailOf({ source }: Readonly<{ source: EntrySource }>): ReactNode {
       return source.code ? <CodeBlock title={source.code} code={source.text} /> : <Markdown uam text={source.text} />;
     case 'thread':
       return <ChildCard thread={source.thread} />;
+    case 'agent':
+      return <SubagentChip subagents={[source.agent]} calls={1} reply={source.agent.id} />;
     case 'turn':
     case 'part': {
       const view = source.kind === 'turn' ? source.views.at(-1)! : source.view;
-      const { summary, turn, steps } = view;
+      const { summary, turn, steps, working, gitlab } = view;
       const timing = source.kind === 'turn' ? source.block.timing : turn.timing;
       return (
         <div className="flex flex-col gap-2 text-caption text-muted">
           {source.kind === 'turn' && source.ending?.detail && <p>{source.ending.detail}</p>}
           <TurnFacts
             summary={summary}
-            timing={timing}
-            at={turn.timing?.ended_at ?? turn.end?.at}
+            timing={working ? undefined : timing}
+            at={working ? undefined : (turn.timing?.ended_at ?? turn.end?.at)}
             entries={turn.entries}
             agent={!!steps.agent}
           />
-          {turn.spawned.length > 0 && (
-            <SubagentChip subagents={turn.spawned} calls={turn.calls ?? turn.spawned.length} reply={turn.key} />
-          )}
+          <div className="flex flex-wrap items-center gap-1 empty:hidden">
+            {turn.spawned.length > 0 && (
+              <SubagentChip subagents={turn.spawned} calls={turn.calls ?? turn.spawned.length} reply={turn.key} />
+            )}
+            {gitlab && <TurnStrip items={gitlab} />}
+            {turn.end && <AsideChip task={sessionId} turn={turn.end.turn} sep={false} />}
+          </div>
           <Claims reply={turn.lastReply?.id} />
         </div>
       );
@@ -213,17 +228,17 @@ function ItemDetail({ source }: Readonly<{ source: Extract<EntrySource, { kind: 
   );
 }
 
-function own({ what, item }: Extract<ConversationEntry, { kind: 'own' }>): ReactElement {
+function own({ what, item }: AppEntry): ReactElement {
   return <Own what={what} item={item} />;
 }
-function Own({ what, item }: Readonly<Pick<Extract<ConversationEntry, { kind: 'own' }>, 'what' | 'item'>>) {
+function Own({ what, item }: Readonly<Pick<AppEntry, 'what' | 'item'>>) {
   const sessionId = use(SessionContext);
   if (what === 'message') return <UserBubble item={item} sessionId={sessionId} />;
   if (what === 'plan') return <PlanNotice item={item} sessionId={sessionId} />;
   return <CallProduct item={item} sessionId={sessionId} />;
 }
 
-/** The live line of the running turn, over the message field. It opens the steps at the end of the conversation. */
+/** The live line of the running turn, over the message field. It opens the steps above it. */
 function RunningLine({ open, onOpenChange }: Readonly<{ open: boolean; onOpenChange: (open: boolean) => void }>) {
   const state = useLiveState();
   return (
@@ -327,13 +342,12 @@ function Trial({ step, place, dock, items, older, newer, ...given }: Readonly<Pr
     textOf: texts ? (item: { id: string; agent_id?: string }) => texts.of(textId(item.id, item.agent_id)) : undefined,
     fileUrl: (id: string) => api.attachmentUrl(sessionId, id),
   }));
-  const { entries, source } = entriesOf(items, {
+  const { entries, running, source } = entriesOf(items, {
     ...given,
     ...fixed,
     sessions,
     changedLine,
     atEnd,
-    stepsOpen,
     whole,
     claims,
     asides,
@@ -409,21 +423,24 @@ function Trial({ step, place, dock, items, older, newer, ...given }: Readonly<Pr
     }
   };
 
+  const list = {
+    width: 'full',
+    format: markdown,
+    detail: (entry: Entry) => <Detail id={entry.id} />,
+    actions,
+    onAction,
+  } as const;
   return (
     <SourceOf value={source}>
       <ClaimsOf value={claims}>
         <MarkdownProvider rules={rules}>
           <div role="log" aria-live="off" className="flex min-h-0 flex-1 flex-col">
             <Conversation<ConversationEntry>
+              {...list}
               label="Conversation"
-              width="full"
               entries={entries}
-              format={markdown}
               userFormat={userFormat}
               own={own}
-              detail={(entry) => <Detail id={entry.id} />}
-              actions={actions}
-              onAction={onAction}
               onAtEndChange={setAtEnd}
               memory={`entries:${sessionId}`}
               older={older}
@@ -433,7 +450,17 @@ function Trial({ step, place, dock, items, older, newer, ...given }: Readonly<Pr
           </div>
           {step && working && (
             <LiveStep now={step} place={place}>
-              {createPortal(<RunningLine open={stepsOpen} onOpenChange={setStepsOpen} />, place)}
+              {createPortal(
+                <>
+                  {stepsOpen && running && (
+                    <div className="flex h-80 max-h-[40dvh] flex-col">
+                      <Conversation<Entry> {...list} label="Steps so far" entries={running.steps()} />
+                    </div>
+                  )}
+                  <RunningLine open={stepsOpen} onOpenChange={setStepsOpen} />
+                </>,
+                place,
+              )}
             </LiveStep>
           )}
         </MarkdownProvider>

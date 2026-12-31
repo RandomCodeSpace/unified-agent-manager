@@ -6,7 +6,6 @@ import type {
   Entry,
   LineEntry,
   OwnEntry,
-  StepEntry,
   TurnEntry,
   TurnPart,
   UserEntry,
@@ -45,7 +44,7 @@ import {
   type Shared,
   type TurnView,
 } from '../lib/transcript/views.ts';
-import { joined, type Agents, type EntrySource, type Icons, type Told } from './entryNews.ts';
+import { joined, type Agents, type EntrySource, type Icons, type TimedStep, type Told } from './entryNews.ts';
 import { stepMaker } from './entrySteps.ts';
 
 /** What only this app can draw: a rare form of the owner's message, a plan, and what a call made for the person. */
@@ -77,18 +76,24 @@ export interface EntryFacts extends Omit<Conversation, 'items'> {
   whole?: ReadonlyMap<string, string>;
   /** The address of a file of a message. */
   fileUrl?: (attachmentId: string) => string;
-  /** The steps of the running turn are open: they stand at the end of the conversation. */
-  stepsOpen?: boolean;
 }
 
 /** What all parts of one conversation read of its facts. It is the same object while they say the same. */
-type Common = Told & Pick<EntryFacts, 'textOf' | 'whole' | 'fileUrl' | 'stepsOpen' | 'agentId'>;
+type Common = Told & Pick<EntryFacts, 'textOf' | 'whole' | 'fileUrl' | 'agentId'>;
+
+/** The turn that runs. It has no line in the conversation: the message field says what it does now and has its steps. */
+export interface Running {
+  /** The name of its line when it is over. `source` has the turn by it. */ id: string;
+  /** Its steps. They are made when somebody asks for them, thus only while they are open. */
+  steps: () => readonly TimedStep[];
+}
 
 /** The entries of one part of the conversation, and what they were made of. */
 interface Made {
   told: readonly unknown[];
   entries: ConversationEntry[];
   sources: Map<string, EntrySource>;
+  running?: Running;
 }
 
 const ACCEPTED_STEER = 'Accepted: sent to the agent, delivery not confirmed yet';
@@ -214,7 +219,7 @@ function maker(common: Common) {
   const notice = (item: Item, around: TurnView['turn']['entries']) => {
     const { id, text = '', completion } = item;
     if (item.plan) return void app(item, 'plan', 60);
-    const says = (step: StepEntry) => {
+    const says = (step: TimedStep) => {
       const of = sources.get(step.id);
       sources.delete(step.id);
       if (of) source(step.id.slice('step:'.length), of);
@@ -336,19 +341,21 @@ function blockEntries(
   const view = views.at(-1)!;
   views.forEach((one) => make.standing(one, one === view, agents));
   const several = turns.length + away.length > 1;
-  const partOf = (one: TurnView, i: number): StepEntry => {
+  const partOf = (one: TurnView, i: number): TimedStep => {
     const { turn, edits, early, working, noReply } = one;
     const id = `part:${turn.key}`;
     source(id, { kind: 'part', view: one });
     const reason = turn.began ? beganWords(turn.began, sessions) : turn.key === 'start' ? 'Earlier' : 'Your message';
     const [files] = filesPart(edits, turn.record?.own ?? null);
+    const since = turn.timing?.started_at ?? turn.entries[0]?.item?.time;
     return {
       kind: 'step',
       id,
       icon: common.icons.message,
       action: reason,
       clock: true,
-      since: turn.timing?.started_at ?? turn.entries[0]?.item?.time,
+      since,
+      at: since ? Date.parse(since) : undefined,
       took: working ? undefined : workedMs(turn.timing),
       state: early && early.word !== 'Failed' ? 'stopped' : early && 'failed',
       result: joined([
@@ -363,10 +370,10 @@ function blockEntries(
     };
   };
   const steps = () => (several ? views.map(partOf) : stepsOf(view, agents));
+  const id = `turn:${block.id}`;
   if (runs) {
-    // What it does now stands over the message field, and opens its steps here.
-    if (common.stepsOpen) entries.push(...steps());
-    return make;
+    source(id, { kind: 'turn', block, views, said: view, ending });
+    return { ...make, running: { id, steps } };
   }
   if (!several && !hasHead(block, view)) return make;
   // The line's copy and menu are for the last reply that stands above it.
@@ -387,10 +394,6 @@ function blockEntries(
     ...words('subagents', subagentsEnded),
     ...words('news', !asked && other && (counted || threadWords(other, sessions))),
     ...filesPart(edits, changed ?? null),
-    ...words(SHOW_ASIDES, (asides.at(-1) ?? 0) > 0 && plural(asides.at(-1)!, 'side question')).map((part) => ({
-      ...part,
-      opens: true,
-    })),
   ];
   const cause = causeOf(early);
   if (cause) make.line(`cause:${block.id}`, { text: cause, tone: EARLY_TONE[early!.word] });
@@ -404,10 +407,11 @@ function blockEntries(
     !!timing?.todo?.total ||
     claims.some(Boolean) ||
     unproven ||
+    !!asides.at(-1) ||
+    !!view.gitlab?.length ||
     !!ending?.detail;
   const took = workedMs(timing);
   if (!opens && !several && !early && !asked && !parts.length && took === undefined && !turn.end) return make;
-  const id = `turn:${block.id}`;
   source(id, { kind: 'turn', block, views, said, ending });
   const listed = several || opens ? steps() : [];
   entries.push({
@@ -463,6 +467,7 @@ const NONE: ReadonlyMap<string, never> = new Map<string, never>();
 /** The entries of a conversation, and what each one was made of, by its name. */
 export interface Entries {
   entries: ConversationEntry[];
+  running?: Running;
   source: (id: string) => EntrySource | undefined;
 }
 
@@ -478,6 +483,8 @@ export function conversationEntries(): (items: Item[], facts: EntryFacts) => Ent
   let folded = new Map<string, ReadonlyMap<string, boolean>>();
   let made = new Map<string, Made>();
   let last: Entries = { entries: [], source: () => undefined };
+  /** The steps of the running turn as they were last asked for. */
+  let ran: readonly TimedStep[] = [];
 
   return (items, facts) => {
     const { sessionId, agentId, replyActions, changedLine, onOpenChanges, claims = NONE, asides = NONE } = facts;
@@ -487,7 +494,6 @@ export function conversationEntries(): (items: Item[], facts: EntryFacts) => Ent
       textOf: facts.textOf,
       whole: facts.whole,
       fileUrl: facts.fileUrl,
-      stepsOpen: facts.stepsOpen,
       started: read.started,
       carded: read.carded,
       sessions: namesOf(facts.sessions.map(({ id, name, title }) => ({ id, name, title }))),
@@ -506,12 +512,25 @@ export function conversationEntries(): (items: Item[], facts: EntryFacts) => Ent
     const next = new Map<string, Made>();
     const holds: typeof folded = new Map();
     /** What a part made of the same facts, or `make` now. */
-    const part = (name: string, told: readonly unknown[], make: () => Pick<Made, 'entries' | 'sources'>) => {
+    const part = (name: string, told: readonly unknown[], make: () => Omit<Made, 'told'>) => {
       const held = made.get(name);
       if (held && sameList(held.told, told)) return void next.set(name, held);
-      const { entries, sources } = make();
+      const { entries, sources, running } = make();
+      let steps: readonly TimedStep[] | undefined;
+      const stepsNow = () => {
+        if (!steps) {
+          const before = new Map(deep(ran));
+          steps = ran = running!.steps().map((step) => kept(before, step));
+        }
+        return steps;
+      };
       const before = held && new Map(deep(held.entries));
-      next.set(name, { told, sources, entries: before ? entries.map((entry) => kept(before, entry)) : entries });
+      next.set(name, {
+        told,
+        sources,
+        entries: before ? entries.map((entry) => kept(before, entry)) : entries,
+        running: running && { id: running.id, steps: stepsNow },
+      });
     };
     for (const one of parts) {
       if (one.kind === 'message') {
@@ -573,6 +592,7 @@ export function conversationEntries(): (items: Item[], facts: EntryFacts) => Ent
     const all = [...next.values()];
     return (last = {
       entries: all.flatMap((one) => one.entries),
+      running: all.find((one) => one.running)?.running,
       source: (id) => all.find((one) => one.sources.has(id))?.sources.get(id),
     });
   };

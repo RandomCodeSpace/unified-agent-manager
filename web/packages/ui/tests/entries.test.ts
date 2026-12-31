@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createTexts } from '@nodaic/ui';
-import type { Interaction, Item, TurnTiming } from '../src/api.ts';
+import type { Interaction, Item, Subagent, TurnTiming } from '../src/api.ts';
 import { perfTask, seed, type MockTask } from '../src/mock/data.ts';
 import { conversationEntries, type ConversationEntry, type EntryFacts } from '../src/state/entries.ts';
-import type { Icons } from '../src/state/entryNews.ts';
+import type { Icons, TimedStep } from '../src/state/entryNews.ts';
 
 /** Each picture is its own name. */
 const icons = new Proxy({}, { get: (_, name) => name }) as Icons;
@@ -113,6 +113,7 @@ test('a finished turn is the message, the answer, and one line that has the step
           action: 'Thought',
           subject: '· The suite is small.',
           since: at(1),
+          at: Date.parse(at(1)),
           took: 9000,
           opens: true,
         },
@@ -125,6 +126,7 @@ test('a finished turn is the message, the answer, and one line that has the step
           action: 'Ran',
           subject: 'make test',
           since: at(2),
+          at: Date.parse(at(2)),
           took: 4000,
           opens: true,
         },
@@ -134,15 +136,14 @@ test('a finished turn is the message, the answer, and one line that has the step
 });
 
 test('each entry has a name of its own, and what it opens is known', () => {
-  for (const task of [...demo.tasks, perfTask('/work/app', 400)])
-    for (const stepsOpen of [false, true]) {
-      const { entries, source } = conversationEntries()(task.items, factsOf(task, { stepsOpen }));
-      const every = [...all(entries)];
-      const names = every.map((entry) => entry.id);
-      assert.equal(new Set(names).size, names.length, `${task.id}: two entries have the same name`);
-      for (const entry of every)
-        if ('opens' in entry && entry.opens) assert.ok(source(entry.id), `${task.id}: nothing is known of ${entry.id}`);
-    }
+  for (const task of [...demo.tasks, perfTask('/work/app', 400)]) {
+    const { entries, running, source } = conversationEntries()(task.items, factsOf(task));
+    const every = [...all([...entries, ...(running?.steps() ?? [])])];
+    const names = every.map((entry) => entry.id);
+    assert.equal(new Set(names).size, names.length, `${task.id}: two entries have the same name`);
+    for (const entry of every)
+      if ('opens' in entry && entry.opens) assert.ok(source(entry.id), `${task.id}: nothing is known of ${entry.id}`);
+  }
 });
 
 test('the same items give the same entries, and a new item changes only its own turn', () => {
@@ -169,15 +170,14 @@ test('a new step leaves the steps before it as they are', () => {
     ran('c2', 2, 'ls'),
   ];
   const make = conversationEntries();
-  const entries = (...told: Parameters<typeof make>) => make(...told).entries;
+  const steps = (...told: Parameters<typeof make>) => make(...told).running!.steps();
   const running = facts({
     live: true,
     working: true,
-    stepsOpen: true,
     turnTimings: [{ id: 't', user_item_id: 'u', started_at: at(0), state: 'working' }],
   });
-  const before = entries(items, running);
-  const after = entries([...items, say('r', 'reasoning', 2, 'What now?')], running);
+  const before = steps(items, running);
+  const after = steps([...items, say('r', 'reasoning', 2, 'What now?')], running);
   assert.equal(after.length, before.length + 1);
   for (const entry of before) assert.ok(after.includes(entry), `${entry.id} is a new object`);
 });
@@ -206,17 +206,75 @@ test('an answer that grows is a source, so new words make no new entry', () => {
   assert.equal(done[1].kind === 'answer' && done[1].text, 'One two');
 });
 
-test('while a turn runs it has no line, and its steps stand at the end when the owner opens them', () => {
+test('while a turn runs it has no line, and its steps are not in the conversation', () => {
   const task = demoOf('t1');
-  const make = conversationEntries();
-  const entries = (...told: Parameters<typeof make>) => make(...told).entries;
-  const closed = entries(task.items, factsOf(task));
-  assert.ok(!closed.some((entry) => entry.kind === 'turn' || entry.kind === 'step'));
-  const open = entries(task.items, factsOf(task, { stepsOpen: true }));
-  assert.deepEqual(open.slice(0, closed.length), closed);
-  const steps = open.slice(closed.length);
-  assert.ok(steps.length > 5 && steps.every((entry) => entry.kind === 'step'));
-  assert.ok(steps.some((entry) => entry.kind === 'step' && entry.state === 'running'));
+  const { entries, running, source } = conversationEntries()(task.items, factsOf(task));
+  assert.ok(!entries.some((entry) => entry.kind === 'turn' || entry.kind === 'step'));
+  const steps = running!.steps();
+  assert.ok(steps.length > 5 && steps.some((step) => step.state === 'running'));
+  assert.equal(steps, running!.steps(), 'they are made one time');
+  assert.equal(source(running!.id)?.kind, 'turn');
+});
+
+test('a step tells when its work began and how long it took, without the wait for the owner', () => {
+  const items = [say('u', 'user', 0, 'Go'), { ...ran('c', 1, 'make'), ended_at: at(4) }, ran('d', 5, 'ls')];
+  const allowed = {
+    ...{ id: 'ix', tool_call_id: 'c', kind: 'permission', title: 'Run make', state: 'approved' },
+    ...{ time: at(1), decided_at: at(3) },
+  } as unknown as Interaction;
+  const list = (over: boolean) => {
+    const told = { interactions: [allowed], live: !over, working: !over };
+    const timing = over ? turn('t', 'u', 0, 6) : { id: 't', user_item_id: 'u', started_at: at(0), state: 'working' };
+    const { entries, running } = conversationEntries()(items, facts({ ...told, turnTimings: [timing as TurnTiming] }));
+    const last = entries.at(-1)!;
+    return over ? last.kind === 'turn' && last.steps! : running!.steps();
+  };
+  const over = list(true);
+  assert.deepEqual(over, list(false), 'they are the same while the turn runs and when it is over');
+  const step = (over as TimedStep[]).find((one) => one.id === 'step:c')!;
+  assert.deepEqual([step.at, step.took], [Date.parse(at(3)), 60_000]);
+  assert.match(step.result!, /waited 2m 0s for you/);
+});
+
+test('agents that start one after the other are one step, with the time of their work', () => {
+  const agent = (id: string, more: Partial<Subagent>): Subagent => ({
+    id,
+    name: id,
+    parent_tool_call_id: `call-${id}`,
+    status: 'completed',
+    background: true,
+    started_at: at(1),
+    ended_at: at(7),
+    ...more,
+  });
+  const starts = (id: string): Item => ran(`call-${id}`, 1, '', { name: 'task', status: 'completed', input: '{}' });
+  const items = [say('u', 'user', 0, 'Survey it'), starts('one'), starts('two'), ran('c', 8, 'ls')];
+  const steps = (two: Partial<Subagent>) =>
+    conversationEntries()(
+      items,
+      facts({
+        live: true,
+        working: true,
+        subagents: [agent('one', {}), agent('two', two)],
+        turnTimings: [{ id: 't', user_item_id: 'u', started_at: at(0), state: 'working' }],
+      }),
+    ).running!.steps() as TimedStep[];
+  const said = ({ action, subject, state, result, took }: TimedStep) => ({ action, subject, state, result, took });
+  const [ended] = steps({ status: 'failed', error: 'It is not installed.', ended_at: at(2) });
+  assert.deepEqual(said(ended), {
+    action: 'Started 2 agents',
+    subject: 'one, two',
+    state: undefined,
+    result: '1 failed',
+    took: 360_000,
+  });
+  assert.equal(ended.at, Date.parse(at(1)));
+  assert.deepEqual(ended.steps!.map(said), [
+    { action: 'Started', subject: 'one', state: undefined, result: undefined, took: 360_000 },
+    { action: 'Started', subject: 'two', state: 'failed', result: 'It is not installed.', took: 60_000 },
+  ]);
+  const [runs] = steps({ status: 'running', ended_at: undefined });
+  assert.deepEqual([runs.state, runs.took], ['running', undefined]);
 });
 
 test('the line of a turn says how it ended', () => {
@@ -294,7 +352,7 @@ test('the changed files and the wrong claims are parts of the line', () => {
   ]);
 });
 
-test('a turn without steps opens when a claim of it has no record', () => {
+test('a turn without steps opens when a claim of it has no record, or when it has side questions', () => {
   const items = [say('u', 'user', 0, 'Is it green?'), say('a', 'assistant', 1, 'Yes, the tests pass.')];
   const told = { turnTimings: [turn('t', 'u', 0, 2)] };
   const opens = (list: readonly ConversationEntry[]) => list[2].kind === 'turn' && list[2].opens;
@@ -302,6 +360,7 @@ test('a turn without steps opens when a claim of it has no record', () => {
   const claim = { kind: 'tests' as const, claim: 'the tests pass', note: 'no record' };
   const claims = new Map([['a', { contradicted: [], unrecorded: [claim] }]]);
   assert.equal(opens(once(items, facts({ ...told, claims }))), true);
+  assert.equal(opens(once(items, facts({ ...told, asides: new Map([['u', 1]]) }))), true);
 });
 
 test('a message says what became of it', () => {

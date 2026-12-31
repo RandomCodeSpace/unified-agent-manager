@@ -62,13 +62,23 @@ export type EntrySource =
   /** Words that somebody wrote or that the agent got. `code`: the title of the block that shows them as they are. */
   | { kind: 'words'; text: string; code?: string; thread?: string; agent?: string; url?: string }
   | { kind: 'thread'; thread: ChildThread }
+  | { kind: 'agent'; agent: Subagent }
   /** The end of a block of turns. `said`: the turn with the last reply that stands above the line. */
   | { kind: 'turn'; block: Block; views: TurnView[]; said: TurnView; ending?: TurnEnding }
   | { kind: 'part'; view: TurnView };
 
 export type Icons = Readonly<Record<EntryIcon, NonNullable<StepEntry['icon']>>>;
 export type Agents = ReadonlyMap<string, Subagent>;
-export type StepFacts = Omit<StepEntry, 'kind' | 'id'>;
+/** A step with the place of its work on the clock of the turn. */
+export interface TimedStep extends StepEntry {
+  /**
+   * When its work began, in milliseconds since 1970. After a wait for the owner that is the moment of their answer, and
+   * `took` leaves the wait out. A row that only tells of a pause has none.
+   */
+  at?: number;
+  steps?: readonly TimedStep[];
+}
+export type StepFacts = Omit<TimedStep, 'kind' | 'id' | 'since'> & { since?: string };
 /** What the lines of one conversation read of it. */
 export interface Told extends Pick<Parts, 'started' | 'carded'> {
   icons: Icons;
@@ -90,13 +100,13 @@ export const joined = (words: readonly (string | false | undefined)[]) =>
 
 /** Makes the steps that tell something. What each one was made of goes to `sources`. */
 export function newsMaker({ icons, sessions, carded }: Told, sources: Map<string, EntrySource>) {
-  const stepOf = (id: string, step: StepFacts, of?: EntrySource): StepEntry => {
+  const stepOf = (id: string, step: StepFacts, of?: EntrySource): TimedStep => {
     const key = `step:${id}`;
     if (of) sources.set(key, of);
-    return { kind: 'step', id: key, clock: true, ...step };
+    return { kind: 'step', id: key, clock: true, at: step.since ? Date.parse(step.since) : undefined, ...step };
   };
   /** A step that opens words, when there are some. */
-  const tells = (id: string, step: StepFacts, of: Omit<Extract<EntrySource, { kind: 'words' }>, 'kind'>): StepEntry =>
+  const tells = (id: string, step: StepFacts, of: Omit<Extract<EntrySource, { kind: 'words' }>, 'kind'>): TimedStep =>
     stepOf(id, { ...step, opens: !!of.text || undefined }, { kind: 'words', ...of });
 
   /** Something that came from another agent. */
@@ -105,7 +115,7 @@ export function newsMaker({ icons, sessions, carded }: Told, sources: Map<string
     icon: EntryIcon,
     arrival: Arrival,
     { took, since, ...way }: { took?: number; since?: string; thread?: string; agent?: string },
-  ): StepEntry => {
+  ): TimedStep => {
     const { name, text = '', failed, note } = arrival;
     const said = arrivalWords(arrival);
     const says: StepFacts = failed
@@ -126,7 +136,7 @@ export function newsMaker({ icons, sessions, carded }: Told, sources: Map<string
     );
 
   /** The result of a check that UAM ran: its command, how it ended, and its output. */
-  const check = (id: string, text: string, since?: string): StepEntry => {
+  const check = (id: string, text: string, since?: string): TimedStep => {
     const { command, passed, result, more, output } = checkOf(text);
     return tells(
       id,
@@ -144,7 +154,7 @@ export function newsMaker({ icons, sessions, carded }: Told, sources: Map<string
   };
 
   /** One note of UAM. */
-  const note = (id: string, part: string, since?: string): StepEntry => {
+  const note = (id: string, part: string, since?: string): TimedStep => {
     const told = noteOf(part);
     if (told.kind === 'arrival') return thread(id, told.arrival, since);
     if (told.kind === 'check') return check(id, told.text, since);
@@ -164,7 +174,7 @@ export function newsMaker({ icons, sessions, carded }: Told, sources: Map<string
   };
 
   /** News of UAM and of other agents, as steps at their own time. */
-  const news = (item: Item, { turn: { began }, steps: { peers } }: TurnView, agents: Agents): StepEntry[] => {
+  const news = (item: Item, { turn: { began }, steps: { peers } }: TurnView, agents: Agents): TimedStep[] => {
     const { id, time: since, text = '' } = item;
     if (began?.id === id) {
       if ('uam' in began) {
