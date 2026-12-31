@@ -34,7 +34,7 @@ export function useAnswering({
   // The owner's last reply from here, until they work on in this Thread: then the way to the next one that waits shows.
   const [replied, setReplied] = useState(false);
   const workOn = useCallback(() => setReplied(false), []);
-  useLeave(workOn);
+  useLeave(() => replied && workOn());
   // Answering from the composer starts a new turn: "Since you left" is about the visit before it.
   const onAnswered = useCallback(
     (i: Interaction) => {

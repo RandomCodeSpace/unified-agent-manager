@@ -58,7 +58,7 @@ export function useAnswer({
   const [typedSecret, setTypedSecret] = useState({ id: '', value: '' });
   if (typedSecret.id !== secretId) setTypedSecret({ id: secretId, value: '' });
   // A thread that stays ready behind another keeps no password.
-  useLeave(() => setTypedSecret({ id: '', value: '' }));
+  useLeave(() => typedSecret.value && setTypedSecret({ id: '', value: '' }));
   const secretValue =
     !secret || typedSecret.id !== secretId ? '' : secret.input === 'confirm' ? 'yes' : typedSecret.value;
 

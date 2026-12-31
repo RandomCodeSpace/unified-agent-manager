@@ -41,8 +41,8 @@ export function useEditResend(session: SessionDetail) {
   // What was changed is kept (lib/editDraft), and one that is still read opens nothing.
   useLeave(() => {
     editRead.current++;
-    setEditError('');
-    stopEditing();
+    if (editError) setEditError('');
+    if (editing) stopEditing();
   });
   return { editing, editError, chooseEdit };
 }

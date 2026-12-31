@@ -155,7 +155,7 @@ export const Task = memo(function Task({
     (text: string, how?: Fill['how']) => setFill((f) => ({ text, how, n: (f?.n ?? 0) + 1 })),
     [],
   );
-  useLeave(() => setFill(undefined));
+  useLeave(() => fill && setFill(undefined));
   const { leave, expanded } = control;
   const addToMessage = useCallback(
     (text: string) => {
