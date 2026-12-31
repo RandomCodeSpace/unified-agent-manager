@@ -286,8 +286,8 @@ A routine starts a Thread with the same message at set times.
 3. Check the mode, the folder and the limits. Choose **Create routine**.
 4. Choose **Run now** in the list to try it.
 
-**All routines** on [[guide/threads#Home|Home]] lists them. The menu of a routine has **Pause**,
-**Edit**, **History** and **Delete**.
+**Next routines** on [[guide/threads#Home|Home]] opens the list of all routines. The menu of a
+routine has **Pause**, **Edit**, **History** and **Delete**.
 
 A good first routine looks for flaky tests every weekday and reports new failures. You
 can also ask the agent of a Thread to [[#Acting through UAM|make a routine]].

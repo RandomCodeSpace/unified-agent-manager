@@ -61,14 +61,36 @@ it. At the end of the second line stand the bar of the todos with "3 of 8" and t
 logos of two models at most. A title that needs you or is new is heavier. No state,
 hover or action moves the text of a row or changes its height.
 
-A line above the list counts the Threads that need you and that work. A press on a
-count shows only these.
+A line above the list starts with **Home**, always at the same place, and counts the
+Threads that need you and that work. A press on a count shows only these.
 
 A Thread and the Threads it started are one card. Its head has the bar with one part
 for each child, and each child is one line of 32px with its reason. Pinned Threads
 lie in a tray of their own tone. A line is 44px high for a finger.
 
 [[guide/threads#Sidebar]] · [[guide/threads#States shown for each session]] · [[guide/threads#Since you left]]
+
+## Home and Search
+
+Home is the same list in the full width. Each row keeps its place, its height and its two
+lines as a Thread opens and as Home comes back: Home only adds what stands to the right of
+the edge of the sidebar. In each row that is, from the left, the reason in full on two
+lines, then what you can do or the bar of the todos, then the changes. Hover and focus go
+over the full width, so the eye keeps the row.
+
+- An answer stands in the row only while the row shows all of the request. A longer or a
+  stranger one has **Review**, which opens the Thread. **Allow once** is blue only for a
+  command without a risk.
+- After an answer its word stands at the place of the buttons, and the row stays until the
+  pointer leaves it. So the next press never meets another Thread.
+- A question before work goes away opens in the row itself.
+- The search has no window. It filters the list where it is, and its field stands where the
+  button was that opened it.
+- A count above the list, the search and a Project are filters of this one list. Home has no
+  second list of the same Threads.
+- On a phone Home is one column with the buttons under the words, and there is no sidebar.
+
+[[guide/threads#Home]] · [[guide/threads#Search]] · [[guide/threads#Settle suggestion]]
 
 ## Thread header
 
