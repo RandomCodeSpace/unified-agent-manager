@@ -136,3 +136,13 @@
 .nd-talk-step > .nd-row-tools {
   z-index: 1;
 }
+/* A short time in the line of a turn, and a file of a message, are smaller than a finger. To take away when Nodaic gives
+   them the size. */
+@media (pointer: coarse) {
+  .nd-talk-turn > button.nd-talk-open {
+    min-inline-size: 2.75rem;
+  }
+  .nd-talk-file {
+    min-block-size: 2.75rem;
+  }
+}
