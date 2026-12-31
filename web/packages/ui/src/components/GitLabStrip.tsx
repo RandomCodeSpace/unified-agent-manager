@@ -27,6 +27,7 @@ import {
 } from 'react';
 import { useApi } from '../ApiContext';
 import { describeError, type GitLabItemState, type GitLabPipelineState, type Item } from '../api';
+import { arrive } from '../lib/arrive';
 import { cn } from '../lib/cn';
 import {
   gitLabCommitUrl,
@@ -96,7 +97,7 @@ export function useGitLabOrigin(
     api.gitlabPipeline(sessionId, controller.signal).then(
       (value) => {
         read.current = key;
-        setState({ id: sessionId, value });
+        arrive(() => setState({ id: sessionId, value }));
       },
       () => {},
     );

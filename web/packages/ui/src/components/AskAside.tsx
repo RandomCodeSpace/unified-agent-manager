@@ -19,6 +19,7 @@ import { Button } from './ui/button';
 import { PanelSection } from './ui/panel';
 import { AnchoredReader } from './ui/reader';
 import { uamText } from './ui/uam';
+import { arrive } from '../lib/arrive';
 import { NONE, merged, readOf, subscribe, waits, write, type LocalAside, type TaskAsides } from '../lib/asides';
 
 /** `/btw <question>`: a question to the open conversation, answered by its current model, kept with the Task and never sent to the agent. A bare `/btw` shows the Task's asides. */
@@ -53,10 +54,10 @@ export function useTaskAsides(task: string, load = false): TaskAsides {
   const t = useSyncExternalStore(subscribe, () => (task ? readOf(api, task) : NONE));
   useEffect(() => {
     if (!load || !task || readOf(api, task).read !== 'no') return;
-    write(api, task, (x) => ({ ...x, read: 'reading' }));
+    write(api, task, (x) => ({ ...x, read: 'reading' }), true);
     api.asides(task).then(
-      (list) => write(api, task, (x) => ({ ...x, kept: merged(x.kept, list), read: 'yes' })),
-      () => write(api, task, (x) => ({ ...x, read: 'failed' })),
+      (list) => arrive(() => write(api, task, (x) => ({ ...x, kept: merged(x.kept, list), read: 'yes' }))),
+      () => arrive(() => write(api, task, (x) => ({ ...x, read: 'failed' }))),
     );
   }, [api, task, load, t.read]);
   return t;

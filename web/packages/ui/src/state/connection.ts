@@ -80,6 +80,7 @@ export function snapshotArrived(state: State, { data }: ActionOf<'snapshot'>): S
     detail,
     previous: pending ? state.previous : null,
     previousCached: pending && state.previousCached,
+    held: pending ? state.held : null,
     snapshotSeq: seq,
     detailSeq: seq,
     bodyVersions: {},

@@ -2,26 +2,28 @@
 // it comes; Esc or a move to another view drops it, and a load that fails is told or tried again.
 import { useCallback } from 'react';
 import type { useThreadDialogs } from '../components/app/ThreadDialogs';
-import type { State } from '../state';
+import { usePage } from './page';
 import { hashNewTask } from './useHashRoute';
 import type { usePalettes } from './usePalettes';
-import { useDropWaiting, useThreadViews } from './useThreadViews';
-import type { ViewState } from './useViewState';
+import { codeHere, useDropWaiting, useThreadViews } from './useThreadViews';
+import { agentOf, type ViewState } from './useViewState';
 
 export function usePageCode({
-  state: { selectedId, loaded, connection },
-  view: { newTask, shownAgent, settingsOpen, routinesFor },
+  view: { newTask, agentView, settingsOpen, routinesFor },
   palettes: { paletteOpen, searchOpen, closePalettes },
   threadDialogs: { question, tryModel, unsaved, shipConfirm, dropThreadDialogs },
   onCodeLost,
 }: {
-  state: State;
   view: ViewState;
   palettes: ReturnType<typeof usePalettes>;
   threadDialogs: ReturnType<typeof useThreadDialogs>;
   /** Says that the code did not come, or gives way to a new version of the page. */
   onCodeLost: () => void;
 }) {
+  // The code comes once for the page: from then on nothing here asks what is on the screen.
+  const selectedId = usePage((s) => (codeHere() ? null : s.selectedId));
+  const loaded = usePage((s) => s.loaded);
+  const connected = usePage((s) => codeHere() || s.connection === 'connected');
   const dialogWaits =
     paletteOpen || searchOpen || question.taskDialogOpen || !!tryModel || unsaved.guard.open || shipConfirm.open;
   const viewWaits = selectedId ?? (newTask ? `new ${newTask.tick}` : hashNewTask());
@@ -42,13 +44,13 @@ export function usePageCode({
     wanted: viewWaits,
     dialog: dialogWaits,
     loaded,
-    connected: connection === 'connected',
+    connected,
     onLost: onViewsLost,
   });
   useDropWaiting({
     waits: dialogWaits,
     here: !!views,
-    place: `${selectedId ?? newTask?.projectId ?? hashNewTask()} ${shownAgent} ${settingsOpen} ${routinesFor}`,
+    place: `${selectedId ?? newTask?.projectId ?? hashNewTask()} ${agentOf({ agentView }, selectedId)} ${settingsOpen} ${routinesFor}`,
     drop: dropDialogs,
   });
   return { views, viewsFailed, retryViews, dropDialogs };

@@ -2,9 +2,9 @@
 // published page, a GitLab number, a subagent or its call, a command's output, an earlier turn's todos.
 
 import { useMemo, type ReactNode, type RefObject } from 'react';
-import type { Item, SessionDetail } from '../../api';
+import type { SessionDetail } from '../../api';
+import { usePage } from '../../lib/page';
 import { ArtifactsRevisionContext, PreviewContext, ScrollerContext, TempRootContext } from '../../lib/previewContext';
-import type { AgentTranscript } from '../../state';
 import { FileReferencesProvider } from '../FileReferences';
 import { GitLabItemsContext, type GitLabItems } from '../GitLabStrip';
 import { SubagentScope } from '../Subagents';
@@ -16,8 +16,6 @@ import type { TaskHistory } from './useTaskHistory';
 
 export function TaskLinks({
   session,
-  agents,
-  agentSteps,
   snapshotSeq,
   historyGeneration,
   active,
@@ -31,8 +29,6 @@ export function TaskLinks({
   children,
 }: Readonly<{
   session: SessionDetail;
-  agents: Record<string, AgentTranscript>;
-  agentSteps: Record<string, Item>;
   snapshotSeq: number;
   historyGeneration: number;
   active: boolean;
@@ -46,6 +42,8 @@ export function TaskLinks({
   children: ReactNode;
 }>) {
   const { meta } = useApp();
+  const agents = usePage((s) => s.agents);
+  const agentSteps = usePage((s) => s.agentSteps);
   const tempRoot = meta?.temp_root;
   const tempAlias = meta?.temp_root_aliases?.[0];
   const tempRoots = useMemo(

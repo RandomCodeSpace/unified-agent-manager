@@ -825,7 +825,11 @@ test("a subagent's latest step is kept from live frames before its transcript is
   const steps = state.agentSteps;
   state = update(state, delta(13, 'b'));
   assert.equal(state.agentSteps, steps, 'more deltas of the same item leave the step alone');
+  // The thread stays on screen with its steps until the chosen one comes.
   state = reducer(state, { type: 'select', id: 'other' });
+  assert.equal(state.agentSteps, steps);
+  const session = { id: 'other', items: [], interactions: [], subagents: [] };
+  state = reducer(state, { type: 'thread', data: { seq: 14, session } });
   assert.deepEqual(state.agentSteps, {});
 });
 

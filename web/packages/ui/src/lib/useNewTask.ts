@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, type Dispatch } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 import {
   ACCOUNT_NOT_LINKED,
   SIGNED_OUT,
@@ -10,14 +10,15 @@ import {
   resolveTaskDefaults,
   type ApiClient,
   type SessionSummary,
+  type Settings,
   type TaskDefaults,
 } from '../api';
 import type { FirstMessage } from '../components/Composer';
 import type { StartIssue } from '../components/OpenIssues';
-import type { Action, State } from '../state';
 import { kindOf } from './attachments';
 import { createRequest, draftKey, ownSettings, sentWith, writeDraft, type DraftAttachment } from './drafts';
 import { sessionsUpdate } from './overlays';
+import { usePage, useStore } from './page';
 import type { useCatalog } from './useMeta';
 import type { useNoticeLine } from './useNoticeLine';
 import type { PageCode } from './usePageCode';
@@ -41,8 +42,6 @@ export interface NewTaskDraft {
  */
 export function useNewTask({
   api,
-  state: { projects, settings, selectedId },
-  dispatch,
   catalog: { meta, metaError, refreshMeta },
   view: { newTask, viewOpen, set },
   select,
@@ -50,8 +49,6 @@ export function useNewTask({
   code: { views },
 }: {
   api: ApiClient;
-  state: State;
-  dispatch: Dispatch<Action>;
   catalog: ReturnType<typeof useCatalog>;
   view: ViewState;
   select: (id: string | null) => void;
@@ -62,19 +59,22 @@ export function useNewTask({
   // The draft's pane can show: its composer takes the focus from then on.
   const paneReady = !!views;
   const { setNewTask } = set;
-  // Another view than Home is on screen.
-  const away = !!selectedId || viewOpen;
+  const store = useStore();
+  const { dispatch } = store;
   const newTaskTick = useRef(0);
   // A Project picked before the provider list has loaded: its draft opens once it has, unless another view was opened meanwhile.
   const early = useRef<string | null>(null);
-  const draftOf = useCallback(() => {
-    const defaults = resolveTaskDefaults(meta, settings.task_defaults, settings.hidden_models);
-    if (!defaults) return null;
-    const from = provider(meta, defaults.provider);
-    // An Assisted default the provider cannot offer starts in Safe, never Allow all, and says so.
-    const why = defaults.mode === 'assisted' ? assistedUnavailable(from) : '';
-    return { defaults: why ? { ...defaults, mode: 'safe' as const } : defaults, why, unanswered: !!from?.starting };
-  }, [meta, settings.task_defaults, settings.hidden_models]);
+  const draftOf = useCallback(
+    (settings: Settings) => {
+      const defaults = resolveTaskDefaults(meta, settings.task_defaults, settings.hidden_models);
+      if (!defaults) return null;
+      const from = provider(meta, defaults.provider);
+      // An Assisted default the provider cannot offer starts in Safe, never Allow all, and says so.
+      const why = defaults.mode === 'assisted' ? assistedUnavailable(from) : '';
+      return { defaults: why ? { ...defaults, mode: 'safe' as const } : defaults, why, unanswered: !!from?.starting };
+    },
+    [meta],
+  );
   // One create per project at a time; the request ID survives a failure so a retry is idempotent.
   const creating = useRef(new Map<string, { id: string; busy: boolean }>());
   /** New task: a draft for the Project on the Task defaults of Settings, with its composer focused; no request until its first Send. */
@@ -85,7 +85,8 @@ export function useNewTask({
         early.current = projectId;
         return;
       }
-      const draft = projects.some((p) => p.id === projectId) && draftOf();
+      const { projects, settings } = store.now();
+      const draft = projects.some((p) => p.id === projectId) && draftOf(settings);
       if (!draft) {
         setNotice(
           `Could not start a thread: ${meta ? 'No provider is available.' : 'The provider list has not loaded yet.'}`,
@@ -97,19 +98,21 @@ export function useNewTask({
       setNewTask({ projectId, defaults, tick: ++newTaskTick.current, unanswered });
       if (why) setNotice(`Assisted is unavailable (${why}), so this thread starts in Safe.`);
     },
-    [projects, draftOf, meta, metaError, select, setNotice, setNewTask],
+    [store, draftOf, meta, metaError, select, setNotice, setNewTask],
   );
   useEffect(() => {
     const projectId = early.current;
     if (!projectId || (!meta && !metaError)) return;
     early.current = null;
-    if (!away) startTask(projectId);
-  }, [meta, metaError, away, startTask]);
-  const unanswered = !!newTask?.unanswered;
+    // Not over another view than Home.
+    if (!store.now().selectedId && !viewOpen) startTask(projectId);
+  }, [store, meta, metaError, viewOpen, startTask]);
+  /** The settings while a draft waits for its provider, whose answer gives it the defaults of then. */
+  const awaited = usePage((s) => (newTask?.unanswered ? s.settings : null));
   useEffect(() => {
-    const draft = unanswered && draftOf();
+    const draft = awaited && draftOf(awaited);
     if (draft && !draft.unanswered) setNewTask((d) => d && { ...d, defaults: draft.defaults, unanswered: false });
-  }, [unanswered, draftOf, setNewTask]);
+  }, [awaited, draftOf, setNewTask]);
   // Read at a press, so the Thread actions keep their identity (and the rows their renders) as Projects or Settings change.
   const latestStartTask = useRef(startTask);
   useLayoutEffect(() => {

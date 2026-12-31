@@ -1,6 +1,15 @@
 import { Tabs } from '@nodaic/ui';
 import { Copy, Plug, PowerOff } from 'lucide-react';
-import { useEffect, useId, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from 'react';
+import {
+  useEffect,
+  useId,
+  useImperativeHandle,
+  useRef,
+  useState,
+  type ReactNode,
+  type Ref,
+  type RefObject,
+} from 'react';
 import { DirectoryAccess } from './DirectoryAccess';
 import { useApi } from '../ApiContext';
 import { type Model, type SessionDetail, type Subagent } from '../api';
@@ -32,7 +41,7 @@ export interface ToolsTrigger {
   agent: string;
   /** Opens the panel on `tool`, or on the tab it showed last. */
   open: (tool?: Tool) => void;
-  anchor: (element: HTMLElement | null) => void;
+  anchor: RefObject<HTMLButtonElement | null>;
 }
 /** Opens the panel on a tab (the `/context` action); false when the Task has no such tab. */
 export interface ToolsHandle {
@@ -93,7 +102,7 @@ export function ComposerTools({
   const api = useApi();
   const actions = useTaskActions();
   const id = useId();
-  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  const anchor = useRef<HTMLButtonElement>(null);
   const chosenTab = useRef<HTMLElement>(null);
   const scope = [
     session.id,
@@ -238,7 +247,7 @@ export function ComposerTools({
   );
   return (
     <>
-      {children({ tools, agent, open: show, anchor: setAnchor })}
+      {children({ tools, agent, open: show, anchor })}
       {reader && tab && (
         <AnchoredReader
           id={id}

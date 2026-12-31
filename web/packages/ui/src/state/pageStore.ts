@@ -18,8 +18,8 @@ export interface PageStore {
   /** Everything that came, with each text to its last word. */
   now: () => State;
   dispatch: (action: Action) => void;
-  /** Calls `change` with `shown`: now, and each time it is new. Returns how to stop. */
-  subscribe: (change: (shown: State) => void) => () => void;
+  /** Calls `change` each time that `shown` is new. Returns how to stop. */
+  subscribe: (change: () => void) => () => void;
 }
 
 /** The name of the text of an item in `texts`. A subagent's items have names of their own. */
@@ -78,7 +78,7 @@ function onlyGrew(shown: State, next: State, frames: readonly UpdateData[]): boo
 export function createPageStore(first: State, texts: GrowingTexts): PageStore {
   let state = first;
   let shown = first;
-  const listeners = new Set<(shown: State) => void>();
+  const listeners = new Set<() => void>();
   /** The texts that grow now, as `texts` has them. */
   const known = new Map<string, string>();
 
@@ -118,7 +118,6 @@ export function createPageStore(first: State, texts: GrowingTexts): PageStore {
     now: () => state,
     subscribe: (change) => {
       listeners.add(change);
-      change(shown);
       return () => void listeners.delete(change);
     },
     dispatch: (action) => {
@@ -135,7 +134,7 @@ export function createPageStore(first: State, texts: GrowingTexts): PageStore {
       // The words that wait come with the item that ends them, in one picture.
       follow(next.detail);
       shown = next;
-      for (const change of listeners) change(shown);
+      for (const change of listeners) change();
     },
   };
 }

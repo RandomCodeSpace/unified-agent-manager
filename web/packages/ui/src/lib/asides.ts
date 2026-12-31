@@ -33,12 +33,13 @@ export const subscribe = (fn: () => void) => {
   };
 };
 export const readOf = (owner: object, task: string) => pages.get(owner)?.get(task) ?? NONE;
-export function write(owner: object, task: string, change: (t: TaskAsides) => TaskAsides) {
+/** `silent`: what changed is not on the page. */
+export function write(owner: object, task: string, change: (t: TaskAsides) => TaskAsides, silent = false) {
   let page = pages.get(owner);
   // One the Task has not kept is the owner's own question: it stays.
   if (!page) pages.set(owner, (page = keptMap<TaskAsides>(100, (t) => !!t.local)));
   page.set(task, change(readOf(owner, task)));
-  listeners.forEach((fn) => fn());
+  if (!silent) listeners.forEach((fn) => fn());
 }
 /** Forgets every page's asides, as a reload does (tests start from an empty page). */
 export function forgetAsides() {

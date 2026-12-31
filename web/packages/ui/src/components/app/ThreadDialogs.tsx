@@ -1,20 +1,20 @@
 // The dialogs about one thread: Delete, Close conversation, unsaved work before Settle or Archive, Ship, and Try
 // another model.
-import { useCallback, useMemo, useState, type Dispatch, type RefObject } from 'react';
-import type { SessionSummary } from '../../api';
+import { memo, useCallback, useMemo, useState } from 'react';
 import { useApi } from '../../ApiContext';
 import { sessionsUpdate } from '../../lib/overlays';
+import { usePage, useStore } from '../../lib/page';
 import type { useRunTask } from '../../lib/useRunTask';
 import { useShipConfirm } from '../../lib/useShipConfirm';
 import type { ThreadViews } from '../../lib/useThreadViews';
 import { useUnsavedGuard } from '../../lib/useUnsavedGuard';
-import type { Action, State } from '../../state';
 import { useOpenAnchor } from '../ui/confirm';
 
 type TaskDialog = { kind: 'delete' | 'close'; id: string } | null;
 
 /** Which of them is open, for which thread; `askActions` are the thread's actions that open one. */
-export function useThreadDialogs(latestSessions: RefObject<SessionSummary[]>) {
+export function useThreadDialogs() {
+  const store = useStore();
   const [taskDialog, setTaskDialog] = useState<TaskDialog>(null);
   const [taskDialogOpen, setTaskDialogOpen] = useState(false);
   const [tryModel, setTryModel] = useState<string | null>(null);
@@ -37,14 +37,14 @@ export function useThreadDialogs(latestSessions: RefObject<SessionSummary[]>) {
   const askActions = useMemo(
     () => ({
       ship: (id: string) => {
-        const session = latestSessions.current.find((s) => s.id === id);
+        const session = store.now().sessions.find((s) => s.id === id);
         if (session) askShip(session);
       },
       remove: (id: string) => openTaskDialog({ kind: 'delete', id }),
       close: (id: string) => openTaskDialog({ kind: 'close', id }),
       tryModel: setTryModel,
     }),
-    [latestSessions, askShip, openTaskDialog],
+    [store, askShip, openTaskDialog],
   );
   return {
     question: { taskDialog, taskDialogOpen, setTaskDialog, setTaskDialogOpen },
@@ -58,11 +58,9 @@ export function useThreadDialogs(latestSessions: RefObject<SessionSummary[]>) {
   };
 }
 
-export function ThreadDialogs({
+export const ThreadDialogs = memo(function ThreadDialogs({
   dialogs: { question, tryModel, setTryModel, unsaved, askShip, shipConfirm },
   views,
-  state,
-  dispatch,
   tasks: { busyTasks, runTask },
   rerun,
   onDeleted,
@@ -70,20 +68,20 @@ export function ThreadDialogs({
   dialogs: ReturnType<typeof useThreadDialogs>;
   /** The code of the dialogs, once it is here. */
   views: ThreadViews | null;
-  state: State;
-  dispatch: Dispatch<Action>;
   tasks: ReturnType<typeof useRunTask>;
   rerun: (id: string, model?: string) => Promise<void>;
   /** What this page keeps of the Thread goes. */
   onDeleted: (id: string) => void;
 }>) {
   const api = useApi();
+  const { dispatch } = useStore();
   const { taskDialog, taskDialogOpen, setTaskDialog, setTaskDialogOpen } = question;
   const { ConfirmDialog, TryModelDialog, SettleGuard, ShipDialog } = views ?? {};
-  const dialogTask = taskDialog ? state.sessions.find((s) => s.id === taskDialog.id) : undefined;
+  const dialogTask = usePage((s) => (taskDialog ? s.sessions.find(({ id }) => id === taskDialog.id) : undefined));
   const dialogBusy = !!taskDialog && !!busyTasks[taskDialog.id];
   const dialogTaskName = dialogTask ? `“${dialogTask.name || dialogTask.title || 'this thread'}”` : 'this thread';
-  const dialogScratch = state.projects.some((p) => p.scratch && p.id === dialogTask?.project_id);
+  const dialogScratch = usePage((s) => s.projects.some((p) => p.scratch && p.id === dialogTask?.project_id));
+  const tried = usePage((s) => (tryModel ? s.sessions.find(({ id }) => id === tryModel) : undefined));
 
   const anchor = useOpenAnchor(taskDialogOpen);
 
@@ -152,11 +150,11 @@ export function ThreadDialogs({
       )}
       {TryModelDialog && (
         <TryModelDialog
-          session={state.sessions.find((s) => s.id === tryModel) ?? null}
+          session={tried ?? null}
           onClose={() => setTryModel(null)}
           onRun={(model) => rerun(tryModel ?? '', model)}
         />
       )}
     </>
   );
-}
+});

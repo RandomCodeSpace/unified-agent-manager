@@ -1,7 +1,7 @@
 // What the sections of the work column that list work share (Agents, Threads, Commands): the clock of a row, and the
 // order of the rows: what waits on the owner, what failed, what runs, then the ended ones folded.
 import { CircleX } from 'lucide-react';
-import { useContext, useState, type ReactNode } from 'react';
+import { useContext, useRef, useState, type ReactNode } from 'react';
 import type { SubagentStatus } from '../../api';
 import { countParts, countSubagents } from '../../lib/subagents';
 import { formatMs } from '../../lib/transcript';
@@ -23,9 +23,9 @@ export function runMark(status?: SubagentStatus, waits?: 'Needs answer' | 'Needs
 
 /** Time since `start` (to `end` once it ended), while it runs on screen; still once the column closes or scrolls away. */
 export function Elapsed({ start, end, running }: Readonly<{ start?: string; end?: string; running: boolean }>) {
-  const [el, setEl] = useState<HTMLSpanElement | null>(null);
+  const place = useRef<HTMLSpanElement>(null);
   const covered = useContext(CoveredContext);
-  const off = useOffScreen(el) || covered;
+  const off = useOffScreen(place) || covered;
   const from = start ? Date.parse(start) : Number.NaN;
   // Past the first minute only its minutes show: it looks at the clock less often.
   const [long, setLong] = useState(false);
@@ -35,7 +35,7 @@ export function Elapsed({ start, end, running }: Readonly<{ start?: string; end?
   const ms = to - from;
   return (
     // A running clock is out of the row's name: a screen reader would read the row in focus again each second.
-    <span ref={setEl} aria-hidden={running || undefined} className={RIGHT}>
+    <span ref={place} aria-hidden={running || undefined} className={RIGHT}>
       {Number.isFinite(ms) ? rowTime(Math.max(0, ms)) : ''}
     </span>
   );

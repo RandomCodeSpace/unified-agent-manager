@@ -5,6 +5,7 @@ import { api, ApiError, type ApiClient, type SessionSummary } from '../../src/ap
 import { useLastPutAway } from '../../src/lib/undo';
 import * as data from '../../src/mock/data';
 import { pass, stopClock } from './clock';
+import { pageOf } from './page';
 import { renderApp, sidebar, type User } from './render';
 
 // The toast stands for 10 seconds.
@@ -253,7 +254,10 @@ test('another instance ends the offer, and an answer of the old one brings none'
   const [here, there] = [{}, {}] as ApiClient[];
   const was = { id: 'a', stage: 'active' } as SessionSummary;
   const sessions = [{ ...was, stage: 'settled' }] as SessionSummary[];
-  const { result, rerender } = renderHook((api: ApiClient) => useLastPutAway(api, sessions), { initialProps: here });
+  const { result, rerender } = renderHook((api: ApiClient) => useLastPutAway(api), {
+    initialProps: here,
+    wrapper: pageOf({ sessions }).wrapper,
+  });
   const late = result.current.show;
   act(() => late('settle', was));
   expect(result.current.last?.was).toBe(was);

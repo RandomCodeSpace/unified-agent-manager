@@ -13,11 +13,10 @@ interface SettingsPlace {
   page?: { page: SettingsPage; setting?: string };
 }
 
-export function useViewState(selectedId: string | null) {
+export function useViewState() {
   const [settingsOpen, setSettingsOpen] = useState(() => window.location.hash === SETTINGS_HASH);
-  // The subagent open in the selected Thread's Conversation pane; it belongs to that Thread, so selecting another leaves it.
+  // The subagent open in the Conversation pane of a Thread; it belongs to that Thread, so selecting another leaves it (`agentOf`).
   const [agentView, setAgentView] = useState(() => hashAgent());
-  const shownAgent = agentView?.task === selectedId ? agentView.agent : null;
   const [tokenPricesRequest, setTokenPricesRequest] = useState(0);
   // The provider whose account Settings opens on (the blocked app's Open Settings), or null.
   const [accountFocus, setAccountFocus] = useState<string | null>(null);
@@ -65,7 +64,7 @@ export function useViewState(selectedId: string | null) {
     settingsAt: { tokenPricesRequest, accountFocus, modelsFocus, pageFocus },
     routinesFor,
     newRoutineRequest,
-    shownAgent,
+    agentView,
     newTask,
     /** Settings or Routines is open; `viewShown` is the same, as of the last commit. */
     viewOpen,
@@ -75,3 +74,7 @@ export function useViewState(selectedId: string | null) {
 }
 
 export type ViewState = ReturnType<typeof useViewState>;
+
+/** The subagent that stands in the place of the conversation of the Thread `id`. */
+export const agentOf = ({ agentView }: Pick<ViewState, 'agentView'>, id: string | null) =>
+  agentView?.task === id ? agentView.agent : null;

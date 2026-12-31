@@ -1,9 +1,9 @@
 import { Row, RowList, Text } from '@nodaic/ui';
-import { useContext, useId, useState } from 'react';
+import { useContext, useId, useMemo, useState } from 'react';
 import { taskName, type SessionSummary } from '../../api';
 import { cn } from '../../lib/cn';
 import { plural } from '../../lib/plural';
-import type { ThreadActivity } from '../../lib/tasks';
+import { threadActivity, type ThreadActivity } from '../../lib/tasks';
 import { ProjectBadge, WorkingMark } from '../common/status';
 import { ModelCallsContext } from '../ModelPhase';
 import { TaskList } from '../taskActions';
@@ -84,7 +84,9 @@ const DotCount = ({ n, className = 'inline-flex' }: Readonly<{ n: number; classN
 );
 
 /** How many Threads work, only while one does, and the list of them. Beside Usage in the sidebar's foot and on the rail. */
-export function WorkingButton({ activity, rail }: Readonly<{ activity: ThreadActivity; rail?: boolean }>) {
+export function WorkingButton({ rail }: Readonly<{ rail?: boolean }>) {
+  const { projects, sessions } = useContext(TaskList);
+  const activity = useMemo(() => threadActivity(projects, sessions), [projects, sessions]);
   const [open, setOpen] = useState(false);
   const countId = useId();
   const n = activity.working.length;

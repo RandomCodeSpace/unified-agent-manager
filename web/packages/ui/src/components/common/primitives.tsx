@@ -11,6 +11,7 @@ import {
   type FocusEvent,
   type KeyboardEvent,
   type ReactNode,
+  type RefObject,
 } from 'react';
 import { type AccountUsage, type Meta, type Settings } from '../../api';
 import { cn } from '../../lib/cn';
@@ -160,15 +161,16 @@ export function timeAgo(iso: string, now = Date.now()): string {
   return t === 'now' ? 'just now' : `${t} ago`;
 }
 
-/** True while `el` is off screen (scrolled away, or the dock under a phone's keyboard), so its animation pauses. */
-export function useOffScreen(el: HTMLElement | null): boolean {
+/** True while `place` is off screen (scrolled away, or the dock under a phone's keyboard), so its animation pauses. */
+export function useOffScreen(place: RefObject<HTMLElement | null>): boolean {
   const [off, setOff] = useState(false);
   useEffect(() => {
+    const el = place.current;
     if (!el || typeof IntersectionObserver === 'undefined') return;
     const watch = new IntersectionObserver(([entry]) => setOff(!entry.isIntersecting));
     watch.observe(el);
     return () => watch.disconnect();
-  }, [el]);
+  }, [place]);
   return off;
 }
 
@@ -212,8 +214,10 @@ export function TranscriptSkeleton({ label = 'Loading the conversation…' }: Re
 /** True once `active` has held for `ms`; false again as soon as it ends. Keeps brief waits (a Task switch, a reconnect) from flashing. */
 export function useLate(active: boolean, ms: number): boolean {
   const [late, setLate] = useState(false);
+  if (late && !active) setLate(false);
   useEffect(() => {
-    const id = window.setTimeout(() => setLate(active), active ? ms : 0);
+    if (!active) return;
+    const id = window.setTimeout(() => setLate(true), ms);
     return () => window.clearTimeout(id);
   }, [active, ms]);
   return active && late;

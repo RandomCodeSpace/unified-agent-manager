@@ -1,6 +1,6 @@
 import { Menu, MenuSeparator, Popover } from '@nodaic/ui';
 import { ChevronDown, Repeat2 } from 'lucide-react';
-import { useState } from 'react';
+import { useState, type RefObject } from 'react';
 import { cn } from '../../lib/cn';
 import { sessionGrants } from '../../lib/transcript';
 import { Button } from '../ui/button';
@@ -34,7 +34,7 @@ export function PermissionMenu({
   /** The button shows only when it has a risk to say (beside a question). */
   onlyRisk?: boolean;
   /** Where the Tools panel opens from while the ring is not on the row. */
-  anchor?: (element: HTMLElement | null) => void;
+  anchor?: RefObject<HTMLButtonElement | null>;
 }>) {
   const { session, newTask, subagent, locked } = task;
   const { mode, autopilot } = settings;

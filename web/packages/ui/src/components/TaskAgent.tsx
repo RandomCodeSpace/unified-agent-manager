@@ -2,6 +2,7 @@ import { Cpu } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useApi } from '../ApiContext';
 import { describeError, type ConfigurationDefinition, type LoadedSkill, type SessionSummary } from '../api';
+import { arrive } from '../lib/arrive';
 import { clockTime, dateTime } from './common';
 import { ChoiceRadioGroup } from './OutputStyles';
 
@@ -26,8 +27,8 @@ export function useTaskAgents(
     if (!read) return;
     let current = true;
     api.taskAgents(session.project_id, session.provider).then(
-      (r) => current && setState({ key, agents: r.agents, error: '' }),
-      (e: unknown) => current && setState({ key, agents: null, error: describeError(e) }),
+      (r) => arrive(() => current && setState({ key, agents: r.agents, error: '' })),
+      (e: unknown) => arrive(() => current && setState({ key, agents: null, error: describeError(e) })),
     );
     return () => {
       current = false;

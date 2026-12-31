@@ -10,7 +10,6 @@ import { ModelCallsContext } from '../../src/components/ModelPhase';
 import { WorkingButton } from '../../src/components/sidebar/working';
 import { TaskList } from '../../src/components/taskActions';
 import { UsageButton } from '../../src/components/UsageButton';
-import { threadActivity } from '../../src/lib/tasks';
 import { tokenPriceFixture, tokenUsageFixture } from '../../src/mock/token-usage';
 import { renderApp, sidebar } from './render';
 
@@ -98,7 +97,7 @@ describe('the Threads at work', () => {
     const view = render(
       <TaskList.Provider value={{ sessions, projects: PROJECTS, openTask }}>
         <ModelCallsContext.Provider value={calls}>
-          <WorkingButton activity={threadActivity(PROJECTS, sessions)} />
+          <WorkingButton />
         </ModelCallsContext.Provider>
       </TaskList.Provider>,
     );

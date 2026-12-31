@@ -1,6 +1,6 @@
 import { ChoiceList, Popover, SearchInput, type Choice } from '@nodaic/ui';
 import { ChevronDown, Cloud, Folder, FolderGit2, GitBranch, GitBranchPlus, Laptop, Lock } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { useApi } from '../ApiContext';
 import {
   describeError,
@@ -51,7 +51,7 @@ function BranchMenu({
   error,
   onPick,
 }: Readonly<{
-  anchor: HTMLElement | null;
+  anchor: RefObject<HTMLButtonElement | null>;
   open: boolean;
   onClose: () => void;
   projectId: string;
@@ -183,7 +183,7 @@ function BranchMenu({
         if (e.key !== 'Tab') return;
         e.preventDefault();
         onClose();
-        anchor?.focus();
+        anchor.current?.focus();
       }}
     >
       <SearchInput
@@ -228,13 +228,13 @@ function BranchMenu({
 
 /** `⑂ main ▾`: opens the branch menu. */
 function BranchButton({
-  refFn,
+  ref,
   open,
   onClick,
   children,
   name,
 }: Readonly<{
-  refFn: (el: HTMLButtonElement | null) => void;
+  ref: RefObject<HTMLButtonElement | null>;
   open: boolean;
   onClick: () => void;
   children: ReactNode;
@@ -244,7 +244,7 @@ function BranchButton({
     // The face is the bare branch name; the tooltip says what it is, as the toolbar's pickers do.
     <Tip label={`Branch: ${name}`} disabled={open}>
       <Button
-        ref={refFn}
+        ref={ref}
         size="sm"
         aria-haspopup="dialog"
         aria-expanded={open}
@@ -280,7 +280,7 @@ export function DraftPlaceFoot({
   onPlace,
   routine,
 }: Readonly<{ project: Project; place: ThreadPlace; onPlace: (place: ThreadPlace) => void; routine?: boolean }>) {
-  const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
+  const anchor = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const worktree = place.mode === 'worktree';
   const canNew = offers(project, 'branch');
@@ -346,7 +346,7 @@ export function DraftPlaceFoot({
       )}
       {(worktree || (!routine && (canNew || canSwitch))) && (
         <>
-          <BranchButton refFn={setAnchor} open={open} onClick={() => setOpen((o) => !o)} name={name}>
+          <BranchButton ref={anchor} open={open} onClick={() => setOpen((o) => !o)} name={name}>
             {/* On a phone a new worktree's branch drops its glyph (New worktree already says it) for the branch it starts from. */}
             {value === 'new' ? (
               <GitBranchPlus aria-hidden="true" className={cn('text-muted', worktree && 'max-sm:hidden')} />
@@ -403,7 +403,7 @@ export function DraftPlaceFoot({
  */
 export function PlaceFoot({ session, project }: Readonly<{ session: SessionSummary; project: Project | undefined }>) {
   const api = useApi();
-  const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
+  const anchor = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -493,7 +493,7 @@ export function PlaceFoot({ session, project }: Readonly<{ session: SessionSumma
       {switchable ? (
         <>
           <BranchButton
-            refFn={setAnchor}
+            ref={anchor}
             open={open}
             onClick={() => {
               setError('');

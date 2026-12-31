@@ -14,6 +14,7 @@ import {
 } from 'react';
 import { useApi } from '../../ApiContext';
 import { describeError, readOnly, type Changes as ChangesData, type Item, type SessionDetail } from '../../api';
+import { arrive } from '../../lib/arrive';
 import { registerRealWorkdir } from '../../lib/filePaths';
 import {
   NO_PANELS,
@@ -166,14 +167,18 @@ export function useTaskSidePanels({
     fetching.current = true;
     api
       .changes(session.id, 'task')
-      .then((c) => {
-        if (!mounted) return;
-        setChanges(c);
-        setChangesError(null);
-      })
-      .catch((e: unknown) => {
-        if (mounted) readFailed(e);
-      })
+      .then((c) =>
+        arrive(() => {
+          if (!mounted) return;
+          setChanges(c);
+          setChangesError(null);
+        }),
+      )
+      .catch((e: unknown) =>
+        arrive(() => {
+          if (mounted) readFailed(e);
+        }),
+      )
       .finally(() => {
         if (!mounted) return;
         fetching.current = false;

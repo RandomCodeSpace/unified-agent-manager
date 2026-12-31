@@ -11,6 +11,7 @@ import {
   type SessionDetail,
   type TurnEvidence,
 } from '../api';
+import { arrive } from '../lib/arrive';
 import { cn } from '../lib/cn';
 import { formatMs } from '../lib/transcript';
 import type { CommandOutput } from './CommandOutput';
@@ -145,10 +146,10 @@ export function useTurnEvidence(session: SessionDetail, changes: Changes | null,
     api
       .evidence(session.id, undefined, controller.signal)
       .then((evidence) => {
-        if (!controller.signal.aborted) setResult({ key, evidence, error: '' });
+        arrive(() => controller.signal.aborted || setResult({ key, evidence, error: '' }));
       })
       .catch((e: unknown) => {
-        if (!controller.signal.aborted) setResult({ key, evidence: null, error: describeError(e) });
+        arrive(() => controller.signal.aborted || setResult({ key, evidence: null, error: describeError(e) }));
       });
     return () => controller.abort();
   }, [session.id, session.history, key, tree.version, finished, api]);

@@ -2,6 +2,7 @@ import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { SessionSummary } from '../../src/api';
 import { useTitleToast } from '../../src/lib/useTitleToast';
+import { pageOf } from './page';
 
 type Row = Pick<SessionSummary, 'id' | 'name' | 'title' | 'title_pending' | 'title_job' | 'title_kept'>;
 type Props = { api: object; sessions: Row[] };
@@ -20,13 +21,15 @@ const kept = (id: string, job: number) => row(id, { title_job: job, title_kept: 
 
 function setup() {
   const props: Props = { api: {}, sessions: [row('a'), row('b')] };
-  const hook = renderHook((p: Props) => useTitleToast(p.api, p.sessions as unknown as SessionSummary[]), {
-    initialProps: props,
-  });
-  const set = (patch: Partial<Props>) => {
-    Object.assign(props, patch);
-    hook.rerender({ ...props });
-  };
+  const listed = () => ({ sessions: props.sessions as unknown as SessionSummary[] });
+  const page = pageOf(listed());
+  const hook = renderHook((api: object) => useTitleToast(api), { initialProps: props.api, wrapper: page.wrapper });
+  const set = (patch: Partial<Props>) =>
+    act(() => {
+      Object.assign(props, patch);
+      page.set(listed());
+      hook.rerender(props.api);
+    });
   const start = (id: string) => {
     let watch!: ReturnType<typeof hook.result.current.start>;
     act(() => {

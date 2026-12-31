@@ -1,6 +1,6 @@
 import { RowGroup, RowList } from '@nodaic/ui';
 import { Pin } from 'lucide-react';
-import type { KeyboardEvent, ReactNode } from 'react';
+import { memo, type KeyboardEvent, type ReactNode } from 'react';
 import { taskName, type SessionSummary } from '../../api';
 import { childParts, type threadTree, type ThreadBranch } from '../../lib/tasks';
 import type { RowLine } from './rowContent';
@@ -33,14 +33,14 @@ export type RenderRow = (thread: SessionSummary, line: RowLine, fold?: CardFold)
  * arrow closes; the pinned Threads lie in a tray above the others. Without `fold` (search results, which are a part of
  * the children) a card stays open and says nothing of its progress.
  */
-export function ThreadLists({
+export const ThreadLists = memo(function ThreadLists({
   sections: { pinned, others },
   label,
   title,
   mounted,
   render,
   fold,
-  selectedId,
+  selectedId = null,
 }: Readonly<{
   sections: ThreadSections;
   label: string;
@@ -53,7 +53,8 @@ export function ThreadLists({
     /** How many settled Threads each Thread started (lib/tasks.ts settledChildren): a card counts them as done. */
     settled: ReadonlyMap<string, number>;
   };
-  selectedId: string | null;
+  /** The open Thread, which a closed card can hide. */
+  selectedId?: string | null;
 }>) {
   const branch = (place: 'list' | 'pinned') =>
     function Branch({ thread, children }: ThreadBranch) {
@@ -112,4 +113,4 @@ export function ThreadLists({
       )}
     </RowList>
   );
-}
+});
