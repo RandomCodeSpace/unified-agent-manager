@@ -7,7 +7,6 @@ import { lazyAgain } from '../../lib/lazyAgain';
 import { usePage } from '../../lib/page';
 import { PaneContext } from '../../lib/shownPane';
 import { DiskNotice } from '../DiskNotice';
-import type { SettingsPage } from '../SettingsNav';
 import { ConnectionWords } from '../sidebar/connection';
 import { Button } from '../ui/button';
 import type { useNoticeLine } from '../../lib/useNoticeLine';
@@ -34,7 +33,7 @@ export function useProviderBars(meta: Meta | null) {
 }
 
 /** As the pane tells it: a short loss is not told. */
-export function ConnectionBanner() {
+function ConnectionBanner() {
   const { connection } = useContext(PaneContext);
   if (connection === 'connected') return null;
   return (
@@ -52,9 +51,9 @@ export const PageBars = memo(function PageBars({
 }: Readonly<{
   providers: ReturnType<typeof useProviderBars>;
   noticeLine: ReturnType<typeof useNoticeLine>;
-  /** Opens Settings on a provider's account; none while Settings is open. */
-  onAccount: ((provider: string) => void) | undefined;
-  onSettingsPage: (page: SettingsPage, setting?: string) => void;
+  /** Opens Settings on a provider's account. */
+  onAccount: (provider: string) => void;
+  onSettingsPage: (page: string, setting?: string) => void;
 }>) {
   const loaded = usePage((s) => s.loaded);
   const saveError = usePage((s) => s.saveError);
@@ -76,11 +75,9 @@ export const PageBars = memo(function PageBars({
           role="status"
           tone="warning"
           actions={
-            onAccount && (
-              <Button size="sm" variant="secondary" onClick={() => onAccount(p.name)}>
-                Open Settings
-              </Button>
-            )
+            <Button size="sm" variant="secondary" onClick={() => onAccount(p.name)}>
+              Open Settings
+            </Button>
           }
         >
           {p.reason || `${p.display_name} is signed out. Sign in in Settings.`}

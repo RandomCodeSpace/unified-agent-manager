@@ -1,12 +1,10 @@
-// Settings (a dialog) and Routines (a page), drawn over the thread, which stays mounted behind them.
-import { Suspense, useLayoutEffect } from 'react';
+// Settings and Routines, pages drawn over the thread, which stays mounted behind them.
+import { Suspense, useLayoutEffect, useState } from 'react';
 import { usePage } from '../../lib/page';
 import { usePane } from '../../lib/shownPane';
 import { ALL_ROUTINES } from '../../lib/useHashRoute';
 import type { ViewState } from '../../lib/useViewState';
-import { ConnectionBanner } from './PageBars';
 import { ViewLoading } from '../Panes';
-import { useWindows } from '../ui/late';
 import { Contained } from '../VisualBoundary';
 import { lazyAgain } from '../../lib/lazyAgain';
 
@@ -14,49 +12,30 @@ import { lazyAgain } from '../../lib/lazyAgain';
 const SettingsView = lazyAgain(() => import('../Settings').then((m) => ({ default: m.SettingsView })));
 const RoutinesView = lazyAgain(() => import('../Routines').then((m) => ({ default: m.RoutinesView })));
 
+/** What is typed in Settings and not saved, by the setting: it stays as long as this window is signed in. Never a secret. */
+const typed = () => new Map<string, unknown>();
+
 export function SettingsOver({
   view: { settingsOpen, settingsAt },
-  onClose,
-  onLogout,
+  ...props
 }: Readonly<{
   view: ViewState;
+  /** Opens another page of Settings; `step` when Back takes that back. */
+  onPage: (page: string, step?: boolean) => void;
   onClose: () => void;
   /** None where the service has no sign-in. */
   onLogout: (() => void) | undefined;
 }>) {
-  const windows = useWindows(settingsOpen, onClose);
-  if (!settingsOpen || !windows) return null;
-  const { tokenPricesRequest, accountFocus, modelsFocus, pageFocus } = settingsAt;
+  const [kept] = useState(typed);
+  if (!settingsOpen) return null;
   return (
-    <windows.Dialog
-      open
-      header={false}
-      aria-label="Settings"
-      onOpenChange={(open) => !open && onClose()}
-      // Settings has an address: Back leaves it by that.
-      closeOnBack={false}
-      finalFocus={false}
-      className="min-[40rem]:h-[min(96dvh,58rem)] min-[40rem]:w-[min(92vw,70rem)]"
-    >
-      {(close) => (
-        <div data-view="" className="flex min-h-0 flex-1 flex-col">
-          <ConnectionBanner />
-          <Contained what="Settings" of="settings" close={{ label: 'Close settings', onClose }}>
-            <Suspense fallback={<ViewLoading leading={null} />}>
-              <SettingsView
-                close={close}
-                onLogout={onLogout}
-                tokenPricesRequest={tokenPricesRequest}
-                focusAccount={accountFocus ?? undefined}
-                focusModels={modelsFocus}
-                focusPage={pageFocus?.page}
-                focusSetting={pageFocus?.setting}
-              />
-            </Suspense>
-          </Contained>
-        </div>
-      )}
-    </windows.Dialog>
+    <div data-view="" className="absolute inset-0 flex flex-col bg-canvas">
+      <Contained what="Settings" of="settings" close={{ label: 'Close Settings', onClose: props.onClose }}>
+        <Suspense fallback={<ViewLoading leading={null} />}>
+          <SettingsView at={settingsAt} kept={kept} {...props} />
+        </Suspense>
+      </Contained>
+    </div>
   );
 }
 

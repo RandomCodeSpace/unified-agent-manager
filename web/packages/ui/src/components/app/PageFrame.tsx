@@ -72,7 +72,6 @@ export function useDrawerToggle({
 export function PageFrame({
   phone,
   sidebar: { open, kept, change },
-  settingsOpen,
   actions,
   catalog: { meta, customModels },
   views,
@@ -80,8 +79,6 @@ export function PageFrame({
 }: Readonly<{
   phone: boolean;
   sidebar: PageSidebar;
-  /** It opens in a portal outside the workspace. */
-  settingsOpen: boolean;
   actions: WorkspaceActions;
   catalog: ReturnType<typeof useCatalog>;
   /** The code of the search, once it is here. */
@@ -90,7 +87,6 @@ export function PageFrame({
 }>) {
   const workspace = (
     <Workspace
-      inert={settingsOpen}
       storageKey="uam"
       resize="line"
       className={FRAME}
@@ -119,9 +115,7 @@ export function PageFrame({
   return (
     <>
       {/* Past the sidebar to the conversation, else the main pane: a press, not a link, because the fragment holds the view. */}
-      <SkipLink inert={settingsOpen} onClick={() => conversation()?.focus()}>
-        Skip to main content
-      </SkipLink>
+      <SkipLink onClick={() => conversation()?.focus()}>Skip to main content</SkipLink>
       {workspace}
     </>
   );

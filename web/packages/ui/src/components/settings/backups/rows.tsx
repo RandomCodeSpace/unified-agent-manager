@@ -1,15 +1,21 @@
-import { ButtonLink, ListItem, Menu, Progress } from '@nodaic/ui';
 // The rows of the list of backups: a job with its progress, and a kept file.
-import { Archive, Download, Ellipsis, FileInput, Trash2, Undo2 } from 'lucide-react';
+import {
+  ButtonLink,
+  DownloadIcon,
+  ListCell,
+  ListItem,
+  Menu,
+  MoreIcon,
+  Progress,
+  TrashIcon,
+  UploadIcon,
+} from '@nodaic/ui';
 import type { ReactNode } from 'react';
 import type { BackupItem, BackupRun } from '../../../api';
 import { backupSize, backupWhen, RESTART_WAIT_MS, runTitle } from '../../../lib/backups';
-import { PHONE } from '../../../lib/phone';
-import { useMedia } from '../../common/primitives';
 import { Button } from '../../ui/button';
 import { ActionItems } from '../../ui/actions';
-
-const kindLabel = (kind: BackupItem['kind']) => (kind === 'export' ? 'Export' : 'Automatic');
+import { Mono } from '../parts';
 
 const LOCKED_REASON = 'UAM is replacing its data.';
 
@@ -38,11 +44,16 @@ export function ProgressRow({
     <ListItem
       data-backup-running={running || undefined}
       tabIndex={running ? -1 : undefined}
-      mark={<Archive aria-hidden="true" className="text-muted" />}
-      title={<span className="block truncate">{title}</span>}
+      title={title}
       actions={
         action && (
-          <Button variant="ghost" size="sm" aria-label={action.label} loading={action.busy} onClick={action.onClick}>
+          <Button
+            variant="secondary"
+            size="sm"
+            aria-label={action.label}
+            loading={action.busy}
+            onClick={action.onClick}
+          >
             {action.text}
           </Button>
         )
@@ -96,11 +107,7 @@ export function RunRow({
       running
       title={title}
       share={share}
-      caption={
-        restarting
-          ? 'Restore · UAM restarts onto the restored data.'
-          : [run.kind === 'export' ? 'Export' : 'Restore', sizes].filter(Boolean).join(' · ')
-      }
+      caption={restarting ? 'UAM restarts onto the restored data.' : sizes}
       action={
         restarting
           ? undefined
@@ -133,114 +140,133 @@ export function ItemRow({
   locked,
   jobRunning,
   href,
+  asked,
+  onAsk,
   onPreview,
   onRestore,
   onDelete,
 }: Readonly<{
   item: BackupItem;
+  /** It was made just now. */
   fresh: boolean;
   locked: boolean;
   /** A backup or restore runs: no restore can start. */
   jobRunning: boolean;
   href: string;
+  asked: 'restore' | 'delete' | null;
+  onAsk: (what: 'restore' | 'delete' | null) => void;
   onPreview: () => void;
   onRestore: () => void;
   onDelete: () => void;
 }>) {
   const automatic = item.kind === 'automatic';
-  const details = [
-    kindLabel(item.kind),
-    backupSize(item.size),
-    backupWhen(item.made_at),
-    item.secrets === 'encrypted' && 'keys and tokens',
-  ].filter(Boolean);
+  const when = backupWhen(item.made_at);
   const lockedReason = locked ? LOCKED_REASON : undefined;
-  const phone = useMedia(PHONE);
-  const buttons = (
-    <>
-      {automatic ? (
-        <Button
-          variant="secondary"
-          size="sm"
-          aria-label={`Restore ${item.name}`}
-          disabled={jobRunning}
-          onClick={onRestore}
-        >
-          <Undo2 />
-          Restore
-        </Button>
-      ) : (
-        <ButtonLink
-          href={href}
-          download={item.name}
-          aria-label={`Download ${item.name}`}
-          variant={fresh ? 'primary' : 'secondary'}
-          size="small"
-        >
-          <Download aria-hidden="true" />
-          Download
-        </ButtonLink>
-      )}
-      <Menu
-        align="end"
-        trigger={
-          <Button
-            size="icon"
-            data-backup-actions=""
-            aria-label={`Actions for ${item.name}`}
-            className="shrink-0"
-            tone="neutral"
-          >
-            <Ellipsis />
-          </Button>
-        }
-      >
-        <ActionItems
-          items={[
-            ...(automatic
-              ? [
-                  {
-                    key: 'download',
-                    label: 'Download',
-                    icon: <Download />,
-                    onSelect: () => window.location.assign(href),
-                  },
-                ]
-              : [
-                  {
-                    key: 'preview',
-                    label: 'Import…',
-                    icon: <FileInput />,
-                    disabled: locked,
-                    reason: lockedReason,
-                    // The preview's title takes focus.
-                    takesFocus: true,
-                    onSelect: onPreview,
-                  },
-                ]),
-            {
-              key: 'delete',
-              label: 'Delete…',
-              icon: <Trash2 />,
-              disabled: locked,
-              reason: lockedReason,
-              onSelect: onDelete,
-            },
-          ]}
-        />
-      </Menu>
-    </>
-  );
+  const questions = {
+    restore: {
+      title: 'UAM puts this data in the place of its projects, threads and settings, then restarts.',
+      text: <p>The current data is backed up first.</p>,
+      act: onRestore,
+      word: 'Restore',
+    },
+    delete: {
+      title: 'The file will be deleted from this server.',
+      text: <p>Copies that you downloaded stay.</p>,
+      act: onDelete,
+      word: 'Delete backup',
+    },
+  };
+  const question = asked && questions[asked];
   return (
     <ListItem
       data-backup-id={item.id}
-      mark={<Archive aria-hidden="true" className="text-muted" />}
-      title={<span className="block sm:truncate">{item.name}</span>}
-      // On a phone the buttons go under the name, so it has the line.
-      actions={phone ? undefined : buttons}
+      title={when}
+      cells={
+        <>
+          <ListCell>{item.secrets === 'encrypted' && 'With keys and tokens'}</ListCell>
+          <ListCell numeric width="s">
+            {backupSize(item.size)}
+          </ListCell>
+        </>
+      }
+      question={
+        question && {
+          title: question.title,
+          text: question.text,
+          onKeep: () => onAsk(null),
+          actions: (
+            <Button variant="destructive" onClick={question.act}>
+              {question.word}
+            </Button>
+          ),
+        }
+      }
+      actions={
+        <>
+          {automatic ? (
+            <Button
+              variant="secondary"
+              size="sm"
+              aria-label={`Restore ${item.name}`}
+              disabled={jobRunning}
+              onClick={() => onAsk('restore')}
+            >
+              Restore…
+            </Button>
+          ) : (
+            <ButtonLink
+              href={href}
+              download={item.name}
+              aria-label={`Download ${item.name}`}
+              variant={fresh ? 'primary' : 'secondary'}
+              size="small"
+            >
+              Download
+            </ButtonLink>
+          )}
+          <Menu
+            align="end"
+            trigger={
+              <Button size="icon-sm" data-backup-actions="" aria-label={`More actions for ${when}`} tone="neutral">
+                <MoreIcon />
+              </Button>
+            }
+          >
+            <ActionItems
+              items={[
+                automatic
+                  ? {
+                      key: 'download',
+                      label: 'Download',
+                      icon: <DownloadIcon />,
+                      onSelect: () => window.location.assign(href),
+                    }
+                  : {
+                      key: 'preview',
+                      label: 'Import…',
+                      icon: <UploadIcon />,
+                      disabled: locked,
+                      reason: lockedReason,
+                      // The preview's title takes focus.
+                      takesFocus: true,
+                      onSelect: onPreview,
+                    },
+                {
+                  key: 'delete',
+                  label: 'Delete…',
+                  icon: <TrashIcon />,
+                  disabled: locked,
+                  reason: lockedReason,
+                  takesFocus: true,
+                  onSelect: () => onAsk('delete'),
+                },
+              ]}
+            />
+          </Menu>
+        </>
+      }
     >
-      {details.join(' · ')}
-      {phone && <div className="flex justify-end gap-1.5 pt-1.5">{buttons}</div>}
+      {automatic ? 'Automatic, before the import' : <Mono>{item.name}</Mono>}
     </ListItem>
   );
 }

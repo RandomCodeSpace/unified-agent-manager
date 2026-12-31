@@ -1,14 +1,17 @@
+// Projects and worktrees: the worktrees of the threads with what removing each one loses, the branches without one, and
+// where new worktrees go.
 import {
-  Code,
-  ConfirmDialog,
-  Heading as NdHeading,
+  AlertIcon,
+  GitBranchIcon,
+  Dot,
+  Link,
   List,
+  ListCell,
   ListItem,
-  MeterKey,
-  Row as ListRow,
+  SettingGroup,
   ShareMeter,
+  Text,
 } from '@nodaic/ui';
-import { FolderOpen, TriangleAlert } from 'lucide-react';
 import { Suspense, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useApi } from '../../ApiContext';
 import {
@@ -17,7 +20,6 @@ import {
   offers,
   uncommittedRefusal,
   type CheckCommandFound,
-  type CleanResult,
   type DiskInfo,
   type KeptBranch,
   type Project,
@@ -25,67 +27,102 @@ import {
   type WorktreeEntry,
   type Worktrees,
 } from '../../api';
-import { cn } from '../../lib/cn';
-import { cleanedText, counted, percentFree, sizeText, worktreeSizeText } from '../../lib/worktrees';
-import { useApp, Note, ProjectBadge, Skeleton, dateTime, timeAgo, useMinuteTick } from '../common';
-import { Field, Row } from '../TaskDefaults';
-import { TaskList } from '../taskActions';
-import { Collapse, usePresence } from '../ui/collapse';
+import { lazyAgain } from '../../lib/lazyAgain';
+import { cleanedText, counted, diskLowText, sizeText, worktreeSizeText } from '../../lib/worktrees';
+import { Note, ProjectBadge, Skeleton, dateTime, timeAgo, useMinuteTick, useSettings } from '../common';
+import { TaskList, useTaskActions } from '../taskActions';
 import { Button } from '../ui/button';
-import { useConfirm } from '../ui/confirm';
 import { Input } from '../ui/input';
 import { Segmented } from '../ui/segmented';
 import { HelpTip } from '../ui/tooltip';
-import { SwitchRow, type AddSetting, type SearchSources, type SettingsSave } from './parts';
-import { BranchRow, WorktreeRow } from './worktree-rows';
-import { lazyAgain } from '../../lib/lazyAgain';
+import {
+  Fault,
+  GroupQuestion,
+  Mono,
+  Page,
+  Refusal,
+  RowAnswer,
+  SettingRow,
+  SwitchRow,
+  TextRow,
+  type AddSetting,
+  type SearchSources,
+  ClosedLine,
+} from './parts';
+import { useKept, useRows } from './save';
 
 const RULE =
   'Settling, archiving or deleting a thread removes its worktree. The branch UAM made for it goes too once its work is merged: at that moment, or with the check that runs every hour and also settles a thread whose work is merged. A worktree with changes not committed is kept until you remove it here. Using the thread again brings it back.';
-// A part of the page, as every Settings section: the dialog is the one raised surface, so it draws no card of its own.
-const card = 'flex flex-col px-1';
 /** While a size is still being measured, the sizes are read again this often. */
 const MEASURING_POLL_MS = 3000;
-const MB = 1024 ** 2;
-/** Floor for worktree size bar scaling so tiny/0-byte worktrees never render a full-width bar. */
-const MIN_BAR_BYTES = 10 * MB;
+/** Below it, the largest worktree has no line over the complete width. */
+const MIN_BAR_BYTES = 10 * 1024 ** 2;
 
-/**
- * Settings → Projects & worktrees (mock C, "storage first"): the folders new projects and worktrees go in, the disk
- * with its 10% line, the Thread worktrees biggest first with what removing each would lose, and the ones settling
- * removed on its own. `projectFolder` is the default project location's field, shown first in Folders; `branches` is
- * where new threads start, the branch prefix field (BranchPrefixField) and the switch for the remote, shown in Branches; each Project's setup command follows (SetupCard), and
- * `checkGate` says the Check gate is on in Features, which shows each Project's check command (CheckGateCard).
- */
-export function WorktreesSettings({
-  projectFolder,
-  branches,
-  checkGate = false,
-}: Readonly<{
-  projectFolder?: ReactNode;
-  branches?: ReactNode;
-  checkGate?: boolean;
-}>) {
+export function searchWorktrees(add: AddSetting, { settings }: SearchSources) {
+  add('worktrees', 'default-project-dir', 'Default project location', 'folder directory home path');
+  add(
+    'worktrees',
+    'threads-in-folder',
+    'New threads start in',
+    'place folder worktree branch origin default checkout',
+    settings.threads_in_folder ? 'Project folder' : 'New worktree',
+    ['New worktree', 'Project folder'],
+  );
+  add('worktrees', 'branch-prefix', 'Branch prefix', 'branch name');
+  const remote = 'clean up origin github gitlab push';
+  add(
+    'worktrees',
+    'delete-remote-branches',
+    'Delete merged branches on the remote too',
+    remote,
+    !settings.keep_remote_branches,
+  );
+  const setup = 'worktree setup install dependencies ports .worktreeinclude';
+  add('worktrees', 'setup-commands', 'Setup command of each project', setup);
+  if (settings.check_gate)
+    add('worktrees', 'check-commands', 'Check command of each project', 'check gate commands tests');
+}
+
+type Entry = WorktreeEntry | KeptBranch;
+const isWorktree = (entry: Entry): entry is WorktreeEntry => 'path' in entry;
+const keyOf = (entry: Entry) => (isWorktree(entry) ? entry.path : `${entry.project_id}:${entry.branch}`);
+/** The clean-up takes it. */
+const isMerged = (entry: Entry) => !!entry.kept?.startsWith('merged');
+const nameOf = (entry: Entry) => entry.branch || (isWorktree(entry) ? entry.path : '');
+
+/** A row that is gone keeps its place, and says so, until the page closes. */
+interface Gone {
+  entry: Entry;
+  at: number;
+  text: string;
+}
+
+/** The rows of the service, with those that went away at their old places. */
+function withGone<T extends Entry>(rows: T[], gone: Gone[]): (T | Gone)[] {
+  const all: (T | Gone)[] = [...rows];
+  for (const one of gone) if (!rows.some((row) => keyOf(row) === keyOf(one.entry))) all.splice(one.at, 0, one);
+  return all;
+}
+
+/** What is asked at the moment: about one row, or about the clean-up. */
+type Asked = { key: string; uncommitted?: Uncommitted } | null;
+const CLEAN = 'clean-up';
+
+export function WorktreesPage() {
   const api = useApi();
   const [list, setList] = useState<Worktrees | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const mounted = useRef(true);
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
   const load = useCallback(
     (sizes = false) =>
       api.worktrees(sizes).then(
-        (l) => {
-          if (!mounted.current) return;
-          setList(l);
+        (next) => {
+          setList(next);
           setError(null);
+          return next;
         },
         (e: unknown) => {
-          if (mounted.current) setError(describeError(e));
+          setError(describeError(e));
+          return null;
         },
       ),
     [api],
@@ -96,74 +133,702 @@ export function WorktreesSettings({
   const measuring = !!list?.worktrees.some((w) => w.size_bytes === undefined);
   useEffect(() => {
     if (!measuring) return;
-    let active = true;
-    let timer: number | undefined;
-    const schedule = () => {
-      timer = window.setTimeout(() => {
-        void load(true).finally(() => {
-          if (active) schedule();
-        });
-      }, MEASURING_POLL_MS);
+    let timer = 0;
+    let over = false;
+    const next = () => {
+      timer = window.setTimeout(() => void load(true).finally(() => over || next()), MEASURING_POLL_MS);
     };
-    schedule();
+    next();
     return () => {
-      active = false;
+      over = true;
       window.clearTimeout(timer);
     };
   }, [measuring, load]);
-  if (!list)
-    return error ? (
-      <Note tone="error" role="alert">
-        Could not read the worktrees: {error}
-      </Note>
-    ) : (
-      <Skeleton label="Reading the worktrees…" rows={3} />
+  return (
+    <Page tools={list?.disk && <DiskSpace disk={list.disk} worktrees={sum(list)} />}>
+      {error && (
+        <Fault
+          tone="danger"
+          role="alert"
+          title="The worktrees could not be read"
+          action={
+            <Button size="sm" variant="secondary" onClick={() => void load()}>
+              Try again
+            </Button>
+          }
+        >
+          {error}
+        </Fault>
+      )}
+      {list && <Lists list={list} measuring={measuring} onChanged={load} />}
+      {!list && !error && <Skeleton label="Reading the worktrees…" rows={3} />}
+      <NewWorktrees list={list} />
+    </Page>
+  );
+}
+
+const sum = (list: Worktrees) => list.worktrees.reduce((n, w) => n + (w.size_bytes ?? 0), 0);
+
+/** How much of the disk is free, and the mark from which UAM warns. */
+function DiskSpace({ disk, worktrees }: Readonly<{ disk: DiskInfo; worktrees: number }>) {
+  const other = Math.max(0, disk.total_bytes - disk.free_bytes - worktrees);
+  const words = `${sizeText(disk.free_bytes)} of ${sizeText(disk.total_bytes)} free`;
+  return (
+    <Text
+      as="span"
+      size="s"
+      tone={disk.low ? 'attention' : 'neutral'}
+      className="flex items-center gap-2.5 whitespace-nowrap tabular-nums"
+      title={diskLowText(disk) || `UAM warns below 10% free. The worktrees take ${sizeText(worktrees)}.`}
+    >
+      <ShareMeter
+        className="w-30"
+        label="Disk"
+        valueText={`Worktrees ${sizeText(worktrees)}, everything else ${sizeText(other)}, free ${sizeText(disk.free_bytes)}`}
+        parts={[
+          { label: 'Everything else', value: other, tone: 'neutral' },
+          { label: 'UAM worktrees', value: worktrees, tone: 'neutral' },
+          { label: 'Free', value: disk.free_bytes, ...(disk.low ? { tone: 'attention' } : { free: true }) },
+        ]}
+        limit={disk.total_bytes * 0.9}
+      />
+      {disk.low && <AlertIcon className="size-4" />}
+      {disk.low ? `Only ${words}` : words}
+    </Text>
+  );
+}
+
+function Lists({
+  list,
+  measuring,
+  onChanged,
+}: Readonly<{ list: Worktrees; measuring: boolean; onChanged: () => Promise<Worktrees | null> }>) {
+  const api = useApi();
+  const onOrigin = !useSettings().keep_remote_branches;
+  const [asked, setAsked] = useState<Asked>(null);
+  /** The row whose request is on its way. */
+  const [busy, setBusy] = useState<string | null>(null);
+  const [gone, setGone] = useState<Gone[]>([]);
+  const [failed, setFailed] = useState<{ key: string; text: string; again: () => void } | null>(null);
+  const [cleaned, setCleaned] = useState<string | null>(null);
+  const branches = list.branches ?? [];
+  const worktreeRows = withGone(
+    list.worktrees,
+    gone.filter((g) => isWorktree(g.entry)),
+  );
+  const branchRows = withGone(
+    branches,
+    gone.filter((g) => !isWorktree(g.entry)),
+  );
+  const largest = Math.max(MIN_BAR_BYTES, ...list.worktrees.map((w) => w.size_bytes ?? 0));
+  const total = sum(list);
+  const off = !!asked || !!busy;
+
+  /** Does `work`, then says at the places of `rows` which of them are gone. */
+  async function run(key: string, rows: Entry[], work: () => Promise<unknown>, text: (entry: Entry) => string) {
+    setAsked(null);
+    setFailed(null);
+    setBusy(key);
+    try {
+      await work();
+    } catch (e) {
+      setBusy(null);
+      throw e;
+    }
+    const places = rows.map((entry) => {
+      const all: (Entry | Gone)[] = isWorktree(entry) ? worktreeRows : branchRows;
+      return { entry, at: all.indexOf(entry), text: text(entry) };
+    });
+    const next = await onChanged();
+    const left = new Set([...(next?.worktrees ?? []), ...(next?.branches ?? [])].map(keyOf));
+    setGone((was) => [...was, ...places.filter((p) => !left.has(keyOf(p.entry))).sort((a, b) => a.at - b.at)]);
+    setBusy(null);
+  }
+  const fail = (key: string, again: () => void) => (e: unknown) => setFailed({ key, text: describeError(e), again });
+
+  function remove(w: WorktreeEntry, force = false) {
+    const freed = w.size_bytes ? `Removed, ${worktreeSizeText(w.size_bytes)} freed.` : 'Removed.';
+    run(
+      w.path,
+      [w],
+      () => api.removeWorktree(w.path, force),
+      () => (w.branch ? `${freed} The branch stays.` : freed),
+    ).catch((e: unknown) => {
+      // The service names what would be lost, as it is now.
+      const uncommitted = force ? null : uncommittedRefusal(e);
+      if (uncommitted) setAsked({ key: w.path, uncommitted });
+      else fail(w.path, () => remove(w, force))(e);
+    });
+  }
+  function removeBranch(b: KeptBranch) {
+    const text = b.pushed ? 'Deleted. The copy on origin stays.' : 'Deleted.';
+    run(
+      keyOf(b),
+      [b],
+      () => api.removeBranch(b),
+      () => text,
+    ).catch(fail(keyOf(b), () => removeBranch(b)));
+  }
+  const merged = [...list.worktrees, ...branches].filter(isMerged);
+  function clean() {
+    setCleaned(null);
+    run(
+      CLEAN,
+      merged,
+      async () => setCleaned(cleanedText(await api.cleanMerged())),
+      (entry) => (isWorktree(entry) ? 'Removed' : 'Merged and deleted'),
+    ).catch(fail(CLEAN, clean));
+  }
+
+  const row = (entry: Entry | Gone) => {
+    if ('entry' in entry) return <GoneRow key={keyOf(entry.entry)} {...entry} />;
+    const key = keyOf(entry);
+    const mine = asked?.key === key ? asked : null;
+    return (
+      <EntryRow
+        key={key}
+        entry={entry}
+        largest={largest}
+        off={off}
+        waits={busy === key}
+        asked={mine}
+        failed={failed?.key === key ? failed : null}
+        onAsk={() => (isWorktree(entry) ? remove(entry) : setAsked({ key }))}
+        onKeep={() => setAsked(null)}
+        onRemove={() => (isWorktree(entry) ? remove(entry, true) : removeBranch(entry))}
+      />
     );
-  const total = list.worktrees.reduce((n, w) => n + (w.size_bytes ?? 0), 0);
+  };
   return (
     <>
-      <FolderCard list={list} projectFolder={projectFolder} />
-      {branches && (
-        <section aria-labelledby="worktrees-branches-title" className={cn(card, 'gap-4')}>
-          <NdHeading level={2} size="m" id="worktrees-branches-title">
-            Branches
-          </NdHeading>
-          {branches}
-        </section>
+      <SettingGroup
+        title="Worktrees"
+        detail={
+          <>
+            {list.worktrees.length > 0 &&
+              `${list.worktrees.length}, together ${measuring ? 'at least ' : ''}${worktreeSizeText(total)}. The largest one first. `}
+            <HelpTip label="Worktrees" id="worktrees-help">
+              {RULE}
+            </HelpTip>
+          </>
+        }
+        aside={
+          (list.worktrees.length > 0 || branches.length > 0) && (
+            <Button
+              size="sm"
+              variant="secondary"
+              loading={busy === CLEAN}
+              disabled={off}
+              onClick={() => setAsked({ key: CLEAN })}
+            >
+              Clean up merged…
+            </Button>
+          )
+        }
+      >
+        {asked?.key === CLEAN && (
+          <CleanQuestion
+            list={list}
+            merged={merged}
+            onOrigin={onOrigin}
+            onClean={clean}
+            onKeep={() => setAsked(null)}
+          />
+        )}
+        <div role="status">{cleaned && <Note className="py-2">{cleaned}</Note>}</div>
+        {failed?.key === CLEAN && <Refusal {...failed} />}
+        {worktreeRows.length ? (
+          <List columns aria-label="Worktrees">
+            {worktreeRows.map(row)}
+          </List>
+        ) : (
+          <Note className="py-2">No worktrees. A thread that starts in a new worktree is listed here.</Note>
+        )}
+      </SettingGroup>
+      {branchRows.length > 0 && (
+        <SettingGroup
+          title="Branches without a worktree"
+          detail={`${branches.length ? `${branches.length}, all made by UAM.` : 'None.'}${
+            list.remote?.deleted
+              ? ` The last clean-up deleted ${counted(list.remote.deleted, 'merged branch', 'merged branches')} on origin.`
+              : ''
+          }`}
+        >
+          <List columns aria-label="Branches without a worktree">
+            {branchRows.map(row)}
+          </List>
+        </SettingGroup>
       )}
-      <SetupCard />
-      {checkGate && <CheckGateCard />}
-      {list.disk && <DiskCard disk={list.disk} worktrees={total} />}
-      <WorktreeList list={list} total={total} measuring={measuring} onChanged={() => load()} />
-      {list.removed.length > 0 && <RemovedCard list={list} />}
-      {error && (
-        <Note tone="error" role="alert">
-          {error}
-        </Note>
-      )}
+      <Facts list={list} />
     </>
   );
 }
 
+/** What the clean-up takes and what it leaves, before it runs. */
+function CleanQuestion({
+  list,
+  merged,
+  onOrigin,
+  onClean,
+  onKeep,
+}: Readonly<{ list: Worktrees; merged: Entry[]; onOrigin: boolean; onClean: () => void; onKeep: () => void }>) {
+  const branches = list.branches ?? [];
+  const some = (n: number, m: number) =>
+    [n && counted(n, 'branch', 'branches'), m && counted(m, 'worktree')].filter(Boolean).join(' and ');
+  const mergedTrees = merged.filter(isWorktree).length;
+  const going = some(merged.length - mergedTrees, mergedTrees);
+  const stays = some(branches.length - (merged.length - mergedTrees), list.worktrees.length - mergedTrees);
+  const origin = onOrigin && merged.some((entry) => isWorktree(entry) || entry.pushed);
+  const refused = list.remote?.refused ?? [];
+  return (
+    <GroupQuestion
+      name="Clean up merged"
+      title={
+        merged.length
+          ? `${going} ${merged.length === 1 ? 'goes' : 'go'}${origin ? ', here and on origin' : ''}:`
+          : 'UAM knows of nothing that is merged now.'
+      }
+      text={
+        <>
+          {merged.length > 0 && (
+            <ul>
+              {merged.map((entry) => (
+                <li key={keyOf(entry)}>
+                  <Mono>{nameOf(entry)}</Mono>
+                </li>
+              ))}
+            </ul>
+          )}
+          <p>
+            {merged.length
+              ? `${merged.length === 1 ? 'It is' : 'They are'} merged, so no commit is lost. `
+              : 'It looks once more, and removes what is merged by then. '}
+            {stays && `${stays} ${stays.startsWith('1 ') && !stays.includes(' and ') ? 'stays' : 'stay'}. `}
+            {onOrigin &&
+              refused.length > 0 &&
+              `UAM also tries ${counted(refused.length, 'branch', 'branches')} again that origin kept.`}
+          </p>
+        </>
+      }
+      actions={
+        <Button variant={merged.length ? 'destructive' : 'primary'} onClick={onClean}>
+          {merged.length ? `Delete ${going}` : 'Look and clean up'}
+        </Button>
+      }
+      onKeep={onKeep}
+    />
+  );
+}
+
+const STAGE = { active: '', settled: 'settled', archived: 'archived' } as const;
+
+/** The thread's name, which opens it, over the branch. */
+function useEntryText(entry: Entry) {
+  const { projects } = useContext(TaskList);
+  const actions = useTaskActions();
+  const project = projects.find((p) => p.id === entry.project_id);
+  const { task_id, thread } = entry;
+  return {
+    mark: project ? <ProjectBadge badge={project.badge} /> : <GitBranchIcon />,
+    title: task_id ? (
+      <Link quiet onClick={() => actions.select(task_id)}>
+        {thread || 'New thread'}
+      </Link>
+    ) : (
+      'No thread'
+    ),
+    text: (
+      <>
+        <Mono>{nameOf(entry)}</Mono>
+        {entry.stage && STAGE[entry.stage] && <span className="pl-2">{STAGE[entry.stage]}</span>}
+      </>
+    ),
+  };
+}
+
+/** What removing it loses, a line for each kind, in words. */
+function losses(entry: Entry): string[] {
+  if (!isWorktree(entry)) return entry.commits ? [`${counted(entry.commits, 'commit')} only here`] : [];
+  return [
+    entry.uncommitted && `${counted(entry.uncommitted, 'file')} not committed`,
+    entry.unpushed && `${counted(entry.unpushed, 'commit')} not pushed`,
+  ].filter((line): line is string => !!line);
+}
+
+/** Why the clean-up leaves it, in the words of the service, unless a loss says it already. */
+function reason({ kept }: Entry): string {
+  if (!kept || kept.endsWith('not committed')) return '';
+  return kept
+    .split(': ')
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join('. ');
+}
+
+function EntryRow({
+  entry,
+  largest,
+  off,
+  waits,
+  asked,
+  failed,
+  onAsk,
+  onKeep,
+  onRemove,
+}: Readonly<{
+  entry: Entry;
+  largest: number;
+  off: boolean;
+  waits: boolean;
+  asked: Asked;
+  failed: { text: string; again: () => void } | null;
+  onAsk: () => void;
+  onKeep: () => void;
+  onRemove: () => void;
+}>) {
+  const { mark, title, text } = useEntryText(entry);
+  const actions = useTaskActions();
+  const worktree = isWorktree(entry);
+  const lost = losses(entry);
+  const why = reason(entry);
+  const size = worktree ? entry.size_bytes : undefined;
+  let state: ReactNode = (
+    <>
+      {lost.map((line) => (
+        <div key={line}>{line}</div>
+      ))}
+      {why &&
+        (entry.url ? (
+          <Link href={entry.url} external>
+            {why}
+          </Link>
+        ) : (
+          <div>{why}</div>
+        ))}
+      {!lost.length && !why && 'All saved'}
+    </>
+  );
+  if (waits)
+    state = (
+      <span role="status" className="inline-flex items-center gap-1.5">
+        <Dot tone="work" />
+        {worktree ? 'Removing' : 'Deleting'}
+      </span>
+    );
+  return (
+    <ListItem
+      mark={mark}
+      title={title}
+      off={waits}
+      cells={
+        <>
+          <ListCell width="xl" tone={waits ? 'work' : lost.length ? 'attention' : undefined}>
+            {state}
+          </ListCell>
+          <ListCell numeric width="s" share={size === undefined ? undefined : size / largest}>
+            {worktree &&
+              (size === undefined ? 'Measuring…' : `${entry.size_partial ? '≥ ' : ''}${worktreeSizeText(size)}`)}
+          </ListCell>
+        </>
+      }
+      actions={
+        offers(entry, 'remove') && !waits ? (
+          <Button
+            size="sm"
+            variant="secondary"
+            aria-label={worktree ? `Remove worktree ${nameOf(entry)}` : `Delete branch ${entry.branch}`}
+            disabled={off}
+            onClick={onAsk}
+          >
+            {worktree ? 'Remove' : 'Delete'}
+          </Button>
+        ) : undefined
+      }
+      question={
+        asked && {
+          ...(worktree
+            ? worktreeQuestion(entry, asked.uncommitted ?? { total: entry.uncommitted, files: [] })
+            : branchQuestion(entry)),
+          onKeep,
+          actions: (
+            <>
+              <Button variant="destructive" onClick={onRemove}>
+                {worktree ? removeLabel(asked.uncommitted) : 'Delete branch'}
+              </Button>
+              {worktree && entry.task_id && actions.openChanges && (
+                <Button variant="secondary" onClick={() => actions.openChanges?.(entry.task_id!)}>
+                  Look at the changes
+                </Button>
+              )}
+            </>
+          ),
+        }
+      }
+    >
+      {text}
+      {failed && <Refusal {...failed} />}
+    </ListItem>
+  );
+}
+
+function GoneRow({ entry, text }: Readonly<Gone>) {
+  const words = useEntryText(entry);
+  return (
+    <ListItem
+      mark={words.mark}
+      title={words.title}
+      off
+      cells={
+        <>
+          <ListCell width="xl">{text}</ListCell>
+          <ListCell numeric width="s" />
+        </>
+      }
+    >
+      {words.text}
+    </ListItem>
+  );
+}
+
+const removeLabel = (left?: Uncommitted) =>
+  left?.total ? `Remove and lose ${left.incomplete ? 'at least ' : ''}${counted(left.total, 'file')}` : 'Remove';
+
+/** The files that removing a worktree loses, as the service read them at the press. */
+function worktreeQuestion(w: WorktreeEntry, { total, files, incomplete }: Uncommitted) {
+  const more = total - files.length;
+  return {
+    title: total
+      ? `${incomplete ? 'At least ' : ''}${counted(total, 'file is', 'files are')} not committed. ${total === 1 ? 'It' : 'They'} will be lost:`
+      : 'UAM could not read which files are not committed. They will be lost.',
+    text: (
+      <>
+        {files.length > 0 && (
+          <ul>
+            {files.map((file) => (
+              <li key={file.path}>
+                <Mono>{file.path}</Mono> <span className="text-muted">{file.status}</span>
+              </li>
+            ))}
+            {more > 0 && <li>{counted(more, 'more file')}</li>}
+          </ul>
+        )}
+        <p>
+          {w.branch &&
+            `The branch stays${w.unpushed ? `, with its ${counted(w.unpushed, 'commit that is', 'commits that are')} not pushed` : ''}. `}
+          {w.task_id && 'The thread stays too.'}
+        </p>
+      </>
+    ),
+  };
+}
+
 /**
- * Each Project's setup command, run once in each new worktree before its first message. Nothing is found or suggested
- * for it: only what the owner types here runs. A Project that can have no worktree is left out.
+ * What deleting a branch loses, by the commits that are nowhere else. What a reset or an amend took off it is only in its
+ * reflog, which goes too and is not counted.
  */
-export function SetupCard() {
+function branchQuestion(b: KeptBranch) {
+  return {
+    title: b.commits
+      ? `${counted(b.commits, 'commit is', 'commits are')} on no other branch. ${b.commits === 1 ? 'It' : 'They'} will be lost.`
+      : 'Older versions of its commits will be lost.',
+    text: (
+      <p>
+        {!b.commits &&
+          'Its commits are also on another branch or on origin. Versions from before a reset or an amend are only here. '}
+        {b.pushed ? 'The copy on origin stays.' : 'The branch is not on origin.'}
+      </p>
+    ),
+  };
+}
+
+/** Closed lines below the lists: what stays on origin and why, and what settling removed. */
+function Facts({ list }: Readonly<{ list: Worktrees }>) {
+  const { projects } = useContext(TaskList);
+  useMinuteTick();
+  const refused = list.remote?.refused ?? [];
+  const { removed } = list;
+  const freed = removed.reduce((n, r) => n + (r.size_bytes ?? 0), 0);
+  if (!refused.length && !removed.length) return null;
+  return (
+    <div>
+      {refused.length > 0 && (
+        <ClosedLine
+          title={`Stays on origin: ${counted(refused.length, 'branch', 'branches')}`}
+          holds={refused.length === 1 ? refused[0]!.branch : undefined}
+        >
+          <List compact aria-label="Stays on origin">
+            {refused.map((r) => (
+              <ListItem key={`${r.branch} ${r.reason}`} title={<Mono>{r.branch}</Mono>}>
+                {r.reason}
+              </ListItem>
+            ))}
+          </List>
+          <Note>UAM tries again at the next clean-up.</Note>
+        </ClosedLine>
+      )}
+      {removed.length > 0 && (
+        <ClosedLine
+          title={`Removed on settling: ${counted(removed.length, 'worktree')}`}
+          holds={`${freed ? `${worktreeSizeText(freed)} freed, the last one ` : 'The last one '}${timeAgo(removed[0]!.at)}`}
+        >
+          <List compact aria-label="Removed on settling">
+            {removed.map((r) => {
+              const project = projects.find((p) => p.id === r.project_id);
+              return (
+                <ListItem
+                  key={`${r.path}:${r.at}`}
+                  mark={project && <ProjectBadge badge={project.badge} />}
+                  title={r.thread || 'New thread'}
+                  actions={
+                    <time className="text-caption text-muted" dateTime={r.at} title={dateTime(r.at)}>
+                      {timeAgo(r.at)}
+                    </time>
+                  }
+                >
+                  <Mono>{r.branch}</Mono>
+                  {r.branch_removed && ' · merged, branch removed'}
+                  {r.size_bytes !== undefined && ` · ${worktreeSizeText(r.size_bytes)} freed`}
+                </ListItem>
+              );
+            })}
+          </List>
+        </ClosedLine>
+      )}
+    </div>
+  );
+}
+
+const FolderPicker = lazyAgain(() => import('../FolderPicker').then((m) => ({ default: m.FolderPicker })));
+
+/** `path` with the home folder as ~, when the default folder (<home>/.uam/worktrees) gives it away. */
+function homePath(path: string, defaultRoot?: string): string {
+  const home = defaultRoot?.endsWith('/.uam/worktrees') ? defaultRoot.slice(0, -'/.uam/worktrees'.length) : '';
+  return home && (path === home || path.startsWith(`${home}/`)) ? `~${path.slice(home.length)}` : path;
+}
+
+function NewWorktrees({ list }: Readonly<{ list: Worktrees | null }>) {
+  const settings = useSettings();
+  const { save } = useRows();
+  const prefix = settings.branch_prefix ?? DEFAULT_BRANCH_PREFIX;
+  const [browsing, setBrowsing] = useState(false);
+  const browse = useRef<HTMLButtonElement>(null);
+  const folder = settings.default_project_dir ?? '';
+  const saveFolder = (default_project_dir: string) => save('default-project-dir', { default_project_dir });
+  const closePicker = () => {
+    setBrowsing(false);
+    browse.current?.focus();
+  };
+  return (
+    <>
+      <SettingGroup title="New worktrees">
+        <SettingRow
+          id="threads-in-folder"
+          title="New threads start in"
+          help="A new worktree starts from the newest state on the remote."
+          more="It gives each thread its own copy of the repository. A project without git or without a remote always uses its folder. You can pick another place for each thread."
+        >
+          <Segmented
+            value={settings.threads_in_folder ? 'folder' : 'worktree'}
+            onValueChange={(v) => void save('threads-in-folder', { threads_in_folder: v === 'folder' })}
+            items={[
+              { value: 'worktree', label: 'New worktree' },
+              { value: 'folder', label: 'Project folder' },
+            ]}
+          />
+        </SettingRow>
+        <TextRow
+          id="branch-prefix"
+          title="Branch prefix"
+          help={
+            <>
+              New branches are named like <Mono>{prefix}fix-login</Mono>. A project can set its own.
+            </>
+          }
+          more="Empty gives no prefix. A prefix that does not end in / or - gets a /. Branches from before keep their names."
+          width="w-36"
+          field={{ code: true, placeholder: 'No prefix' }}
+          value={prefix}
+          onSave={(branch_prefix) => save('branch-prefix', { branch_prefix })}
+        />
+        <TextRow
+          id="default-project-dir"
+          title="Default project location"
+          help="Add project starts here. Empty is the home folder."
+          width="w-64"
+          field={{ code: true, placeholder: '/path/to/projects' }}
+          value={folder}
+          onSave={saveFolder}
+          beside={
+            <Button
+              ref={browse}
+              variant="secondary"
+              aria-expanded={browsing}
+              aria-controls={browsing ? 'default-project-dir-picker' : undefined}
+              onClick={() => setBrowsing(!browsing)}
+            >
+              Browse…
+            </Button>
+          }
+        />
+        {browsing && (
+          <Suspense fallback={null}>
+            <FolderPicker
+              id="default-project-dir-picker"
+              start={folder}
+              onUse={(path) => {
+                closePicker();
+                void saveFolder(path);
+              }}
+              onClose={closePicker}
+            />
+          </Suspense>
+        )}
+        {list && (
+          <SettingRow
+            id="worktree-folder"
+            title="Folder for new worktrees"
+            help={
+              <>
+                Copilot sets it with <Mono>worktreePathTemplate</Mono>. Worktrees that exist stay where they are.
+              </>
+            }
+          >
+            <Mono title={list.root}>{homePath(list.root, list.default_root)}</Mono>
+          </SettingRow>
+        )}
+        <SwitchRow
+          id="delete-remote-branches"
+          title="Delete merged branches on the remote too"
+          help="The clean-up and settling also delete the copy on origin."
+          more="UAM deletes a branch that it made once its pull or merge request is merged and nothing would be lost. The copy on origin stays when somebody pushed to it after the merge, or when an open request merges into it."
+          on={!settings.keep_remote_branches}
+          patch={(on) => ({ keep_remote_branches: !on })}
+        />
+      </SettingGroup>
+      <div>
+        <SetupCommands />
+        {settings.check_gate && <CheckCommands />}
+      </div>
+    </>
+  );
+}
+
+/** Each project's command that runs once in each new worktree. Only what the owner types here runs. */
+function SetupCommands() {
   const { projects } = useContext(TaskList);
   const rows = projects.filter((p) => !p.scratch && (p.setup_command || offers(p, 'worktree')));
   if (!rows.length) return null;
   return (
-    <section aria-labelledby="setup-commands" className={cn(card, 'gap-2')}>
-      <NdHeading level={2} size="m" id="setup-commands" tabIndex={-1}>
-        Worktree setup
-      </NdHeading>
-      <p className="text-caption text-muted">
-        A Project&apos;s command runs once in each new worktree, before the first message goes to the agent. The files
-        that <Code>.worktreeinclude</Code> names are copied first. <Code>$UAM_PORT_BASE</Code> is the first of ten ports
+    <ClosedLine
+      id="setup-commands"
+      title="Setup command of each project"
+      holds={`${rows.filter((p) => p.setup_command).length} of ${rows.length} set`}
+    >
+      <Note>
+        It runs once in each new worktree, before the first message goes to the agent. The files that{' '}
+        <Mono>.worktreeinclude</Mono> names are copied first. <Mono>$UAM_PORT_BASE</Mono> is the first of ten ports that
         the worktree has to itself.
-      </p>
-      <List aria-label="Worktree setup">
+      </Note>
+      <List dense aria-label="Setup commands">
         {rows.map((p) => (
           <CommandRow
             key={p.id}
@@ -175,16 +840,12 @@ export function SetupCard() {
           />
         ))}
       </List>
-    </section>
+    </ClosedLine>
   );
 }
 
-/**
- * The Check gate's commands (mock 1B), shown while the gate is on in Features: each Project's check command, found in
- * its files or set here with Change or Set (empty goes back to the one found). Read each time the card mounts: a
- * Project's files may have changed.
- */
-export function CheckGateCard() {
+/** The commands of the Check gate, found in each project's files or set here. A project's files can change, so they are read each time. */
+function CheckCommands() {
   const api = useApi();
   const { projects } = useContext(TaskList);
   const [found, setFound] = useState<Record<string, CheckCommandFound> | null>(null);
@@ -192,63 +853,52 @@ export function CheckGateCard() {
   useEffect(() => {
     let live = true;
     api.checkCommands().then(
-      (f) => live && (setFound(f), setError(null)),
+      (f) => live && setFound(f),
       (e: unknown) => live && setError(describeError(e)),
     );
     return () => {
       live = false;
     };
   }, [api]);
+  const rows = projects.filter((p) => !p.scratch);
+  const known = rows.filter((p) => p.check_command || found?.[p.id]).length;
+  function where(p: Project) {
+    if (p.check_command) return 'Set here';
+    const at = found?.[p.id];
+    if (at) return `Found in ${at.found_in}`;
+    return found ? 'No check command found; the gate skips this project.' : 'Looking for a check command…';
+  }
   return (
-    <section aria-labelledby="check-commands" className={cn(card, 'gap-2')}>
-      <NdHeading level={2} size="m" id="check-commands" tabIndex={-1}>
-        Check commands
-      </NdHeading>
-      <p className="text-caption text-muted">
-        The Check gate runs a Project&apos;s command after a turn that edited files, in Allow all threads only.
-      </p>
-      {error && (
+    <ClosedLine
+      id="check-commands"
+      title="Check command of each project"
+      holds={found ? `${known} of ${rows.length} known` : undefined}
+    >
+      <Note>The Check gate runs it after a turn that edited files, in Allow all threads only.</Note>
+      {error ? (
         <Note tone="error" role="alert">
           Could not look for the check commands: {error}
         </Note>
-      )}
-      {!error && (
-        <List aria-label="Check commands">
-          {projects
-            .filter((p) => !p.scratch)
-            .map((p) => (
-              <CheckCommandRow key={p.id} project={p} found={found?.[p.id]} looking={!found} />
-            ))}
+      ) : (
+        <List dense aria-label="Check commands">
+          {rows.map((p) => (
+            <CommandRow
+              key={p.id}
+              project={p}
+              kind="check"
+              own={p.check_command}
+              found={found?.[p.id]?.command}
+              where={where(p)}
+              placeholder={found?.[p.id]?.command ?? 'e.g. go test ./...'}
+            />
+          ))}
         </List>
       )}
-    </section>
+    </ClosedLine>
   );
 }
 
-/** One Project's check command: the one set here, else the one found and where. */
-function CheckCommandRow({
-  project,
-  found,
-  looking,
-}: Readonly<{ project: Project; found?: CheckCommandFound; looking: boolean }>) {
-  const own = project.check_command;
-  let where = 'No check command found; the gate skips this Project.';
-  if (own) where = 'Set here';
-  else if (found) where = `Found in ${found.found_in}`;
-  else if (looking) where = 'Looking for a check command…';
-  return (
-    <CommandRow
-      project={project}
-      kind="check"
-      own={own}
-      found={found?.command}
-      where={where}
-      placeholder={found?.command ?? 'e.g. go test ./...'}
-    />
-  );
-}
-
-/** A Project's check or setup command (`own`, else the one `found`) and `where` it comes from, with Change or Set opening its field; saved empty, it is taken away. */
+/** A project's command, its own or the one that was `found`, and `where` it comes from. Saved empty, its own one goes. */
 function CommandRow({
   project,
   kind,
@@ -265,593 +915,85 @@ function CommandRow({
   placeholder: string;
 }>) {
   const api = useApi();
-  const [draft, setDraft] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const command = own ?? found;
-  const save = (value: string) => {
-    // The found command typed back is no override: it keeps following the Project's files.
-    const next = !own && value === found ? '' : value;
-    if (next === (own ?? '')) {
-      setDraft(null);
-      return;
-    }
-    setSaving(true);
-    api
-      .updateProject(project.id, kind === 'check' ? { check_command: next } : { setup_command: next })
-      .then(
-        () => {
-          setDraft(null);
-          setError(null);
-        },
-        (e: unknown) => setError(describeError(e)),
-      )
-      .finally(() => setSaving(false));
-  };
-  const fieldId = `${kind}-command-${project.id}`;
+  const id = `${kind}-command-${project.id}`;
+  const [draft, setDraft] = useKept<string | null>(id, null);
+  const { run, waits } = useRows();
   const input = useRef<HTMLInputElement>(null);
-  const editing = draft !== null;
-  // Change or Set opened the field to type in.
-  useEffect(() => {
-    if (editing) input.current?.focus();
-  }, [editing]);
+  const button = useRef<HTMLButtonElement>(null);
+  const command = own ?? found;
+  const send = (value: string) =>
+    run(id, () =>
+      api.updateProject(project.id, kind === 'check' ? { check_command: value } : { setup_command: value }),
+    );
+  function close() {
+    setDraft(null);
+    requestAnimationFrame(() => button.current?.focus());
+  }
+  function submit(value: string) {
+    // The found command typed back is no override: it keeps following the project's files.
+    const next = !own && value === found ? '' : value;
+    if (next === (own ?? '')) close();
+    else void send(next).then((ok) => ok && close());
+  }
+  if (draft === null)
+    return (
+      <ListItem
+        title={project.name}
+        actions={
+          <>
+            {command && <Mono cut>{command}</Mono>}
+            <Button
+              ref={button}
+              size="sm"
+              variant="secondary"
+              aria-label={`${command ? 'Change' : 'Set'} the ${kind} command of ${project.name}`}
+              onClick={() => {
+                setDraft(command ?? '');
+                requestAnimationFrame(() => input.current?.focus());
+              }}
+            >
+              {command ? 'Change' : 'Set'}
+            </Button>
+          </>
+        }
+      >
+        {where}
+      </ListItem>
+    );
   return (
     <ListItem
       title={project.name}
       actions={
-        draft === null ? (
-          <>
-            {command && <code className="truncate font-mono text-caption text-ink">{command}</code>}
-            <Button
-              size="sm"
-              flush="end"
-              tone="info"
-              aria-label={`${command ? 'Change' : 'Set'} the ${kind} command of ${project.name}`}
-              onClick={() => setDraft(command ?? '')}
-            >
-              <span className="font-medium">{command ? 'Change' : 'Set'}</span>
-            </Button>
-          </>
-        ) : (
-          <form
-            className="flex min-w-0 flex-wrap items-center gap-2"
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (!saving) save(draft.trim());
-            }}
-          >
-            <Input
-              id={fieldId}
-              aria-label={`${kind === 'check' ? 'Check' : 'Setup'} command of ${project.name}`}
-              className="w-64 min-w-0"
-              code
-              spellCheck={false}
-              autoComplete="off"
-              ref={input}
-              placeholder={placeholder}
-              value={draft}
-              readOnly={saving}
-              onChange={(e) => setDraft(e.target.value)}
-            />
-            <Button type="submit" variant="primary" size="sm" disabled={saving}>
-              Save
-            </Button>
-            <Button type="button" variant="ghost" size="sm" onClick={() => setDraft(null)}>
-              Cancel
-            </Button>
-          </form>
-        )
-      }
-    >
-      {where}
-      {error && (
-        <Note tone="error" role="alert">
-          {error}
-        </Note>
-      )}
-    </ListItem>
-  );
-}
-
-/** The prefix of the branches new Threads get: typed, saved with Save or Enter, '' for none. A refused draft stays for retry. */
-export function BranchPrefixField({
-  prefix,
-  saving,
-  onSave,
-}: Readonly<{ prefix: string; saving: boolean; onSave: (prefix: string) => Promise<boolean> }>) {
-  const [draft, setDraft] = useState<string | null>(null);
-  // The draft the service refused, marked until it changes.
-  const [refused, setRefused] = useState(false);
-  const value = draft ?? prefix;
-  const changed = value.trim() !== prefix;
-  return (
-    <form
-      className="flex flex-col gap-2"
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (!saving && changed)
-          void onSave(value.trim()).then((saved) => {
-            setRefused(!saved);
-            if (saved) setDraft(null);
-          });
-      }}
-    >
-      <Field
-        id="branch-prefix"
-        label="Branch prefix"
-        hintVisible
-        hint={`New branches are named like ${prefix}fix-login. Leave empty for no prefix; a prefix not ending in / or - gets a /. A project can set its own in Edit project. Branches made before keep their names.`}
-      >
-        <div className="flex flex-wrap items-center gap-2">
+        <form
+          className="flex min-w-0 flex-wrap items-center gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!waits(id)) submit(draft.trim());
+          }}
+        >
           <Input
-            id="branch-prefix"
-            className="min-w-0 flex-1 basis-48"
+            ref={input}
+            aria-label={`${kind === 'check' ? 'Check' : 'Setup'} command of ${project.name}`}
+            className="w-64 min-w-0"
             code
             spellCheck={false}
             autoComplete="off"
-            placeholder="No prefix"
-            aria-describedby="branch-prefix-hint"
-            aria-invalid={refused || undefined}
-            value={value}
-            readOnly={saving}
-            onChange={(e) => {
-              setDraft(e.target.value);
-              setRefused(false);
-            }}
+            placeholder={placeholder}
+            value={draft}
+            readOnly={waits(id)}
+            onChange={(e) => setDraft(e.target.value)}
           />
-          <Button type="submit" variant="primary" disabled={saving || !changed}>
+          <Button type="submit" size="sm" variant="primary" loading={waits(id)}>
             Save
           </Button>
-        </div>
-      </Field>
-    </form>
-  );
-}
-
-/** The disk: free of total, a bar of everything else, the worktrees and free space, and the 10% line. */
-function DiskCard({ disk, worktrees }: Readonly<{ disk: DiskInfo; worktrees: number }>) {
-  const other = Math.max(0, disk.total_bytes - disk.free_bytes - worktrees);
-  const part = (label: string, value: number) => ({ label, value, valueText: sizeText(value) });
-  const used = { ...part('UAM worktrees', worktrees), tone: 'info' as const };
-  const rest = { ...part('Everything else', other), tone: 'neutral' as const };
-  const free = { label: 'Free', value: disk.free_bytes, ...(disk.low ? { tone: 'warning' as const } : { free: true }) };
-  return (
-    <section aria-labelledby="worktrees-disk-title" className={cn(card, 'gap-3')}>
-      <div className="flex flex-wrap items-baseline gap-x-3">
-        <NdHeading level={2} size="m" id="worktrees-disk-title">
-          Disk
-        </NdHeading>
-        <span className={cn('flex items-center gap-1.5 text-ui tabular-nums', disk.low ? 'text-warning' : 'text-body')}>
-          {disk.low && <TriangleAlert aria-hidden="true" className="size-4 self-center" />}
-          <span className="font-medium">{sizeText(disk.free_bytes)} free</span> of {sizeText(disk.total_bytes)} ·{' '}
-          {percentFree(disk)}%{disk.low && <span className="font-medium">· below 10%</span>}
-        </span>
-      </div>
-      {/* The mark is the 10% line: the warning starts once free space falls right of it. */}
-      <ShareMeter
-        label="Disk"
-        valueText={`Worktrees ${sizeText(worktrees)}, everything else ${sizeText(other)}, free ${sizeText(disk.free_bytes)}`}
-        parts={[rest, used, free]}
-        limit={disk.total_bytes * 0.9}
-        limitText="10% free"
-      />
-      <MeterKey parts={[used, rest, free]} />
-    </section>
-  );
-}
-
-/** What of the list is being confirmed: a worktree with files that would be lost, or a branch nothing proves merged. */
-type Asked =
-  | { worktree: WorktreeEntry; uncommitted: Uncommitted; branch?: undefined }
-  | { branch: KeptBranch; worktree?: undefined };
-
-/** The worktrees biggest first, then the branches UAM made that have no folder, each with why it stays, and one clean-up of all that is merged. */
-function WorktreeList({
-  list,
-  total,
-  measuring,
-  onChanged,
-}: Readonly<{ list: Worktrees; total: number; measuring: boolean; onChanged: () => Promise<void> }>) {
-  const api = useApi();
-  const { projects } = useContext(TaskList);
-  const onRemote = !useApp().settings.keep_remote_branches;
-  const confirm = useConfirm<Asked>();
-  const [busy, setBusy] = useState<'one' | 'all' | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [cleaned, setCleaned] = useState<CleanResult | null>(null);
-  const branches = list.branches ?? [];
-  const none = !list.worktrees.length && !branches.length;
-  const largest = Math.max(MIN_BAR_BYTES, ...list.worktrees.map((w) => w.size_bytes ?? 0));
-  // What it did is said once the list shows it.
-  const run = async (what: 'one' | 'all', work: () => Promise<CleanResult | void>) => {
-    setBusy(what);
-    setError(null);
-    setCleaned(null);
-    let done: CleanResult | void = undefined;
-    let ok = true;
-    try {
-      done = await work();
-    } catch (e) {
-      ok = false;
-      setError(describeError(e));
-    }
-    await onChanged();
-    setBusy(null);
-    if (done) setCleaned(done);
-    return ok;
-  };
-  const remove = (w: WorktreeEntry, force: boolean) =>
-    run('one', async () => {
-      try {
-        await api.removeWorktree(w.path, force);
-        confirm.close();
-      } catch (e) {
-        // The service names what would be lost, as it is now.
-        const uncommitted = uncommittedRefusal(e);
-        if (!uncommitted || force) throw e;
-        confirm.ask({ worktree: { ...w, uncommitted: uncommitted.total }, uncommitted });
-      }
-    });
-  const removeBranch = (b: KeptBranch) => run('one', () => api.removeBranch(b));
-  const projectOf = (id?: string) => projects.find((p) => p.id === id);
-  const { worktree, branch } = confirm.target ?? {};
-  return (
-    <section aria-labelledby="worktrees-title" className={cn(card, 'gap-2')}>
-      {/* On a phone the button is a row of its own: 18px below, the 44px that it and the help above react on just meet. */}
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 pointer-coarse:gap-y-4.5">
-        <div className="flex shrink-0 items-center gap-1">
-          <NdHeading level={2} size="m" id="worktrees-title">
-            Worktrees and branches
-          </NdHeading>
-          <HelpTip label="Worktrees and branches" id="worktrees-help">
-            {RULE}
-          </HelpTip>
-        </div>
-        {!none && (
-          <div className="ml-auto flex flex-wrap items-center gap-x-3 gap-y-2">
-            <span className="text-ui text-body tabular-nums">
-              {[
-                list.worktrees.length > 0 &&
-                  `${counted(list.worktrees.length, 'worktree')} · ${measuring ? '≥ ' : ''}${worktreeSizeText(total)}`,
-                branches.length > 0 && counted(branches.length, 'other branch', 'other branches'),
-              ]
-                .filter(Boolean)
-                .join(' · ')}
-            </span>
-            <Button
-              size="sm"
-              flush="end"
-              // On a phone it has a line of its own, and its words start at the edge.
-              className="max-sm:-ml-2.5"
-              disabled={busy !== null}
-              onClick={() => void run('all', () => api.cleanMerged())}
-            >
-              <span className="font-medium">
-                {busy === 'all' ? 'Cleaning up…' : onRemote ? 'Clean up merged, also on origin' : 'Clean up merged'}
-              </span>
-            </Button>
-          </div>
-        )}
-      </div>
-      <div role="status">{cleaned && <Note>{cleanedText(cleaned)}</Note>}</div>
-      {error && (
-        <Note tone="error" role="alert">
-          {error}
-        </Note>
-      )}
-      <RemoteBranches remote={list.remote} />
-      {none ? (
-        <Note>No worktrees. A thread started in a new worktree is listed here.</Note>
-      ) : (
-        <ul aria-label="Worktrees and branches" className="flex flex-col gap-0.5">
-          {list.worktrees.map((w) => (
-            <WorktreeRow
-              key={w.path}
-              w={w}
-              project={projectOf(w.project_id)}
-              largest={largest}
-              busy={busy !== null}
-              asked={confirm.props.open && worktree?.path === w.path}
-              onRemove={() => void remove(w, false)}
-            />
-          ))}
-          {branches.map((b) => (
-            <BranchRow
-              key={`${b.project_id}:${b.branch}`}
-              b={b}
-              project={projectOf(b.project_id)}
-              busy={busy !== null}
-              asked={confirm.props.open && branch?.project_id === b.project_id && branch.branch === b.branch}
-              onDelete={() => confirm.ask({ branch: b })}
-            />
-          ))}
-        </ul>
-      )}
-      <ConfirmDialog
-        {...confirm.props}
-        title={branch ? 'Delete this branch?' : 'Remove this worktree?'}
-        description={branch ? branchLoss(branch) : worktree && worktreeLoss(worktree)}
-        confirmLabel={branch ? 'Delete branch' : 'Remove worktree'}
-        variant="danger"
-        errorText={error ?? undefined}
-        onConfirm={async () => {
-          // A worktree that could not be removed leaves the question open, with the reason.
-          if (worktree && !(await remove(worktree, true))) throw new Error('not removed');
-          if (branch) await removeBranch(branch);
-        }}
-      >
-        {(branch ?? worktree)?.branch && (
-          <p className="text-caption text-muted">
-            Branch <Code>{(branch ?? worktree)?.branch}</Code>
-            {worktree &&
-              ` stays${worktree.unpushed ? `, with ${counted(worktree.unpushed, 'commit')} not pushed` : ''}.`}
-            {branch && (branch.pushed ? ' stays on origin.' : ' is not on origin.')}
-          </p>
-        )}
-      </ConfirmDialog>
-    </section>
-  );
-}
-
-const worktreeLoss = (w: WorktreeEntry) =>
-  `${w.uncommitted} ${w.uncommitted === 1 ? 'file is' : 'files are'} not committed and will be lost.`;
-
-/**
- * What deleting an unproven branch loses, by the commits that are nowhere else. What a reset or an amend took off it is
- * only in its reflog, which goes too and is not counted.
- */
-const branchLoss = (b: KeptBranch) =>
-  b.commits
-    ? `${b.commits} ${b.commits === 1 ? 'commit is' : 'commits are'} on no other branch and will be lost.`
-    : 'Its commits are also on another branch or on origin. Older versions of them, from before a reset or an amend, are lost.';
-
-/** What UAM did with the copies on origin, and the ones that stay there, by the reason. */
-function RemoteBranches({ remote }: Readonly<{ remote?: Worktrees['remote'] }>) {
-  if (!remote) return null;
-  const reasons = new Map<string, string[]>();
-  for (const r of remote.refused ?? []) reasons.set(r.reason, [...(reasons.get(r.reason) ?? []), r.branch]);
-  return (
-    <>
-      {remote.deleted > 0 && (
-        <Note>UAM also deleted {counted(remote.deleted, 'merged branch', 'merged branches')} on origin.</Note>
-      )}
-      {[...reasons].map(([reason, branches]) => (
-        <Note key={reason}>
-          {branches.length === 1 ? `${branches[0]} stays` : `${branches.length} branches stay`} on origin: “{reason}”
-          UAM tries again when you choose the clean-up.
-        </Note>
-      ))}
-    </>
-  );
-}
-
-/** The worktrees settling removed on its own, newest first, faded: proof the cleanup runs. */
-function RemovedCard({ list }: Readonly<{ list: Worktrees }>) {
-  const { projects } = useContext(TaskList);
-  useMinuteTick();
-  return (
-    <section aria-labelledby="worktrees-removed-title" className={cn(card, 'gap-2')}>
-      <div className="flex items-center gap-1">
-        <NdHeading level={2} size="m" id="worktrees-removed-title">
-          Removed on settling
-        </NdHeading>
-        <HelpTip label="Removed on settling" id="worktrees-removed-help">
-          {RULE}
-        </HelpTip>
-      </div>
-      <ul aria-label="Removed on settling" className="-mx-2 flex flex-col">
-        {list.removed.map((r) => {
-          const project = projects.find((p) => p.id === r.project_id);
-          return (
-            <li key={`${r.path}:${r.at}`}>
-              <ListRow
-                size="small"
-                look="quiet"
-                wrap
-                mark={project ? <ProjectBadge badge={project.badge} /> : undefined}
-                detail={
-                  <span className="flex min-w-0 flex-wrap items-baseline gap-x-2.5">
-                    <span className="min-w-0 truncate font-mono text-caption">{r.branch}</span>
-                    {r.branch_removed && <span>merged, branch removed</span>}
-                    {r.size_bytes !== undefined && (
-                      <span className="tabular-nums">{worktreeSizeText(r.size_bytes)} freed</span>
-                    )}{' '}
-                  </span>
-                }
-                end={
-                  <time dateTime={r.at} title={dateTime(r.at)}>
-                    {timeAgo(r.at)}
-                  </time>
-                }
-              >
-                {r.thread || 'New thread'}{' '}
-              </ListRow>
-            </li>
-          );
-        })}
-      </ul>
-    </section>
-  );
-}
-
-/** `path` with the home folder as ~, when the default folder (<home>/.uam/worktrees) gives it away. */
-function homePath(path: string, defaultRoot?: string): string {
-  const home = defaultRoot?.endsWith('/.uam/worktrees') ? defaultRoot.slice(0, -'/.uam/worktrees'.length) : '';
-  return home && (path === home || path.startsWith(`${home}/`)) ? `~${path.slice(home.length)}` : path;
-}
-
-/**
- * Folders: where Add project starts, then where new worktrees go. That place is the Copilot CLI's own rule
- * (`worktreePathTemplate`, else inside the repository), so it is shown, not set here.
- */
-function FolderCard({ list, projectFolder }: Readonly<{ list: Worktrees; projectFolder?: ReactNode }>) {
-  return (
-    <section aria-labelledby="worktrees-folder-title" className={cn(card, 'gap-4')}>
-      <NdHeading level={2} size="m" id="worktrees-folder-title">
-        Folders
-      </NdHeading>
-      {projectFolder}
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <div className="flex min-w-0 flex-1 basis-48 flex-col gap-0.5">
-          <h3 className="text-caption text-muted">Folder for new worktrees</h3>
-          <p className="text-caption text-muted">Existing worktrees stay where they are.</p>
-        </div>
-        <code className="min-w-0 truncate font-mono text-caption text-body" title={list.root}>
-          {homePath(list.root, list.default_root)}
-        </code>
-      </div>
-    </section>
-  );
-}
-
-const FolderPicker = lazyAgain(() => import('../FolderPicker').then((m) => ({ default: m.FolderPicker })));
-
-export function searchWorktrees(add: AddSetting, { settings }: SearchSources) {
-  add('worktrees', 'default-project-dir', 'Default project location', 'folder directory home path');
-  add(
-    'worktrees',
-    'threads-in-folder',
-    'New threads start in',
-    'place folder worktree branch origin default checkout',
-    settings.threads_in_folder ? 'Project folder' : 'New worktree from the remote',
-    ['New worktree from the remote', 'Project folder'],
-  );
-  add('worktrees', 'branch-prefix', 'Branch prefix', 'branch name');
-  add(
-    'worktrees',
-    'delete-remote-branches',
-    'Delete merged branches on the remote too',
-    'clean up origin github gitlab push',
-    !settings.keep_remote_branches,
-  );
-  add('worktrees', 'setup-commands', 'Worktree setup', 'setup command install dependencies ports .worktreeinclude');
-  if (settings.check_gate) add('worktrees', 'check-commands', 'Check commands', 'check gate command tests');
-}
-
-/**
- * What is typed and open at Default project location. The window keeps it, since this page leaves the tree with
- * every move to another one. `dirRefused`: the typed folder was refused, and stays marked until it changes.
- */
-export function useProjectFolder() {
-  const [projectDir, setProjectDir] = useState<string | null>(null);
-  const [projectBrowsing, setProjectBrowsing] = useState(false);
-  const [dirRefused, setDirRefused] = useState(false);
-  return { projectDir, setProjectDir, projectBrowsing, setProjectBrowsing, dirRefused, setDirRefused };
-}
-
-export function WorktreesPage({
-  saving,
-  save,
-  folder,
-}: Readonly<Pick<SettingsSave, 'saving' | 'save'> & { folder: ReturnType<typeof useProjectFolder> }>) {
-  const { settings, loaded } = useApp();
-  const { projectDir, setProjectDir, projectBrowsing, setProjectBrowsing, dirRefused, setDirRefused } = folder;
-  const projectPicker = usePresence(projectBrowsing);
-  const projectInput = useRef<HTMLInputElement>(null);
-  const projectBrowse = useRef<HTMLButtonElement>(null);
-  const savedPrefix = settings.branch_prefix ?? DEFAULT_BRANCH_PREFIX;
-  const branches = loaded && (
-    <>
-      <Row
-        id="threads-in-folder"
-        label="New threads start in"
-        help="A new worktree gives each thread its own copy of the repository, from the newest commit of the default branch on origin. A project without git or without a remote always uses its folder. You can pick another place for each thread."
-      >
-        <Segmented
-          aria-labelledby="threads-in-folder-label"
-          aria-describedby="threads-in-folder-help"
-          disabled={saving}
-          value={settings.threads_in_folder ? 'folder' : 'worktree'}
-          onValueChange={(v) => void save({ threads_in_folder: v === 'folder' })}
-          items={[
-            { value: 'worktree', label: 'New worktree from the remote' },
-            { value: 'folder', label: 'Project folder' },
-          ]}
-        />
-      </Row>
-      <BranchPrefixField prefix={savedPrefix} saving={saving} onSave={(branch_prefix) => save({ branch_prefix })} />
-      <SwitchRow
-        id="delete-remote-branches"
-        label="Delete merged branches on the remote too"
-        help="UAM deletes a branch that it made once its pull or merge request is merged and nothing would be lost. With this on, it also deletes the copy on origin. That copy stays when somebody pushed to it after the merge, or when an open request merges into it."
-        checked={!settings.keep_remote_branches}
-        disabled={saving}
-        onChange={(on) => void save({ keep_remote_branches: !on })}
-      />
-    </>
-  );
-
-  // Where Add project starts browsing: the first field of Projects & worktrees' Folders card.
-  const projectFolder = loaded && (
-    <form
-      className="flex flex-col gap-3"
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (!saving && !projectBrowsing)
-          void save({ default_project_dir: (projectDir ?? settings.default_project_dir ?? '').trim() }, () =>
-            setProjectDir(null),
-          ).then((ok) => setDirRefused(!ok));
-      }}
-    >
-      <Field
-        id="default-project-dir"
-        label="Default project location"
-        hint={`Add project starts browsing here on this instance. Use this folder saves your choice; press Enter to save a typed path. Leave empty to use the home directory. Existing projects stay where they are.`}
-      >
-        <div className="flex flex-wrap items-center gap-2">
-          <Input
-            ref={projectInput}
-            id="default-project-dir"
-            className="min-w-0 flex-1 basis-full sm:basis-48"
-            spellCheck={false}
-            autoComplete="off"
-            placeholder="/path/to/projects"
-            aria-describedby="default-project-dir-hint"
-            aria-invalid={dirRefused || undefined}
-            value={projectDir ?? settings.default_project_dir ?? ''}
-            readOnly={saving}
-            onChange={(e) => {
-              setProjectDir(e.target.value);
-              setDirRefused(false);
-            }}
-          />
-          <Button
-            ref={projectBrowse}
-            variant="secondary"
-            disabled={saving}
-            aria-expanded={projectBrowsing}
-            aria-controls={projectBrowsing ? 'default-project-dir-picker' : undefined}
-            onClick={() => setProjectBrowsing(!projectBrowsing)}
-          >
-            <FolderOpen />
-            Browse
+          <Button size="sm" variant="ghost" onClick={close}>
+            Cancel
           </Button>
-        </div>
-      </Field>
-      {projectPicker.mounted && (
-        <Collapse open={projectBrowsing} onClosed={projectPicker.onClosed}>
-          <Suspense fallback={null}>
-            <FolderPicker
-              id="default-project-dir-picker"
-              start={projectDir ?? settings.default_project_dir ?? ''}
-              onUse={(path) => {
-                setProjectDir(path);
-                setDirRefused(false);
-                void save({ default_project_dir: path }, () => setProjectDir(null)).then((ok) => setDirRefused(!ok));
-                setProjectBrowsing(false);
-                projectInput.current?.focus();
-              }}
-              onClose={() => {
-                setProjectBrowsing(false);
-                projectBrowse.current?.focus();
-              }}
-            />
-          </Suspense>
-        </Collapse>
-      )}
-    </form>
-  );
-  return (
-    <WorktreesSettings projectFolder={projectFolder} branches={branches} checkGate={loaded && !!settings.check_gate} />
+        </form>
+      }
+    >
+      {where}
+      <RowAnswer id={id} />
+    </ListItem>
   );
 }

@@ -379,7 +379,7 @@ function UsageFoot({
         <p className="shrink-0">
           {unpriced} {unpriced === 1 ? 'model' : 'models'} unpriced ·{' '}
           <Link
-            href="#settings"
+            href="#settings/models"
             // The link reacts on 44px for a finger, which is more than it shows.
             className="relative after:absolute after:inset-x-0 after:-inset-y-1.5 after:content-[''] pointer-coarse:after:inset-[min(0px,calc(50%-22px))]"
             onClick={(event) => {

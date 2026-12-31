@@ -1,116 +1,104 @@
-import { Menu, Row } from '@nodaic/ui';
-import { Ellipsis } from 'lucide-react';
-import { useContext, useState } from 'react';
+import { Link, List, ListCell, ListItem, Menu, MoreIcon, SettingGroup } from '@nodaic/ui';
+import { useContext } from 'react';
 import { taskName, type SessionSummary } from '../../api';
 import { matchesTask } from '../../lib/tasks';
-import { useApp, Note, ProjectBadge, TaskTitle, dateTime, timeAgo, useMinuteTick } from '../common';
+import { counted } from '../../lib/worktrees';
+import { ProjectBadge, TaskTitle, dateTime, timeAgo, useMinuteTick } from '../common';
 import { TaskList, taskMenuItems, useTaskActions } from '../taskActions';
+import { ActionItems } from '../ui/actions';
 import { Button } from '../ui/button';
 import { SearchInput } from '../ui/input';
-import { ActionItems } from '../ui/actions';
-import { PendingSection, Section } from './parts';
+import { Page, Said } from './parts';
+import { useKept } from './save';
 
-/** The filter box shows once the list is longer than this. */
-const FILTER_FROM = 8;
-
-/**
- * Settings → Archived: the archived Tasks of every Project, newest archived first. They have no
- * sidebar shelf (its search still finds them). A row opens its Task; its shared menu can unarchive, delete, run again or export it.
- */
-export function ArchivedTasks() {
+/** The archived Threads of every Project, the newest one first. They have no place in the thread list. */
+export function ArchivedPage() {
   const { sessions, projects } = useContext(TaskList);
   const a = useTaskActions();
   useMinuteTick();
-  const [filter, setFilter] = useState('');
+  const [filter, setFilter] = useKept('archived filter', '');
   const projectOf = new Map(projects.map((p) => [p.id, p]));
   const archivedAt = (s: SessionSummary) => s.archived_at ?? s.updated_at;
   const archived = sessions
     .filter((s) => s.stage === 'archived' && projectOf.has(s.project_id))
     .sort((x, y) => archivedAt(y).localeCompare(archivedAt(x)));
-  const shown = filter.trim() ? archived.filter((s) => matchesTask(s, projectOf.get(s.project_id)!, filter)) : archived;
-  if (archived.length === 0) return <Note>No archived threads. A thread you archive is listed here, read-only.</Note>;
+  const wanted = filter.trim();
+  const shown = wanted ? archived.filter((s) => matchesTask(s, projectOf.get(s.project_id)!, filter)) : archived;
   return (
-    <>
-      {archived.length > FILTER_FROM && (
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-          <SearchInput
-            label="Filter archived threads"
-            placeholder="Filter by thread, project or branch"
-            className="w-64 max-w-full"
-            value={filter}
-            onChange={(e) => setFilter(e.target.value)}
-          />
-          <span aria-live="polite" className="text-caption text-muted tabular-nums">
-            {shown.length === archived.length
-              ? `${archived.length} threads`
-              : `${shown.length} of ${archived.length} threads`}
-          </span>
-        </div>
-      )}
-      {shown.length > 0 ? (
-        <ul aria-label="Archived threads" className="-mx-2 flex flex-col gap-px">
-          {shown.map((s) => {
-            const project = projectOf.get(s.project_id)!;
-            const at = archivedAt(s);
-            return (
-              <li key={s.id} className="flex min-w-0 items-center gap-1">
-                <Row
-                  size="large"
-                  className="min-w-0 flex-1"
+    <Page>
+      <SettingGroup
+        title={wanted ? `${shown.length} of ${counted(archived.length, 'thread')}` : counted(archived.length, 'thread')}
+        detail={archived.length > 0 && 'Open one to read it. Search in the thread list finds them too.'}
+        aside={
+          archived.length > 0 && (
+            <SearchInput
+              label="Filter archived threads"
+              placeholder="Filter by thread, project or branch"
+              className="w-72 max-w-full"
+              value={filter}
+              onChange={(e) => setFilter(e.target.value)}
+            />
+          )
+        }
+      >
+        {archived.length === 0 && <Said>A thread that you archive stands here, to read only.</Said>}
+        {archived.length > 0 && !shown.length && <Said>No archived threads match “{wanted}”.</Said>}
+        {shown.length > 0 && (
+          <List columns aria-label="Archived threads">
+            {shown.map((s) => {
+              const project = projectOf.get(s.project_id)!;
+              const at = archivedAt(s);
+              const name = taskName(s) || 'New thread';
+              return (
+                <ListItem
+                  key={s.id}
                   mark={<ProjectBadge badge={project.badge} />}
-                  end={
-                    <>
-                      <span aria-hidden="true" className="max-w-48 min-w-0 shrink truncate max-sm:hidden">
-                        {project.name}
-                      </span>
-                      <span className="sr-only">, archived </span>
-                      <time dateTime={at} title={dateTime(at)} className="shrink-0">
+                  title={
+                    <Link quiet onClick={() => a.select(s.id)}>
+                      <TaskTitle session={s} />
+                    </Link>
+                  }
+                  cells={
+                    <ListCell numeric width="s" tone="neutral">
+                      <span className="sr-only">Archived </span>
+                      <time dateTime={at} title={dateTime(at)}>
                         {timeAgo(at)}
                       </time>
+                    </ListCell>
+                  }
+                  actions={
+                    <>
+                      {a.unarchive && (
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          aria-label={`Unarchive ${name}`}
+                          disabled={a.busy[s.id]}
+                          onClick={() => a.unarchive?.(s.id)}
+                        >
+                          Unarchive
+                        </Button>
+                      )}
+                      <Menu
+                        align="end"
+                        trigger={
+                          <Button size="icon-sm" tone="neutral" aria-label={`More actions for ${name}`}>
+                            <MoreIcon />
+                          </Button>
+                        }
+                      >
+                        {() => <ActionItems items={taskMenuItems(s, a, 'row')} />}
+                      </Menu>
                     </>
                   }
-                  onClick={() => a.select(s.id)}
                 >
-                  <span className="sr-only">{project.name}, </span>
-                  <TaskTitle session={s} />{' '}
-                </Row>
-                <Menu
-                  align="end"
-                  trigger={
-                    <Button
-                      size="icon"
-                      aria-label={`Actions for ${taskName(s) || 'New thread'}`}
-                      className="shrink-0"
-                      tone="neutral"
-                    >
-                      <Ellipsis />
-                    </Button>
-                  }
-                >
-                  {() => <ActionItems items={taskMenuItems(s, a, 'row')} />}
-                </Menu>
-              </li>
-            );
-          })}
-        </ul>
-      ) : (
-        <Note>No archived threads match “{filter.trim()}”.</Note>
-      )}
-    </>
-  );
-}
-
-export function ArchivedPage() {
-  const { loaded } = useApp();
-  return loaded ? (
-    <Section
-      id="archived"
-      title="Archived"
-      help="Open an archived thread to read its conversation. Choose Unarchive from its menu to return it to Finished. Search in the sidebar finds archived threads too."
-    >
-      <ArchivedTasks />
-    </Section>
-  ) : (
-    <PendingSection id="archived" title="Archived" label="Loading threads…" />
+                  {project.name}
+                </ListItem>
+              );
+            })}
+          </List>
+        )}
+      </SettingGroup>
+    </Page>
   );
 }

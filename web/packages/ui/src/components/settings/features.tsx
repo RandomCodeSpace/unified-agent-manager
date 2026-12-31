@@ -1,390 +1,304 @@
-import { List, ListItem } from '@nodaic/ui';
 import {
-  AppWindow,
-  ChevronRight,
-  DatabaseBackup,
-  Laptop,
-  ListChecks,
-  ListTree,
-  MessagesSquare,
-  Repeat2,
-  Zap,
-  type LucideIcon,
-} from 'lucide-react';
-import { useEffect, useState, type ReactNode } from 'react';
+  AlertIcon,
+  BoltIcon,
+  ChecklistIcon,
+  DatabaseIcon,
+  GlobeIcon,
+  LaptopIcon,
+  MessagesIcon,
+  PlusIcon,
+  PullRequestIcon,
+  RepeatIcon,
+  SettingGroup,
+  Text,
+  TreeIcon,
+} from '@nodaic/ui';
+import { useEffect, useState } from 'react';
 import { useApi } from '../../ApiContext';
 import type { Settings } from '../../api';
 import { INSTALL_SPECIFY } from '../../lib/specKit';
-import { Note, useApp, useSettings } from '../common';
-import { Field } from '../TaskDefaults';
-import type { SettingsPage } from '../SettingsNav';
+import { Note, useSettings } from '../common';
 import { Button } from '../ui/button';
-import { Input } from '../ui/input';
 import { Textarea } from '../ui/textarea';
-import { BACKUPS_SUBTITLE } from './backups';
 import {
-  PendingSection,
-  Section,
+  Page,
+  SettingRow,
   SwitchRow,
+  TextRow,
   onCount,
   type AddSetting,
   type SearchSources,
-  type SettingsSave,
+  Mono,
+  Said,
 } from './parts';
+import { useKept, useRows } from './save';
 
-/** The major features' switches, in the order Features lists them. */
-const FEATURE_KEYS = [
-  'spec_kit',
-  'check_gate',
-  'thread_messages',
-  'autopilot',
-  'my_browser',
-  'my_computer',
-  'routine_events',
-  'backups',
-] as const;
+const plain = (s: Settings) => [s.spec_kit, s.check_gate, s.thread_messages, s.routine_events, s.backups];
+/** Where an agent acts without the owner's word, or with their rights. */
+const risky = (s: Settings) => [s.allow_all_launch, s.autopilot, s.merge_when_green, s.my_browser, s.my_computer];
 
-export const featuresSummary = (settings: Settings) => onCount(settings, FEATURE_KEYS);
-
-// Deep links to disabled pages open the feature switches instead.
-export function featureHidden(id: SettingsPage, settings: Settings): boolean {
-  return (id === 'backups' && !settings.backups) || (id === 'my-computer' && !settings.my_computer);
-}
-
-/** One row of Features: the feature's icon, then its switch row, then its choices and a link to its settings while on. */
-function FeatureRow({
-  icon: Icon,
-  children,
-  more,
-}: Readonly<{ icon: LucideIcon; children: ReactNode; more?: ReactNode }>) {
-  return (
-    <ListItem
-      mark={<Icon aria-hidden="true" className="text-muted" />}
-      title={
-        <div className="flex min-w-0 flex-col gap-2 font-normal">
-          {children}
-          {more && <div className="flex flex-wrap items-center gap-2">{more}</div>}
-        </div>
-      }
-    />
-  );
-}
+export const featuresState = (settings: Settings) =>
+  `${onCount(plain(settings))}, high risk: ${onCount(risky(settings))}`;
 
 /** Every feature's switch is found in Features, on or off. */
-export function searchFeatures(add: AddSetting, { settings }: SearchSources) {
-  add(
-    'features',
-    'spec-kit',
-    'Spec Kit',
-    'specification plan tasks specify speckit company constitution extensions',
-    !!settings.spec_kit,
-  );
-  if (settings.spec_kit) {
+export function searchFeatures(add: AddSetting, { settings: s }: SearchSources) {
+  const words = 'specification plan tasks specify speckit company constitution extensions';
+  add('features', 'spec-kit', 'Spec Kit', words, !!s.spec_kit);
+  if (s.spec_kit) {
     add('features', 'spec-kit-constitution', 'Company constitution', 'spec kit rules principles path address');
     add('features', 'spec-kit-extensions', 'Extensions to install', 'spec kit extension names');
   }
-  add('features', 'check-gate', 'Check gate', 'check command tests', !!settings.check_gate);
-  add(
-    'features',
-    'thread-messages',
-    'Thread messaging',
-    'threads can message each other messaging peer link uam_send',
-    !!settings.thread_messages,
-  );
-  add('features', 'autopilot', 'Autopilot', 'unattended execution high risk mode', !!settings.autopilot);
-  add(
-    'features',
-    'my-browser',
-    'My browser',
-    'edge chrome computer sign-in web page uam_browser',
-    !!settings.my_browser,
-  );
-  add(
-    'features',
-    'my-computer',
-    'My computer',
-    'windows powershell command script uam_powershell',
-    !!settings.my_computer,
-  );
-  add(
-    'features',
-    'routine-events',
-    'Event triggers for routines',
-    'issue label pipeline pull merge request',
-    !!settings.routine_events,
-  );
-  add('features', 'backups', 'Backups', 'backup export import restore', !!settings.backups);
+  add('features', 'check-gate', 'Check gate', 'check command tests', !!s.check_gate);
+  const peer = 'threads can message each other messaging peer link uam_send';
+  add('features', 'thread-messages', 'Thread messaging', peer, !!s.thread_messages);
+  const events = 'issue label pipeline pull merge request';
+  add('features', 'routine-events', 'Event triggers for routines', events, !!s.routine_events);
+  add('features', 'backups', 'Backups', 'backup export import restore', !!s.backups);
+  const launch = 'launch card create thread other projects high risk mode allow all';
+  add('features', 'allow-all-launch', 'Start threads without confirmation', launch, !!s.allow_all_launch);
+  add('features', 'autopilot', 'Autopilot', 'unattended execution high risk mode', !!s.autopilot);
+  const merge = 'auto merge automerge squash pull request checks ci high risk';
+  add('features', 'merge-when-green', 'Merge when green', merge, !!s.merge_when_green);
+  const browser = 'edge chrome computer sign-in web page uam_browser high risk';
+  add('features', 'my-browser', 'My browser', browser, !!s.my_browser);
+  const computer = 'windows powershell command script uam_powershell high risk';
+  add('features', 'my-computer', 'My computer', computer, !!s.my_computer);
 }
 
-/** One optional company setting of Spec Kit, saved with Save; the service's refusal goes to the page's error line. */
-function SpecKitField({
-  id,
-  label,
-  hint,
-  value,
-  saving,
-  lines,
-  placeholder,
-  onSave,
-}: Readonly<{
-  id: string;
-  label: string;
-  hint: string;
-  value: string;
-  saving: boolean;
-  lines?: boolean;
-  placeholder: string;
-  onSave: (value: string) => Promise<boolean>;
-}>) {
-  const [draft, setDraft] = useState<string | null>(null);
-  const shown = draft ?? value;
-  const changed = shown.trim() !== value;
-  const field = {
-    id,
-    placeholder,
-    className: 'min-w-0 flex-1 basis-48',
-    code: true,
-    spellCheck: false,
-    autoComplete: 'off',
-    'aria-describedby': `${id}-hint`,
-    value: shown,
-    readOnly: saving,
-  };
-  return (
-    <form
-      data-setting={id}
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (!saving && changed) void onSave(shown.trim()).then((saved) => saved && setDraft(null));
-      }}
-    >
-      <Field id={id} label={label} hint={hint} hintVisible>
-        <div className="flex flex-wrap items-start gap-2">
-          {lines ? (
-            <Textarea {...field} rows={2} onChange={(e) => setDraft(e.target.value)} />
-          ) : (
-            <Input {...field} onChange={(e) => setDraft(e.target.value)} />
-          )}
-          <Button type="submit" variant="secondary" aria-label={`Save ${label}`} disabled={saving || !changed}>
-            Save
-          </Button>
-        </div>
-      </Field>
-    </form>
-  );
-}
-
-/** Spec Kit: the switch, whether the server has its program, and what the company adds to a new setup. */
-function SpecKitSettings({ saving, save }: Readonly<Pick<SettingsSave, 'saving' | 'save'>>) {
+/** What the company adds to a new setup of Spec Kit, and whether the server has its program. */
+function SpecKit() {
   const settings = useSettings();
   const api = useApi();
-  const on = !!settings.spec_kit;
+  const { save, waits } = useRows();
   const [found, setFound] = useState<boolean | null>(null);
   useEffect(() => {
-    if (!on) return;
     const controller = new AbortController();
     api.specKitStatus('', controller.signal).then(
       (s) => setFound(s.specify),
       () => {},
     );
     return () => controller.abort();
-  }, [api, on]);
+  }, [api]);
+  const id = 'spec-kit-extensions';
+  const saved = (settings.spec_kit_extensions ?? []).join('\n');
+  const [draft, setDraft] = useKept<string | null>(id, null);
+  const names = (draft ?? saved).split('\n').flatMap((n) => n.trim() || []);
+  const changed = names.join('\n') !== saved;
   return (
-    <FeatureRow icon={ListTree}>
-      <SwitchRow
-        id="spec-kit"
-        label="Spec Kit"
-        helpVisible
-        help="A new thread can write a specification, a plan and tasks before the code. UAM puts Spec Kit in the thread's folder and sends one message that names the steps. Off by default."
-        checked={on}
-        disabled={saving}
-        onChange={(spec_kit) => void save({ spec_kit })}
-      />
-      {on && (
-        <div className="flex flex-col gap-3">
-          {found === false && (
-            <Note tone="warn">
-              UAM does not find <code className="font-mono text-caption">specify</code> on this server. Projects that
-              have Spec Kit in Git work without it. For all others, install it:{' '}
-              <code className="block font-mono text-caption [overflow-wrap:anywhere]">{INSTALL_SPECIFY}</code>
-            </Note>
-          )}
-          <SpecKitField
-            id="spec-kit-constitution"
-            label="Company constitution"
-            hint="Optional. UAM copies this text file to a project that has no constitution of its own. Else the agent writes a short one first."
-            placeholder="/srv/company/constitution.md or https://…"
-            value={settings.spec_kit_constitution ?? ''}
-            saving={saving}
-            onSave={(spec_kit_constitution) => save({ spec_kit_constitution })}
-          />
-          <SpecKitField
-            id="spec-kit-extensions"
-            label="Extensions to install"
-            hint="Optional. One name in a line. UAM installs them when it puts Spec Kit in a project."
-            placeholder="git"
-            lines
-            value={(settings.spec_kit_extensions ?? []).join('\n')}
-            saving={saving}
-            onSave={(names) => save({ spec_kit_extensions: names.split('\n').flatMap((n) => n.trim() || []) })}
-          />
+    <div className="pl-7">
+      {found === false && (
+        <div className="py-2">
+          <Note tone="warn">
+            UAM does not find <Mono>specify</Mono> on this server. Projects that have Spec Kit in Git work without it.
+            For all others, install it: <Mono>{INSTALL_SPECIFY}</Mono>
+          </Note>
         </div>
       )}
-    </FeatureRow>
+      <TextRow
+        id="spec-kit-constitution"
+        title="Company constitution"
+        help="A path or an address. UAM copies this text to a project that has none of its own."
+        more="Optional. Without it, the agent writes a short one first."
+        width="w-80"
+        field={{ code: true, placeholder: '/srv/company/constitution.md or https://…' }}
+        value={settings.spec_kit_constitution ?? ''}
+        onSave={(spec_kit_constitution) => save('spec-kit-constitution', { spec_kit_constitution })}
+      />
+      <SettingRow
+        id={id}
+        title="Extensions to install"
+        help="One name in a line. UAM installs them when it puts Spec Kit in a project."
+      >
+        <form
+          className="flex min-w-0 items-start gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (changed) void save(id, { spec_kit_extensions: names }).then((ok) => ok && setDraft(null));
+          }}
+        >
+          <Textarea
+            code
+            rows={2}
+            className="w-80 max-w-full"
+            spellCheck={false}
+            autoComplete="off"
+            placeholder="git"
+            value={draft ?? saved}
+            readOnly={waits(id)}
+            onChange={(e) => setDraft(e.target.value)}
+          />
+          <Button type="submit" variant="secondary" disabled={waits(id) || !changed}>
+            Save
+          </Button>
+        </form>
+      </SettingRow>
+    </div>
   );
 }
 
-/** At the switch of the owner's browser, which agents cannot use yet, because the server has no `playwright-cli` that works. */
-const NoPlaywright = () => (
-  <Note tone="warn">
-    This does not work yet: UAM finds no <code className="font-mono text-caption">playwright-cli</code> on this server
-    that it can use. The page below shows what to do.
-  </Note>
-);
-
-export function FeaturesPage({
-  saving,
-  save,
-  open,
-}: Readonly<Pick<SettingsSave, 'saving' | 'save'> & { open: (id: SettingsPage, target?: string) => void }>) {
-  const { settings, loaded } = useApp();
+/** Agents cannot use the owner's browser yet, because the server has no `playwright-cli` that works. */
+function useNoPlaywright(on: boolean) {
   const api = useApi();
-  const browser = !!settings.my_browser;
-  const [noPlaywright, setNoPlaywright] = useState(false);
+  const [missing, setMissing] = useState(false);
   useEffect(() => {
-    if (!browser) return;
+    if (!on) return;
     const controller = new AbortController();
     api.browserStatus(controller.signal).then(
-      (s) => setNoPlaywright(s.cli.state !== 'ready'),
+      (s) => setMissing(s.cli.state !== 'ready'),
       () => {},
     );
     return () => controller.abort();
-  }, [api, browser]);
-  return loaded ? (
-    <Section id="features" title="Features" subtitle="Turning a feature off hides its settings and keeps your choices.">
-      <List compact lines>
-        <SpecKitSettings saving={saving} save={save} />
-        <FeatureRow
-          icon={ListChecks}
-          more={
-            settings.check_gate && (
-              <Button size="sm" variant="link" onClick={() => open('worktrees', 'check-commands')}>
-                Check commands
-                <ChevronRight aria-hidden="true" />
-              </Button>
-            )
+  }, [api, on]);
+  return on && missing;
+}
+
+/** The switch of each major feature. Those that can do harm stand together, and one that is on has the ground of a warning. */
+export function FeaturesPage({ open }: Readonly<{ open: (page: string, setting?: string) => void }>) {
+  const settings = useSettings();
+  const noPlaywright = useNoPlaywright(!!settings.my_browser);
+  /** The way to the settings of a feature that is on. */
+  const way = (on: boolean | undefined, words: string, page: string, setting?: string) =>
+    on && (
+      <>
+        {' '}
+        <Button size="sm" variant="link" onClick={() => open(page, setting)}>
+          {words}
+        </Button>
+      </>
+    );
+  return (
+    <Page>
+      <SettingGroup>
+        <Said>A feature that is off shows no settings. Your choices stay saved.</Said>
+        <SwitchRow
+          id="spec-kit"
+          icon={<TreeIcon />}
+          title="Spec Kit"
+          help="A new thread can write a specification, a plan and tasks before the code."
+          more="UAM puts Spec Kit in the thread's folder and sends one message that names the steps. Off by default."
+          on={!!settings.spec_kit}
+          patch={(spec_kit) => ({ spec_kit })}
+        />
+        {settings.spec_kit && <SpecKit />}
+        <SwitchRow
+          id="check-gate"
+          icon={<ChecklistIcon />}
+          title="Check gate"
+          help={
+            <>
+              After a turn that edited files, UAM runs the project&apos;s check command and sends failures back.
+              {way(settings.check_gate, 'Check commands', 'worktrees', 'check-commands')}
+            </>
           }
-        >
-          <SwitchRow
-            id="check-gate"
-            label="Check gate"
-            helpVisible
-            help="After a turn that edited files, UAM runs the Project's check command and sends failures back to the agent. It does this in the thread's folder, at most twice per message. It runs without asking, so only in Allow all threads. Off by default."
-            checked={!!settings.check_gate}
-            disabled={saving}
-            onChange={(check_gate) => void save({ check_gate })}
-          />
-        </FeatureRow>
-        <FeatureRow icon={MessagesSquare}>
-          <SwitchRow
-            id="thread-messages"
-            label="Thread messaging"
-            helpVisible
-            help="An agent can write to other threads and read their answers. It can write only to a thread with the same or fewer permissions than its own: Safe, then Assisted, then Allow all. A conversation that is open now gets this when it opens again."
-            checked={!!settings.thread_messages}
-            disabled={saving}
-            onChange={(thread_messages) => void save({ thread_messages })}
-          />
-        </FeatureRow>
-        <FeatureRow icon={Repeat2}>
-          <SwitchRow
-            id="autopilot"
-            label="Autopilot"
-            helpVisible
-            help="With Autopilot, the agent keeps working, turn after turn, without waiting for you. Your approval rules and spending limits still apply. Turning this off lets a current run finish. Routines have their own Autopilot setting."
-            checked={!!settings.autopilot}
-            disabled={saving}
-            onChange={(autopilot) => void save({ autopilot })}
-          />
-        </FeatureRow>
-        <FeatureRow
-          icon={AppWindow}
-          more={
-            settings.my_browser && (
-              <Button size="sm" variant="link" onClick={() => open('my-browser')}>
-                Connect the browser
-                <ChevronRight aria-hidden="true" />
-              </Button>
-            )
+          more="It runs in the thread's folder, at most twice per message. It runs without asking, so only in Allow all threads. Off by default."
+          on={!!settings.check_gate}
+          patch={(check_gate) => ({ check_gate })}
+        />
+        <SwitchRow
+          id="thread-messages"
+          icon={<MessagesIcon />}
+          title="Thread messaging"
+          help="An agent can write to threads that have the same or fewer permissions, and read their answers."
+          more="The permissions are, from few to many: Safe, Assisted, Allow all. A conversation that is open now gets this when it opens again."
+          on={!!settings.thread_messages}
+          patch={(thread_messages) => ({ thread_messages })}
+        />
+        <SwitchRow
+          id="routine-events"
+          icon={<BoltIcon />}
+          title="Event triggers for routines"
+          help="A routine can also start when an issue gets a label, a merge request opens or a pipeline fails."
+          more="A pipeline counts on the default branch. UAM checks each such routine every 5 minutes with gh or glab for its project's repository, and starts it once for each new event. Off, the choices are hidden and stored event routines do not run."
+          on={!!settings.routine_events}
+          patch={(routine_events) => ({ routine_events })}
+        />
+        <SwitchRow
+          id="backups"
+          icon={<DatabaseIcon />}
+          title="Backups"
+          help={
+            <>
+              Move projects, threads and settings to another machine. The Copilot sign-in never leaves this one.
+              {way(settings.backups, 'Manage backups', 'backups')}
+            </>
           }
-        >
-          <SwitchRow
-            id="my-browser"
-            label="My browser"
-            helpVisible
-            help="High risk: agents can use the Edge or Chrome on your own computer, with everything it is signed in to. Turning this off disconnects at once. A conversation that is open now gets this when it opens again. Off by default."
-            checked={!!settings.my_browser}
-            disabled={saving}
-            onChange={(my_browser) => void save({ my_browser })}
-          />
-          {settings.my_browser && noPlaywright && <NoPlaywright />}
-        </FeatureRow>
-        <FeatureRow
-          icon={Laptop}
-          more={
-            settings.my_computer && (
-              <Button size="sm" variant="link" onClick={() => open('my-computer')}>
-                Connect the computer
-                <ChevronRight aria-hidden="true" />
-              </Button>
-            )
+          on={!!settings.backups}
+          patch={(backups) => ({ backups })}
+        />
+      </SettingGroup>
+      <SettingGroup
+        risk
+        title="High risk"
+        icon={<AlertIcon />}
+        detail="Here an agent acts without your word, or with your rights."
+        aside={
+          <Text as="span" size="s" tone="neutral">
+            {onCount(risky(settings))}
+          </Text>
+        }
+      >
+        <SwitchRow
+          risk
+          id="allow-all-launch"
+          icon={<PlusIcon />}
+          title="Start threads without confirmation"
+          help="In Allow all, an agent starts the threads that it finds necessary, up to five at a time."
+          more="These are the threads you ask for, and those it finds necessary. Turn this off to review every launch. A thread with a budget always asks, and so does a turn that another thread started or joined. The same is true for the routines that an agent creates or starts. On by default."
+          on={!!settings.allow_all_launch}
+          patch={(allow_all_launch) => ({ allow_all_launch })}
+        />
+        <SwitchRow
+          risk
+          id="autopilot"
+          icon={<RepeatIcon />}
+          title="Autopilot"
+          help="The agent works turn after turn and does not wait for you. Your approval rules and budgets still apply."
+          more="Turning this off lets a current run finish. Routines have their own Autopilot setting."
+          on={!!settings.autopilot}
+          patch={(autopilot) => ({ autopilot })}
+        />
+        <SwitchRow
+          risk
+          id="merge-when-green"
+          icon={<PullRequestIcon />}
+          title="Merge when green"
+          help="UAM merges the request of an idle thread into the default branch when its required checks pass."
+          more="It squash-merges once no review thread is unresolved, no collaborator requested changes, and the thread has the request's head checked out. It merges as you would, pinned to that head: never forced, never as an admin, never past a rule. The conversation notes the merge."
+          on={!!settings.merge_when_green}
+          patch={(merge_when_green) => ({ merge_when_green })}
+        />
+        <SwitchRow
+          risk
+          id="my-browser"
+          icon={<GlobeIcon />}
+          title="My browser"
+          help={
+            <>
+              Agents use the Edge or Chrome on your own computer, with everything it is signed in to.
+              {noPlaywright && ' It does not work yet: the server has no playwright-cli that UAM can use.'}
+              {way(settings.my_browser, 'Connect the browser', 'computer', 'my-browser-state')}
+            </>
           }
-        >
-          <SwitchRow
-            id="my-computer"
-            label="My computer"
-            helpVisible
-            help="High risk: agents can run PowerShell commands on your Windows computer, with your rights. UAM asks you before each command that is not on your list, in all permission modes. Turning this off ends the commands at once. A conversation that is open now gets this when it opens again. Off by default."
-            checked={!!settings.my_computer}
-            disabled={saving}
-            onChange={(my_computer) => void save({ my_computer })}
-          />
-        </FeatureRow>
-        <FeatureRow icon={Zap}>
-          <SwitchRow
-            id="routine-events"
-            label="Event triggers for routines"
-            helpVisible
-            help="Routines can also start on an event: an issue gets a label, a pull or merge request opens, or a pipeline fails. A pipeline counts on the default branch. Each such routine is checked every 5 minutes with gh or glab for its Project's repository, and runs once for each new event. Off, the choices are hidden and stored event routines do not run."
-            checked={!!settings.routine_events}
-            disabled={saving}
-            onChange={(routine_events) => void save({ routine_events })}
-          />
-        </FeatureRow>
-        <FeatureRow
-          icon={DatabaseBackup}
-          more={
-            settings.backups && (
-              <Button size="sm" variant="link" onClick={() => open('backups')}>
-                Manage backups
-                <ChevronRight aria-hidden="true" />
-              </Button>
-            )
+          more="Turning this off disconnects at once. A conversation that is open now gets this when it opens again. Off by default."
+          on={!!settings.my_browser}
+          patch={(my_browser) => ({ my_browser })}
+        />
+        <SwitchRow
+          risk
+          id="my-computer"
+          icon={<LaptopIcon />}
+          title="My computer"
+          help={
+            <>
+              Agents run PowerShell commands on your Windows computer, with your rights.
+              {way(settings.my_computer, 'Connect the computer', 'computer', 'my-computer-state')}
+            </>
           }
-        >
-          <SwitchRow
-            id="backups"
-            label="Backups"
-            helpVisible
-            help={BACKUPS_SUBTITLE}
-            checked={!!settings.backups}
-            disabled={saving}
-            onChange={(backups) => void save({ backups })}
-          />
-        </FeatureRow>
-      </List>
-    </Section>
-  ) : (
-    <PendingSection id="features" title="Features" label="Loading settings…" />
+          more="UAM asks you before each command that is not on your list, in all permission modes. Turning this off ends the commands at once. A conversation that is open now gets this when it opens again. Off by default."
+          on={!!settings.my_computer}
+          patch={(my_computer) => ({ my_computer })}
+        />
+      </SettingGroup>
+    </Page>
   );
 }

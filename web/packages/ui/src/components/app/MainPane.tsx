@@ -37,16 +37,14 @@ function Early({ focusTask }: Readonly<{ focusTask: RefObject<string | null> }>)
   return id && <EarlyText key={id} id={id} focusTask={focusTask} />;
 }
 
-/** The place of the pane: it dims under Settings, and takes no input while it still shows the thread before. */
+/** The place of the pane: Settings and Routines cover it, and it takes no input while it still shows the thread before. */
 function Place({ children }: Readonly<{ children: ReactNode }>) {
   const stale = usePane((pane) => pane.stale);
   const own = usePane((pane) => pane.own);
   const covered = usePane((pane) => pane.covered);
-  const routinesShown = usePane((pane) => pane.routinesShown);
   return (
-    // Settings dims the workspace. Only Routines fully covers it and can skip its paint.
     <WorkspacePane
-      className={cn('flex min-h-0 flex-1 flex-col', routinesShown && '[content-visibility:hidden]')}
+      className={cn('flex min-h-0 flex-1 flex-col', covered && '[content-visibility:hidden]')}
       stale={stale}
       own={own}
       covered={covered}

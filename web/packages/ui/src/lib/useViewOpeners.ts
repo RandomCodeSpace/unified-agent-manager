@@ -2,14 +2,13 @@
 // the focus goes back to then.
 import { startTransition, useCallback, useLayoutEffect, useMemo, type RefObject } from 'react';
 import type { Project } from '../api';
-import type { SettingsPage } from '../components/SettingsNav';
 import type { PageCode } from './usePageCode';
 import { useViewFocus } from './useViewFocus';
-import type { ViewState } from './useViewState';
+import type { SettingsPlace, ViewState } from './useViewState';
 
 export function useViewOpeners({
   view: { settingsOpen, viewOpen, viewShown: viewShownRef, set },
-  pushView,
+  pushView: pushViewRef,
   code: { views, dropDialogs },
   closeSidebar,
   sidebarOpener,
@@ -29,7 +28,7 @@ export function useViewOpeners({
   const { noteOpener: noteView, closeView } = useViewFocus({
     viewOpen,
     viewShown: viewShownRef,
-    pushView,
+    pushView: pushViewRef,
     setSettingsOpen,
     setRoutinesFor,
   });
@@ -41,34 +40,35 @@ export function useViewOpeners({
     },
     [views, dropDialogs, noteView],
   );
-  /** Open Settings over the workspace, keeping the selected Thread or new Thread draft mounted. */
-  const showSettings = useCallback(() => {
-    noteOpener();
-    closeSidebar();
-    // In a transition, like a Thread switch: what is on screen stays until the view (and its code, on the first open) is ready.
-    startTransition(() => putSettings({}, true));
-  }, [noteOpener, closeSidebar, putSettings]);
-  /** Settings on the provider's account section, its title focused. */
-  const openAccount = useCallback(
-    (name: string) => {
+  /** Opens Settings over the workspace, keeping the selected Thread or new Thread draft mounted. */
+  const openSettings = useCallback(
+    (at: SettingsPlace) => {
       noteOpener();
       closeSidebar();
-      startTransition(() => putSettings({ account: name }, true));
+      // In a transition, like a Thread switch: what is on screen stays until the view (and its code, on the first open) is ready.
+      startTransition(() => putSettings(at, true));
     },
     [noteOpener, closeSidebar, putSettings],
   );
-  /** Settings on Models, where the menus' models are shown or hidden. */
-  const openModels = useCallback(() => {
-    noteOpener();
-    closeSidebar();
-    startTransition(() => putSettings({ models: true }, true));
-  }, [noteOpener, closeSidebar, putSettings]);
+  const showSettings = useCallback((page: string) => openSettings({ page }), [openSettings]);
+  /** Settings at the provider's account; `providers` is the provider with models of the owner whose key is missing. */
+  const openAccount = useCallback(
+    (name: string) =>
+      openSettings(name === 'providers' ? { page: 'models' } : { page: 'accounts', setting: `account-${name}` }),
+    [openSettings],
+  );
+  /** Settings at Models, where the menus' models are shown or hidden. */
+  const openModels = useCallback(() => openSettings({ page: 'models' }), [openSettings]);
   /** Settings on `page`, at `setting` when it is given. */
-  const openSettingsPage = (page: SettingsPage, setting?: string) => {
-    noteOpener();
-    closeSidebar();
-    startTransition(() => putSettings({ page: { page, setting } }, true));
-  };
+  const openSettingsPage = (page: string, setting?: string) => openSettings({ page, setting });
+  /** Another page of the open Settings. A step from the list of a phone to a page (`step`) is one that Back takes back. */
+  const turnSettings = useCallback(
+    (page: string, step = false) => {
+      pushViewRef.current = step;
+      putSettings({ page }, true);
+    },
+    [pushViewRef, putSettings],
+  );
   /** Routines in the main pane, one Project's or `all` (like Settings, it keeps the selected Task behind it). */
   const showRoutines = useCallback(
     (projectId: string, create = false, opener = document.activeElement) => {
@@ -82,21 +82,29 @@ export function useViewOpeners({
   const viewActions = useMemo(
     () => ({
       settingsOpen,
-      onSettings: (target?: 'token-prices' | { page: SettingsPage; setting?: string }) => {
+      onSettings: (at?: SettingsPlace) => {
         noteOpener();
-        const page = typeof target === 'object' ? target : undefined;
         // Close the drawer and enter Settings together. Otherwise Back from the drawer
         // can arrive after the new address and take the user out of Settings again.
         startTransition(() => {
           closeSidebar();
-          putSettings({ tokenPrices: target === 'token-prices', page }, (o) => (target ? true : !o));
+          putSettings(at ?? { page: '' }, (o) => (at ? true : !o));
         });
       },
       onRoutines: (project: Project) => showRoutines(project.id, false, sidebarOpener.current),
     }),
     [settingsOpen, noteOpener, closeSidebar, putSettings, showRoutines, sidebarOpener],
   );
-  return { closeView, showSettings, openAccount, openModels, openSettingsPage, showRoutines, viewActions };
+  return {
+    closeView,
+    showSettings,
+    turnSettings,
+    openAccount,
+    openModels,
+    openSettingsPage,
+    showRoutines,
+    viewActions,
+  };
 }
 
 export type ViewOpeners = ReturnType<typeof useViewOpeners>;

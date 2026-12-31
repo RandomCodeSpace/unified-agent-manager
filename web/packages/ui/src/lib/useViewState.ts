@@ -1,29 +1,35 @@
 // What is open over or in place of the selected thread: Settings and where in it, Routines, one of the thread's
 // subagents, or the draft of a new thread. useViewOpeners.ts has what a press does.
 import { useCallback, useMemo, useRef, useState, type SetStateAction } from 'react';
-import type { SettingsPage } from '../components/SettingsNav';
-import { SETTINGS_HASH, hashAgent, hashRoutines } from './useHashRoute';
+import { readJSON } from './storage';
+import { hashAgent, hashRoutines, hashSettings } from './useHashRoute';
 import type { NewTaskDraft } from './useNewTask';
 
-/** Where Settings opens; nothing named is its usual page. */
-interface SettingsPlace {
-  tokenPrices?: boolean;
-  account?: string;
-  models?: boolean;
-  page?: { page: SettingsPage; setting?: string };
+/** Room for the list of the pages of Settings beside the open page. A smaller window shows the list first, then a page. */
+export const SETTINGS_WIDE = '(min-width: 821px)';
+/** The page of Settings that was open last in this browser. */
+export const SETTINGS_PAGE_KEY = 'uam.settingsPage';
+
+/** Where Settings is open. */
+export interface SettingsPlace {
+  /** The last part of its address, which can be the name of a page from before (SettingsNav.tsx `settingsPlace`); '' for the list on a phone. */
+  page: string;
+  /** The setting that is shown and gets the focus. */
+  setting?: string;
+}
+
+/** Without a page, the one that was open last; a phone starts with the list. */
+function placeIn({ page, setting }: SettingsPlace): SettingsPlace {
+  if (page || !window.matchMedia(SETTINGS_WIDE).matches) return { page, setting };
+  const last = readJSON<unknown>(SETTINGS_PAGE_KEY, '');
+  return { page: typeof last === 'string' && last ? last : 'features' };
 }
 
 export function useViewState() {
-  const [settingsOpen, setSettingsOpen] = useState(() => window.location.hash === SETTINGS_HASH);
+  const [settingsOpen, setSettingsOpen] = useState(() => hashSettings() !== null);
+  const [settingsAt, setSettingsAt] = useState(() => placeIn({ page: hashSettings() ?? '' }));
   // The subagent open in the Conversation pane of a Thread; it belongs to that Thread, so selecting another leaves it (`agentOf`).
   const [agentView, setAgentView] = useState(() => hashAgent());
-  const [tokenPricesRequest, setTokenPricesRequest] = useState(0);
-  // The provider whose account Settings opens on (the blocked app's Open Settings), or null.
-  const [accountFocus, setAccountFocus] = useState<string | null>(null);
-  // Settings opens on Models (the model menu's Manage), else on its usual page.
-  const [modelsFocus, setModelsFocus] = useState(false);
-  // Settings opens on this page (the full disk line's link), at a setting the search found, or null.
-  const [pageFocus, setPageFocus] = useState<{ page: SettingsPage; setting?: string } | null>(null);
   const [routinesFor, setRoutinesFor] = useState<string | null>(() => hashRoutines());
   const [newRoutineRequest, setNewRoutineRequest] = useState(0);
   // New task opens a draft for a Project on its defaults; nothing exists on the service until its first Send.
@@ -34,10 +40,7 @@ export function useViewState() {
   const viewShown = useRef(false);
 
   const putSettings = useCallback((at: SettingsPlace, open: SetStateAction<boolean>) => {
-    setTokenPricesRequest((request) => (at.tokenPrices ? request + 1 : 0));
-    setAccountFocus(at.account ?? null);
-    setModelsFocus(!!at.models);
-    setPageFocus(at.page ?? null);
+    setSettingsAt(placeIn(at));
     setSettingsOpen(open);
     setRoutinesFor(null);
   }, []);
@@ -60,7 +63,7 @@ export function useViewState() {
   );
   return {
     settingsOpen,
-    settingsAt: { tokenPricesRequest, accountFocus, modelsFocus, pageFocus },
+    settingsAt,
     routinesFor,
     newRoutineRequest,
     agentView,

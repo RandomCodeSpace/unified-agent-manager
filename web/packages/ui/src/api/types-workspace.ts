@@ -156,6 +156,8 @@ export interface UncommittedFile {
 export interface Uncommitted {
   total: number;
   files: UncommittedFile[];
+  /** The service could not read all of them: there are at least `total`. */
+  incomplete?: boolean;
 }
 
 export interface DiffStat {
