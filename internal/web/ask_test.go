@@ -113,6 +113,9 @@ func TestAskOfSaysWhatItLeavesOut(t *testing.T) {
 	several := agentapi.Question{Text: "Which ones?", Choices: []string{"1", "2", "3", "4", "5", "6", "7", "8"}, Multiple: true}
 	second := agentapi.Question{Text: "Which one?", Choices: []string{"1", long, "3"}}
 	secret := question(agentapi.Question{Text: "Password for the package host\nIt is not kept.", Custom: true})
+	secret.Title = "Secret for TOKEN"
+	two := permission("Fetch URL", "https://example.com/a", "")
+	two.URLs = []string{"https://example.com/a", "https://example.com/b"}
 	secret.Secret = &agentapi.SecretRequest{Name: "TOKEN", Command: "deploy --with $TOKEN", Input: agentapi.SecretInputSecret}
 	computer := question(agentapi.Question{Text: "Run this command on your computer?", Choices: []string{"Run once"}})
 	computer.Detail = "rm -r a"
@@ -134,7 +137,12 @@ func TestAskOfSaysWhatItLeavesOut(t *testing.T) {
 		"a long command": {permission("Run shell command", longer, longer),
 			Ask{Title: "Run shell command", Detail: long[1:] + "…", Cut: true, Options: options}},
 		"another command than the request": {permission("Run shell command", "rm -r a", "rm"),
-			Ask{Title: "Run shell command", Detail: "rm -r a", Options: options}},
+			Ask{Title: "Run shell command", Detail: "rm -r a", Cut: true, Options: options}},
+		"a part of the command": {permission("Run shell command", "go vet ./...", "go vet ./...; rm -r a"),
+			Ask{Title: "Run shell command", Detail: "go vet ./...", Cut: true, Options: options}},
+		"a command with a sign that shows nothing": {permission("Run shell command", "rm a\u202eb", "rm a\u202eb"),
+			Ask{Title: "Run shell command", Detail: "rm a\u202eb", Cut: true, Options: options}},
+		"some addresses": {two, Ask{Title: "Fetch URL", Detail: "https://example.com/a", Cut: true, Options: options}},
 		"paths and the command that needs them": {permission("Access paths outside the workspace", "/etc/hosts\n\ncat /etc/hosts", "cat /etc/hosts"),
 			Ask{Title: "Access paths outside the workspace", Detail: "/etc/hosts", Cut: true, Options: options}},
 		"a file and its diff": {permission("Write file", "a.go\n\ndiff --git a/a.go b/a.go", ""),
@@ -152,7 +160,7 @@ func TestAskOfSaysWhatItLeavesOut(t *testing.T) {
 		"a form":                     {form("tracker", "Describe the fault\n\nAll of it.", colours, several), Ask{Title: "Describe the fault", Cut: true, Fields: 2}},
 		"a form of a server":         {form("tracker", "Describe the fault", colours), Ask{Title: "Describe the fault", Fields: 1}},
 		"a link":                     {link, Ask{Title: "Sign in to the tracker"}},
-		"a password":                 {secret, Ask{Title: "Password for the package host"}},
+		"a password":                 {secret, Ask{Title: "Secret for TOKEN"}},
 		"a plan": {agentapi.Interaction{ID: "r", Kind: agentapi.InteractionPlanReview, Title: "Plan ready", Detail: "All of the plan"},
 			Ask{Title: "Plan ready"}},
 	} {
