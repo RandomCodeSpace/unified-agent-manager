@@ -43,13 +43,15 @@ export function useSidebar({ auth, size: { phone, narrow, over } }: { auth: Auth
 
   // Ctrl/Cmd+B. An open menu, dialog or panel over the page keeps the key, a menu in the sidebar too.
   useEffect(() => {
-    if (auth !== 'in' || phone) return;
+    if (auth !== 'in') return;
     const onKey = (e: KeyboardEvent) => {
       const modifier = navigator.platform.startsWith('Mac') ? e.metaKey : e.ctrlKey;
       if (!modifier || e.altKey || e.shiftKey || e.key.toLowerCase() !== 'b' || e.defaultPrevented) return;
       if (popupOpen() || document.querySelector(`${FRAME_DIALOG}:not(.nd-workspace-sidebar)`)) return;
       e.preventDefault();
-      toggle();
+      // The start of the head of a view: its way to the list.
+      if (phone) document.getElementById('home')?.click();
+      else toggle();
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);

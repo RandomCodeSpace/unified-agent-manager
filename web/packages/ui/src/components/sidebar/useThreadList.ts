@@ -81,6 +81,8 @@ export function useThreadList({
   return {
     projects,
     sessions,
+    /** The first start: neither a project nor a thread. */
+    bare: !sessions.length && projects.every((p) => p.scratch),
     projectOf,
     chosen,
     active,

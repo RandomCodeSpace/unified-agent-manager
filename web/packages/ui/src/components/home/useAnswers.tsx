@@ -79,7 +79,8 @@ export function useAnswers({
   const { select, settle, busy } = useTaskActions();
   const [given, setGiven] = useState<Readonly<Record<string, Given>>>({});
 
-  // A press that was on its way when a request came, or when its row got another place, was meant for something else.
+  // A press that was on its way when a request came, or when its row got another place, was meant for something else. The
+  // first rows have no such moment: nothing stood in their place.
   const came = useRef<{ view: string; rows: Map<string, { ask?: string; place: number; at: number }> } | null>(null);
   useLayoutEffect(() => {
     const last = came.current;
@@ -88,7 +89,7 @@ export function useAnswers({
       order.map((id, place) => {
         const ask = sessionOf.get(id)?.ask?.id;
         const old = last?.rows.get(id);
-        const same = old ? old.ask === ask && old.place === place : !last;
+        const same = old ? old.ask === ask && old.place === place : !last?.rows.size;
         return [id, { ask, place, at: last?.view !== view || same ? (old?.at ?? -Infinity) : now }];
       }),
     );

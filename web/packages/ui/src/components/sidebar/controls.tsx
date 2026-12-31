@@ -197,6 +197,7 @@ function FooterButton({
         side={side}
       >
         <Button
+          id="open-settings"
           size="icon"
           aria-label={label}
           aria-pressed={pressed}

@@ -35,7 +35,7 @@ function NextRoutines({
   return (
     <div className="flex min-w-0">
       <div className="flex h-10 w-30 shrink-0 items-center">
-        <Button size="sm" tone="neutral" className="-ml-0.75" onClick={onAll}>
+        <Button id="next-routines" size="sm" tone="neutral" className="-ml-0.75" onClick={onAll}>
           Next routines
         </Button>
       </div>
@@ -87,14 +87,14 @@ export function HomeFoot({
   onRoutines: (projectId: string) => void;
   onAll: () => void;
 }>) {
-  const { projects, projectOf, chosen } = list;
+  const { projectOf, chosen, bare } = list;
   const nextRuns = usePage((s) => s.nextRuns);
   const background = usePage((s) => s.modelCalls?.background ?? 0);
   const loaded = usePage((s) => s.loaded);
   let words = '';
   if (searches) words = failed || searchedWords(list);
   else if (works && background > 0) words = `Background AI makes ${plural(background, 'call')} now.`;
-  if (!words && !(loaded && projects.length)) return null;
+  if (!words && (!loaded || bare)) return null;
   return (
     <div className="flex min-h-20 min-w-0 flex-col border-t border-hairline px-4">
       {words ? (

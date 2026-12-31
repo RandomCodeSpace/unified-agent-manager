@@ -18,6 +18,9 @@ export function flipShelf(key: string) {
   listeners.forEach((l) => l());
 }
 
+/** Reads them anew the next time that a list shows, for tests. */
+export const forgetShelves = () => void (shelves = undefined);
+
 export const useShelves = (): Shelves =>
   useSyncExternalStore((listener) => {
     listeners.add(listener);

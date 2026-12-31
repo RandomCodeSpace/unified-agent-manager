@@ -31,6 +31,7 @@ import { useListRoom } from './home/useListRoom';
 import { SearchField } from './home/SearchField';
 import { PROJECT_BUTTONS, onProjectButton, useSearch } from './home/useSearch';
 import type { WorkspaceActions } from './sidebar/controls';
+import { Button } from './ui/button';
 import type { WideList } from './sidebar/items';
 import { ListFoot, ListHead, Tally } from './sidebar/parts';
 import { ThreadRows, useThreadSections } from './sidebar/threadRows';
@@ -230,6 +231,12 @@ export const Home = memo(function Home({
     leave();
   };
 
+  // The mouse has no Esc. On Home itself the field is enough: its cross takes the words away.
+  const back = searchOpen && (
+    <Button size="sm" onClick={leave}>
+      Back
+    </Button>
+  );
   const read = useMarkRead(active, onNotice);
   const hasThreads = sessions.some((s) => projectOf.has(s.project_id));
   const starts = loaded && !hasThreads && !query;
@@ -311,18 +318,22 @@ export const Home = memo(function Home({
         />
         <Tally actions={actions} home={atHome && !query}>
           {!columns && (
-            <ProjectMenu list={list} actions={actions} views={views} narrow={{ ...read, onAllRoutines: allRoutines }} />
+            <>
+              {back}
+              <ProjectMenu list={list} actions={actions} narrow={{ ...read, onAllRoutines: allRoutines }} />
+            </>
           )}
         </Tally>
         {!columns && <h1 className="sr-only">{count === undefined ? title : `${title} ${count}`}</h1>}
       </div>
       {columns && (
-        <HomeHead scope={<ProjectMenu list={list} actions={actions} views={views} />} title={title} count={count}>
+        <HomeHead scope={<ProjectMenu list={list} actions={actions} />} title={title} count={count}>
           {(query || searchOpen) && (
             <p className="pb-0.5 text-caption text-muted pointer-coarse:hidden">
               {marked ? 'Enter opens the marked one, ↑ and ↓ choose, Esc goes back' : 'Esc goes back'}
             </p>
           )}
+          {back}
           {!query && (
             <HomeTools
               actions={actions}

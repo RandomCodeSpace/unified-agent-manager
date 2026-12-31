@@ -6,18 +6,21 @@ import { useCallback, useMemo, useRef, useState } from 'react';
 export type Only = 'you' | 'work' | 'settle' | null;
 
 export function useListView() {
-  /** The control that opened the search. */
+  /** The control that opened the search, while that is open. */
   const searchOpener = useRef<Element | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [only, onOnly] = useState<Only>(null);
-  const closeSearch = useCallback(() => setSearchOpen(false), []);
+  const closeSearch = useCallback(() => {
+    searchOpener.current = null;
+    setSearchOpen(false);
+  }, []);
   const listActions = useMemo(
     () => ({
       only,
       onOnly,
       searchOpen,
       onSearchChange: (open: boolean) => {
-        if (open) searchOpener.current = document.activeElement;
+        searchOpener.current = open ? document.activeElement : null;
         setSearchOpen(open);
       },
     }),

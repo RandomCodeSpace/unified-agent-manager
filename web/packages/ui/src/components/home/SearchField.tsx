@@ -39,6 +39,8 @@ export function SearchField({
   return (
     <SearchInput
       ref={fieldRef}
+      // As the button that it takes the place of.
+      id="search-threads"
       label="Search threads"
       aria-description="Search projects, threads, conversations and settings"
       placeholder={chosen ? 'Search in it' : 'Search'}

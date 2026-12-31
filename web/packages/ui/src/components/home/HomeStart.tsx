@@ -86,7 +86,7 @@ function HomeStart({ projects, ready, onStart, onAddProject }: StartProps) {
         <Place
           mark={<FolderOpen aria-hidden="true" className={ICON} />}
           name={own.length ? 'Another folder' : 'Work in a project'}
-          detail={own.length ? 'Choose a folder on this host.' : 'Choose its folder on this host.'}
+          detail={own.length ? 'Choose a folder on this host.' : 'Choose its folder.'}
         >
           <Button size={own.length ? 'sm' : 'md'} variant={own.length ? 'secondary' : 'primary'} onClick={onAddProject}>
             Open a project
@@ -96,7 +96,7 @@ function HomeStart({ projects, ready, onStart, onAddProject }: StartProps) {
           <Place
             mark={<SquarePen aria-hidden="true" className={ICON} />}
             name="Work without a project"
-            detail="UAM makes an empty folder for the thread."
+            detail="UAM makes an empty folder."
           >
             <Button
               size={own.length ? 'sm' : 'md'}

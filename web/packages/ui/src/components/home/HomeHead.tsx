@@ -6,13 +6,12 @@ import { useApi } from '../../ApiContext';
 import { describeError, type SessionSummary } from '../../api';
 import { usePage } from '../../lib/page';
 import { endedUnread, needsYouNow } from '../../lib/tasks';
-import type { ThreadViews } from '../../lib/useThreadViews';
 import { sizeText } from '../../lib/worktrees';
 import { ProjectBadge } from '../common/status';
 import type { WorkspaceActions } from '../sidebar/controls';
 import type { ThreadList } from '../sidebar/useThreadList';
 import { Button } from '../ui/button';
-import { ButtonPopover } from '../ui/late';
+import { ButtonPopover, useWindows } from '../ui/late';
 
 /** Marks the threads of the list that ended, and were not opened since, as read; `ended` is how many these are. */
 export function useMarkRead(active: readonly SessionSummary[], onNotice: (notice: string) => void) {
@@ -25,28 +24,29 @@ export function useMarkRead(active: readonly SessionSummary[], onNotice: (notice
 
 /** The projects: a press filters the list, and beside each stand its routines, its page on the web and its settings. */
 export function ProjectMenu({
-  list: { projects, sessions, chosen },
+  list: { projects, sessions, chosen, bare },
   actions: { onFilter, onEditProject, onRoutines },
-  views,
   narrow,
 }: Readonly<{
   list: ThreadList;
   actions: WorkspaceActions;
-  views: ThreadViews | null;
   /** On a narrow page it is only its mark, and it has what stands elsewhere on a wide one. */
   narrow?: ReturnType<typeof useMarkRead> & { onAllRoutines: () => void };
 }>) {
   const [open, setOpen] = useState(false);
+  const windows = useWindows(open, () => setOpen(false));
   const name = chosen?.name ?? 'All projects';
   const mark = chosen ? <ProjectBadge badge={chosen.badge} /> : <Layers />;
   const then = (run: () => void) => {
     setOpen(false);
+    // The page that opens now gives it the focus back.
+    document.getElementById('projects')?.focus();
     run();
   };
-  if (!projects.length) return null;
+  if (bare) return null;
   return (
     <ButtonPopover
-      open={open && !!views}
+      open={open}
       onOpenChange={setOpen}
       aria-label="Projects"
       side="bottom"
@@ -54,11 +54,17 @@ export function ProjectMenu({
       className="w-[28rem] max-w-[calc(100vw-1.5rem)]"
       button={
         narrow ? (
-          <Button size="icon" tone="neutral" aria-label={`Projects: ${name}`} className="ml-auto">
+          <Button id="projects" size="icon" tone="neutral" aria-label={`Projects: ${name}`} className="ml-auto">
             {mark}
           </Button>
         ) : (
-          <Button size="xs" tone="neutral" aria-label={`Projects: ${name}`} className="-ml-1.5 max-w-full self-start">
+          <Button
+            id="projects"
+            size="xs"
+            tone="neutral"
+            aria-label={`Projects: ${name}`}
+            className="-ml-1.5 max-w-full self-start"
+          >
             {mark}
             <span className="truncate">{name}</span>
             <ChevronDown />
@@ -66,8 +72,8 @@ export function ProjectMenu({
         )
       }
     >
-      {views && (
-        <views.ProjectList
+      {windows && (
+        <windows.ProjectList
           projects={projects}
           chosen={chosen?.id ?? null}
           need={(id) => sessions.filter((s) => (!id || s.project_id === id) && needsYouNow(s)).length}

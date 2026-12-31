@@ -83,7 +83,7 @@ export function useViewOpeners({
     () => ({
       settingsOpen,
       onSettings: (target?: 'token-prices' | { page: SettingsPage; setting?: string }) => {
-        noteOpener();
+        noteOpener(searchOpener.current ?? undefined);
         const page = typeof target === 'object' ? target : undefined;
         // Close the drawer and enter Settings together. Otherwise Back from the drawer
         // can arrive after the new address and take the user out of Settings again.
@@ -92,7 +92,7 @@ export function useViewOpeners({
           putSettings({ tokenPrices: target === 'token-prices', page }, (o) => (target ? true : !o));
         });
       },
-      onRoutines: (project: Project) => showRoutines(project.id, false, searchOpener.current),
+      onRoutines: (project: Project) => showRoutines(project.id, false, searchOpener.current ?? undefined),
     }),
     [settingsOpen, noteOpener, closeSidebar, putSettings, showRoutines, searchOpener],
   );

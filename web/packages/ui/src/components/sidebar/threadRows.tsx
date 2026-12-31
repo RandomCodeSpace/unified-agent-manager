@@ -157,6 +157,10 @@ type ThreadRowsProps = Readonly<
 export function ThreadRows({ projectOf, customModels, control, onButton, question, ...list }: ThreadRowsProps) {
   const own = useRef<RowsControl>(null);
   const press = useThreadPress(control ?? own, projectOf, customModels, onButton);
-  const given = { cards: true, ...press, ...list, control: control ?? own };
-  return <Translation words={WORDS}>{question ? <Rows {...given} {...question} /> : <Rows {...given} />}</Translation>;
+  const given = { ...press, ...list, control: control ?? own };
+  return (
+    <Translation words={WORDS}>
+      {question ? <Rows cards {...given} {...question} /> : <Rows cards {...given} />}
+    </Translation>
+  );
 }
