@@ -8,23 +8,27 @@ import { upsert } from './items.ts';
 import { withSession } from './lists.ts';
 
 export function threadSelected(state: State, action: ActionOf<'select'>): State {
-  if (action.id === state.selectedId) return state;
+  if (action.id === state.selectedId) return action.id ? { ...state, chosen: state.chosen + 1 } : state;
   const cached =
     action.cached?.id === action.id && action.cached.representation === 'compact-v1' && action.cached.epoch
       ? action.cached
       : undefined;
+  const previous = action.id ? (cached ?? state.detail ?? state.previous) : null;
   return {
     ...state,
     selectedId: action.id,
     detail: null,
-    previous: action.id ? (cached ?? state.detail ?? state.previous) : null,
+    previous,
     previousCached: !!cached,
+    held: previous,
+    since: action.since,
     connection: state.connection === 'connected' ? 'connecting' : state.connection,
     detailSeq: -1,
     bodyVersions: {},
     detailGeneration: state.detailGeneration + 1,
-    agents: {},
-    agentSteps: {},
+    // The thread before stays on screen with what its subagents did, until this one comes.
+    agents: cached ? {} : state.agents,
+    agentSteps: cached ? {} : state.agentSteps,
     historyRequest: null,
     historyItemSeq: {},
     itemSeq: -1,
@@ -41,6 +45,7 @@ export function threadArrived(state: State, action: ActionOf<'thread'>): State {
     detail: session && initialWindow(session),
     previous: null,
     previousCached: false,
+    held: null,
     detailSeq: seq,
     bodyVersions: {},
     detailGeneration: state.detailGeneration + 1,
@@ -64,6 +69,7 @@ export function detailLoaded(state: State, action: ActionOf<'detail_loaded'>): S
     detail,
     previous: null,
     previousCached: false,
+    held: null,
     detailSeq: detail.seq,
     bodyVersions: {},
     detailGeneration: state.detailGeneration + 1,

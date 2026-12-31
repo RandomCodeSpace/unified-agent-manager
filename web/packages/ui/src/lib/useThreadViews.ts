@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from 'react';
 
 export type ThreadViews = typeof import('../components/behindHome');
 let here: ThreadViews | null = null;
+/** Whether it is here already. */
+export const codeHere = () => !!here;
 const loadThreadViews = (): Promise<ThreadViews> => import('../components/behindHome').then((m) => (here = m));
 
 /**

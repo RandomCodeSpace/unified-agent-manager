@@ -84,6 +84,12 @@ export interface State {
   previous: SessionDetail | null;
   /** A cache hit can remain visible through a slow refresh; it never confirms detail or permits actions. */
   previousCached: boolean;
+  /** What the pane shows until the chosen thread has come: `previous` as it was at the choice, also when that is dropped before. */
+  held: SessionDetail | null;
+  /** When the owner last had the selected thread on screen, before this visit: "Since you left" counts from it. */
+  since: string | undefined;
+  /** How often the selected thread was chosen again while it was on screen: its message box takes the focus each time. */
+  chosen: number;
   /** seq of the latest snapshot; updates with seq <= this are ignored. -1 before any snapshot. */
   snapshotSeq: number;
   /** Newest selected-task frame or detail response, used to reject stale reloads. */
@@ -123,6 +129,9 @@ export const initialState: State = {
   detail: null,
   previous: null,
   previousCached: false,
+  held: null,
+  since: undefined,
+  chosen: 0,
   snapshotSeq: -1,
   detailSeq: -1,
   detailGeneration: 0,
@@ -144,7 +153,7 @@ export const initialState: State = {
 
 export type Action =
   | { type: 'reset' }
-  | { type: 'select'; id: string | null; cached?: SessionDetail }
+  | { type: 'select'; id: string | null; cached?: SessionDetail; since?: string }
   | { type: 'connection'; status: Connection }
   | { type: 'snapshot'; data: SnapshotData }
   /** The Thread the stream follows now (watchEvents): its detail, the workspace left as it is. */

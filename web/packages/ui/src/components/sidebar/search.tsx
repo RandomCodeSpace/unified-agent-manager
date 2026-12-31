@@ -1,5 +1,5 @@
 import { Dialog, Row, RowArea, RowGroup, RowList, SearchFilter, SearchInput, Text } from '@nodaic/ui';
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { memo, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useApi } from '../../ApiContext';
 import { describeError, taskName, type Project, type SearchResults, type SessionSummary } from '../../api';
 import { sidebarTasks, threadTree } from '../../lib/tasks';
@@ -107,11 +107,10 @@ function ConversationHits({
 }
 
 /** Search threads: the Projects, the Thread names and the conversations that hold the words. Closed, it starts empty. */
-export function SearchDialog({
+export const SearchDialog = memo(function SearchDialog({
   projects,
   sessions,
   context,
-  selectedId,
   actions,
   chosen,
   renderThread,
@@ -120,7 +119,6 @@ export function SearchDialog({
   sessions: SessionSummary[];
   /** The Threads of the Projects shown, for the creators of the matches. */
   context: SessionSummary[];
-  selectedId: string | null;
   actions: WorkspaceActions;
   /** The Project the sidebar is filtered to. */
   chosen: Project | null;
@@ -167,7 +165,6 @@ export function SearchDialog({
           title="Threads"
           sections={threadTree(named, context)}
           render={renderThread}
-          selectedId={selectedId}
         />
       )}
       <ConversationHits
@@ -266,4 +263,4 @@ export function SearchDialog({
       </RowArea>
     </Dialog>
   );
-}
+});

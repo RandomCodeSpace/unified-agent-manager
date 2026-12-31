@@ -6,7 +6,6 @@ import {
   LIVE,
   type Badge,
   type Interaction,
-  type Item,
   type Project,
   type PromptMode,
   type SessionDetail,
@@ -14,7 +13,7 @@ import {
 } from '../api';
 import { sameFacts } from '../lib/sameProps';
 import { turnBusy } from '../lib/turnState';
-import type { AgentTranscript, HistoryRequest } from '../state';
+import type { HistoryRequest } from '../state';
 import { Composer, type Fill } from './Composer';
 import { useWorkColumnOpen } from './WorkColumn';
 import { useApp } from './common';
@@ -48,9 +47,6 @@ const SubagentBar = lazyAgain(() => import('./SubagentView').then((m) => ({ defa
 interface Props {
   session: SessionDetail;
   project: Project | undefined;
-  agents: Record<string, AgentTranscript>;
-  /** Each subagent's latest step from live frames, for its row's summary before its transcript is open. */
-  agentSteps: Record<string, Item>;
   snapshotSeq: number;
   historyGeneration: number;
   active: boolean;
@@ -96,8 +92,6 @@ export const Task = memo(
   function Task({
     session,
     project,
-    agents,
-    agentSteps,
     snapshotSeq,
     historyGeneration,
     active,
@@ -216,8 +210,6 @@ export const Task = memo(
     return (
       <TaskLinks
         session={session}
-        agents={agents}
-        agentSteps={agentSteps}
         snapshotSeq={snapshotSeq}
         historyGeneration={historyGeneration}
         active={active}

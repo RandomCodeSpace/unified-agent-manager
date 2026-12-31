@@ -2,7 +2,7 @@ import { act, fireEvent, renderHook, screen } from '@testing-library/react';
 import { expect, onTestFinished, test, vi } from 'vitest';
 import { api, type Meta } from '../../src/api';
 import { useMeta } from '../../src/lib/useMeta';
-import { useLookedMarks } from '../../src/lib/useLookedMarks';
+import { LOOKED_KEY, useLookedMarks, useMarkLooked } from '../../src/lib/useLookedMarks';
 import * as mockData from '../../src/mock/data';
 import { composer, fill, openTask } from './render';
 
@@ -10,13 +10,19 @@ const { seed } = mockData;
 
 test('a Thread under Settings is not looked at, and uncovering it is a look without another frame', async () => {
   const viewShown = { current: true };
-  const props = { selectedId: 't1' as string | null, viewOpen: true, viewShown, LOOKED_KEY: 'uam.looked' };
-  const { result, rerender } = renderHook(useLookedMarks, { initialProps: props });
-  act(() => result.current.markLooked('t1'));
-  expect(localStorage.getItem(props.LOOKED_KEY)).toBeNull();
+  const { result, rerender } = renderHook(
+    (viewOpen: boolean) => {
+      const markLooked = useMarkLooked(viewShown);
+      useLookedMarks({ selectedId: 't1', viewOpen, markLooked });
+      return markLooked;
+    },
+    { initialProps: true },
+  );
+  act(() => result.current('t1'));
+  expect(localStorage.getItem(LOOKED_KEY)).toBeNull();
   viewShown.current = false;
-  await act(async () => rerender({ ...props, viewOpen: false }));
-  expect(Object.keys(JSON.parse(localStorage.getItem(props.LOOKED_KEY) ?? '{}') as object)).toEqual(['t1']);
+  await act(async () => rerender(false));
+  expect(Object.keys(JSON.parse(localStorage.getItem(LOOKED_KEY) ?? '{}') as object)).toEqual(['t1']);
 });
 
 test.each(['success', 'failure'])('a late metadata %s cannot replace the reconnect catalog', async (outcome) => {

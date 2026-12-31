@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { taskName, type SessionSummary } from '../api';
+import { usePage } from './page';
 
 /** What a finished Regenerate title did: `kept` when the job kept the title, `title` is the name the Thread shows. */
 export interface TitleToast {
@@ -20,6 +21,8 @@ interface Watch {
 
 /** The longest a watch lasts: the service gives up on a title job well before, after titleTimeout. */
 const WATCH_MS = 120_000;
+/** The Threads while none is watched: a change of the list then draws nothing. */
+const NONE: readonly SessionSummary[] = [];
 
 /**
  * The toast after Regenerate title. `start` watches a Thread before its request, and a second `start` for a Thread
@@ -33,10 +36,11 @@ const WATCH_MS = 120_000;
  * Another instance (`api`) clears the watches and the toasts, and a late outcome of a request to the old one does
  * nothing. `watched` holds the Threads watched, whose Regenerate title waits.
  */
-export function useTitleToast(api: unknown, sessions: readonly SessionSummary[]) {
+export function useTitleToast(api: unknown) {
   const [instance, setInstance] = useState(api);
   const [watched, setWatched] = useState<Readonly<Record<string, Watch>>>({});
   const [toasts, setToasts] = useState<readonly TitleToast[]>([]);
+  const sessions = usePage((s) => (Object.keys(watched).length ? s.sessions : NONE));
   if (api !== instance) {
     setInstance(api);
     setWatched({});

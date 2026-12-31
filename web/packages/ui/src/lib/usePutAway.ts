@@ -1,32 +1,33 @@
 // Settle and Archive of a thread: the question where unsaved work or a Ship would end, and the last one that asked nothing.
 import { useCallback, useMemo } from 'react';
-import type { ApiClient, SessionSummary } from '../api';
+import type { ApiClient } from '../api';
+import { useStore } from './page';
 import { shipping } from './ship';
 import { putAwayWork } from './tasks';
 import { useLastPutAway } from './undo';
 import type { RunTask } from './useRunTask';
-import type { ThreadMemory } from './useThreadMemory';
 import type { UnsavedTarget, useUnsavedGuard } from './useUnsavedGuard';
 
 export function usePutAway({
   api,
-  sessions,
-  memory: { latestSessions },
   runTask,
   select,
   unsaved: { askUnsaved, askPutAway, setUnsavedOpen, setChangesRequest },
 }: {
   api: ApiClient;
-  sessions: SessionSummary[];
-  /** Its `latestSessions` are the same, read at a press: the actions keep their identity as the Threads change. */
-  memory: ThreadMemory;
   runTask: RunTask;
   select: (id: string | null) => void;
   unsaved: ReturnType<typeof useUnsavedGuard>;
 }) {
+  const store = useStore();
+  /** Read at a press: the actions keep their identity as the Threads change. */
+  const threadNow = useCallback((id: string) => store.now().sessions.find((s) => s.id === id), [store]);
   const shipsNow = useCallback(
-    (id: string) => latestSessions.current.some((s) => s.id === id && shipping(s)),
-    [latestSessions],
+    (id: string) => {
+      const thread = threadNow(id);
+      return !!thread && shipping(thread);
+    },
+    [threadNow],
   );
   /** This machine's Thread in the confirmation: its forced request, and Open Changes. */
   const localTarget = useCallback(
@@ -45,10 +46,10 @@ export function usePutAway({
       }),
     [runTask, api, select, shipsNow, setUnsavedOpen, setChangesRequest],
   );
-  const { last: lastPutAway, show: offerUndo } = useLastPutAway(api, sessions);
+  const { last: lastPutAway, show: offerUndo } = useLastPutAway(api);
   const putAway = useCallback(
     async (id: string, kind: UnsavedTarget['kind'], anchor?: Element | null) => {
-      const was = latestSessions.current.find((s) => s.id === id);
+      const was = threadNow(id);
       let done = false;
       await runTask(
         id,
@@ -68,7 +69,7 @@ export function usePutAway({
       // It ended a Ship, which was asked about: Undo would not start that again.
       if (done && was && !shipping(was)) offerUndo(kind, was);
     },
-    [runTask, askUnsaved, api, localTarget, offerUndo, latestSessions],
+    [runTask, askUnsaved, api, localTarget, offerUndo, threadNow],
   );
   /** Asks first where the dry run finds unsaved work, and where the Thread ships by then. */
   const checkedPutAway = useCallback(
@@ -86,17 +87,17 @@ export function usePutAway({
     () => ({
       // Known unsaved work goes straight to its confirmation, which says too that it ends the Ship.
       settle: (id: string) => {
-        const s = latestSessions.current.find((x) => x.id === id);
+        const s = threadNow(id);
         if (s && shipping(s) && !putAwayWork(s)) checkedPutAway(id, 'settle');
         else void putAway(id, 'settle').catch(() => {});
       },
       archive: (id: string) => {
-        const s = latestSessions.current.find((x) => x.id === id);
+        const s = threadNow(id);
         if (s && putAwayWork(s)) void putAway(id, 'archive').catch(() => {});
         else checkedPutAway(id, 'archive');
       },
     }),
-    [latestSessions, putAway, checkedPutAway],
+    [threadNow, putAway, checkedPutAway],
   );
   return { putAwayActions, lastPutAway };
 }

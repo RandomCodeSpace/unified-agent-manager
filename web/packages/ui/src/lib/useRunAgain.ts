@@ -1,24 +1,23 @@
 // A new thread from an old one: Run again, the same with another model, and Continue from a handoff.
-import { useCallback, useMemo, type Dispatch, type RefObject } from 'react';
+import { useCallback, useMemo, type RefObject } from 'react';
 import { newRequestId, type ApiClient } from '../api';
-import type { Action } from '../state';
 import { newTaskKey, parseDraft, serializeDraft } from './drafts';
+import { useStore } from './page';
 import type { RunTask } from './useRunTask';
 
 export function useRunAgain({
   api,
   runTask,
-  dispatch,
   select,
   latestStartTask,
 }: {
   api: ApiClient;
   runTask: RunTask;
-  dispatch: Dispatch<Action>;
   select: (id: string | null) => void;
   /** Opens the new Thread draft of a Project (useNewTask). */
   latestStartTask: RefObject<(projectId: string) => void>;
 }) {
+  const { dispatch } = useStore();
   /** Run again, with the same model or with another: the new Task opens; a refusal becomes the notice line. */
   const rerun = useCallback(
     (id: string, model?: string) =>

@@ -1,8 +1,9 @@
 import { Row, RowArea } from '@nodaic/ui';
 import { MessagesSquare } from 'lucide-react';
-import { cloneElement, useContext, useMemo, useState, type PointerEvent } from 'react';
-import { filteredProject, groupTasks, sidebarTasks, threadTree, type ThreadActivity } from '../../lib/tasks';
-import type { Connection } from '../../state';
+import { cloneElement, memo, useContext, useMemo, useState, type PointerEvent } from 'react';
+import { usePage } from '../../lib/page';
+import { PaneContext } from '../../lib/shownPane';
+import { filteredProject, groupTasks, sidebarTasks, threadActivity, threadTree } from '../../lib/tasks';
 import { unclearBadges } from '../common/status';
 import { TaskList } from '../taskActions';
 import { Button } from '../ui/button';
@@ -26,11 +27,12 @@ import { ThreadLists } from './tree';
 /** This list keeps the settled Threads as rows, and a settled child stands alone. */
 const NO_SETTLED: ReadonlyMap<string, number> = new Map();
 
-type RailSelection = Readonly<{ selectedId: string | null; activity: ThreadActivity }>;
-
 /** Use the same rows as the sidebar. Only build the list while the popover is open. */
-function RailThreads({ selectedId, activity }: RailSelection) {
+function RailThreads() {
   const { projects, sessions, openTask } = useContext(TaskList);
+  // In Routines the rail marks no thread.
+  const { routinesFor } = useContext(PaneContext);
+  const selectedId = usePage((s) => (routinesFor ? null : s.selectedId));
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   // The popover opens under the pointer, so its code has to be there when the pointer comes.
@@ -39,7 +41,7 @@ function RailThreads({ selectedId, activity }: RailSelection) {
     setNear(false);
     setOpen(false);
   });
-  const { working } = activity;
+  const { projectOf, working } = useMemo(() => threadActivity(projects, sessions), [projects, sessions]);
   const [closed, setClosed] = useState<Record<string, boolean>>({});
   const unclear = useMemo(() => unclearBadges(open ? projects : []), [open, projects]);
   const sections = useMemo(() => {
@@ -49,9 +51,9 @@ function RailThreads({ selectedId, activity }: RailSelection) {
     active.sort((a, b) => Number(running.has(b)) - Number(running.has(a)));
     return threadTree(
       [...active, ...settled, ...archived],
-      query ? sessions.filter((s) => activity.projectOf.has(s.project_id)) : undefined,
+      query ? sessions.filter((s) => projectOf.has(s.project_id)) : undefined,
     );
-  }, [open, projects, sessions, query, working, activity.projectOf]);
+  }, [open, projects, sessions, query, working, projectOf]);
   const button = (
     <Button size="icon" aria-label="All threads" tone="neutral">
       <MessagesSquare />
@@ -108,7 +110,7 @@ function RailThreads({ selectedId, activity }: RailSelection) {
                   key={s.id}
                   {...threadRow({
                     session: s,
-                    project: activity.projectOf.get(s.project_id),
+                    project: projectOf.get(s.project_id),
                     selected: s.id === selectedId,
                     unread: !!s.unread,
                     named: unclear.has(s.project_id),
@@ -135,15 +137,10 @@ function RailThreads({ selectedId, activity }: RailSelection) {
 }
 
 /** Desktop navigation when the sidebar is collapsed. */
-export function SidebarRail({
-  activity,
-  selectedId,
-  actions,
-  connection,
-  count,
-}: RailSelection & Readonly<{ actions: WorkspaceActions; connection: Connection; count: number }>) {
-  const { projects, sessions } = useContext(TaskList);
-  const anyProject = projects.length > 0;
+export const SidebarRail = memo(function SidebarRail({ actions }: Readonly<{ actions: WorkspaceActions }>) {
+  const chosen = usePage((s) => filteredProject(s.projects, actions.filter));
+  const anyProject = usePage((s) => s.projects.length > 0);
+  const { connection } = useContext(PaneContext);
   // With the edge of the frame around it, the logo and Settings stay at the height that they have in the open sidebar.
   return (
     <nav
@@ -159,17 +156,17 @@ export function SidebarRail({
           onSuggestSettle={actions.onSuggestSettle}
         />
         <NewTaskButton actions={actions} side="right" />
-        <SearchButton actions={actions} project={filteredProject(projects, actions.filter)} rail />
-        {anyProject && <NeedsYouButton count={count} actions={actions} />}
-        {anyProject && <RailThreads selectedId={selectedId} activity={activity} />}
-        <CanSettleButton sessions={sessions} rail />
+        <SearchButton actions={actions} project={chosen} rail />
+        {anyProject && <NeedsYouButton actions={actions} />}
+        {anyProject && <RailThreads />}
+        <CanSettleButton rail />
       </div>
       <div className="mt-auto flex shrink-0 flex-col items-center gap-[inherit]">
         <ConnectionMark connection={connection} side="right" />
-        <WorkingButton activity={activity} rail />
+        <WorkingButton rail />
         <UsageButton variant="rail" onAddPrices={() => actions.onSettings('token-prices')} />
         <SettingsButton actions={actions} side="right" />
       </div>
     </nav>
   );
-}
+});

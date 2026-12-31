@@ -1,12 +1,13 @@
 // One event stream per page: a Thread switch moves it (POST /api/events/watch) instead of reopening it, so the
 // workspace is not sent again; a stream that drops or a service that cannot move it still ends on the selected Thread.
 import { act, render, waitFor } from '@testing-library/react';
-import { useReducer, useRef, type Dispatch } from 'react';
+import { useRef } from 'react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { ApiError, type ApiClient, type SessionDetail, type SessionSummary } from '../../src/api';
 import { RecentTasks } from '../../src/lib/recentTasks';
 import { useEventStream, type SweptMembership } from '../../src/lib/useEventStream';
-import { initialState, reducer, type Action, type State } from '../../src/state';
+import { initialState } from '../../src/state';
+import { createPageStore } from '../../src/state/pageStore';
 
 class FakeSource {
   static readonly CONNECTING = 0;
@@ -101,22 +102,21 @@ function setup(
     session,
   } as unknown as ApiClient;
   const setNotice = vi.fn();
-  const view: { state: State; dispatch: Dispatch<Action> } = { state: initialState, dispatch: () => {} };
+  const store = createPageStore({ ...initialState, selectedId: 't1' }, { append: noop, set: noop, delete: noop });
+  const view = {
+    get state() {
+      return store.shown();
+    },
+  };
   function Harness() {
-    const [state, dispatch] = useReducer(reducer, initialState, (s) => ({ ...s, selectedId: 't1' }));
     const sweptMembership = useRef<SweptMembership>(null);
-    const confirmedDetail = useRef<SessionDetail | null>(null);
     const recentTasks = useRef(new RecentTasks()).current;
-    view.state = state;
-    view.dispatch = dispatch;
     useEventStream({
       api,
       auth: 'in',
-      selectedId: state.selectedId,
-      dispatch,
+      store,
       recentTasks,
       sweptMembership,
-      confirmedDetail,
       checkVersion: noop,
       markLooked: noop,
       setAuth: noop,
@@ -128,7 +128,7 @@ function setup(
     return null;
   }
   render(<Harness />);
-  const select = (id: string | null) => act(() => view.dispatch({ type: 'select', id }));
+  const select = (id: string | null) => act(() => store.dispatch({ type: 'select', id }));
   return { view, select, watchEvents, setNotice };
 }
 const noop = () => {};

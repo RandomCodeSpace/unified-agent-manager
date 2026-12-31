@@ -11,8 +11,8 @@ import {
 } from '@nodaic/ui';
 import { Check, ChevronDown, Clock, Layers, FolderPlus, Settings } from 'lucide-react';
 import { useMemo, useRef, useState, type RefObject } from 'react';
-import type { Project, SessionSummary } from '../api';
-import { newTaskProject, searchProjects } from '../lib/tasks';
+import type { Project } from '../api';
+import { searchProjects } from '../lib/tasks';
 import { HostMark, ProjectBadge } from './common/status';
 import { useApp } from './common/primitives';
 import { Button } from './ui/button';
@@ -206,9 +206,7 @@ export function NewTaskPalette({
   open,
   onOpenChange,
   projects,
-  sessions,
-  selectedId,
-  filter,
+  start,
   onPick,
   onAddProject,
   onNewRoutine,
@@ -217,9 +215,8 @@ export function NewTaskPalette({
   open: boolean;
   onOpenChange: (open: boolean) => void;
   projects: Project[];
-  sessions: SessionSummary[];
-  selectedId: string | null;
-  filter: string | null;
+  /** The Project that has the highlight at the start. */
+  start: string | undefined;
   onPick: (projectId: string) => void;
   onAddProject: () => void;
   onNewRoutine: () => void;
@@ -286,7 +283,7 @@ export function NewTaskPalette({
       options={options}
       detailPlace="below"
       // The start row has the highlight at the start and with an empty search.
-      start={query.trim() ? undefined : newTaskProject(projects, sessions, filter, selectedId)?.id}
+      start={query.trim() ? undefined : start}
       onTake={pick}
       loading={!loaded}
       empty={projects.length ? 'No project matches' : 'No projects yet'}

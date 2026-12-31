@@ -1,33 +1,26 @@
-// What changes on the page by itself: the threads, as the service's stream sends them, the open thread after its own
-// requests, and the mark "Since you left".
-import { useCallback, useLayoutEffect, useRef, type Dispatch, type SetStateAction } from 'react';
+// What changes on the page by itself: the threads, as the service's stream sends them, and the open thread after its own
+// requests.
+import { useCallback, type Dispatch, type SetStateAction } from 'react';
 import type { ApiClient, Interaction, SessionSummary } from '../api';
-import type { Action, State } from '../state';
+import { useStore } from './page';
 import { useEventStream } from './useEventStream';
-import { useLookedMarks } from './useLookedMarks';
+import { LOOKED_KEY, useMarkLooked } from './useLookedMarks';
 import { FILTER_KEY } from './useProjectFilter';
 import type { useSignIn } from './useSignIn';
 import type { ThreadMemory } from './useThreadMemory';
 import type { ViewState } from './useViewState';
 
-/** When the owner last had each Task on screen, by this browser's clock: "Since you left" counts from it. */
-const LOOKED_KEY = 'uam.looked';
-
 export function useLiveThreads({
   api,
   signIn: { auth, setAuth },
-  state: { sessions, selectedId },
-  dispatch,
-  memory: { recentTasks, sweptMembershipRef, confirmedDetailRef },
-  view: { viewOpen, viewShown },
+  memory: { recentTasks, sweptMembershipRef },
+  view: { viewShown },
   checkVersion,
   setNotice,
   setFilter,
 }: {
   api: ApiClient;
   signIn: ReturnType<typeof useSignIn>;
-  state: State;
-  dispatch: Dispatch<Action>;
   memory: ThreadMemory;
   view: ViewState;
   /** Reads the service's version again once the stream is back. */
@@ -35,20 +28,15 @@ export function useLiveThreads({
   setNotice: Dispatch<SetStateAction<string | null>>;
   setFilter: Dispatch<SetStateAction<string | null>>;
 }) {
-  const { markLooked, opened } = useLookedMarks({ selectedId, viewOpen, viewShown, LOOKED_KEY });
-  const listed = useRef(sessions);
-  useLayoutEffect(() => {
-    listed.current = sessions;
-  }, [sessions]);
+  const store = useStore();
+  const { dispatch } = store;
+  const markLooked = useMarkLooked(viewShown);
   const setStreamKey = useEventStream({
     api,
     auth,
-    selectedId,
-    listed,
-    dispatch,
+    store,
     recentTasks,
     sweptMembership: sweptMembershipRef,
-    confirmedDetail: confirmedDetailRef,
     checkVersion,
     markLooked,
     setAuth,
@@ -61,10 +49,11 @@ export function useLiveThreads({
   const resetHistory = useCallback(
     (id: string) => {
       recentTasks.remove(id);
-      confirmedDetailRef.current = null;
+      // What the page holds of it is old: not connected, it is not kept (useThreadMemory keepLeft).
+      dispatch({ type: 'connection', status: 'connecting' });
       setStreamKey((k) => k + 1);
     },
-    [recentTasks, confirmedDetailRef, setStreamKey],
+    [dispatch, recentTasks, setStreamKey],
   );
   const onSessionUpdate = useCallback(
     (s: SessionSummary) => dispatch({ type: 'upsert_session', session: s }),
@@ -74,5 +63,5 @@ export function useLiveThreads({
     (sessionId: string, interaction: Interaction) => dispatch({ type: 'upsert_interaction', sessionId, interaction }),
     [dispatch],
   );
-  return { markLooked, opened, resetHistory, onSessionUpdate, onInteractionUpdate };
+  return { markLooked, resetHistory, onSessionUpdate, onInteractionUpdate };
 }

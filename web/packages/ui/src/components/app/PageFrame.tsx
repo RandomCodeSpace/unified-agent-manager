@@ -1,17 +1,16 @@
 // The frame of the page: Nodaic's `Workspace` with the threads at its start, the view, and the terminal below a thread.
 import { SkipLink, Workspace } from '@nodaic/ui';
-import { useCallback, useMemo, type ReactNode } from 'react';
-import type { ThreadActivity } from '../../lib/tasks';
+import { useCallback, useMemo, type ComponentProps, type ReactNode } from 'react';
 import { keepOldSizes } from '../../lib/oldSizes';
+import { usePage } from '../../lib/page';
+import { usePane } from '../../lib/shownPane';
 import type { useCatalog } from '../../lib/useMeta';
 import type { PageSidebar } from '../../lib/useSidebar';
 import type { ThreadViews } from '../../lib/useThreadViews';
 import { conversation } from '../../lib/useViewFocus';
-import type { ViewState } from '../../lib/useViewState';
-import type { Connection, State } from '../../state';
 import type { useTerminalDock } from '../Panes';
 import { Sidebar } from '../Sidebar';
-import type { WorkspaceActions } from '../sidebar/controls';
+import { useNeedsYou, type WorkspaceActions } from '../sidebar/controls';
 import { SidebarRail } from '../sidebar/rail';
 import { SidebarToggle } from '../sidebar/toggle';
 
@@ -38,19 +37,21 @@ export function useOpenUsage(phone: boolean, change: PageSidebar['change']) {
   }, [phone, change]);
 }
 
+/** With the number of the threads that need the owner. */
+function DrawerToggle(props: Omit<ComponentProps<typeof SidebarToggle>, 'count'>) {
+  return <SidebarToggle {...props} count={useNeedsYou()} />;
+}
+
 /** On a phone the header of the view starts with the button of the drawer; a closed sidebar has it on the rail. */
 export function useDrawerToggle({
   phone,
   sidebar: {
     toggleActions: { sidebarOpen, onToggleSidebar },
   },
-  count,
   onSuggestSettle,
 }: {
   phone: boolean;
   sidebar: PageSidebar;
-  /** Threads that need the owner. */
-  count: number;
   onSuggestSettle: WorkspaceActions['onSuggestSettle'];
 }) {
   // Held across renders, so the memoised Task header holds while the Task streams.
@@ -58,55 +59,44 @@ export function useDrawerToggle({
     () =>
       phone ? (
         <span className="-ml-1 flex pointer-coarse:-ml-2.5">
-          <SidebarToggle
+          <DrawerToggle
             id="sidebar-show"
             size="icon-md"
             open={sidebarOpen}
-            count={count}
             onToggle={onToggleSidebar}
             onSuggestSettle={onSuggestSettle}
           />
         </span>
       ) : null,
-    [phone, sidebarOpen, count, onToggleSidebar, onSuggestSettle],
+    [phone, sidebarOpen, onToggleSidebar, onSuggestSettle],
   );
 }
 
 export function PageFrame({
   phone,
   sidebar: { open, kept, change },
-  state,
-  view: { routinesFor, settingsOpen },
+  settingsOpen,
   actions,
-  activity,
-  count,
-  connection,
   catalog: { meta, customModels },
   views,
   terminal: { terminalOpens, terminalProject, terminalTask, terminalPanel, closeTerminal },
-  threadOpen,
   children,
 }: Readonly<{
   phone: boolean;
   sidebar: PageSidebar;
-  state: State;
-  /** Settings opens in a portal outside the workspace. In Routines the rail marks no thread. */
-  view: Pick<ViewState, 'routinesFor' | 'settingsOpen'>;
+  /** It opens in a portal outside the workspace. */
+  settingsOpen: boolean;
   actions: WorkspaceActions;
-  activity: ThreadActivity;
-  /** Threads that need the owner. */
-  count: number;
-  connection: Connection;
   catalog: ReturnType<typeof useCatalog>;
   /** The code of the search and of the terminal, once it is here. */
   views: ThreadViews | null;
   terminal: ReturnType<typeof useTerminalDock>;
-  /** The terminal shows below a thread only. Elsewhere it is hidden, and its command goes on. */
-  threadOpen: boolean;
   children: ReactNode;
 }>) {
   const CommandRunner = views?.CommandRunner;
-  const folder = terminalTask ? state.sessions.find((s) => s.id === terminalTask)?.workdir : undefined;
+  // The terminal shows below a thread only. Elsewhere it is hidden, and its command goes on.
+  const terminalShown = usePane((pane) => !!terminalProject && pane.threadOpen);
+  const folder = usePage((s) => (terminalTask ? s.sessions.find(({ id }) => id === terminalTask)?.workdir : undefined));
   const workspace = (
     <Workspace
       inert={settingsOpen}
@@ -118,35 +108,15 @@ export function PageFrame({
         open,
         onOpenChange: (next, { reason }) => change(next, reason),
         // The rail mounts as the sidebar closes: open, it would do its work twice.
-        rail:
-          open || phone ? (
-            <></>
-          ) : (
-            <SidebarRail
-              activity={activity}
-              selectedId={routinesFor ? null : state.selectedId}
-              actions={actions}
-              connection={connection}
-              count={count}
-            />
-          ),
+        rail: open || phone ? <></> : <SidebarRail actions={actions} />,
         content: kept && (
           // The closed sidebar stays mounted: index.css stops its rings.
           <div className="contents" aria-hidden={!open || undefined}>
             <Sidebar
-              activity={activity}
-              loaded={state.loaded}
-              projects={state.projects}
-              sessions={state.sessions}
-              selectedId={state.selectedId}
               actions={actions}
-              connection={connection}
               version={meta?.version}
-              count={count}
-              progressive
               SearchDialog={views?.SearchDialog}
               customModels={customModels}
-              providerIcons={!!state.settings.provider_icons}
             />
           </div>
         ),
@@ -155,7 +125,7 @@ export function PageFrame({
         CommandRunner && terminalProject
           ? {
               label: 'Terminal',
-              open: threadOpen,
+              open: terminalShown,
               content: (
                 <div data-command-runner="" className="flex min-h-0 flex-1 flex-col">
                   <CommandRunner

@@ -1,8 +1,9 @@
 // The sign-in screen: whether this browser is signed in, and the way back to that screen by Sign out or by a request
 // that the service no longer accepts.
-import { useEffect, useMemo, useState, type Dispatch } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { describeError, onUnauthorized, type ApiClient } from '../api';
-import { loggedIn, type Action, type Auth } from '../state';
+import { loggedIn, type Auth } from '../state';
+import { useStore } from './page';
 import type { ThreadMemory } from './useThreadMemory';
 import type { ViewState } from './useViewState';
 
@@ -31,21 +32,19 @@ export function useSignIn(api: ApiClient) {
 export function useSignOut({
   api,
   signIn: { setAuth, authRequired, setAuthRequired, setLogoutError },
-  memory: { recentTasks, confirmedDetailRef },
-  dispatch,
+  memory: { recentTasks },
   view: { set },
 }: {
   api: ApiClient;
   signIn: ReturnType<typeof useSignIn>;
   memory: ThreadMemory;
-  dispatch: Dispatch<Action>;
   view: ViewState;
 }) {
+  const { dispatch } = useStore();
   const { setSettingsOpen, setRoutinesFor } = set;
   const { logout, onAuthLost } = useMemo(() => {
     const reset = () => {
       recentTasks.clear();
-      confirmedDetailRef.current = null;
       dispatch({ type: 'reset' });
       setRoutinesFor(null);
       setSettingsOpen(false);
@@ -57,7 +56,7 @@ export function useSignOut({
         .catch((e) => setLogoutError(describeError(e)))
         .finally(reset);
     return { logout, onAuthLost: reset };
-  }, [api, recentTasks, confirmedDetailRef, dispatch, setRoutinesFor, setSettingsOpen, setAuth, setLogoutError]);
+  }, [api, recentTasks, dispatch, setRoutinesFor, setSettingsOpen, setAuth, setLogoutError]);
   useEffect(() => {
     onUnauthorized(() => {
       setAuthRequired(true);

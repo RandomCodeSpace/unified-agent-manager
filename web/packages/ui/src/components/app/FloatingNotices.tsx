@@ -1,27 +1,32 @@
 // What floats over the pane under its header: UAM was updated, and the offer of notifications; and the short messages.
 import { useEffect, type RefObject } from 'react';
 import { CornerNotice } from '@nodaic/ui';
+import { usePage } from '../../lib/page';
+import { usePane } from '../../lib/shownPane';
 import { bringBack, type PutAway } from '../../lib/undo';
 import type { useRunTask } from '../../lib/useRunTask';
 import type { PageCode } from '../../lib/usePageCode';
 import type { useThreadTitle } from '../../lib/useThreadTitle';
-import type { State } from '../../state';
+import type { ThreadViews } from '../../lib/useThreadViews';
 import { Button } from '../ui/button';
+
+function Offer({ views, onError }: Readonly<{ views: ThreadViews; onError: (notice: string | null) => void }>) {
+  const sessions = usePage((s) => s.sessions);
+  const connected = usePage((s) => s.connection === 'connected');
+  return <views.NotifyOffer sessions={sessions} connected={connected} onError={onError} />;
+}
 
 export function FloatingNotices({
   area,
-  state,
   updated,
   titleToasts,
   lastPutAway,
   covered,
   tasks: { busyTasks, runTask },
   setNotice,
-  refreshing,
   code: { views, retryViews },
 }: Readonly<{
   area: RefObject<HTMLElement | null>;
-  state: State;
   /** A newer version of UAM waits for a Reload. */
   updated: boolean;
   titleToasts: ReturnType<typeof useThreadTitle>['titleToasts'];
@@ -31,10 +36,10 @@ export function FloatingNotices({
   covered: boolean;
   tasks: ReturnType<typeof useRunTask>;
   setNotice: (notice: string | null) => void;
-  refreshing: boolean;
   /** The messages are in the code that comes once the page is up. */
   code: PageCode;
 }>) {
+  const refreshing = usePane((pane) => pane.refreshing);
   // Undo has a short time: code that did not come is asked for again at once.
   const wanted = !!lastPutAway && !views;
   useEffect(() => {
@@ -68,11 +73,7 @@ export function FloatingNotices({
       )}
       {views && (
         <>
-          <views.NotifyOffer
-            sessions={state.sessions}
-            connected={state.connection === 'connected'}
-            onError={setNotice}
-          />
+          <Offer views={views} onError={setNotice} />
           <views.Toasts
             area={area}
             putAway={lastPutAway}

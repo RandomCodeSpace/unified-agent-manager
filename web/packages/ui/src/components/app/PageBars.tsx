@@ -1,9 +1,10 @@
 import { Banner } from '@nodaic/ui';
 // The bars across the top of the main pane: connection lost, a provider that is slow or signed out, threads that could
 // not be saved, a full disk, unreadable entries, remote branches, and the red line of what failed.
-import { useMemo } from 'react';
+import { memo, useContext, useMemo } from 'react';
 import type { Meta } from '../../api';
-import type { Connection, State } from '../../state';
+import { usePage } from '../../lib/page';
+import { PaneContext } from '../../lib/shownPane';
 import { DiskNotice } from '../DiskNotice';
 import { RemoteNotice } from '../RemoteNotice';
 import type { SettingsPage } from '../SettingsNav';
@@ -29,7 +30,9 @@ export function useProviderBars(meta: Meta | null) {
   return { unavailable, slowToStart, mismatched };
 }
 
-export function ConnectionBanner({ connection }: Readonly<{ connection: Connection }>) {
+/** As the pane tells it: a short loss is not told. */
+export function ConnectionBanner() {
+  const { connection } = useContext(PaneContext);
   if (connection === 'connected') return null;
   return (
     <Banner lasting role="status" tone={connection === 'offline' ? 'danger' : 'warning'}>
@@ -38,26 +41,26 @@ export function ConnectionBanner({ connection }: Readonly<{ connection: Connecti
   );
 }
 
-export function PageBars({
-  state,
-  connection,
+export const PageBars = memo(function PageBars({
   providers: { unavailable, slowToStart },
   noticeLine: { notice, setNotice },
   onAccount,
   onSettingsPage,
 }: Readonly<{
-  state: State;
-  /** As the pane shows it: a short loss is not told. */
-  connection: Connection;
   providers: ReturnType<typeof useProviderBars>;
   noticeLine: ReturnType<typeof useNoticeLine>;
   /** Opens Settings on a provider's account; none while Settings is open. */
   onAccount: ((provider: string) => void) | undefined;
   onSettingsPage: (page: SettingsPage, setting?: string) => void;
 }>) {
+  const loaded = usePage((s) => s.loaded);
+  const saveError = usePage((s) => s.saveError);
+  const diskLow = usePage((s) => s.diskLow);
+  const unreadable = usePage((s) => s.unreadable);
+  const remoteNotice = usePage((s) => !!s.settings.remote_notice);
   return (
     <>
-      <ConnectionBanner connection={connection} />
+      <ConnectionBanner />
       {slowToStart.map((p) => (
         <Banner key={p.name} lasting role="status" tone="warning">
           {p.reason}
@@ -80,19 +83,16 @@ export function PageBars({
           {p.reason || `${p.display_name} is signed out. Sign in in Settings.`}
         </Banner>
       ))}
-      {state.saveError && (
+      {saveError && (
         <Banner lasting role="status" tone="danger">
           {/* shortcut: matches the store's ErrSetAside text, whose message says what to do instead; a typed field if more kinds need their own advice */}
-          Threads could not be saved: {state.saveError}.
-          {state.saveError.includes('was set aside') ? '' : ' UAM tries again every 30 seconds.'}
+          Threads could not be saved: {saveError}.
+          {saveError.includes('was set aside') ? '' : ' UAM tries again every 30 seconds.'}
         </Banner>
       )}
-      <DiskNotice disk={state.loaded ? state.diskLow : undefined} onOpen={onSettingsPage} />
-      <UnreadableNotice entries={state.unreadable} />
-      <RemoteNotice
-        due={state.loaded && !!state.settings.remote_notice}
-        onOpen={() => onSettingsPage('worktrees', 'delete-remote-branches')}
-      />
+      <DiskNotice disk={loaded ? diskLow : undefined} onOpen={onSettingsPage} />
+      <UnreadableNotice entries={unreadable} />
+      <RemoteNotice due={loaded && remoteNotice} onOpen={() => onSettingsPage('worktrees', 'delete-remote-branches')} />
       {notice && (
         <Banner role="alert" tone="danger" open onOpenChange={() => setNotice(null)}>
           {notice}
@@ -100,4 +100,4 @@ export function PageBars({
       )}
     </>
   );
-}
+});

@@ -1,6 +1,7 @@
 // The way back after a Settle or an Archive that asked nothing (components/Toasts.tsx offers it).
 import { useCallback, useState } from 'react';
 import { describeError, type ApiClient, type SessionSummary } from '../api';
+import { usePage } from './page';
 import type { UnsavedTarget } from './useUnsavedGuard';
 
 const STAGE = { settle: 'settled', archive: 'archived' } as const;
@@ -29,10 +30,10 @@ export async function bringBack({ api, kind, was }: PutAway): Promise<{ back: Se
 }
 
 /** The last thread put away, while it stays put away and `api` is the instance it is on. */
-export function useLastPutAway(api: ApiClient, sessions: readonly SessionSummary[]) {
+export function useLastPutAway(api: ApiClient) {
   const [last, setLast] = useState<PutAway | null>(null);
-  if (last && (last.api !== api || sessions.find((s) => s.id === last.was.id)?.stage !== STAGE[last.kind]))
-    setLast(null);
+  const stage = usePage((s) => last && s.sessions.find((thread) => thread.id === last.was.id)?.stage);
+  if (last && (last.api !== api || stage !== STAGE[last.kind])) setLast(null);
   const show = useCallback((kind: PutAway['kind'], was: SessionSummary) => setLast({ api, kind, was }), [api]);
   return { last, show };
 }

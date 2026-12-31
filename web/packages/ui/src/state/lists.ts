@@ -137,6 +137,7 @@ export function removeSession(state: State, id: string): State {
       detail: null,
       previous: null,
       previousCached: false,
+      held: null,
       agents: {},
       historyRequest: null,
       historyItemSeq: {},

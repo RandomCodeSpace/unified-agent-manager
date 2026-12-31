@@ -1,16 +1,15 @@
 // Home in the main pane (components/Home.tsx): the threads that need the owner or are ready, with the page's own actions.
-import { useContext } from 'react';
+import { memo, useContext } from 'react';
 import { describeError } from '../../api';
 import { useApi } from '../../ApiContext';
+import { usePage } from '../../lib/page';
 import type { useCatalog } from '../../lib/useMeta';
-import type { State } from '../../state';
 import { Home } from '../Home';
 import type { WorkspaceActions } from '../sidebar/controls';
 import { TaskList } from '../taskActions';
 
-export function HomePane({
+export const HomePane = memo(function HomePane({
   catalog: { meta, customModels },
-  nextRuns,
   actions: { onFilter, onAddProject },
   onNewTask,
   onStartScratch,
@@ -19,7 +18,6 @@ export function HomePane({
   onNotice,
 }: Readonly<{
   catalog: ReturnType<typeof useCatalog>;
-  nextRuns: State['nextRuns'];
   actions: WorkspaceActions;
   onNewTask: () => void;
   onStartScratch: (projectId: string) => void;
@@ -29,6 +27,7 @@ export function HomePane({
 }>) {
   const api = useApi();
   const { projects, sessions, filter } = useContext(TaskList);
+  const nextRuns = usePage((s) => s.nextRuns);
   return (
     <Home
       projects={projects}
@@ -48,4 +47,4 @@ export function HomePane({
       customModels={customModels}
     />
   );
-}
+});

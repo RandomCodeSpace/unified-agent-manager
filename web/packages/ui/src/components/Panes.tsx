@@ -1,11 +1,14 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
-import type { Project, SessionDetail } from '../api';
-import type { State } from '../state';
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import type { Project } from '../api';
 import { BAR_BOX, BAR_ROW } from './common/status';
 import { Loading, Skeleton, TranscriptSkeleton, useLate } from './common/primitives';
 import { Spinner } from './ui/spinner';
 import { NO_DRAFT, draftKey, readDraft, writeDraft } from '../lib/drafts';
+import { lostConnection, usePage, useStore } from '../lib/page';
+import { PaneContext, usePane, type PaneView as PaneFacts } from '../lib/shownPane';
+import type { PageCode } from '../lib/usePageCode';
 import { COMPOSER_ID, EARLY_ID } from '../lib/useTypeToCompose';
+import type { ViewState } from '../lib/useViewState';
 import { Appear } from './ui/appear';
 import type { TerminalHandle } from './CommandRunner';
 import { Tag } from '@nodaic/ui';
@@ -139,10 +142,12 @@ export function EarlyText({ id, focusTask }: Readonly<{ id: string; focusTask: R
   );
 }
 
-export function LoadingVeil({ show }: Readonly<{ show: boolean }>) {
+export function LoadingVeil() {
+  const { loading } = useContext(PaneContext);
+  const streamed = usePane((pane) => pane.streamed);
   return (
     <Appear
-      show={show}
+      show={loading && streamed}
       className="absolute inset-x-0 top-header bottom-0 z-20 items-center justify-center bg-canvas/70"
     >
       <output>
@@ -193,50 +198,53 @@ const QUIET_MS = 600;
 const FIRST_TRY_MS = 5000;
 
 /**
- * The main pane while a Thread is on its way: the veil for a load that lasts (`loading`) and the banner for a lost
- * connection that lasts (`connection`); the Thread whose first render, a transition, is done (`mountedId`, and
- * `detailId` once its detail is the one on screen); the Thread the pane holds until then (`held`), and whether
- * the wait has lasted (`lateLoad`).
+ * What the page shows besides its state (lib/shownPane.ts), with the page as `children`: a change of Thread connects for
+ * a moment, and that draws only this. A load that lasts gets the veil (`loading`), a lost connection that lasts the
+ * banner (`connection`), and a Thread that takes long the skeleton (`lateLoad`).
  */
-export function usePaneLoad({
-  state,
-  settingsOpen,
-  routinesFor,
-}: {
-  state: State;
-  settingsOpen: boolean;
-  routinesFor: string | null;
-}) {
-  // Opening a Task reopens the stream: a load that lasts veils the pane with a spinner; only a disconnect that lasts is shown as one.
-  const late = useLate(state.connection !== 'connected', QUIET_MS);
-  const down = state.connection === 'reconnecting' || state.connection === 'offline';
-  const never = useLate(!state.loaded && state.connection !== 'connected', FIRST_TRY_MS);
-  const lost = down && (state.loaded || never);
+export function PaneView({
+  view: { settingsOpen, routinesFor, newTask },
+  mismatched,
+  code: { views, viewsFailed },
+  children,
+}: Readonly<{
+  view: ViewState;
+  mismatched: PaneFacts['mismatched'];
+  code: PageCode;
+  children: React.ReactNode;
+}>) {
+  const loaded = usePage((s) => s.loaded);
+  const down = usePage(lostConnection);
+  // Opening a Task moves the stream: a load that lasts veils the pane with a spinner; only a disconnect that lasts is shown as one.
+  const connecting = usePage((s) => s.connection !== 'connected');
+  const late = useLate(connecting, QUIET_MS);
+  const never = useLate(!loaded && connecting, FIRST_TRY_MS);
+  const lost = down && (loaded || never) ? down : null;
   const loading = late && !lost;
-  const connection = late && lost ? state.connection : 'connected';
-  // Task mounts only the bottom viewport synchronously and defers older turns in a transition, so an
-  // arrived detail mounts immediately without an extra useEffect + transition round-trip.
-  const arrivedId = state.detail?.id ?? null;
-  const cachedId = state.previousCached && state.previous?.id === state.selectedId ? state.selectedId : null;
-  const mountedId = arrivedId ?? cachedId;
-  // The snapshot and the detail drop the Thread select() froze as they land; the pane keeps it until the new Thread has rendered.
-  // Keyed to the selection, so one made from Home or a draft holds nothing; let go once the Thread is on screen.
-  const [held, setHeld] = useState<{ id: string | null; detail: SessionDetail | null }>({ id: null, detail: null });
-  if (held.id !== state.selectedId || (state.previous && state.previous !== held.detail))
-    setHeld({ id: state.selectedId, detail: state.previous });
-  else if (held.detail && arrivedId && arrivedId === mountedId) setHeld({ id: held.id, detail: null });
-
-  const lateLoad = useLate(
-    !!state.selectedId && (!state.detail || state.detail.id !== mountedId) && !settingsOpen && !routinesFor,
-    QUIET_MS,
+  const connection = (late && lost) || 'connected';
+  const waits = usePage((s) => !!s.selectedId && !s.detail);
+  const lateLoad = useLate(waits && !settingsOpen && !routinesFor, QUIET_MS);
+  const codeHere = !!views;
+  const pane = useMemo<PaneFacts>(
+    () => ({
+      settingsOpen,
+      routinesFor,
+      newTask,
+      mismatched,
+      codeHere,
+      codeFailed: !codeHere && viewsFailed,
+      lateLoad,
+      loading,
+      connection,
+    }),
+    [settingsOpen, routinesFor, newTask, mismatched, codeHere, viewsFailed, lateLoad, loading, connection],
   );
-
-  const detailId = arrivedId === mountedId ? arrivedId : undefined;
-  return { loading, connection, mountedId, detailId, held, lateLoad };
+  return <PaneContext value={pane}>{children}</PaneContext>;
 }
 
 /** The terminal below the thread (app/PageFrame.tsx): the folder it runs in, a Project's or a worktree Thread's, and the button in the header that opens, moves or closes it. */
-export function useTerminalDock({ state }: { state: State }) {
+export function useTerminalDock() {
+  const store = useStore();
   // The Project it runs in, or null.
   const [terminalId, setTerminalId] = useState<string | null>(null);
   // The worktree Thread whose folder it runs in instead of the Project's, or null.
@@ -246,13 +254,13 @@ export function useTerminalDock({ state }: { state: State }) {
   const [terminalOpens, setTerminalOpens] = useState(0);
   // The header's Terminal opens a closed terminal; an open one closes, or moves to the pressed Task's Project, through the panel, which confirms while a command runs.
   const terminalPanel = useRef<TerminalHandle>(null);
-  const pressed = state.sessions.find((s) => s.id === state.selectedId);
   const toggleTerminal = useCallback(
     (projectId: string) => {
+      const { sessions, selectedId, projects } = store.now();
+      const pressed = sessions.find((s) => s.id === selectedId);
       // A Thread in a worktree opens the terminal in its worktree.
       const task = pressed?.project_id === projectId && pressed.worktree ? pressed.id : null;
-      const to =
-        terminalId === projectId && terminalTask === task ? null : state.projects.find((p) => p.id === projectId);
+      const to = terminalId === projectId && terminalTask === task ? null : projects.find((p) => p.id === projectId);
       nextTerminalTask.current = task;
       // A dock not yet mounted has no command to confirm for.
       if (terminalId && terminalPanel.current && to !== undefined) terminalPanel.current.end(to);
@@ -262,7 +270,7 @@ export function useTerminalDock({ state }: { state: State }) {
         setTerminalTask(to === null ? null : task);
       }
     },
-    [terminalId, terminalTask, state.projects, pressed],
+    [store, terminalId, terminalTask],
   );
   const closeTerminal = useCallback((to: Project | null) => {
     setTerminalId(to?.id ?? null);
@@ -270,8 +278,9 @@ export function useTerminalDock({ state }: { state: State }) {
     if (!to) document.getElementById('terminal-link')?.focus();
   }, []);
   // Turning Settings → Terminal off ends every command on the service, and a removed Project takes its terminal: the dock leaves.
-  const terminalProject =
-    terminalId && state.settings.terminal ? state.projects.find((p) => p.id === terminalId) : undefined;
+  const terminalProject = usePage((s) =>
+    terminalId && s.settings.terminal ? s.projects.find((p) => p.id === terminalId) : undefined,
+  );
   return {
     terminalId,
     setTerminalId,

@@ -1,29 +1,35 @@
 // The thread in the main pane: what the page gives its conversation, header, side panels and terminal button (Task.tsx).
 import { usePanelStand } from '@nodaic/ui';
-import { taskName } from '../../api';
-import type { ShownPane } from '../../lib/shownPane';
+import { memo, type ReactNode, type RefObject } from 'react';
+import { readOnly, taskName } from '../../api';
+import { lostConnection, usePage } from '../../lib/page';
+import { usePane } from '../../lib/shownPane';
 import type { useExpandedChanges } from '../../lib/useChangesSheet';
+import { useChosenFocus } from '../../lib/useChosenFocus';
 import type { useLiveThreads } from '../../lib/useLiveThreads';
 import type { ThreadViews } from '../../lib/useThreadViews';
-import type { State } from '../../state';
+import { agentOf, type ViewState } from '../../lib/useViewState';
 import { useApp } from '../common/primitives';
 import type { useTerminalDock } from '../Panes';
 
-export function ThreadPane({
-  pane: { shown, stale },
-  state,
+/** Shows nothing: after the thread it is beside, the message box is there to take the focus. */
+function ChosenFocus(chosen: Parameters<typeof useChosenFocus>[0]) {
+  useChosenFocus(chosen);
+  return null;
+}
+
+export const ThreadPane = memo(function ThreadPane({
   views,
-  live: { opened, resetHistory, onSessionUpdate, onInteractionUpdate },
+  live: { resetHistory, onSessionUpdate, onInteractionUpdate },
   onAuthLost,
   changes: { expanded, expand, cover },
   changesRequest,
   terminal: { terminalProject, toggleTerminal },
   leading,
-  shownAgent,
+  agentView,
   onSubagent,
+  focusTask,
 }: Readonly<{
-  pane: ShownPane;
-  state: State;
   /** The code of a Thread, once it is here. */
   views: ThreadViews | null;
   live: ReturnType<typeof useLiveThreads>;
@@ -32,59 +38,81 @@ export function ThreadPane({
   changes: ReturnType<typeof useExpandedChanges>;
   changesRequest: { id: string; at: number } | null;
   terminal: ReturnType<typeof useTerminalDock>;
-  leading: React.ReactNode;
-  shownAgent: string | null;
+  leading: ReactNode;
+  agentView: ViewState['agentView'];
   onSubagent: (agent: string | null) => void;
+  /** The Thread whose message box takes the focus once it is on screen. */
+  focusTask: RefObject<string | null>;
 }>) {
   const { narrow } = useApp();
   // Side panels fit beside the conversation.
   const sheetInline = usePanelStand() === 'beside';
+  const shown = usePane((pane) => pane.shown);
+  const stale = usePane((pane) => pane.stale);
+  const here = usePage((s) => !!shown && shown === s.detail);
+  const selected = usePage((s) => shown?.id === s.selectedId);
+  const since = usePage((s) => (selected ? s.since : undefined));
+  const connected = usePage((s) => s.connection === 'connected');
+  const connectionLost = !!usePage(lostConnection);
+  const generation = usePage((s) => s.detailGeneration);
+  const versions = usePage((s) => s.bodyVersions);
+  const snapshotSeq = usePage((s) => s.snapshotSeq);
+  const historyRequest = usePage((s) => s.historyRequest);
+  const itemSeq = usePage((s) => s.itemSeq);
+  const project = usePage((s) => s.projects.find((p) => p.id === shown?.project_id));
+  const spawner = usePage((s) =>
+    shown?.spawned_by ? s.sessions.find((one) => one.id === shown.spawned_by) : undefined,
+  );
+  const spawnerBadge = usePage((s) => spawner && s.projects.find((p) => p.id === spawner.project_id)?.badge);
+  const rerunOf = usePage((s) =>
+    taskName(s.sessions.find((one) => one.id === shown?.rerun_of) ?? { name: '', title: '' }),
+  );
+  const forkSourceLive = usePage((s) => s.sessions.some((one) => one.id === shown?.fork_of));
   if (!shown || !views) return null;
   const { DetailsProvider, Task } = views;
-  const project = state.projects.find((p) => p.id === shown.project_id);
-  const spawner = shown.spawned_by ? state.sessions.find((s) => s.id === shown.spawned_by) : undefined;
   return (
-    <DetailsProvider
-      key={shown.id}
-      session={shown}
-      active={!stale && state.connection === 'connected'}
-      connectionLost={state.connection === 'reconnecting' || state.connection === 'offline'}
-      generation={state.detailGeneration}
-      versions={state.bodyVersions}
-      onAuthLost={onAuthLost}
-    >
-      <Task
+    <>
+      <DetailsProvider
         key={shown.id}
         session={shown}
-        project={project}
-        agents={state.agents}
-        agentSteps={state.agentSteps}
-        snapshotSeq={state.snapshotSeq}
-        historyGeneration={state.detailGeneration}
-        active={!stale}
-        connected={state.connection === 'connected'}
-        historyRequest={state.historyRequest}
-        itemSeq={state.itemSeq}
-        onHistoryReset={resetHistory}
-        expanded={expanded}
-        onExpand={narrow ? undefined : expand}
-        onCover={cover}
-        sidePanelInline={sheetInline}
-        changesRequest={changesRequest}
-        terminalOpen={!!terminalProject}
-        onTerminal={toggleTerminal}
-        onSessionUpdate={onSessionUpdate}
-        onInteractionUpdate={onInteractionUpdate}
-        leading={leading}
-        spawnerName={spawner && taskName(spawner)}
-        spawnerBadge={spawner && state.projects.find((p) => p.id === spawner.project_id)?.badge}
-        since={opened.id === shown.id ? opened.mark : undefined}
-        rerunOf={taskName(state.sessions.find((s) => s.id === shown.rerun_of) ?? { name: '', title: '' })}
-        forkSourceLive={state.sessions.some((s) => s.id === shown.fork_of)}
-        subagent={shown.id === state.selectedId ? shownAgent : null}
-        onSubagent={onSubagent}
-        leaving={shown.id !== state.selectedId}
-      />
-    </DetailsProvider>
+        active={!stale && connected}
+        connectionLost={connectionLost}
+        generation={generation}
+        versions={versions}
+        onAuthLost={onAuthLost}
+      >
+        <Task
+          key={shown.id}
+          session={shown}
+          project={project}
+          snapshotSeq={snapshotSeq}
+          historyGeneration={generation}
+          active={!stale}
+          connected={connected}
+          historyRequest={historyRequest}
+          itemSeq={itemSeq}
+          onHistoryReset={resetHistory}
+          expanded={expanded}
+          onExpand={narrow ? undefined : expand}
+          onCover={cover}
+          sidePanelInline={sheetInline}
+          changesRequest={changesRequest}
+          terminalOpen={!!terminalProject}
+          onTerminal={toggleTerminal}
+          onSessionUpdate={onSessionUpdate}
+          onInteractionUpdate={onInteractionUpdate}
+          leading={leading}
+          spawnerName={spawner && taskName(spawner)}
+          spawnerBadge={spawnerBadge}
+          since={since}
+          rerunOf={rerunOf}
+          forkSourceLive={forkSourceLive}
+          subagent={selected ? agentOf({ agentView }, shown.id) : null}
+          onSubagent={onSubagent}
+          leaving={!selected}
+        />
+      </DetailsProvider>
+      <ChosenFocus focusTask={focusTask} id={shown.id} here={here} locked={here && readOnly(shown)} />
+    </>
   );
-}
+});

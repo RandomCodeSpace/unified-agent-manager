@@ -1,16 +1,17 @@
 // Add project and Edit project: the two dialogs of a project, and what the page does once one is added, changed or removed.
-import { Suspense, useCallback, useMemo, useState, type Dispatch } from 'react';
+import { memo, Suspense, useCallback, useMemo, useState } from 'react';
 import type { Project } from '../../api';
-import { tasksOf } from '../../lib/tasks';
-import type { Action, State } from '../../state';
 import { lazyAgain } from '../../lib/lazyAgain';
+import { usePage, useStore } from '../../lib/page';
+import { tasksOf } from '../../lib/tasks';
 
 const AddProjectDialog = lazyAgain(() => import('../Projects').then((m) => ({ default: m.AddProjectDialog })));
 const EditProjectDialog = lazyAgain(() => import('../Projects').then((m) => ({ default: m.EditProjectDialog })));
 
 type ProjectDialog = { kind: 'add' } | { kind: 'edit'; project: Project } | null;
 
-export function useProjectDialog(projects: Project[], closeSidebar: () => void) {
+export function useProjectDialog(closeSidebar: () => void) {
+  const store = useStore();
   const [dialog, setDialog] = useState<ProjectDialog>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
   // The drawer closes first: a dialog's backdrop sits under the drawer's own layer.
@@ -24,10 +25,10 @@ export function useProjectDialog(projects: Project[], closeSidebar: () => void) 
   );
   const editProject = useCallback(
     (projectId: string) => {
-      const project = projects.find((p) => p.id === projectId);
+      const project = store.now().projects.find((p) => p.id === projectId);
       if (project) openDialog({ kind: 'edit', project });
     },
-    [projects, openDialog],
+    [store, openDialog],
   );
   const projectActions = useMemo(
     () => ({
@@ -43,10 +44,39 @@ export function useProjectDialog(projects: Project[], closeSidebar: () => void) 
   };
 }
 
-export function ProjectDialogs({
+/** Edit project, as the project and its threads are now. */
+function EditProject({
+  project,
+  onRemoved,
+  ...shown
+}: Readonly<{
+  project: Project;
+  open: boolean;
+  onClose: () => void;
+  onClosed: () => void;
+  onRoutines: () => void;
+  onRemoved: (id: string) => void;
+}>) {
+  const { dispatch } = useStore();
+  const liveBadge = usePage((s) => s.projects.find((p) => p.id === project.id)?.badge);
+  const sessions = usePage((s) => s.sessions);
+  return (
+    <EditProjectDialog
+      {...shown}
+      project={project}
+      liveBadge={liveBadge}
+      tasks={tasksOf(sessions, project.id)}
+      onUpdated={(p) => dispatch({ type: 'upsert_project', project: p })}
+      onRemoved={(id) => {
+        onRemoved(id);
+        dispatch({ type: 'remove_project', id });
+      }}
+    />
+  );
+}
+
+export const ProjectDialogs = memo(function ProjectDialogs({
   dialog,
-  state,
-  dispatch,
   onHome,
   onFilter,
   onRoutines,
@@ -57,14 +87,13 @@ export function ProjectDialogs({
   open: boolean;
   onClose: () => void;
   onClosed: () => void;
-  state: State;
-  dispatch: Dispatch<Action>;
   onHome: () => void;
   /** Filters the sidebar and Home to a Project. */
   onFilter: (id: string) => void;
   onRoutines: (id: string) => void;
   onRemoved: (id: string) => void;
 }>) {
+  const { dispatch } = useStore();
   return (
     <>
       {dialog?.kind === 'add' && (
@@ -85,20 +114,14 @@ export function ProjectDialogs({
       )}
       {dialog?.kind === 'edit' && (
         <Suspense fallback={null}>
-          <EditProjectDialog
+          <EditProject
             {...shown}
             project={dialog.project}
-            liveBadge={state.projects.find((p) => p.id === dialog.project.id)?.badge}
-            tasks={tasksOf(state.sessions, dialog.project.id)}
             onRoutines={() => onRoutines(dialog.project.id)}
-            onUpdated={(p) => dispatch({ type: 'upsert_project', project: p })}
-            onRemoved={(id) => {
-              onRemoved(id);
-              dispatch({ type: 'remove_project', id });
-            }}
+            onRemoved={onRemoved}
           />
         </Suspense>
       )}
     </>
   );
-}
+});

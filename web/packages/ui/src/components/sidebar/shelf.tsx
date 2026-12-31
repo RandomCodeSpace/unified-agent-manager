@@ -1,5 +1,5 @@
 import { Row, RowList } from '@nodaic/ui';
-import { startTransition, useEffect, useState, type ReactNode } from 'react';
+import { memo, startTransition, useEffect, useState, type ReactNode } from 'react';
 import { Collapse, usePresence } from '../ui/collapse';
 import type { ListRow } from './order';
 
@@ -22,7 +22,7 @@ function capRows(rows: ListRow[], all: boolean, selectedKey: string | null, cap 
 export const SHELF_ID = 'sidebar-shelf';
 
 /** Settled, under the Task list's scroller: its open rows scroll on their own within 40% of the screen, so the Task list keeps the rest. */
-export function Shelf({
+export const Shelf = memo(function Shelf({
   label,
   rows,
   selectedKey,
@@ -86,4 +86,4 @@ export function Shelf({
       {pinned && <RowList label={`${label} threads`}>{render(pinned, true)}</RowList>}
     </>
   );
-}
+});

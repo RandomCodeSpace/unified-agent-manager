@@ -1,10 +1,13 @@
 import { Count, Link, List, ListItem, Row } from '@nodaic/ui';
 import { CheckCheck, Inbox, Plus, Search, Settings as SettingsIcon } from 'lucide-react';
-import { useId, useState, type ReactNode } from 'react';
-import { readOnly, taskName, type Project, type SessionSummary } from '../../api';
+import { memo, useContext, useId, useState, type ReactNode } from 'react';
+import { readOnly, taskName, type Project } from '../../api';
 import { cn } from '../../lib/cn';
 import { accountProblem, cliProblem } from '../../lib/health';
 import { MOTION_NOTICE, motionNoticeDue } from '../../lib/motion';
+import { usePage } from '../../lib/page';
+import { PaneContext } from '../../lib/shownPane';
+import { needsYouCount } from '../../lib/tasks';
 import { BUILD_VERSION, shortVersion } from '../../lib/update';
 import { diskLowText } from '../../lib/worktrees';
 import { Dot } from '../common/status';
@@ -34,8 +37,6 @@ export interface WorkspaceActions {
   /** Whether the sidebar (or, on a narrow screen, the drawer) is showing. */
   sidebarOpen: boolean;
   onToggleSidebar: () => void;
-  /** Whether Home (the Needs you overview) is the active view. */
-  homeOpen: boolean;
   /** Opens actionable Home without collapsing the desktop sidebar. */
   onHome: () => void;
   settingsOpen: boolean;
@@ -82,7 +83,8 @@ export function NewTaskButton({
  * How many finished Threads can settle, and the list to settle them from. In the sidebar it is a line above Settled,
  * where they go; the collapsed rail has room for its icon and the count alone.
  */
-export function CanSettleButton({ sessions, rail }: Readonly<{ sessions: SessionSummary[]; rail?: boolean }>) {
+export const CanSettleButton = memo(function CanSettleButton({ rail }: Readonly<{ rail?: boolean }>) {
+  const sessions = usePage((s) => s.sessions);
   const a = useTaskActions();
   const [open, setOpen] = useState(false);
   const ready = sessions.filter((s) => (s.stage ?? 'active') === 'active' && !!s.settle_suggestion && !readOnly(s));
@@ -153,7 +155,7 @@ export function CanSettleButton({ sessions, rail }: Readonly<{ sessions: Session
   ) : (
     list
   );
-}
+});
 
 export function SearchButton({
   actions,
@@ -183,8 +185,15 @@ export function SearchButton({
   );
 }
 
+/** The number of the threads that need the owner. */
+export const useNeedsYou = () => usePage((s) => needsYouCount(s.sessions));
+
 /** The header and collapsed rail open Home without changing the sidebar width. */
-export function NeedsYouButton({ count, actions }: Readonly<{ count: number; actions: WorkspaceActions }>) {
+export function NeedsYouButton({ actions }: Readonly<{ actions: WorkspaceActions }>) {
+  const count = useNeedsYou();
+  const { routinesFor, newTask, mismatched } = useContext(PaneContext);
+  const selected = usePage((s) => !!s.selectedId);
+  const homeOpen = !selected && !routinesFor && !newTask && !mismatched;
   const label = count > 0 ? `Needs you, ${count}` : 'Needs you';
   return (
     <Count count={count} tone="attention" label={false}>
@@ -192,7 +201,7 @@ export function NeedsYouButton({ count, actions }: Readonly<{ count: number; act
         <Button
           size="icon"
           aria-label={label}
-          aria-current={actions.homeOpen ? 'page' : undefined}
+          aria-current={homeOpen ? 'page' : undefined}
           tone={count > 0 ? 'attention' : 'neutral'}
           onClick={actions.onHome}
         >

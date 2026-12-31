@@ -1,10 +1,22 @@
 import { Note, RowArea, Separator, flash } from '@nodaic/ui';
 import { FolderPlus } from 'lucide-react';
-import { memo, startTransition, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { CustomModel, Project, SessionSummary } from '../api';
+import {
+  memo,
+  startTransition,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentProps,
+  type ReactNode,
+} from 'react';
+import type { CustomModel, Project } from '../api';
 import { cn } from '../lib/cn';
-import { filteredProject, settledChildren, sidebarTasks, threadTree, type ThreadActivity } from '../lib/tasks';
-import type { Connection } from '../state';
+import { usePage } from '../lib/page';
+import { PaneContext } from '../lib/shownPane';
+import { filteredProject, settledChildren, sidebarTasks, threadTree } from '../lib/tasks';
 import { BAR_ROW, Dot, unclearBadges } from './common/status';
 import { Skeleton, useMinuteTick } from './common/primitives';
 import { CONNECTION_TEXT, CONNECTION_TONE, ConnectionWords } from './sidebar/connection';
@@ -47,48 +59,108 @@ function flipped(shelves: Record<string, boolean>, key: string): Record<string, 
   return next;
 }
 
-/** How many rows a progressive list mounts at first and then per frame: a little more than a desktop sidebar shows. */
+/** How many rows the list mounts at first and then per frame: a little more than a desktop sidebar shows. */
 const ROW_BATCH = 24;
+
+/** One Thread's row. Another choice draws again only the row that was chosen and the one that is. */
+const ListedRow = memo(function ListedRow(
+  row: Readonly<Omit<ComponentProps<typeof TaskRow>, 'selected' | 'unread' | 'providerIcons'>>,
+) {
+  const { id, unread } = row.session;
+  const selected = usePage((s) => s.selectedId === id);
+  const providerIcons = usePage((s) => !!s.settings.provider_icons);
+  return (
+    <VisualBoundary resetKey={row.session} fallback={<LostRow id={id} />}>
+      <TaskRow {...row} selected={selected} unread={!!unread} providerIcons={providerIcons} />
+    </VisualBoundary>
+  );
+});
+
+const SidebarHead = memo(function SidebarHead({
+  actions,
+  chosen,
+}: Readonly<{ actions: WorkspaceActions; chosen: Project | null }>) {
+  const inUse = usePage((s) => s.loaded && (s.sessions.length > 0 || s.projects.some((p) => !p.scratch)));
+  return (
+    // Flat on the rail, in the same 44px row and 36px box as the Thread header's bar (common BAR_ROW), so the two top rows line up.
+    <header className={cn(BAR_ROW, '@container max-sm:h-auto max-sm:py-1')}>
+      <div className="flex h-9 min-w-0 flex-1 items-center gap-0.5 pr-1 pl-1.5 @max-[19rem]:gap-0 @max-[19rem]:px-0 @max-[16rem]:[&_button.size-7]:w-6 max-sm:h-auto max-sm:flex-wrap max-sm:py-1 pointer-coarse:gap-x-3">
+        <SidebarToggle
+          id="sidebar-hide"
+          inHeader
+          open
+          onToggle={actions.onToggleSidebar}
+          onSuggestSettle={actions.onSuggestSettle}
+        />
+        <SearchButton actions={actions} project={chosen} />
+        {inUse && <NeedsYouButton actions={actions} />}
+        <div className="ml-1 flex shrink-0 items-center">
+          <NewTaskButton actions={actions} id="new-task" />
+        </div>
+      </div>
+    </header>
+  );
+});
+
+const SidebarFoot = memo(function SidebarFoot({
+  actions,
+  version,
+}: Readonly<{ actions: WorkspaceActions; version: string | undefined }>) {
+  const { connection } = useContext(PaneContext);
+  return (
+    <>
+      {/* Only in the narrow layout's drawer, which covers the main pane's banner; side by side, that banner says it once. */}
+      {connection !== 'connected' && (
+        <Note
+          role="status"
+          tone={connection === 'offline' ? 'danger' : 'warning'}
+          className="mx-2 mb-2 shrink-0 min-[960px]:hidden"
+        >
+          <span className="flex items-start gap-2">
+            <Dot tone={CONNECTION_TONE[connection]} className="mt-1.5" />
+            <ConnectionWords connection={connection} />
+          </span>
+        </Note>
+      )}
+      {/* Connection problems appear above. The footer keeps Settings, Usage, the Threads at work and the installed version. */}
+      <footer className="@container/foot flex shrink-0 flex-col gap-1 px-2 pb-2">
+        <Separator strong className="mx-1 mb-1" />
+        <div className="flex min-w-0 items-center gap-0.5 pointer-coarse:gap-2">
+          <SettingsButton actions={actions} />
+          <UsageButton side="top" onAddPrices={() => actions.onSettings('token-prices')} />
+          <WorkingButton />
+          {version && <VersionMeta version={version} />}
+          {connection === 'connected' && <output className="sr-only">{CONNECTION_TEXT.connected}</output>}
+        </div>
+      </footer>
+    </>
+  );
+});
 
 /**
  * The Threads beside the main pane: the header's controls, the list with Settled under it, and the footer. Its parts are
  * in `sidebar/`; what is open, focused and mounted is kept here. On a phone app/PageFrame.tsx shows it in the drawer.
  */
 export const Sidebar = memo(function Sidebar({
-  activity,
-  loaded,
-  projects,
-  sessions,
-  selectedId,
   actions,
-  connection,
   version,
-  count = 0,
-  progressive = false,
   SearchDialog,
   customModels,
-  providerIcons = false,
 }: {
-  activity: ThreadActivity;
-  /** False until the first snapshot: the list is a skeleton, never "No projects yet". */
-  loaded: boolean;
-  projects: Project[];
-  sessions: SessionSummary[];
-  selectedId: string | null;
   actions: WorkspaceActions;
-  connection: Connection;
   version?: string;
-  /** Tasks that need you (the collapsed rail's count), shown beside the header's logo. */
-  count?: number;
-  /** Mount the list a batch of rows per frame, so no one commit sets up every row. */
-  progressive?: boolean;
   /** The search dialog's code, once the page has it (behindHome.ts); a press on Search asks for it at once. */
   SearchDialog?: typeof Search;
   /** Settings' custom models, one array while they are unchanged so the memoized rows keep their props. */
   customModels: readonly CustomModel[];
-  /** Settings' Show provider icons on Threads: each row ends its title line with the brands of the models it used. */
-  providerIcons?: boolean;
 }) {
+  // False until the first snapshot: the list is a skeleton, never "No projects yet".
+  const loaded = usePage((s) => s.loaded);
+  const projects = usePage((s) => s.projects);
+  const sessions = usePage((s) => s.sessions);
+  // The selected Thread stays in place behind the Settings dialog.
+  const selectedKey = usePage((s) => s.selectedId);
+  const projectOf = useMemo(() => new Map(projects.map((p) => [p.id, p])), [projects]);
   const minute = useMinuteTick();
   const [shelves, setShelves] = useState<Record<string, boolean>>(readShelves);
   const list = useRef<HTMLDivElement>(null);
@@ -98,27 +170,26 @@ export const Sidebar = memo(function Sidebar({
       sidebarTasks(projects, sessions, actions.filter, '').map((task) => ({
         key: task.id,
         task,
-        project: activity.projectOf.get(task.project_id)!,
+        project: projectOf.get(task.project_id)!,
       })),
-    [projects, sessions, actions.filter, activity.projectOf],
+    [projects, sessions, actions.filter, projectOf],
   );
   const { active, settled } = useSidebarGroups(rows, list);
-  const unclear = unclearBadges(active.map((row) => row.project));
-  const context = useMemo(
-    () => sessions.filter((s) => activity.projectOf.has(s.project_id)),
-    [sessions, activity.projectOf],
-  );
+  const unclear = useMemo(() => unclearBadges(active.map((row) => row.project)), [active]);
+  const context = useMemo(() => sessions.filter((s) => projectOf.has(s.project_id)), [sessions, projectOf]);
   // Of the Threads this Project filter lists, as the cards' other children are.
-  const settledKids = settledChildren(settled.map((row) => row.task));
-  const sections = threadTree(
-    active.map((row) => row.task),
-    chosen ? context : undefined,
+  const settledKids = useMemo(() => settledChildren(settled.map((row) => row.task)), [settled]);
+  const sections = useMemo(
+    () =>
+      threadTree(
+        active.map((row) => row.task),
+        chosen ? context : undefined,
+      ),
+    [active, chosen, context],
   );
-  // The selected Thread stays in place behind the Settings dialog.
-  const selectedKey = selectedId;
   const shelfScope = chosen ? chosen.id : 'all';
   const closedKey = (id: string) => `${shelfScope}:closed:${id}`;
-  const closed = (id: string) => !!shelves[closedKey(id)];
+  const closed = useCallback((id: string) => !!shelves[`${shelfScope}:closed:${id}`], [shelves, shelfScope]);
   const branches = [...sections.pinned, ...sections.others];
   const listed = branches.flatMap(({ thread, children }) =>
     closed(thread.id) ? [thread.id] : [thread.id, ...children.map((c) => c.id)],
@@ -135,12 +206,12 @@ export const Sidebar = memo(function Sidebar({
     const header = moved && list.current?.querySelector(`#${SHELF_ID}`)?.parentElement;
     if (header) flash(header);
   }, [active, settled, settledOpen]);
-  // A progressive list first mounts the rows that fill the list, then a batch per frame while it is on screen: each
+  // The list first mounts the rows that fill it, then a batch per frame while it is on screen: each
   // row's menu and tip set themselves up as it mounts, and the whole list at once is a long task (a phone, a cold
   // open beside a long Thread). Rows
   // mounted in the closed drawer would all be styled and laid out at once when it first opens. Mounted rows stay.
   const listShown = actions.sidebarOpen;
-  const [mountedRows, setMountedRows] = useState(progressive ? ROW_BATCH : Infinity);
+  const [mountedRows, setMountedRows] = useState(ROW_BATCH);
   const moreRows = listed.length > mountedRows;
   useEffect(() => {
     if (!moreRows || !listShown) return;
@@ -148,18 +219,12 @@ export const Sidebar = memo(function Sidebar({
     return () => cancelAnimationFrame(frame);
   }, [moreRows, mountedRows, listShown]);
   const anyProject = projects.length > 0;
-  const renderRow = (
-    r: ListRow,
-    compact = false,
-    { place, foreign, group }: RowLine = { place: 'list' },
-    fold?: CardFold,
-  ) => (
-    <VisualBoundary key={r.key} resetKey={r.task} fallback={<LostRow id={r.key} />}>
-      <TaskRow
+  const renderRow = useCallback(
+    (r: ListRow, compact = false, { place, foreign, group }: RowLine = { place: 'list' }, fold?: CardFold) => (
+      <ListedRow
+        key={r.key}
         project={r.project}
         session={r.task}
-        selected={r.key === selectedKey}
-        unread={!!r.task.unread}
         named={unclear.has(r.project.id)}
         minute={minute}
         compact={compact}
@@ -171,15 +236,18 @@ export const Sidebar = memo(function Sidebar({
         holdsSelected={fold?.holdsSelected}
         onFold={fold?.onFold}
         customModels={customModels}
-        providerIcons={providerIcons}
       />
-    </VisualBoundary>
+    ),
+    [unclear, minute, customModels],
   );
-  const renderThread: RenderRow = (task, line, fold) =>
-    renderRow({ key: task.id, task, project: activity.projectOf.get(task.project_id)! }, false, line, fold);
-  const toggleShelf = (key: string) => setShelves((s) => flipped(s, key));
-
-  // One function while the Project filter stays, so the memoized rows keep their props.
+  const renderThread: RenderRow = useCallback(
+    (task, line, fold) =>
+      renderRow({ key: task.id, task, project: projectOf.get(task.project_id)! }, false, line, fold),
+    [renderRow, projectOf],
+  );
+  const toggleShelf = useCallback((key: string) => setShelves((s) => flipped(s, key)), []);
+  const toggleSettled = useCallback(() => toggleShelf(`${shelfScope}:settled`), [toggleShelf, shelfScope]);
+  const flipSettledAll = useCallback(() => setSettledAll((v) => !v), []);
   const toggleCard = useCallback(
     (id: string) => setShelves((s) => flipped(s, `${shelfScope}:closed:${id}`)),
     [shelfScope],
@@ -202,7 +270,7 @@ export const Sidebar = memo(function Sidebar({
 
   // Keep the selected row in view when the selection changes from outside the list, the list comes back on screen
   // (the phone's drawer stays mounted while closed, where measuring a row would lay out the whole skipped list), or
-  // a progressive list mounts it.
+  // the list mounts it.
   // The held order lands only once the list is quiet; the open Thread's row moving then is scrolled back into view too.
   const selectedAt = selectedRow ? listed.indexOf(selectedRow) : -1;
   const selectedMounted = !selectedKey || selectedAt < mountedRows;
@@ -216,7 +284,11 @@ export const Sidebar = memo(function Sidebar({
     return () => cancelAnimationFrame(frame);
   }, [selectedRow, listShown, selectedMounted, selectedAt]);
 
-  const conn = CONNECTION_TONE[connection];
+  const fold = useMemo(() => ({ closed, toggle: toggleCard, settled: settledKids }), [closed, toggleCard, settledKids]);
+  // The names of the rows, as text: the same set while they are the same.
+  const first = moreRows ? listed.slice(0, mountedRows).join(' ') : undefined;
+  const mounted = useMemo(() => (first === undefined ? undefined : new Set(first.split(' '))), [first]);
+  const settledKey = settled.some((row) => row.key === selectedKey) ? selectedKey : null;
 
   // The list: a skeleton before the first snapshot, the invitation without a Project, or the Tasks with Settled under them.
   let body: ReactNode;
@@ -239,9 +311,10 @@ export const Sidebar = memo(function Sidebar({
         <ThreadLists
           sections={sections}
           label="Unsettled threads"
-          mounted={moreRows ? new Set(listed.slice(0, mountedRows)) : undefined}
-          selectedId={selectedId}
-          fold={{ closed, toggle: toggleCard, settled: settledKids }}
+          mounted={mounted}
+          // Of use only in a closed card, which then says that it holds the Thread.
+          selectedId={selectedRow === selectedKey ? null : selectedKey}
+          fold={fold}
           render={renderThread}
         />
         {active.length === 0 && <p className="px-2 py-3 text-caption text-muted">No active threads.</p>}
@@ -250,16 +323,16 @@ export const Sidebar = memo(function Sidebar({
     // Settled sits at the foot, outside the Task list's scroller, so opening it never pushes the Tasks off screen.
     shelvesBody = (
       <div className="flex shrink-0 flex-col px-2">
-        <CanSettleButton sessions={sessions} />
+        <CanSettleButton />
         <Shelf
           label="Settled"
           rows={settled}
-          selectedKey={selectedKey}
+          selectedKey={settledKey}
           open={settledOpen}
-          onToggle={() => toggleShelf(`${shelfScope}:settled`)}
+          onToggle={toggleSettled}
           render={renderRow}
           all={settledAll}
-          onAll={() => setSettledAll((v) => !v)}
+          onAll={flipSettledAll}
         />
       </div>
     );
@@ -268,31 +341,12 @@ export const Sidebar = memo(function Sidebar({
   return (
     // Isolated, what stands above the list is drawn on the sidebar's background, with letters as sharp as the list's.
     <nav aria-label="Threads" className="isolate flex h-full min-h-0 flex-col bg-rail text-body">
-      {/* Flat on the rail, in the same 44px row and 36px box as the Thread header's bar (common BAR_ROW), so the two top rows line up. */}
-      <header className={cn(BAR_ROW, '@container max-sm:h-auto max-sm:py-1')}>
-        <div className="flex h-9 min-w-0 flex-1 items-center gap-0.5 pr-1 pl-1.5 @max-[19rem]:gap-0 @max-[19rem]:px-0 @max-[16rem]:[&_button.size-7]:w-6 max-sm:h-auto max-sm:flex-wrap max-sm:py-1 pointer-coarse:gap-x-3">
-          <SidebarToggle
-            id="sidebar-hide"
-            inHeader
-            open
-            onToggle={actions.onToggleSidebar}
-            onSuggestSettle={actions.onSuggestSettle}
-          />
-          <SearchButton actions={actions} project={chosen} />
-          {loaded && (sessions.length > 0 || projects.some((p) => !p.scratch)) && (
-            <NeedsYouButton count={count} actions={actions} />
-          )}
-          <div className="ml-1 flex shrink-0 items-center">
-            <NewTaskButton actions={actions} id="new-task" />
-          </div>
-        </div>
-      </header>
+      <SidebarHead actions={actions} chosen={chosen} />
       {SearchDialog && (
         <SearchDialog
           projects={projects}
           sessions={sessions}
           context={context}
-          selectedId={selectedId}
           actions={actions}
           chosen={chosen}
           renderThread={renderThread}
@@ -307,31 +361,7 @@ export const Sidebar = memo(function Sidebar({
         </div>
         {shelvesBody}
       </RowArea>
-
-      {/* Only in the narrow layout's drawer, which covers the main pane's banner; side by side, that banner says it once. */}
-      {connection !== 'connected' && (
-        <Note
-          role="status"
-          tone={connection === 'offline' ? 'danger' : 'warning'}
-          className="mx-2 mb-2 shrink-0 min-[960px]:hidden"
-        >
-          <span className="flex items-start gap-2">
-            <Dot tone={conn} className="mt-1.5" />
-            <ConnectionWords connection={connection} />
-          </span>
-        </Note>
-      )}
-      {/* Connection problems appear above. The footer keeps Settings, Usage, the Threads at work and the installed version. */}
-      <footer className="@container/foot flex shrink-0 flex-col gap-1 px-2 pb-2">
-        <Separator strong className="mx-1 mb-1" />
-        <div className="flex min-w-0 items-center gap-0.5 pointer-coarse:gap-2">
-          <SettingsButton actions={actions} />
-          <UsageButton side="top" onAddPrices={() => actions.onSettings('token-prices')} />
-          <WorkingButton activity={activity} />
-          {version && <VersionMeta version={version} />}
-          {connection === 'connected' && <output className="sr-only">{CONNECTION_TEXT.connected}</output>}
-        </div>
-      </footer>
+      <SidebarFoot actions={actions} version={version} />
     </nav>
   );
 });
