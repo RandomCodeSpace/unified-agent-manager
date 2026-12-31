@@ -95,7 +95,10 @@ function AskQuestion({
     ask.head.whole;
 
   // The box stays when the next request comes, which starts at its top.
-  useLayoutEffect(() => scrollBox(part.current)?.scrollTo({ top: 0, behavior: 'instant' }), []);
+  useLayoutEffect(() => {
+    const box = scrollBox(part.current);
+    if (box) box.scrollTop = 0;
+  }, []);
 
   // No key and no double click sends a form whose end nobody saw, with a choice there that the agent recommends: it first
   // goes on in the form.

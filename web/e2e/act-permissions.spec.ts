@@ -41,8 +41,12 @@ test('a file write asks with its diff and the path once; a long reason is cut', 
   // Regression: the CLI's patch starts with a blank line, and the card showed it raw, headers and all.
   const card = request(page, 'Write a file');
   const change = card.getByRole('region', { name: 'Proposed change' });
-  await expect(change.getByRole('row', { name: /added first proposed line$/ })).toBeVisible();
-  await expect(change.getByRole('row', { name: /added second proposed line$/ })).toBeVisible();
+  await expect(
+    change.locator('[data-nd-kind="added"]').getByText('first proposed line', { exact: true }),
+  ).toBeVisible();
+  await expect(
+    change.locator('[data-nd-kind="added"]').getByText('second proposed line', { exact: true }),
+  ).toBeVisible();
   // The path stands once, as the diff's caption, relative to the Thread's folder, with none of the patch's own headers.
   await expect(card.getByText('proposed.txt', { exact: true })).toHaveCount(1);
   await expect(card).not.toContainText(workdir);
@@ -99,9 +103,12 @@ test('a grant for the session, where Copilot offers it, names what it allows, st
   await send(page, 'four writes');
   const card = (n: number) => request(page, 'Write a file').filter({ hasText: `s${n}.txt` });
   for (const n of [1, 2]) {
-    await expect(card(n).getByRole('button', { name: 'Allow in this session' })).toHaveAccessibleDescription(
-      'In this session: every file write',
-    );
+    // What the wider yes allows is the name of its place, so a screen reader says it with that button alone.
+    await expect(
+      card(n)
+        .getByRole('group', { name: 'In this session: every file write', exact: true })
+        .getByRole('button', { name: 'Allow in this session' }),
+    ).toBeVisible();
     // The main button stands last, at the right.
     await expect(card(n).getByRole('button').last()).toHaveText('Allow once');
     // The next request comes to the place of this one.
@@ -150,7 +157,9 @@ test('a destructive shell request says why and has no main button; a harmless on
   );
   // The session option says what it allows and until when.
   const wider = harmless.getByRole('button', { name: 'Allow in this session' });
-  await expect(wider).toHaveAccessibleDescription('In this session: every touch command');
+  await expect(
+    harmless.getByRole('group', { name: 'In this session: every touch command', exact: true }).getByRole('button'),
+  ).toHaveText(['Allow in this session']);
   await expect(harmless.getByText('In this session: every touch command')).toBeVisible();
   // No stands apart from the two that allow it.
   const [no, more, yes] = await Promise.all(
