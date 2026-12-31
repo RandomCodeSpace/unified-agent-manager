@@ -110,6 +110,8 @@ export const terminalButton = (page: Page) => page.getByRole('button', { name: /
 
 /** Opens the owner's terminal from the head of the Thread and waits for its command line. */
 export async function openTerminal(page: Page) {
+  // In another Thread the button stands where the last one was pressed.
+  await freshPointer(page);
   await terminalButton(page).click();
   const terminal = panel(page, 'Terminal');
   await expect(commandLine(terminal)).toBeFocused();
