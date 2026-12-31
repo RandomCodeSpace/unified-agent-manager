@@ -352,3 +352,42 @@ function answered(q: AskedQuestion, answer: string, chosen?: string[]): AskedQue
   q.chosen = all.filter((c) => c === answer || parts.has(c));
   return q;
 }
+
+/** What a settled question got, in plain words: a marker ("You chose", "You wrote") and the answer, or the outcome alone. */
+export function settledAnswer(asked: AskedQuestion): { marker?: string; answer: string; failed?: boolean } {
+  const answer = asked.answer ?? '';
+  switch (asked.outcome) {
+    case 'declined':
+      return { answer: asked.error ? `Declined: ${asked.error}` : 'Declined' };
+    case 'cancelled':
+      return { answer: asked.form ? 'Dismissed' : 'Cancelled' };
+    case 'failed':
+      return { answer: asked.error ? `Failed: ${asked.error}` : 'Failed', failed: true };
+    case 'answered':
+      break;
+    default:
+      return { answer: 'Not answered' };
+  }
+  if (asked.link) return { answer: 'Done' };
+  if (!answer) return { answer: 'Answered' };
+  if (asked.questions.length > 1 || asked.form) return { marker: 'You answered', answer };
+  // Picked: the answer is chosen labels and nothing else; anything more was typed.
+  const choices = asked.questions[0]?.choices ?? [];
+  const picked =
+    asked.chosen.length > 0 &&
+    (asked.chosen.includes(answer) || answer.split(/;\s*|,\s*/).every((p) => choices.includes(p.trim())));
+  return picked ? { marker: 'You chose', answer: asked.chosen.join(', ') } : { marker: 'You wrote', answer };
+}
+
+/** What a question asked, as one line of plain words: strong text shows as strong in the full question alone. */
+export function askedLine({ questions }: AskedQuestion): { lead: string; question: string } {
+  const flat = (s: string) =>
+    s
+      .replaceAll(/\*\*|__(?=\S)|(?<=\S)__/g, '')
+      .replaceAll(/\s+/g, ' ')
+      .trim();
+  return {
+    lead: questions.length > 1 ? `${questions.length} questions` : '',
+    question: questions.map((q) => flat(q.text)).join(' · ') || 'The agent asked a question.',
+  };
+}

@@ -4,7 +4,7 @@ import { memo } from 'react';
 import { readOnly, taskName, type CustomModel, type Project, type SessionSummary } from '../../api';
 import { lineCountsText } from '../../lib/cost';
 import { needsYouNow, putAwayWork, taskStatus } from '../../lib/tasks';
-import { dateTime } from '../common/primitives';
+import { dateTime } from '../../lib/clock';
 import { ProjectBadge, TaskTitle } from '../common/status';
 import { canRename, taskMenuItems, useTaskActions } from '../taskActions';
 import { ActionItems } from '../ui/actions';

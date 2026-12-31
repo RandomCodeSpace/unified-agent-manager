@@ -6,6 +6,7 @@ import type { Interaction } from '../../api';
 import { cn } from '../../lib/cn';
 import { subagentName } from '../../lib/subagents';
 import { approvalMark } from '../../lib/transcript';
+import { askedFor } from '../../lib/transcript/interactions';
 import { ToolText, uamText } from '../ui/uam';
 import { SubagentTag, useScope } from '../Subagents';
 
@@ -24,10 +25,7 @@ export const APPROVAL_ICONS: Record<'ok' | 'denied' | 'gone', LucideIcon> = {
 export function DecidedRow({ interaction, className }: Readonly<{ interaction: Interaction; className?: string }>) {
   const { word, full, tone } = approvalMark(interaction);
   const Icon = interaction.kind === 'question' ? MessageCircleQuestion : APPROVAL_ICONS[tone];
-  const detail = interaction.detail
-    ?.split('\n')
-    .map((l) => l.trim())
-    .find(Boolean);
+  const detail = askedFor(interaction);
   return (
     <Notice className={className} title={full} icon={<Icon aria-hidden="true" />} time={word}>
       {interaction.kind === 'permission' ? <ToolText text={interaction.title} /> : uamText(interaction.title)}{' '}

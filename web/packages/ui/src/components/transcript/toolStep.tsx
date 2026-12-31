@@ -1,5 +1,5 @@
 import { SharedMenu, useMenu } from '@nodaic/ui';
-import { Step, type StepState } from '@nodaic/chat';
+import { Step } from '@nodaic/chat';
 import {
   BookOpen,
   Brain,
@@ -21,7 +21,7 @@ import {
 } from 'lucide-react';
 import { memo, useContext } from 'react';
 import type { Interaction, Item } from '../../api';
-import { agentIdOf, callTook, callWords, type StepIcon } from '../../lib/transcript';
+import { agentIdOf, callState, callTook, callWords, saidResult, type StepIcon } from '../../lib/transcript';
 import { openCall } from '../../lib/turnState';
 import { FileLink } from '../common';
 import { BodyNotice, useDisclosure, useItemBody } from '../Details';
@@ -86,18 +86,7 @@ export const ToolRow = memo(function ToolRow({
   const agent = useScope((d) => (agentId ? d.subagents.find((s) => s.id === agentId) : undefined));
   const words = callWords(full ?? item, live, approvals, agent);
   const Icon = STEP_ICONS[words.icon];
-  // A call still open after the turn ended never reported a result.
-  const state: StepState = running
-    ? t?.status === 'running'
-      ? 'running'
-      : 'waiting'
-    : openCall(t?.status)
-      ? 'lost'
-      : words.tone === 'error'
-        ? 'failed'
-        : 'done';
-  // The state says these words where there are no others.
-  const said = words.result.length === 1 && ['no result', 'failed'].includes(words.result[0].text) ? [] : words.result;
+  const state = callState(item, live, words);
   // "Read redraw.go": the name is the file's link.
   const name = actions.file?.split('/').pop();
   const file = name && words.label.endsWith(` ${name}`) ? actions.file : undefined;
@@ -134,7 +123,7 @@ export const ToolRow = memo(function ToolRow({
         )
       }
       control={file && <FileLink path={file} />}
-      {...resultOf(said)}
+      {...resultOf(saidResult(words))}
       time={!running && callTook(item, approvals)}
       actions={
         <>

@@ -6,13 +6,13 @@ import type { Item, TurnTiming } from '../../api';
 import { cn } from '../../lib/cn';
 import { lineCountsText } from '../../lib/cost';
 import { plural } from '../../lib/plural';
+import type { ReplyActions, ReplyEnd, TurnChange } from '../../lib/transcript/turns';
 import { AsideChip, useTurnHasAsides } from '../AskAside';
 import { LineCounts, SessionContext } from '../common';
 import { useWholeText } from '../Details';
 import { TurnStrip } from '../GitLabStrip';
 import { Button } from '../ui/button';
 import { ActionItems, type ActionItem } from '../ui/actions';
-import { type ReplyActions, type ReplyEnd, type TurnChange } from './shared';
 import { lazyAgain } from '../../lib/lazyAgain';
 
 const TurnChangesReader = lazyAgain(() => import('../TurnChanges').then((m) => ({ default: m.TurnChangesReader })));

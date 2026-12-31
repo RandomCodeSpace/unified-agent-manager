@@ -1,3 +1,4 @@
+export { clockTime, dateTime } from '../lib/clock';
 export { Spinner } from './ui/spinner';
 export {
   BADGE_TEXT,
@@ -32,8 +33,6 @@ export {
   Note,
   Skeleton,
   TranscriptSkeleton,
-  clockTime,
-  dateTime,
   relTime,
   timeAgo,
   useApp,

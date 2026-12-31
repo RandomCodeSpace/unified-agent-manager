@@ -20,6 +20,15 @@ import * as turnStateLib from '../src/lib/turnState.ts';
 import * as tasksLib from '../src/lib/tasks.ts';
 import * as pluralLib from '../src/lib/plural.ts';
 import * as ownMessagesLib from '../src/lib/ownMessages.ts';
+import * as clockLib from '../src/lib/clock.ts';
+import * as askedLib from '../src/lib/transcript/asked.ts';
+import * as conversationLib from '../src/lib/transcript/conversation.ts';
+import * as foldsLib from '../src/lib/transcript/folds.ts';
+import * as interactionsLib from '../src/lib/transcript/interactions.ts';
+import * as newsLib from '../src/lib/transcript/news.ts';
+import * as notesLib from '../src/lib/transcript/notes.ts';
+import * as turnsLib from '../src/lib/transcript/turns.ts';
+import * as viewsLib from '../src/lib/transcript/views.ts';
 
 // Render the real transcript component with local UI shells and no browser or data reads.
 const require = createRequire(import.meta.url);
@@ -68,6 +77,15 @@ const modules = {
   '../lib/tasks': tasksLib,
   '../lib/plural': pluralLib,
   '../lib/ownMessages': ownMessagesLib,
+  '../lib/clock': clockLib,
+  '../lib/transcript/asked': askedLib,
+  '../lib/transcript/conversation': conversationLib,
+  '../lib/transcript/folds': foldsLib,
+  '../lib/transcript/interactions': interactionsLib,
+  '../lib/transcript/news': newsLib,
+  '../lib/transcript/notes': notesLib,
+  '../lib/transcript/turns': turnsLib,
+  '../lib/transcript/views': viewsLib,
   '../lib/subagents': subagentsLib,
   '../lib/filePaths': filePathsLib,
   '../lib/receipts': receiptsLib,
@@ -120,8 +138,6 @@ const modules = {
   './LiveOutput': { LiveOutput: () => null },
   './StatusLine': { todoBlocks: () => [], liveLine: () => null, liveClock: (ms) => `${Math.floor(ms / 1000)}s` },
   '../lib/todos': { todoTally: () => ({ done: 0, total: 0, stages: [], open: 0 }) },
-  // Process notes have their own DOM tests; here every reply stays whole.
-  '../lib/richMarkdown': { proseOnly: () => false, plainWords: () => false },
   './TurnWaybill': { TurnWaybill: () => null },
   '../lib/lazyAgain': { lazyAgain: React.lazy },
   './VisualBoundary': { VisualBoundary: ({ children }) => children, Contained: ({ children }) => children },
@@ -184,7 +200,6 @@ const transcriptParts = [
   'earlyEnd',
   'turnFacts',
   'turnHead',
-  'folds',
   'settledTurn',
 ];
 for (const part of transcriptParts) {

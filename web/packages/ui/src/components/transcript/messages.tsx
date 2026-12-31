@@ -7,6 +7,8 @@ import { cn } from '../../lib/cn';
 import { parseCardPress } from '../../lib/cardPress';
 import { useItemText } from '../../lib/growing';
 import { duration, endsOf, rerunShown } from '../../lib/transcript';
+import { CHECK_GATE, RESUME_WARNING, isUamNotice, noticeLine } from '../../lib/transcript/notes';
+import type { BranchReply } from '../../lib/transcript/turns';
 import { ItemAttachments } from '../Attachments';
 import { CardPressChip } from '../CardPressChip';
 import { Markdown, PlainText, clockTime } from '../common';
@@ -20,9 +22,9 @@ import { Button } from '../ui/button';
 import { Tip } from '../ui/tooltip';
 import { SubagentEnds } from './arrivals';
 import { KeptCacheCaption } from './captions';
-import { CHECK_GATE, CheckGateNote, RESUME_WARNING, ResumeWarning, UamNotes, isUamNotice } from './notes';
+import { CheckGateNote, ResumeWarning, UamNotes } from './notes';
 import { CodeText } from './question';
-import { Copyable, type BranchReply } from './shared';
+import { Copyable } from './shared';
 import { ToolRow } from './toolStep';
 
 /** The user's turn: a bubble with the text as typed, then its uploads. The item carries no list of its `@path` references, so those stay plain text. */
@@ -186,17 +188,10 @@ function assistantMessage({ item, text, sessionId, streaming = false, className,
   );
 }
 
-/** The summary a completion receipt of older uam also wrote into its line, as a code span (completion.go's fence never occurs inside it). */
-const LINE_SUMMARY = / · Summary: (`+) [\s\S]*? \1(?= · |$)/;
-/** An accepted completion receipt's line names who decided: the agent said it is done, so Autopilot stopped. */
-const ACCEPTED = /^Completion accepted\b/;
-const ACCEPTED_WORDS = 'Autopilot stopped: the agent said it is done';
-
 function noticeRow({ item, text, className, whole, replied }: MessageParts) {
   // A completion receipt's summary is the agent's Markdown, whole: folded under the line, not in it.
   const summary = replied ? undefined : item.completion?.summary;
-  const kept = item.completion?.summary ? text.replace(LINE_SUMMARY, '') : text;
-  const line = item.completion?.decision === 'accepted' ? kept.replace(ACCEPTED, ACCEPTED_WORDS) : kept;
+  const line = noticeLine(item, text);
   if (!summary)
     return (
       <Notice className={className}>

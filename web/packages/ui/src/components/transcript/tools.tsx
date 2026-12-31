@@ -8,7 +8,7 @@ import { cn } from '../../lib/cn';
 import { lineCountsText } from '../../lib/cost';
 import { hintPath, nameTails, tailOf } from '../../lib/filePaths';
 import { localHints } from '../../lib/fileReferences';
-import { callProduct, isChartCall, isPublishCall, readableInput, toolKind, toolLabel } from '../../lib/transcript';
+import { isChartCall, isPublishCall, readableInput, toolKind, toolLabel } from '../../lib/transcript';
 import { openCall } from '../../lib/turnState';
 import { ImageThumbs } from '../Attachments';
 import { CodeBlock, FileLink, LineCounts, Markdown, Skeleton, WorkdirContext, useOpenFile } from '../common';
@@ -252,9 +252,6 @@ export function ToolImages({
     </div>
   );
 }
-
-/** Whether a call's product stands in the answer in its own card (`CallProduct`). */
-export const ownsProduct = (item: Item) => callProduct(item) === 'chart' || callProduct(item) === 'artifact';
 
 /**
  * What a folded call produced for the person (DESIGN.md promotion), standing in the answer

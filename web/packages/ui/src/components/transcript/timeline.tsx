@@ -27,13 +27,15 @@ import {
   type StepWords,
   type TimelineRow,
 } from '../../lib/transcript';
+import type { StepContext } from '../../lib/transcript/turns';
 import { BodyNotice, useDisclosure, useItemBody } from '../Details';
+import { askedFor } from '../../lib/transcript/interactions';
 import { APPROVAL_ICONS } from '../interactions/parts';
 import { ChildCard } from './childThread';
 import { ThoughtText, Turn, useThinkingOpen } from './messages';
 import { NewsStep } from './news';
 import { CLOCKS, StepClock, type RowProps } from './row';
-import { StartedThreads, contained, type StepContext } from './shared';
+import { StartedThreads, contained } from './shared';
 import { ToolRow } from './toolStep';
 
 const FOLD_ICONS: Record<NonNullable<StepWords['fold']>, LucideIcon> = {
@@ -119,10 +121,7 @@ function StepDecided({
   const { word, full, tone } = approvalMark(interaction);
   const Icon =
     interaction.kind === 'question' ? MessageCircleQuestion : tone === 'ok' ? ShieldQuestionMark : APPROVAL_ICONS[tone];
-  const detail = interaction.detail
-    ?.split('\n')
-    .map((l) => l.trim())
-    .find(Boolean);
+  const detail = askedFor(interaction);
   return (
     <Step
       clock={<StepClock at={at} />}

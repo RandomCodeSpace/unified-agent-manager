@@ -4,9 +4,16 @@ import { Step } from '@nodaic/chat';
 import { Text } from '@nodaic/ui';
 import { ArrowUpRight, MessageSquare, Reply, Workflow, type LucideIcon } from 'lucide-react';
 import { useContext, type ReactNode } from 'react';
-import type { Item, SessionSummary, Subagent, TurnPeer } from '../../api';
-import { subagentName } from '../../lib/subagents';
-import { duration, firstLine, peerText, runBefore, type ThreadArrival } from '../../lib/transcript';
+import type { Item, TurnPeer } from '../../api';
+import type { ThreadArrival } from '../../lib/transcript';
+import {
+  agentArrival,
+  arrivalWords,
+  endsWords,
+  peerArrival,
+  threadName,
+  type Arrival,
+} from '../../lib/transcript/news';
 import { Markdown } from '../common';
 import { useActions, useScope } from '../Subagents';
 import { TaskList, useTaskActions } from '../taskActions';
@@ -20,36 +27,25 @@ import { Copyable } from './shared';
  */
 function ArrivalLine({
   icon: Icon,
-  name,
+  arrival,
   onName,
-  did,
-  text = '',
-  quote = false,
-  failed = false,
-  note,
   took,
   asideTurn,
   row,
   steps,
 }: Readonly<{
   icon: LucideIcon;
-  name: string;
+  arrival: Arrival;
   onName?: () => void;
-  did: string;
-  text?: string;
-  /** The words are said to this Thread: they stand in quotes. */
-  quote?: boolean;
-  failed?: boolean;
-  /** A word for a message that waits or did not arrive. */
-  note?: { text: string; failed?: boolean };
+  /** In place of the time that the arrival has. */
   took?: ReactNode;
   asideTurn?: string;
   row?: RowProps;
   /** The lines that it opens in place of its text. */
   steps?: () => ReactNode;
 }>) {
-  const words = firstLine(text);
-  const said = did + (words && (quote ? `: “${words}”` : `: ${words}`));
+  const { name, text = '', failed = false, note } = arrival;
+  const said = arrivalWords(arrival);
   const opened = steps
     ? { steps }
     : detailOf(
@@ -98,12 +94,6 @@ function ArrivalLine({
   );
 }
 
-/** The name of another Thread: its own while the list has it, else the one that was recorded. */
-export function threadName(sessions: readonly SessionSummary[], id: string, recorded = ''): string {
-  const live = sessions.find((s) => s.id === id);
-  return live?.name || live?.title || recorded || 'New thread';
-}
-
 /** Another Thread's message, or its answer to this Thread's. The name of a deleted Thread opens nothing. */
 export function PeerLine({
   peer,
@@ -114,22 +104,11 @@ export function PeerLine({
   const actions = useTaskActions();
   const { sessions } = useContext(TaskList);
   const listed = sessions.some((s) => s.id === peer.from);
-  const steer = item.steer_status;
   return (
     <ArrivalLine
       icon={peer.reply ? Reply : MessageSquare}
-      name={threadName(sessions, peer.from, peer.from_name)}
+      arrival={peerArrival(peer, item, sessions)}
       onName={listed ? () => actions.select(peer.from) : undefined}
-      did={peer.reply ? 'answered' : 'asked'}
-      text={peerText(item.text ?? '')}
-      quote
-      note={
-        steer === 'not_delivered'
-          ? { text: 'Not delivered', failed: true }
-          : steer === 'accepted'
-            ? { text: 'Accepted' }
-            : undefined
-      }
       asideTurn={asideTurn}
       row={row}
     />
@@ -144,40 +123,24 @@ export function ThreadLine({ arrival: a, row }: Readonly<{ arrival: ThreadArriva
   return (
     <ArrivalLine
       icon={MessageSquare}
-      name={threadName(sessions, a.id, a.name)}
+      arrival={{ ...a, name: threadName(sessions, a.id, a.name) }}
       onName={listed ? () => actions.select(a.id) : undefined}
-      did={a.did}
-      text={a.text}
-      failed={a.failed}
       row={row}
     />
   );
-}
-
-/** How the subagent's work that `item` tells of ended, and how long it took. */
-function endOf(item: Item, agent: Subagent | undefined) {
-  const run = runBefore(agent, item.time);
-  const status = item.subagent_end?.failed ? 'failed' : (run?.status ?? 'completed');
-  return {
-    did: status === 'failed' ? 'failed' : status === 'cancelled' ? 'stopped' : 'finished',
-    took: run?.started_at && run.ended_at ? duration(run.started_at, run.ended_at) : null,
-  };
 }
 
 function SubagentLine({ item, row }: Readonly<{ item: Item; row?: RowProps }>) {
   const id = item.subagent_end!.id;
   const agent = useScope((d) => d.subagents.find((s) => s.id === id));
   const actions = useActions();
-  const { did, took } = endOf(item, agent);
+  const arrival = agentArrival(item, agent);
   return (
     <ArrivalLine
       icon={Workflow}
-      name={agent ? subagentName(agent) : item.subagent_end!.name || 'Subagent'}
+      arrival={arrival}
       onName={actions && (() => actions.show(id))}
-      did={did}
-      text={(did === 'failed' && agent?.error) || item.text}
-      failed={did === 'failed'}
-      took={took ?? (!row?.clock && <StepClock at={item.time} />)}
+      took={arrival.took ?? (!row?.clock && <StepClock at={item.time} />)}
       row={row}
     />
   );
@@ -187,26 +150,11 @@ function SubagentLine({ item, row }: Readonly<{ item: Item; row?: RowProps }>) {
 export function SubagentEnds({ items, row }: Readonly<{ items: Item[]; row?: RowProps }>) {
   const agents = useScope((d) => d.subagents);
   if (items.length === 1) return <SubagentLine item={items[0]} row={row} />;
-  const ends = items.map(
-    (it) =>
-      endOf(
-        it,
-        agents?.find((s) => s.id === it.subagent_end!.id),
-      ).did,
-  );
-  const parts = ['finished', 'failed', 'stopped']
-    .map((did) => ({ did, n: ends.filter((e) => e === did).length }))
-    .filter((p) => p.n > 0);
+  const { words, failed } = endsWords(items, agents ?? []);
   return (
     <ArrivalLine
       icon={Workflow}
-      name=""
-      did={
-        parts.length === 1
-          ? `${items.length} subagents ${parts[0].did}`
-          : `${items.length} subagents: ${parts.map((p) => `${p.n} ${p.did}`).join(', ')}`
-      }
-      failed={parts.length === 1 && parts[0].did === 'failed'}
+      arrival={{ name: '', did: words, failed }}
       took={!row?.clock && <StepClock at={items.at(-1)!.time} />}
       row={row}
       steps={() => items.map((it) => <SubagentLine key={it.id} item={it} row={{ 'data-history-anchor': it.id }} />)}

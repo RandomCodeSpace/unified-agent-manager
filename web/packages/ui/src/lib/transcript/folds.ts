@@ -1,12 +1,13 @@
 // What of a turn goes into its details once it ended: the agent's short remarks, the answer to another Thread, a visual's
 // caption, and a failure that a later try made good. And the turn itself, as its block is told of it.
-import { useState } from 'react';
 import type { Item, Subagent, TurnPeer, TurnTiming } from '../../api';
-import { plainWords, proseOnly } from '../../lib/richMarkdown';
-import { sameData, sameProps, type SameRules } from '../../lib/sameProps';
-import { callProduct, type Entry, type TurnRecord } from '../../lib/transcript';
-import { askedBy, type Began } from './news';
-import { sameEntries, sameList, type ReplyEnd, type TurnEnding } from './shared';
+import { plainWords, proseOnly } from '../richMarkdown.ts';
+import { sameData, sameProps, type SameRules } from '../sameProps.ts';
+import type { TurnRecord } from './blocks.ts';
+import type { Entry } from './interactions.ts';
+import { askedBy, type Began } from './news.ts';
+import { callProduct } from './tools.ts';
+import { sameEntries, sameList, type ReplyEnd, type TurnEnding } from './turns.ts';
 
 /** One turn of a block: what a message started, with what the provider went on with on its own after it. */
 export interface BlockTurn {
@@ -68,17 +69,6 @@ function remarks(entries: Entry[], final?: string): Item[] {
   const last = final ? texts.find((t) => t.id === final) : texts.at(-1);
   const after = last ? entries.slice(entries.findIndex((e) => e.item === last) + 1) : [];
   return after.some((e) => e.item?.kind === 'tool') ? [] : texts.filter((t) => t !== last && isRemark(t));
-}
-
-/**
- * What folds, by name, so that nothing moves for a reader who is further up (`hold`): what stood in the conversation
- * stays there, and what was folded stays folded, until the end of the conversation is in view again.
- */
-export function useSteady(folds: ReadonlyMap<string, boolean>, hold: boolean): ReadonlyMap<string, boolean> {
-  const [steady, setSteady] = useState(folds);
-  const next = hold ? new Map([...folds].map(([name, is]) => [name, steady.get(name) ?? is])) : folds;
-  if (next.size !== steady.size || [...next].some(([name, is]) => steady.get(name) !== is)) setSteady(next);
-  return next;
 }
 
 // Older agents often followed a visual with a receipt or a list of readings. Only fold a whole

@@ -7,11 +7,11 @@ import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
 import remarkParse from 'remark-parse';
 import { unified } from 'unified';
-import { fileKind } from './fileIcons';
-import { looksLikePath } from './filePaths';
-import { displayMath, MATH_OPTIONS, texDelimiters } from './math';
-import { namesPage } from './plainPaths';
-import { fileLabel } from './preview';
+import { fileKind } from './fileIcons.ts';
+import { looksLikePath } from './filePaths.ts';
+import { displayMath, MATH_OPTIONS, texDelimiters } from './math.ts';
+import { namesPage } from './plainPaths.ts';
+import { fileLabel } from './preview.ts';
 
 interface MdNode {
   type: string;

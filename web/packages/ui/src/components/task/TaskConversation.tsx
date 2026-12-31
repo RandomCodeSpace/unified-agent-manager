@@ -32,7 +32,7 @@ import { Contained } from '../VisualBoundary';
 import { interruptedText, Loading, Note, Spinner, TranscriptSkeleton } from '../common';
 import { LivePlace, LiveStep, liveNow, sameLiveNow, type LiveNow } from '../transcript/liveLine';
 import { TurnStatus } from '../transcript/turnHead';
-import type { TurnEnding } from '../transcript/shared';
+import type { TurnEnding } from '../../lib/transcript/turns';
 import { useTaskActions } from '../taskActions';
 import { Button } from '../ui/button';
 import { Collapse } from '../ui/collapse';
