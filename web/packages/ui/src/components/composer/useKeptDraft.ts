@@ -4,6 +4,7 @@ import { describeError, newRequestId, type PromptSettings, type SpecKitChoice } 
 import { kindOf } from '../../lib/attachments';
 import { leaveFiles, namesOf } from '../../lib/draftFiles';
 import { keepEdit, keptEdit } from '../../lib/editDraft';
+import type { Editing } from '../../lib/ownQuestion';
 import { asideWith } from '../../lib/quote';
 import { ASIDE_COMMAND } from '../AskAside';
 import {
@@ -19,7 +20,6 @@ import {
   type SentMessage,
 } from '../../lib/drafts';
 import type { Pending } from '../Attachments';
-import type { Editing } from '../EditResend';
 import { DRAFT_DELAY, storedUpload, type ComposerTask } from './shared';
 import type { CommandResults } from './useCommandResults';
 import type { ComposerAttachments } from './useComposerAttachments';

@@ -1,6 +1,6 @@
-import { memo, useContext, useState, type ReactNode } from 'react';
+import { Fragment, memo, useContext, useState, type ReactNode } from 'react';
 import type { Item, Subagent } from '../../api';
-import { sameProps } from '../../lib/sameProps';
+import { sameData, sameProps } from '../../lib/sameProps';
 import { namedSubagent } from '../../lib/subagents';
 import { ASK_TOOL, askedOn, callProduct, itemLive, promoted, questionOf, type Entry } from '../../lib/transcript';
 import type { Block } from '../../lib/transcript/conversation';
@@ -20,6 +20,7 @@ import {
 import { SubagentLinkContext } from '../common';
 import { GitLabItemsContext } from '../GitLabStrip';
 import { SubagentTag } from '../Subagents';
+import { CutLine } from './cutLine';
 import { Early } from './earlyEnd';
 import { Turn, UserBubble } from './messages';
 import { QuestionBlock } from './question';
@@ -200,8 +201,11 @@ export const SettledTurn = memo(
     subagentsEnded,
     hold,
     ending,
+    cut,
     ...shared
-  }: Readonly<Shared & Block>) {
+  }: Readonly<
+    Shared & Block & { /** The turn from which a rewind would take all away. */ cut?: { at: string; last: boolean } }
+  >) {
     const { agentId, peers } = shared;
     const gitlab = useContext(GitLabItemsContext);
     const block: Block = { id, turns, away, timing, runs, latest, subagentsEnded, hold, ending };
@@ -286,15 +290,17 @@ export const SettledTurn = memo(
     return (
       <TurnShell replyKey={turns[0].key} live={last.live || runs} head={head}>
         {views.map(({ turn, folded, caption, retried }) => (
-          <TurnBody
-            key={turn.key}
-            {...shared}
-            turn={turn}
-            folded={folded}
-            caption={caption}
-            retried={retried}
-            early={turn !== last && !retried ? earlyEnd(turn.timing)?.word : undefined}
-          />
+          <Fragment key={turn.key}>
+            {turn.key === cut?.at && <CutLine last={cut.last} />}
+            <TurnBody
+              {...shared}
+              turn={turn}
+              folded={folded}
+              caption={caption}
+              retried={retried}
+              early={turn !== last && !retried ? earlyEnd(turn.timing)?.word : undefined}
+            />
+          </Fragment>
         ))}
       </TurnShell>
     );
@@ -304,5 +310,6 @@ export const SettledTurn = memo(
       turns: (x, y) => x.length === y.length && x.every((turn, i) => sameTurn(turn, y[i])),
       away: sameList,
       peers: samePeers(a.turns),
+      cut: sameData,
     }),
 );

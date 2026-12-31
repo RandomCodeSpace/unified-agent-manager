@@ -1,17 +1,18 @@
-import { Popover } from '@nodaic/ui';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { List, ListItem, Text, type Tone } from '@nodaic/ui';
+import { X } from 'lucide-react';
+import { useState, type ReactNode } from 'react';
 import { useApi } from '../ApiContext';
 import {
   describeError,
-  errorCode,
-  newRequestId,
   type RewindMode,
   type RewindPreview,
   type RewindReceipt,
   type RewindResult,
   type SessionSummary,
 } from '../api';
-import { LineCounts, Note, Num } from './common';
+import { plural } from '../lib/plural';
+import { LineCounts, Note } from './common';
+import type { RewindRead } from './composer/useRewind';
 import { Button } from './ui/button';
 import { Segmented } from './ui/segmented';
 
@@ -30,14 +31,16 @@ const SKIP: Record<string, string> = {
   'user-modified': 'changed after Copilot’s last write; left as it is',
   'skipped-capture': 'no faithful copy was captured; left as it is',
 };
-export const UNAVAILABLE: Record<string, string> = {
+const UNAVAILABLE: Record<string, string> = {
   'file-change-tracking-disabled': 'This conversation does not track file changes.',
   'unsupported-remote-session': 'File restore is not supported for this conversation.',
   'shared-folder':
     'Another active thread shares this folder. Use a worktree or settle the other thread to rewind files.',
   'shared-folder-check-failed': 'Could not check whether another active thread shares this folder.',
 };
-export const RELEASE_REWIND =
+/** The preview was old: a new one is on the form. */
+export const REWIND_STALE = 'The conversation or its files changed. Check what goes away, then press again.';
+const RELEASE_REWIND =
   'The conversation could not be read back to settle this rewind. You can release the thread without knowing what the rewind did: the conversation may already be shortened and files may be partly restored. Check them before you continue; UAM does not rewind again.';
 export const UNCERTAIN_REWIND =
   'The rewind result was lost. The conversation and files may or may not have changed, and UAM will not try again. Check the files, then reread the conversation.';
@@ -52,256 +55,149 @@ export function rewindOutcome(receipt: RewindReceipt): string {
 export const rewound = (receipt: RewindReceipt) =>
   ['success', 'checkpoint-cleanup-failed', 'snapshot-prune-failed'].includes(receipt.result?.outcome ?? '');
 
-/** The per-file outcome rows of a result. */
-export function RewindFiles({ result }: Readonly<{ result: RewindResult }>) {
-  if (
-    !result.restored_files.length &&
-    !result.skipped_files.length &&
-    !result.restored_omitted &&
-    !result.skipped_omitted
-  )
-    return null;
+/** What happened to each file. */
+function RewindFiles({ result }: Readonly<{ result: RewindResult }>) {
+  const { restored_files: restored, skipped_files: kept, restored_omitted, skipped_omitted } = result;
+  if (!restored.length && !kept.length && !restored_omitted && !skipped_omitted) return null;
   return (
-    <ul className="flex flex-col gap-1 text-caption">
-      {result.restored_files.map((path) => (
-        <li key={`r${path}`} className="flex gap-2">
-          <span className="text-success">restored</span>
-          <span className="min-w-0 break-all font-mono text-body">{path}</span>
-        </li>
-      ))}
-      {!!result.restored_omitted && <li className="text-muted">{result.restored_omitted} more restored</li>}
-      {result.skipped_files.map((f) => (
-        <li key={`s${f.path}`} className="flex flex-wrap gap-x-2">
-          <span className="text-warning">kept</span>
-          <span className="min-w-0 break-all font-mono text-body">{f.path}</span>
-          <span className="text-muted">{SKIP[f.reason] ?? f.reason}</span>
-        </li>
-      ))}
-      {!!result.skipped_omitted && <li className="text-muted">{result.skipped_omitted} more kept as they are</li>}
-    </ul>
+    <>
+      <List compact aria-label="Files">
+        {restored.map((path) => (
+          <ListItem key={`r${path}`} title={<FilePath path={path} />} actions={<Said tone="success">restored</Said>} />
+        ))}
+        {kept.map(({ path, reason }) => (
+          <ListItem key={`s${path}`} title={<FilePath path={path} />} actions={<Said tone="warning">kept</Said>}>
+            {SKIP[reason] ?? reason}
+          </ListItem>
+        ))}
+      </List>
+      {!!restored_omitted && <Note>{restored_omitted} more restored</Note>}
+      {!!skipped_omitted && <Note>{skipped_omitted} more kept as they are</Note>}
+    </>
   );
 }
 
-export function inside(path: string, workdir: string) {
+/** The complete path when there is no `folder`. */
+const FilePath = ({ path, name = path, folder }: Readonly<{ path: string; name?: string; folder?: string }>) => (
+  <span translate="no" title={path} className="font-mono text-ui">
+    {name}
+    {folder && <span className="ms-2 font-sans text-muted">{folder}</span>}
+  </span>
+);
+
+/** The word at the end of a file's row. */
+const Said = ({ tone = 'neutral', children }: Readonly<{ tone?: Tone; children: ReactNode }>) => (
+  <Text as="span" size="s" tone={tone}>
+    {children}
+  </Text>
+);
+
+function inside(path: string, workdir: string) {
   const root = workdir.endsWith('/') ? workdir : `${workdir}/`;
   return !!workdir && path.startsWith(root);
 }
 
-/** What the rewind does to one file: the inverse of the discarded turns' changes. */
-function effect(kind: string, additions = 0, deletions = 0) {
-  if (kind === 'deleted')
-    return (
-      <>
-        <span className="text-success">
-          +<Num value={deletions} />
-        </span>{' '}
-        restored
-      </>
-    );
-  if (kind === 'created')
-    return (
-      <>
-        <span className="text-error">
-          −<Num value={additions} />
-        </span>{' '}
-        removed
-      </>
-    );
-  return <LineCounts additions={deletions} deletions={additions} />;
+/** What the button of a rewind says: how much goes away. */
+export function rewindWords({ preview, mode }: Pick<RewindRead, 'preview' | 'mode'>): string {
+  if (!preview) return 'Rewind';
+  const files = mode === 'conversation-and-files' && preview.files.files;
+  return `Rewind ${plural(preview.turns, 'message')}${files ? ` and ${plural(files, 'file')}` : ''}`;
 }
 
-/** The anchored rewind preview and confirmation. Opening or cancelling changes nothing. */
-export function RewindPanel({
-  session,
-  userItemId,
-  anchor,
-  onClose,
-  onRewound,
-}: Readonly<{
-  session: SessionSummary;
-  userItemId: string;
-  anchor: HTMLElement | null;
-  onClose: () => void;
-  onRewound?: (receipt: RewindReceipt) => void;
-}>) {
-  const api = useApi();
-  const [preview, setPreview] = useState<RewindPreview | null>(null);
-  const [loadError, setLoadError] = useState('');
-  const [mode, setMode] = useState<RewindMode>('conversation-and-files');
-  const [requestId, setRequestId] = useState(newRequestId);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const [receipt, setReceipt] = useState<RewindReceipt | null>(null);
-  const [reads, setReads] = useState(0);
-  const alive = useRef(false);
-  useEffect(() => {
-    alive.current = true;
-    return () => {
-      alive.current = false;
-    };
-  }, []);
-  useEffect(() => {
-    const controller = new AbortController();
-    api.rewindPreview(session.id, userItemId, controller.signal).then(
-      (p) => {
-        if (controller.signal.aborted) return;
-        setPreview(p);
-        setRequestId(newRequestId());
-        if (!p.files_available) setMode('conversation');
-      },
-      (e: unknown) => {
-        if (!controller.signal.aborted) setLoadError(Array.from(describeError(e).slice(0, 512)).join(''));
-      },
-    );
-    return () => controller.abort();
-  }, [api, session.id, userItemId, reads]);
-  const confirm = useCallback(() => {
-    if (!preview || busy || receipt) return;
-    setBusy(true);
-    setError('');
-    api
-      .rewind(session.id, { user_item_id: userItemId, mode, token: preview.token, request_id: requestId })
-      .then(
-        (result) => {
-          if (!alive.current) return;
-          setReceipt(result);
-          onRewound?.(result);
-        },
-        (e: unknown) => {
-          if (!alive.current) return;
-          setError(describeError(e));
-          if (errorCode(e) === 'rewind_stale') {
-            setPreview(null);
-            setReads((n) => n + 1);
-          }
-        },
-      )
-      .finally(() => {
-        if (alive.current) setBusy(false);
-      });
-  }, [api, busy, mode, onRewound, preview, receipt, requestId, session.id, userItemId]);
-  const close = () => {
-    if (!busy) onClose();
-  };
-  const later = (preview?.turns ?? 1) - 1;
-  const files = preview?.files.entries ?? [];
-  const title = later === 0 ? 'Undo this turn?' : 'Rewind to before this prompt?';
+/** What happens to a file: the inverse of what the turns that go away did to it. */
+const EFFECT: Record<string, string> = { created: 'is new and goes away', deleted: 'comes back' };
+
+/** One file of a rewind: where it is, what happens to it, and the lines that this adds and removes. */
+function FileRow({
+  file: { path, kind, additions = 0, deletions = 0 },
+  workdir,
+  stays,
+}: Readonly<{ file: NonNullable<RewindPreview['files']['entries']>[number]; workdir: string; stays: boolean }>) {
+  const within = inside(path, workdir);
+  const short = within ? path.slice(workdir.length).replace(/^\//, '') : '';
+  const at = short.lastIndexOf('/') + 1;
+  const outside = !within && !stays;
   return (
-    <Popover
-      open
-      onOpenChange={(open) => {
-        if (!open) close();
-      }}
-      anchor={anchor}
-      side="bottom"
-      className="w-96 max-w-96"
-      // A button that is gone takes no focus, and nothing else gets it.
-      finalFocus={anchor ? { current: anchor } : false}
-      title={receipt ? 'Rewind' : title}
-      description={
-        !receipt && preview ? (
-          <>
-            Removes this prompt{later > 0 ? `, the ${later} after it` : ''} and every reply from the conversation.
-            Copilot’s background work that is not part of these turns stays.
-          </>
-        ) : undefined
+    <ListItem
+      title={<FilePath path={path} name={short.slice(at) || path} folder={short.slice(0, at)} />}
+      actions={
+        <>
+          <Said tone={outside ? 'warning' : undefined}>
+            {stays ? 'stays as it is' : (EFFECT[kind] ?? 'goes back')}
+            {outside && ', outside the project'}
+          </Said>
+          <span className="min-w-20 text-end text-ui">
+            {!stays && <LineCounts additions={deletions} deletions={additions} />}
+          </span>
+        </>
       }
-    >
-      {receipt ? (
-        <>
-          <Note
-            tone={
-              receipt.state === 'uncertain' ? 'warn' : receipt.state === 'done' && !rewound(receipt) ? 'muted' : 'info'
-            }
-            role="status"
-          >
-            {rewindOutcome(receipt)}
-          </Note>
-          {receipt.result?.error && <p className="text-caption break-words text-muted">{receipt.result.error}</p>}
-          {receipt.result && <RewindFiles result={receipt.result} />}
-        </>
-      ) : !preview ? (
-        loadError ? (
-          <Note tone="error" role="alert">
-            {loadError}
-          </Note>
-        ) : (
-          <p role="status" className="text-caption text-muted">
-            Reading what the rewind would change…
-          </p>
-        )
-      ) : (
-        <>
-          {preview.files_available ? (
-            <Segmented
-              wide
-              aria-label="What to rewind"
-              className="w-full"
-              value={mode}
-              onValueChange={(v) => setMode(v as RewindMode)}
-              disabled={busy}
-              items={[
-                { value: 'conversation-and-files', label: 'Conversation and files' },
-                { value: 'conversation', label: 'Conversation only' },
-              ]}
-            />
-          ) : (
-            <Note>
-              Files stay as they are.{' '}
-              {UNAVAILABLE[preview.files_reason ?? ''] ?? 'File restore is unavailable for this conversation.'}
-            </Note>
-          )}
-          {mode === 'conversation-and-files' ? (
-            <section aria-label="Files" className="flex flex-col gap-1">
-              <p className="text-caption text-muted tabular-nums">
-                {preview.files.files
-                  ? `${preview.files.files} ${preview.files.files === 1 ? 'file' : 'files'} restored`
-                  : 'No captured file changes to restore.'}
-              </p>
-              {files.length > 0 && (
-                <ul className="flex flex-col gap-1">
-                  {files.map((f) => (
-                    <li key={f.path} className="flex flex-wrap items-baseline gap-x-2 text-caption">
-                      <span className="min-w-0 flex-1 break-all font-mono text-body">{f.path}</span>
-                      {!inside(f.path, session.workdir) && <span className="text-warning">outside the project</span>}
-                      <span className="whitespace-nowrap tabular-nums">{effect(f.kind, f.additions, f.deletions)}</span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-              {!!preview.files.omitted && (
-                <p className="text-caption text-muted">{preview.files.omitted} more files not shown.</p>
-              )}
-              <p className="text-caption text-muted">
-                Files changed after Copilot’s last write are protected and stay as they are.
-              </p>
-            </section>
-          ) : (
-            !!preview.files.files && (
-              <p className="text-caption text-muted">
-                The {preview.files.files} edited {preview.files.files === 1 ? 'file stays' : 'files stay'} on disk as{' '}
-                {preview.files.files === 1 ? 'it is' : 'they are'} now.
-              </p>
-            )
-          )}
-        </>
-      )}
-      {error && (
-        <Note tone="error" role="alert">
-          {error}
+    />
+  );
+}
+
+/** What goes away with the message, and what happens to each file: what Rewind and Edit ask on the message field. */
+export function RewindBody({
+  rewind: { preview, error, mode, setMode },
+  workdir,
+  busy,
+}: Readonly<{ rewind: RewindRead; workdir: string; busy: boolean }>) {
+  if (!preview)
+    return error ? (
+      <Note tone="error" role="alert">
+        {error}
+      </Note>
+    ) : (
+      <Note role="status">Reading what goes away…</Note>
+    );
+  if (!preview.files_available)
+    return (
+      <Note>
+        Files stay as they are.{' '}
+        {UNAVAILABLE[preview.files_reason ?? ''] ?? 'File restore is unavailable for this conversation.'}
+      </Note>
+    );
+  const { files, entries = [], omitted } = preview.files;
+  if (!files) return <Note>No recorded file change to take back. Only the conversation goes back.</Note>;
+  return (
+    <>
+      <Segmented
+        wide="phone"
+        aria-label="What to rewind"
+        className="self-start max-sm:self-stretch"
+        value={mode}
+        onValueChange={(next) => setMode(next as RewindMode)}
+        disabled={busy}
+        items={[
+          { value: 'conversation-and-files', label: 'Conversation and files' },
+          { value: 'conversation', label: 'Conversation only' },
+        ]}
+      />
+      <List compact aria-label={plural(files, 'file')}>
+        {entries.map((file) => (
+          <FileRow key={file.path} file={file} workdir={workdir} stays={mode === 'conversation'} />
+        ))}
+      </List>
+      {!!omitted && <Note>{plural(omitted, 'more file', 'more files')} not shown.</Note>}
+    </>
+  );
+}
+
+/** What came of a rewind, above the message field until the owner takes it away. */
+export function RewindDone({ receipt, onClose }: Readonly<{ receipt: RewindReceipt; onClose: () => void }>) {
+  const { state, result } = receipt;
+  return (
+    <div className="flex items-start gap-2">
+      <div className="flex min-w-0 flex-1 flex-col gap-1">
+        <Note tone={state === 'uncertain' ? 'warn' : rewound(receipt) ? 'info' : 'muted'} role="status">
+          {rewindOutcome(receipt)}
         </Note>
-      )}
-      <div className="flex justify-end gap-2">
-        <Button variant="ghost" onClick={onClose} disabled={busy}>
-          {receipt ? 'Close' : 'Cancel'}
-        </Button>
-        {!receipt && (
-          <Button variant="danger" onClick={confirm} loading={busy} disabled={!preview}>
-            {later === 0 ? 'Undo turn' : 'Rewind'}
-          </Button>
-        )}
+        {result?.error && <p className="text-caption break-words text-muted">{result.error}</p>}
+        {result && <RewindFiles result={result} />}
       </div>
-    </Popover>
+      <Button size="icon-sm" variant="subtle" aria-label="Dismiss the result" onClick={onClose}>
+        <X />
+      </Button>
+    </div>
   );
 }
 

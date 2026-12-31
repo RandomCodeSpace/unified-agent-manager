@@ -56,17 +56,22 @@ const editButton = () =>
     name: 'Edit message',
   });
 
+const editForm = async () => within(await screen.findByRole('form', { name: /^Edit: your message from / }));
+/** What the form says of the one file. */
+const fileRow = (form: Awaited<ReturnType<typeof editForm>>) => form.getByRole('list', { name: '1 file' }).textContent;
+const send = () => screen.getByRole('button', { name: /^Rewind 1 message.* then send$/ });
+
 /** Opens Edit and resend on that message. */
 async function startEdit() {
   const opened = await openTask('t3');
   await opened.user.type(composer(), 'My other draft');
   await opened.user.click(editButton());
-  const strip = within(await screen.findByRole('group', { name: 'Editing a past prompt' }));
+  const form = await editForm();
   await waitFor(() => expect(composer().value).toContain('Does it handle `TERM=dumb`?'));
   // Conversation only until the owner chooses files; the files that choice would restore are named first.
-  await strip.findByText(/Removes this prompt and its reply · files stay as they are/);
-  expect(strip.getByText(/Conversation and files would restore/).textContent).toContain('cmd/doctor.go');
-  return { ...opened, strip };
+  await form.findByRole('button', { name: 'Rewind 1 message, then send' });
+  expect(fileRow(form)).toBe('doctor.gocmd/stays as it is');
+  return { ...opened, form };
 }
 
 describe('edit and resend', () => {
@@ -83,26 +88,25 @@ describe('edit and resend', () => {
     await user.upload(input, new File(['hello from a log\n'], 'build.log', { type: 'text/plain' }));
     await screen.findByRole('button', { name: 'Send. Wait for the upload to finish' });
     await user.click(editButton());
-    const strip = within(await screen.findByRole('group', { name: 'Editing a past prompt' }));
+    const form = await editForm();
     // The upload ends while its chip is parked.
     act(() => finish({ id: 'att-txt-9', name: 'build.log', mime: 'text/plain', size: 17 }));
-    await user.click(strip.getByRole('button', { name: 'Stop editing' }));
-    await waitFor(() => expect(screen.queryByRole('group', { name: 'Editing a past prompt' })).toBeNull());
+    await user.click(form.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('form', { name: /^Edit: / })).toBeNull());
     expect(screen.getByRole('button', { name: 'Remove build.log' })).toBeTruthy();
-    const send = screen.getByRole('button', { name: 'Send' });
-    expect(send.getAttribute('aria-disabled')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Send' }).getAttribute('aria-disabled')).toBeNull();
   });
 
   test('opening parks the draft, prefills the whole prompt and stored attachments; stopping changes nothing', async () => {
     fixture();
     const resend = vi.spyOn(api, 'resend');
     const rewind = vi.spyOn(api, 'rewind');
-    const { user, mock, strip } = await startEdit();
+    const { user, mock, form } = await startEdit();
     expect(within(composer().closest('form')!).getAllByText(/dumb-terminal\.png/).length).toBeGreaterThan(0);
-    expect(strip.getByText(/1 attachment of the original prompt has no stored copy/)).toBeTruthy();
-    await user.click(strip.getByRole('button', { name: 'Stop editing' }));
+    expect(form.getByText(/1 attachment of the original prompt has no stored copy/)).toBeTruthy();
+    await user.click(form.getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(composer().value).toBe('My other draft'));
-    expect(screen.queryByRole('group', { name: 'Editing a past prompt' })).toBeNull();
+    expect(screen.queryByRole('form', { name: /^Edit: / })).toBeNull();
     // Escape in the box stops editing too.
     await user.click(editButton());
     await waitFor(() => expect(composer().value).toContain('Does it handle'));
@@ -120,7 +124,12 @@ describe('edit and resend', () => {
     const resend = vi.spyOn(api, 'resend');
     const rewind = vi.spyOn(api, 'rewind');
     const { user, mock } = await startEdit();
-    await setBudget(user, '40');
+    // The row of buttons is the form's: what else the owner can need is in one menu.
+    await user.click(screen.getByRole('button', { name: 'More actions' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Tools' }));
+    const tools = within(await screen.findByRole('dialog', { name: 'Tools' }));
+    await user.click(await tools.findByRole('tab', { name: 'Usage' }));
+    await setBudget(user, '40', tools);
     await waitFor(() => expect(settings).toHaveBeenCalledWith('t3', { budget: { credits: 40, quota_percent: 0 } }));
     expect(resend).not.toHaveBeenCalled();
     expect(rewind).not.toHaveBeenCalled();
@@ -128,7 +137,7 @@ describe('edit and resend', () => {
     // Escape closes Tools only; the edit is still open behind it.
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Tools' })).toBeNull());
-    expect(screen.getByRole('group', { name: 'Editing a past prompt' })).toBeTruthy();
+    expect(screen.getByRole('form', { name: /^Edit: / })).toBeTruthy();
     expect(composer().value).toContain('Does it handle `TERM=dumb`?');
   });
 
@@ -146,22 +155,22 @@ describe('edit and resend', () => {
 
   test('an edit opened again on the same message starts on Conversation only', async () => {
     fixture();
-    const { user, strip } = await startEdit();
-    await user.click(strip.getByRole('radio', { name: 'Conversation and files' }));
-    await strip.findByText(/restores 1 file/);
-    await user.click(strip.getByRole('button', { name: 'Stop editing' }));
-    await waitFor(() => expect(screen.queryByRole('group', { name: 'Editing a past prompt' })).toBeNull());
+    const { user, form } = await startEdit();
+    await user.click(form.getByRole('radio', { name: 'Conversation and files' }));
+    await form.findByRole('button', { name: 'Rewind 1 message and 1 file, then send' });
+    await user.click(form.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('form', { name: /^Edit: / })).toBeNull());
     await user.click(editButton());
-    const again = within(await screen.findByRole('group', { name: 'Editing a past prompt' }));
-    await again.findByText(/files stay as they are/);
+    const again = await editForm();
+    await again.findByRole('button', { name: 'Rewind 1 message, then send' });
     expect(checked(again.getByRole('radio', { name: 'Conversation only' }))).toBe('true');
   });
 
   test('an edit moved straight to another message and back starts on Conversation only', async () => {
     fixture();
-    const { user, strip } = await startEdit();
-    await user.click(strip.getByRole('radio', { name: 'Conversation and files' }));
-    await strip.findByText(/restores 1 file/);
+    const { user, form } = await startEdit();
+    await user.click(form.getByRole('radio', { name: 'Conversation and files' }));
+    await form.findByRole('button', { name: 'Rewind 1 message and 1 file, then send' });
     await user.click(
       within(document.querySelector<HTMLElement>('[data-history-anchor="i1"]')!).getByRole('button', {
         name: 'Edit message',
@@ -169,22 +178,22 @@ describe('edit and resend', () => {
     );
     await waitFor(() => expect(composer().value).not.toContain('TERM=dumb'));
     await user.click(editButton());
-    const again = within(await screen.findByRole('group', { name: 'Editing a past prompt' }));
-    await again.findByText(/files stay as they are/);
+    const again = await editForm();
+    await again.findByRole('button', { name: 'Rewind 1 message, then send' });
     expect(checked(again.getByRole('radio', { name: 'Conversation only' }))).toBe('true');
   });
 
   test('send rewinds and sends the edit once, then the other draft comes back', async () => {
     fixture();
     const resend = vi.spyOn(api, 'resend').mockResolvedValue(sent);
-    const { user, strip } = await startEdit();
+    const { user, form } = await startEdit();
     await user.clear(composer());
     await user.type(composer(), 'Edited: handle TERM=dumb too');
-    // Files are restored only when chosen, and the strip then names them.
-    await user.click(strip.getByRole('radio', { name: 'Conversation and files' }));
-    await strip.findByText(/Removes this prompt and its reply · restores 1 file/);
-    expect(strip.getByText(/^Restores/).textContent).toContain('cmd/doctor.go');
-    await user.click(screen.getByRole('button', { name: 'Rewind and send' }));
+    // Files go back only when chosen.
+    await user.click(form.getByRole('radio', { name: 'Conversation and files' }));
+    await form.findByRole('button', { name: 'Rewind 1 message and 1 file, then send' });
+    expect(fileRow(form)).toMatch(/^doctor\.gocmd\/goes back2 removed/);
+    await user.click(send());
     await waitFor(() => expect(composer().value).toBe('My other draft'));
     expect(resend).toHaveBeenCalledTimes(1);
     const [id, body] = resend.mock.calls[0];
@@ -193,7 +202,7 @@ describe('edit and resend', () => {
     expect(body.prompt.text).toBe('Edited: handle TERM=dumb too');
     expect(body.prompt.attachments).toEqual(['att-png-seed1', 'att-txt-seed1']);
     expect(body.prompt.request_id).not.toBe(body.rewind.request_id);
-    expect(screen.queryByRole('group', { name: 'Editing a past prompt' })).toBeNull();
+    expect(screen.queryByRole('form', { name: /^Edit: / })).toBeNull();
   });
 
   test.each([
@@ -224,10 +233,10 @@ describe('edit and resend', () => {
     async (_name, result, message) => {
       fixture();
       const resend = vi.spyOn(api, 'resend').mockResolvedValue(result);
-      const { user, strip } = await startEdit();
+      const { user, form } = await startEdit();
       await user.type(composer(), ' edited');
-      await user.click(screen.getByRole('button', { name: 'Rewind and send' }));
-      await strip.findByText(message);
+      await user.click(send());
+      await form.findByText(message);
       expect(composer().value).toContain(' edited');
       await new Promise((resolve) => setTimeout(resolve, 50));
       expect(resend).toHaveBeenCalledTimes(1);
@@ -240,11 +249,11 @@ describe('edit and resend', () => {
       .spyOn(api, 'resend')
       .mockResolvedValueOnce({ ...sent, submission: undefined, send_error: 'attachment is missing' })
       .mockResolvedValueOnce(sent);
-    const { user, strip } = await startEdit();
-    await user.click(screen.getByRole('button', { name: 'Rewind and send' }));
-    await strip.findByText(/not sent: attachment is missing/);
+    const { user, form } = await startEdit();
+    await user.click(send());
+    await form.findByText(/not sent: attachment is missing/);
     await user.type(composer(), ' fixed');
-    await user.click(screen.getByRole('button', { name: 'Rewind and send' }));
+    await user.click(send());
     await waitFor(() => expect(composer().value).toBe('My other draft'));
     const [first, second] = resend.mock.calls.map((c) => c[1]);
     expect(second.rewind.request_id).toBe(first.rewind.request_id);
@@ -265,11 +274,11 @@ describe('edit and resend', () => {
         } as ResendResult['submission'],
       })
       .mockResolvedValueOnce(sent);
-    const { user, strip } = await startEdit();
-    await user.click(screen.getByRole('button', { name: 'Rewind and send' }));
-    await strip.findByText(/was rewound, but your edited prompt was not accepted/);
+    const { user, form } = await startEdit();
+    await user.click(send());
+    await form.findByText(/was rewound, but your edited prompt was not accepted/);
     await user.type(composer(), ' fixed');
-    await user.click(screen.getByRole('button', { name: 'Rewind and send' }));
+    await user.click(send());
     await waitFor(() => expect(resend).toHaveBeenCalledTimes(2));
     const [first, second] = resend.mock.calls.map((c) => c[1]);
     expect(second.rewind.request_id).not.toBe(first.rewind.request_id);
@@ -283,22 +292,18 @@ describe('edit and resend', () => {
       .mockResolvedValueOnce(sent);
     const { user } = await startEdit();
     const reads = read.mock.calls.length;
-    await user.click(screen.getByRole('button', { name: 'Rewind and send' }));
-    await screen.findByText(/changed\. Check the strip, then send again/);
+    await user.click(send());
+    await screen.findByText(/changed\. Check what goes away, then press again/);
     await waitFor(() => expect(read.mock.calls.length).toBeGreaterThan(reads));
     expect(resend).toHaveBeenCalledTimes(1);
     expect(composer().value).toContain('Does it handle');
-    await waitFor(() =>
-      expect(
-        (screen.getByRole('button', { name: 'Rewind and send' }) as HTMLButtonElement).getAttribute('aria-disabled'),
-      ).toBeNull(),
-    );
-    await user.click(screen.getByRole('button', { name: 'Rewind and send' }));
+    await waitFor(() => expect(send().getAttribute('aria-disabled')).toBeNull());
+    await user.click(send());
     await waitFor(() => expect(composer().value).toBe('My other draft'));
     expect(resend.mock.calls[1][1].rewind.request_id).not.toBe(resend.mock.calls[0][1].rewind.request_id);
   });
 
-  test('a plan review arriving mid-edit replaces the edit strip; the two never show together', async () => {
+  test('a plan review arriving mid-edit takes the place of the edit; the two never show together', async () => {
     fixture();
     const opened = renderApp('#task=t3');
     const Source = window.EventSource;
@@ -318,7 +323,7 @@ describe('edit and resend', () => {
       await waitFor(() => expect(snapshot?.session?.id).toBe('t3'));
       await waitFor(() => expect(composer()?.disabled).toBe(false));
       await opened.user.click(editButton());
-      await screen.findByRole('group', { name: 'Editing a past prompt' });
+      await editForm();
       const original = snapshot!;
       const plan: Interaction = {
         id: 'plan-review',
@@ -356,9 +361,11 @@ describe('edit and resend', () => {
         ),
       );
       const form = within(composer().form!);
+      // The owner writes in the edit: the plan waits until they go to it.
+      await opened.user.click(await form.findByRole('button', { name: 'Answer it' }));
       await form.findByText('Plan ready');
-      expect(screen.queryByRole('group', { name: 'Editing a past prompt' })).toBeNull();
-      expect(screen.queryByRole('button', { name: 'Rewind and send' })).toBeNull();
+      expect(screen.queryByRole('form', { name: /^Edit: / })).toBeNull();
+      expect(screen.queryByRole('button', { name: /then send$/ })).toBeNull();
       expect(composer().value).toBe('');
     } finally {
       window.EventSource = Source;

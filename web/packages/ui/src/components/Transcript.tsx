@@ -5,6 +5,7 @@ import { conversationParts, type Conversation, type Part } from '../lib/transcri
 import { thoughtEnds, type BranchReply } from '../lib/transcript/turns';
 import { SessionContext, WorkdirContext } from './common';
 import { useSubagentReplies } from './Subagents';
+import { CutLine, PaleRest, turnAt } from './transcript/cutLine';
 import { Thinking, Turn, UserBubble } from './transcript/messages';
 import { QuestionBlock } from './transcript/question';
 import { SettledTurn } from './transcript/settledTurn';
@@ -38,6 +39,8 @@ interface Props extends Omit<Conversation, 'replies'> {
   onEdit?: BranchReply;
   /** Why no message can be edited now ('' when one can): Edit stays on each message, dimmed, and says this. */
   editBlocked?: string;
+  /** The message that a rewind would take away with all after it; '' for none. */
+  cut?: string;
 }
 
 /**
@@ -69,6 +72,7 @@ export const Transcript = memo(function Transcript({
   onRewind,
   onEdit,
   editBlocked = '',
+  cut = '',
   agentId,
   turnTimings,
   working,
@@ -96,6 +100,15 @@ export const Transcript = memo(function Transcript({
     }),
     [onOpenThreadChanges, agentId, onBranch, onRewind, readersActive, readerGeneration],
   );
+  // At the message, or at the block that has its turn: that one draws the line itself when the turn is not its first.
+  const cutAt = cut
+    ? parts.findIndex((part) =>
+        part.kind === 'message' ? part.item.id === cut : part.kind === 'block' && turnAt(part.block.turns, cut) >= 0,
+      )
+    : -1;
+  const cutPart = parts[cutAt];
+  const cutInside = cutPart?.kind === 'block' && turnAt(cutPart.block.turns, cut) > 0;
+  const cutLast = !!given.liveCard && !parts.slice(cutAt + 1).some((part) => part.kind === 'message');
   const draw = (part: Part) => {
     if (part.kind === 'message')
       return contained(
@@ -131,14 +144,19 @@ export const Transcript = memo(function Transcript({
         scratch={scratch}
         changedLine={changedLine}
         onOpenChanges={onOpenChanges}
+        cut={cutInside && part === cutPart ? { at: cut, last: cutLast } : undefined}
       />
     );
   };
+  const drawn = parts.map(draw);
+  if (cutAt >= 0)
+    if (cutInside) drawn.splice(cutAt + 1, 0, <PaleRest key="cut" />);
+    else drawn.splice(cutAt, 0, <CutLine key="cut" last={cutLast} />);
   return (
     <SessionContext.Provider value={sessionId}>
       <WorkdirContext.Provider value={workdir}>
         <CardedThreads.Provider value={carded}>
-          <StartedThreads.Provider value={started}>{parts.map(draw)}</StartedThreads.Provider>
+          <StartedThreads.Provider value={started}>{drawn}</StartedThreads.Provider>
         </CardedThreads.Provider>
         {agentId && working && !running && (
           <TurnStatus working timing={turnTimings?.at(-1)?.state === 'working' ? turnTimings.at(-1) : undefined} />

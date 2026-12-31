@@ -19,11 +19,9 @@ import { permissionFace } from './permissionFace';
 import { StopButton } from './StopButton';
 import { ToolsButton } from './ToolsButton';
 import type { ComposerTask } from './shared';
-import type { ComposerAnswer } from './useAnswer';
 import type { AttachControl } from './useComposerAttachments';
 import type { ExecutionControl } from './useComposerPickers';
 import type { NextSettings, SettingsChoices } from './useNextSettings';
-import type { AnswerPicks } from './usePicks';
 import type { ComposerReopen } from './useReopen';
 import type { SendRules } from './useSendRules';
 import type { ComposerStop } from './useStop';
@@ -47,13 +45,10 @@ interface ToolbarProps {
   startControls?: ReactNode;
   /** Beside the text, in one line with it. */
   oneLine?: boolean;
-}
-
-/** A request that waits, with what is picked and typed for it; absent while the row is the message's. */
-interface AskParts {
-  ask: Ask;
-  picks: AnswerPicks;
-  answer: ComposerAnswer;
+  /** A request that waits. */
+  ask?: Ask;
+  /** The field has a form with buttons of its own: a request, or an edit of the owner's. */
+  asks?: boolean;
 }
 
 /**
@@ -61,11 +56,10 @@ interface AskParts {
  * functions keep their identity, useStableHandlers).
  */
 export const ComposerToolbar = memo(
-  function ComposerToolbar(props: Readonly<ToolbarProps & Partial<AskParts>>) {
-    const { ask, picks, answer } = props;
+  function ComposerToolbar(props: Readonly<ToolbarProps>) {
     if (props.task.newTask) return <StartRow {...props} />;
-    return ask && picks && answer ? (
-      <AskRow {...props} ask={ask} picks={picks} answer={answer} />
+    return props.asks ? (
+      <AskRow {...props} />
     ) : props.oneLine && !props.task.shut ? (
       <LineRow {...props} />
     ) : (
@@ -73,7 +67,7 @@ export const ComposerToolbar = memo(
     );
   },
   (a, b) =>
-    sameProps<ToolbarProps & Partial<AskParts>>(a, b, {
+    sameProps<ToolbarProps>(a, b, {
       task: sameFacts,
       message: sameFacts,
       rules: sameFacts,
@@ -116,11 +110,9 @@ function StartRow({
   );
 }
 
-/** The start of the foot of a request that waits: what else the owner can need meanwhile. */
+/** The start of the foot of a request that waits, or of an edit: what else the owner can need meanwhile. */
 function AskRow({
   ask,
-  picks,
-  answer,
   task,
   message,
   rules,
@@ -131,7 +123,7 @@ function AskRow({
   stop,
   tools,
   busy,
-}: Readonly<ToolbarProps & AskParts>) {
+}: Readonly<ToolbarProps>) {
   /** The model menu is open, from its button or from "More actions". */
   const [asked, setAsked] = useState(false);
   const { risky, executionChoice } = permissionFace(task, settings, grantsOf(task, settings).length);
@@ -141,8 +133,6 @@ function AskRow({
         <AskStart
           ask={ask}
           task={task}
-          picks={picks}
-          answer={answer}
           busy={busy}
           message={message}
           rules={rules}

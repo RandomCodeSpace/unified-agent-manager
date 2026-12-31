@@ -407,7 +407,7 @@ function AskButton({
   );
 }
 
-/** What else the owner can need while a request waits, at the start of the foot. */
+/** What else the owner can need while a request or an edit has the field, at the start of the foot. */
 export function AskStart({
   ask,
   task,
@@ -420,7 +420,9 @@ export function AskStart({
   onModels,
   extra,
 }: Readonly<
-  FootProps & {
+  Pick<FootProps, 'task' | 'busy' | 'message' | 'rules' | 'handlers'> & {
+    /** The request; absent while an edit of the owner has the field. */
+    ask?: Ask;
     stopping: boolean;
     tools: ToolsTrigger;
     /** Opens the model menu, whose foot has what the agent may do from now on; absent while its button is on the row. */
@@ -429,14 +431,13 @@ export function AskStart({
     extra: ReactNode;
   }
 >) {
-  const { interaction, permitted } = ask.asking;
   const { locked } = task;
-  const permission = ask.shape === 'permission';
+  const permission = ask?.shape === 'permission';
   const items: ActionItem[] = [];
   if (tools.tools.length)
     items.push({ key: 'tools', label: 'Tools', icon: <SlidersHorizontal />, onSelect: () => tools.open() });
   if (onModels) items.push({ key: 'models', label: 'Model and permissions', icon: <Cpu />, onSelect: onModels });
-  if (interaction.elicitation && permitted)
+  if (ask?.asking.interaction.elicitation && ask.asking.permitted)
     items.push({
       key: 'cancel',
       label: 'Cancel',
