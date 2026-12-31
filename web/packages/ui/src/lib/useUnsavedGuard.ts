@@ -1,6 +1,6 @@
 import type { OpenDetails } from '@nodaic/ui';
 import { useCallback, useRef, useState } from 'react';
-import { unsavedRefusal, type Changes as ChangesData, type GitPending } from '../api';
+import { uncommittedRefusal, unsavedRefusal, type GitPending, type Uncommitted } from '../api';
 import { rowAnchor } from '../components/ui/confirm';
 
 /**
@@ -18,11 +18,16 @@ export interface UnsavedTarget {
   ships: boolean;
   /** The first changed files, as the service named them. */
   paths: string[];
+  /** Every file that is in no commit, new ones that `pending` does not count included; absent until the service named them. */
+  uncommitted?: Uncommitted | null;
   /** Puts the Thread away anyway (`force`); without `pending`, the plain request, whose refusal fills this target in. */
   force: () => Promise<unknown>;
   /** Opens the Thread's Changes. */
   openChanges?: () => void;
 }
+
+/** What a refusal, or the read in its place, fills in. */
+export type Refused = Pick<UnsavedTarget, 'pending' | 'paths' | 'uncommitted' | 'anchor'>;
 
 /**
  * The state behind `SettleGuard` (components/SettleGuard.tsx). `askUnsaved` and `askPutAway` open the confirmation when a Settle or an Archive
@@ -41,8 +46,8 @@ export function useUnsavedGuard() {
   const waiting = useRef<Parameters<typeof openUnsaved>[]>([]);
   /** The newest dry run of each Thread: an older one asks nothing, and neither does one that a question overtook. */
   const checks = useRef(new Map<string, object>());
-  /** Opens the confirmation; `list` reads the folder's first changed files when no refusal named them. */
-  const openUnsaved = useCallback((t: UnsavedTarget, list?: () => Promise<ChangesData>) => {
+  /** Opens the confirmation; `list` reads the files that are in no commit when no refusal named them. */
+  const openUnsaved = useCallback((t: UnsavedTarget, list?: () => Promise<Uncommitted>) => {
     checks.current.delete(t.id);
     if (asking.current && asking.current !== t.id) {
       waiting.current.push([t, list]);
@@ -53,12 +58,12 @@ export function useUnsavedGuard() {
     setUnsaved(t);
     setUnsavedOpen(true);
     list?.()
-      .then((c) => {
-        const paths = c.files
+      .then((uncommitted) => {
+        const paths = uncommitted.files
           .filter((f) => f.status !== 'untracked')
           .slice(0, 3)
           .map((f) => f.path);
-        setUnsaved((u) => (u === t ? { ...t, paths } : u));
+        setUnsaved((u) => (u === t ? { ...t, paths, uncommitted } : u));
       })
       .catch(() => {});
   }, []);
@@ -73,8 +78,8 @@ export function useUnsavedGuard() {
     async <T>(
       known: GitPending | null,
       request: () => Promise<T>,
-      target: (refused: Pick<UnsavedTarget, 'pending' | 'paths' | 'anchor'>) => UnsavedTarget,
-      list: () => Promise<ChangesData>,
+      target: (refused: Refused) => UnsavedTarget,
+      list: () => Promise<Uncommitted>,
       // Read now; a refusal while the plain question is open keeps that question and its anchor.
       anchor: Element | null = rowAnchor(),
     ): Promise<T | void> => {
@@ -84,7 +89,7 @@ export function useUnsavedGuard() {
       } catch (e) {
         const refused = unsavedRefusal(e);
         if (!refused) throw e;
-        openUnsaved(target({ ...refused, anchor }));
+        openUnsaved(target({ ...refused, uncommitted: uncommittedRefusal(e), anchor }));
       }
     },
     [openUnsaved],
@@ -100,7 +105,7 @@ export function useUnsavedGuard() {
     (
       id: string,
       check: () => Promise<unknown>,
-      target: (refused: Pick<UnsavedTarget, 'pending' | 'paths' | 'anchor'>) => UnsavedTarget,
+      target: (refused: Refused) => UnsavedTarget,
       go: (anchor?: Element | null) => Promise<unknown>,
       ask: () => boolean,
     ) => {
@@ -112,7 +117,7 @@ export function useUnsavedGuard() {
         const refused = unsavedRefusal(e);
         openUnsaved(
           refused
-            ? target({ ...refused, anchor })
+            ? target({ ...refused, uncommitted: uncommittedRefusal(e), anchor })
             : { ...target({ pending: null, paths: [], anchor }), force: () => go() },
         );
       };

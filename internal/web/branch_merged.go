@@ -169,7 +169,7 @@ func branchProof(ctx context.Context, dir string, inTree bool, prepared map[stor
 		if n := len(entries); n > 0 {
 			return mergeProof{kept: fmt.Sprintf("%d %s not committed", n, feature.Plural(n, "file", "files"))}
 		}
-		n, err := ignoredToKeep(ctx, repo.git, dir, prepared)
+		n, _, err := ignoredToKeep(ctx, repo.git, dir, prepared)
 		if err != nil {
 			return unread
 		}

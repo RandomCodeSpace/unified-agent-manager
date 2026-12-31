@@ -37,6 +37,7 @@ export {
   onUnauthorized,
   routeMissing,
   subscribeAuthLoss,
+  uncommittedRefusal,
   unsavedRefusal,
 } from './api/transport.ts';
 

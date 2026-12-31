@@ -80,7 +80,7 @@ func TestLinksAreNotTheirTargets(t *testing.T) {
 		t.Fatalf("by-hand.txt = %+v, want no revert: the Thread did not create it", out.Files[i])
 	}
 	var refusal *Error
-	if err := m.RevertChange(t.Context(), sum.ID, "by-hand.txt", "", "", ""); !errors.As(err, &refusal) {
+	if err := revertChange(t, m, sum.ID, "by-hand.txt", "", "", ""); !errors.As(err, &refusal) {
 		t.Fatalf("revert of the owner's file = %v, want a refusal", err)
 	}
 	if data, _ := os.ReadFile(filepath.Join(dir, "by-hand.txt")); string(data) != "the owner's\n" {
@@ -104,7 +104,7 @@ func TestRevertFileRefusedWhenAnotherThreadEditedItThroughALink(t *testing.T) {
 	prov.Last().EmitItem(toolEdit("e2", "edit", filepath.Join(outside, "tracked.txt"), agentapi.ToolCompleted, time.Now()))
 
 	var refusal *Error
-	err = m.RevertChange(t.Context(), a.ID, "tracked.txt", "", "", "")
+	err = revertChange(t, m, a.ID, "tracked.txt", "", "", "")
 	if !errors.As(err, &refusal) || refusal.Status != http.StatusConflict || refusal.Code != codeSharedFolder || !strings.Contains(refusal.Message, "also edited") {
 		t.Fatalf("whole-file revert = %v, want 409 %s", err, codeSharedFolder)
 	}

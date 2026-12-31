@@ -245,6 +245,10 @@ column.
 To see only what one turn did, select the files in that turn's line. Comments and
 marks stay in this browser until you send them.
 
+UAM reads the list again when a tool, a command or a turn changed files, after a
+revert, and when you come back to the page. What another program changed can take
+up to one minute to show. **Refresh** reads it at once.
+
 **Hide whitespace changes** in a file's menu shows only the other changes. The
 line counts stay the same. **Revert** is off for a part or a file with a hidden
 change, so that it never undoes a change that you do not see. While you have a
@@ -266,6 +270,12 @@ record, Revert is unavailable for a file that no commit holds. A
 committed rename shows as one row. Reverting that row restores the old
 path and deletes the new one. If the old path is in use again, move the
 file there to a safe place first.
+
+UAM keeps what a revert takes away: up to 4 MB for one file, and 16 MB and 50
+reverts for one Thread. It keeps them in memory, so they are gone after a restart
+of UAM. An undo brings back the content, the permissions, the link and the old
+name of the file. It works only while the file is as the revert left it, so it
+never takes away what came after. Undo the last revert of a file first.
 
 ## Ship
 

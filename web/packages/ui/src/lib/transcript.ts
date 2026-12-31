@@ -22,7 +22,6 @@ export {
   CHART_TOOL,
   callProduct,
   changePaths,
-  completedChanges,
   firstErrorLine,
   firstLine,
   interruptedCall,

@@ -109,6 +109,13 @@ func TestRestoreLooksAtWhatIsInTheWay(t *testing.T) {
 	}
 }
 
+// revertChange reverts a hunk or a file as a page without Undo asks for it.
+func revertChange(t *testing.T, m *Manager, id, path, hunk, digest, oldPath string) error {
+	t.Helper()
+	_, err := m.RevertChange(t.Context(), id, RevertRequest{Path: path, Hunk: hunk, Digest: digest, OldPath: oldPath})
+	return err
+}
+
 func TestRevertChange(t *testing.T) {
 	t.Parallel()
 	const hunk = "@@ -1,2 +1,3 @@\n one\n-two\n+three\n+four\n"
@@ -143,7 +150,7 @@ func TestRevertChange(t *testing.T) {
 				m.sessions[sum.ID].stage = StageArchived
 				m.mu.Unlock()
 			}
-			err = m.RevertChange(t.Context(), sum.ID, tc.path, tc.hunk, "", "")
+			err = revertChange(t, m, sum.ID, tc.path, tc.hunk, "", "")
 			if got := statusOf(err); tc.status == 0 && err != nil || tc.status != 0 && got != tc.status {
 				t.Fatalf("revert = %v (status %d), want status %d", err, got, tc.status)
 			}
@@ -220,7 +227,7 @@ func TestRevertKeepsWhatTheThreadDidNotWrite(t *testing.T) {
 					}
 				}
 			}
-			err = m.RevertChange(t.Context(), sum.ID, tc.path, tc.hunk, digest, "")
+			err = revertChange(t, m, sum.ID, tc.path, tc.hunk, digest, "")
 			if got := statusOf(err); tc.status == 0 && err != nil || tc.status != 0 && got != tc.status {
 				t.Fatalf("revert = %v (status %d), want status %d", err, got, tc.status)
 			}
@@ -312,7 +319,7 @@ func TestChangesMarkWhatRevertRefuses(t *testing.T) {
 				if i < 0 || list.Files[i].NoRevert != refused {
 					t.Fatalf("listed files = %+v; want %s with no_revert %v", list.Files, path, refused)
 				}
-				err = m.RevertChange(t.Context(), sum.ID, path, "", "", "")
+				err = revertChange(t, m, sum.ID, path, "", "", "")
 				if got := statusOf(err) == http.StatusConflict; got != refused {
 					t.Fatalf("revert = %v; want refused %v", err, refused)
 				}

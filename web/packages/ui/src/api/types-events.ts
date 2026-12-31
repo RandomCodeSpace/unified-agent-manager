@@ -150,6 +150,11 @@ export type UpdateData =
   | { name: 'schedules'; seq: number; session_id: string; schedules: ScheduleSnapshot | null }
   | { name: 'mcp_status'; seq: number; session_id: string; mcp_status: McpStatusSnapshot }
   | { name: 'skills_loaded'; seq: number; session_id: string; skills_loaded: LoadedSkill[] }
+  /**
+   * The files of the Thread changed: a page that shows them reads its list of changes again. One frame for a burst of
+   * tools, at most two in a second, and none for a command that changed nothing. `files_at` is the detail's too.
+   */
+  | { name: 'files'; seq: number; session_id: string; files_at: string }
   /** The service read another commit, pipeline or pipeline status for the Thread: its page reads the pipeline again. */
   | { name: 'gitlab'; seq: number; session_id: string };
 
@@ -184,4 +189,5 @@ export const UPDATE_EVENTS = [
   'mcp_status',
   'skills_loaded',
   'gitlab',
+  'files',
 ] as const;

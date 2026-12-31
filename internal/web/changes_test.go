@@ -896,7 +896,7 @@ func TestTaskChangesKeepCommittedEdits(t *testing.T) {
 	if err != nil || !strings.Contains(diff.Patch, "-two\n+three\n+four\n+five\n") {
 		t.Fatalf("diff = %q, %v; want the change since the Thread started", diff.Patch, err)
 	}
-	noErr(t, m.RevertChange(t.Context(), sum.ID, "tracked.txt", "", "", ""))
+	noErr(t, revertChange(t, m, sum.ID, "tracked.txt", "", "", ""))
 	if data, _ := os.ReadFile(filepath.Join(dir, "tracked.txt")); string(data) != "one\ntwo\n" {
 		t.Fatalf("reverted file = %q, want it as the Thread found it", data)
 	}
@@ -975,12 +975,12 @@ func TestTaskChangesListACommittedRenameOnce(t *testing.T) {
 		if oldTracked {
 			continue
 		}
-		if err := m.RevertChange(t.Context(), sum.ID, f.Path, "@@ -0,0 +1 @@\n+same\n", "", f.OldPath); statusOf(err) != http.StatusBadRequest {
+		if err := revertChange(t, m, sum.ID, f.Path, "@@ -0,0 +1 @@\n+same\n", "", f.OldPath); statusOf(err) != http.StatusBadRequest {
 			t.Fatalf("hunk revert with an old path = %v, want 400", err)
 		}
 		// A writer may have used the old name since the review.
 		writeRepoFile(t, dir, f.OldPath, "more work\n")
-		if err := m.RevertChange(t.Context(), sum.ID, f.Path, "", f.Digest, f.OldPath); statusOf(err) != http.StatusConflict {
+		if err := revertChange(t, m, sum.ID, f.Path, "", f.Digest, f.OldPath); statusOf(err) != http.StatusConflict {
 			t.Fatalf("old name in use = %v, want 409", err)
 		}
 		for name, want := range map[string]string{f.OldPath: "more work\n", f.Path: "same\n"} {
@@ -989,7 +989,7 @@ func TestTaskChangesListACommittedRenameOnce(t *testing.T) {
 			}
 		}
 		noErr(t, os.Rename(filepath.Join(dir, f.OldPath), filepath.Join(dir, "saved.txt")))
-		noErr(t, m.RevertChange(t.Context(), sum.ID, f.Path, "", f.Digest, f.OldPath))
+		noErr(t, revertChange(t, m, sum.ID, f.Path, "", f.Digest, f.OldPath))
 		if data, err := os.ReadFile(filepath.Join(dir, "unchanged.txt")); err != nil || string(data) != "same\n" {
 			t.Fatalf("old path = %q, %v; want it back as it was", data, err)
 		}

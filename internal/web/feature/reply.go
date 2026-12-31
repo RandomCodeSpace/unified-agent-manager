@@ -23,8 +23,11 @@ type Error struct {
 	// refused over, such as the Projects that share a name.
 	Code string
 	Refs []string
-	// Pending is the unsaved git work a settle or archive was refused over.
-	Pending *GitPending
+	// Pending is the unsaved git work a settle or archive was refused over,
+	// and Uncommitted the names of the files that are in no commit, also for
+	// a worktree that was not removed.
+	Pending     *GitPending
+	Uncommitted *Uncommitted
 	// Cause is the error behind the failure, for errors.Is; nil when none.
 	Cause error
 	// format is the message as the source has it, before Errorf filled it in.
@@ -42,6 +45,21 @@ func (e *Error) Unwrap() error { return e.Cause }
 type GitPending struct {
 	Uncommitted int `json:"uncommitted"`
 	Unpushed    int `json:"unpushed"`
+}
+
+// Uncommitted names files that are in no commit: how many there are, new ones
+// included, and the first of them.
+type Uncommitted struct {
+	Total int               `json:"total"`
+	Files []UncommittedFile `json:"files"`
+}
+
+// UncommittedFile is one of them. Status is as in the list of changes, or
+// ignored for a file or a folder (it ends with a slash) that Git leaves out.
+type UncommittedFile struct {
+	Path    string `json:"path"`
+	OldPath string `json:"old_path,omitempty"`
+	Status  string `json:"status"`
 }
 
 // Errorf is an Error with a status and a message.
@@ -166,6 +184,9 @@ func WriteFailure(w http.ResponseWriter, err error) {
 	}
 	if e.Pending != nil {
 		body["git_pending"] = e.Pending
+	}
+	if e.Uncommitted != nil {
+		body["uncommitted"] = e.Uncommitted
 	}
 	WriteJSON(w, status, body)
 }

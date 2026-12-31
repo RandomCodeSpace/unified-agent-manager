@@ -30,17 +30,21 @@ import (
 // after the Thread created it and written again by someone else still counts
 // as created. A renamed file's whole-file revert names its old path too
 // (oldPath), which is checked and reverted the same way: it comes back and
-// path goes.
-func (m *Manager) RevertChange(ctx context.Context, id, path, hunk, digest, oldPath string) error {
+// path goes. What the revert takes away is kept for UndoRevert where it can be
+// (revert_undo.go); with req.Undo, a revert that could not be undone is refused
+// before it changes anything.
+func (m *Manager) RevertChange(ctx context.Context, id string, req RevertRequest) (Reverted, error) {
+	path, hunk, digest, oldPath := req.Path, req.Hunk, req.Digest, req.OldPath
+	var none Reverted
 	if path == "" {
-		return newError(http.StatusBadRequest, "path is required")
+		return none, newError(http.StatusBadRequest, "path is required")
 	}
 	if hunk != "" && oldPath != "" {
-		return newError(http.StatusBadRequest, "old_path goes with a whole-file revert only")
+		return none, newError(http.StatusBadRequest, "old_path goes with a whole-file revert only")
 	}
 	t, repo, unlock, err := m.openWriteRepo(ctx, id)
 	if err != nil {
-		return err
+		return none, err
 	}
 	defer unlock()
 	m.mu.Lock()
@@ -48,7 +52,7 @@ func (m *Manager) RevertChange(ctx context.Context, id, path, hunk, digest, oldP
 	since := t.session.changesSince()
 	m.mu.Unlock()
 	if err != nil {
-		return err
+		return none, err
 	}
 	paths := []string{path}
 	if oldPath != "" {
@@ -58,31 +62,51 @@ func (m *Manager) RevertChange(ctx context.Context, id, path, hunk, digest, oldP
 	sources := map[string]string{}
 	for _, p := range paths {
 		if !mine[p] {
-			return newError(http.StatusBadRequest, "path is not among the files this thread edited")
+			return none, newError(http.StatusBadRequest, "path is not among the files this thread edited")
 		}
 		source := "HEAD"
 		if base := repo.committedBase(ctx, since, p); base != "" {
 			source = base
 		}
 		if !repo.has(ctx, source, p) && !repo.has(ctx, "HEAD", p) && !m.created(t.session, repo.top, p) {
-			return newError(http.StatusConflict, "cannot revert %s: it is in no commit and this thread did not create it, so reverting would remove content the thread did not write; edit or delete the file yourself", p)
+			return none, newError(http.StatusConflict, "cannot revert %s: it is in no commit and this thread did not create it, so reverting would remove content the thread did not write; edit or delete the file yourself", p)
 		}
 		sources[p] = source
 	}
+	var undo *revertUndo
+	keep := func() (err error) {
+		if undo, err = repo.keepForRevert(paths...); err != nil && req.Undo {
+			return &Error{Status: http.StatusConflict, Code: codeNoUndo, Refs: []string{path}, Cause: err,
+				Message: "This revert could not be undone, because what it takes away is too large or is not a normal file."}
+		}
+		return nil
+	}
 	if hunk != "" {
-		err = revertHunk(ctx, repo.top, path, hunk)
+		var patch string
+		if patch, err = checkHunk(ctx, repo.top, path, hunk); err != nil {
+			return none, err
+		}
+		if err := keep(); err != nil {
+			return none, err
+		}
+		err = revertHunk(ctx, repo.top, patch)
 	} else {
 		if !m.loadSharedEdits(ctx, t.session, repo.top) {
-			return &Error{Status: http.StatusConflict, Code: codeSharedFolder,
+			return none, &Error{Status: http.StatusConflict, Code: codeSharedFolder,
 				Message: "cannot revert the whole file because uam could not read what another thread in this folder edited; revert one hunk instead"}
 		}
 		if _, others := m.taskFiles(t.session, repo.top); slices.ContainsFunc(paths, func(p string) bool { return others[p] }) {
-			return &Error{Status: http.StatusConflict, Code: codeSharedFolder,
+			return none, &Error{Status: http.StatusConflict, Code: codeSharedFolder,
 				Message: "cannot revert the whole file because another thread in this folder also edited it; revert one hunk instead"}
+		}
+		// Before the check of the digest, which then also says that what is kept
+		// is what the owner saw.
+		if err := keep(); err != nil {
+			return none, err
 		}
 		// Last, so nothing slow runs between this check and the write.
 		if digest != "" && digest != repo.digest(path) {
-			return newError(http.StatusConflict, "the file changed since this diff was read; refresh and try again")
+			return none, newError(http.StatusConflict, "the file changed since this diff was read; refresh and try again")
 		}
 		// The old path first: should removing path fail, both are still there.
 		if oldPath != "" {
@@ -90,27 +114,39 @@ func (m *Manager) RevertChange(ctx context.Context, id, path, hunk, digest, oldP
 			// only for the file under its new name.
 			root, err := os.OpenRoot(repo.top)
 			if err != nil {
-				return newError(http.StatusBadGateway, "could not open the repository: %s", shortError(err))
+				return none, newError(http.StatusBadGateway, "could not open the repository: %s", shortError(err))
 			}
 			at, err := inTheWay(root, oldPath)
 			_ = root.Close()
 			if err != nil || at != "" {
-				return newError(http.StatusConflict, "Check the old path %s and move any file there before you revert the rename.", oldPath)
+				return none, newError(http.StatusConflict, "Check the old path %s and move any file there before you revert the rename.", oldPath)
 			}
 			if err := revertFile(ctx, repo, oldPath, sources[oldPath]); err != nil {
-				return err
+				return none, err
 			}
 		}
 		err = revertFile(ctx, repo, path, sources[path])
 	}
 	if err != nil {
-		return err
+		return none, err
+	}
+	out := Reverted{OK: true}
+	if undo != nil {
+		if err := undo.left(); err != nil {
+			m.warnThread(id, "a revert cannot be undone", "error", err)
+			undo = nil
+		} else {
+			out.Undo = undo.id
+		}
 	}
 	m.mu.Lock()
+	if undo != nil {
+		t.session.files.keepUndo(undo)
+	}
 	m.kickDiffLocked(t.session)
 	m.mu.Unlock()
 	m.refreshBranches(ctx, true, t.projectID)
-	return nil
+	return out, nil
 }
 
 // created reports whether a call of s created the repository path (the
@@ -191,11 +227,12 @@ func (m *Manager) loadSharedEdits(ctx context.Context, s *webSession, top string
 	return true
 }
 
-// revertHunk applies one hunk of path's diff against HEAD in reverse. The
-// hunk is only hunk lines, so the patch names no file but path.
-func revertHunk(ctx context.Context, top, path, hunk string) error {
+// checkHunk makes the patch of one hunk of path's diff against HEAD and checks
+// that revertHunk can apply it. The hunk is only hunk lines, so the patch names
+// no file but path.
+func checkHunk(ctx context.Context, top, path, hunk string) (string, error) {
 	if strings.ContainsAny(path, "\n\r\t\"\\") {
-		return newError(http.StatusBadRequest, "this file's name cannot be patched; revert the whole file")
+		return "", newError(http.StatusBadRequest, "this file's name cannot be patched; revert the whole file")
 	}
 	if !strings.HasSuffix(hunk, "\n") {
 		hunk += "\n"
@@ -203,7 +240,7 @@ func revertHunk(ctx context.Context, top, path, hunk string) error {
 	lines := strings.Split(strings.TrimSuffix(hunk, "\n"), "\n")
 	header := hunkHeaderRE.FindStringSubmatch(lines[0])
 	if header == nil {
-		return newError(http.StatusBadRequest, "hunk must start at its @@ line")
+		return "", newError(http.StatusBadRequest, "hunk must start at its @@ line")
 	}
 	// Exactly the header's line counts: a line past them could start another
 	// file's patch ("--- a/other"), which git apply would also apply.
@@ -211,7 +248,7 @@ func revertHunk(ctx context.Context, top, path, hunk string) error {
 	for _, line := range lines[1:] {
 		switch {
 		case line == "":
-			return newError(http.StatusBadRequest, "hunk must be one hunk of the file's diff")
+			return "", newError(http.StatusBadRequest, "hunk must be one hunk of the file's diff")
 		case line[0] == '\\':
 		case line[0] == ' ':
 			oldLeft--
@@ -221,23 +258,28 @@ func revertHunk(ctx context.Context, top, path, hunk string) error {
 		case line[0] == '+':
 			newLeft--
 		default:
-			return newError(http.StatusBadRequest, "hunk must be one hunk of the file's diff")
+			return "", newError(http.StatusBadRequest, "hunk must be one hunk of the file's diff")
 		}
 		if oldLeft < 0 || newLeft < 0 {
-			return newError(http.StatusBadRequest, "hunk must be one hunk of the file's diff")
+			return "", newError(http.StatusBadRequest, "hunk must be one hunk of the file's diff")
 		}
 	}
 	if oldLeft != 0 || newLeft != 0 {
-		return newError(http.StatusBadRequest, "hunk must be one hunk of the file's diff")
+		return "", newError(http.StatusBadRequest, "hunk must be one hunk of the file's diff")
 	}
 	patch := "diff --git a/" + path + " b/" + path + "\n--- a/" + path + "\n+++ b/" + path + "\n" + hunk
 	if _, err := runGitWrite(ctx, top, strings.NewReader(patch), "apply", "-R", "--check", "-"); err != nil {
 		var gerr *gitError
 		if errors.As(err, &gerr) {
-			return newError(http.StatusConflict, "the file changed since this diff was read; refresh and try again")
+			return "", newError(http.StatusConflict, "the file changed since this diff was read; refresh and try again")
 		}
-		return gitFailed("git apply failed", err)
+		return "", gitFailed("git apply failed", err)
 	}
+	return patch, nil
+}
+
+// revertHunk applies a patch of checkHunk in reverse.
+func revertHunk(ctx context.Context, top, patch string) error {
 	if _, err := runGitWrite(ctx, top, strings.NewReader(patch), "apply", "-R", "-"); err != nil {
 		return gitFailed("git apply failed", err)
 	}
@@ -340,22 +382,36 @@ func revertFile(ctx context.Context, repo *gitRepo, path, source string) error {
 	return nil
 }
 
+// RevertRequest names what to put back (RevertChange).
+type RevertRequest struct {
+	Path string `json:"path"`
+	Hunk string `json:"hunk"`
+	// Digest is the file's digest in the listing the diff came from.
+	Digest string `json:"digest"`
+	// OldPath is a renamed file's old path: a whole-file revert brings it back too.
+	OldPath string `json:"old_path"`
+	// Undo is set by a page that offers an undo in place of a question before
+	// the revert: one that could not be undone is then refused with no_undo.
+	Undo bool `json:"undo"`
+}
+
+// Reverted answers a revert. Undo names it for UndoRevert; it is absent for one
+// that cannot be undone.
+type Reverted struct {
+	OK   bool   `json:"ok"`
+	Undo string `json:"undo,omitempty"`
+}
+
 func (s *Server) handleRevertChange(w http.ResponseWriter, r *http.Request) {
-	var body struct {
-		Path string `json:"path"`
-		Hunk string `json:"hunk"`
-		// Digest is the file's digest in the listing the diff came from.
-		Digest string `json:"digest"`
-		// OldPath is a renamed file's old path: a whole-file revert brings it back too.
-		OldPath string `json:"old_path"`
-	}
+	var body RevertRequest
 	if !decodeBody(w, r, &body) {
 		return
 	}
-	if err := s.m.RevertChange(r.Context(), r.PathValue("id"), body.Path, body.Hunk, body.Digest, body.OldPath); err != nil {
+	out, err := s.m.RevertChange(r.Context(), r.PathValue("id"), body)
+	if err != nil {
 		writeFailure(w, err)
 		return
 	}
 	s.m.count("reverts")
-	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+	writeJSON(w, http.StatusOK, out)
 }

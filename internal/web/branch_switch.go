@@ -54,8 +54,7 @@ func folderUncommitted(ctx context.Context, repo *gitRepo) (int, error) {
 	if code != 0 {
 		return 0, newError(http.StatusBadGateway, "git status failed: %s", gitMessage(stderr))
 	}
-	n, _ := trackedChanges(out, 0)
-	return n, nil
+	return trackedChanges(out), nil
 }
 
 // switchBranch lets git check for files it would overwrite as it switches.

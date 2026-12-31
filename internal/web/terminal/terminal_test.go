@@ -120,6 +120,7 @@ type fakeCore struct {
 	projects map[string]string
 	threads  map[string]feature.Thread
 	held     map[string]int
+	changed  map[string]int
 	counts   map[string]int
 	hold     func()
 }
@@ -150,6 +151,8 @@ func (c *fakeCore) HoldFolder(claim func() (string, error)) (func(), error) {
 	return func() { c.add(c.held, dir, -1) }, nil
 }
 
+func (c *fakeCore) FilesChanged(dir string) { c.add(c.changed, dir, 1) }
+
 func (c *fakeCore) Count(name string) { c.add(c.counts, name, 1) }
 
 func (c *fakeCore) add(to map[string]int, key string, n int) {
@@ -170,7 +173,7 @@ func newTerminal(t *testing.T) (f *Feature, c *fakeCore, dir string) {
 	t.Helper()
 	dir, thread := realTempDir(t), realTempDir(t)
 	c = &fakeCore{
-		projects: map[string]string{"project": dir, "other": realTempDir(t)}, held: map[string]int{}, counts: map[string]int{},
+		projects: map[string]string{"project": dir, "other": realTempDir(t)}, held: map[string]int{}, changed: map[string]int{}, counts: map[string]int{},
 		threads: map[string]feature.Thread{"thread": {ID: "thread", ProjectID: "project", Workdir: thread}},
 	}
 	return New(c), c, dir
@@ -330,7 +333,8 @@ func TestCommandRunRefusals(t *testing.T) {
 	}
 }
 
-// The folder a command runs in is held from its check to its end.
+// The folder a command runs in is held from its check to its end, and then the
+// service hears that files there may have changed.
 func TestCommandHoldsItsFolder(t *testing.T) {
 	t.Parallel()
 	f, c, _ := newTerminal(t)
@@ -343,9 +347,9 @@ func TestCommandHoldsItsFolder(t *testing.T) {
 	noErr(t, f.cancel("project", live.start.RunID))
 	live.done(t)
 	waitGone(t, shell)
-	for deadline := time.Now().Add(10 * time.Second); c.of(c.held, dir) != 0; time.Sleep(5 * time.Millisecond) {
+	for deadline := time.Now().Add(10 * time.Second); c.of(c.held, dir) != 0 || c.of(c.changed, dir) != 1; time.Sleep(5 * time.Millisecond) {
 		if time.Now().After(deadline) {
-			t.Fatal("the folder is held after the command")
+			t.Fatalf("after the command the folder is held %d times, and changed %d times", c.of(c.held, dir), c.of(c.changed, dir))
 		}
 	}
 	// A folder that went away while the command waited for its claim.

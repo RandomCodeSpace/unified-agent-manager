@@ -6,7 +6,7 @@ import { shipping } from './ship';
 import { putAwayWork } from './tasks';
 import { useLastPutAway } from './undo';
 import type { RunTask } from './useRunTask';
-import type { UnsavedTarget, useUnsavedGuard } from './useUnsavedGuard';
+import type { Refused, UnsavedTarget, useUnsavedGuard } from './useUnsavedGuard';
 
 export function usePutAway({
   api,
@@ -32,7 +32,7 @@ export function usePutAway({
   /** This machine's Thread in the confirmation: its forced request, and Open Changes. */
   const localTarget = useCallback(
     (id: string, kind: UnsavedTarget['kind']) =>
-      (refused: Pick<UnsavedTarget, 'pending' | 'paths' | 'anchor'>): UnsavedTarget => ({
+      (refused: Refused): UnsavedTarget => ({
         id,
         kind,
         ...refused,
@@ -58,7 +58,7 @@ export function usePutAway({
             putAwayWork(was),
             () => api.stage(id, kind),
             localTarget(id, kind),
-            () => api.changes(id, 'workspace'),
+            () => api.uncommitted(id),
             anchor,
           );
           done = !!s;

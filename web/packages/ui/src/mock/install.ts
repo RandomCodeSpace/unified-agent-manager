@@ -29,13 +29,16 @@ import {
   type SubagentStatus,
   type Submission,
   type TaskDefaults,
+  type Uncommitted,
 } from '../api';
 import { itemCursor } from '../lib/historyWindow';
+import { CHANGE_TOOLS } from '../lib/transcript';
 import { stripInlineMarkdown } from '../lib/words';
 import { gitMock } from './git';
 import { issuesMock } from './issues';
 import { specKitMock } from './specKit';
 import { worktreesMock } from './worktrees';
+import { revertsMock } from './reverts';
 import { chartRoute } from './charts';
 import { routinesMock } from './routines';
 import { accountMock } from './account';
@@ -381,6 +384,7 @@ export function install(): {
   const gen = ++generation;
   const current = () => gen === generation;
   const st: MockState = seed();
+  const servedSince = new Date().toISOString();
   // `?mock&openissues=1` starts with Open issues on the new thread page on (mock/issues.ts).
   if (new URLSearchParams(window.location.search).has('openissues'))
     st.settings = { ...st.settings, open_issues: true };
@@ -410,6 +414,18 @@ export function install(): {
         patch: '',
       });
   }
+  // `?mock&largechange` adds a file of Thread t1 that is too large for an undo of its revert.
+  if (new URLSearchParams(window.location.search).has('largechange'))
+    st.changes.p1.push({
+      path: 'internal/vterm/testdata/session.log',
+      status: 'modified',
+      additions: 2,
+      deletions: 0,
+      patch:
+        '--- a/internal/vterm/testdata/session.log\n+++ b/internal/vterm/testdata/session.log\n@@ -1,1 +1,3 @@\n start\n+redraw\n+end\n',
+      by: ['t1'],
+      large: true,
+    });
   if (new URLSearchParams(window.location.search).has('budget'))
     st.tasks.push(...budgetTasks(st.projects.find((p) => p.id === 'p1')!.dir));
   // `?mock&talk`: a Thread where news of subagents and other Threads arrives.
@@ -469,7 +485,7 @@ export function install(): {
   // A compact Task's detail carries its newest page and a cursor for the rest.
   const detail = (t: MockTask): SessionDetail => {
     const { agentItems: _a, ...rest } = t;
-    const whole = { ...rest, ...branchLink(t) };
+    const whole = { files_at: servedSince, ...rest, ...branchLink(t) };
     if (t.representation !== 'compact-v1') return whole;
     const start = Math.max(0, t.items.length - PAGE);
     const older =
@@ -607,6 +623,14 @@ export function install(): {
     summary: (t) => summary(t),
   });
   const worktrees = worktreesMock();
+  const reverts = revertsMock(() => st.changes);
+  /** The files that are in no commit: the folder's for a Thread in its own worktree or with unsaved work, else its own. */
+  const uncommittedOf = (t: MockTask): Uncommitted => {
+    const files = (st.changes[t.project_id] ?? []).filter(
+      (f) => t.worktree || t.git_pending?.uncommitted || f.by?.includes(t.id),
+    );
+    return { total: files.length, files: files.slice(0, 200).map(({ path, status }) => ({ path, status })) };
+  };
   // The commit panel's routes; a Task's files are the ones its edit tools name.
   const git = gitMock({
     projects: () => st.projects,
@@ -706,8 +730,25 @@ export function install(): {
   };
   const touch = (t: MockTask, patch: Partial<MockTask> = {}) => {
     Object.assign(t, patch, { updated_at: now() });
-    if (patch.state === 'completed' && t.id !== viewing) t.unread = true;
+    if (patch.state === 'completed') {
+      if (t.id !== viewing) t.unread = true;
+      filesChanged(t.workdir);
+    }
     broadcast('session', { session: summary(t) });
+  };
+  /** The Threads whose files changed since the last `files` frames: they go out 500 ms after the first (files_event.go). */
+  const changed = new Set<MockTask>();
+  const filesChanged = (dir: string) => {
+    if (!changed.size)
+      later(() => {
+        for (const t of changed) broadcast('files', { session_id: t.id, files_at: t.files_at }, t.id);
+        changed.clear();
+      }, 500);
+    for (const t of st.tasks)
+      if (t.workdir === dir) {
+        t.files_at = now();
+        changed.add(t);
+      }
   };
   const pushItem = (t: MockTask, item: Item) => {
     const list = item.agent_id ? (t.agentItems[item.agent_id] ??= []) : t.items;
@@ -725,6 +766,9 @@ export function install(): {
       },
       t.id,
     );
+    // The demo's commands change no file, and the service sends no frame for such a one.
+    if ((item.tool?.status === 'completed' || item.tool?.status === 'failed') && CHANGE_TOOLS.includes(item.tool.name))
+      filesChanged(t.workdir);
   };
   const delta = (
     t: MockTask,
@@ -2186,6 +2230,10 @@ export function install(): {
       return json(200, summary(t));
     }
 
+    if ((r = m(/^\/api\/sessions\/([^/]+)\/uncommitted$/)) && method === 'GET') {
+      const t = find(decodeURIComponent(r[1]));
+      return t ? json(200, uncommittedOf(t)) : fail(404, 'session not found');
+    }
     // Lifecycle: archived Tasks can be restored as Finished or deleted; busy Tasks cannot be put away.
     // GET .../archive is Archive's dry run: the same refusal, else 204, and nothing moves.
     if (
@@ -2211,6 +2259,7 @@ export function install(): {
           code: 'unsaved_work',
           git_pending: { ...p },
           refs: (st.changes[t.project_id] ?? []).slice(0, 3).map((c) => c.path),
+          uncommitted: uncommittedOf(t),
         });
       }
       if (method === 'GET') return json(204);
@@ -2744,7 +2793,7 @@ export function install(): {
               : "Files this thread's agent edited, compared with HEAD. Changes made to them by anything else show too.",
         supported: true,
         counts: { task: mine.length, turn: turn.length, workspace: all.length },
-        files: files.map(({ path: fp, status, additions, deletions, patch, committed, only_whitespace }) => ({
+        files: files.map(({ path: fp, status, additions, deletions, patch, committed, only_whitespace, large }) => ({
           path: fp,
           status,
           additions,
@@ -2752,6 +2801,7 @@ export function install(): {
           digest: `${patch.length}`,
           ...(scope !== 'workspace' && committed ? { committed } : {}),
           ...(only_whitespace ? { only_whitespace } : {}),
+          ...(large ? {} : { undoable: true }),
         })),
         ...(scope !== 'workspace' && files.some((f) => f.committed)
           ? {
@@ -2765,15 +2815,15 @@ export function install(): {
     }
     if ((r = m(/^\/api\/sessions\/([^/]+)\/changes\/revert$/)) && method === 'POST') {
       const t = find(decodeURIComponent(r[1]));
-      const { path, hunk } = body as { path: string; hunk?: string };
-      const list = t ? (st.changes[t.project_id] ?? []) : [];
-      const f = list.find((x) => x.path === path && x.by?.includes(t!.id));
-      if (!t || !f) return fail(400, 'path is not among the files this thread edited');
-      // A hunk leaves the patch; the last one, or the whole file, takes the file off the list.
-      const at = hunk ? f.patch.indexOf(hunk.split('\n')[0]) : -1;
-      if (at >= 0) f.patch = f.patch.slice(0, at) + f.patch.slice(at + hunk!.length);
-      if (!hunk || !f.patch.includes('\n@@')) st.changes[t.project_id] = list.filter((x) => x !== f);
-      return json(200, { ok: true });
+      if (!t) return fail(404, 'session not found');
+      filesChanged(t.workdir);
+      return json(...reverts.revert(t.id, t.project_id, body as { path: string; hunk?: string; undo?: boolean }));
+    }
+    if ((r = m(/^\/api\/sessions\/([^/]+)\/changes\/undo$/)) && method === 'POST') {
+      const t = find(decodeURIComponent(r[1]));
+      if (!t) return fail(404, 'session not found');
+      filesChanged(t.workdir);
+      return json(...reverts.undoRevert(t.id, String(body.undo)));
     }
     if ((r = m(/^\/api\/sessions\/([^/]+)\/changes\/file$/))) {
       const t = find(decodeURIComponent(r[1]));
@@ -3014,19 +3064,69 @@ export function install(): {
   return { received, broadcast };
 }
 
-/** Mirrors the server's pendingAsk: the first pending permission, else the first pending question, yolo's own left out. */
+/** Mirrors the server's askOf (ask.go): the first pending permission, else the first pending question, yolo's own left out. */
 function askOf(interactions: readonly Interaction[]): Ask | undefined {
   const waiting = interactions.filter((i) => i.state === 'pending' && !i.auto);
   const i = waiting.find((x) => x.kind === 'permission') ?? waiting[0];
   if (!i) return undefined;
+  const { id, kind } = i;
+  const MAX = 200;
+  const COMMAND = 2000;
+  const clip = (text: string) => (text.length > MAX ? `${text.slice(0, MAX)}…` : text);
   const line = (text = '') => text.trim().split('\n')[0] ?? '';
-  if (i.kind === 'permission')
-    return { kind: i.kind, title: i.title, detail: i.detail?.trim().split('\n\n')[0] || undefined };
+  const cut = (is: boolean) => (is ? { cut: true } : {});
+  const text = i.detail?.trim() ?? '';
+  if (kind === 'permission') {
+    // The marks that the adapter writes behind a command or an address.
+    const marks = /\n\n(?:Warning: |Requests to run outside the sandbox\.)/.exec(text);
+    const about = marks ? text.slice(0, marks.index) : text;
+    const whole = i.title === 'Run shell command' && about.length <= COMMAND;
+    const detail = whole ? about : /^[{[]/.test(about) ? '' : clip(about.split('\n\n')[0]);
+    return {
+      id,
+      kind,
+      title: i.title,
+      detail: detail || undefined,
+      ...cut(detail !== about),
+      ...(text.includes('\n\nWarning: ') ? { warned: true } : {}),
+      ...(text.includes('\n\nRequests to run outside the sandbox.') ? { unsandboxed: true } : {}),
+      options: i.options,
+    };
+  }
   // Copilot's own ask_user form (no source) with one field reads as a question.
   const askUser = i.elicitation?.mode === 'form' && !i.elicitation.source && i.questions?.length === 1;
-  if (i.elicitation && !askUser) return { kind: i.kind, title: line(i.detail) || i.title };
+  if (i.elicitation && !askUser) {
+    const title = line(i.detail) || i.title;
+    return {
+      id,
+      kind,
+      title: clip(title),
+      ...cut(!!text && text !== clip(title)),
+      fields: i.questions?.length || undefined,
+    };
+  }
   const q = i.questions?.[0];
-  return { kind: i.kind, title: line(q?.text) || q?.header || i.title };
+  const title = clip(line(q?.text) || q?.header || i.title);
+  if (!q || i.secret) return { id, kind, title };
+  const reason = askUser ? clip(text) : '';
+  const about = {
+    id,
+    kind,
+    title,
+    reason: reason || undefined,
+    ...cut((q.text.trim() || title) !== title || reason !== text),
+  };
+  if (i.questions!.length > 1 || i.options?.length) return { ...about, fields: i.questions!.length };
+  const choices = q.choices ?? [];
+  const long = choices.findIndex((c) => c.length > MAX);
+  const shown = choices.slice(0, Math.min(6, long < 0 ? choices.length : long));
+  return {
+    ...about,
+    ...(shown.length ? { choices: shown } : {}),
+    ...(shown.length < choices.length ? { more_choices: choices.length - shown.length } : {}),
+    ...(q.multiple ? { multiple: true } : {}),
+    ...(q.custom ? { custom: true } : {}),
+  };
 }
 
 /** Mirrors the server's svgRoot: after a BOM, whitespace, `<?…?>`, `<!--…-->` and `<!…>`, does the text start with `<svg`? */

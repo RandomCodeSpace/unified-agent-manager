@@ -271,6 +271,8 @@ type Manager struct {
 		timer *time.Timer
 		sent  time.Time
 	}
+	// files is what the next files frames say (files_event.go).
+	files filesNews
 	// saveError is why the latest flush failed, "" once one succeeds; the
 	// snapshot and save_status frames carry it to the browser.
 	saveError string
@@ -397,6 +399,7 @@ func NewManager(st *store.Store, providers []agentapi.Provider) *Manager {
 		creating:       map[string]chan struct{}{},
 		subs:           map[*Subscriber]struct{}{},
 		now:            time.Now,
+		files:          filesNews{since: time.Now()},
 		disk:           diskWatch{read: readFolderDisk, first: diskFirst},
 		pick:           randomPick,
 		branchAt:       map[string]time.Time{},

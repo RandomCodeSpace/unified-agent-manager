@@ -1,5 +1,6 @@
 import { Text } from '@nodaic/ui';
 import { Fragment, type ReactNode } from 'react';
+import type { ChangeFile, Changes } from '../../api';
 import { cn } from '../../lib/cn';
 import { LARGE_CHANGE, written } from '../../lib/review';
 import { Note, Skeleton } from '../common';
@@ -7,20 +8,19 @@ import { Button } from '../ui/button';
 import { Segmented } from '../ui/segmented';
 import { totals } from './fileFacts';
 import { FileRow, GroupHead, OtherFiles, byFolder } from './files';
-import type { useChanges } from './useChanges';
 import type { useReview } from './useReview';
 import type { useShownFile } from './useShownFile';
 
 /** The list of changed files by folder, with what to know before reading it and the choice of all, open or committed files. */
 export function FilesPane({
-  list: { data, error, files, reread },
+  list: { changes, error, files, onRefresh },
   shown: { filter, setFilter, groups, listed, committedCount, openFile, show, body, keepPlace },
   review: { viewed, comments, drafts, toggleViewed },
   expanded,
   quiet,
   evidence,
 }: Readonly<{
-  list: ReturnType<typeof useChanges>;
+  list: { changes: Changes | null; error: string | null; files: ChangeFile[]; onRefresh: () => void };
   shown: ReturnType<typeof useShownFile>;
   review: ReturnType<typeof useReview>;
   expanded: boolean;
@@ -41,9 +41,9 @@ export function FilesPane({
       )}
     >
       {evidence}
-      {data?.supported && data.reason && (
+      {changes?.supported && changes.reason && (
         <Note tone="warn" className="mx-3 mb-1 shrink-0">
-          {data.reason.charAt(0).toUpperCase() + data.reason.slice(1)}.
+          {changes.reason.charAt(0).toUpperCase() + changes.reason.slice(1)}.
         </Note>
       )}
       {countsKnown && adds + dels > LARGE_CHANGE && (
@@ -100,20 +100,20 @@ export function FilesPane({
       <div
         ref={body}
         className={cn('flex-1 overflow-y-auto overflow-x-hidden px-3 pb-3', openFile ? 'min-h-20' : 'min-h-40')}
-        aria-busy={!data && !error ? true : undefined}
+        aria-busy={!changes && !error ? true : undefined}
         onScroll={keepPlace}
       >
         {error && (
           <Note tone="error" role="alert" className="flex flex-wrap items-center gap-2">
             <span className="min-w-0 flex-1">Could not load the changes: {error}</span>
-            <Button size="sm" variant="secondary" onClick={reread}>
+            <Button size="sm" variant="secondary" onClick={onRefresh}>
               Retry
             </Button>
           </Note>
         )}
-        {!data && !error && <Skeleton label="Loading the changes…" rows={3} className="gap-2" />}
-        {data && !data.supported && <Note>{data.reason || 'Not available for this thread.'}</Note>}
-        {data?.supported && files.length === 0 && <Note>This thread changed no files.</Note>}
+        {!changes && !error && <Skeleton label="Loading the changes…" rows={3} className="gap-2" />}
+        {changes && !changes.supported && <Note>{changes.reason || 'Not available for this thread.'}</Note>}
+        {changes?.supported && files.length === 0 && <Note>This thread changed no files.</Note>}
         {listed.length > 0 && (
           <nav aria-label="Changed files" className="-mx-2 flex flex-col gap-2">
             {groups.map((g) => (
@@ -122,7 +122,7 @@ export function FilesPane({
                   <GroupHead
                     group={g.key}
                     files={g.files}
-                    commits={g.key === 'committed' ? data?.commits : undefined}
+                    commits={g.key === 'committed' ? changes?.commits : undefined}
                   />
                 )}
                 {byFolder(g.files).map((folder) => (
@@ -157,7 +157,7 @@ export function FilesPane({
             ))}
           </nav>
         )}
-        {data?.supported && !!data.others?.length && <OtherFiles files={data.others} />}
+        {changes?.supported && !!changes.others?.length && <OtherFiles files={changes.others} />}
       </div>
     </div>
   );

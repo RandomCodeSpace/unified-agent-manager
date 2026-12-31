@@ -133,7 +133,6 @@ export const Task = memo(function Task({
   const panels = useTaskSidePanels({
     session,
     live,
-    liveItems,
     active,
     expanded,
     onCover,

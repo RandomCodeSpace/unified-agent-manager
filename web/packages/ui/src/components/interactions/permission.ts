@@ -1,5 +1,5 @@
 // What a permission card says and offers: the patch in its detail, the order of its buttons, and why an assisted Task still asks.
-import { modelDisplayName, type Interaction, type Meta, type Option } from '../../api';
+import { modelDisplayName, type Interaction, type Meta, type Option } from '../../api.ts';
 
 /** A write request's detail is the path, a blank line and the CLI's git patch (CLI 1.0.113 starts it with a blank line of its own): those two parts, or null for any other detail. */
 export function writePatch(detail?: string): { path: string; patch: string } | null {
