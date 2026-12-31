@@ -17,9 +17,10 @@ import {
   threadState,
   toPhone,
   type Model,
+  panel,
 } from './harness';
 import { addMockModels, autopilotOn, keepSettings, openSettings } from './settings-helpers';
-import { changeList, changeRow, diffLine, startWorktreeThread } from './workspace-helpers';
+import { changeList, changeRow, diffLine, startWorktreeThread, commandStatus, typeCommand } from './workspace-helpers';
 
 const PHONE = { width: 390, height: 844 };
 const TOUCH = 44;
@@ -178,7 +179,9 @@ test.describe('to a finger', () => {
     await page.getByRole('menuitem', { name: /^Changes/ }).tap();
     const sheet = page.getByRole('dialog', { name: 'Changes' });
     await expect(
-      sheet.getByRole('region', { name: 'README.md' }).getByRole('button', { name: 'Comment on line 1', exact: true }),
+      sheet
+        .getByRole('group', { name: 'README.md', exact: true })
+        .getByRole('button', { name: 'Comment on line 1', exact: true }),
     ).toBeVisible();
     await accessible(page, sheet);
     await page.keyboard.press('Escape');
@@ -219,13 +222,12 @@ test.describe('to a finger', () => {
       await page.setViewportSize(PHONE);
       await page.getByRole('button', { name: 'Thread actions' }).tap();
       await page.getByRole('menuitem', { name: 'Open terminal' }).tap();
-      const dock = page.getByRole('region', { name: 'Terminal', exact: true });
-      await dock.getByRole('textbox', { name: 'Command' }).fill('echo hi');
-      await page.keyboard.press('Enter');
-      await expect(dock.getByRole('status')).toHaveText('Exit 0');
-      await accessible(page, dock);
-      await dock.getByRole('button', { name: 'Close terminal' }).tap();
-      await expect(dock).toBeHidden();
+      const terminal = panel(page, 'Terminal');
+      await typeCommand(terminal, 'echo hi');
+      await expect(commandStatus(terminal)).toHaveText('Exit 0');
+      await accessible(page, terminal);
+      await terminal.getByRole('button', { name: 'Close terminal' }).tap();
+      await expect(terminal).toBeHidden();
 
       await page.getByRole('button', { name: /^Show sidebar/ }).tap();
       const drawer = page.getByRole('dialog', { name: 'Threads' });

@@ -16,6 +16,7 @@ import {
   todoRow,
   toggleDetails,
   turnDetails,
+  closePanel,
 } from './harness';
 import type { ChatCompletionRequest } from '@copilotkit/aimock';
 import { agentRow, agentsSection, delegate, pickMode, script, subagentAsked } from './activity-helpers';
@@ -256,7 +257,7 @@ test('the live line has the count of the todos wherever the work column is; on a
   await column.getByRole('button', { name: /^Changes .*Show them$/ }).click();
   await expect(page.getByRole('complementary', { name: 'Changes' })).toBeVisible();
   await expect(count).toHaveText('0 of 3');
-  await page.getByRole('button', { name: 'Close changes' }).click();
+  await closePanel(page);
   await expect(files).toHaveCount(0);
   // A phone has no room for the column: the count opens it as a sheet at the section.
   await page.setViewportSize({ width: 390, height: 844 });

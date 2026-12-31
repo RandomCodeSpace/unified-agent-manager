@@ -11,6 +11,8 @@ import {
   threadState,
   liveLine,
   stepsSoFar,
+  closePanel,
+  panelShows,
 } from './harness';
 import { commandsSection, pickMode, script } from './activity-helpers';
 import { stopThreads } from './settings-helpers';
@@ -35,8 +37,9 @@ test('a command runs as the live line, which opens its output, then shows as a f
   const conv = conversation(page);
   // The turn's one live line names the command; it opens the steps so far, the running one with its newest lines.
   const live = stepsSoFar(page);
-  await expect(live).toHaveAccessibleName(/^Running .*the steps$/);
+  await expect(live).toHaveAccessibleName(/^Running for i in /);
   await expect(live).toContainText(COUNT);
+  await expect(live).toHaveAttribute('aria-expanded', 'false');
   await live.click();
   await expect(live).toHaveAttribute('aria-expanded', 'true');
   // The newest output arrives while the command still runs.
@@ -118,7 +121,7 @@ test('the sidebar and the live line tell the model phase from a local tool, and 
   await expect(live).toHaveCount(0);
 });
 
-test("a background shell is a row of the work column's Commands, streams into the output panel, and stopping it leaves the Thread working", async ({
+test("a background shell is a row of the work column's Commands, streams into the tab Terminal, and stopping it leaves the Thread working", async ({
   page,
   project,
   model,
@@ -148,11 +151,11 @@ test("a background shell is a row of the work column's Commands, streams into th
   const live = commands.getByRole('button', { name: /^Ticker .*background command, running\. Show its output$/ });
   await expect(live).toContainText(ticker);
   await live.click();
-  const panel = page.getByRole('complementary', { name: 'Command output' });
+  const panel = panelShows(page, 'Terminal', /Ticker/);
   await expect(panel).toContainText('tick1');
   // New output keeps arriving without a click.
   await expect(panel).toContainText('tick20');
-  await page.getByRole('button', { name: 'Close command output' }).click();
+  await closePanel(page);
 
   // Stop asks first, then the row leaves for the finished ones.
   await commands.getByRole('button', { name: 'Stop background command: Ticker' }).click();

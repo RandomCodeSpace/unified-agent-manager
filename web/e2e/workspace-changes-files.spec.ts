@@ -65,12 +65,12 @@ test('renamed, binary, oversized, deleted, glob-named and risky files each read 
 
   // The list: files by folder, the ones at the root first, each with its numbers.
   const list = await changeList(panel);
-  const files = list.getByRole('button', { name: /[+−]\d|binary/ });
+  const files = list.getByRole('button', { name: /[+−]\d|binary/i });
   await expect(files).toHaveCount(11);
   const order = await files.evaluateAll((bs) => bs.map((b) => b.getAttribute('title') ?? ''));
   expect(order.slice(-3)).toEqual(['.github/workflows/ci.yml', 'auth/token.go', 'db/migrations/001_init.sql']);
   expect(order.slice(0, 8).every((name) => !name.includes('/'))).toBe(true);
-  await expect(changeRow(panel, 'bin.dat')).toHaveAccessibleName(/^bin\.dat (?!.*binary.*binary).*binary/);
+  await expect(changeRow(panel, 'bin.dat')).toHaveAccessibleName(/^bin\.dat (?!.*binary.*binary).*binary/i);
   await expect(changeRow(panel, 'gone.txt')).toHaveAccessibleName(/^gone\.txt.*−2/);
 
   // A file that deserves a closer look says why at its head.
@@ -170,6 +170,8 @@ test('one part reverts alone, Viewed and comments last over a reload, and the pa
   expect(lines()[27]).toBe('LINE 28');
   await reverts.nth(1).click();
   await expect(reverts).toHaveCount(1);
+  const reverted = edited.getByText(/^You reverted this part/);
+  await expect(reverted).toBeVisible();
 
   // Viewed folds the file; a line comment collects at the foot, and the list names its file.
   await edited.getByRole('checkbox', { name: 'Viewed file.txt' }).click();
@@ -179,7 +181,12 @@ test('one part reverts alone, Viewed and comments last over a reload, and the pa
   await noted.getByRole('textbox', { name: 'Comment on line 1' }).fill('Reword this note.');
   await noted.getByRole('button', { name: 'Add to the comments' }).click();
   await expect(panel.getByRole('button', { name: 'Send 1 comment' })).toBeVisible();
-  await expect(edited.getByText(/^You reverted this part/)).toBeVisible();
+  // Its Undo is folded with the lines, and there again when the file is opened.
+  await expect(reverted).toHaveCount(0);
+  await edited.getByRole('button', { name: 'file.txt', exact: true }).click();
+  await expect(reverted).toBeVisible();
+  await edited.getByRole('button', { name: 'file.txt', exact: true }).click();
+  await expect(reverted).toHaveCount(0);
 
   await page.reload();
   await expect(threadState(page, 'Finished')).toBeVisible();
@@ -329,9 +336,9 @@ test('Changes opens beside the conversation, widens and narrows again, and closi
     expect(own).toBeGreaterThan(pane * 0.45);
     expect(own).toBeLessThan(pane * 0.6);
     await expect.poll(() => widthOf(chat)).toBe(pane - own);
-    const widen = panel.getByRole('button', { name: 'Widen details' });
+    const widen = panel.getByRole('button', { name: 'Full width' });
     await widen.press('Enter');
-    const restore = panel.getByRole('button', { name: 'Restore details width' });
+    const restore = panel.getByRole('button', { name: 'Show beside the thread, Esc' });
     await expect(restore).toBeFocused();
     await expect.poll(() => widthOf(panel)).toBeGreaterThan(own);
     // This menu only appears in the final header. The loading header can receive Enter first.
@@ -350,5 +357,10 @@ test('Changes opens beside the conversation, widens and narrows again, and closi
   await openChanges(page);
   const sheet = page.getByRole('dialog', { name: 'Changes' });
   await expect(sheet).toBeVisible();
-  await expect(sheet.getByRole('button', { name: 'Widen details' })).toHaveCount(0);
+  // Over the page it can have the full width, too, until the window has no more room than it takes.
+  await sheet.getByRole('button', { name: 'Full width' }).click();
+  await expect.poll(() => widthOf(sheet)).toBe(1100);
+  await page.setViewportSize({ width: 900, height: 900 });
+  await expect(sheet).toBeVisible();
+  await expect(sheet.getByRole('button', { name: /^(Full width|Show beside the thread, Esc)$/ })).toHaveCount(0);
 });

@@ -1,9 +1,19 @@
-// Published pages (uam_publish): the card, the page opened from its snapshot, a republish adding a version, and the Thread's published pages panel.
+// Published pages (uam_publish): the card, the page opened from its snapshot, a republish adding a version, and the published pages in the tab Files.
 import fs from 'node:fs';
 import path from 'node:path';
-import { conversation, expect, send, startThread, test, threadState } from './harness';
+import {
+  closePanel,
+  conversation,
+  expect,
+  panel as panelOf,
+  panelShows,
+  send,
+  startThread,
+  test,
+  threadState,
+} from './harness';
 
-test('a published site opens from its card, republishing adds a version, and the published pages panel lists and deletes versions', async ({
+test('a published site opens from its card, republishing adds a version, and the tab Files lists and deletes versions', async ({
   page,
   project,
   model,
@@ -60,7 +70,7 @@ test('a published site opens from its card, republishing adds a version, and the
   await cards.first().scrollIntoViewIfNeeded();
   await expect(inline.contentFrame().getByText('first build')).toBeVisible();
   await cards.first().getByRole('button', { name: 'Open' }).click();
-  const preview = page.getByRole('complementary', { name: 'Preview Demo site' });
+  const preview = panelShows(page, 'Files', 'Demo site');
   const frame = preview.locator('iframe').contentFrame();
   await expect(frame.getByText('first build')).toBeVisible();
   await expect
@@ -77,9 +87,9 @@ test('a published site opens from its card, republishing adds a version, and the
   fs.writeFileSync(path.join(site, 'app.js'), "document.getElementById('out').textContent = 'second build';\n");
   await frame.locator('#out').evaluate((el) => (el.textContent = 'changed in the page'));
   await preview.getByRole('button', { name: 'Page actions' }).click();
-  await page.getByRole('menuitem', { name: 'Reload' }).click();
+  await page.getByRole('menuitem', { name: 'Read again' }).click();
   await expect(frame.getByText('first build')).toBeVisible();
-  await preview.getByRole('button', { name: 'Close preview' }).click();
+  await closePanel(page);
   await send(page, 'publish it again');
   await expect(cards).toHaveCount(2);
   await expect(threadState(page, 'Finished')).toBeVisible();
@@ -101,17 +111,17 @@ test('a published site opens from its card, republishing adds a version, and the
   await page.getByRole('menuitemradio', { name: /^Version 2/ }).click();
   await expect(frame.getByText('second build')).toBeVisible();
   await expect(preview.getByRole('button', { name: 'Version 2, choose another' })).toBeVisible();
-  await preview.getByRole('button', { name: 'Close preview' }).click();
+  await closePanel(page);
   // The focus goes back to what opened the panel, and not to the version that was chosen in it.
   await expect(cards.first().getByRole('button', { name: 'Open Demo site, version 1' })).toBeFocused();
   // On a phone as well, where the panel lies over the conversation.
   await page.setViewportSize({ width: 390, height: 844 });
   await cards.first().getByRole('button', { name: 'Open Demo site, version 1' }).click();
-  const sheet = page.getByRole('dialog', { name: 'Preview Demo site' });
+  const sheet = page.getByRole('dialog', { name: 'Files', exact: true });
   await sheet.getByRole('button', { name: 'Version 1, choose another' }).click();
   await page.getByRole('menuitemradio', { name: /^Version 2/ }).click();
   await expect(sheet.getByRole('button', { name: 'Version 2, choose another' })).toBeVisible();
-  await sheet.getByRole('button', { name: 'Close preview' }).click();
+  await closePanel(page);
   await expect(sheet).toHaveCount(0);
   await expect(cards.first().getByRole('button', { name: 'Open Demo site, version 1' })).toBeFocused();
   await page.setViewportSize({ width: 1280, height: 900 });
@@ -121,23 +131,29 @@ test('a published site opens from its card, republishing adds a version, and the
     .getByRole('button', { name: /^Demo site v2 ?\. Open the page$/ })
     .click();
   await expect(frame.getByText('second build')).toBeVisible();
-  await preview.getByRole('button', { name: 'Close preview' }).click();
-  await page.getByRole('button', { name: 'Published pages 1' }).click();
-  const panel = page.getByRole('complementary', { name: 'Published pages' });
-  const versions = panel.getByRole('list', { name: 'Versions of Demo site' });
-  await expect(versions.getByRole('listitem')).toHaveCount(2);
-  await expect(versions.getByRole('listitem').first()).toContainText('Version 2');
-  await panel.getByRole('button', { name: 'Delete version 1 of Demo site' }).click();
-  await page.getByRole('alertdialog', { name: 'Delete version 1?' }).getByRole('button', { name: 'Delete' }).click();
-  await expect(versions.getByRole('listitem')).toHaveCount(1);
-  await panel.getByRole('button', { name: /^Version 2 .*\. Open Demo site$/ }).click();
-  await expect(
-    page
-      .getByRole('complementary', { name: 'Preview Demo site' })
-      .locator('iframe')
-      .contentFrame()
-      .getByText('second build'),
-  ).toBeVisible();
+  await closePanel(page);
+  // The list of the files has the published pages at its top, the older versions behind a button.
+  await page.getByRole('button', { name: 'Thread actions' }).click();
+  await page.getByRole('menuitem', { name: 'Files 1 page' }).click();
+  const pages = panelOf(page, 'Files').getByRole('region', { name: 'Published pages' });
+  await expect(pages.getByRole('listitem')).toHaveCount(1);
+  await pages.getByRole('button', { name: 'Actions for Demo site' }).click();
+  await expect(page.getByRole('menu')).toContainText(/^Version 2: 4 files/);
+  await page.keyboard.press('Escape');
+  await pages.getByRole('button', { name: '2 versions of Demo site' }).click();
+  await expect(pages.getByRole('listitem')).toHaveCount(2);
+  await expect(pages.getByRole('listitem').last()).toContainText('Version 1 of Demo site');
+  await pages.getByRole('button', { name: 'Actions for version 1 of Demo site' }).click();
+  await page.getByRole('menuitem', { name: 'Delete version 1…' }).click();
+  // It asks at its place.
+  await expect(pages.getByRole('listitem').last()).toContainText(
+    'Delete version 1 of “Demo site”? The other versions stay.',
+  );
+  await pages.getByRole('button', { name: 'Delete version', exact: true }).click();
+  await expect(pages.getByRole('listitem')).toHaveCount(1);
+  await expect(pages.getByRole('button', { name: /versions of Demo site$/ })).toHaveCount(0);
+  await pages.getByRole('button', { name: 'Demo site', exact: true }).click();
+  await expect(preview.locator('iframe').contentFrame().getByText('second build')).toBeVisible();
 });
 
 test('a published module page runs in the preview: its imports, JSON and CSS are bundled and its font is inlined', async ({
@@ -179,7 +195,7 @@ test('a published module page runs in the preview: its imports, JSON and CSS are
   const conv = conversation(page);
   await expect(conv.getByText('Published the module site. I could not check the fallback font.')).toBeVisible();
   await conv.getByRole('region', { name: 'Published: Module site' }).getByRole('button', { name: 'Open' }).click();
-  const frame = page.getByRole('complementary', { name: 'Preview Module site' }).locator('iframe').contentFrame();
+  const frame = panelShows(page, 'Files', 'Module site').locator('iframe').contentFrame();
   await expect(frame.locator('#out')).toHaveText('module says hello from JSON');
   await expect(frame.locator('#out')).toHaveAttribute('data-inline', 'module says inline');
   await expect.poll(() => frame.locator('#out').evaluate((el) => getComputedStyle(el).color)).toBe('rgb(0, 120, 0)');
@@ -267,12 +283,12 @@ test('the card has its height from the first draw, the wheel over the page scrol
   expect(await long.locator('html').evaluate(() => scrollY)).toBe(0);
 
   // A press on the page opens it, also where the page has a button of its own.
-  const preview = page.getByRole('complementary', { name: 'Preview Long page' });
+  const preview = panelShows(page, 'Files', 'Long page');
   await card('Long page').scrollIntoViewIfNeeded();
   const button = (await long.getByRole('button', { name: 'Press' }).boundingBox())!;
   await page.mouse.click(button.x + 5, button.y + 5);
   await expect(preview.locator('iframe').contentFrame().getByRole('heading', { name: 'Long page' })).toBeVisible();
-  await preview.getByRole('button', { name: 'Close preview' }).click();
+  await closePanel(page);
   await expect(preview).toHaveCount(0);
   const open = card('Long page').getByRole('button');
   await expect(open).toHaveCount(1);
@@ -282,7 +298,7 @@ test('the card has its height from the first draw, the wheel over the page scrol
   await open.focus();
   await page.keyboard.press('Enter');
   await expect(preview).toBeVisible();
-  await preview.getByRole('button', { name: 'Close preview' }).click();
+  await closePanel(page);
 
   // A short page has no fade. Its card gets the page's height when it is drawn the next time, not while it is read.
   await card('Short page').scrollIntoViewIfNeeded();
@@ -371,7 +387,7 @@ test('a page without an end to its movement stands still in its card and runs in
   expect(await now(still)).toEqual(stopped);
 
   await card.getByRole('button', { name: 'Open Busy page' }).click();
-  const running = page.getByRole('complementary', { name: 'Preview Busy page' }).locator('iframe').contentFrame();
+  const running = panelShows(page, 'Files', 'Busy page').locator('iframe').contentFrame();
   // It goes on for longer than a page in a card plays.
   const begun = Number((await now(running))[1]);
   await expect.poll(async () => Number((await now(running))[1]) - begun, { timeout: 30_000 }).toBeGreaterThan(80);
@@ -487,7 +503,7 @@ test('in the dark theme a published page does not flash white, and one with ligh
   await expect(threadState(page, 'Finished')).toBeVisible();
   const card = conversation(page).getByRole('region', { name: 'Published: Light page' });
   await card.getByRole('button', { name: 'Open Light page' }).click();
-  const panel = page.getByRole('complementary', { name: 'Preview Light page' });
+  const panel = panelShows(page, 'Files', 'Light page');
   // Before the page is there, its frame has the colour of the panel.
   await expect(panel.locator('iframe')).toHaveCSS('background-color', 'rgb(33, 31, 27)');
   pages.open();
@@ -543,7 +559,7 @@ test('a published page has the theme and the look of UAM and not the theme of th
   await expect(threadState(page, 'Finished')).toBeVisible();
   const card = (title: string) => conversation(page).getByRole('region', { name: `Published: ${title}` });
   await card('Plain page').getByRole('button', { name: 'Open Plain page' }).click();
-  const panel = page.getByRole('complementary', { name: 'Preview Plain page' });
+  const panel = panelShows(page, 'Files', 'Plain page');
   const views = [card('Plain page'), panel].map((place) => place.locator('iframe').contentFrame());
   const own = card('Own page').locator('iframe').contentFrame();
   const DARK = ['rgb(28, 26, 23)', 'rgb(242, 238, 229)'];

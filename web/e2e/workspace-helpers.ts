@@ -4,7 +4,18 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { expect, type ElementHandle, type Locator, type Page } from '@playwright/test';
 import { pickMode } from './activity-helpers';
-import { conversation, newThread, openHome, openPlaces, placeButton, send, type Model, type Project } from './harness';
+import {
+  conversation,
+  freshPointer,
+  newThread,
+  openHome,
+  openPlaces,
+  panel,
+  placeButton,
+  send,
+  type Model,
+  type Project,
+} from './harness';
 
 /** Starts a Thread in Yolo mode, so a shell round asks for no permission, and returns its URL. */
 export async function startYoloThread(page: Page, project: Project, prompt: string) {
@@ -73,6 +84,8 @@ export async function allowEach(page: Page, count: number) {
     await expect(async () => {
       await expect(allow).toBeVisible();
       button = await allow.elementHandle();
+      // The next card can come under the pointer of the click before, which does not count for it.
+      await freshPointer(page);
       await button!.click({ timeout: 2000 });
     }).toPass();
     await button!.waitForElementState('hidden');
@@ -87,9 +100,32 @@ export async function openChanges(page: Page) {
 
 /** The open Changes panel once its content has stopped sliding in: a press on a moving control can be released beside it. */
 export async function changesPanel(page: Page) {
-  const panel = page.getByRole('complementary', { name: 'Changes' });
-  await expect.poll(() => panel.evaluate((el) => el.getAnimations({ subtree: true }).length)).toBe(0);
-  return panel;
+  const changes = panel(page, 'Changes');
+  await expect.poll(() => changes.evaluate((el) => el.getAnimations({ subtree: true }).length)).toBe(0);
+  return changes;
+}
+
+/** The button of the owner's terminal in the head of a Thread, whose name says when a command runs. */
+export const terminalButton = (page: Page) => page.getByRole('button', { name: /^Terminal(, a command runs)?$/ });
+
+/** Opens the owner's terminal from the head of the Thread and waits for its command line. */
+export async function openTerminal(page: Page) {
+  await terminalButton(page).click();
+  const terminal = panel(page, 'Terminal');
+  await expect(commandLine(terminal)).toBeFocused();
+  return terminal;
+}
+export const commandLine = (terminal: Locator) => terminal.getByRole('textbox', { name: 'Command' });
+/** What a screen reader hears of the last command: Running, Exit N, Stopped or Failed. */
+export const commandStatus = (terminal: Locator) => terminal.getByRole('status');
+/** The commands in the log, each with its result and what it printed. */
+export const commandRuns = (terminal: Locator) =>
+  terminal.getByRole('group', { name: 'Your terminal' }).getByRole('group');
+
+/** Types `command` and Enter into the command line. */
+export async function typeCommand(terminal: Locator, command: string) {
+  await commandLine(terminal).fill(command);
+  await commandLine(terminal).press('Enter');
 }
 
 /** The box that scrolls the lines of all changed files. */
@@ -98,7 +134,7 @@ export const changedLines = (panel: Locator) => panel.getByRole('group', { name:
 /** Shows the list of the changed files: beside the lines, or in their place after a press on "3 files". */
 export async function changeList(panel: Locator) {
   const list = panel.getByRole('list', { name: 'Changed files' });
-  const button = panel.getByRole('button', { name: /^\d+ files?$/ });
+  const button = panel.getByRole('button', { name: /^[\d,]+ files?$/ });
   // Wait for the panel to show one of them before reading which: isVisible does not wait.
   await expect(list.or(button).first()).toBeVisible();
   if (!(await list.isVisible())) await button.click();
