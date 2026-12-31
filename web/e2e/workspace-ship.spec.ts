@@ -172,7 +172,7 @@ test('one click ships a Thread: the agent pushes and opens the request, a second
     await toggleDetails(turnDetails(page));
     await expect(
       conversation(page).getByRole('button', {
-        name: /\bUAM ships this thread · asked the agent to commit, push and open the request Done\b/,
+        name: /\bUAM ships this thread · asked the agent to commit, push and open the request$/,
       }),
     ).toBeVisible();
     await expect(conversation(page).getByText('Ship this work.')).toBeHidden();

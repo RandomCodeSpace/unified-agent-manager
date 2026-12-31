@@ -247,7 +247,7 @@ test("a branch's HEAD pipeline and merge request show in the work column as dire
 
     // A link of the reply asks GitLab for the state of its item once somebody points at it.
     const named = conversation(page)
-      .locator('a[data-gitlab-link]')
+      .locator('.nd-talk-words a[href*="/-/"]')
       .filter({ hasNotText: /^commit / });
     await expect(named).toHaveText([`MR !${MR_IID}`, 'issue shop/warehouse#57']);
     const asked = (path: string) => own.gitlab.requests.filter((r) => r.path.endsWith(path)).length;
