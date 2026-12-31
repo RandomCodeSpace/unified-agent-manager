@@ -39,25 +39,35 @@ New Threads start in **Safe** unless you change the default in **Settings
 → Threads → New threads**. In Safe, Copilot decides what needs your permission,
 and in [[#Assisted]] its reviewer answers some of these requests. UAM only adds
 the question for [[#Commands that use UAM|its own commands]]. UAM and
-provider rules can also refuse an action before you see a card.
+provider rules can also refuse an action before you see a request.
 
-A Thread that waits shows **Permission** or **Answer** in the sidebar.
+A Thread that waits shows **Permission** or **Answer** in the sidebar. The request itself
+is on the message box, and its head says what it is and who asks.
 
 **A permission.** Read the command, the path or the address, and the reason. Then
-choose **Allow once** or **Deny**. A button such as **Allow all touch commands in
-this session** also covers later actions. The text above the buttons names all that
-it allows, so read it first. The menu of the shield lists what you allowed in this
-way. **Revoke** there ends all of it. In Assisted, a model can write the summary of a
-command, so read the command itself.
+choose **Allow once** or **Deny**. **Allow in this session** also covers later actions.
+The text beside the buttons names all that it allows, so read it first. In **⋯**,
+**Permissions** lists what you allowed in this way. **Revoke** there ends all of it.
+In Assisted, a model can write the summary of a command, so read the command itself.
+
+A long command has a list of what is dangerous in it. Press a line number to see that
+line. The panel button shows the command in the right column. The text box still
+takes a message, which guides the turn and does not answer the request.
 
 **A question.** Select an option or type your own answer, then choose **Answer**.
-**Decline** gives no answer. When the agent asks more than one question, each has
-a tab above the message box, and **Answer** sends all of them. You can add images
-if Copilot accepts them.
+**Decline** gives no answer. When the agent asks more than one question, all of them
+are below each other, and **Answer** sends all of them. You can add images if Copilot
+accepts them.
+
+**More than one request.** One is open, and each other one has a line below it. Press a
+line to open that request first. After an answer, the next one opens at the same
+place. What you picked or typed for another one stays.
 
 - A request waits while you are away. The first answer from any browser counts.
 - A request that just appeared ignores Enter for a moment, so that a key you
   pressed for something else does not answer it.
+- A request that comes while you type does not take the message box. A line above your
+  text names it, and **Answer it** opens it. Your text comes back after the answer.
 - UAM never answers a question for you, also not in Allow all. There is one
   exception: a **Fusion fallback** question in a Thread or routine that runs
   alone is declined after ten minutes at the latest.
@@ -88,7 +98,7 @@ least four characters.
 UAM also checks the text in the message box, in your browser. It holds a token, a private key or a password in a URL until you
 choose **Take it out** or **Send anyway**. It finds known forms only, not plain passwords
 or the secret part of an AWS key. It does not check attached files, the prompt of a
-routine, a form in the conversation or a comment in **Changes**.
+routine or a comment in **Changes**.
 
 ## Native planning
 
@@ -132,11 +142,11 @@ browser only if you [[guide/agents-and-automation#Routines|turn this on in the r
 ### Launch confirmations
 
 In Allow all, the main agent of a Thread that you started starts new Threads without a
-card: those that you ask for, and those that it finds necessary. It can have
+question: those that you ask for, and those that it finds necessary. It can have
 [[guide/agents-and-automation#Threads started by an agent|five active children]].
 **Stop** ends this at once, and so does another mode.
 
-UAM still shows you a card in these cases:
+UAM still asks you in these cases:
 
 - The Thread has a budget. The new Thread spends outside it.
 - Another Thread started or joined the turn, with a message or with its result. This
@@ -147,7 +157,7 @@ UAM still shows you a card in these cases:
 The same is true when the agent creates, changes or starts a
 [[guide/agents-and-automation#Routines|routine]].
 
-When a card also adds a Project, it covers both. If you decline, the folder and the list
+When the question also adds a Project, it covers both. If you decline, the folder and the list
 of Projects do not change.
 
 ## Assisted
@@ -248,7 +258,7 @@ automatic investigation, the main agent can ask you to allow one of these:
   one that another Thread works on;
 - remove a linked worktree with changes.
 
-The card shows what gets lost. **View command and affected work** lists the files
+The question shows what gets lost. **View command and affected work** lists the files
 or commits. **Allow once** counts for this command in this turn only. If the
 files or the branch change before it runs, the approval ends.
 

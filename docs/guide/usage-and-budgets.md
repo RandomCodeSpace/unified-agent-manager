@@ -126,7 +126,7 @@ What counts:
 At the limit, your queued messages wait. A queued message from another Thread ends,
 and that Thread gets a note. UAM refuses new messages, commands that call a model, and
 `/btw`. **Change budget** raises or removes the limit. In an Allow all Thread that you
-started, the agent can ask you for more before that. The card shows the amount and the
+started, the agent can ask you for more before that. The question shows the amount and the
 reason. An agent cannot raise or remove a limit itself.
 
 **Continue in a new thread** puts the handoff into a new draft. Read it before you
