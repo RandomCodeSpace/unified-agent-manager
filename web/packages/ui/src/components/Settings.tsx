@@ -178,9 +178,10 @@ export function SettingsView({
   };
   return (
     <SettingsRows page={page} kept={kept}>
-      <div ref={frame} className="flex min-h-0 flex-1">
+      <div ref={frame} className="@container flex min-h-0 flex-1">
         {wide && (
-          <div className="flex w-52 shrink-0 flex-col border-x border-hairline bg-rail min-[1301px]:w-56 min-[1700px]:w-60">
+          // By the width of the page: at a rule for the width of the window, the browser lays out all words again.
+          <div className="flex w-52 shrink-0 flex-col border-x border-hairline bg-rail @min-[981px]:w-56 @min-[1380px]:w-60">
             {list}
           </div>
         )}
