@@ -106,6 +106,7 @@ function ComposerView({
   liveDock,
   counts,
   onOpenSection,
+  oneLine = false,
 }: Readonly<ComposerProps>) {
   const { meta } = useApp();
   const api = useApi();
@@ -367,6 +368,7 @@ function ComposerView({
       busy={busy}
       project={project}
       startControls={startControls}
+      oneLine={oneLine}
     />
   );
   // A request has the places of the field. One without a field for a message has them too: a subagent, and an archived Thread.
@@ -434,7 +436,8 @@ function ComposerView({
           // A press that was on its way as the request came answers nothing (useArrivalGuard).
           '[&[data-arrived]_:is(.nd-composer-answers,[data-request]_label)]:pointer-events-none',
         )}
-        raised
+        raised={!oneLine}
+        inline={oneLine}
         live={head}
         value={subagent ? '' : text}
         onValueChange={(next) => updateText(next, textarea.current?.selectionStart ?? next.length)}

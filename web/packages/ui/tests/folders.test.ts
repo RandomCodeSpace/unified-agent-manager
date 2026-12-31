@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { breadcrumbs, cleanPath, listingError, matchFrom, parentOf } from '../src/lib/folders.ts';
+import { cleanPath, isWholePath, listingError, parentOf } from '../src/lib/folders.ts';
 
 test('a typed path is cleaned to the form the server accepts', () => {
   assert.equal(cleanPath(' /home/dev/ '), '/home/dev');
@@ -12,14 +12,9 @@ test('a typed path is cleaned to the form the server accepts', () => {
   assert.equal(cleanPath('  relative/path '), 'relative/path');
 });
 
-test('breadcrumbs start at the root and accumulate one segment at a time', () => {
-  assert.deepEqual(breadcrumbs('/'), [{ name: '/', path: '/' }]);
-  assert.deepEqual(breadcrumbs('/home/dev'), [
-    { name: '/', path: '/' },
-    { name: 'home', path: '/home' },
-    { name: 'dev', path: '/home/dev' },
-  ]);
-  assert.deepEqual(breadcrumbs(''), [{ name: '/', path: '/' }]);
+test('a text that starts at the root, the home folder or a drive is a path of its own', () => {
+  for (const path of ['/', '/home/dev', '~/notes', 'C:\\work', 'c:/work']) assert.equal(isWholePath(path), true, path);
+  for (const name of ['', 'notes', 'relative/path', '..', 'c:']) assert.equal(isWholePath(name), false, name);
 });
 
 test('the parent of a path stops at the root', () => {
@@ -34,17 +29,4 @@ test('listing errors are plain words for the known statuses', () => {
   assert.equal(listingError(404, 'path does not exist'), 'This folder does not exist');
   assert.equal(listingError(400, 'path is not a directory'), 'This is not a folder');
   assert.equal(listingError(0, 'Could not reach the server'), 'Could not reach the server');
-});
-
-test('type-ahead finds the next match after the current row, wrapping and ignoring case', () => {
-  const names = ['Alpha', 'beta', 'Bravo', 'gamma'];
-  assert.equal(matchFrom(names, -1, 'b'), 1);
-  assert.equal(matchFrom(names, 1, 'b'), 2);
-  assert.equal(matchFrom(names, 2, 'b'), 1);
-  assert.equal(matchFrom(names, 1, 'br'), 2);
-  assert.equal(matchFrom(names, 0, 'br'), 2);
-  assert.equal(matchFrom(names, 3, 'a'), 0);
-  assert.equal(matchFrom(names, 0, 'z'), -1);
-  assert.equal(matchFrom([], 0, 'a'), -1);
-  assert.equal(matchFrom(names, 0, ''), -1);
 });

@@ -7,6 +7,7 @@ import { useMemo, useRef, useState, type ReactNode, type RefObject } from 'react
 import { type CustomModel, type Doing, type Project, type SessionSummary } from '../../api';
 import { useDrafts } from '../../lib/useDrafts';
 import { useStore } from '../../lib/page';
+import { useRowList } from '../../lib/rowLists';
 import { childParts, type threadTree, type ThreadBranch } from '../../lib/tasks';
 import { canRename, taskMenuItems, useTaskActions } from '../taskActions';
 import { menuData, pressOf } from '../ui/actions';
@@ -156,6 +157,7 @@ type ThreadRowsProps = Readonly<
 /** A list of Threads with what a person can do with each. `onOpen`: in place of opening the Thread. */
 export function ThreadRows({ projectOf, customModels, control, onButton, question, ...list }: ThreadRowsProps) {
   const own = useRef<RowsControl>(null);
+  useRowList(control ?? own);
   const press = useThreadPress(control ?? own, projectOf, customModels, onButton);
   const given = { ...press, ...list, control: control ?? own };
   return (

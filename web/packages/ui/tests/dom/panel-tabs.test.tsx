@@ -118,7 +118,7 @@ test('an open panel has its four tabs, which are always there, and each comes ba
   expect(tab('Changes').textContent).toBe('Changes 17 added, 1 removed+17−1');
   await user.click(tab('Changes'));
   expect(document.activeElement).toBe(tab('Changes'));
-  expect(panel().getByRole('group', { name: path })).toBeTruthy();
+  expect(panel().getByRole('group', { name: `${path}, Committed` })).toBeTruthy();
   // A comment that is not written to its end stays, too.
   await user.click((await panel().findAllByRole('button', { name: /^Comment on line/ }))[0]);
   await user.type(panel().getByRole('textbox', { name: /^Comment on line/ }), 'Why twice?');
@@ -208,7 +208,7 @@ test('the panel belongs to its thread: another one has its own, and going back f
   // It came back by itself: the focus is not the panel's.
   expect(document.activeElement?.closest('[role="tabpanel"], [role="tablist"]') ?? null).toBeNull();
   await user.click(tab('Changes'));
-  expect(await panel().findByRole('group', { name: path })).toBeTruthy();
+  expect(await panel().findByRole('group', { name: `${path}, Committed` })).toBeTruthy();
 });
 
 /** The rows of the work column, wherever they stand: in the column, or in the panel under its tab. */
@@ -399,7 +399,7 @@ const box = () => screen.getByRole<HTMLTextAreaElement>('textbox', { name: /^Com
 async function writeComment(user: User) {
   await openFromMenu(user, /^Changes/);
   await screen.findByRole('tabpanel', { name: /^Changes/ });
-  const file = within(await panel().findByRole('group', { name: path }));
+  const file = within(await panel().findByRole('group', { name: `${path}, Committed` }));
   await user.click((await file.findAllByRole('button', { name: /^Comment on line/ }))[1]);
   expect(document.activeElement).toBe(box());
   await user.type(box(), 'Why twice?');
@@ -719,6 +719,9 @@ test('a closed panel shows until it is out of view, and keeps what was open for 
   const gone = leavePanel(shut);
   expect(gone).toMatchObject({ front: null, drawn: [] });
   expect(leavePanel(gone)).toBe(gone);
+  // Each part is held at its place.
+  open.files.docs[0].place.top = 40;
+  expect(leavePanel(shut).files.docs[0].place).toMatchObject({ top: 40, held: true });
   expect(showTab(gone, 'files')).toMatchObject({ drawn: ['files'], files: { shown: 'file:a.go' } });
   expect(beforeWork(showTab(open, 'work'))).toBe('files');
   expect(beforeWork(showTab(gone, 'work'))).toBeUndefined();

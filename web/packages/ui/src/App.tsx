@@ -1,24 +1,24 @@
 import { createTexts } from '@nodaic/ui';
 import { Suspense, useCallback, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useApi } from './ApiContext';
-import { FloatingNotices } from './components/app/FloatingNotices';
 import { MainPane } from './components/app/MainPane';
-import { PageBars, useProviderBars } from './components/app/PageBars';
+import { FootNotices, PageNoticesProvider, useProviderBars } from './components/app/PageNotices';
 import { PageContexts } from './components/app/PageContexts';
 import { PageFollowers } from './components/app/PageFollowers';
-import { ProjectDialogs, useProjectDialog } from './components/app/ProjectDialogs';
+import { ProjectPages } from './components/app/ProjectPages';
 import { RoutinesOver, SettingsOver } from './components/app/SettingsAndRoutines';
-import { PageFrame, useLeading, useOpenUsage } from './components/app/PageFrame';
+import { PageFrame, useLeading } from './components/app/PageFrame';
 import { ThreadDialogs, useThreadDialogs } from './components/app/ThreadDialogs';
 import { Home } from './components/Home';
 import { LoadingVeil, PaneView } from './components/Panes';
+import type { Offer } from './components/NotifyOffer';
 import type { WorkspaceActions } from './components/sidebar/controls';
 import type { Renaming, TaskActions } from './components/taskActions';
 import { Contained } from './components/VisualBoundary';
 import { TooltipProvider } from './components/ui/tooltip';
 import { UamMark } from './components/ui/uam';
 import { GrowingTexts } from './lib/growing';
-import { Page, useStore } from './lib/page';
+import { Page, usePage, useStore } from './lib/page';
 import { usePane } from './lib/shownPane';
 import { lazyAgain } from './lib/lazyAgain';
 import { hashSelection, restoreLastView } from './lib/useHashRoute';
@@ -39,8 +39,9 @@ import { useSidebar } from './lib/useSidebar';
 import { useSignIn, useSignOut } from './lib/useSignIn';
 import { useSubagentPane } from './lib/useSubagentPane';
 import { useThreadKeys } from './lib/useThreadKeys';
-import { forgetProject, forgetThread, useThreadMemory } from './lib/useThreadMemory';
+import { forgetThread, useThreadMemory } from './lib/useThreadMemory';
 import { suggestSettle, useThreadRequests } from './lib/useThreadRequests';
+import type { ThreadViews } from './lib/useThreadViews';
 import { useThreadTitle } from './lib/useThreadTitle';
 import { useViewOpeners } from './lib/useViewOpeners';
 import { useViewState } from './lib/useViewState';
@@ -81,13 +82,12 @@ export default function App() {
  * the subjects meet), and the layout. Each import above says what its file holds.
  */
 function Views() {
-  const main = useRef<HTMLDivElement>(null);
   const api = useApi();
   const store = useStore();
   const size = usePageSize();
   const { phone, narrow } = size;
   const noticeLine = useNoticeLine();
-  const { setNotice } = noticeLine;
+  const { setNotice, setSaid, onGone } = noticeLine;
   const { searchOpen, searchOpener, listActions, closeSearch } = useListView();
   const { filter, setFilter, filterActions } = useProjectFilter();
   const view = useViewState();
@@ -104,12 +104,11 @@ function Views() {
     closeSearch();
     closeSidebar();
   }, [closeSearch, closeSidebar]);
-  const { editProject, projectActions, projectDialog } = useProjectDialog(closeList);
   const memory = useThreadMemory(auth);
   const { recentTasks, keepLeft } = memory;
   const catalog = useCatalog(api, auth, setNotice);
   const { meta, checkVersion } = catalog;
-  const live = useLiveThreads({ api, signIn, memory, view, checkVersion, setNotice, setFilter });
+  const live = useLiveThreads({ api, signIn, memory, view, checkVersion, onGone, setFilter });
 
   const threadDialogs = useThreadDialogs();
   const { unsaved, askActions } = threadDialogs;
@@ -118,7 +117,7 @@ function Views() {
   const focusTask = useRef<string | null>(null);
   const { logout, onAuthLost } = useSignOut({ api, signIn, memory, view });
 
-  // A move between views (a Task, Settings, Routines) adds a history entry, so Back and
+  // A move between views (a Task, Settings, Routines, a Project) adds a history entry, so Back and
   // Forward retrace it; a correction the app makes on its own (a stale or unknown fragment) replaces the entry.
   const pushView = useRef(false);
   const select = useCallback(
@@ -138,7 +137,8 @@ function Views() {
   const { goHome, homeFocus } = useGoHome(select);
   const showAgent = useSubagentPane({ view, pushView });
   const openers = useViewOpeners({ view, pushView, code, closeSidebar: closeList, searchOpener });
-  const { closeView, openAccount, openModels, openSettingsPage, showRoutines, viewActions } = openers;
+  const { closeView, openUsage, openAccount, openModels, openSettingsPage, showRoutines, projectActions, viewActions } =
+    openers;
   const newRoutine = useCallback((projectId: string) => showRoutines(projectId, true), [showRoutines]);
   const providers = useProviderBars(meta);
   const { mismatched } = providers;
@@ -157,21 +157,22 @@ function Views() {
   const tasks = useRunTask(setNotice);
   const { busyTasks, runTask } = tasks;
   const requests = useThreadRequests({ api, runTask, select, markLooked: live.markLooked });
-  const { putAwayActions, ...putAway } = usePutAway({ api, runTask, select, unsaved });
+  const { putAwayActions, undoLine } = usePutAway({ api, runTask, select, setNotice, unsaved });
   const { rerun, againActions } = useRunAgain({ api, runTask, select, latestStartTask });
-  const { titleToasts, titleActions } = useThreadTitle({ api, runTask, renaming, setRenaming });
+  const { titleSpoken, titleActions } = useThreadTitle({ api, runTask, renaming, setRenaming, setSaid });
+  const [offer, setOffer] = useState<Offer | null>(null);
   const taskActions: TaskActions = useMemo(
     () => ({
       select: openTask,
       busy: busyTasks,
-      editProject,
+      editProject: projectActions.showProject,
       ...titleActions,
       ...requests,
       ...putAwayActions,
       ...againActions,
       ...askActions,
     }),
-    [openTask, busyTasks, editProject, titleActions, requests, putAwayActions, againActions, askActions],
+    [openTask, busyTasks, projectActions, titleActions, requests, putAwayActions, againActions, askActions],
   );
   const actions: WorkspaceActions = useMemo(
     () => ({
@@ -186,14 +187,7 @@ function Views() {
     }),
     [listActions, projectActions, filterActions, toggleActions, viewActions, openNewTask, goHome, api, setNotice],
   );
-  const openUsage = useOpenUsage(phone, goHome);
   const leading = useLeading(phone, goHome);
-  const bars = {
-    providers,
-    noticeLine,
-    onAccount: settingsOpen ? undefined : openAccount,
-    onSettingsPage: openSettingsPage,
-  };
 
   const followers = (
     <PageFollowers
@@ -236,91 +230,88 @@ function Views() {
         openTask={openTask}
         taskActions={taskActions}
       >
+        <output className="sr-only">{titleSpoken}</output>
+        {code.views && <Offered views={code.views} onError={setNotice} onOffer={setOffer} />}
         <PaneView view={view} searchOpen={searchOpen} mismatched={mismatched} code={code}>
-          <PageFrame
-            phone={phone}
-            sidebar={sidebar}
-            settingsOpen={settingsOpen}
-            actions={actions}
-            catalog={catalog}
-            narrow={narrow}
+          <PageNoticesProvider
+            providers={providers}
+            noticeLine={noticeLine}
+            updated={catalog.updated}
+            offer={offer}
+            undo={undoLine}
+            onAccount={settingsOpen ? undefined : openAccount}
+            onSettingsPage={openSettingsPage}
           >
-            <div
-              id="main"
-              ref={main}
-              tabIndex={-1}
-              className="relative flex min-h-0 min-w-0 flex-1 flex-col outline-hidden"
+            <PageFrame
+              phone={phone}
+              sidebar={sidebar}
+              settingsOpen={settingsOpen}
+              actions={actions}
+              catalog={catalog}
+              narrow={narrow}
             >
-              <PageBars {...bars} place="view" />
-              {/* A container, so that what is in it can take a part of the height that the bars above leave (cqh). */}
-              <div className="relative flex min-h-0 flex-1 flex-col [container-type:size]">
-                <FloatingNotices
-                  area={main}
-                  updated={catalog.updated}
-                  titleToasts={titleToasts}
-                  lastPutAway={putAway.lastPutAway}
-                  covered={sidebar.covers}
-                  tasks={tasks}
-                  setNotice={setNotice}
-                  code={code}
-                />
-                <MainPane
-                  code={code}
-                  leading={leading}
-                  focusTask={focusTask}
-                  onSend={createTask}
-                  onNotice={setNotice}
-                  onAccount={openAccount}
-                  onHome={goHome}
-                  onProject={startTask}
-                  onAddProject={projectActions.onAddProject}
-                  onRoutine={newRoutine}
-                  thread={
-                    code.views && (
-                      <code.views.ThreadPanes
-                        memory={recentTasks}
-                        live={live}
-                        onAuthLost={onAuthLost}
-                        changesRequest={unsaved.changesRequest}
-                        leading={leading}
-                        agentView={agentView}
-                        onSubagent={showAgent}
-                        focusTask={focusTask}
-                      />
-                    )
-                  }
-                />
-                <div className="contents" inert={searchOpen}>
-                  <SettingsOver view={view} onClose={closeView} onLogout={logout} />
-                  <RoutinesOver view={view} leading={leading} onOpenTask={openTask} onClose={closeView} />
-                </div>
-                <ListPage>
-                  <Home
-                    catalog={catalog}
-                    actions={actions}
-                    views={code.views}
-                    bars={bars}
-                    question={unsaved.rowGuard}
-                    rail={!sidebar.open && !phone}
-                    phone={phone}
-                    takeFocusRef={homeFocus}
-                    onStart={startTask}
-                    onRoutines={showRoutines}
+              <div id="main" tabIndex={-1} className="relative flex min-h-0 min-w-0 flex-1 flex-col outline-hidden">
+                {/* A container, so that what is in it can take a part of the height that the lines at the foot leave (cqh). */}
+                <div className="relative flex min-h-0 flex-1 flex-col [container-type:size]">
+                  <MainPane
+                    code={code}
+                    leading={leading}
+                    focusTask={focusTask}
+                    onSend={createTask}
                     onNotice={setNotice}
+                    onAccount={openAccount}
+                    onHome={goHome}
+                    onProject={startTask}
+                    onAddProject={projectActions.onAddProject}
+                    onRoutine={newRoutine}
+                    thread={
+                      code.views && (
+                        <code.views.ThreadPanes
+                          memory={recentTasks}
+                          live={live}
+                          onAuthLost={onAuthLost}
+                          changesRequest={unsaved.changesRequest}
+                          leading={leading}
+                          agentView={agentView}
+                          onSubagent={showAgent}
+                          focusTask={focusTask}
+                        />
+                      )
+                    }
                   />
-                </ListPage>
-                <LoadingVeil />
+                  <div className="contents" inert={searchOpen}>
+                    <SettingsOver view={view} onClose={closeView} onLogout={logout} />
+                    <RoutinesOver view={view} leading={leading} onOpenTask={openTask} onClose={closeView} />
+                    <ProjectPages
+                      view={view}
+                      openers={openers}
+                      memory={memory}
+                      actions={actions}
+                      leading={leading}
+                      onNotice={setNotice}
+                    />
+                  </div>
+                  <ListPage>
+                    <Home
+                      catalog={catalog}
+                      actions={actions}
+                      views={code.views}
+                      question={unsaved.rowGuard}
+                      rail={!sidebar.open && !phone}
+                      phone={phone}
+                      takeFocusRef={homeFocus}
+                      onStart={startTask}
+                      onRoutines={showRoutines}
+                      onNotice={setNotice}
+                    />
+                  </ListPage>
+                  <LoadingVeil />
+                </div>
+                <FootNotices />
               </div>
-            </div>
-          </PageFrame>
+            </PageFrame>
+          </PageNoticesProvider>
         </PaneView>
-        <ProjectDialogs
-          {...projectDialog}
-          onHome={goHome}
-          onFilter={filterActions.onFilter}
-          onRoutines={showRoutines}
-          onRemoved={(id) => forgetProject(memory, id)}
-        />
         <ThreadDialogs
           dialogs={threadDialogs}
           views={code.views}
@@ -343,6 +334,20 @@ function ListPage({ children }: Readonly<{ children: ReactNode }>) {
       </Contained>
     )
   );
+}
+
+/** Watches for the moment when notifications would have helped. */
+function Offered({
+  views,
+  ...told
+}: Readonly<{
+  views: ThreadViews;
+  onError: (notice: string | null) => void;
+  onOffer: (offer: Offer | null) => void;
+}>) {
+  const sessions = usePage((s) => s.sessions);
+  const connected = usePage((s) => s.connection === 'connected');
+  return <views.NotifyOffer sessions={sessions} connected={connected} {...told} />;
 }
 
 /** While the page asks whether this browser is signed in. */

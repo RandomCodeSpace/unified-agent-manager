@@ -24,12 +24,15 @@ import {
   Ship as ShipIcon,
   Square,
   TriangleAlert,
+  type LucideProps,
 } from 'lucide-react';
-import { useEffect, useState, type ReactElement, type ReactNode } from 'react';
+import { Suspense, useEffect, useState, type ComponentType, type ReactElement, type ReactNode } from 'react';
 import { taskName, type Badge, type BadgeColor, type Project, type SessionSummary } from '../../api';
 import { cn } from '../../lib/cn';
 import { COMPACT_FROM, formatCount, fullNumber } from '../../lib/cost';
+import { lazyAgain } from '../../lib/lazyAgain';
 import type { ShownState } from '../../lib/tasks';
+import { VisualBoundary } from '../VisualBoundary';
 import type { BlockTone } from '../ui/blocks';
 import { useSettings, useStreamLost } from './primitives';
 import { uamText } from '../ui/uam';
@@ -218,7 +221,9 @@ export const BADGE_TEXT: Record<BadgeColor, string> = {
   pink: 'text-badge-pink',
 };
 
-// Keep the order stable. Existing badges use their permanent letter pair as a seed.
+type ProjectGlyph = ComponentType<Pick<LucideProps, 'strokeWidth'>>;
+
+/** The first icons of a project's badge. A badge without one gets one of these, from its letter pair: keep them. */
 export const PROJECT_ICONS = [
   ['workflow', 'Workflow', Workflow],
   ['database', 'Database', Database],
@@ -231,35 +236,54 @@ export const PROJECT_ICONS = [
   ['globe', 'Globe', Globe],
   ['code', 'Code', CodeXml],
 ] as const;
-export const PROJECT_EMOJI = [
-  ['🚀', 'Rocket'],
-  ['🧩', 'Puzzle'],
-  ['🎨', 'Palette'],
-  ['⚡', 'Lightning'],
-  ['🔥', 'Fire'],
-  ['🌱', 'Seedling'],
-  ['🐙', 'Octopus'],
-  ['🧪', 'Test tube'],
-  ['🪐', 'Planet'],
-  ['📦', 'Package'],
-  ['🤖', 'Robot'],
-  ['📚', 'Books'],
-  ['📊', 'Bar chart'],
-  ['🔒', 'Lock'],
-  ['🌐', 'Web'],
-  ['💾', 'Disk'],
-  ['🔧', 'Wrench'],
-  ['📱', 'Phone'],
-  ['🎮', 'Game controller'],
-  ['💬', 'Speech bubble'],
-] as const;
+/** The other icons that the owner can choose. Their code comes with the first project that has one. */
+const LATE = new Map(
+  [
+    'rocket',
+    'puzzle',
+    'palette',
+    'zap',
+    'flame',
+    'sprout',
+    'turtle',
+    'test-tube',
+    'orbit',
+    'package',
+    'bot',
+    'library',
+    'bar-chart',
+    'lock',
+    'app-window',
+    'save',
+    'wrench',
+    'smartphone',
+    'gamepad',
+    'message',
+  ].map((name) => [name, lateIcon(name)]),
+);
 
-export function projectIcon(badge: Badge) {
-  return (
-    PROJECT_ICONS.find(([key]) => key === badge.icon) ??
-    PROJECT_EMOJI.find(([key]) => key === badge.icon) ??
-    PROJECT_ICONS[(Number.parseInt(badge.text, 36) || 0) % PROJECT_ICONS.length]
+function lateIcon(name: string): ProjectGlyph {
+  const Glyph = lazyAgain(() =>
+    import('./moreIcons').then(({ MORE_ICONS }) => ({ default: MORE_ICONS.find(([key]) => key === name)![2] })),
   );
+  // The tile is there without it.
+  return (props) => (
+    <VisualBoundary fallback={null}>
+      <Suspense fallback={null}>
+        <Glyph {...props} />
+      </Suspense>
+    </VisualBoundary>
+  );
+}
+
+/** The icon of a badge and its glyph. An emoji of an earlier version has no glyph, and stays until the owner chooses. */
+export function projectIcon({ icon = '', text }: Badge): readonly [icon: string, Glyph?: ProjectGlyph] {
+  const late = LATE.get(icon);
+  if (late) return [icon, late];
+  const chosen = PROJECT_ICONS.find(([key]) => key === icon);
+  if (!chosen && /\p{Emoji_Presentation}/u.test(icon)) return [icon];
+  const [key, , Glyph] = chosen ?? PROJECT_ICONS[(Number.parseInt(text, 36) || 0) % PROJECT_ICONS.length];
+  return [key, Glyph];
 }
 
 /** The mark of a Project. The adjacent project name supplies the accessible label. */
@@ -295,7 +319,7 @@ export function ProjectBadge({
     };
   }, [failed]);
   const image = badge.pinned ? undefined : badge.image?.url;
-  const [icon, , Glyph] = projectIcon(badge);
+  const [icon, Glyph] = projectIcon(badge);
   return (
     <Tile
       size={size}
@@ -312,7 +336,7 @@ export function ProjectBadge({
 
 /** A Project's badge as data, for the row of a list: its picture, and its symbol for when that does not load. */
 export function projectTile(badge: Badge): Pick<TileProps, 'src' | 'series'> & { icon?: ReactElement; text?: string } {
-  const [icon, , Glyph] = projectIcon(badge);
+  const [icon, Glyph] = projectIcon(badge);
   return {
     src: badge.pinned ? undefined : badge.image?.url,
     ...(Glyph ? { icon: <Glyph strokeWidth={2.25} /> } : { text: icon }),

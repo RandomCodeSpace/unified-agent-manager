@@ -87,7 +87,7 @@ test('the Tools panel opens on a tab per tool, switched with the arrow keys', as
   await userEvent.keyboard('{ArrowRight}');
   expect(panel.getByRole('tab', { name: 'Usage' }).getAttribute('aria-selected')).toBe('true');
   expect(await panel.findByText('Current model: auto → native-current')).toBeTruthy();
-  expect(panel.getByText('AI credits', { selector: 'dt' }).closest('dl')!.textContent).toBe('AI credits9.01 request');
+  expect(panel.getByText('AI credits', { selector: 'dt' }).parentElement!.textContent).toBe('AI credits9.01 request');
   // One place for every tab, with one fixed height (css.test.ts): only the content of the chosen tab shows.
   expect(panel.getAllByRole('tabpanel')).toHaveLength(1);
   // Agent: the Project's agents as radios; picking one changes the Task's agent.

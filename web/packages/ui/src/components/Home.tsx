@@ -22,10 +22,9 @@ import type { Only } from '../lib/useListView';
 import type { useCatalog } from '../lib/useMeta';
 import { ASKS_IN_ROW, type useUnsavedGuard } from '../lib/useUnsavedGuard';
 import type { ThreadViews } from '../lib/useThreadViews';
-import { PageBars, type PageBarsProps } from './app/PageBars';
 import { HomeFoot, searchedWords } from './home/HomeFoot';
-import { HomeHead, HomeTools, ProjectMenu, useMarkRead } from './home/HomeHead';
-import { NoList } from './home/HomeStart';
+import { HomeHead, HomeTools, NarrowHead, ProjectMenu, useMarkRead } from './home/HomeHead';
+import { NoList } from './home/NoList';
 import { useAnswers } from './home/useAnswers';
 import { useListRoom } from './home/useListRoom';
 import { SearchField } from './home/SearchField';
@@ -114,7 +113,6 @@ export const Home = memo(function Home({
   catalog: { meta, customModels },
   actions,
   views,
-  bars,
   question,
   rail,
   phone,
@@ -127,8 +125,6 @@ export const Home = memo(function Home({
   actions: WorkspaceActions;
   /** The code that comes after the page. */
   views: ThreadViews | null;
-  /** What the bars at the top of another view say. */
-  bars: PageBarsProps;
   /** Asks in its row before Settle or Archive takes away work that is saved nowhere else. */
   question: ReturnType<typeof useUnsavedGuard>['rowGuard'];
   /** The rail is beside it: the sidebar is closed. */
@@ -298,7 +294,6 @@ export const Home = memo(function Home({
       onKeyDown={escape}
     >
       <div className={cn('min-w-0', columns && SIDE)}>
-        {!columns && <PageBars {...bars} place="list" />}
         <ListHead
           actions={actions}
           rail={rail}
@@ -324,7 +319,7 @@ export const Home = memo(function Home({
             </>
           )}
         </Tally>
-        {!columns && <h1 className="sr-only">{count === undefined ? title : `${title} ${count}`}</h1>}
+        {!columns && <NarrowHead title={title} count={count} />}
       </div>
       {columns && (
         <HomeHead scope={<ProjectMenu list={list} actions={actions} />} title={title} count={count}>
@@ -363,9 +358,9 @@ export const Home = memo(function Home({
       </div>
       {columns && (
         <div className="flex min-w-0 flex-col justify-end">
-          <PageBars {...bars} place="list" disk={false} />
           {!nothing && (
             <HomeFoot
+              views={views}
               list={list}
               searches={!!search}
               failed={search?.waits ? '' : search?.note}

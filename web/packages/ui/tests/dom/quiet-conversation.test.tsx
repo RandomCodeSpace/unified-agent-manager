@@ -740,9 +740,9 @@ test('a turn in the details shows its copy with its own row, beside the words an
   const actions = (id: string) =>
     within(details(id))
       .getAllByRole('button', { name: 'Copy message' })[0]
-      .closest<HTMLElement>('.nd-work-actions, .nd-turn-actions')!;
+      .closest<HTMLElement>('.nd-work-actions, .nd-turn-main')!;
   for (const id of ['u1', 'u2', 'u3', 'u4', 'u5']) {
-    // At the end of its row, not of one that holds other turns: Nodaic shows them when the pointer or the focus is there.
+    // At the end of its row, not of one that holds other turns.
     expect(actions(id).parentElement!.matches('li[data-actions], .nd-turn-row')).toBe(true);
     expect(actions(id).closest('[data-turn-inner]')).toBe(details(id));
   }

@@ -1,23 +1,15 @@
-import {
-  Dialog,
-  ForecastMeter,
-  Heading as NdHeading,
-  Meter,
-  MeterKey,
-  ShareMeter,
-  Spinner,
-  type Tone,
-} from '@nodaic/ui';
+import { Dialog, Table, Heading as NdHeading, Meter, MeterKey, ShareMeter, Spinner, type Tone } from '@nodaic/ui';
 import { Check, Copy, QrCode, RefreshCw } from 'lucide-react';
 import { Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useApi } from '../../ApiContext';
 import { describeError, type SessionStats } from '../../api';
 import { useCopied } from '../../lib/clipboard';
-import { formatCount } from '../../lib/cost';
+import { fullNumber } from '../../lib/cost';
 import { cn } from '../../lib/cn';
-import { Note, Skeleton } from '../common';
+import { Note, Skeleton, useMedia } from '../common';
 import { Button } from '../ui/button';
 import { Segmented } from '../ui/segmented';
+import { SectionAction } from '../TaskDefaults';
 import { Section } from './parts';
 import { lazyAgain } from '../../lib/lazyAgain';
 
@@ -41,7 +33,7 @@ const entries = (c: Counts, group: string) =>
 const fmt = (v: number, digits = 0) =>
   digits
     ? v.toLocaleString('en-US', { maximumFractionDigits: digits, minimumFractionDigits: digits })
-    : formatCount(Math.round(v));
+    : fullNumber(Math.round(v));
 const pct = (part: number, whole: number, digits = 1) => (whole ? `${fmt((part * 100) / whole, digits)}%` : '–');
 const lines = (stats: SessionStats) =>
   [
@@ -70,11 +62,11 @@ function Shares({ parts, title, label }: Readonly<{ parts: Share[]; title?: stri
     <>
       {label ? (
         // The words stand in the key: the bar's name says only what it shows.
-        <ShareMeter label={label} valueText="" parts={parts} />
+        <ShareMeter tone="neutral" label={label} valueText="" parts={parts} />
       ) : (
-        <ShareMeter decorative parts={parts} title={title} />
+        <ShareMeter tone="neutral" decorative parts={parts} title={title} />
       )}
-      <MeterKey parts={parts} />
+      <MeterKey tone="neutral" parts={parts} />
     </>
   );
 }
@@ -88,7 +80,7 @@ function BarRows({ rows }: Readonly<{ rows: { name: string; parts: Share[]; word
       {rows.map((r) => (
         <div key={r.name} className="contents" title={r.title}>
           <span className="min-w-0 text-caption break-words text-ink">{breakable(r.name)}</span>
-          <ShareMeter decorative parts={[...r.parts, { label: '', value: max - size(r.parts), free: true }]} />
+          <ShareMeter decorative tone="neutral" parts={r.parts} whole={max} />
           <span className="text-caption whitespace-nowrap tabular-nums text-muted">{r.words}</span>
         </div>
       ))}
@@ -112,26 +104,48 @@ function ToolFlow({ c }: Readonly<{ c: Counts }>) {
   if (!total) return <p className="text-caption text-muted">No tool calls.</p>;
   const outcome = (calls: number, failures: number): Share[] => [
     // Quiet, so that the failures are the part that the eye finds.
-    { label: 'succeeded', value: calls - failures, tone: 'neutral' },
-    { label: 'failed', value: failures, tone: 'danger' },
+    { label: 'Succeeded', value: calls - failures, tone: 'neutral' },
+    { label: 'Failed', value: failures, tone: 'danger' },
   ];
+  const rows = [...named, rest].filter((t) => t.calls > 0);
+  const whole = Math.max(...rows.map((t) => t.calls));
   return (
-    <>
-      <Shares
-        label={`${fmt(total)} tool calls, ${fmt(failed)} failed`}
-        parts={outcome(total, failed).map((p) => ({ ...p, valueText: `${fmt(p.value)} · ${pct(p.value, total)}` }))}
-      />
-      <BarRows
-        rows={[...named, rest]
-          .filter((t) => t.calls > 0)
-          .map((t) => ({
-            name: t.name,
-            parts: outcome(t.calls, t.failed),
-            words: `${fmt(t.calls)} · ${pct(t.failed, t.calls)} failed`,
-            title: `${t.name}: ${fmt(t.calls)} calls, ${fmt(t.failed)} failed (${pct(t.failed, t.calls)})`,
-          }))}
-      />
-    </>
+    <Table
+      size="small"
+      plain
+      caption={`${fmt(total)} tool calls, ${fmt(failed)} failed`}
+      rows={rows}
+      rowKey={(r) => r.name}
+      columns={[
+        { key: 'tool', header: 'Tool', cell: (t) => breakable(t.name), sum: 'All tools' },
+        {
+          key: 'meter',
+          header: (
+            <MeterKey
+              parts={outcome(total, failed).map((p) => ({ ...p, title: `${fmt(p.value)} · ${pct(p.value, total)}` }))}
+            />
+          ),
+          meter: true,
+          cell: (t) => (
+            <ShareMeter
+              decorative
+              title={`${t.name}: ${fmt(t.calls)} calls, ${fmt(t.failed)} failed (${pct(t.failed, t.calls)})`}
+              parts={outcome(t.calls, t.failed)}
+              whole={whole}
+            />
+          ),
+        },
+        { key: 'calls', header: 'Calls', numeric: true, cell: (t) => fmt(t.calls), sum: fmt(total) },
+        { key: 'failed', header: 'Failed', numeric: true, cell: (t) => fmt(t.failed), sum: fmt(failed) },
+        {
+          key: 'rate',
+          header: 'Part that failed',
+          numeric: true,
+          cell: (t) => pct(t.failed, t.calls),
+          sum: pct(failed, total),
+        },
+      ]}
+    />
   );
 }
 
@@ -139,36 +153,48 @@ function ToolFlow({ c }: Readonly<{ c: Counts }>) {
 function TurnTime({ c }: Readonly<{ c: Counts }>) {
   const rows = [
     {
-      label: 'first token',
+      label: 'First token',
       p50: num(c, 'models.ttfb_median_ms') / 1000,
       p90: num(c, 'models.ttfb_p90_ms') / 1000,
     },
     {
-      label: 'whole turn',
+      label: 'Whole turn',
       p50: num(c, 'turns.median_s'),
       p90: num(c, 'turns.p90_s'),
     },
   ] as const;
-  // A long p90 tail would flatten the medians: the scale stops at 5× the larger median.
-  const max = Math.max(1, Math.min(Math.max(...rows.map((r) => r.p90)), 5 * Math.max(...rows.map((r) => r.p50))));
+  const max = Math.max(1, ...rows.map((r) => r.p90));
   const share = rows[1].p50 ? Math.round((rows[0].p50 * 100) / rows[1].p50) : 0;
   return (
-    <Card title="Turn time">
-      <div className="grid grid-cols-[4.75rem_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1.5">
-        {rows.map((r) => (
-          <div
-            key={r.label}
-            className="contents"
-            title={`${r.label}: median ${fmt(r.p50, 1)} s, 9 of 10 within ${fmt(r.p90, 1)} s`}
-          >
-            <span className="text-caption text-body">{r.label}</span>
-            <ForecastMeter decorative tone="info" used={r.p50} forecast={r.p90} max={max} className="w-full" />
-            <span className="text-caption whitespace-nowrap tabular-nums text-ink">
-              {fmt(r.p50, 1)} s <span className="text-muted">· p90 {fmt(r.p90, 1)}</span>
-            </span>
-          </div>
-        ))}
-      </div>
+    <Card title="Time of a turn">
+      <Table
+        size="small"
+        plain
+        caption="Turn time"
+        rows={rows}
+        rowKey={(r) => r.label}
+        columns={[
+          { key: 'step', header: 'Step', cell: (r) => r.label },
+          {
+            key: 'meter',
+            header: 'Time',
+            meter: true,
+            cell: (r) => (
+              <ShareMeter
+                decorative
+                whole={max}
+                tone="neutral"
+                parts={[
+                  { label: 'Half under', value: r.p50 },
+                  { label: '9 of 10 under', value: Math.max(0, r.p90 - r.p50) },
+                ]}
+              />
+            ),
+          },
+          { key: 'median', numeric: true, header: 'Half under', cell: (r) => `${fmt(r.p50, 1)} s` },
+          { key: 'p90', numeric: true, header: '9 of 10 under', cell: (r) => `${fmt(r.p90, 1)} s` },
+        ]}
+      />
       <p className="text-caption text-muted">
         {share ? (
           <>
@@ -176,7 +202,7 @@ function TurnTime({ c }: Readonly<{ c: Counts }>) {
           </>
         ) : null}
         Median {num(c, 'turns.per_prompt_median')} turns per prompt, {num(c, 'turns.tool_calls_median')} tool call per
-        turn. p90: 9 of 10 were faster.
+        turn.
       </p>
     </Card>
   );
@@ -192,38 +218,36 @@ function Headline({ value, children }: Readonly<{ value: string; children: React
 }
 
 const PERMISSION_NAMES: Record<string, string> = {
-  'approved-for-location': 'approved for location',
-  'denied-interactively-by-user': 'denied by you',
-  'denied-no-approval-rule-and-could-not-request-from-user': 'denied, no rule',
-};
-// Each result keeps its colour whatever its rank; results not named here take the colour of their place.
-const PERMISSION_TONES: Record<string, Tone> = {
-  'approved-for-location': 'info',
-  'approved-for-session': 'success',
-  cancelled: 'neutral',
-  'denied-interactively-by-user': 'danger',
-  'denied-no-approval-rule-and-could-not-request-from-user': 'warning',
+  approved: 'Approved without you',
+  'approved-for-location': 'Approved for location',
+  'approved-for-session': 'Approved for session',
+  cancelled: 'Cancelled',
+  'denied-interactively-by-user': 'Denied by you',
+  'denied-no-approval-rule-and-could-not-request-from-user': 'Denied, no rule',
 };
 
-/** Permission requests: the plain approvals as one bar, the rest magnified below it. */
 function Permissions({ c, all }: Readonly<{ c: Counts; all: Counts }>) {
   const total = num(c, 'friction.permission_prompts');
-  const approved = num(c, 'permissions.approved');
-  const others = entries(c, 'permissions').filter(([name, v]) => name !== 'approved' && v > 0);
-  const rest = others.reduce((a, [, v]) => a + v, 0);
   const threads = num(all, 'config.threads');
-  const parts = others.map(([name, v]) => ({
-    label: PERMISSION_NAMES[name] ?? name.replaceAll('-', ' '),
-    value: v,
-    valueText: fmt(v),
-    tone: PERMISSION_TONES[name],
-  }));
+  const rows = entries(c, 'permissions')
+    .filter(([, v]) => v > 0)
+    .map(([name, count]) => ({ name: PERMISSION_NAMES[name] ?? name.replaceAll('-', ' '), count }));
+  const other = total - rows.reduce((n, r) => n + r.count, 0);
+  if (other > 0) rows.push({ name: 'Other', count: other });
   return (
-    <Card title="Permission requests">
-      <Headline value={fmt(approved)}>
-        of {fmt(total)} approved without you · {pct(approved, total, 2)}
-      </Headline>
-      {rest > 0 && <Shares parts={parts} title={`The other ${fmt(rest)}`} />}
+    <Card title={`${fmt(total)} permission requests`}>
+      <Table
+        plain
+        size="small"
+        caption="Permission requests"
+        rows={rows}
+        rowKey={(r) => r.name}
+        columns={[
+          { key: 'result', header: 'Result', cell: (r) => r.name },
+          { key: 'count', header: 'Requests', numeric: true, cell: (r) => fmt(r.count) },
+          { key: 'share', header: 'Share', numeric: true, cell: (r) => pct(r.count, total) },
+        ]}
+      />
       <p className="text-caption text-muted">
         Waits: median {c.get('approvals.wait_median_s') ?? '–'} s, 9 of 10 within {c.get('approvals.wait_p90_s') ?? '–'}{' '}
         s, total {fmt(num(c, 'approvals.wait_total_s') / 3600, 1)} h.
@@ -239,7 +263,7 @@ function WorkView({ c, all }: Readonly<{ c: Counts; all: Counts }>) {
       <Card title={`${fmt(num(c, 'work.tool_calls'))} tool calls`}>
         <ToolFlow c={c} />
       </Card>
-      <div className="grid gap-5 @lg:grid-cols-2">
+      <div className="grid gap-5 @2xl:grid-cols-[1.4fr_1fr]">
         <TurnTime c={c} />
         <Permissions c={c} all={all} />
       </div>
@@ -276,10 +300,7 @@ function CostShares({ c }: Readonly<{ c: Counts }>) {
   );
 }
 
-const CACHE_KEY = [
-  { label: 'read from cache', tone: 'info' },
-  { label: 'fresh', tone: 'neutral' },
-] as const;
+const CACHE_KEY = [{ label: 'read from cache' }, { label: 'fresh' }];
 
 /** Input tokens per group (bar length), each split into read-from-cache and fresh. */
 function CacheShares({ c }: Readonly<{ c: Counts }>) {
@@ -304,26 +325,20 @@ function CacheShares({ c }: Readonly<{ c: Counts }>) {
           title: `${g.who}: ${fmt(g.input / 1e6, 1)}M input, ${pct(g.cached, g.input, 0)} cached`,
         }))}
       />
-      <MeterKey parts={CACHE_KEY} />
+      <MeterKey tone="neutral" parts={CACHE_KEY} />
       <p className="text-caption text-muted">Bar length is input tokens.</p>
     </Card>
   );
 }
 
-const MODEL_TONES: Tone[] = ['info', 'success', 'warning'];
-
-/** Model calls, or their AI credits, as one strip: the three biggest models of all time in colour, the rest grey. */
-function ModelStrip({ c, all, cost = false }: Readonly<{ c: Counts; all: Counts; cost?: boolean }>) {
+function ModelStrip({ c, cost = false }: Readonly<{ c: Counts; cost?: boolean }>) {
   const models = entries(c, cost ? 'model_ai_units' : 'model_calls').filter(([, v]) => v > 0);
-  // Colour by the all-time rank, so a model keeps its colour when the window changes.
-  const ranked = entries(all, 'model_calls').map(([name]) => name);
   const total = models.reduce((a, [, v]) => a + v, 0);
   if (!total) return null;
   const parts = models.map(([name, v]) => ({
     label: name,
     value: v,
     valueText: `${fmt(v)} · ${pct(v, total, 0)}`,
-    tone: MODEL_TONES[ranked.indexOf(name)] ?? 'neutral',
   }));
   return (
     <Card title={cost ? `${fmt(total)} AI credits, by model` : `${fmt(total)} model calls, by model`}>
@@ -333,15 +348,15 @@ function ModelStrip({ c, all, cost = false }: Readonly<{ c: Counts; all: Counts;
   );
 }
 
-function SpendView({ c, all }: Readonly<{ c: Counts; all: Counts }>) {
+function SpendView({ c }: Readonly<{ c: Counts }>) {
   return (
     <div className="@container flex flex-col gap-5">
       <div className="grid gap-5 @lg:grid-cols-2">
         <CostShares c={c} />
         <CacheShares c={c} />
       </div>
-      <ModelStrip c={c} all={all} />
-      <ModelStrip c={c} all={all} cost />
+      <ModelStrip c={c} />
+      <ModelStrip c={c} cost />
       <p className="text-caption text-muted">
         “other” is calls the CLI gave no initiator; its documentation says that marks user-initiated calls.
       </p>
@@ -480,19 +495,24 @@ export function SessionStatsSettings() {
         ...stats.stats.filter((s) => allTime.has(s.key.slice(0, s.key.indexOf('.')))),
       ]
     : stats.stats;
-  const body = (
+  const body = codes ? (
+    <Suspense fallback={<Skeleton label="Making the codes…" rows={4} />}>
+      <StatsCodes lines={lines(stats)} onClose={() => setCodes(false)} />
+    </Suspense>
+  ) : (
     <div className={cn('flex flex-col gap-4', every && 'h-full')}>
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <span className="flex min-w-0 flex-1 basis-full flex-col text-caption text-muted sm:basis-60">
-          <span className="truncate font-mono">{stats.path}</span>
-          <span className="tabular-nums">
-            Scanned {all.get('scan.at')?.replace('T', ' ').replace('Z', ' UTC')}
-            {all.has('scan.journals') &&
-              ` · read ${all.get('scan.journals_read')} of ${all.get('scan.journals')} sessions`}
-            {all.get('scan.skipped') !== '0' && ` · ${all.get('scan.skipped')} unreadable lines skipped`}
-            {scanning && ' · scanning again…'}
-          </span>
-        </span>
+      <p className="text-caption text-muted [overflow-wrap:anywhere]">
+        {all.has('scan.journals_read') && all.has('scan.journals') && (
+          <strong className="text-ink">
+            {all.get('scan.journals_read')} of {all.get('scan.journals')} sessions read on the last scan.{' '}
+          </strong>
+        )}
+        {all.has('scan.at') && `Scanned ${all.get('scan.at')?.replace('T', ' ').replace('Z', ' UTC')} · `}
+        <span>{stats.path}</span>
+        {num(all, 'scan.skipped') > 0 && ` · ${all.get('scan.skipped')} unreadable lines skipped`}
+        {scanning && ' · scanning again…'}
+      </p>
+      <ScanActions full={every}>
         <Button
           size="sm"
           variant="secondary"
@@ -516,12 +536,7 @@ export function SessionStatsSettings() {
           <QrCode aria-hidden="true" />
           QR codes
         </Button>
-        {codes && (
-          <Suspense>
-            <StatsCodes lines={lines(stats)} onClose={() => setCodes(false)} />
-          </Suspense>
-        )}
-      </div>
+      </ScanActions>
       <div className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
         <Segmented
           aria-label="View"
@@ -564,7 +579,7 @@ export function SessionStatsSettings() {
       ) : view === 'work' ? (
         <WorkView c={c} all={all} />
       ) : (
-        <SpendView c={c} all={all} />
+        <SpendView c={c} />
       )}
     </div>
   );
@@ -574,6 +589,13 @@ export function SessionStatsSettings() {
       {body}
     </Dialog>
   );
+}
+
+function ScanActions({ full, children }: Readonly<{ full: boolean; children: ReactNode }>) {
+  const controls = <div className="flex flex-wrap items-center gap-2">{children}</div>;
+  // On phones the title and help share their line with the actions. Leave room for the help.
+  const narrow = useMedia('(max-width: 52.25rem)');
+  return full || narrow ? controls : <SectionAction>{controls}</SectionAction>;
 }
 
 export function SessionStatsPage() {

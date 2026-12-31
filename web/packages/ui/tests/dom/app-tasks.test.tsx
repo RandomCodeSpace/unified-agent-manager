@@ -241,7 +241,7 @@ describe('new task', () => {
   test('Add a project is the last row of the projects', async () => {
     const { user } = renderApp('#new=p3');
     await user.click(await projectRow(/^Add a project/));
-    expect(await screen.findByRole('dialog', { name: 'Choose a project folder' })).toBeTruthy();
+    expect(await screen.findByRole('region', { name: 'Add a project' })).toBeTruthy();
   });
 
   test('Alt+N in the terminal stays with the shell', async () => {
@@ -423,15 +423,16 @@ describe('task lifecycle', () => {
     const { user } = renderApp('#task=t3');
     await waitFor(() => expect(header().textContent).toBe('Doctor: add terminal line'));
     const regenerate = () => suggestTitle(user);
-    const toast = (name: string) => screen.queryByRole('group', { name });
     await regenerate();
     // Nothing is said while the title is made.
-    expect(toast('Title updated')).toBeNull();
-    await waitFor(() => expect(toast('Title updated')?.textContent).toContain('Regenerated title'), { timeout: 3000 });
+    expect(screen.queryByText(/^Title updated/)).toBeNull();
+    // The new title stands where the old one was: only a screen reader is told.
+    const told = await screen.findByText('Title updated: Regenerated title', undefined, { timeout: 3000 });
+    expect(told.closest('output, [role=status]')).toBeTruthy();
     expect(header().textContent).toBe('Regenerated title');
     // The mock's model gives no title the second time, so the one the Thread has stays.
     await regenerate();
-    await waitFor(() => expect(toast('Title kept')?.textContent).toContain('Regenerated title'), { timeout: 3000 });
+    expect(await screen.findByText('Title kept: Regenerated title', undefined, { timeout: 3000 })).toBeTruthy();
     expect(header().textContent).toBe('Regenerated title');
   });
 
@@ -450,7 +451,7 @@ describe('task lifecycle', () => {
     await waitFor(() => expect(document.querySelector('[data-key="t3"]')).toBeNull());
     // Longer than the mock takes to make the title.
     await act(() => new Promise((done) => setTimeout(done, 1600)));
-    expect(screen.queryByRole('dialog', { name: /^Title/ })).toBeNull();
+    expect(screen.queryByText(/^Title (updated|kept)/)).toBeNull();
   });
 
   test('Suggest a title leaves title_pending to the stream: a reply that lands after the job ended does not undo it', async () => {
@@ -465,10 +466,7 @@ describe('task lifecycle', () => {
       return { ...s, title_pending: true, updated_at: '2999-01-01T00:00:00Z' };
     });
     await suggestTitle(user);
-    await waitFor(
-      () => expect(screen.queryByRole('group', { name: 'Title updated' })?.textContent).toContain('Regenerated title'),
-      { timeout: 4000 },
-    );
+    await screen.findByText('Title updated: Regenerated title', undefined, { timeout: 4000 });
     await user.click(await screen.findByRole('button', { name: 'Rename thread' }));
     await waitFor(() =>
       expect(screen.getByRole('button', { name: 'Suggest a title' }).getAttribute('aria-disabled')).toBeNull(),

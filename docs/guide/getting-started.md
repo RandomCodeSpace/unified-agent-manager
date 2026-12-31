@@ -138,6 +138,9 @@ Enter the access token. This browser stays signed in for 30 days.
 Too many wrong tokens block sign-in for up to ten minutes. Wait a few
 minutes, then try again.
 
+If UAM says that the token is not the one of the computer, run `uam web` there again and
+copy the token that it prints.
+
 ### Connect from Windows
 
 UAM listens only on its own machine. From another computer, use an SSH
@@ -171,7 +174,7 @@ See [[guide/copilot#GitHub Copilot sign-in]] for a token or a problem.
 A Project is one folder on the Linux machine.
 
 1. Close Settings. On the first page, choose **Open a project**.
-2. Select the folder of your repository. Choose **Continue**.
+2. Select the folder of your repository.
 3. Check the name. Choose **Add project**.
 
 To try UAM without a repository, choose **Start without a project**. UAM then

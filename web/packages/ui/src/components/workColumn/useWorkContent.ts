@@ -6,6 +6,7 @@ import type { Changes, GitLabPipelineState, Project, SessionDetail } from '../..
 import { backgroundCommands, commandRunning, workCount } from '../../lib/subagents';
 import { changedTurns } from '../../lib/todos';
 import { checksResult, evidenceResult, type useTurnEvidence } from '../Finish';
+import { scheduleCount } from '../Schedules';
 import { hasGitLab } from '../GitLabStrip';
 import type { WorkCounts } from '../StatusLine';
 import type { WorkFacts } from '../task/ThreadTabs';
@@ -60,12 +61,14 @@ export function useWorkContent({
         }
       : undefined,
     threads: threads?.length ? workCount(threads.map((t) => t.running)) : undefined,
+    schedules: scheduleCount(session.schedules, session.open),
     commands: commands.length ? workCount(commands.map(commandRunning)) : undefined,
     spec: spec ?? undefined,
     changes: totals ?? undefined,
     links: linksShown,
   };
   const any =
+    !!counts.schedules ||
     !!spec ||
     !!todos.view ||
     todoTurns.length > 0 ||
@@ -73,8 +76,10 @@ export function useWorkContent({
     !!totals ||
     !!session.computer ||
     linksShown;
-  const tab = useSame<WorkFacts | undefined>(any ? { todos: counts.todos } : undefined);
+  const usage = !!(session.usage || session.capabilities.usage_metrics || session.capabilities.usage);
+  const tab = useSame<WorkFacts | undefined>(any || usage ? { todos: counts.todos } : undefined);
   return {
+    usage,
     todos,
     spec,
     links,

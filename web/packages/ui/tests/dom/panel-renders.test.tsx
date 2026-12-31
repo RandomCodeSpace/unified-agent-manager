@@ -59,7 +59,8 @@ vi.mock('@nodaic/ui', async (original) => {
     ...actual,
     CodeFiles: (props: Parameters<typeof actual.CodeFiles>[0]) => {
       counted('lines');
-      for (const file of props.files) if ('hunks' in file) rowsOf.add(file.hunks);
+      const files = props.groups?.flatMap((group) => group.files) ?? props.files ?? [];
+      for (const file of files) if ('hunks' in file) rowsOf.add(file.hunks);
       return createElement(actual.CodeFiles, props);
     },
   };
@@ -95,8 +96,14 @@ async function twoTabs() {
   await openWhole(user, path);
   const file = await screen.findByRole('tabpanel', { name: 'Files' });
   await within(file).findByText(/^1 of \d/);
-  // The colours of the code come later, and draw it one time more.
-  await waitFor(() => expect(file.querySelector('.nd-listing-text > span[class]')).not.toBeNull());
+  // The colours of the code come later, and draw it again. It is at rest once nothing was drawn for ten frames.
+  await import('../../src/lib/highlight');
+  for (let still = 0, was = ''; still < 10;) {
+    await frame();
+    const now = JSON.stringify(drawn.count);
+    still = now === was ? still + 1 : 0;
+    was = now;
+  }
   mock.broadcast('item', {
     session_id: 't1',
     append: true,

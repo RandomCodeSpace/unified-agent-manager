@@ -5,7 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api, type AccountUsage, type Quota } from '../../src/api';
 import { AppProvider, type AppContextValue } from '../../src/components/common';
-import { UsageButton } from '../../src/components/UsageButton';
+import { UsageView } from './usage-view';
 import * as data from '../../src/mock/data';
 import { tokenPriceFixture, tokenUsageFixture } from '../../src/mock/token-usage';
 import { renderApp, sidebar } from './render';
@@ -36,7 +36,7 @@ describe('Usage', () => {
   const gauge = (quotas: Quota[]) => {
     render(
       <AppProvider value={{ meta: null } as AppContextValue} usage={{ quotas, stale: false } as AccountUsage}>
-        <UsageButton />
+        <UsageView />
       </AppProvider>,
     );
     return screen.getByRole('button', { name: /^Usage/ });
@@ -54,7 +54,7 @@ describe('Usage', () => {
     expect(tip.getByText('AI credits: 96% left')).toBeTruthy();
     expect(tip.getByText(/Resets in/)).toBeTruthy();
     await user.keyboard('{Enter}');
-    await screen.findByRole('dialog', { name: 'Usage' });
+    await screen.findByRole('region', { name: 'Usage' });
     await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
   });
 

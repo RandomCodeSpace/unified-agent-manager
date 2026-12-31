@@ -2,7 +2,7 @@
 // `Workspace`: beside the conversation, or over the page in a narrow window. The panel has four tabs above it (task/
 // ThreadTabs.tsx); the work column is the first of them while the panel has its place, and what the others show is in
 // task/ThreadPanel.tsx. Over the page there are no tabs: it shows one of them alone.
-import { Kbd, Separator, Workspace } from '@nodaic/ui';
+import { PaneFoot, Separator, Workspace } from '@nodaic/ui';
 import { Maximize2, Minimize2, X } from 'lucide-react';
 import {
   useCallback,
@@ -20,6 +20,7 @@ import { cn } from '../../lib/cn';
 import { movable } from '../../lib/movable';
 import { THREAD_ACTIONS } from '../../lib/overlays';
 import { Button } from '../ui/button';
+import { Contained } from '../VisualBoundary';
 import { PanelBar, PanelFrameContext, focusLost } from '../ui/side-panel';
 import type { WorkColumnPlace } from '../workColumn/useWorkColumn';
 import { NoWork } from './ThreadPanel';
@@ -45,19 +46,13 @@ function PanelEnd({
     <>
       {onExpand && (
         <Button
-          size={expanded ? 'md' : 'icon-md'}
+          size="icon-md"
           aria-label={expanded ? 'Show beside the thread, Esc' : 'Full width'}
           title={expanded ? 'Show beside the thread (Esc)' : 'Full width'}
           tone="neutral"
           onClick={() => onExpand(!expanded)}
         >
-          {expanded ? (
-            <>
-              <Minimize2 /> Show beside the thread <Kbd quiet>Esc</Kbd>
-            </>
-          ) : (
-            <Maximize2 />
-          )}
+          {expanded ? <Minimize2 /> : <Maximize2 />}
         </Button>
       )}
       {/* Esc shows a wide one beside the thread again, and does not close it. */}
@@ -99,6 +94,7 @@ function WorkBody({
         if (
           control &&
           e.currentTarget.contains(control) &&
+          !control.closest('[data-work-reader]') &&
           !control.matches('[aria-expanded], [aria-haspopup]:not([data-work-head])')
         )
           onLeave?.();
@@ -116,6 +112,7 @@ export function ThreadFrame({
   work,
   sections,
   tabs,
+  field,
   children,
 }: Readonly<{
   /** The panel is beside the conversation, not over the page. */
@@ -128,6 +125,8 @@ export function ThreadFrame({
   sections: ReactNode;
   /** The other tabs, of which one shows. */
   tabs: ReactNode;
+  /** The place of the message field at the foot of the panel, while that covers the conversation. */
+  field?: ReactNode;
   /** The conversation. */
   children: ReactNode;
 }>) {
@@ -168,11 +167,12 @@ export function ThreadFrame({
   const frame = useMemo(
     () => ({
       tabbed: inline,
+      field,
       end: (
         <PanelEnd close={closeLabel} closeRef={closeRef} onClose={close} expanded={expanded} onExpand={setExpanded} />
       ),
     }),
-    [inline, closeLabel, closeRef, close, expanded, setExpanded],
+    [inline, field, closeLabel, closeRef, close, expanded, setExpanded],
   );
   const header = useMemo(
     () =>
@@ -248,7 +248,8 @@ export function ThreadFrame({
         onClosed: c.dropClosed,
         header,
         tab: inline ? tabIds(rowId, shown).tab : undefined,
-        expanded,
+        // The list of threads stays beside it.
+        expanded: expanded && 'content',
         focusFallback: actions,
         content: (
           <PanelFrameContext value={frame}>
@@ -259,6 +260,8 @@ export function ThreadFrame({
             )}
             {inWork && (work ? <div ref={place} className="flex min-h-0 flex-1 flex-col" /> : <NoWork />)}
             {tabs}
+            {/* Changes has it beside its own buttons. */}
+            {field && shown !== 'changes' && <PaneFoot fills start={field} />}
           </PanelFrameContext>
         ),
       }}
@@ -276,7 +279,14 @@ export function ThreadFrame({
       </div>
       {(columnMounted || inWork) &&
         work &&
-        createPortal(<WorkBody onLeave={inline ? undefined : leaveWork}>{sections}</WorkBody>, host)}
+        createPortal(
+          <WorkBody onLeave={inline ? undefined : leaveWork}>
+            <Contained what="This list" of={id}>
+              {sections}
+            </Contained>
+          </WorkBody>,
+          host,
+        )}
     </Workspace>
   );
 }

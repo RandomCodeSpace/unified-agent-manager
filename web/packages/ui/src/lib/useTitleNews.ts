@@ -3,7 +3,7 @@ import { taskName, type SessionSummary } from '../api';
 import { usePage } from './page';
 
 /** What a finished Regenerate title did: `kept` when the job kept the title, `title` is the name the Thread shows. */
-export interface TitleToast {
+export interface TitleNews {
   id: string;
   kept: boolean;
   title: string;
@@ -25,30 +25,30 @@ const WATCH_MS = 120_000;
 const NONE: readonly SessionSummary[] = [];
 
 /**
- * The toast after Regenerate title. `start` watches a Thread before its request, and a second `start` for a Thread
+ * What Regenerate title did. `start` watches a Thread before its request, and a second `start` for a Thread
  * already watched changes nothing. The request's outcome calls `accepted` with the reply, or `rejected`. The watch ends
  * on the first summary, a frame or a snapshot, that has no `title_pending` and a `title_job` at least the reply's; the
- * toast then says what `title_kept` says. `title_job` is not persisted, so a lower one that is not the Thread's value
- * from before the click means the service restarted: the watch ends without a toast. The value from before the click
- * is a frame that has not caught up yet and is waited out. A watch still open after 2 minutes ends without a toast. A
- * Thread removed meanwhile gets no toast. `toasts` holds those not shown yet, the newest last; components/Toasts.tsx shows
- * them and gives them back to `told`, so that none comes again.
- * Another instance (`api`) clears the watches and the toasts, and a late outcome of a request to the old one does
+ * news then says what `title_kept` says. `title_job` is not persisted, so a lower one that is not the Thread's value
+ * from before the click means the service restarted: the watch ends without news. The value from before the click
+ * is a frame that has not caught up yet and is waited out. A watch still open after 2 minutes ends without news. A
+ * Thread removed meanwhile gives no news. `news` holds those not told yet, the newest last; `told` takes them
+ * back, so that none comes again.
+ * Another instance (`api`) clears the watches and the news, and a late outcome of a request to the old one does
  * nothing. `watched` holds the Threads watched, whose Regenerate title waits.
  */
-export function useTitleToast(api: unknown) {
+export function useTitleNews(api: unknown) {
   const [instance, setInstance] = useState(api);
   const [watched, setWatched] = useState<Readonly<Record<string, Watch>>>({});
-  const [toasts, setToasts] = useState<readonly TitleToast[]>([]);
+  const [news, setNews] = useState<readonly TitleNews[]>([]);
   const sessions = usePage((s) => (Object.keys(watched).length ? s.sessions : NONE));
   if (api !== instance) {
     setInstance(api);
     setWatched({});
-    setToasts([]);
+    setNews([]);
   }
 
   let next = watched;
-  const done: TitleToast[] = [];
+  const done: TitleNews[] = [];
   for (const [id, w] of api === instance ? Object.entries(watched) : []) {
     const s = sessions.find((x) => x.id === id);
     const job = s?.title_job ?? 0;
@@ -58,7 +58,7 @@ export function useTitleToast(api: unknown) {
     if (s && w.job !== undefined && job >= w.job) done.push({ id, kept: !!s.title_kept, title: taskName(s) });
   }
   if (next !== watched) setWatched(next);
-  if (done.length) setToasts([...toasts, ...done]);
+  if (done.length) setNews([...news, ...done]);
 
   // The 2-minute bounds of this instance's watches, cleared on unmount and on another instance.
   const bounds = useRef(new Set<ReturnType<typeof setTimeout>>());
@@ -93,8 +93,8 @@ export function useTitleToast(api: unknown) {
     };
   }, []);
   const told = useCallback(
-    (shown: readonly TitleToast[]) => setToasts((now) => now.filter((t) => !shown.includes(t))),
+    (shown: readonly TitleNews[]) => setNews((now) => now.filter((t) => !shown.includes(t))),
     [],
   );
-  return { toasts, told, start, watched };
+  return { news, told, start, watched };
 }

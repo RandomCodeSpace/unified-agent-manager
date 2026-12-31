@@ -6,7 +6,7 @@ import { setViewing, startNotifications } from './notify';
 export function useNotifications(
   auth: Auth,
   selectedId: string | null,
-  /** Something else has the page: Settings, Routines, the search, or a provider signed in as another account. */
+  /** Something else has the page: a view over the thread, the search, or a provider signed in as another account. */
   covered: boolean,
 ) {
   useEffect(() => {

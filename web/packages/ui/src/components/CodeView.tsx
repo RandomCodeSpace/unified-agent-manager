@@ -131,6 +131,7 @@ export function CodeView({
       memory={placeName(place)}
       onScroll={(e) => markPlace(place, { top: e.currentTarget.scrollTop })}
       control={view}
+      search="keys"
     />
   );
 }

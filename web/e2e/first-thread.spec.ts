@@ -36,11 +36,7 @@ test('a Project picked before the provider list has loaded opens its draft once 
   await expect(page.getByText(/^Could not start a thread/)).toHaveCount(0);
 });
 
-test('a Project added with the folder picker gets its first Thread on the first Send', async ({
-  page,
-  workdir,
-  model,
-}) => {
+test('a Project added by its folder gets its first Thread on the first Send', async ({ page, workdir, model }) => {
   const name = path.basename(workdir);
   fs.writeFileSync(path.join(workdir, 'logo.svg'), projectLogo);
   const suggestions: string[] = [];
@@ -52,18 +48,17 @@ test('a Project added with the folder picker gets its first Thread on the first 
     .title('first message here', 'Mock title for the first thread');
 
   await openHome(page);
-  const picker = await openAddProject(page);
-  await picker.getByRole('textbox', { name: 'Folder path' }).fill(path.dirname(workdir));
-  await picker.getByRole('button', { name: 'Open folder path' }).click();
-  await picker
+  const add = await openAddProject(page);
+  await add.getByRole('textbox', { name: 'Folder path' }).fill(path.dirname(workdir));
+  await expect(add.getByRole('button', { name: 'Add project' })).toBeDisabled();
+  await add.getByRole('button', { name: 'Open', exact: true }).click();
+  await add
     .getByRole('listbox', { name: 'Folders' })
-    .getByRole('option', { name: `${name} git` })
+    .getByRole('option', { name: `${name} git repository` })
     .click();
-  await picker.getByRole('button', { name: 'Continue' }).click();
-  const review = page.getByRole('dialog', { name: 'Add a project' });
-  await expect(review.getByRole('heading', { name: `Ready to add ${name}?` })).toBeVisible();
-  await review.getByRole('button', { name: 'Add project' }).click();
-  await expect(review).toBeHidden();
+  await expect(add.getByRole('textbox', { name: 'Name' })).toHaveAttribute('placeholder', name);
+  await add.getByRole('button', { name: 'Add project' }).click();
+  await expect(add).toBeHidden();
 
   await newThread(page, { id: '', name, dir: workdir });
   const rows = page.getByRole('list', { name: 'Unsettled threads', exact: true }).getByRole('listitem');

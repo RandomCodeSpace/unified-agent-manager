@@ -8,6 +8,7 @@ import { cn } from '../../lib/cn';
 import { sameList, type StepContext } from '../../lib/transcript/turns';
 import { AsideChip, useTurnHasAsides } from '../AskAside';
 import { SessionContext, clockTime, dateTime, useMedia } from '../common';
+import { plainText } from '../../lib/undrawn';
 import { Contained } from '../VisualBoundary';
 import { ActionItems } from '../ui/actions';
 
@@ -43,7 +44,7 @@ export function useSameList<T>(list: T[]): T[] {
 /** One transcript entry that fails alone; it draws again when the entry changes. */
 export function contained(entry: { id: string }, node: ReactNode): ReactNode {
   return (
-    <Contained key={entry.id} what="This message" of={entry}>
+    <Contained key={entry.id} what="This part" of={entry} text={() => plainText([entry])}>
       {node}
     </Contained>
   );

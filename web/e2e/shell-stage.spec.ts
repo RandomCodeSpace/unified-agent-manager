@@ -4,6 +4,7 @@ import {
   conversation,
   expect,
   newThread,
+  openHome,
   send,
   startThread,
   test,
@@ -307,7 +308,7 @@ test('Rename opens with the generated title, and saving it unchanged leaves it a
   expect(await uam.api('GET', `/api/sessions/${id}`)).toMatchObject({ name: '', title: 'Generated name' });
 });
 
-test('Archive and Settle with nothing unsaved ask nothing: a line offers Undo, also on a phone, and it waits under the open sidebar of a narrow window', async ({
+test('Archive and Settle with nothing unsaved ask nothing: Undo stands above the message field, and in the place of a row, also on a phone', async ({
   page,
   project,
   model,
@@ -315,15 +316,12 @@ test('Archive and Settle with nothing unsaved ask nothing: a line offers Undo, a
   model.title('put me away', 'Away thread').reply('put me away', 'Ready to go.');
   await startThread(page, project, 'put me away');
   await expect(threadState(page, 'Finished')).toBeVisible();
-  // The line that offers Undo is a short message at the top of the page: its title says what happened.
-  const line = page.getByRole('dialog', { name: /^(Settled|Archived)$/ });
+  const line = page.getByRole('button', { name: 'Undo: Archived' });
   await (await menu(page)).getByRole('menuitem', { name: 'Archive' }).click();
-  await expect(line).toHaveAccessibleName('Archived');
-  await expect(line.getByText('Archived', { exact: true })).toBeVisible();
-  await expect(line.getByRole('button', { name: 'Undo', exact: true })).toBeVisible();
+  await expect(line).toBeVisible();
   await expect(page.getByRole('alertdialog')).toHaveCount(0);
   await expect(page.getByRole('textbox', { name: 'Message' })).toHaveCount(0);
-  await line.getByRole('button', { name: 'Undo' }).click();
+  await line.click();
   await expect(row(page, project, 'Away thread', 'Finished')).toBeVisible();
   await expect(page.getByRole('textbox', { name: 'Message' })).toBeVisible();
   await expect(line).toHaveCount(0);
@@ -334,28 +332,45 @@ test('Archive and Settle with nothing unsaved ask nothing: a line offers Undo, a
     .getByRole('button', { name: rowName({ title: 'Away thread', state: 'Finished' }) })
     .click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Settle', exact: true }).click();
-  await expect(line).toBeInViewport();
-  const undo = line.getByRole('button', { name: 'Undo' });
+  const undo = threadList(page).getByRole('button', { name: 'Undo: Away thread, Settled' });
+  await expect(undo).toBeInViewport({ ratio: 1 });
   const box = (await undo.boundingBox())!;
   expect(box.x + box.width).toBeLessThanOrEqual(390);
   await undo.click();
-  await expect(page.getByRole('textbox', { name: 'Message' })).toBeVisible();
+  await expect(
+    threadList(page).getByRole('button', { name: rowName({ title: 'Away thread', state: 'Finished' }) }),
+  ).toBeVisible();
+  await expect(undo).toHaveCount(0);
+});
 
+test('Undo has the place of the row: it takes the focus, and no row moves while the pointer is over the list', async ({
+  page,
+  project,
+  model,
+}) => {
+  model.title('the lower one', 'Lower thread').reply('the lower one', 'Ready to go.');
+  model.title('the upper one', 'Upper thread').reply('the upper one', 'Ready to go.');
+  await startThread(page, project, 'the lower one');
+  await expect(threadState(page, 'Finished')).toBeVisible();
+  await startThread(page, project, 'the upper one');
+  await expect(threadState(page, 'Finished')).toBeVisible();
+  await openHome(page);
   await page.clock.install();
-  // Between a phone and 760 px the opened sidebar lies over the page, and part of the line.
-  await page.setViewportSize({ width: 700, height: 844 });
-  await page.getByRole('button', { name: 'Show sidebar' }).click();
-  await (await settleOf(unsettled(page).getByRole('button', { name: rowName({ title: 'Away thread' }) }))).click();
-  await expect(line).toBeVisible();
-  // The pointer is away from the line, so only what covers it can hold it.
-  await page.mouse.move(690, 830);
-  await page.clock.fastForward('00:20');
-  await expect(line).toBeVisible();
-  await page.keyboard.press('Escape');
-  await expect(page.getByRole('button', { name: 'Show sidebar' })).toBeVisible();
-  // Seen, it goes by itself.
-  await page.clock.fastForward('00:06');
-  await expect(line).toHaveCount(0);
+  const lower = row(page, project, 'Lower thread', 'Finished');
+  const place = async () => (await lower.boundingBox())!.y;
+  await (await settleOf(row(page, project, 'Upper thread', 'Finished'))).click();
+  const undo = page.getByRole('button', { name: 'Undo: Upper thread, Settled' });
+  await expect(undo).toBeFocused();
+  const before = await place();
+  // Much longer than it stays by itself.
+  await page.clock.runFor(20_000);
+  await expect(undo).toBeVisible();
+  expect(await place()).toBe(before);
+  // The pointer leaves the list, which has the width of the page: the row below takes the place.
+  await page.mouse.move(640, 20);
+  await page.clock.runFor(1000);
+  await expect(undo).toHaveCount(0);
+  await expect.poll(place).toBeLessThan(before);
 });
 
 test('an Undo that fails keeps its line for another try; one that cannot pin again brings the Thread back and says so', async ({
@@ -369,7 +384,7 @@ test('an Undo that fails keeps its line for another try; one that cannot pin aga
   await (await menu(page)).getByRole('menuitem', { name: 'Pin', exact: true }).click();
   await expect(page.getByRole('list', { name: 'Pinned', exact: true })).toBeVisible();
   await (await menu(page)).getByRole('menuitem', { name: 'Archive' }).click();
-  const line = page.getByRole('dialog', { name: 'Archived' });
+  const line = page.getByRole('button', { name: 'Undo: Archived' });
   const refuse = (action: string) =>
     page.route(
       `**/api/sessions/*/${action}`,
@@ -377,13 +392,13 @@ test('an Undo that fails keeps its line for another try; one that cannot pin aga
       { times: 1 },
     );
   await refuse('unarchive');
-  await line.getByRole('button', { name: 'Undo' }).click();
+  await line.click();
   await expect(page.getByRole('alert')).toContainText('Could not bring the thread back: the disk is full');
   await expect(line).toBeVisible();
 
   await refuse('pin');
   await freshPointer(page);
-  await line.getByRole('button', { name: 'Undo' }).click();
+  await line.click();
   await expect(page.getByRole('alert')).toContainText('The thread is back. It was not pinned again: the disk is full');
   await expect(row(page, project, 'Back thread', 'Finished')).toBeVisible();
   await expect(line).toHaveCount(0);

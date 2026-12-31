@@ -16,25 +16,29 @@ export const conversation = () => {
 };
 
 /**
- * Focus around Settings and Routines, the views that open over the Thread: `noteOpener` remembers what opened one,
+ * Focus around Settings, Routines and the page of a Project, the views that open over the Thread: `noteOpener` remembers what opened one,
  * and `closeView` (their ×, or Esc) closes it and gives that element focus back once the view has left the screen.
  */
 export function useViewFocus({
   viewOpen,
   viewShown,
   pushView: pushViewRef,
+  setUsageOpen,
   setSettingsOpen,
   setRoutinesFor,
+  setProjectPage,
 }: {
   viewOpen: boolean;
   /** The same, as of the last commit. */
   viewShown: RefObject<boolean>;
   /** Set by a move between views (see useHashRoute). */
   pushView: RefObject<boolean>;
+  setUsageOpen: Dispatch<SetStateAction<boolean>>;
   setSettingsOpen: Dispatch<SetStateAction<boolean>>;
   setRoutinesFor: Dispatch<SetStateAction<string | null>>;
+  setProjectPage: Dispatch<SetStateAction<string | null>>;
 }) {
-  // What opened Settings or Routines: closing the view gives it focus back.
+  // What opened the view: closing the view gives it focus back.
   const opener = useRef<HTMLElement | null>(null);
   const noteOpener = useCallback(
     (el = document.activeElement) => {
@@ -47,17 +51,19 @@ export function useViewFocus({
   );
   // What gets focus back once a closed view has left the screen (undefined: no close pending).
   const restoreTo = useRef<HTMLElement | null | undefined>(undefined);
-  /** Closes Settings or Routines (their ×, or Esc): focus goes back to what opened the view, or to the Task's conversation once that is gone. */
+  /** Closes the view (its ×, or Esc): focus goes back to what opened the view, or to the Task's conversation once that is gone. */
   const closeView = useCallback(() => {
     pushViewRef.current = true;
     // A second Esc before the close commits keeps the first one's target.
     restoreTo.current ??= opener.current;
     opener.current = null;
     startTransition(() => {
+      setUsageOpen(false);
       setSettingsOpen(false);
       setRoutinesFor(null);
+      setProjectPage(null);
     });
-  }, [pushViewRef, setSettingsOpen, setRoutinesFor]);
+  }, [pushViewRef, setUsageOpen, setSettingsOpen, setRoutinesFor, setProjectPage]);
   // After the close commits: until then the Thread is still inert under the view.
   useEffect(() => {
     if (viewOpen || restoreTo.current === undefined) return;
@@ -69,7 +75,7 @@ export function useViewFocus({
     // An opener that cannot take focus (gone, inert, in the closed drawer) gives way to the conversation.
     if (!back || document.activeElement !== back) conversation()?.focus();
   }, [viewOpen]);
-  // Esc closes Settings or Routines, like their ×; not while typing, in the terminal, or with a popup open (it closes that).
+  // Esc closes the view, like its ×; not while typing, in the terminal, or with a popup open (it closes that).
   useEffect(() => {
     if (!viewOpen) return;
     const onKey = (e: KeyboardEvent) => {

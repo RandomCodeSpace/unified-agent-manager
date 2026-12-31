@@ -251,6 +251,6 @@ test.describe('on a phone', () => {
 
     await actions(page).tap();
     await menu.getByRole('menuitem', { name: 'Project settings…' }).tap();
-    await expect(page.getByRole('dialog', { name: /Edit project/ })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Edit project', exact: true })).toBeVisible();
   });
 });

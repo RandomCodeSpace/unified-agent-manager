@@ -257,7 +257,7 @@ test('a comment outlives new versions of its file: the box keeps the reader in i
   );
   expect(document.activeElement).toBe(screen.getByRole('textbox'));
   // It stands at the head of its file, before the lines.
-  const first = document.querySelector('[data-nd-file="src/zed.ts"] .nd-listing-line')!;
+  const first = document.querySelector('[data-nd-file$="src/zed.ts"] .nd-listing-line')!;
   expect(screen.getByRole('textbox').compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   await user.keyboard('{End}?');
   become('4');

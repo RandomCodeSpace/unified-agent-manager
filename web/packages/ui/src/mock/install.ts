@@ -49,6 +49,7 @@ import { mockHealth, mockReport } from './health';
 import { mockAlerts } from './alerts';
 import { mockBrowser } from './browser';
 import { mockComputer } from './computer';
+import { messagesMock } from './messages';
 import { mcpMock } from './mcp';
 import { terminalMock } from './terminal';
 import { assistMock } from './assist';
@@ -269,6 +270,9 @@ awk -F';' '{ split($2, w, " "); n[w[1]]++ } END { for (k in n) print n[k], k }' 
 
 Want me to remove them from \`.zshrc\`?`;
 
+/** The names in the archive folder of the folder tree: many, and some of them long. */
+const oldFolder = (i: number) =>
+  `${2018 + (i % 8)}-${String(i).padStart(3, '0')}-${i % 25 ? 'site' : 'a-website-with-a-very-long-name-that-does-not-fit-on-one-line-of-a-narrow-window-or-of-a-phone'}`;
 const now = () => new Date().toISOString();
 let counter = 1000;
 const nextId = (prefix: string) => `${prefix}${++counter}`;
@@ -444,6 +448,7 @@ export function install(): {
   if (perf > 0) st.tasks.push(perfTask(st.projects.find((p) => p.id === 'p1')!.dir, perf));
   const many = Number(new URLSearchParams(window.location.search).get('threads')) || 0;
   if (many > 0) st.tasks.push(...manyTasks(st.projects.find((p) => p.id === 'p1')!.dir, many));
+  const messages = messagesMock(new URLSearchParams(window.location.search), () => st.tasks);
   // Background AI: today's limit (40 here) is reached, so Settings shows the paused notice.
   st.settings.utility_daily_limit = 40;
   const utility = seedUtility(40);
@@ -1006,6 +1011,8 @@ export function install(): {
       sources.add(src);
       const t = src.session ? find(src.session) : undefined;
       if (src.session && !t) {
+        // The service answers 404, and the browser does not try again.
+        src.readyState = FakeEventSource.CLOSED;
         src.onerror?.(new Event('error'));
         return () => sources.delete(src);
       }
@@ -1059,12 +1066,9 @@ export function install(): {
           model_calls: modelCalls(),
           doing: doing(),
           next_runs: routines.nextRuns(),
-          disk_low:
-            new URLSearchParams(window.location.search).get('disk') === 'low'
-              ? { state: 'look', free_bytes: 1.9 * 1024 ** 3, of: 'worktrees' }
-              : undefined,
           sessions: st.tasks.map(summary),
           session: t ? detail(t) : null,
+          disk_low: messages.diskLow,
         });
       if (slow) later(emitSnapshot, slow);
       else emitSnapshot();
@@ -1215,7 +1219,9 @@ export function install(): {
     `${HOME}/.config`,
     `${HOME}/.cache`,
     `${HOME}/projects/unified-agent-manager/.git`,
+    ...Array.from({ length: 200 }, (_, i) => `${HOME}/projects/archive/${oldFolder(i)}`),
   ]);
+  const access = new Map<string, string[]>([['projects/p3', [`${HOME}/shared/assets`]]]);
   const gitFolders = new Set(st.meta.recent_workdirs);
   const parentDir = (p: string) => (p === '/' ? undefined : p.slice(0, p.lastIndexOf('/')) || '/');
   const cleanDir = (p: string) =>
@@ -1258,7 +1264,12 @@ export function install(): {
     const m = (re: RegExp) => path.match(re);
     let r: RegExpMatchArray | null;
 
-    if (path === '/api/auth') return json(200, { authenticated: true, required: false });
+    if (path === '/api/auth') return json(200, { authenticated: !messages.signedOut, required: messages.signedOut });
+    if (path === '/api/login') {
+      if (body.token !== 'right') return fail(401, 'invalid access token');
+      messages.signedOut = false;
+      return json(200, {});
+    }
     if (path === '/api/logout') return json(204);
     if (path === '/api/meta') return json(200, { ...st.meta, disk: worktrees.disk });
     if (path === '/api/health') return json(200, mockHealth());
@@ -1862,7 +1873,7 @@ export function install(): {
       const p = st.projects.find((x) => x.id === decodeURIComponent(r![1]));
       if (!p) return fail(404, 'project not found');
       if (p.badge.image) return json(200, { icon: p.badge.icon ?? '', image: p.badge.image, local: true });
-      const icon = body.exclude === '🚀' ? '📦' : '🚀';
+      const icon = body.exclude === 'rocket' ? 'package' : 'rocket';
       if (body.assign && !p.badge.icon) {
         p.badge = { ...p.badge, icon };
         broadcast('project', { project: p });
@@ -1950,6 +1961,22 @@ export function install(): {
     // Recorded CLI conversations that are not Tasks yet; importing one makes it a completed Task with its history.
     const notLinked = (p: Project) =>
       (st.previous[p.id] ?? []).filter((s) => !st.tasks.some((t) => t.conversation_id === s.conversation_id));
+    if ((r = m(/^\/api\/((projects|sessions)\/([^/]+))\/directories$/))) {
+      const [, key, scope, id] = r;
+      const dirs = access.get(key) ?? [];
+      if (method === 'POST') {
+        const dir = String(body.dir ?? '');
+        if (!dir.startsWith('/')) return fail(400, 'dir must be an absolute path');
+        const next = dirs.filter((d) => d !== dir);
+        access.set(key, body.action === 'grant' ? [...next, dir] : next);
+        return json(200, { directories: access.get(key) });
+      }
+      const of = scope === 'sessions' && st.tasks.find((t) => t.id === id)?.project_id;
+      return json(200, {
+        directories: dirs,
+        ...(of ? { project_id: of, project_directories: access.get(`projects/${of}`) ?? [] } : {}),
+      });
+    }
     if ((r = m(/^\/api\/projects\/([^/]+)\/previous$/)) && method === 'GET') {
       const p = st.projects.find((x) => x.id === decodeURIComponent(r![1]));
       return p ? json(200, notLinked(p)) : fail(404, 'project not found');

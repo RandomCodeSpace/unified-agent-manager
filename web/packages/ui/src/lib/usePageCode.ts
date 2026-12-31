@@ -8,7 +8,7 @@ import { codeHere, useDropWaiting, useThreadViews } from './useThreadViews';
 import { agentOf, type ViewState } from './useViewState';
 
 export function usePageCode({
-  view: { newTask, agentView, settingsOpen, routinesFor },
+  view: { newTask, agentView, settingsOpen, routinesFor, projectPage },
   threadDialogs: { question, tryModel, unsaved, shipConfirm, dropThreadDialogs },
   onCodeLost,
 }: {
@@ -42,7 +42,7 @@ export function usePageCode({
   useDropWaiting({
     waits: dialogWaits,
     here: !!views,
-    place: `${selectedId ?? newTask?.projectId ?? hashNewTask()} ${agentOf({ agentView }, selectedId)} ${settingsOpen} ${routinesFor}`,
+    place: `${selectedId ?? newTask?.projectId ?? hashNewTask()} ${agentOf({ agentView }, selectedId)} ${settingsOpen} ${routinesFor} ${projectPage}`,
     drop: dropThreadDialogs,
   });
   return { views, viewsFailed, retryViews, dropDialogs: dropThreadDialogs };

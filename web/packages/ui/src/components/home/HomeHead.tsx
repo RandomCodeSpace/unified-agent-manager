@@ -1,12 +1,10 @@
 // The head of Home: the projects that the list has, its title, and what can be done with the list as a whole.
-import { Row, RowList } from '@nodaic/ui';
-import { CheckCheck, ChevronDown, Clock, Layers, SquarePen, TriangleAlert } from 'lucide-react';
+import { ChevronDown, Layers, SquarePen } from 'lucide-react';
 import { useMemo, useState, type ReactNode } from 'react';
 import { useApi } from '../../ApiContext';
 import { describeError, type SessionSummary } from '../../api';
-import { usePage } from '../../lib/page';
 import { endedUnread, needsYouNow } from '../../lib/tasks';
-import { sizeText } from '../../lib/worktrees';
+import { HomeNotices } from '../app/PageNotices';
 import { ProjectBadge } from '../common/status';
 import type { WorkspaceActions } from '../sidebar/controls';
 import type { ThreadList } from '../sidebar/useThreadList';
@@ -80,20 +78,14 @@ export function ProjectMenu({
           onPick={(id) => then(() => onFilter(id))}
           onEdit={(p) => then(() => onEditProject(p))}
           onRoutines={(p) => then(() => onRoutines(p))}
-          narrow={!!narrow}
+          narrow={
+            narrow && {
+              ended: narrow.ended,
+              markRead: () => then(narrow.markRead),
+              onAllRoutines: () => then(narrow.onAllRoutines),
+            }
+          }
         />
-      )}
-      {narrow && (
-        <RowList label="More">
-          {narrow.ended > 0 && (
-            <Row mark={<CheckCheck />} onClick={() => then(narrow.markRead)}>
-              Mark {narrow.ended} as read
-            </Row>
-          )}
-          <Row mark={<Clock />} onClick={() => then(narrow.onAllRoutines)}>
-            Routines
-          </Row>
-        </RowList>
       )}
     </ButtonPopover>
   );
@@ -120,14 +112,27 @@ export function HomeHead({
           )}
         </h1>
       </div>
+      <HomeNotices />
       {children}
     </header>
   );
 }
 
-/** Beside the title: a disk that is almost full, what waits in other projects, Mark as read and New thread. */
+/** On a narrow page the counts have the place of the title, which only a screen reader is told. */
+export function NarrowHead({ title, count }: Readonly<{ title: string; count?: number }>) {
+  return (
+    <>
+      <div className="flex flex-col gap-1.5 px-4.5 pb-1.5 empty:hidden">
+        <HomeNotices />
+      </div>
+      <h1 className="sr-only">{count === undefined ? title : `${title} ${count}`}</h1>
+    </>
+  );
+}
+
+/** Beside the title: what waits in other projects, Mark as read and New thread. */
 export function HomeTools({
-  actions: { only, onOnly, onFilter, onSettings, onNewTask },
+  actions: { only, onOnly, onFilter, onNewTask },
   list: { sessions, chosen, projectOf },
   read: { ended, markRead },
   start,
@@ -138,22 +143,11 @@ export function HomeTools({
   /** Whether New thread can be pressed; none where it stands on the page itself. */
   start: boolean | undefined;
 }>) {
-  const diskLow = usePage((s) => (s.loaded ? s.diskLow : undefined));
-  const cache = diskLow?.of === 'settings';
   const elsewhere = chosen
     ? sessions.filter((s) => s.project_id !== chosen.id && projectOf.has(s.project_id) && needsYouNow(s)).length
     : 0;
   return (
     <>
-      {diskLow && (
-        <span className="flex items-center gap-2 text-caption text-warning">
-          <TriangleAlert aria-hidden="true" className="size-4" />
-          {diskLow.state === 'broken' ? 'Almost no disk space' : 'Disk space low'}: {sizeText(diskLow.free_bytes)} free
-          <Button size="sm" variant="secondary" onClick={() => onSettings({ page: cache ? 'health' : 'worktrees' })}>
-            {cache ? 'Open Health' : 'Remove old worktrees'}
-          </Button>
-        </span>
-      )}
       {elsewhere > 0 && (
         <Button
           size="sm"

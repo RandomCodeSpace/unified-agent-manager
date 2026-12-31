@@ -7,7 +7,7 @@ import { readOnly, type Project, type SessionSummary } from '../../api';
 import { cn } from '../../lib/cn';
 import { usePage } from '../../lib/page';
 import { plural } from '../../lib/plural';
-import { PaneContext } from '../../lib/shownPane';
+import { PaneContext, usePane } from '../../lib/shownPane';
 import { canSettle, isWorkingThread, needsYouCount } from '../../lib/tasks';
 import { flipShelf, useShelves } from '../../lib/useShelves';
 import { BAR_ROW, Dot } from '../common/status';
@@ -198,10 +198,11 @@ const SidebarFoot = memo(function SidebarFoot({
   version,
 }: Readonly<{ actions: WorkspaceActions; version: string | undefined }>) {
   const { connection } = useContext(PaneContext);
+  const listShown = usePane((pane) => pane.listShown);
   return (
     <>
       {/* Only where the sidebar covers the main pane's banner; side by side, that banner says it once. */}
-      {connection !== 'connected' && (
+      {connection !== 'connected' && !listShown && (
         <Note
           role="status"
           tone={connection === 'offline' ? 'danger' : 'warning'}
@@ -218,7 +219,7 @@ const SidebarFoot = memo(function SidebarFoot({
         <Separator strong className="mx-1 mb-1" />
         <div className="flex min-w-0 items-center gap-0.5 pointer-coarse:gap-2">
           <SettingsButton actions={actions} />
-          <UsageButton side="top" onAddPrices={() => actions.onSettings('token-prices')} />
+          <UsageButton side="top" />
           {version && <VersionMeta version={version} />}
           {connection === 'connected' && <output className="sr-only">{CONNECTION_TEXT.connected}</output>}
         </div>

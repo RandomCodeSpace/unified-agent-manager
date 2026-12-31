@@ -12,6 +12,7 @@ import {
   threadState,
   type Model,
   type Project,
+  closePanel,
 } from './harness';
 import { offsetOf, yolo } from './transcript-helpers';
 
@@ -77,9 +78,9 @@ test('the work column comes with the first change; its header button closes it f
   // A file opens its change in the column's place; closing it brings the column back.
   await changes.getByRole('button', { name: /^b\.txt/ }).click();
   const panel = page.getByRole('complementary', { name: 'Changes', exact: true });
-  await expect(panel.getByRole('region', { name: 'b.txt', exact: true })).toBeVisible();
+  await expect(panel.getByRole('group', { name: 'b.txt', exact: true })).toBeVisible();
   await expect(conv.getByText('Wrote both notes.')).toBeVisible();
-  await page.getByRole('button', { name: 'Close changes' }).click();
+  await closePanel(page);
   await expect(panel).toHaveCount(0);
   await expect(changes).toBeVisible();
 

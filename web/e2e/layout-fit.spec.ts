@@ -8,7 +8,6 @@ import {
   conversation,
   expect,
   filterProject,
-  opened,
   openHome,
   openProjects,
   send,
@@ -343,16 +342,20 @@ test('a phone has Home whole: each control in the first two lines and each row i
   await filterProject(page, 'All projects');
 });
 
-test('the Usage footer controls are 24px tall to a pointer at 1024x600', async ({ page }) => {
+test('the Usage controls are 24px tall to a pointer at 1024x600', async ({ page }) => {
   await page.setViewportSize({ width: 1024, height: 600 });
   await openHome(page);
   await usageButton(page).click();
-  const dialog = page.getByRole('dialog', { name: 'Usage' });
-  await opened(dialog);
-  const estimates = dialog.getByRole('button', { name: 'Estimates' });
-  expect((await hitSpan(estimates)).height).toBeGreaterThanOrEqual(24);
-  const add = dialog.getByRole('link', { name: 'Add prices' });
-  if (await add.count()) expect((await hitSpan(add)).height).toBeGreaterThanOrEqual(24);
+  const dialog = page.getByRole('region', { name: 'Usage' });
+  await expect(dialog).toBeVisible();
+  for (const action of [
+    dialog.getByRole('radio', { name: 'Lifetime' }),
+    dialog.getByRole('button', { name: 'Close usage' }),
+  ])
+    expect((await hitSpan(action)).height).toBeGreaterThanOrEqual(24);
+  const add = dialog.getByRole('link', { name: 'token prices' });
+  await expect(add).toBeVisible();
+  expect((await hitSpan(add)).height).toBeGreaterThanOrEqual(24);
 });
 
 test('the open Usage reader adds no page height on a short window, where its own list scrolls (R-134)', async ({
@@ -362,7 +365,7 @@ test('the open Usage reader adds no page height on a short window, where its own
   for (const height of [600, 400]) {
     await page.setViewportSize({ width: 1024, height });
     await usageButton(page).click();
-    const dialog = page.getByRole('dialog', { name: 'Usage' });
+    const dialog = page.getByRole('region', { name: 'Usage' });
     await expect(dialog).toBeVisible();
     await expect
       .poll(() => page.evaluate(() => document.documentElement.scrollHeight - document.documentElement.clientHeight))

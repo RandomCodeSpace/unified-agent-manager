@@ -48,7 +48,8 @@ export interface TaskActions {
   /** Turns the settle suggestion on or off for one Thread; absent where the instance cannot. */
   settleSuggestions?: (id: string, on: boolean) => void;
   /** Opens the settings of the Thread's Project (Edit project); absent where the instance cannot. */
-  editProject?: (projectId: string) => void;
+  /** `opener` gets the focus back, when the pressed row of a menu is gone by then. */
+  editProject?: (projectId: string, opener?: Element | null) => void;
   reopen: (id: string) => void;
   /** Asks to ship a Thread (ShipDialog), and ends a Ship; absent where the instance cannot. */
   ship?: (id: string) => void;

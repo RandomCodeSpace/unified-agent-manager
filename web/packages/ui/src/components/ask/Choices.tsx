@@ -4,8 +4,8 @@ import type { KeyboardEvent, MouseEvent } from 'react';
 import { choiceParts } from '../../lib/answer';
 import { CodeText } from '../transcript/question';
 
-/** Enter on a choice sends the form through its button for that, as the browser does from a radio button. */
-function submitForm(event: KeyboardEvent<HTMLElement>) {
+/** Enter on a choice or in a line of text sends the form through its button for that, as the browser does. */
+export function submitForm(event: KeyboardEvent<HTMLElement>) {
   const form = event.currentTarget.closest('form');
   const button = form?.querySelector<HTMLButtonElement>('[type="submit"]');
   if (button) button.click();

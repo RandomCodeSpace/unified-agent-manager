@@ -9,6 +9,7 @@ import {
   useEffect,
   useLayoutEffect,
   useState,
+  type ComponentProps,
   type ReactNode,
   type RefObject,
 } from 'react';
@@ -22,22 +23,40 @@ import { PaneContext, usePane } from '../lib/shownPane';
 import { useChosenFocus } from '../lib/useChosenFocus';
 import type { useLiveThreads } from '../lib/useLiveThreads';
 import { agentOf, type ViewState } from '../lib/useViewState';
-import { Visit } from '../lib/visit';
+import { useVisit, Visit } from '../lib/visit';
 import { pageOfThread } from '../state/pageStore';
 import { DetailsProvider } from './Details';
 import { Task } from './Task';
 import { ViewLoading } from './Panes';
-import { Contained } from './VisualBoundary';
+import { Contained, VisualBoundary } from './VisualBoundary';
+import { lazyAgain } from '../lib/lazyAgain';
+
+const PlainTask = lazyAgain(() => import('./task/PlainTask').then((m) => ({ default: m.PlainTask })));
 
 /** Shows nothing: after the thread it is beside, the message box is there to take the focus. */
-function Opened(chosen: Parameters<typeof useChosenFocus>[0]) {
-  const { id, here } = chosen;
-  useChosenFocus(chosen);
+function Opened({
+  focusTask,
+  choice,
+}: Readonly<{
+  /** The Thread whose message box takes the focus once it is on screen. */
+  focusTask: RefObject<string | null>;
+  /** Counts the choices of a thread. The page of a thread that is behind another one stands still, and does not tell it. */
+  choice: number;
+}>) {
+  const shown = usePane((pane) => pane.shown);
+  const here = usePage((s) => !!shown && shown === s.detail);
+  const id = shown?.id;
+  useChosenFocus({ focusTask, id, here, locked: here && !!shown && readOnly(shown), choice });
   useEffect(() => {
     if (here) threadOpened();
   }, [id, here]);
   return null;
 }
+
+/** One that failed is tried again at the next visit. A visit draws nothing else. */
+const EachVisit = (props: Omit<ComponentProps<typeof VisualBoundary>, 'resetKey'>) => (
+  <VisualBoundary resetKey={useVisit()} {...props} />
+);
 
 const ThreadPane = memo(function ThreadPane({
   live: { resetHistory, onSessionUpdate, onInteractionUpdate },
@@ -46,8 +65,6 @@ const ThreadPane = memo(function ThreadPane({
   leading,
   agentView,
   onSubagent,
-  focusTask,
-  choice,
   beside,
 }: Readonly<{
   live: ReturnType<typeof useLiveThreads>;
@@ -56,16 +73,11 @@ const ThreadPane = memo(function ThreadPane({
   leading: ReactNode;
   agentView: ViewState['agentView'];
   onSubagent: (agent: string | null) => void;
-  /** The Thread whose message box takes the focus once it is on screen. */
-  focusTask: RefObject<string | null>;
-  /** Counts the choices of a thread. The page of a thread that is behind another one stands still, and does not tell it. */
-  choice: number;
   /** The panel fits beside the conversation. A thread that comes back into a window of another width has it at once. */
   beside: boolean;
 }>) {
   const shown = usePane((pane) => pane.shown);
   const stale = usePane((pane) => pane.stale);
-  const here = usePage((s) => !!shown && shown === s.detail);
   const connected = usePage((s) => s.connection === 'connected');
   const connectionLost = !!usePage(lostConnection);
   const generation = usePage((s) => s.detailGeneration);
@@ -83,15 +95,26 @@ const ThreadPane = memo(function ThreadPane({
   const forkSourceLive = usePage((s) => s.sessions.some((one) => one.id === shown?.fork_of));
   if (!shown) return null;
   return (
-    <>
-      <DetailsProvider
-        key={shown.id}
-        session={shown}
-        active={!stale && connected}
-        connectionLost={connectionLost}
-        generation={generation}
-        versions={versions}
-        onAuthLost={onAuthLost}
+    <DetailsProvider
+      key={shown.id}
+      session={shown}
+      active={!stale && connected}
+      connectionLost={connectionLost}
+      generation={generation}
+      versions={versions}
+      onAuthLost={onAuthLost}
+    >
+      <EachVisit
+        fallback={(fault) => (
+          <PlainTask
+            session={shown}
+            project={project}
+            fault={fault}
+            leading={leading}
+            onSessionUpdate={onSessionUpdate}
+            onInteractionUpdate={onInteractionUpdate}
+          />
+        )}
       >
         <Task
           session={shown}
@@ -114,9 +137,8 @@ const ThreadPane = memo(function ThreadPane({
           subagent={agentOf({ agentView }, shown.id)}
           onSubagent={onSubagent}
         />
-      </DetailsProvider>
-      <Opened focusTask={focusTask} id={shown.id} here={here} locked={here && readOnly(shown)} choice={choice} />
-    </>
+      </EachVisit>
+    </DetailsProvider>
   );
 });
 
@@ -185,8 +207,10 @@ const Kept = memo(
  */
 export const ThreadPanes = memo(function ThreadPanes({
   memory,
+  focusTask,
   ...props
-}: Omit<Parameters<typeof ThreadPane>[0], 'choice' | 'beside'> & Readonly<{ memory: RecentTasks }>) {
+}: Omit<Parameters<typeof ThreadPane>[0], 'beside'> &
+  Readonly<{ memory: RecentTasks; focusTask: RefObject<string | null> }>) {
   const beside = usePanelStand() === 'beside';
   const id = usePane((pane) => (pane.kind === 'thread' ? pane.shown?.id : undefined));
   const chosen = usePage((s) => s.selectedId);
@@ -212,7 +236,8 @@ export const ThreadPanes = memo(function ThreadPanes({
             slot={slot}
             loading={<ViewLoading leading={props.leading} />}
           >
-            <ThreadPane {...props} choice={choice} beside={beside} />
+            <ThreadPane {...props} beside={beside} />
+            <Opened focusTask={focusTask} choice={choice} />
           </Kept>
         ))}
     </>

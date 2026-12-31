@@ -1,6 +1,7 @@
 import { Heading } from '@nodaic/ui';
-// The main pane in each of its forms (lib/shownPane.ts chooses): another account signed in, a new thread, a thread, a
-// thread that is gone or could not load, and the skeleton. Home has a place of its own (components/Home.tsx).
+// The main pane in each of its forms (lib/shownPane.ts chooses): another account signed in, a new thread, a thread, one
+// that could not load, and the skeleton. Home, which also says that a thread is gone, has a place of its own
+// (components/Home.tsx).
 import { memo, Suspense, useContext, type ReactNode, type RefObject } from 'react';
 import { cn } from '../../lib/cn';
 import { CoveredContext } from '../../lib/covered';
@@ -41,11 +42,11 @@ function Place({ children }: Readonly<{ children: ReactNode }>) {
   const stale = usePane((pane) => pane.stale);
   const own = usePane((pane) => pane.own);
   const covered = usePane((pane) => pane.covered);
-  const routinesShown = usePane((pane) => pane.routinesShown);
+  const pageShown = usePane((pane) => pane.pageShown);
   return (
-    // Settings dims the workspace. Only Routines fully covers it and can skip its paint.
+    // Settings dims the workspace. Routines, Usage and the page of a project cover all of it, so it can skip its paint.
     <WorkspacePane
-      className={cn('flex min-h-0 flex-1 flex-col', routinesShown && '[content-visibility:hidden]')}
+      className={cn('flex min-h-0 flex-1 flex-col', pageShown && '[content-visibility:hidden]')}
       stale={stale}
       own={own}
       covered={covered}
@@ -132,19 +133,7 @@ function PaneContent({
       />
     );
   // The thread has its place above, and Home is the list of threads itself.
-  if (kind === 'thread' || kind === 'home' || home) return null;
-  if (kind === 'gone')
-    return (
-      <EmptyPane leading={leading}>
-        <Heading level={1} size="l">
-          This thread no longer exists.
-        </Heading>
-        <p className="text-ui text-muted">It was deleted, or its project was removed.</p>
-        <Button variant="secondary" onClick={onHome}>
-          Back to projects
-        </Button>
-      </EmptyPane>
-    );
+  if (kind === 'thread' || kind === 'home' || kind === 'gone' || home) return null;
   if (kind === 'failed')
     return (
       <EmptyPane leading={leading}>

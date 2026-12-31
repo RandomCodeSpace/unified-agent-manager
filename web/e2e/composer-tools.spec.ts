@@ -454,10 +454,11 @@ test('Set budget saves only the budget: a draft does not start and an open edit 
   await expect(strip.getByRole('status')).toHaveText('Removes this prompt and its reply');
   await box.fill('replace this turn');
   await openTools(page, 'Usage');
-  await budget.getByRole('button', { name: 'Change' }).click();
-  await budget.getByRole('textbox', { name: 'Stop after' }).fill('20');
-  await budget.getByRole('button', { name: 'Set budget' }).click();
-  await expect(budget).toContainText('stops at 20');
+  const own = panel(page).getByRole('region', { name: 'Budget' });
+  await own.getByRole('button', { name: 'Change' }).click();
+  await own.getByRole('textbox', { name: 'Stop after' }).fill('20');
+  await own.getByRole('button', { name: 'Set budget' }).click();
+  await expect(own).toContainText('stops at 20');
   await closeTools(page);
   expect(sent).toHaveLength(2);
   await expect(strip).toBeVisible();

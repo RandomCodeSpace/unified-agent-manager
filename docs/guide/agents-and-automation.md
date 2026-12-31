@@ -282,12 +282,20 @@ A routine starts a Thread with the same message at set times.
 
 1. Choose **New thread**. Below the message box, open **Start** and choose **On a
    schedule: new routine…**.
-2. Enter a name, the message, the time and the model.
-3. Check the mode, the folder and the limits. Choose **Create routine**.
+2. Enter the message. If you leave **Name** empty, UAM uses the first words.
+3. Check the Project and folder. Open the model menu for the model, permissions
+   and **Autopilot**. Set the time and limits. Choose **Create routine**.
 4. Choose **Run now** in the list to try it.
 
-**Next routines** on [[guide/threads#Home|Home]] opens the list of all routines. The menu of a
-routine has **Pause**, **Edit**, **History** and **Delete**.
+**Next routines** on [[guide/threads#Home|Home]] opens all routines: failures first,
+paused routines last. Filter by Project to start a new routine there. If you close the
+form, **New routine** with the same filter brings back the draft until you reload.
+
+Open a row to change the routine or see its runs. UAM saves a field when you
+leave it and a choice when you make it. **Undo** reverses the last change.
+Use the switch to pause or resume. The row menu also has **Run now**, **Edit**,
+**History** and **Delete**. After **Delete**, choose **Undo** before the row
+goes away or you leave the list.
 
 A good first routine looks for flaky tests every weekday and reports new failures. You
 can also ask the agent of a Thread to [[#Acting through UAM|make a routine]].
@@ -326,7 +334,7 @@ command or the connection at once. If you turn one on, the next run has it. Afte
 its Thread is like any other when its conversation opens again. The
 [[guide/my-browser#Browser on the server|browser on the server]] needs no switch.
 
-**Runs in** decides the folder.
+Choose the folder beside the model.
 
 - **The Project folder** has the branch and the local changes that are there.
 - **A new worktree** gives each run its own branch, from the default branch of origin, and

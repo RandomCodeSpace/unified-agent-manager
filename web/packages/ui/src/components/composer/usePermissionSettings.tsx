@@ -15,6 +15,28 @@ import type { NextSettings, SettingsChoices } from './useNextSettings';
 
 const ICON = 'size-3.5';
 
+export function permissionOptions(assisted: boolean, disabled = false) {
+  return [
+    { value: 'safe', label: 'Safe', icon: <Shield aria-hidden="true" className={ICON} /> },
+    ...(assisted
+      ? [
+          {
+            value: 'assisted',
+            label: 'Assisted',
+            icon: <ShieldCheck aria-hidden="true" className={ICON} />,
+            disabled,
+          },
+        ]
+      : []),
+    {
+      value: 'yolo',
+      label: 'Allow all',
+      icon: <ShieldAlert aria-hidden="true" className={ICON} />,
+      tone: 'attention' as const,
+    },
+  ];
+}
+
 /**
  * The foot of the model menu: what the agent may do without a question, what is allowed for this session, and whether it
  * goes on between turns. The switch of Autopilot follows what the runtime reports; it never sends the draft.
@@ -57,25 +79,7 @@ export function usePermissionSettings({
         if (next === 'yolo' && autopilot) close();
         choices.onChooseMode(next as PermissionMode);
       },
-      options: [
-        { value: 'safe', label: 'Safe', icon: <Shield aria-hidden="true" className={ICON} /> },
-        ...(assisted
-          ? [
-              {
-                value: 'assisted',
-                label: 'Assisted',
-                icon: <ShieldCheck aria-hidden="true" className={ICON} />,
-                disabled: !!assistedRefused && mode !== 'assisted',
-              },
-            ]
-          : []),
-        {
-          value: 'yolo',
-          label: 'Allow all',
-          icon: <ShieldAlert aria-hidden="true" className={ICON} />,
-          tone: 'attention' as const,
-        },
-      ],
+      options: permissionOptions(assisted, !!assistedRefused && mode !== 'assisted'),
       note: unknown ? UNKNOWN_RISK.text : `${MODE_TEXT[mode]}.${assistedRefused ? ` ${assistedRefused}` : ''}`,
       // Allow all also answers the requests already waiting (the service claims each one it can allow once).
       warning: mode !== 'yolo' && !unknown && waiting.length > 0 && (

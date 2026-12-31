@@ -294,7 +294,7 @@ describe('Home', () => {
     expect(create).not.toHaveBeenCalled();
   });
 
-  test('without a project it offers Open a project, which opens the choice of a folder', async () => {
+  test('without a project it offers Open a project, which opens the page that adds one', async () => {
     seedWith((state) => {
       state.projects = [];
       state.tasks = [];
@@ -307,8 +307,8 @@ describe('Home', () => {
     expect(screen.queryByRole('button', { name: /^Projects: / })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Next routines' })).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Open a project' }));
-    const dialog = within(await screen.findByRole('dialog', { name: 'Choose a project folder' }));
-    expect(await dialog.findByRole('textbox', { name: 'Folder path' })).toBeTruthy();
+    const page = within(await screen.findByRole('region', { name: 'Add a project' }));
+    expect(await page.findByRole('textbox', { name: 'Folder path' })).toBeTruthy();
   });
 
   test('with only the place of threads without a project it offers both', async () => {

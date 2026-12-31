@@ -63,6 +63,12 @@ export interface MockState {
 const NOW = Date.now();
 const ago = (min: number) => new Date(NOW - min * 60000).toISOString();
 
+const nextWeekday = new Date(NOW);
+nextWeekday.setUTCHours(9, 0, 0, 0);
+while (nextWeekday.getTime() <= NOW || [0, 6].includes(nextWeekday.getUTCDay())) {
+  nextWeekday.setUTCDate(nextWeekday.getUTCDate() + 1);
+}
+
 const CAPS = {
   cancel: true,
   permissions: true,
@@ -1403,6 +1409,16 @@ export function seed(): MockState {
       model: 'auto',
       last_model: 'mai-code-1.1-flash',
       name: 'Fix re-attach redraw regression',
+      schedules: {
+        supported: true,
+        known: true,
+        entries: [
+          { id: '1', recurring: true, interval_ms: 300000, next_run_at: ago(-5) },
+          { id: '2', recurring: true, cron: '0 9 * * 1-5', timezone: 'UTC', next_run_at: nextWeekday.toISOString() },
+          { id: '3', recurring: false, interval_ms: 3600000 },
+          { id: '4', recurring: true, self_paced: true },
+        ],
+      },
       title: '',
       state: 'working',
       // Claude and OpenAI: two marks.

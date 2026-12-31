@@ -339,7 +339,7 @@ describe('settings', () => {
     await user.dblClick(await folders.findByRole('option', { name: /^projects/ }));
     await folders.findByRole('option', { name: /^archive/ });
     await user.click(card.getByRole('button', { name: 'New folder' }));
-    await user.type(await card.findByRole('textbox', { name: 'New folder name' }), 'client-work{Enter}');
+    await user.type(await card.findByRole('textbox', { name: 'Name of the new folder' }), 'client-work{Enter}');
     expect((await folders.findByRole('option', { name: 'client-work' })).getAttribute('aria-selected')).toBe('true');
     expect(input).toHaveProperty('value', '');
     expect((await api.listDirs()).path).toBe('/home/user');
@@ -351,7 +351,7 @@ describe('settings', () => {
     await waitFor(() => expect(document.getElementById('default-project-dir-picker')).toBeNull());
     await user.click(browse);
     await card.findByText('No folders here');
-    expect(card.getByRole('button', { name: 'client-work' }).getAttribute('aria-current')).toBe('location');
+    expect(card.getByRole('button', { name: 'client-work' }).getAttribute('aria-current')).toBe('true');
     await user.keyboard('{Escape}');
     expect(browse.getAttribute('aria-expanded')).toBe('false');
     expect(document.activeElement).toBe(browse);
@@ -372,12 +372,12 @@ describe('settings', () => {
       await user.click(card.getByRole('button', { name: 'Browse' }));
       const folders = within(await card.findByRole('listbox', { name: 'Folders' }));
       await user.dblClick(await folders.findByRole('option', { name: /^projects/ }));
-      expect(await card.findByText('Showing the first 1,000. Filter folders to search them all.')).toBeTruthy();
+      expect(await card.findByText('Showing the first 1,000. Type a name to search them all.')).toBeTruthy();
       expect(folders.queryByRole('option', { name: /^archive/ })).toBeNull();
       await user.keyboard('arch');
       expect(await folders.findByRole('option', { name: /^archive/ })).toBeTruthy();
       expect(list).toHaveBeenLastCalledWith('/home/user/projects', false, 'arch');
-      expect(card.getByRole('textbox', { name: 'Filter folders' })).toHaveProperty('value', 'arch');
+      expect(card.getByRole('textbox', { name: 'Folder path' })).toHaveProperty('value', 'arch');
     } finally {
       list.mockRestore();
     }

@@ -63,7 +63,7 @@ test('a new version with a draft open offers Reload in a corner notice, and Relo
   const clock = vi.spyOn(Date, 'now').mockReturnValue(now + 120_000);
   fireEvent(document, new Event('visibilitychange'));
   clock.mockRestore();
-  expect((await screen.findByRole('status', { name: 'UAM was updated.' })).textContent).toContain('Reload');
+  expect((await screen.findByText('UAM was updated.')).closest('[role=status]')?.textContent).toContain('Reload');
   const button = screen.getByRole('button', { name: 'Reload' });
   await user.click(button);
   expect(reload).toHaveBeenCalledTimes(1);

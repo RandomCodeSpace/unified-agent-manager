@@ -35,7 +35,12 @@ test('the line of the panel changes its width, also with the keys, and the brows
 
 test('full width ends as the panel closes, and as the window has no room for the button', async () => {
   const { user } = await openPanel();
+  // The button that takes the place of the one that was pressed has the focus.
   await user.click(screen.getByRole('button', { name: 'Full width' }));
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Show beside the thread, Esc' }));
+  await user.keyboard('{Enter}');
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Full width' }));
+  await user.keyboard('{Enter}');
   await user.click(screen.getByRole('button', { name: 'Close the panel' }));
   await waitFor(() => expect(screen.queryByRole('tab')).toBeNull());
   await openFromMenu(user, /^Changes/);
@@ -52,6 +57,33 @@ test('full width ends as the panel closes, and as the window has no room for the
   fireEvent(window, new Event('resize'));
   await waitFor(() => expect(screen.queryByRole('button', { name: 'Full width' })).toBeNull());
   expect(screen.getByRole('dialog', { name: 'Changes' })).toBeTruthy();
+});
+
+test('in full width the message field is at the foot of each tab, in one line, with its text and its focus', async () => {
+  const { user } = await openPanel();
+  const field = composer();
+  await user.type(field, 'Half a sentence');
+  expect(panel().contains(field)).toBe(false);
+  expect(screen.getByRole('button', { name: /^Branch/ })).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: 'Full width' }));
+  // The same field, with Send, and without what the line below the text has.
+  const foot = () => screen.getByRole('tabpanel');
+  expect(foot().contains(field)).toBe(true);
+  expect(field.value).toBe('Half a sentence');
+  expect(within(foot()).getByRole('button', { name: /^Send/ })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: /^Branch/ })).toBeNull();
+  for (const name of ['Files', 'Terminal', 'Work', /^Changes/]) {
+    await user.click(screen.getByRole('tab', { name }));
+    await waitFor(() => expect(foot().contains(field)).toBe(true));
+  }
+  // Escape in it shows the panel beside the conversation again, and the field keeps the focus on its way.
+  await user.click(field);
+  await user.type(field, ' more');
+  await user.keyboard('{Escape}');
+  await waitFor(() => expect(panel().contains(field)).toBe(false));
+  expect(document.activeElement).toBe(field);
+  expect(field.value).toBe('Half a sentence more');
+  expect(composer()).toBe(field);
 });
 
 test('Ctrl+B leaves the sidebar alone while the panel lies over the page', async () => {

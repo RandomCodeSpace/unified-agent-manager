@@ -522,15 +522,15 @@ export async function pickPlace(page: Page, name: RegExp) {
   await expect(menu).toBeHidden();
 }
 
-/** Opens the folder picker of Add project: from the page of a new Thread, or at once where no Project is yet. */
+/** Opens the page that adds a Project: from the page of a new Thread, or at once where no Project is yet. */
 export async function openAddProject(page: Page) {
-  const picker = page.getByRole('dialog', { name: 'Choose a project folder' });
+  const add = page.getByRole('region', { name: 'Add a project', exact: true });
   const row = page.getByRole('button', { name: /^Add a project/ });
   await newThreadButton(page).click();
-  await expect(picker.or(row)).toBeVisible();
+  await expect(add.or(row)).toBeVisible();
   if (await row.isVisible()) await row.click();
-  await expect(picker).toBeVisible();
-  return picker;
+  await expect(add).toBeVisible();
+  return add;
 }
 
 /** The list of every Project's routines, from Home; with `project`, that Project's from the search, over the open Thread. */
@@ -582,11 +582,13 @@ export async function filterProject(page: Page, name: string) {
   await expect(projects).toBeHidden();
 }
 
-/** Opens Edit project for `name` from Home. */
+/** Opens the page of the Project `name` from Home. */
 export async function editProject(page: Page, name: string) {
   const projects = await openProjects(page);
   await projects.getByRole('button', { name: `Settings of ${name}`, exact: true }).click();
-  return page.getByRole('dialog', { name: /Edit project/ });
+  const edit = page.getByRole('region', { name: 'Edit project', exact: true });
+  await expect(edit).toBeVisible();
+  return edit;
 }
 
 /** Opens a new Thread draft in `project`. */
@@ -765,6 +767,9 @@ export const panel = (page: Page, tab: 'Work' | 'Changes' | 'Files' | 'Terminal'
 /** The panel while its tab `tab` shows what is called `name` in the line at its top: an open file or page, or an output. */
 export const panelShows = (page: Page, tab: 'Files' | 'Terminal', name: string | RegExp) =>
   panel(page, tab).filter({ has: page.getByRole('heading', { level: 2, name }) });
+/** A tab of the panel, which has all four of them beside the conversation, and none over the page. */
+export const panelTab = (page: Page, tab: 'Work' | 'Changes' | 'Files' | 'Terminal') =>
+  page.getByRole('tab', { name: new RegExp(`^${tab}( |$)`) });
 /** Beside the conversation the button closes the panel; over the page it names what shows. */
 export const closePanel = (page: Page) =>
   page.getByRole('button', { name: /^Close (the panel|work|changes|files|terminal)$/ }).click();

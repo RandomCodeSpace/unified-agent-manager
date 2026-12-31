@@ -102,7 +102,7 @@ function setup(
     auth: async () => ({ authenticated: true, required: true }),
     session,
   } as unknown as ApiClient;
-  const setNotice = vi.fn();
+  const onGone = vi.fn();
   const store = createPageStore({ ...initialState, selectedId: 't1' }, { append: noop, set: noop, delete: noop });
   /** What a part of the page draws from the state. */
   const view = {} as { state: State };
@@ -125,7 +125,7 @@ function setup(
       checkVersion: noop,
       markLooked: noop,
       setAuth: noop,
-      setNotice,
+      onGone,
       setFilter: noop,
       FILTER_KEY: 'filter',
       LOOKED_KEY: 'looked',
@@ -139,7 +139,7 @@ function setup(
     </Page>,
   );
   const select = (id: string | null) => act(() => store.dispatch({ type: 'select', id }));
-  return { view, select, watchEvents, setNotice };
+  return { view, select, watchEvents, onGone };
 }
 const noop = () => {};
 
@@ -201,9 +201,9 @@ test('a stream that reconnects on the Thread it opened on is moved to the select
   expect(stream.closed).toBe(true);
 });
 
-test('a failed watch reopens the stream on the selected Thread; a missing Thread is dropped with a notice', async () => {
+test('a failed watch reopens the stream on the selected Thread; a missing Thread is dropped and told', async () => {
   let answer: unknown = new ApiError(502, 'bad gateway');
-  const { view, select, setNotice } = setup(async () => {
+  const { view, select, onGone } = setup(async () => {
     throw answer;
   });
   FakeSource.opened[0].emit('snapshot', snapshot(5, 't1', 'stream-a'));
@@ -215,13 +215,13 @@ test('a failed watch reopens the stream on the selected Thread; a missing Thread
 
   answer = new ApiError(404, 'session not found');
   select('t3');
-  await waitFor(() => expect(setNotice).toHaveBeenCalledWith('That thread no longer exists.'));
+  await waitFor(() => expect(onGone).toHaveBeenCalledTimes(1));
   expect(view.state.selectedId).toBeNull();
   expect(FakeSource.opened).toHaveLength(2);
 });
 
-test('a stream opened on a deleted Thread is dropped with a notice and reopens at once on no Thread', async () => {
-  const { view, setNotice } = setup(
+test('a stream opened on a deleted Thread is dropped and told and reopens at once on no Thread', async () => {
+  const { view, onGone } = setup(
     async () => {},
     async () => {
       throw new ApiError(404, 'session not found');
@@ -229,7 +229,7 @@ test('a stream opened on a deleted Thread is dropped with a notice and reopens a
   );
   // A cold open of a deleted Thread's address: the service answers the stream with 404 before any snapshot.
   FakeSource.opened[0].fail();
-  await waitFor(() => expect(setNotice).toHaveBeenCalledWith('That thread no longer exists.'));
+  await waitFor(() => expect(onGone).toHaveBeenCalledTimes(1));
   expect(view.state.selectedId).toBeNull();
   // The Thread list and Home need a snapshot: a new stream opens without a Thread, not after the offline retry.
   await waitFor(() => expect(FakeSource.opened).toHaveLength(2));
@@ -241,7 +241,7 @@ test('a stream opened on a deleted Thread is dropped with a notice and reopens a
 
 test('a Thread chosen while the service looks for the one before stays: the late 404 opens the stream on it', async () => {
   let gone!: (reason: unknown) => void;
-  const { view, select, setNotice } = setup(
+  const { view, select, onGone } = setup(
     async () => {},
     () => new Promise((_, reject) => (gone = reject)),
   );
@@ -249,7 +249,7 @@ test('a Thread chosen while the service looks for the one before stays: the late
   select('t2');
   await act(async () => gone(new ApiError(404, 'session not found')));
   expect(view.state.selectedId).toBe('t2');
-  expect(setNotice).not.toHaveBeenCalled();
+  expect(onGone).not.toHaveBeenCalled();
   expect(FakeSource.opened).toHaveLength(2);
   expect(FakeSource.opened[1].session).toBe('t2');
 });

@@ -16,7 +16,7 @@ export function useLiveThreads({
   memory: { recentTasks, sweptMembershipRef },
   view: { viewShown },
   checkVersion,
-  setNotice,
+  onGone,
   setFilter,
 }: {
   api: ApiClient;
@@ -25,7 +25,7 @@ export function useLiveThreads({
   view: ViewState;
   /** Reads the service's version again once the stream is back. */
   checkVersion: (force: boolean) => void;
-  setNotice: Dispatch<SetStateAction<string | null>>;
+  onGone: () => void;
   setFilter: Dispatch<SetStateAction<string | null>>;
 }) {
   const store = useStore();
@@ -40,7 +40,7 @@ export function useLiveThreads({
     checkVersion,
     markLooked,
     setAuth,
-    setNotice,
+    onGone,
     setFilter,
     FILTER_KEY,
     LOOKED_KEY,

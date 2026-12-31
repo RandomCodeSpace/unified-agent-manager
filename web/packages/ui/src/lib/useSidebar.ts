@@ -58,7 +58,7 @@ export function useSidebar({ auth, size: { phone, narrow, over } }: { auth: Auth
   }, [auth, phone, toggle]);
 
   const toggleActions = useMemo(() => ({ sidebarOpen: open, onToggleSidebar: toggle }), [open, toggle]);
-  return { open, covers: open && over, change, fitWindow, closeSidebar, toggleActions };
+  return { open, change, fitWindow, closeSidebar, toggleActions };
 }
 
 export type PageSidebar = ReturnType<typeof useSidebar>;

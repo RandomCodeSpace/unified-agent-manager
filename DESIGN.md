@@ -137,6 +137,24 @@ button, and a press on the picture does the same.
 
 [[guide/conversation#Conversation]] · [[guide/conversation#Receipts]] · [[guide/agents-and-automation#Subagents]]
 
+## Messages and errors
+
+A message stands where its cause is. Nothing lies over the work.
+
+- After Settle and Archive, Undo stands in the place of the row for 8 seconds or more.
+  No row moves while the pointer is over the list.
+- What concerns the whole of UAM is one line for each fact, above the message field: a
+  strong start, the reason, one button. The start page has it at its foot, and the quiet
+  line and the disk in its head. Red is a loss, amber a danger.
+- A part that cannot be drawn is one line with **Show its text** and **Copy the
+  report**. A conversation shows its plain text, and the message field still works. The
+  full page with **Load again** is only for a fault of the list itself.
+- **Copied** stands beside the tick for a moment. The copy button of a reply always
+  shows.
+- Sign in and the last page have one form, at a fixed height from the top.
+
+[[guide/threads#Settle, archive, and delete]] · [[guide/running-the-service#When the disk is nearly full]]
+
 ## Work column
 
 In a list of agents, threads or commands, what waits for you stands first, then what
@@ -166,6 +184,22 @@ entry that opens the confirmation looks as those beside it, or quieter: in
 Settings, what signs out, unlinks, removes or deletes has no fill.
 
 [[guide/approvals-and-safety#Approvals and questions]] · [[guide/approvals-and-safety#Commands that use UAM]]
+
+## Pages of a Project
+
+Edit project and Add project are pages in the frame of a Thread, not windows. The
+sheet has what you change; the quiet column has what belongs to it. In a narrow place
+the column stands below the sheet. The Thread stays behind the page as it was.
+
+Edit project has no Save. Each change is saved at once, and one line under each control
+is always free for the answer: "Saved" with Undo, or the reason why not. So nothing
+moves. What a person wrote is never lost: a refused value stays in its field, also when
+the page closes.
+
+What is in the way of a removal stands there before the press. The question opens in the
+place of the button, with the safe answer where the press was.
+
+[[guide/threads#Projects]]
 
 ## Settings view
 
