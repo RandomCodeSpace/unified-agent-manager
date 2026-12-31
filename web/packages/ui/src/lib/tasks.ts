@@ -87,7 +87,8 @@ function hasPending(s: Pick<SessionSummary, 'pending'>): boolean {
 
 /**
  * Whether a Task needs the user (the Needs you count, Alt+J/K): a request waits (`needsYou` in api.ts), its Ship is stuck, or the Task failed
- * for good or was interrupted and has not been opened since, unless it waits to start again. Never the shelves.
+ * for good or was interrupted, unless it waits to start again. Opening it repairs nothing, so it counts until a new turn, or until it is
+ * settled. Never the shelves.
  */
 export function needsYouNow(s: SessionSummary): boolean {
   if (readOnly(s)) return false;
@@ -96,7 +97,7 @@ export function needsYouNow(s: SessionSummary): boolean {
     s.state === 'awaiting_answer' ||
     hasPending(s) ||
     shipStuck(s) ||
-    ((s.state === 'failed' || s.state === 'interrupted') && !s.retry && !s.waiting && !!s.unread)
+    ((s.state === 'failed' || s.state === 'interrupted') && !s.retry && !s.waiting)
   );
 }
 

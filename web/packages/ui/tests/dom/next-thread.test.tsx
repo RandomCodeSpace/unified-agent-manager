@@ -25,7 +25,7 @@ test('an approval brings the next thread of Needs you with how many wait; a pres
   await user.click(await screen.findByRole('button', { name: 'Allow once' }));
   const line = await next();
   // Home's order: the answers first. This thread is not counted.
-  expect(line.textContent).toBe('Next: Draft the release note for v0.12 · 6 wait');
+  expect(line.textContent).toBe('Next: Draft the release note for v0.12 · 8 wait');
   // It lies over the conversation, not in it: nothing there moves.
   expect(conversation().contains(line)).toBe(false);
   await user.click(line);
@@ -39,7 +39,7 @@ test('an answer from the composer brings it too', async () => {
   await readIt();
   await user.type(composer(), 'Faster re-attach');
   await user.click(await screen.findByRole('button', { name: 'Answer' }));
-  expect((await next()).textContent).toMatch(/^Next: .+ · 6 wait$/);
+  expect((await next()).textContent).toMatch(/^Next: .+ · 8 wait$/);
 });
 
 test.each([
@@ -118,8 +118,8 @@ test('it keeps the thread it names while that one waits, also when a newer one s
     updated_at: new Date(Date.now() + 60_000).toISOString(),
   };
   mock.broadcast('session', { session: summary });
-  await waitFor(async () => expect((await next()).textContent).toMatch(/ · 7 wait$/));
-  expect((await next()).textContent).toBe('Next: Draft the release note for v0.12 · 7 wait');
+  await waitFor(async () => expect((await next()).textContent).toMatch(/ · 9 wait$/));
+  expect((await next()).textContent).toBe('Next: Draft the release note for v0.12 · 9 wait');
 });
 
 test("its order is Home's: the groups of Needs you, the chosen project first", async () => {
@@ -128,14 +128,14 @@ test("its order is Home's: the groups of Needs you, the chosen project first", a
       .getAllByRole('listitem')
       .map((row) => row.querySelector('button')!.textContent!);
   const state = mockData.seed();
-  // An unread failure is of the last group.
+  // A failure is of the last group, unread or not.
   state.tasks.find((t) => t.id === 't5')!.unread = true;
   vi.spyOn(mockData, 'seed').mockReturnValue(state);
   renderApp();
   await screen.findByRole('heading', { level: 1, name: /^Needs you/ });
   const sessions = (await (await fetch('/api/sessions')).json()) as SessionSummary[];
   const order = needsYouOrder(state.projects, sessions, null);
-  expect(order).toHaveLength(8);
+  expect(order).toHaveLength(9);
   expect(names().map((text, i) => text.startsWith(order[i].name || order[i].title))).toEqual(order.map(() => true));
   const chosen = needsYouOrder(state.projects, sessions, 'p3');
   expect(chosen.slice(0, 2).map((s) => s.project_id)).toEqual(['p3', 'p3']);

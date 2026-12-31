@@ -283,7 +283,7 @@ type Line = { text: ReactNode; tone: Tone; detail?: string; facts?: ReactNode };
 const GROUPS = [
   { kind: 'answer', label: 'Answers', note: 'The agent asked you something' },
   { kind: 'permission', label: 'Permissions', note: 'Allow or deny one action' },
-  // Needs you without a request: an unread error or interruption, a Ship that is stuck, or a Thread message held for your OK.
+  // Needs you without a request: an error or interruption, a Ship that is stuck, or a Thread message held for your OK.
   { kind: 'other', label: 'Other', note: 'Stopped, stuck, or holding a message' },
 ] as const;
 

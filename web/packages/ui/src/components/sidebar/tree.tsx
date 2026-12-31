@@ -2,7 +2,7 @@ import { RowGroup, RowList } from '@nodaic/ui';
 import { Pin } from 'lucide-react';
 import type { KeyboardEvent, ReactNode } from 'react';
 import { taskName, type SessionSummary } from '../../api';
-import { childParts, needsYouNow, type threadTree, type ThreadBranch } from '../../lib/tasks';
+import { childParts, type threadTree, type ThreadBranch } from '../../lib/tasks';
 import type { RowLine } from './rowContent';
 
 type ThreadSections = ReturnType<typeof threadTree>;
@@ -61,11 +61,9 @@ export function ThreadLists({
       if (!children.length) return render(thread, { place });
       const closed = !!fold?.closed(thread.id);
       const shown = closed ? [] : mounted ? children.filter((child) => mounted.has(child.id)) : children;
-      const group = fold && {
-        parts: childParts(children, fold.settled.get(thread.id)),
-        waiting: children.filter((child) => needsYouNow(child)).length,
-        closed,
-      };
+      const parts = childParts(children, fold?.settled.get(thread.id));
+      // A failed child has its own words.
+      const group = fold && { parts, waiting: parts.split('y').length - 1, closed };
       return (
         <RowGroup
           key={thread.id}

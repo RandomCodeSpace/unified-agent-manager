@@ -36,32 +36,32 @@ describe('the tab title', () => {
   test('keeps the Needs you and working counts while naming the current view', async () => {
     const { user } = renderApp();
     const side = await sidebar();
-    await waitFor(() => expect(document.title).toBe('(7) UAM · 4 working'));
+    await waitFor(() => expect(document.title).toBe('(9) UAM · 4 working'));
     await user.click(side.getByRole('button', { name: /^Doctor: add terminal line.*unified-agent-manager/ }));
-    await waitFor(() => expect(document.title).toBe('(7) UAM · 4 working - Doctor: add terminal line'));
+    await waitFor(() => expect(document.title).toBe('(9) UAM · 4 working - Doctor: add terminal line'));
   });
 
   test('a Task still waiting for a title, and a new Task, read UAM - New task', async () => {
     const { user } = renderApp('#task=t7');
     const side = await sidebar();
-    await waitFor(() => expect(document.title).toBe('(7) UAM · 4 working - New thread'));
+    await waitFor(() => expect(document.title).toBe('(9) UAM · 4 working - New thread'));
     await user.click(side.getByRole('button', { name: /^Doctor: add terminal line.*unified-agent-manager/ }));
-    await waitFor(() => expect(document.title).toBe('(7) UAM · 4 working - Doctor: add terminal line'));
+    await waitFor(() => expect(document.title).toBe('(9) UAM · 4 working - Doctor: add terminal line'));
     await user.click(side.getByRole('button', { name: 'New thread' }));
     await user.click(within(await screen.findByRole('dialog')).getByRole('option', { name: /notes-site/ }));
-    await waitFor(() => expect(document.title).toBe('(7) UAM · 4 working - New thread'));
+    await waitFor(() => expect(document.title).toBe('(9) UAM · 4 working - New thread'));
   });
 
   test('names Settings and Routines', async () => {
     const { user } = renderApp('#settings');
-    await waitFor(() => expect(document.title).toBe('(7) UAM · 4 working - Settings'));
+    await waitFor(() => expect(document.title).toBe('(9) UAM · 4 working - Settings'));
     // The window has a Close button of its own until the view is there and brings one.
     await screen.findByRole('heading', { level: 1, name: /Settings/ });
     await user.click(screen.getByRole('button', { name: 'Close' }));
-    await waitFor(() => expect(document.title).toBe('(7) UAM · 4 working'));
+    await waitFor(() => expect(document.title).toBe('(9) UAM · 4 working'));
     await user.click((await sidebar()).getByRole('button', { name: 'New thread' }));
     await user.click(await screen.findByRole('button', { name: 'All routines' }));
-    await waitFor(() => expect(document.title).toBe('(7) UAM · 4 working - Routines'));
+    await waitFor(() => expect(document.title).toBe('(9) UAM · 4 working - Routines'));
   });
 });
 

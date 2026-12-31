@@ -135,14 +135,10 @@ describe('the Task list', () => {
     vi.spyOn(data, 'seed').mockReturnValue(state);
     const { user } = renderApp();
     const side = await sidebar();
-    // A ring under an [aria-hidden] stands still (index.css).
-    const rings = (id: string) =>
-      Array.from(document.querySelectorAll(`[data-task-row="${id}"] [data-row-mark]`), (ring) =>
-        ring.closest('[aria-hidden="true"]') ? 'still' : 'turns',
-      );
-    expect([rings('t3'), rings('t1')]).toEqual([[], ['turns']]);
+    const rings = (id: string) => document.querySelectorAll(`[data-task-row="${id}"] .nd-spinner`).length;
+    expect([rings('t3'), rings('t1')]).toEqual([0, 1]);
     await user.click(side.getByRole('button', { name: 'Collapse child threads of Doctor: add terminal line' }));
-    expect(rings('t3')).toEqual(['turns']);
+    expect(rings('t3')).toBe(1);
     expect(side.getByRole('button', { name: /^Doctor: add terminal line.*0 of 2 done ?, 1 working/ })).toBeTruthy();
   });
 
@@ -218,19 +214,19 @@ describe('the Task list', () => {
     const side = await sidebar();
     await waitFor(() => expect(header().textContent).toBe('Doctor: add terminal line'));
     // The logo collapse button no longer carries the Needs you count.
-    await waitFor(() => expect(document.title).toBe('(7) UAM · 4 working - Doctor: add terminal line'));
+    await waitFor(() => expect(document.title).toBe('(9) UAM · 4 working - Doctor: add terminal line'));
     const hide = side.getByRole('button', { name: 'Hide sidebar' });
     expect(hide.textContent).toBe('');
-    const needsBtn = side.getByRole('button', { name: 'Needs you, 7' });
+    const needsBtn = side.getByRole('button', { name: 'Needs you, 9' });
     expect(needsBtn.closest('header')?.contains(side.getByRole('button', { name: 'Search threads' }))).toBe(true);
     // The number stands on the button's corner; its name says it already.
     const badge = needsBtn.parentElement!;
-    expect(badge.textContent).toBe('7');
+    expect(badge.textContent).toBe('9');
     expect(needsBtn.getAttribute('aria-current')).toBeNull();
-    expect(within(badge).getByText('7').getAttribute('aria-hidden')).toBe('true');
+    expect(within(badge).getByText('9').getAttribute('aria-hidden')).toBe('true');
     // One click opens actionable Home and keeps the desktop sidebar put.
     await user.click(needsBtn);
-    await waitFor(() => expect(header().textContent).toBe('Needs you 7'));
+    await waitFor(() => expect(header().textContent).toBe('Needs you 9'));
     expect(window.location.hash).toBe('');
     expect(needsBtn.getAttribute('aria-current')).toBe('page');
     expect(screen.getByRole('navigation', { name: 'Threads' })).toBeTruthy();
@@ -312,7 +308,7 @@ describe('the Task list', () => {
       // A rested Thread says its Project and its time alone.
       const rested = /^(Finished|Can settle|Idle)$/.test(label.textContent!);
       expect(label.classList.contains('sr-only')).toBe(rested);
-      expect(label.querySelectorAll('[data-row-mark]')).toHaveLength(
+      expect(label.querySelectorAll('.nd-spinner')).toHaveLength(
         /(Working|Starting)$/.test(label.textContent!) ? 1 : 0,
       );
       // No fill behind any state.
@@ -487,7 +483,7 @@ describe('the Task list', () => {
     const { user } = renderApp();
     const side = await sidebar();
     const ids = Array.from(side.getByRole('list', { name: 'Unsettled threads' }).querySelectorAll('[data-task-row]'))
-      .filter((el) => within(el as HTMLElement).queryByText(/^Needs (answer|permission)$/))
+      .filter((el) => within(el as HTMLElement).queryByText(/^(Needs (answer|permission)|Error|Interrupted)$/))
       .map((el) => el.getAttribute('data-task-row'));
     expect(ids.length).toBeGreaterThan(2);
     const press = (code: 'KeyJ' | 'KeyK', target: Element = document.body, key = code === 'KeyJ' ? 'j' : 'k') =>

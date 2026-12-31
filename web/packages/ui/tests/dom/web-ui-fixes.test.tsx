@@ -70,7 +70,7 @@ describe('log out', () => {
   test('a session that ends under an open view shows the sign-in screen with the plain title', async () => {
     renderApp('#settings');
     await screen.findByRole('heading', { level: 1, name: 'Settings' });
-    await waitFor(() => expect(document.title).toBe('(7) UAM · 4 working - Settings'));
+    await waitFor(() => expect(document.title).toBe('(9) UAM · 4 working - Settings'));
     vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response('{}', { status: 401 }));
     await api.listDirs().catch(() => {});
     expect(await screen.findByRole('heading', { name: 'Sign in to UAM' })).toBeTruthy();

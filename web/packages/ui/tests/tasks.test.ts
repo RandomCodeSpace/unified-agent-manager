@@ -345,13 +345,15 @@ test('a Task whose new worktree is set up is Starting, and its detail says why',
   assert.equal(text({ setup_started_at: '2026-10-01T12:00:00Z' }), 'Starting · setting up the worktree');
 });
 
-test('the Tasks that need the user: a waiting request, or a failure not opened since', async () => {
+test('the Tasks that need the user: a waiting request, or a failure until something is done about it', async () => {
   const { needsYouNow, needsYouCount } = await import('../src/lib/tasks.ts');
   const list = [
     s('ask', 'p1', '1', { state: 'awaiting_answer' }),
     s('pending', 'p1', '2', { state: 'working', pending: 1 }),
     s('failed*', 'p1', '3', { state: 'failed', unread: true }),
+    // Opened, and nothing was repaired.
     s('failed-read', 'p1', '4', { state: 'failed' }),
+    s('broke-read', 'p1', '4', { state: 'interrupted' }),
     // UAM goes on with this one by itself.
     s('retries*', 'p1', '8', {
       state: 'failed',
@@ -364,9 +366,9 @@ test('the Tasks that need the user: a waiting request, or a failure not opened s
   ];
   assert.deepEqual(
     list.filter(needsYouNow).map((t) => t.id),
-    ['ask', 'pending', 'failed*', 'broke*'],
+    ['ask', 'pending', 'failed*', 'failed-read', 'broke-read', 'broke*'],
   );
-  assert.equal(needsYouCount(list), 4);
+  assert.equal(needsYouCount(list), 6);
   assert.equal(needsYouCount([s('x*', 'p1', '1', { state: 'failed', stage: 'settled', unread: true })]), 0);
 });
 

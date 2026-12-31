@@ -385,8 +385,8 @@ func (m *Manager) watchedLocked(id string) bool {
 
 // needsYouLocked is the Task list's Needs you count, which the app badge
 // carries: active Tasks waiting on a request, ones whose Ship is stuck, and
-// failed or interrupted ones no visible page has shown since they ended, but
-// for those that wait to start again.
+// failed or interrupted ones, but for those that wait to start again. Opening
+// one repairs nothing, so it counts until a new turn, or until it is settled.
 func (m *Manager) needsYouLocked() int {
 	n := 0
 	for _, s := range m.sessions {
@@ -396,7 +396,7 @@ func (m *Manager) needsYouLocked() int {
 		switch st := s.state(); {
 		case st == StateAwaitingPermission || st == StateAwaitingAnswer || s.shipViewLocked().needsYou():
 			n++
-		case failedOrInterrupted(st) && s.unseenEnd && s.retry.pending == nil && !m.waitsLocked(s):
+		case failedOrInterrupted(st) && s.retry.pending == nil && !m.waitsLocked(s):
 			n++
 		}
 	}
