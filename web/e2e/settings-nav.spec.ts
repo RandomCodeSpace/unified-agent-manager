@@ -251,6 +251,9 @@ test('Theme and Motion are kept in this browser, applied at once and still after
   await expect(theme.getByRole('radio', { name: 'Match system' })).toBeChecked();
   await expect(root).toHaveAttribute('data-theme', 'light');
   expect(await stored('uam.theme')).toBeNull();
+  // Nothing moves unless the owner chooses it.
+  await expect(motion.getByRole('radio', { name: 'Off', exact: true })).toBeChecked();
+  await expect(root).toHaveAttribute('data-nd-motion', 'none');
 
   await theme.getByRole('radio', { name: 'Dark' }).click();
   await expect(root).toHaveAttribute('data-theme', 'dark');

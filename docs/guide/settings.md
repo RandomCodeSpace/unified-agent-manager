@@ -132,5 +132,5 @@ change.
 [[guide/running-the-service#Notifications|notifications]], the look, the theme and the
 motion of this browser. **Look** is **Paper**, which is warm and quiet, or **Transit**,
 which has strong lines and signal colours. Each look has a light and a dark theme. If
-Windows High Contrast is on, the page uses its colours. Only the mark of work that
-runs moves, in three steps a second. The motion **Off** holds it still.
+Windows High Contrast is on, the page uses its colours. Nothing moves on the page. The
+motion **On** moves the mark of work that runs, in three steps a second.

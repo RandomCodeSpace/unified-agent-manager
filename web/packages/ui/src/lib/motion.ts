@@ -1,27 +1,20 @@
-// Stored per browser. The only thing that moves is Nodaic's spinner: in steps, three times a second, and only in view.
+// Stored per browser. Nothing moves unless the owner chooses it: without a graphics card each step costs a picture, also
+// while nobody looks. "On" moves only Nodaic's spinner, in steps, three times a second, and only in view.
 export type Motion = 'on' | 'off' | 'system';
 
 export const MOTION_KEY = 'uam.motion';
 
-export function defaultMotion(): Motion {
-  try {
-    return globalThis.matchMedia?.('(pointer: coarse)').matches ? 'system' : 'on';
-  } catch {
-    return 'on';
-  }
-}
+export const DEFAULT_MOTION: Motion = 'off';
 
-/** Unknown preferences use the platform default. "minimal" is from before the one spinner, and means the same as "on". */
-export function parseMotion(raw: string | null, fallback: Motion = 'on'): Motion {
-  if (raw === 'minimal') return 'on';
-  return raw === 'off' || raw === 'system' || raw === 'on' ? raw : fallback;
-}
+/** Anything else uses the default, also "minimal" from before the one spinner. */
+export const parseMotion = (raw: string | null): Motion =>
+  raw === 'off' || raw === 'system' || raw === 'on' ? raw : DEFAULT_MOTION;
 
 export function loadMotion(): Motion {
   try {
-    return parseMotion(localStorage.getItem(MOTION_KEY), defaultMotion());
+    return parseMotion(localStorage.getItem(MOTION_KEY));
   } catch {
-    return defaultMotion();
+    return DEFAULT_MOTION;
   }
 }
 
