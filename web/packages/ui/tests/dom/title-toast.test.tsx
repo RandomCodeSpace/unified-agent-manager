@@ -28,7 +28,8 @@ function setup() {
     act(() => {
       Object.assign(props, patch);
       page.set(listed());
-      hook.rerender(props.api);
+      // A new list is the hook's own to hear.
+      if (patch.api) hook.rerender(props.api);
     });
   const start = (id: string) => {
     let watch!: ReturnType<typeof hook.result.current.start>;

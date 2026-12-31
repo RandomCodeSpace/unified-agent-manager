@@ -1,12 +1,13 @@
 // One event stream per page: a Thread switch moves it (POST /api/events/watch) instead of reopening it, so the
 // workspace is not sent again; a stream that drops or a service that cannot move it still ends on the selected Thread.
 import { act, render, waitFor } from '@testing-library/react';
-import { useRef } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { ApiError, type ApiClient, type SessionDetail, type SessionSummary } from '../../src/api';
 import { RecentTasks } from '../../src/lib/recentTasks';
 import { useEventStream, type SweptMembership } from '../../src/lib/useEventStream';
-import { initialState } from '../../src/state';
+import { Page, usePage } from '../../src/lib/page';
+import { initialState, type State } from '../../src/state';
 import { createPageStore } from '../../src/state/pageStore';
 
 class FakeSource {
@@ -103,11 +104,15 @@ function setup(
   } as unknown as ApiClient;
   const setNotice = vi.fn();
   const store = createPageStore({ ...initialState, selectedId: 't1' }, { append: noop, set: noop, delete: noop });
-  const view = {
-    get state() {
-      return store.shown();
-    },
-  };
+  /** What a part of the page draws from the state. */
+  const view = {} as { state: State };
+  function Reader() {
+    const state = usePage((s) => s);
+    useLayoutEffect(() => {
+      view.state = state;
+    });
+    return null;
+  }
   function Harness() {
     const sweptMembership = useRef<SweptMembership>(null);
     const recentTasks = useRef(new RecentTasks()).current;
@@ -127,7 +132,12 @@ function setup(
     });
     return null;
   }
-  render(<Harness />);
+  render(
+    <Page value={store}>
+      <Harness />
+      <Reader />
+    </Page>,
+  );
   const select = (id: string | null) => act(() => store.dispatch({ type: 'select', id }));
   return { view, select, watchEvents, setNotice };
 }
