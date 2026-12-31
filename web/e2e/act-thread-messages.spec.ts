@@ -16,6 +16,7 @@ import {
   openerOf,
   openStep,
   arrivals,
+  stepCalled,
   turnLine,
   fromMenu,
 } from './harness';
@@ -124,6 +125,9 @@ test('a message and its answer are one line each in the details; a thread with m
       await expect(log.getByText('I keep it.')).toHaveCount(0);
       await openDetails(page);
       await expect(asked.locator('.nd-talk-title')).toHaveText(/^Sender\s*asked: “What is your folder\?”$/);
+      // The answer stands under the question, whose step is the whole turn that it began, and opens to all its words.
+      await openStep(asked);
+      await openStep(stepCalled(page, /^My folder is/));
       await expect(log.getByText('I keep it.')).toBeVisible();
     }
 
@@ -285,10 +289,10 @@ test('a child request cannot launch a sibling without owner confirmation in Allo
     await expect.poll(children).toEqual(['Reviewer', 'Writer']);
     await expect(threadState(page, 'Finished')).toBeVisible();
     await openDetails(page);
+    const asked = arrivals(page, 'Writer').first();
+    await expect(asked.locator('.nd-talk-title')).toHaveText(/^Writer\s*asked: “Please start a separate review/);
+    await openStep(asked);
     await expect(conversation(page).getByText('Review started.', { exact: true })).toBeVisible();
-    await expect(arrivals(page, 'Writer').first().locator('.nd-talk-title')).toHaveText(
-      /^Writer\s*asked: “Please start a separate review/,
-    );
   });
 });
 
@@ -337,9 +341,10 @@ test('the closed line above the composer names the sender; its turn then starts 
     await decide(page);
     await expect(turnLine(page)).toContainText('Sender asked');
     await openDetails(page);
-    await expect(conversation(page).getByText('Good to know.')).toBeVisible();
     const line = arrivals(page, 'Sender');
     await expect(line.locator('.nd-talk-title')).toHaveText(/^Sender\s*asked: “The checks finished\.”/);
+    await openStep(line);
+    await expect(conversation(page).getByText('Good to know.')).toBeVisible();
     await page.reload();
     await openDetails(page);
     await fromMenu(line, 'Open the thread');
