@@ -24,11 +24,11 @@ test('a thread that waits for you says what it asks', () => {
   });
   assert.equal(says(ask('question', 'Which `package manager`?')), 'attention: Which package manager?');
   assert.equal(says(ask('plan_review', 'Plan')), 'attention: Plan ready');
-  assert.equal(says(ask('permission', 'Run shell command')), 'attention: Run a shell command');
-  assert.equal(
-    says(ask('permission', 'Run shell command', 'npm ci\n\nmore')),
-    'attention: Run a shell command | npm ci',
-  );
+  assert.equal(says(ask('permission', 'Run shell command')), 'attention: Needs permission to run a shell command');
+  assert.equal(says(ask('permission', 'Run shell command', 'npm ci\n\nmore')), 'attention: Allow | npm ci');
+  assert.equal(says(ask('permission', 'Write file', 'a.md')), 'attention: Allow writing | a.md');
+  assert.equal(says(ask('permission', 'Confirm deploy', 'production')), 'attention: Confirm deploy | production');
+  assert.equal(says(ask('question', 'why '.repeat(99))).length, 'attention: '.length + 120);
   assert.equal(rowReason(thread(ask('permission', 'Run shell command', 'npm ci')), false).code, true);
   // An older service names no request.
   assert.equal(says({ state: 'awaiting_permission' }), 'attention: Needs permission');

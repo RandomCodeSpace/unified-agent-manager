@@ -19,6 +19,19 @@ export interface RowReason {
   code?: boolean;
 }
 
+/** What you allow, in the words before the command, the file or the address: "Allow npm ci", "Allow writing README.md". */
+const ALLOW: Record<string, string> = {
+  'Run shell command': 'Allow',
+  'Write file': 'Allow writing',
+  'Read file': 'Allow reading',
+  'Access paths outside the workspace': 'Allow using',
+  'Fetch URL': 'Allow fetching',
+  'Store memory': 'Allow remembering',
+};
+
+/** A question can be a page long. Its row has one line, which a screen reader says as the name of the row. */
+const line = (text: string) => (text.length > 120 ? `${text.slice(0, 119).trimEnd()}…` : text);
+
 const first = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 /** The step of a thread at work. Until the service says one, it is only at work. */
@@ -61,11 +74,12 @@ export function rowReason(
   switch (label) {
     case 'Needs permission': {
       const need = taskNeed(s);
-      if (need?.detail) return { tone: 'attention', text: first(need.text || label), what: need.detail, code: true };
-      return { tone: 'attention', text: first(need?.text || label) };
+      const text = need?.text ? `${label} to ${need.text}` : label;
+      if (!need?.detail) return { tone: 'attention', text };
+      return { tone: 'attention', text: ALLOW[s.ask!.title] ?? first(need.text), what: line(need.detail), code: true };
     }
     case 'Needs answer':
-      return { tone: 'attention', text: first(taskNeed(s)?.text || label) };
+      return { tone: 'attention', text: line(first(taskNeed(s)?.text || label)) };
     case 'Ship stuck':
       return { tone: 'attention', text: label, what: s.ship?.reason };
     case 'Interrupted':

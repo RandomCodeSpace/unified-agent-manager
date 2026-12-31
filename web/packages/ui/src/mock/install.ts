@@ -3020,7 +3020,8 @@ function askOf(interactions: readonly Interaction[]): Ask | undefined {
   const i = waiting.find((x) => x.kind === 'permission') ?? waiting[0];
   if (!i) return undefined;
   const line = (text = '') => text.trim().split('\n')[0] ?? '';
-  if (i.kind === 'permission') return { kind: i.kind, title: i.title };
+  if (i.kind === 'permission')
+    return { kind: i.kind, title: i.title, detail: i.detail?.trim().split('\n\n')[0] || undefined };
   // Copilot's own ask_user form (no source) with one field reads as a question.
   const askUser = i.elicitation?.mode === 'form' && !i.elicitation.source && i.questions?.length === 1;
   if (i.elicitation && !askUser) return { kind: i.kind, title: line(i.detail) || i.title };

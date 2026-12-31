@@ -3,6 +3,7 @@ import { ArrowUpRight, History } from 'lucide-react';
 import { memo, useEffect, useEffectEvent, useId, useRef, useState } from 'react';
 import type { Todo, TodoHistory, TodoView, TurnTiming } from '../../api';
 import { cn } from '../../lib/cn';
+import { LOW } from '../../lib/usePageSize';
 import {
   changedTurns,
   firstLine,
@@ -17,7 +18,7 @@ import {
   turnList,
   type TodoTurn,
 } from '../../lib/todos';
-import { clockTime } from '../common';
+import { clockTime, useMedia } from '../common';
 import { useDisclosure } from '../Details';
 import { useActions, useScope } from '../Subagents';
 import { TodoReader, type ReaderParts } from '../Todos';
@@ -41,17 +42,23 @@ const taskOf = ({ id, title, status, changed_at }: Todo, working: boolean, detai
 /** What an earlier turn left of a row that is not done. */
 const LEFT: Partial<Record<Todo['status'], string>> = { in_progress: 'Not finished when the turn ended' };
 
+/** A low window shows so many open rows, so that the changed files stay in sight; a button shows the others. */
+const MOST_LOW = 3;
+
 /** The current list's open rows: those that run, the one the work is at first, then the others in the list's order. */
 export function openTodos({ todos, now }: Pick<TodoView, 'todos' | 'now'>): Todo[] {
   const rank = (t: Todo) => (t.status !== 'in_progress' ? 2 : t.id === now ? 0 : 1);
   return todos.filter((t) => t.status !== 'done').sort((a, b) => rank(a) - rank(b));
 }
 
-/** Why a row waits, in a line: what the agent wrote, else the first row that it waits for. A failed agent says its reason in Agents, not here again. */
+/**
+ * Why a row waits, in a line: what the agent wrote, else the first row that it waits for. The text of a failed agent stands
+ * in Agents, not here again.
+ */
 function waitsFor(todo: Todo, todos: readonly Todo[], failures?: string): string | undefined {
   if (todo.status !== 'blocked') return undefined;
   const note = firstLine(todo.note);
-  if (note && !failures?.split('\n').includes(note)) return note;
+  if (note) return failures?.split('\n').includes(note) ? 'Its agent failed' : note;
   const first = todos.find((t) => t.status !== 'done' && t.id !== todo.id && todo.depends_on?.includes(t.id));
   return first && `Waits for: ${first.title}`;
 }
@@ -160,6 +167,7 @@ export const TodosSection = memo(
     const repeated = !working && (view ? view.counts.total === current?.kept.todo?.total : !records?.data);
     const earlier = repeated ? ended.slice(0, -1) : ended;
     const [reader, setReader] = useState<TodoReaderState | null>(null);
+    const low = useMedia(LOW);
     const [doneOpen, setDoneOpen] = useDisclosure(`work:${sessionId}:done`);
     const messages = useScope((d) => d.messages);
     // A failed agent says its reason in Agents: a todo that is blocked by it does not say it again.
@@ -277,6 +285,7 @@ export const TodosSection = memo(
             onOpenChange={setDoneOpen}
             onOpen={(id, row) => openReader('list', row, id)}
             opens="dialog"
+            most={low ? MOST_LOW : undefined}
           />
         )}
         {open.length > 0 && !working && (

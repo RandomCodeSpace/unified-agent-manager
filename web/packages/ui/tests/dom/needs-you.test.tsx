@@ -50,7 +50,7 @@ describe('the Task list', () => {
     expect(times).toEqual([...times].sort().reverse());
     expect(you.getByRole('button', { name: /^Bump GitHub Actions pins.*Error/ })).toBeTruthy();
     expect(await tipOf(user, you.getByRole('button', { name: /^Tidy zsh startup.*Needs permission/ }))).toContain(
-      'Needs permission to run a shell command outside the project',
+      'Needs permission to run a shell command',
     );
     expect(await tipOf(user, you.getByRole('button', { name: /^Doctor: add terminal line/ }))).toContain(
       'Finished, unread · Explained how a dumb terminal',
@@ -113,10 +113,10 @@ describe('the Task list', () => {
     expect(
       Array.from(head.querySelectorAll<HTMLElement>('.nd-segment-meter [data-tone]'), (part) => part.dataset.tone),
     ).toEqual(['success', 'attention', 'danger']);
-    // The name reads the title, what the children need, the Project, the models and the time.
+    // The name reads the title, what the children need, the Project, how the thread itself is, the models and the time.
     expect(
       side.getByRole('button', {
-        name: /^Doctor: add terminal line 1 needs you, 1 failed, 2 of 4 done, unified-agent-manager Claude \S+$/,
+        name: /^Doctor: add terminal line 1 needs you, 1 failed, 2 of 4 done, unified-agent-manager, Finished Claude \S+$/,
       }),
     ).toBe(head);
     // A child has one line without a tile; only one of another Project names it.
@@ -335,11 +335,9 @@ describe('the Task list', () => {
     // A question itself stands on the row, and the todos of a thread at work.
     expect(within(taskRow('t19')!).getByText(/^Pick every platform the release should ship/)).toBeTruthy();
     expect(named(/^Accessibility pass on the post template Working, Thinking, notes-site 3 of 8, /)).toBeTruthy();
-    expect(
-      named(/^Tidy zsh startup Needs permission, Run a shell command outside the project, dotfiles Microsoft \S+$/),
-    ).toBeTruthy();
-    // At rest, its Project.
-    expect(named(/^Sign the release archives unified-agent-manager Claude \S+$/)).toBeTruthy();
+    expect(named(/^Tidy zsh startup Needs permission, Allow, chmod 0644 .+, dotfiles Microsoft \S+$/)).toBeTruthy();
+    // At rest, its Project and how it ended.
+    expect(named(/^Sign the release archives unified-agent-manager Finished Claude \S+$/)).toBeTruthy();
     expect(named(/^Draft release notes notes-site, stopped Kimi \S+$/)).toBeTruthy();
     // The full title and the branch are in the tip, not on the row.
     expect(within(example).queryByText('feat/web-project-defaults-and-sidebar-revamp')).toBeNull();

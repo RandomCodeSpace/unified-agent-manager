@@ -59,7 +59,7 @@ export function MdQuote({ node, children }: Readonly<{ children?: ReactNode } & 
   if (!callout) return <blockquote>{children}</blockquote>;
   return (
     <Note role="note" data-callout={kind} tone={callout.tone} title={callout.title} icon={<callout.Icon />}>
-      <Words>{children}</Words>
+      {children}
     </Note>
   );
 }

@@ -5,8 +5,8 @@ import { PHONE } from './phone';
 
 /** Below this the Changes sheet covers the column, and the sidebar starts collapsed to its rail. Phones use a drawer instead of the sidebar (PHONE). */
 const NARROW = '(max-width: 959px)';
-/** A window too low for the changed files above an open change (a 1280x600 laptop screen). */
-const LOW = '(height < 700px)';
+/** A window too low for the changed files above an open change, or for a long list above them (a 1280x600 laptop screen). */
+export const LOW = '(height < 700px)';
 /** Below this an opened sidebar lays over the rail and the content instead of taking a column. */
 const SIDEBAR_OVER = '(max-width: 759px)';
 

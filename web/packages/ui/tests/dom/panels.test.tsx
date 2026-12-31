@@ -853,7 +853,7 @@ describe('one working ring per place', () => {
     expect(rings(header)).toHaveLength(0);
     expect(within(header).getByRole('group', { name: 'State: Working' }).querySelector('.nd-spinner')).toBeNull();
     // The count line says how many run in plain words.
-    const count = screen.getByRole('button', { name: /^3 agents, 1 failed\. Show them$/ });
+    const count = screen.getByRole('button', { name: /^3 agents run, 1 failed\. Show them$/ });
     expect(rings(count)).toHaveLength(0);
     // Their `task` calls are no step at the foot in Compact (the live set shows them), so the conversation does not turn.
     expect(rings(screen.getByRole('region', { name: 'Conversation' }))).toHaveLength(0);

@@ -7,6 +7,8 @@ import { describeError, isStatus, type Answer, type Interaction, type SessionDet
 import { cn } from '../lib/cn';
 import { hintPath } from '../lib/filePaths';
 import { useArrivalGuard } from '../lib/arrivalGuard';
+import { COARSE } from '../lib/useNewTask';
+import { COMPOSER_ID } from '../lib/useTypeToCompose';
 import { shellRisk } from '../lib/shellRisk';
 import { rememberFormAnswers } from '../lib/transcript';
 import { Note, useApp } from './common';
@@ -20,6 +22,18 @@ import { lazyAgain } from '../lib/lazyAgain';
 
 // The composer reads these from here.
 export { ComposerPlan, ComposerQuestion, LATE_CLICK_MS } from './interactions/composerQuestion';
+
+/**
+ * After an answer the card goes away with the focus in it. The next request takes it, on its frame: a key that is still
+ * down answers nothing. Without one the message field has it, but not on a touch screen, where that opens the keyboard.
+ */
+function focusAfter(card: HTMLElement | null) {
+  const at = document.activeElement;
+  if (at && at !== document.body && !card?.contains(at)) return;
+  const next = [...document.querySelectorAll<HTMLElement>('[data-request]')].find((other) => other !== card);
+  if (next) next.focus();
+  else if (!matchMedia(COARSE).matches) document.getElementById(COMPOSER_ID)?.focus({ preventScroll: true });
+}
 
 const InlinePatch = lazyAgain(() => import('./changes/fileView').then((m) => ({ default: m.InlinePatch })));
 
@@ -46,6 +60,7 @@ export function InteractionCard({
   const [busy, setBusy] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const inFlight = useRef(false);
+  const card = useRef<HTMLDivElement>(null);
   // A card that just appeared takes no Enter or Space: the key was pressed before it could be read.
   const guard = useArrivalGuard(interaction.id);
   const pending = interaction.state === 'pending';
@@ -71,12 +86,14 @@ export function InteractionCard({
     // One decision per request: a second press that lands before the first one's render (a double click) is dropped.
     if (inFlight.current) return;
     inFlight.current = true;
+    const held = !!card.current?.contains(document.activeElement);
     setBusy(action);
     setNote(null);
     try {
       const next = await api.respond(session.id, interaction.id, answer);
       rememberFormAnswers(session.id, interaction, answer.answers);
       onUpdate(next);
+      if (held) focusAfter(card.current);
     } catch (e) {
       if (isStatus(e, 409)) setNote('This request was already answered elsewhere.');
       else if (isStatus(e, 410)) setNote('This request expired before it was answered.');
@@ -114,6 +131,9 @@ export function InteractionCard({
 
   return (
     <Card
+      ref={card}
+      data-request={active ? '' : undefined}
+      tabIndex={-1}
       // A permission spans the column, so every card puts Deny and the allow options in the same places.
       className={cn('flex min-w-0 flex-col gap-2 [overflow-wrap:anywhere]', permission ? 'w-full' : 'w-fit max-w-full')}
       group
@@ -200,7 +220,9 @@ export function InteractionCard({
             <Text as="div" size="s" tone="neutral" className="flex flex-col gap-0.5">
               {once && <span>{once.label} applies to this request only.</span>}
               {wider.map((o) => (
-                <span key={o.id}>{o.hint}</span>
+                <span key={o.id}>
+                  {o.label} {o.hint && o.hint.charAt(0).toLowerCase() + o.hint.slice(1)}
+                </span>
               ))}
             </Text>
           )}

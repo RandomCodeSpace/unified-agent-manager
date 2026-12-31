@@ -85,8 +85,9 @@ export function AgentTranscriptView({
     parent,
     seek,
   });
-  // Its live line names the step in the words its row in Agents shows.
-  const step = agentNow(useScope((d) => rowSummary(d.summaries, subagent, d.task.interactions)) ?? '');
+  // Its live line names the step in the words its row in Agents shows, until it ends: then they are its result.
+  const summary = useScope((d) => rowSummary(d.summaries, subagent, d.task.interactions)) ?? '';
+  const step = subagent.status === 'running' ? agentNow(summary) : null;
 
   // The transcript: a skeleton until it is here, the failure with Retry, or the rows.
   let body: ReactNode;

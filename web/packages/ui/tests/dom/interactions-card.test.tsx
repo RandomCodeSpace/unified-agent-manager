@@ -275,8 +275,10 @@ test('a wider grant says what it reaches in words, beside the one-time scope', (
     />,
   );
   expect(screen.getByText('Allow once applies to this request only.')).toBeTruthy();
-  // The button names the grant; the line under the request does not say the name again.
-  expect(screen.getByText(sessionWide.hint)).toBeTruthy();
+  // The line says which button it is of, so two wider grants stay apart.
+  expect(
+    screen.getByText(`${sessionWide.label} ${sessionWide.hint[0].toLowerCase()}${sessionWide.hint.slice(1)}`),
+  ).toBeTruthy();
 });
 
 test('without a wider grant there is no scope note; Deny is neutral, not red', () => {
@@ -304,7 +306,7 @@ test('a risky request keeps all actions neutral and explains the wider grant', (
     { name: 'Allow all reading of files in this session', variant: 'neutral' },
     { name: 'Allow once', variant: 'neutral' },
   ]);
-  expect(screen.getByText(/Allows every file read without asking/)).toBeTruthy();
+  expect(screen.getByText(/allows every file read without asking/)).toBeTruthy();
 });
 
 test('a path request raised by a risky shell command warns as a shell request does; its paths alone do not', () => {

@@ -278,6 +278,9 @@ export function Counts({
       ),
     });
   if (todos) add('todos', `${todos.done} of ${todos.total}`, 'todos');
+  // "3 agents run, 1 failed": the count is of those at work, if one is.
+  const worked = ({ n, running }: WorkCount, one: string) =>
+    `${one}${n === 1 ? '' : 's'}${running ? (n === 1 ? ' runs' : ' run') : ''}`;
   if (agents?.n) {
     const { n, failed = 0 } = agents;
     const more = failed > 0 && (
@@ -285,14 +288,10 @@ export function Counts({
         , <span className="font-medium text-error">{failed} failed</span>
       </>
     );
-    add('agents', n, n === 1 ? 'agent' : 'agents', more, failed ? `, ${failed} failed` : '');
+    add('agents', n, worked(agents, 'agent'), more, failed ? `, ${failed} failed` : '');
   } else if (agents) parts.push({ section: 'agents', words: 'Fusion steps', shown: 'Fusion steps' });
-  if (threads) add('threads', threads.n, threads.n === 1 ? 'thread' : 'threads');
-  if (commands) {
-    const { n, running } = commands;
-    const verb = n === 1 ? ' runs' : ' run';
-    add('commands', n, `${n === 1 ? 'command' : 'commands'}${running ? verb : ''}`);
-  }
+  if (threads) add('threads', threads.n, worked(threads, 'thread'));
+  if (commands) add('commands', commands.n, worked(commands, 'command'));
   if (spec) {
     const { tasks, name } = spec;
     if (tasks) add('spec', `${tasks.done} of ${tasks.total}`, 'spec tasks');

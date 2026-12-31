@@ -148,6 +148,12 @@ const tool = (id: string, min: number, t: Item['tool'] & { title?: string }, age
   ...(agent_id ? { agent_id } : {}),
 });
 
+/** A step that ended: `seconds` after its start. */
+const took = (seconds: number, item: Item): Item => ({
+  ...item,
+  ended_at: new Date(Date.parse(item.time) + seconds * 1000).toISOString(),
+});
+
 /** `count` short items in turns of four (a prompt or step, a search, a thought, a result), three minutes apart. IDs are stable across reloads. */
 function longHistory(prefix: string, count: number, agent_id?: string): Item[] {
   return Array.from({ length: count }, (_, n): Item => {
@@ -1267,7 +1273,7 @@ export function seed(): MockState {
   const perm1: Interaction = {
     id: 'perm1',
     kind: 'permission',
-    title: 'Run a shell command outside the project',
+    title: 'Run shell command',
     detail: 'chmod 0644 ~/.config/zsh/aliases.zsh && rm -f ~/.zcompdump*',
     state: 'pending',
     time: ago(3),
@@ -1478,6 +1484,7 @@ export function seed(): MockState {
           id: 'r1',
           kind: 'reasoning',
           time: ago(9),
+          ended_at: ago(8.8),
           text: 'The first attach works, so the mode is applied once. On re-attach the client resets the terminal and `Redraw` must replay every mode. The earlier fix (#28) covered private modes; focus events (`?1004`) are tracked separately in `modes.go`.\n\nPlan: confirm with grep, add `replayFocusEvents`, and cover it with a test that detaches and re-attaches.',
         },
         {
@@ -1486,29 +1493,38 @@ export function seed(): MockState {
           time: ago(8),
           text: 'I will look at what `Redraw` replays on attach. The pattern from the earlier private-mode fix suggests the focus-event mode (`?1004`) is tracked but never re-emitted.',
         },
-        tool('i3', 8, {
-          name: 'view',
-          title: 'Read internal/vterm/redraw.go',
-          status: 'completed',
-          input: '{"path":"internal/vterm/redraw.go"}',
-          output: '112 lines',
-        }),
-        {
-          ...tool('i3b', 8, {
+        took(
+          0.4,
+          tool('i3', 8, {
             name: 'view',
+            title: 'Read internal/vterm/redraw.go',
             status: 'completed',
-            input: '{"path":"docs/assets/attach-flow.png"}',
-            output: 'Image: docs/assets/attach-flow.png',
+            input: '{"path":"internal/vterm/redraw.go"}',
+            output: '112 lines',
           }),
+        ),
+        {
+          ...took(
+            0.6,
+            tool('i3b', 8, {
+              name: 'view',
+              status: 'completed',
+              input: '{"path":"docs/assets/attach-flow.png"}',
+              output: 'Image: docs/assets/attach-flow.png',
+            }),
+          ),
           images: [{ id: 'img-png-seed3', mime: 'image/png', size: 20480, name: 'attach-flow.png' }],
         },
-        tool('i4', 6, {
-          name: 'grep',
-          title: 'Search "1004" in internal/vterm',
-          status: 'completed',
-          input: '{"pattern":"1004","path":"internal/vterm"}',
-          output: 'internal/vterm/modes.go:58: case 1004: v.focusEvents = set',
-        }),
+        took(
+          1.2,
+          tool('i4', 6, {
+            name: 'grep',
+            title: 'Search "1004" in internal/vterm',
+            status: 'completed',
+            input: '{"pattern":"1004","path":"internal/vterm"}',
+            output: 'internal/vterm/modes.go:58: case 1004: v.focusEvents = set',
+          }),
+        ),
         {
           id: 'i5',
           kind: 'assistant',
@@ -1521,13 +1537,16 @@ export function seed(): MockState {
           time: ago(4),
           text: 'uam trail: Thread "Fix terminal modes" edited internal/vterm/redraw.go 3 min ago and is still running. Re-read it first.',
         },
-        tool('i6', 4, {
-          name: 'edit',
-          title: 'Edit internal/vterm/redraw.go',
-          status: 'completed',
-          input: '{"path":"internal/vterm/redraw.go"}',
-          output: EDIT_DIFF,
-        }),
+        took(
+          0.3,
+          tool('i6', 4, {
+            name: 'edit',
+            title: 'Edit internal/vterm/redraw.go',
+            status: 'completed',
+            input: '{"path":"internal/vterm/redraw.go"}',
+            output: EDIT_DIFF,
+          }),
+        ),
         {
           id: 'i6b',
           kind: 'assistant',
@@ -1542,13 +1561,16 @@ export function seed(): MockState {
 
 The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the upstream tracker has the [original report](https://example.com/issue/56.png).`,
         },
-        tool('fetch-i6', 2, {
-          name: 'web_fetch',
-          title: 'Fetch reference documentation',
-          status: 'failed',
-          input: '{"url":"https://example.com/docs/reference"}',
-          output: 'Error: Failed to fetch https://example.com/docs/reference - status code 403',
-        }),
+        took(
+          2,
+          tool('fetch-i6', 2, {
+            name: 'web_fetch',
+            title: 'Fetch reference documentation',
+            status: 'failed',
+            input: '{"url":"https://example.com/docs/reference"}',
+            output: 'Error: Failed to fetch https://example.com/docs/reference - status code 403',
+          }),
+        ),
         tool('i7', 1, {
           name: 'bash',
           title: 'go test ./internal/vterm/...',
@@ -1566,16 +1588,19 @@ The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the 
             { text: 'ok  \tinternal/vterm/term\t0.41s' },
           ],
         }),
-        tool('i8', 1, {
-          name: 'bash',
-          title: 'go test ./internal/attach/...',
-          test_tool: 'go test',
-          status: 'failed',
-          display_arg: 'go test ./internal/attach/...',
-          has_input: true,
-          has_output: true,
-          tests: { passed: 14, failed: 1 },
-        }),
+        took(
+          31,
+          tool('i8', 1, {
+            name: 'bash',
+            title: 'go test ./internal/attach/...',
+            test_tool: 'go test',
+            status: 'failed',
+            display_arg: 'go test ./internal/attach/...',
+            has_input: true,
+            has_output: true,
+            tests: { passed: 14, failed: 1 },
+          }),
+        ),
       ],
       interactions: [
         {
@@ -2636,7 +2661,7 @@ The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the 
         {
           id: 'perm-c14',
           kind: 'permission',
-          title: 'Run a shell command outside the project',
+          title: 'Run shell command',
           detail: 'chmod 0644 ~/sky-dodge.png',
           state: 'pending',
           time: ago(1),

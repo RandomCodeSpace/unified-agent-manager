@@ -80,7 +80,7 @@ test('the counts are plain text buttons, each only for what the column holds, an
   // The words on the screen are the name too. The two numbers of the changes also stand in words for a screen reader.
   expect(said()).toEqual([
     '3 of 6 todos',
-    '3 agents',
+    '3 agents run',
     '2 threads',
     '1 command runs',
     '4 files 96 added, 12 removed+96−12',
@@ -88,7 +88,7 @@ test('the counts are plain text buttons, each only for what the column holds, an
   ]);
   expect(names()).toEqual([
     '3 of 6 todos. Show them',
-    '3 agents. Show them',
+    '3 agents run. Show them',
     '2 threads. Show them',
     '1 command runs. Show them',
     '4 files, +96 −12. Show them',

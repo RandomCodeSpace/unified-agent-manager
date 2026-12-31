@@ -55,7 +55,7 @@ describe('since you left', () => {
       .interactions.push({
         id: 'perm-since',
         kind: 'permission',
-        title: 'Run a shell command outside the project',
+        title: 'Run shell command',
         detail: 'chmod 0644 ~/sky-dodge.png',
         state: 'pending',
         time: new Date().toISOString(),
@@ -68,7 +68,7 @@ describe('since you left', () => {
     onTestFinished(() => seed.mockRestore());
     const { user } = await openTask('t20');
     await screen.findByText(/^Since you left/);
-    const card = within(screen.getByRole('group', { name: 'Run a shell command outside the project' }));
+    const card = within(screen.getByRole('group', { name: 'Run shell command' }));
     await user.click(card.getByRole('button', { name: 'Allow once' }));
     await waitFor(() => expect(screen.queryByText(/^Since you left/)).toBeNull());
   });
