@@ -1,6 +1,6 @@
 // What this page keeps of the threads it showed, so that going back to one shows it at once; a sign-out, a delete and a
 // removed project take it away.
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { SessionDetail } from '../api';
 import type { Auth, State } from '../state';
 import { clearArchive, forgetArchive } from './historyArchive';
@@ -36,7 +36,15 @@ export function useThreadMemory(auth: Auth, state: State) {
       forgetFiles();
     }
   }, [auth]);
-  return { latestSessions, recentTasks, sweptMembershipRef, confirmedDetailRef };
+  /** The page leaves its thread for `next`: it keeps the thread as `latest` has it, with the words that React did not draw yet. */
+  const keepLeft = useCallback(
+    (next: string | null, latest: SessionDetail | null) => {
+      const current = confirmedDetailRef.current;
+      if (current && current.id !== next) recentTasks.remember(latest?.id === current.id ? latest : current);
+    },
+    [recentTasks],
+  );
+  return { latestSessions, recentTasks, sweptMembershipRef, confirmedDetailRef, keepLeft };
 }
 
 export type ThreadMemory = ReturnType<typeof useThreadMemory>;

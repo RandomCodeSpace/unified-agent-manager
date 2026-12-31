@@ -7,6 +7,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { runModule } from './oxc.ts';
 import * as chart from '../src/lib/chart.ts';
 import * as transcript from '../src/lib/transcript.ts';
+import * as growingLib from '../src/lib/growing.ts';
 import * as cardPressLib from '../src/lib/cardPress.ts';
 import * as specKitLib from '../src/lib/specKit.ts';
 import * as history from '../src/lib/historyState.ts';
@@ -52,6 +53,7 @@ const modules = {
   '../lib/previewContext': { usePreview: () => null },
   '../lib/chart': chart,
   '../lib/cardPress': cardPressLib,
+  '../lib/growing': growingLib,
   '../lib/specKit': specKitLib,
   './SpecKit': { SpecKitNote: () => null },
   './Chart': { ChartCard: () => null },

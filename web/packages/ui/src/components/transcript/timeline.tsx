@@ -1,4 +1,5 @@
 import { EarlierSteps, Step, StepList, StepPause } from '@nodaic/chat';
+import { useText } from '@nodaic/ui';
 import {
   Brain,
   FilePen,
@@ -12,6 +13,7 @@ import {
 } from 'lucide-react';
 import { useContext, type ReactNode } from 'react';
 import type { Interaction, Item } from '../../api';
+import { useItemText } from '../../lib/growing';
 import {
   approvalMark,
   askedOn,
@@ -25,14 +27,13 @@ import {
   type StepWords,
   type TimelineRow,
 } from '../../lib/transcript';
-import { Markdown } from '../common';
 import { BodyNotice, useDisclosure, useItemBody } from '../Details';
 import { APPROVAL_ICONS } from '../interactions/parts';
 import { ChildCard } from './childThread';
-import { Turn, useThinkingOpen } from './messages';
+import { ThoughtText, Turn, useThinkingOpen } from './messages';
 import { NewsStep } from './news';
 import { CLOCKS, StepClock, type RowProps } from './row';
-import { Copyable, StartedThreads, contained, type StepContext } from './shared';
+import { StartedThreads, contained, type StepContext } from './shared';
 import { ToolRow } from './toolStep';
 
 const FOLD_ICONS: Record<NonNullable<StepWords['fold']>, LucideIcon> = {
@@ -81,8 +82,8 @@ function StepThought({ item, streaming }: Readonly<{ item: Item; streaming: bool
   // Remembered in this tab the way the Thinking row is: open stays open across a reload and a Thread switch.
   const [open, toggle] = useThinkingOpen(item);
   const { item: full, body, attach, retry } = useItemBody(item, open);
-  const text = full?.text ?? '';
-  const first = firstLine(item.text);
+  const { text } = useText(useItemText(item));
+  const first = firstLine(text);
   return (
     <Step
       ref={attach}
@@ -101,11 +102,7 @@ function StepThought({ item, streaming }: Readonly<{ item: Item; streaming: bool
       detail={() => (
         <>
           <BodyNotice body={body} retry={retry} />
-          {full && (
-            <Copyable text={text} label="Copy thinking">
-              <Markdown uam text={text} quiet streaming={streaming} />
-            </Copyable>
-          )}
+          {full && <ThoughtText item={full} own={!!body} streaming={streaming} />}
         </>
       )}
     />

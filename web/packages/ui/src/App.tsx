@@ -1,4 +1,5 @@
-import { useCallback, useMemo, useReducer, useRef, useState } from 'react';
+import type { Texts } from '@nodaic/ui';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { useApi } from './ApiContext';
 import { FloatingNotices } from './components/app/FloatingNotices';
 import { HomePane } from './components/app/HomePane';
@@ -24,6 +25,7 @@ import {
 } from './components/taskActions';
 import { TooltipProvider } from './components/ui/tooltip';
 import { UamMark } from './components/ui/uam';
+import { GrowingTexts, usePageStore } from './lib/growing';
 import { shownPane } from './lib/shownPane';
 import { needsYouCount, threadActivity } from './lib/tasks';
 import { useExpandedChanges } from './lib/useChangesSheet';
@@ -52,7 +54,7 @@ import { useThreadTitle } from './lib/useThreadTitle';
 import { useViewHistory } from './lib/useViewHistory';
 import { useViewOpeners } from './lib/useViewOpeners';
 import { useViewState } from './lib/useViewState';
-import { initialState, reducer, type State } from './state';
+import type { State } from './state';
 
 export { keysTaken, popupOpen, sessionsUpdate } from './lib/overlays';
 
@@ -69,7 +71,7 @@ const atLastView = (s: State): State => {
 export default function App() {
   const main = useRef<HTMLDivElement>(null);
   const api = useApi();
-  const [state, dispatch] = useReducer(reducer, initialState, atLastView);
+  const { state, store, dispatch, texts } = usePageStore(atLastView);
   const { loaded, projects, sessions, selectedId, settings } = state;
   const size = usePageSize();
   const { phone, narrow } = size;
@@ -89,7 +91,7 @@ export default function App() {
   const { closeSidebar } = sidebar;
   const { editProject, projectActions, projectDialog } = useProjectDialog(projects, closeSidebar);
   const memory = useThreadMemory(auth, state);
-  const { recentTasks, confirmedDetailRef } = memory;
+  const { recentTasks, keepLeft } = memory;
   const catalog = useCatalog(api, auth, state, setNotice);
   const { meta, metaError, checkVersion, refreshMeta, onCodeLost } = catalog;
   const changes = useExpandedChanges(narrow, size.low);
@@ -112,15 +114,14 @@ export default function App() {
       // Choosing a Task is an invitation to type: its composer takes focus, except on a touch screen, where a keyboard would rise over the conversation.
       if (id && !window.matchMedia(COARSE).matches) focusChosen(id);
       // Capture only on leaving a confirmed task, not on every streamed token.
-      const current = confirmedDetailRef.current;
-      if (current && current.id !== id) recentTasks.remember(current);
+      keepLeft(id, store.now().detail);
       dispatch({ type: 'select', id, cached: id ? recentTasks.get(id) : undefined });
       setNotice(null);
       cover(false);
       closeSidebar();
       leaveFor(id);
     },
-    [focusChosen, confirmedDetailRef, recentTasks, setNotice, cover, closeSidebar, leaveFor],
+    [focusChosen, keepLeft, recentTasks, store, dispatch, setNotice, cover, closeSidebar, leaveFor],
   );
   const openTask = useCallback((id: string) => select(id), [select]);
   const goHome = useCallback(() => select(null), [select]);
@@ -185,7 +186,7 @@ export default function App() {
   const openUsage = useOpenUsage(phone, sidebar.change);
   const app = useMemo(
     () => ({ meta, metaError, loaded, dispatch, narrow, settings, refreshMeta, openUsage, openAccount, openModels }),
-    [meta, metaError, loaded, narrow, settings, refreshMeta, openUsage, openAccount, openModels],
+    [meta, metaError, loaded, dispatch, narrow, settings, refreshMeta, openUsage, openAccount, openModels],
   );
   const taskList = useMemo(() => ({ sessions, projects, filter, openTask }), [sessions, projects, filter, openTask]);
   const activity = useMemo(() => threadActivity(projects, sessions), [projects, sessions]);
@@ -201,7 +202,7 @@ export default function App() {
   if (pane.routinesLost) setRoutinesFor(null);
 
   return (
-    <PageContexts app={app} state={state} onCodeLost={onCodeLost} taskList={taskList} taskActions={taskActions}>
+    <PageContexts {...{ app, state, texts, onCodeLost, taskList, taskActions }}>
       <PageFrame
         phone={phone}
         sidebar={sidebar}
@@ -343,6 +344,7 @@ function Checking() {
 function PageContexts({
   app,
   state: { usage, modelCalls, connection },
+  texts,
   onCodeLost,
   taskList,
   taskActions,
@@ -350,6 +352,7 @@ function PageContexts({
 }: Readonly<{
   app: AppContextValue;
   state: State;
+  texts: Texts;
   onCodeLost: () => void;
   taskList: TaskListValue;
   taskActions: TaskActions;
@@ -360,7 +363,9 @@ function PageContexts({
       <ModelCallsContext.Provider value={modelCalls}>
         <TaskList.Provider value={taskList}>
           <TaskActionsContext.Provider value={taskActions}>
-            <TooltipProvider delay={400}>{children}</TooltipProvider>
+            <TooltipProvider delay={400}>
+              <GrowingTexts.Provider value={texts}>{children}</GrowingTexts.Provider>
+            </TooltipProvider>
           </TaskActionsContext.Provider>
         </TaskList.Provider>
       </ModelCallsContext.Provider>

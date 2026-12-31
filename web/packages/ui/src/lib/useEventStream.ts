@@ -27,8 +27,10 @@ import { forgetThread } from './kept';
 /** An event stream with no snapshot after this long never answered (a proxy holding it, a stalled connection): it is reopened. */
 const STREAM_STALL_MS = 20_000;
 
-/** Streamed text and command output land at most this often (about four times a second); other frames at once. */
+/** The output of a command lands at most this often (about four times a second); other frames at once. */
 export const STREAM_BATCH_MS = 250;
+/** Words land sooner: they go past React (state/pageStore.ts), and Nodaic sets the pace of what grows on the page. */
+export const TEXT_BATCH_MS = 80;
 
 /** Hoisted: the stream's retry timer sits five functions deep, and its updater would be a sixth. */
 export const increment = (n: number) => n + 1;
@@ -205,10 +207,9 @@ export function useEventStream({
         setStreamKey(increment);
       });
     };
-    // Transcript updates wait for the next animation frame and land in one dispatch; any other
-    // frame (and a snapshot) flushes them first, so the order on the wire is kept. Streamed text and
-    // output land at most every STREAM_BATCH_MS: over a remote display each batch repaints the column,
-    // so a reply grows in a few steps a second, and its last words come at once with the item that ends it.
+    // Transcript updates wait and land in one dispatch; any other frame (and a snapshot) flushes them first, so the
+    // order on the wire is kept. A new item waits for the next animation frame. Words and output wait for a timer: they
+    // need no picture of their own, and the last words come at once with the item that ends them.
     let queue: UpdateData[] = [];
     let frame = 0;
     let batch = 0;
@@ -348,17 +349,8 @@ export function useEventStream({
         // A hidden tab gets no animation frames: apply at once there.
         if ((data.name === 'delta' || data.name === 'tool_output') && !document.hidden) {
           queue.push(data);
-          if (!frame && !batch) {
-            const wait = flushed + STREAM_BATCH_MS - performance.now();
-            if (wait <= 0) frame = requestAnimationFrame(flush);
-            else
-              batch = window.setTimeout(() => {
-                batch = 0;
-                // Hidden since: no frame comes.
-                if (document.hidden) flush();
-                else frame ||= requestAnimationFrame(flush);
-              }, wait);
-          }
+          const wait = data.name === 'delta' ? TEXT_BATCH_MS : flushed + STREAM_BATCH_MS - performance.now();
+          if (!frame) batch ||= window.setTimeout(flush, wait);
           return;
         }
         if (data.name === 'item' && !document.hidden) {

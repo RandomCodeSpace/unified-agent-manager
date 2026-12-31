@@ -27,8 +27,8 @@ vi.mock('../../src/components/Assist', async (original) => {
   };
 });
 
-/** Long enough for a streamed batch (STREAM_BATCH_MS) and the frame that draws it. */
-const batch = () => act(() => new Promise<void>((resolve) => setTimeout(resolve, 320)));
+/** Long enough for a streamed batch (STREAM_BATCH_MS) and the next step of the growing texts. */
+const batch = () => act(() => new Promise<void>((resolve) => setTimeout(resolve, 420)));
 
 /** The reads of an opened Thread draw it as they come in: the counts start once they are done. */
 async function quiet() {
@@ -72,12 +72,9 @@ test('a Thread that this one started draws the composer when it begins to work, 
   expect(draws).toEqual({ thread: 0, composer: 0 });
 });
 
-test('a streamed batch draws the Thread once and its composer not at all', async () => {
-  mock.broadcast('item', {
-    session_id: 't15',
-    append: true,
-    item: { id: 'streamed', kind: 'assistant', time: new Date().toISOString(), text: 'One' },
-  });
+test('words of an answer that grows draw neither the Thread nor its composer, and its end draws the Thread once', async () => {
+  const item = { id: 'streamed', kind: 'assistant', time: new Date().toISOString(), text: 'One', partial: true };
+  mock.broadcast('item', { session_id: 't15', append: true, item });
   await log().findByText('One');
   await quiet();
   for (let i = 0; i < 3; i++) {
@@ -85,5 +82,16 @@ test('a streamed batch draws the Thread once and its composer not at all', async
       mock.broadcast('delta', { session_id: 't15', item_id: 'streamed', kind: 'assistant', text });
     await batch();
   }
-  expect(draws).toEqual({ thread: 3, composer: 0 });
+  await log().findByText('One and more and more and more');
+  expect(draws).toEqual({ thread: 0, composer: 0 });
+  // The words that wait come with the item that ends the answer, in one picture.
+  mock.broadcast('delta', { session_id: 't15', item_id: 'streamed', kind: 'assistant', text: ' and the' });
+  const { partial: _, ...whole } = item;
+  mock.broadcast('item', {
+    session_id: 't15',
+    item: { ...whole, text: 'One and more and more and more and the end.' },
+  });
+  await log().findByText('One and more and more and more and the end.');
+  await batch();
+  expect(draws.thread).toBe(1);
 });

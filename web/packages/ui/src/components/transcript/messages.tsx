@@ -1,10 +1,11 @@
 import { Notice, Step } from '@nodaic/chat';
-import { IconButton } from '@nodaic/ui';
+import { IconButton, useText } from '@nodaic/ui';
 import { Brain, Pencil } from 'lucide-react';
 import { memo, useState, type ReactNode } from 'react';
 import type { Item } from '../../api';
 import { cn } from '../../lib/cn';
 import { parseCardPress } from '../../lib/cardPress';
+import { useItemText } from '../../lib/growing';
 import { duration, endsOf, rerunShown } from '../../lib/transcript';
 import { ItemAttachments } from '../Attachments';
 import { CardPressChip } from '../CardPressChip';
@@ -152,6 +153,12 @@ function userBubble({ item, text, sessionId, className, whole, asideTurn, edit }
       )}
     </Copyable>
   );
+}
+
+/** The agent's words. While they grow, only this part draws again. */
+function Reply({ item, ...parts }: Readonly<Omit<MessageParts, 'text' | 'whole'>>) {
+  const { text } = useText(useItemText(item));
+  return assistantMessage({ item, text, ...parts });
 }
 
 function assistantMessage({ item, text, sessionId, streaming = false, className, whole, note }: MessageParts) {
@@ -306,16 +313,17 @@ export const Turn = memo(function Turn({
         return <CheckGateNote text={item.text ?? ''} row={{ className }} />;
       if (item.kind === 'notice' && RESUME_WARNING.test(item.text ?? ''))
         return <ResumeWarning text={item.text ?? ''} row={{ className }} />;
-      return item.kind === 'assistant'
-        ? assistantMessage({
-            item,
-            text: item.text ?? '',
-            sessionId: ends ? sessionId : undefined,
-            streaming,
-            className,
-            note,
-          })
-        : noticeRow({ item, text: item.text ?? '', className, replied });
+      return item.kind === 'assistant' ? (
+        <Reply
+          item={item}
+          sessionId={ends ? sessionId : undefined}
+          streaming={streaming}
+          className={className}
+          note={note}
+        />
+      ) : (
+        noticeRow({ item, text: item.text ?? '', className, replied })
+      );
     case 'reasoning':
       return <Thinking item={item} streaming={streaming} endedAt={endedAt} className={className} />;
     case 'tool':
@@ -358,6 +366,17 @@ function thinkingLabel(streaming: boolean, took: string | null | undefined): str
   return took ? `Thought for ${took}` : 'Thought';
 }
 
+/** The words of an open thought. `own`: its body came apart from the item, so the page's texts do not have it. */
+export function ThoughtText({ item, own, streaming }: Readonly<{ item: Item; own: boolean; streaming: boolean }>) {
+  const growing = useItemText(item);
+  const { text } = useText(own ? (item.text ?? '') : growing);
+  return (
+    <Copyable text={text} label="Copy thinking">
+      <Markdown text={text} quiet streaming={streaming} uam />
+    </Copyable>
+  );
+}
+
 /**
  * A reasoning item in the conversation: one line, "Thinking…" while it streams and "Thought for 12s" once the next item's
  * timestamp is known, which opens the text. Nothing of the text shows while it is closed, so streaming never resizes the
@@ -371,7 +390,6 @@ export function Thinking({
 }: Readonly<{ item: Item; streaming: boolean; endedAt?: string; className?: string }>) {
   const [open, toggle] = useThinkingOpen(item);
   const { item: full, body, attach, retry } = useItemBody(item, open);
-  const text = full?.text ?? '';
   return (
     <Step
       ref={attach}
@@ -384,11 +402,7 @@ export function Thinking({
       detail={() => (
         <>
           <BodyNotice body={body} retry={retry} />
-          {full && (
-            <Copyable text={text} label="Copy thinking">
-              <Markdown text={text} quiet streaming={streaming} uam />
-            </Copyable>
-          )}
+          {full && <ThoughtText item={full} own={!!body} streaming={streaming} />}
         </>
       )}
     />

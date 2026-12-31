@@ -729,7 +729,7 @@ export function install(): {
     else {
       // As the service does, the first delta of an item creates it: an appended item frame, not a delta a compact
       // Thread would drop for an item it does not hold.
-      pushItem(t, { id: itemId, kind, text, time: now(), ...(agentId ? { agent_id: agentId } : {}) });
+      pushItem(t, { id: itemId, kind, text, partial: true, time: now(), ...(agentId ? { agent_id: agentId } : {}) });
       return;
     }
     broadcast(
@@ -748,11 +748,20 @@ export function install(): {
     alive = () => busy(t) && current(),
   ) => {
     const id = nextId(kind === 'reasoning' ? 'r' : 'm');
+    /** The item comes once more, whole, as the service ends it. */
+    const end = () => {
+      const { partial, ...item } = (agentId ? t.agentItems[agentId] : t.items)?.find((x) => x.id === id) ?? {};
+      if (partial) pushItem(t, item as Item);
+    };
     for (const word of text.split(' ')) {
-      if (!alive()) return false;
+      if (!alive()) {
+        end();
+        return false;
+      }
       delta(t, id, `${word} `, kind, agentId);
       await wait(msPerWord);
     }
+    end();
     return true;
   };
   /** Running may end any way; idle may go running (a follow-up) or completed (conversation closed). The rest are final. */
