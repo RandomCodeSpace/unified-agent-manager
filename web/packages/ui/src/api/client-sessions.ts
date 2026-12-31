@@ -1,5 +1,14 @@
 import { foregroundRead } from '../lib/reads.ts';
-import { ApiError, PAGE_ID, PROMPT_TIMEOUT_MS, detailEventsQuery, enc, type Transport } from './transport.ts';
+import {
+  ApiError,
+  PAGE_ID,
+  PROMPT_TIMEOUT_MS,
+  detailEventsQuery,
+  enc,
+  isStatus,
+  routeMissing,
+  type Transport,
+} from './transport.ts';
 import type { BodyData, BodyReference } from './types-events.ts';
 import type {
   Answer,
@@ -179,7 +188,16 @@ export function sessionEndpoints({ call, slow, download, filePreview, uploadFile
       body?: { force: true },
     ) => slow<SessionSummary>(`/api/sessions/${enc(id)}/${action}`, body),
     /** The files of the Thread that are in no commit, read now: what Ship commits, and what a Settle leaves. */
-    uncommitted: (id: string) => call<Uncommitted>('GET', `/api/sessions/${enc(id)}/uncommitted`),
+    uncommitted: async (id: string): Promise<Uncommitted> => {
+      try {
+        return await call<Uncommitted>('GET', `/api/sessions/${enc(id)}/uncommitted`);
+      } catch (e) {
+        if (!routeMissing(e) && !isStatus(e, 405)) throw e;
+        // An older service: its list of changes has them too.
+        const { files } = await call<Changes>('GET', `/api/sessions/${enc(id)}/changes?scope=workspace`);
+        return { total: files.length, files: files.map(({ path, old_path, status }) => ({ path, old_path, status })) };
+      }
+    },
     /** Archive's dry run: the 409 `unsaved_work` an unforced Archive would meet now (see `unsavedRefusal`), else nothing; nothing moves. */
     archiveCheck: (id: string) => call<void>('GET', `/api/sessions/${enc(id)}/archive`),
     /** Sends a queued prompt into the running turn now, as a steer. */
