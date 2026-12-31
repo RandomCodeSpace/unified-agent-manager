@@ -1855,7 +1855,7 @@ export function install(): {
       const p = st.projects.find((x) => x.id === decodeURIComponent(r![1]));
       if (!p) return fail(404, 'project not found');
       if (p.badge.image) return json(200, { icon: p.badge.icon ?? '', image: p.badge.image, local: true });
-      const icon = body.exclude === '🚀' ? '📦' : '🚀';
+      const icon = body.exclude === 'rocket' ? 'package' : 'rocket';
       if (body.assign && !p.badge.icon) {
         p.badge = { ...p.badge, icon };
         broadcast('project', { project: p });

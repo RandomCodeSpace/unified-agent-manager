@@ -422,18 +422,38 @@ describe('edit project', () => {
     await user.click(icons.getByRole('radio', { name: 'Rocket' }));
     await user.click(icons.getByRole('radio', { name: 'Cyan' }));
     await waitFor(async () =>
-      expect((await savedProject()).badge).toEqual({ ...original, icon: '🚀', color: 'cyan', pinned: true }),
+      expect((await savedProject()).badge).toEqual({ ...original, icon: 'rocket', color: 'cyan', pinned: true }),
     );
     await user.click(icons.getByRole('button', { name: 'Pick one for me' }));
-    await waitFor(() => expect(preview()).toBe('📦'));
-    expect(suggest.mock.calls).toEqual([['p3', { exclude: '🚀' }]]);
-    await waitFor(async () => expect((await savedProject()).badge).toMatchObject({ icon: '📦', pinned: false }));
+    await waitFor(() => expect(preview()).toBe('package'));
+    expect(suggest.mock.calls).toEqual([['p3', { exclude: 'rocket' }]]);
+    await waitFor(async () => expect((await savedProject()).badge).toMatchObject({ icon: 'package', pinned: false }));
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Icon and color' })).toBeNull());
     await user.click(await page.findByRole('button', { name: 'Undo' }));
     expect(await page.findByText('Undone')).toBeTruthy();
     expect(preview()).toBe(initial);
     expect((await savedProject()).badge).toMatchObject({ color: original.color, pinned: false });
+  });
+
+  test('an emoji of an earlier version stays until another icon is chosen, and Undo brings it back', async () => {
+    const { user } = renderApp();
+    const old = { icon: '🐙', color: 'pink' as const, pinned: true };
+    await api.updateProject('p3', { badge: old });
+    const page = await editProject(user, 'notes-site');
+    const button = page.getByRole('button', { name: 'Icon and color' });
+    await waitFor(() => expect(button.textContent).toBe('🐙'));
+    await user.click(button);
+    const icons = within(await screen.findByRole('dialog', { name: 'Icon and color' }));
+    const offered = within(icons.getByRole('radiogroup', { name: 'Icon' })).getAllByRole<HTMLInputElement>('radio');
+    expect(offered).toHaveLength(30);
+    expect(offered.filter((o) => o.checked || o.getAttribute('aria-checked') === 'true')).toEqual([]);
+    await user.click(icons.getByRole('radio', { name: 'Turtle' }));
+    await waitFor(async () => expect((await savedProject()).badge).toMatchObject({ ...old, icon: 'turtle' }));
+    await user.keyboard('{Escape}');
+    await user.click(await page.findByRole('button', { name: 'Undo' }));
+    await waitFor(async () => expect((await savedProject()).badge).toMatchObject(old));
+    expect(button.textContent).toBe('🐙');
   });
 
   test('a new name is saved as its field is left, shows in the sidebar, and Undo takes it back', async () => {

@@ -5,7 +5,7 @@ import { describeError, type Badge, type BadgeColor, type Project } from '../../
 import { useApi } from '../../ApiContext';
 import type { Saved } from '../../lib/useSaved';
 import { ProjectBadge } from '../common';
-import { PROJECT_EMOJI, PROJECT_ICONS, projectIcon } from '../common/status';
+import { PROJECT_ICONS, projectIcon } from '../common/status';
 import { Button } from '../ui/button';
 
 /** The colors to pick for a Project's badge, each a color of data of the look. */
@@ -19,10 +19,7 @@ const COLORS: ColorChoiceOption<BadgeColor>[] = [
   { value: 'lime', label: 'Lime', series: 7 },
   { value: 'red', label: 'Red', series: 8 },
 ];
-const ICONS: IconChoiceOption[] = [
-  ...PROJECT_ICONS.map(([value, label, Glyph]) => ({ value, label, icon: <Glyph /> })),
-  ...PROJECT_EMOJI.map(([value, label]) => ({ value, label, text: value })),
-];
+const ICONS: IconChoiceOption[] = PROJECT_ICONS.map(([value, label, Glyph]) => ({ value, label, icon: <Glyph /> }));
 /** The badges of earlier versions that show as one of these. */
 const COLOR_AS: Partial<Record<BadgeColor, BadgeColor>> = { teal: 'green', violet: 'blue' };
 
