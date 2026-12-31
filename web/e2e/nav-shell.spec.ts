@@ -1,6 +1,6 @@
 import path from 'node:path';
 import type { Page } from '@playwright/test';
-import { closePage, openSetup, setupPage } from './composer-helpers';
+import { closePage, openSetup } from './composer-helpers';
 import {
   conversation,
   expect,
@@ -163,7 +163,7 @@ test('Close conversation asks first, closes the CLI session, and the next messag
 
   await closeConversation(page);
   // A closed one has nothing to close; its MCP servers stay.
-  const setup = setupPage(page);
+  const setup = await openSetup(page);
   await expect(setup.getByRole('region', { name: 'MCP servers' })).toBeVisible();
   await expect(setup.getByRole('button', { name: 'Close conversation…' })).toHaveCount(0);
   await closePage(page);

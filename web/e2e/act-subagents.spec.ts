@@ -452,6 +452,7 @@ test('Stop while a background subagent waits on permission finishes the Thread w
   await expect(threadState(page, 'Finished')).toBeVisible();
   await expect(threadState(page, 'Working')).toHaveCount(0);
   await expect(page.getByRole('button', { name: /^Stop (turn|thread)$/ })).toHaveCount(0);
+  await agentsSection(page).getByRole('button', { name: '1 stopped' }).click();
   await expect(agentRow(page, 'Run guard', 'stopped')).toBeVisible();
 });
 

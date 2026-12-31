@@ -100,6 +100,7 @@ test('an open subagent hides it: the owner looks at this thread', async () => {
   await user.click(await screen.findByRole('button', { name: 'Allow once' }));
   await next();
   await user.click(await screen.findByRole('button', { name: /, running/ }));
+  await user.click(await screen.findByRole('button', { name: 'Open the conversation' }));
   await waitFor(none);
 });
 

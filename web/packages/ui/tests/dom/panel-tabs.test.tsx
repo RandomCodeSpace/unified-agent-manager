@@ -59,8 +59,11 @@ function withPages(id = 't1') {
   onTestFinished(() => vi.restoreAllMocks());
 }
 
-/** Opens the output of a background command from the work column. */
-const openOutput = (user: User) => openFromColumn(user, /^Repeat the redraw tests .*background command/);
+/** Opens the output of a background command from its row in the work column. */
+const openOutput = async (user: User) => {
+  await openFromColumn(user, /^Repeat the redraw tests .*background command/);
+  await user.click(workColumn().getByRole('button', { name: 'Show the output' }));
+};
 const OUTPUT = 'Repeat the redraw tests';
 const path = 'internal/vterm/redraw_test.go';
 const other = 'internal/vterm/redraw.go';
@@ -234,7 +237,7 @@ test('the button of the work column goes between Work and the tab before it, and
   expect(front()).toBe('Work');
   expect(columnShown()).toBe(true);
   await tip('Back to Changes');
-  await user.click(workColumn().getByRole('button', { name: /^Repeat the redraw tests .*background command/ }));
+  await openOutput(user);
   await waitFor(() => expect(front()).toBe('Terminal'));
   await waitFor(() => expect(shownName()).toBe(OUTPUT));
   // What opened it is behind the panel: its tab has the focus, not a button that closes something on Enter.
@@ -472,7 +475,8 @@ test('what opens from the work column takes the focus, and gives it back to its 
   await openOutput(user);
   await waitFor(() => expect(document.activeElement).toBe(tab('Terminal')));
   await user.click(screen.getByRole('button', { name: 'Close the panel' }));
-  await waitFor(() => expect(document.activeElement?.textContent).toMatch(/^Repeat the redraw tests/));
+  await waitFor(() => expect(document.activeElement?.textContent).toBe('Show the output'));
+  expect(document.activeElement!.closest('li')!.textContent).toMatch(/^Repeat the redraw tests/);
 });
 
 test('the tab in front leads to its panel, which has its name', async () => {
