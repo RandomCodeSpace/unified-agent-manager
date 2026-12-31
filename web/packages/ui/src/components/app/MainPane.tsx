@@ -1,6 +1,6 @@
 import { Heading } from '@nodaic/ui';
-// The main pane in each of its forms (lib/shownPane.ts chooses): another account signed in, a new thread, a thread, a
-// thread that is gone or could not load, the skeleton, and Home.
+// The main pane in each of its forms (lib/shownPane.ts chooses): another account signed in, a new thread, a thread, one
+// that could not load, the skeleton, and Home, which also says that a thread is gone.
 import { memo, Suspense, useContext, type ReactNode, type RefObject } from 'react';
 import { cn } from '../../lib/cn';
 import { CoveredContext } from '../../lib/covered';
@@ -134,18 +134,6 @@ function PaneContent({
     );
   // Its place is above.
   if (kind === 'thread') return null;
-  if (kind === 'gone')
-    return (
-      <EmptyPane leading={leading}>
-        <Heading level={1} size="l">
-          This thread no longer exists.
-        </Heading>
-        <p className="text-ui text-muted">It was deleted, or its project was removed.</p>
-        <Button variant="secondary" onClick={onHome}>
-          Back to projects
-        </Button>
-      </EmptyPane>
-    );
   if (kind === 'failed')
     return (
       <EmptyPane leading={leading}>

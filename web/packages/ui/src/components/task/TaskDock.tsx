@@ -1,17 +1,18 @@
 // The foot of the thread, below the conversation: the counts of the work while no turn runs, the way to the next thread that
 // waits, schedules, why a jump did not land, the requests while a subagent is on screen, and the composer (`children`).
 
-import { Note } from '@nodaic/ui';
-import { X } from 'lucide-react';
 import type { ReactNode, RefObject } from 'react';
 import type { Interaction, SessionDetail, Subagent } from '../../api';
+import type { Fault } from '../../lib/undrawn';
 import { awaitsUser } from '../../lib/transcript';
+import { NoticeLine, PageNotices } from '../app/PageNotices';
 import { NextThread } from '../NextThread';
 import { Schedules } from '../Schedules';
 import { CountLine, type Line, type WorkCounts, type WorkSection } from '../StatusLine';
+import { UndrawnConversation } from '../Undrawn';
 import { WaitingLine } from '../WaitingLine';
-import { Button } from '../ui/button';
 import { useDocked, type LiveDock } from '../transcript/liveLine';
+import { FieldBoundary } from './FieldBoundary';
 import type { TaskHistory } from './useTaskHistory';
 
 const NO_WAITING: Interaction[] = [];
@@ -30,6 +31,7 @@ export function TaskDock({
   onWork,
   onThread,
   liveDock,
+  fault,
   children,
 }: Readonly<{
   session: SessionDetail;
@@ -48,6 +50,8 @@ export function TaskDock({
   onThread: () => void;
   /** The live line, which the message field shows: while it is there, it has the counts too. */
   liveDock: LiveDock;
+  /** Why the conversation shows only its plain text. */
+  fault: Fault | null;
   children: ReactNode;
 }>) {
   const live = !!useDocked(liveDock).now;
@@ -71,14 +75,12 @@ export function TaskDock({
         <Schedules snapshot={session.schedules} open={session.open} />
       </div>
       {history.locateError && (
-        <Note ref={history.locateNote} tabIndex={-1} role="alert" tone="warning" className="mb-2">
-          <div className="flex items-start gap-2">
-            <span className="min-w-0 flex-1">{history.locateError}</span>
-            <Button size="icon-sm" aria-label="Dismiss" tone="neutral" onClick={() => history.setLocateError('')}>
-              <X />
-            </Button>
-          </div>
-        </Note>
+        <div className="pb-1.5">
+          <NoticeLine
+            at={history.locateNote}
+            line={{ tone: 'warning', text: history.locateError, onClose: () => history.setLocateError('') }}
+          />
+        </div>
       )}
       {/* While a subagent fills the pane, the message field does not have the requests; Show goes back to them. */}
       <WaitingLine
@@ -89,7 +91,9 @@ export function TaskDock({
           history.scrollToBottom();
         }}
       />
-      {children}
+      {fault && <UndrawnConversation fault={fault} />}
+      <PageNotices />
+      <FieldBoundary session={session}>{children}</FieldBoundary>
     </div>
   );
 }

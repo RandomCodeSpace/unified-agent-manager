@@ -1,7 +1,7 @@
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { SessionSummary } from '../../src/api';
-import { useTitleToast } from '../../src/lib/useTitleToast';
+import { useTitleNews } from '../../src/lib/useTitleNews';
 import { pageOf } from './page';
 
 type Row = Pick<SessionSummary, 'id' | 'name' | 'title' | 'title_pending' | 'title_job' | 'title_kept'>;
@@ -23,7 +23,7 @@ function setup() {
   const props: Props = { api: {}, sessions: [row('a'), row('b')] };
   const listed = () => ({ sessions: props.sessions as unknown as SessionSummary[] });
   const page = pageOf(listed());
-  const hook = renderHook((api: object) => useTitleToast(api), { initialProps: props.api, wrapper: page.wrapper });
+  const hook = renderHook((api: object) => useTitleNews(api), { initialProps: props.api, wrapper: page.wrapper });
   const set = (patch: Partial<Props>) =>
     act(() => {
       Object.assign(props, patch);
@@ -44,8 +44,8 @@ function setup() {
       rejected: () => act(() => watch.rejected()),
     };
   };
-  /** The newest toast. */
-  const shown = () => hook.result.current.toasts.at(-1) ?? null;
+  /** The newest news. */
+  const shown = () => hook.result.current.news.at(-1) ?? null;
   return { hook, set, start, shown };
 }
 
@@ -56,7 +56,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe('useTitleToast', () => {
+describe('useTitleNews', () => {
   test('a new title is told as updated', () => {
     const t = setup();
     const w = t.start('a');
@@ -69,15 +69,15 @@ describe('useTitleToast', () => {
     expect(t.hook.result.current.watched.a).toBeUndefined();
   });
 
-  test('a toast that was shown is not kept, a newer one is', () => {
+  test('news that was told is not kept, a newer one is', () => {
     const t = setup();
     t.start('a').accepted(2);
     t.set({ sessions: [made('a', 2), row('b')] });
-    const first = t.hook.result.current.toasts;
+    const first = t.hook.result.current.news;
     t.start('b').accepted(2);
     t.set({ sessions: [made('a', 2), made('b', 2)] });
     act(() => t.hook.result.current.told(first));
-    expect(t.hook.result.current.toasts.map((x) => x.id)).toEqual(['b']);
+    expect(t.hook.result.current.news.map((x) => x.id)).toEqual(['b']);
   });
 
   test('the bound of a watch is cleared on unmount', () => {
@@ -138,12 +138,12 @@ describe('useTitleToast', () => {
     expect(t.shown()).toBeNull();
   });
 
-  test('two Threads done together each have a toast, in turn', () => {
+  test('two Threads done together each have news, in turn', () => {
     const t = setup();
     t.start('a').accepted(2);
     t.start('b').accepted(4);
     t.set({ sessions: [made('a', 2), kept('b', 4)] });
-    expect(t.hook.result.current.toasts).toMatchObject([
+    expect(t.hook.result.current.news).toMatchObject([
       { id: 'a', kept: false },
       { id: 'b', kept: true, title: 'Old b' },
     ]);
@@ -157,7 +157,7 @@ describe('useTitleToast', () => {
     expect(t.shown()).toMatchObject({ kept: true, title: 'Mine' });
   });
 
-  test('a lower title_job than the click saw means the service restarted: the watch ends without a toast', () => {
+  test('a lower title_job than the click saw means the service restarted: the watch ends without news', () => {
     const t = setup();
     t.set({ sessions: [row('a', { title_job: 3 }), row('b')] });
     t.start('a').accepted(4);
@@ -169,7 +169,7 @@ describe('useTitleToast', () => {
     expect(t.shown()).toBeNull();
   });
 
-  test('a watch still open after 2 minutes ends without a toast, and another instance clears its bound', () => {
+  test('a watch still open after 2 minutes ends without news, and another instance clears its bound', () => {
     const t = setup();
     t.start('a').accepted(2);
     t.set({ sessions: [running('a', 2), row('b')] });
@@ -186,7 +186,7 @@ describe('useTitleToast', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  test('a Thread removed while its title is made gets no toast', () => {
+  test('a Thread removed while its title is made gives no news', () => {
     const t = setup();
     t.start('a').accepted(2);
     t.set({ sessions: [row('b')] });
@@ -194,7 +194,7 @@ describe('useTitleToast', () => {
     expect(t.shown()).toBeNull();
   });
 
-  test('another instance clears the watches and the toast, and a late reply from the old one is ignored', () => {
+  test('another instance clears the watches and the news, and a late reply from the old one is ignored', () => {
     const t = setup();
     t.start('a').accepted(2);
     t.set({ sessions: [made('a', 2), row('b')] });
