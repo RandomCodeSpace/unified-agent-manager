@@ -445,22 +445,21 @@ function Trial({ step, place, dock, items, older, newer, ...given }: Readonly<Pr
               memory={`entries:${sessionId}`}
               older={older}
               newer={newer}
-              dock={dock}
+              dock={
+                <>
+                  {stepsOpen && running && (
+                    <div className="flex h-60 max-h-[40dvh] flex-col">
+                      <Conversation<Entry> {...list} label="Steps so far" entries={running.steps()} />
+                    </div>
+                  )}
+                  {dock}
+                </>
+              }
             />
           </div>
           {step && working && (
             <LiveStep now={step} place={place}>
-              {createPortal(
-                <>
-                  {stepsOpen && running && (
-                    <div className="flex h-80 max-h-[40dvh] flex-col">
-                      <Conversation<Entry> {...list} label="Steps so far" entries={running.steps()} />
-                    </div>
-                  )}
-                  <RunningLine open={stepsOpen} onOpenChange={setStepsOpen} />
-                </>,
-                place,
-              )}
+              {createPortal(<RunningLine open={stepsOpen} onOpenChange={setStepsOpen} />, place)}
             </LiveStep>
           )}
         </MarkdownProvider>
