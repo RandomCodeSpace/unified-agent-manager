@@ -188,7 +188,6 @@ function WebAddress() {
       <SettingGroup title="Send when" data-setting="alerts-kinds">
         <CheckboxGroup
           className="py-2"
-          columns
           aria-label="Send when"
           options={KINDS}
           value={alerts.notices}
