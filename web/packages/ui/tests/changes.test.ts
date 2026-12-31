@@ -706,7 +706,10 @@ test('Revert sends one hunk as its patch text, and Revert file asks before it re
     },
     changes: async () => ({ supported: true, files: [] }),
   };
-  const { ChangesSheet, FileRow, OpenFile, FileView, mount } = await components(api, environment());
+  const { ChangesSheet, FileRow, OpenFile, FileView, mount } = await components(api, {
+    ...environment(),
+    setTimeout: (done) => done(),
+  });
   const listing = {
     supported: true,
     files: [{ path: 'a.txt', status: 'modified', additions: 1, deletions: 1, digest: 'd' }],
