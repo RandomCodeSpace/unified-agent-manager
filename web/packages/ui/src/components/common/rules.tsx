@@ -153,14 +153,7 @@ function fileTails(about: unknown): FileTails | null {
 }
 
 /** The part of the page that gets the focus back when the preview closes. */
-const opener = () => {
-  const now = document.activeElement;
-  // A choice of a menu goes away with it: the name that opened the menu stays.
-  const from = now?.closest('[role="menu"]')
-    ? document.querySelector('[aria-haspopup="menu"][aria-expanded="true"]')
-    : now;
-  return from instanceof HTMLElement ? from : undefined;
-};
+const opener = () => (document.activeElement instanceof HTMLElement ? document.activeElement : undefined);
 const linesOf = (hash: string) => {
   const [, line, end] = /#L(\d+)(?:-L?(\d+))?$/.exec(hash) ?? [];
   return line ? `:${line}${end ? `-${end}` : ''}` : '';
@@ -374,7 +367,11 @@ function threadRules(facts: Facts): MarkdownRules {
       const agent = agentLink(words, entry, true, now);
       if (agent) return agent;
       const item = origin && codePlace(words, origin);
-      if (item) return gitLabLink(item);
+      if (item)
+        return gitLabLink(
+          item,
+          item.ref && item.href === words ? addressLabel(words, item.ref, sourceOf(entry)) : undefined,
+        );
       const temporary = tempCode(words, workdir, tempRoots);
       if (temporary) return links.temporary(temporary);
       const hinted = words.includes('/') ? undefined : hintPath(words, workdir ?? '');

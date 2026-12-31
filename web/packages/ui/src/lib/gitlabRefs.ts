@@ -582,8 +582,8 @@ export function addressLabel(href: string, ref: GitLabRef, source: string): stri
   const before = source
     .slice(0, Math.max(source.indexOf(href), 0))
     .slice(-CONTEXT)
-    .replace(/[<(]$/, '');
+    .replace(/[<(`]$/, '');
   const noun = NOUN.exec(before);
   if (noun && NOUN_KIND[noun[1].toLowerCase()] === ref.kind) return refText(ref);
-  return gitLabWords(ref, !/(?:^|\n)\s*(?:(?:[-*+>]|\d+[.)])\s+)?$|[.!?]\s+$/.test(before));
+  return gitLabWords(ref, !/(?:^|[\n|])\s*(?:(?:[-*+>]|\d+[.)])\s+)?$|[.!?]\s+$/.test(before));
 }

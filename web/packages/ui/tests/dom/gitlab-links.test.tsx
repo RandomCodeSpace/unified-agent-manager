@@ -35,7 +35,7 @@ test.each<[string, string, string[][]]>([
   ['merge request', `${P}/merge_requests/12`, [['MR !12', `${P}/merge_requests/12`]]],
   ['to a comment', `See ${P}/issues/57#note_1.`, [['issue #57', `${P}/issues/57#note_1`]]],
   ['with a query', `${P}/work_items/57?tab=x`, [['Issue #57', `${P}/work_items/57?tab=x`]]],
-  ['pipeline', `(${P}/pipelines/5)`, [['pipeline #5', `${P}/pipelines/5`]]],
+  ['pipeline', `It runs (${P}/pipelines/5)`, [['pipeline #5', `${P}/pipelines/5`]]],
   ['job with a line', `${P}/jobs/7#L12`, [['Job #7', `${P}/jobs/7#L12`]]],
   ['older address', `${S}/shop/web/checkout/issues/57`, [['Issue #57', `${S}/shop/web/checkout/issues/57`]]],
   [
@@ -52,7 +52,7 @@ test.each<[string, string, string[][]]>([
   ['page of a merge request', `[diff](${P}/merge_requests/12/diffs)`, [['diff', `${P}/merge_requests/12/diffs`]]],
   // Addresses in another project of the same GitLab.
   ['other merge request', `${W}/merge_requests/12`, [['MR shop/warehouse!12', `${W}/merge_requests/12`]]],
-  ['noun before another', `the issue ${W}/issues/57 is open`, [['issue shop/warehouse#57', `${W}/issues/57`]]],
+  ['noun before another', `the issue ${W}/issues/57 is open`, [['shop/warehouse#57', `${W}/issues/57`]]],
   // Addresses elsewhere.
   [
     'another host',
