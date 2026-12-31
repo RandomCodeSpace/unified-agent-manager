@@ -82,7 +82,8 @@ export function renderChanges(files: ChangeFile[], diffs: Record<string, FileDif
 }
 
 /** A changed file: its head, its lines, and what stands at them. */
-export const changedFile = async (path: string) => within(await screen.findByRole('group', { name: path }));
+export const changedFile = async (path: string) =>
+  within(await screen.findByRole('group', { name: (name) => name === path || name === `${path}, Committed` }));
 export const bars = () => [...document.querySelectorAll<HTMLElement>('.nd-listing-bar')];
 /** The bar of a hunk, by what it says. */
 export const bar = (says: RegExp) =>
@@ -91,19 +92,19 @@ export const bar = (says: RegExp) =>
     expect(found).toBeTruthy();
     return within(found!);
   });
+/** A file in the page; the group that it is in stands before its path. */
+const at = (path: string) => `[data-nd-file$="${path}"]`;
 /** The lines that show, each with its sign, which a style draws. */
 const SIGN: Record<string, string> = { added: '+', removed: '-', context: ' ' };
 export const codeOf = (row: Element) =>
   `${SIGN[row.getAttribute('data-nd-kind') ?? 'context']}${row.querySelector('.nd-listing-text')!.textContent}`;
 export const linesOf = (path?: string) =>
-  [...document.querySelectorAll(`${path ? `[data-nd-file="${path}"]` : '.nd-listing'} .nd-listing-line`)].map(codeOf);
+  [...document.querySelectorAll(`${path ? at(path) : '.nd-listing'} .nd-listing-line`)].map(codeOf);
 /** The line at the place of a part that somebody reverted. */
 export const revertedAt = (path: string) =>
-  document.querySelector<HTMLElement>(
-    `[data-nd-file="${path}"] [data-nd-reverted], [data-nd-file="${path}"][data-nd-reverted]`,
-  )!;
+  document.querySelector<HTMLElement>(`${at(path)} [data-nd-reverted], ${at(path)}[data-nd-reverted]`)!;
 /** The files in the order of the page. */
 export const filesShown = () =>
   [...document.querySelectorAll('[data-nd-file]')]
-    .map((el) => el.getAttribute('data-nd-file'))
+    .map((el) => el.getAttribute('data-nd-file')!.replace(/^ \S+ /, ''))
     .filter((path, i, all) => all.indexOf(path) === i);

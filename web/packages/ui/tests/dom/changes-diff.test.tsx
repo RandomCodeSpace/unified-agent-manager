@@ -123,7 +123,7 @@ test('a file with no lines to show says why, and claims no zero counts', async (
   expect(await screen.findByText('No textual changes in mode.sh.')).toBeTruthy();
   for (const path of ['a.bin', 'b.log'])
     expect((await changedFile(path)).queryByRole('img', { name: /added|removed/ })).toBeNull();
-  const renamed = document.querySelector('[data-nd-file="docs/new.md"] .nd-listing-name')!;
+  const renamed = document.querySelector('[data-nd-file$="docs/new.md"] .nd-listing-name')!;
   expect(renamed.textContent).toMatch(/old\.md.*new\.md/);
 });
 

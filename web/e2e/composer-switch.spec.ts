@@ -243,7 +243,7 @@ for (const fresh of [false, true])
     await row(page, b).click();
     await page.keyboard.type('Fake-Token-31x');
     stream.letGo();
-    await expect(page.getByLabel('NPM_TOKEN', { exact: true })).toBeVisible();
+    await expect(page.getByRole('textbox', { name: 'NPM_TOKEN', exact: true })).toBeVisible();
     const kept = await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }]));
     expect(kept).not.toContain('Fake-Token');
     await page.getByRole('button', { name: 'Decline' }).click();

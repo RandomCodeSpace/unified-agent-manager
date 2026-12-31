@@ -1,8 +1,7 @@
-import { ChangedFiles, CountFilter, Disclosure, Text, type ChangedFile } from '@nodaic/ui';
+import { ChangedFiles, CountFilter, Text, type ChangedFile } from '@nodaic/ui';
 import { MessageSquare } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import type { ChangeFile, Changes } from '../../api';
-import { plural } from '../../lib/plural';
 import { LARGE_CHANGE } from '../../lib/review';
 import { Button } from '../ui/button';
 import type { useReview } from './useReview';
@@ -55,7 +54,6 @@ export function FileList({
   }, [listed, viewed, changes.others]);
   const noted = [...new Set([...comments, ...drafts.all].map((c) => c.path))];
   const lines = files.reduce((n, f) => n + f.additions + f.deletions, 0);
-  const { commits } = changes;
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2 px-2 pt-2">
       {left.length > 0 && left.length < files.length && (
@@ -76,7 +74,7 @@ export function FileList({
         current={current}
         onOpen={(path, group) => group !== 'others' && onOpen(path)}
       />
-      {(noted.length > 0 || !!commits?.length || lines > LARGE_CHANGE) && (
+      {(noted.length > 0 || lines > LARGE_CHANGE) && (
         <div className="flex max-h-1/3 shrink-0 flex-col gap-1 overflow-y-auto px-2 pb-2">
           {noted.length > 0 && (
             <Text size="s" tone="neutral" className="flex flex-wrap items-center gap-x-2">
@@ -94,21 +92,6 @@ export function FileList({
               {lines} changed lines. A review finds the most in about {LARGE_CHANGE} lines or fewer: mark each file that
               you viewed.
             </Text>
-          )}
-          {!!commits?.length && (
-            <Disclosure summary={plural(commits.length, 'commit')}>
-              <ul className="flex flex-col gap-1">
-                {commits.map((c) => (
-                  <li key={c.hash} className="flex items-baseline gap-2 text-caption">
-                    <code className="shrink-0 font-mono text-muted">{c.hash}</code>
-                    <span className="min-w-0 flex-1 truncate" title={c.subject}>
-                      {c.subject}
-                    </span>
-                    <span className="shrink-0 text-muted tabular-nums">{plural(c.files, 'file')}</span>
-                  </li>
-                ))}
-              </ul>
-            </Disclosure>
           )}
         </div>
       )}

@@ -1,16 +1,18 @@
 import {
+  CountFilter,
   DiffCount,
   Menu,
   MenuCheckboxItem,
   MenuItem,
+  MenuSeparator,
   Note,
   PaneFoot,
   Text,
   useBackButton,
   type CodeFilesControl,
 } from '@nodaic/ui';
-import { ChevronDown, ChevronUp, Ellipsis, RefreshCw } from 'lucide-react';
-import { useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from 'react';
+import { ChevronDown, ChevronsDownUp, ChevronsUpDown, ChevronUp, Ellipsis, RefreshCw } from 'lucide-react';
+import { useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { useApi } from '../ApiContext';
 import { LIVE, readOnly, type Changes as ChangesData, type SessionSummary } from '../api';
 import { arrive } from '../lib/arrive';
@@ -43,6 +45,8 @@ export interface ChangesTurn {
 
 /** Whether Changes hides the changes in white space alone, kept for this browser. */
 const WHITESPACE_KEY = 'uam.changes.hideWhitespace';
+/** Whether a wide Changes shows the old lines beside the new ones, kept for this browser. */
+const SIDES_KEY = 'uam.changes.sideBySide';
 /** The diffs that are read as Changes opens: more than a window shows. */
 const FIRST = 6;
 
@@ -101,6 +105,78 @@ function useAsk({
   useEffect(() => follow(), [turn, files]);
 }
 
+/** A switch that this browser keeps. */
+function useKeptSwitch(key: string, normal: boolean) {
+  const [on, setOn] = useState(() => readJSON<unknown>(key, normal) === true);
+  const set = (next: boolean) => {
+    setOn(next);
+    writeJSON(key, next);
+  };
+  return { on, set };
+}
+
+function ChangesMenu({
+  hideWhitespace,
+  sideBySide,
+  lines,
+  onRefresh,
+}: Readonly<{
+  hideWhitespace: ReturnType<typeof useKeptSwitch>;
+  sideBySide: ReturnType<typeof useKeptSwitch>;
+  lines: RefObject<CodeFilesControl | null>;
+  onRefresh: () => void;
+}>) {
+  return (
+    <Menu
+      align="end"
+      trigger={
+        <Button size="icon-md" aria-label="More for Changes" tone="neutral">
+          <Ellipsis />
+        </Button>
+      }
+    >
+      <MenuCheckboxItem mark="switch" checked={hideWhitespace.on} onCheckedChange={hideWhitespace.set}>
+        Hide whitespace changes
+      </MenuCheckboxItem>
+      <MenuCheckboxItem
+        mark="switch"
+        checked={sideBySide.on}
+        detail="When there is room"
+        onCheckedChange={sideBySide.set}
+      >
+        Old and new side by side
+      </MenuCheckboxItem>
+      <MenuSeparator />
+      <MenuItem icon={<ChevronsDownUp />} onClick={() => lines.current?.foldAll()}>
+        Fold all files
+      </MenuItem>
+      <MenuItem icon={<ChevronsUpDown />} onClick={() => lines.current?.openAll()}>
+        Open all files
+      </MenuItem>
+      <MenuItem icon={<RefreshCw />} onClick={onRefresh}>
+        Read again
+      </MenuItem>
+    </Menu>
+  );
+}
+
+/** The files that the last turn changed, read when the reader asks for them alone and after each new list; null until then. */
+function useTurnFiles(sessionId: string, changes: ChangesData | null, wanted: boolean): ReadonlySet<string> | null {
+  const api = useApi();
+  const [paths, setPaths] = useState<ReadonlySet<string> | null>(null);
+  useEffect(() => {
+    if (!wanted || !changes) return;
+    const controller = new AbortController();
+    api.changes(sessionId, 'turn', controller.signal).then(
+      (turn) => setPaths(new Set(turn.files.map((f) => f.path))),
+      // All files stay on the screen.
+      () => {},
+    );
+    return () => controller.abort();
+  }, [api, sessionId, changes, wanted]);
+  return wanted ? paths : null;
+}
+
 /**
  * This Thread's changes: every file in one scroll, with Revert and Comment on each part, and the list of the files a press
  * away or, in the full width, beside them. The list is the Thread's own (useChanges), and a diff is read when the reader
@@ -145,8 +221,15 @@ export function ChangesSheet({
     () => (changes?.supported ? awayFiles(files, editable ? drafts.all : [], comments, reverts.reverted) : []),
     [changes, files, editable, drafts.all, comments, reverts.reverted],
   );
-  const [hideWhitespace, setHideWhitespace] = useState(() => readJSON<boolean>(WHITESPACE_KEY, false) === true);
+  const hideWhitespace = useKeptSwitch(WHITESPACE_KEY, false);
+  const sideBySide = useKeptSwitch(SIDES_KEY, true);
   const [listed, setListed] = useState(false);
+  const [only, setOnly] = useState<'turn' | null>(null);
+  const inTurn = changes?.counts?.turn ?? 0;
+  /** The last turn changed some of the files, and not all. */
+  const canChoose = inTurn > 0 && inTurn < files.length;
+  const ofTurn = useTurnFiles(session.id, changes, canChoose && only === 'turn');
+  const shown = useMemo(() => (ofTurn ? files.filter((f) => ofTurn.has(f.path)) : files), [files, ofTurn]);
   const [current, setCurrent] = useState<string>();
   const lines = useRef<CodeFilesControl>(null);
   const filesButton = useRef<HTMLButtonElement>(null);
@@ -157,6 +240,7 @@ export function ChangesSheet({
   const asked = useRef<{ path: string; line: number } | null>(null);
   const goTo = (path: string, line?: number) => {
     setListed(false);
+    if (ofTurn && !ofTurn.has(path)) setOnly(null);
     reader.need([path]);
     asked.current = line === undefined ? null : { path, line };
     // The lines come back into the page first.
@@ -179,7 +263,7 @@ export function ChangesSheet({
   const [added, removed] = [files.reduce((n, f) => n + f.additions, 0), files.reduce((n, f) => n + f.deletions, 0)];
   const seen = files.filter((f) => viewed(f) === 'viewed').length;
   const loose = files.filter((f) => f.committed !== 'committed').length;
-  const total = plural(files.length, 'file');
+  const total = plural(shown.length, 'file');
   const none = !!changes?.supported && !files.length && !away.length;
   // With nothing of its own the thread has no lines to show, and the other files of its folder have the room.
   const onlyOthers = none && !!changes.others?.length;
@@ -191,7 +275,7 @@ export function ChangesSheet({
   const list = showList && !instead && changes && (
     <FileList
       changes={changes}
-      files={files}
+      files={shown}
       review={review}
       current={current}
       folders={expanded}
@@ -231,6 +315,14 @@ export function ChangesSheet({
           ))}
         <Text as="span" size="s" tone="neutral" className="flex min-w-0 flex-1 items-center gap-2 truncate">
           {!inline && known && !!files.length && <DiffCount added={added} removed={removed} />}
+          {canChoose && (
+            <CountFilter
+              label="Show only"
+              options={[{ value: 'turn', label: 'in the last turn', count: inTurn }]}
+              value={only}
+              onValueChange={setOnly}
+            />
+          )}
           {seen > 0 && <span className="truncate @max-[420px]/changes:sr-only">{seen} viewed</span>}
         </Text>
         {files.length > 0 && (
@@ -247,28 +339,7 @@ export function ChangesSheet({
             </Tip>
           </>
         )}
-        <Menu
-          align="end"
-          trigger={
-            <Button size="icon-md" aria-label="More for Changes" tone="neutral">
-              <Ellipsis />
-            </Button>
-          }
-        >
-          <MenuCheckboxItem
-            mark="switch"
-            checked={hideWhitespace}
-            onCheckedChange={(hide) => {
-              setHideWhitespace(hide);
-              writeJSON(WHITESPACE_KEY, hide);
-            }}
-          >
-            Hide whitespace changes
-          </MenuCheckboxItem>
-          <MenuItem icon={<RefreshCw />} onClick={onRefresh}>
-            Read again
-          </MenuItem>
-        </Menu>
+        <ChangesMenu hideWhitespace={hideWhitespace} sideBySide={sideBySide} lines={lines} onRefresh={onRefresh} />
       </PanelBar>
       {changesError && (
         <Note
@@ -308,13 +379,15 @@ export function ChangesSheet({
             className={cn('flex min-h-0 min-w-0 flex-1 flex-col', (onlyOthers || (listed && !expanded)) && 'hidden')}
           >
             <ChangedLines
-              files={files}
-              away={away}
+              files={shown}
+              commits={changes?.commits}
+              away={ofTurn ? NONE : away}
               read={read}
               reader={reader}
               review={review}
               reverts={reverts}
-              hideWhitespace={hideWhitespace}
+              hideWhitespace={hideWhitespace.on}
+              sideBySide={sideBySide.on}
               editable={editable}
               prefix={changes?.prefix ?? ''}
               onOpenFile={onOpenFile}
@@ -338,6 +411,7 @@ export function ChangesSheet({
   }
 }
 
+const NONE: readonly string[] = [];
 const NO_FILES = 'This thread changed no files.';
 /** The one line in place of the files. */
 const Said = ({ children }: Readonly<{ children: ReactNode }>) => (

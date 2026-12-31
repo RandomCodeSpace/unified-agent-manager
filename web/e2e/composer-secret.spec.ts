@@ -22,7 +22,7 @@ test('the owner reads the command and types its token on the composer; the comma
   model.toolRound('publish again', [call('call_again', 'touch again.txt')], 'You declined.');
   await startThread(page, project, 'publish it');
 
-  const value = page.getByLabel('NPM_TOKEN', { exact: true });
+  const value = page.getByRole('textbox', { name: 'NPM_TOKEN', exact: true });
   await expect(value).toHaveAttribute('type', 'password');
   const form = page.locator('form').filter({ has: value });
   await expect(form.getByText(command)).toBeVisible();
