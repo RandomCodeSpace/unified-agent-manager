@@ -273,7 +273,7 @@ function UtilityRow({ provider: p, only }: Readonly<{ provider: ProviderInfo; on
       more="It also writes branch names for messages in another alphabet. Calls use the lowest supported reasoning effort. Left as Cheapest, or when the chosen model can no longer be used, the cheapest model is asked; a thread's own model is asked only when no model is priced. None makes no such calls: a new thread then keeps its first message as the title."
     >
       <Select
-        className="w-60"
+        className="sm:w-60"
         value={current}
         items={[
           { value: '', label: cheapestLabel(p), description: cheapest && cost(cheapest) },
@@ -419,7 +419,7 @@ export function BackgroundAIPage({ onToday }: Readonly<{ onToday: (today: Utilit
             more="What it gets: a summary of the thread for a title, the last messages of a finished thread, the end of the log of a failed job, or the project name for an icon when no local one is found."
           >
             <Select
-              className="w-60"
+              className="sm:w-60"
               items={decisionItems(providers, settings)}
               value={settings.decision_model ?? ''}
               onValueChange={(decision_model) => void save('decision-model', { decision_model })}

@@ -76,14 +76,16 @@ export function Page({
 }: Readonly<{ tools?: ReactNode; ready?: boolean; children: ReactNode }>) {
   const { title, onList, onClose, at } = useContext(PageFrameContext);
   const { loaded } = useApp();
-  const area = useRef<HTMLDivElement>(null);
+  const area = useRef<HTMLElement>(null);
   const back = useRef<HTMLButtonElement>(null);
   useJump(area, at);
-  // A phone comes from the row of the list, which is gone.
-  useEffect(() => back.current?.focus(), []);
+  // A phone comes from the row of the list, which is gone. A page that its address loads needs no focus.
+  useEffect(() => {
+    if (navigator.userActivation?.hasBeenActive !== false) back.current?.focus();
+  }, []);
   return (
-    <section aria-label={title} className="flex min-w-0 flex-1 flex-col">
-      <header className="flex h-[3.8125rem] shrink-0 items-center gap-2 border-b border-hairline pr-3 pl-6 max-[820px]:h-14 max-[820px]:gap-1 max-[820px]:pr-2 max-[820px]:pl-1">
+    <section ref={area} aria-label={title} className="@container/page flex min-w-0 flex-1 flex-col">
+      <header className="flex min-h-[3.8125rem] shrink-0 flex-wrap items-center gap-2 border-b border-hairline pr-3 pl-6 max-[820px]:min-h-14 max-[820px]:gap-1 max-[820px]:pr-2 max-[820px]:pl-1">
         {onList && (
           <Tip label="All settings">
             <Button ref={back} size="icon-md" tone="neutral" aria-label="All settings" onClick={onList}>
@@ -91,20 +93,21 @@ export function Page({
             </Button>
           </Tip>
         )}
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 py-1.5 max-[820px]:py-0">
           <p className="flex h-5 items-center gap-1.5 text-meta text-muted">
             <Gear aria-hidden="true" className="size-4" />
             Settings
           </p>
           <h1 className="truncate text-heading text-ink">{title}</h1>
         </div>
-        {!onList && tools}
+        {!onList && tools && (
+          <div className="flex flex-wrap items-center gap-2 @max-[40rem]/page:order-1 @max-[40rem]/page:w-full @max-[40rem]/page:pb-2.5">
+            {tools}
+          </div>
+        )}
         <CloseButton onClose={onClose} />
       </header>
-      <div
-        ref={area}
-        className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-6 pt-2.5 pb-8 [scrollbar-gutter:stable] max-[820px]:px-4 max-[820px]:pt-1 max-[820px]:pb-6"
-      >
+      <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-6 pt-2.5 pb-8 [scrollbar-gutter:stable] max-[820px]:px-4 max-[820px]:pt-1 max-[820px]:pb-6">
         <div className="flex max-w-[96rem] flex-col gap-3">
           {onList && tools && <div className="flex flex-wrap items-center gap-2 pt-2">{tools}</div>}
           {loaded && ready !== false ? (

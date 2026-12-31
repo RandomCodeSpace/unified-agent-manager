@@ -420,7 +420,7 @@ export function SessionStatsPage() {
     : all.has('scan.journals') && `Read ${all.get('scan.journals_read')} of ${all.get('scan.journals')} sessions`;
   const skipped = all.get('scan.skipped');
   const choose = (
-    <>
+    <div className="flex flex-wrap gap-2 @max-[40rem]/nd-settings:w-full">
       <Segmented
         aria-label="View"
         value={view}
@@ -442,7 +442,7 @@ export function SessionStatsPage() {
           ]}
         />
       )}
-    </>
+    </div>
   );
   let body = (
     <>

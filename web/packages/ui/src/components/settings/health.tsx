@@ -177,7 +177,7 @@ export function HealthPage({
                   </Text>
                 }
                 title={
-                  <span className="grid gap-x-3 sm:grid-cols-[13.5rem_minmax(0,1fr)]">
+                  <span className="grid gap-x-3 @min-[40rem]/nd-settings:grid-cols-[13.5rem_minmax(0,1fr)]">
                     <span className="font-medium">{check.name}</span>
                     <Text as="span" size="s" tone="neutral">
                       {check.text} {check.detail && <Mono>{check.detail}</Mono>}

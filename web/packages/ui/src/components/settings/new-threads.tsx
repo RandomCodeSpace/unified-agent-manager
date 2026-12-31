@@ -157,7 +157,7 @@ function StartWith() {
         more="A thread that is open now takes a change when it opens again."
       >
         <Select
-          className="w-60"
+          className="sm:w-60"
           value={String(threshold)}
           items={COMPACT_THRESHOLDS.map((n) => ({
             value: String(n),
@@ -255,7 +255,7 @@ function Defaults({
       {catalog.length > 0 && (
         <SettingRow id="new-threads-model" title="Model">
           <Select
-            className="w-60"
+            className="sm:w-60"
             value={value.model}
             // Without a model the field asks for one. It is always in the list, hidden, so the field never loses the
             // item that it starts on.
@@ -282,7 +282,7 @@ function Defaults({
       )}
       <SettingRow id="new-threads-effort" title="Effort" help={noEffort || undefined}>
         <Select
-          className="w-60"
+          className="sm:w-60"
           value={value.effort}
           disabled={!!noEffort}
           items={efforts}
@@ -295,7 +295,7 @@ function Defaults({
         help={noContext || (value.context_size === 'long_context' ? 'Long context may cost more.' : undefined)}
       >
         <Select
-          className="w-60"
+          className="sm:w-60"
           value={value.context_size || 'default'}
           disabled={!!noContext}
           items={sizes}
