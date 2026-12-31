@@ -80,14 +80,19 @@ export function WorkspacePane({
   useLayoutEffect(() => {
     const el = pane.current;
     if (!el) return;
-    const focus = document.activeElement;
-    reached.current = stale && (reached.current || (el.contains(focus) && !(own && focus?.id === COMPOSER_ID)));
+    reached.current &&= stale;
     el.inert = covered;
     if (reached.current) reach();
     return () => {
       for (const part of inert.current.splice(0)) part.inert = false;
     };
   }, [covered, stale, own, reach]);
+  // After EarlyText, which comes before the pane: it takes the focus out of the Thread being left, and then nothing in
+  // that has to turn inert.
+  useEffect(() => {
+    const focus = document.activeElement;
+    if (stale && pane.current?.contains(focus) && !(own && focus?.id === COMPOSER_ID)) reach();
+  }, [stale, own, reach]);
   return (
     <div
       ref={pane}
