@@ -180,18 +180,18 @@ test('the live mark pauses while Settings covers the working Thread and runs aga
   // The mark of the live line: Settings makes the Thread pane inert, and the mark under it stands still.
   const mark = page.locator('[data-live-line] .nd-spinner');
   await expect(mark).toHaveCount(1);
-  /** How many steps the mark takes in a second. */
+  /** How often the mark changes in two seconds. */
   const steps = () =>
     mark.evaluate(
       (el) =>
         new Promise<number>((resolve) => {
           let count = 0;
           const seen = new MutationObserver((changes) => (count += changes.length));
-          seen.observe(el, { attributeFilter: ['data-step'] });
+          seen.observe(el, { attributeFilter: ['data-dim'] });
           setTimeout(() => {
             seen.disconnect();
             resolve(count);
-          }, 1000);
+          }, 2000);
         }),
     );
   await expect.poll(steps).toBeGreaterThan(1);
