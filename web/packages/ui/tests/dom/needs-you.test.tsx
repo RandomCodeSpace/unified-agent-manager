@@ -16,7 +16,8 @@ async function tipOf(user: User, el: HTMLElement) {
   await user.hover(el);
   const text = await waitFor(() => {
     const tip = document.querySelector('[role="tooltip"]');
-    expect(tip?.textContent).toBeTruthy();
+    // The facts of the thread come with the code of the card; before it, only its name is there.
+    expect(tip?.childElementCount).toBeGreaterThan(0);
     return tip!.textContent!;
   });
   await user.unhover(el);

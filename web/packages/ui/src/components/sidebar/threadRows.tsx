@@ -10,8 +10,8 @@ import { useStore } from '../../lib/page';
 import { childParts, type threadTree, type ThreadBranch } from '../../lib/tasks';
 import { canRename, taskMenuItems, useTaskActions } from '../taskActions';
 import { menuData, pressOf } from '../ui/actions';
+import { ThreadTip } from '../ui/late';
 import { isLost, rowMaker } from './items';
-import { threadTip } from './tip';
 
 /** For a list that is not on screen: what the threads do now draws nothing there. */
 export const NO_DOING: Readonly<Record<string, Doing>> = {};
@@ -91,7 +91,7 @@ function useThreadPress(
         action === 'rename' ? void control.current?.rename(id) : pressOf(items(id), action)?.(),
       tipOf: (id: string) => {
         const s = find(id);
-        return s && !isLost(s) ? threadTip(s, projectOf.get(s.project_id), customModels) : undefined;
+        return s && !isLost(s) ? <ThreadTip of={[s, projectOf.get(s.project_id), customModels]} /> : undefined;
       },
       rename: {
         label: 'Thread name',

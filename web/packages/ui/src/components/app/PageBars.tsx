@@ -1,17 +1,20 @@
 import { Banner } from '@nodaic/ui';
 // The bars across the top of the main pane: connection lost, a provider that is slow or signed out, threads that could
 // not be saved, a full disk, unreadable entries, remote branches, and the red line of what failed.
-import { memo, useContext, useMemo } from 'react';
+import { memo, Suspense, useContext, useMemo } from 'react';
 import type { Meta } from '../../api';
+import { lazyAgain } from '../../lib/lazyAgain';
 import { usePage } from '../../lib/page';
 import { PaneContext } from '../../lib/shownPane';
 import { DiskNotice } from '../DiskNotice';
-import { RemoteNotice } from '../RemoteNotice';
 import type { SettingsPage } from '../SettingsNav';
 import { ConnectionWords } from '../sidebar/connection';
 import { Button } from '../ui/button';
-import { UnreadableNotice } from '../UnreadableNotice';
 import type { useNoticeLine } from '../../lib/useNoticeLine';
+
+// Few pages ever show one of these.
+const UnreadableNotice = lazyAgain(() => import('../UnreadableNotice').then((m) => ({ default: m.UnreadableNotice })));
+const RemoteNotice = lazyAgain(() => import('../RemoteNotice').then((m) => ({ default: m.RemoteNotice })));
 
 /** The providers that a bar is about, and the one that blocks the app. */
 export function useProviderBars(meta: Meta | null) {
@@ -91,8 +94,12 @@ export const PageBars = memo(function PageBars({
         </Banner>
       )}
       <DiskNotice disk={loaded ? diskLow : undefined} onOpen={onSettingsPage} />
-      <UnreadableNotice entries={unreadable} />
-      <RemoteNotice due={loaded && remoteNotice} onOpen={() => onSettingsPage('worktrees', 'delete-remote-branches')} />
+      <Suspense>
+        {unreadable && <UnreadableNotice entries={unreadable} />}
+        {loaded && remoteNotice && (
+          <RemoteNotice due onOpen={() => onSettingsPage('worktrees', 'delete-remote-branches')} />
+        )}
+      </Suspense>
       {notice && (
         <Banner role="alert" tone="danger" open onOpenChange={() => setNotice(null)}>
           {notice}

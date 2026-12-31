@@ -62,7 +62,9 @@ describe('the logos of the models on each thread', () => {
     const { user } = await withIcons();
     const tip = async () => (await screen.findByRole('tooltip')).textContent;
     await user.hover(within(row('t8')).getByText('Accessibility pass on the post template'));
-    expect(await tip()).toMatch(/OpenAI.+AI creditsClaude.+AI creditsGemini1\.8 AI creditsDeepSeek0\.40 AI credits$/);
+    await waitFor(async () =>
+      expect(await tip()).toMatch(/OpenAI.+AI creditsClaude.+AI creditsGemini1\.8 AI creditsDeepSeek0\.40 AI credits$/),
+    );
     await user.unhover(row('t8'));
     await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
     // A model that reports no AI units has its requests.

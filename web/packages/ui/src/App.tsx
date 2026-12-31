@@ -1,5 +1,5 @@
 import { createTexts } from '@nodaic/ui';
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { Suspense, useCallback, useMemo, useRef, useState } from 'react';
 import { useApi } from './ApiContext';
 import { FloatingNotices } from './components/app/FloatingNotices';
 import { HomePane } from './components/app/HomePane';
@@ -12,7 +12,6 @@ import { RoutinesOver, SettingsOver } from './components/app/SettingsAndRoutines
 import { PageFrame, useDrawerToggle, useOpenUsage } from './components/app/PageFrame';
 import { ThreadDialogs, useThreadDialogs } from './components/app/ThreadDialogs';
 import { ThreadPane } from './components/app/ThreadPane';
-import { Login } from './components/Login';
 import { LoadingVeil, PaneView, useTerminalDock } from './components/Panes';
 import type { WorkspaceActions } from './components/sidebar/controls';
 import type { Renaming, TaskActions } from './components/taskActions';
@@ -20,6 +19,7 @@ import { TooltipProvider } from './components/ui/tooltip';
 import { UamMark } from './components/ui/uam';
 import { GrowingTexts } from './lib/growing';
 import { Page, usePage, useStore } from './lib/page';
+import { lazyAgain } from './lib/lazyAgain';
 import { useExpandedChanges } from './lib/useChangesSheet';
 import { hashSelection, restoreLastView } from './lib/useHashRoute';
 import { useLiveThreads } from './lib/useLiveThreads';
@@ -45,6 +45,9 @@ import { useViewOpeners } from './lib/useViewOpeners';
 import { useViewState } from './lib/useViewState';
 import { initialState, type State } from './state';
 import { createPageStore } from './state/pageStore';
+
+/** Only a page without a session needs it. */
+const Login = lazyAgain(() => import('./components/Login').then((m) => ({ default: m.Login })));
 
 export { keysTaken, popupOpen, sessionsUpdate } from './lib/overlays';
 
@@ -214,7 +217,13 @@ function Views() {
     return (
       <>
         {followers}
-        {auth === 'checking' ? <Checking /> : <Login logoutError={signIn.logoutError} onLoggedIn={signIn.onLoggedIn} />}
+        {auth === 'checking' ? (
+          <Checking />
+        ) : (
+          <Suspense fallback={<Checking />}>
+            <Login logoutError={signIn.logoutError} onLoggedIn={signIn.onLoggedIn} />
+          </Suspense>
+        )}
       </>
     );
   if (terminal.terminalId && !terminal.terminalProject) terminal.setTerminalId(null);

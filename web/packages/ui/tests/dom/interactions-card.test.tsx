@@ -33,7 +33,7 @@ const write: Interaction = {
 
 test('a write request shows its change as a diff: no git headers, and the path once', async () => {
   const { container } = render(<InteractionCard session={session} interaction={write} onUpdate={() => {}} />);
-  const table = await screen.findByRole('table');
+  const table = await screen.findByRole('group', { name: /^Changes of/ });
   expect(table.textContent).toContain('hi');
   // The parts of a path that is cut to its place are for the eye alone.
   for (const cut of container.querySelectorAll('[aria-hidden="true"]')) cut.remove();
@@ -92,7 +92,7 @@ test('a permission card spans the column and wraps a command only at its spaces,
 test('paths in the Thread folder read relative to it on read and write cards', async () => {
   const inFolder = { ...session, workdir: '/tmp' } as SessionDetail;
   const { container, unmount } = render(<InteractionCard session={inFolder} interaction={write} onUpdate={() => {}} />);
-  await screen.findByRole('table');
+  await screen.findByRole('group', { name: /^Changes of/ });
   expect(container.textContent).toContain('uam-fixture-probe.txt');
   expect(container.textContent).not.toContain(PATH);
   unmount();

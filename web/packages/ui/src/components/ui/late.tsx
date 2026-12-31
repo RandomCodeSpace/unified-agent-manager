@@ -1,5 +1,6 @@
 import type { Popover } from '@nodaic/ui';
 import { cloneElement, useId, useState, type ComponentProps, type ReactElement } from 'react';
+import { taskName } from '../../api';
 import { readAhead, useLateCode } from '../../lib/useLateCode';
 import { useCodeLost } from '../common/primitives';
 
@@ -15,6 +16,15 @@ export function useWindows(asked: boolean, drop: () => void) {
     drop();
     lost();
   });
+}
+
+type ThreadTip = (typeof import('./windows'))['threadTip'];
+const never = () => {};
+
+/** What the tip of a thread's row says (sidebar/tip.tsx). Before its code is here, only the name. */
+export function ThreadTip({ of }: Readonly<{ of: Parameters<ThreadTip> }>) {
+  const windows = useLateCode(loadWindows, never);
+  return windows ? windows.threadTip(...of) : taskName(of[0]);
 }
 
 type ButtonPopoverProps = Omit<ComponentProps<typeof Popover>, 'anchor' | 'open' | 'onOpenChange' | 'trigger'> &

@@ -21,7 +21,6 @@ import {
   LIMITS_TEXT,
   asksBrowser,
   asksComputer,
-  asksOptions,
   sameComposerProps,
   type ComposerProps,
   type ComposerTask,
@@ -252,6 +251,107 @@ function ComposerView({
     );
   const typed = !shut && !answer.secret && !asksBrowser(answering) && !asksComputer(answering);
   const dropWords = useMemo(() => ({ dropFiles: `Drop to attach · ${gateNote || LIMITS_TEXT}` }), [gateNote]);
+  const above = (
+    <>
+      {specRow}
+      {editing && (
+        <EditStrip
+          workdir={session.workdir}
+          editing={editing}
+          preview={edit.preview}
+          error={edit.error}
+          mode={edit.mode}
+          onMode={edit.setMode}
+          disabled={!!busy}
+          note={edit.note}
+        />
+      )}
+      {held && (
+        <HeldRequest
+          answering={held}
+          onTake={() => {
+            take();
+            textarea.current?.focus();
+          }}
+        />
+      )}
+      {answering && (
+        <AnswerCard
+          task={task}
+          answering={answering}
+          picks={picks}
+          answer={answer}
+          kept={kept}
+          busy={busy}
+          cannotSubmit={rules.cannotSubmit}
+          hasText={!!text.trim()}
+        />
+      )}
+      <ComposerNotices
+        task={task}
+        rules={rules}
+        budgetWarning={budget.warning}
+        atBudget={budget.reached}
+        failed={failed}
+        last={results.last}
+        error={request.error}
+        notice={request.notice}
+        hasCmd={!!cmd}
+        commandBlocked={command.blocked}
+        commandsError={pickers.shapedCommand ? pickers.commandsError : null}
+        selectionChanged={settings.selectionChanged}
+        busy={!!busy}
+        onTakeTokensOut={handlers.onTakeTokensOut}
+        onSendAnyway={handlers.onSendAnyway}
+        onThread={onThread}
+        onOpenUsage={handlers.onOpenUsage}
+        onRetryCommands={handlers.onRetryCommands}
+      />
+      {!subagent && (
+        <CommandResultStrip
+          result={results.commandResult}
+          disabled={!!busy || locked}
+          onPick={handlers.onPickOption}
+          onDismiss={handlers.onDismissResult}
+        />
+      )}
+      <ComposerQueue
+        session={session}
+        meta={meta}
+        queue={session.queue ?? NO_QUEUE}
+        subagent={!!subagent}
+        busy={busy}
+        locked={locked}
+        action={handlers.action}
+      />
+    </>
+  );
+  const bar = (
+    <ComposerToolbar
+      task={task}
+      message={{
+        hasText: answering ? !!picks.ownText : !!text.trim(),
+        cmdName: cmd?.name ?? '',
+        cmdArgs: !!cmd?.args,
+        asideOK: pickers.asideOK,
+        editing: !!editing,
+        staged: picks.staged,
+        unopened: picks.unopened,
+      }}
+      rules={rules}
+      handlers={handlers}
+      settings={settings}
+      choices={choices}
+      execution={pickers.execution}
+      attach={attachments.attach}
+      stop={stop}
+      reopen={reopen}
+      tools={tools}
+      busy={busy}
+      project={project}
+      startControls={startControls}
+    />
+  );
   return (
     <ChatTranslation words={dropWords}>
       {asides.card && <AsideCard asides={asides} card={asides.card} form={box.form} textarea={textarea} />}
@@ -299,116 +399,14 @@ function ComposerView({
         onKeyDownCapture={answer.guard}
         onKeyUpCapture={answer.guard}
         {...taken}
-        hide={typed ? undefined : 'text'}
         inline={!!answering}
-        // A question scrolls by itself, between its title and its actions; all else here scrolls as one.
-        aboveScroll={!asksOptions(answering, !!answer.secret)}
-        above={
-          <>
-            {specRow}
-            {editing && (
-              <EditStrip
-                workdir={session.workdir}
-                editing={editing}
-                preview={edit.preview}
-                error={edit.error}
-                mode={edit.mode}
-                onMode={edit.setMode}
-                disabled={!!busy}
-                note={edit.note}
-              />
-            )}
-            {held && (
-              <HeldRequest
-                answering={held}
-                onTake={() => {
-                  take();
-                  textarea.current?.focus();
-                }}
-              />
-            )}
-            {answering && (
-              <AnswerCard
-                task={task}
-                answering={answering}
-                picks={picks}
-                answer={answer}
-                kept={kept}
-                busy={busy}
-                cannotSubmit={rules.cannotSubmit}
-                hasText={!!text.trim()}
-              />
-            )}
-            <ComposerNotices
-              task={task}
-              rules={rules}
-              budgetWarning={budget.warning}
-              atBudget={budget.reached}
-              failed={failed}
-              last={results.last}
-              error={request.error}
-              notice={request.notice}
-              hasCmd={!!cmd}
-              commandBlocked={command.blocked}
-              commandsError={pickers.shapedCommand ? pickers.commandsError : null}
-              selectionChanged={settings.selectionChanged}
-              busy={!!busy}
-              onTakeTokensOut={handlers.onTakeTokensOut}
-              onSendAnyway={handlers.onSendAnyway}
-              onThread={onThread}
-              onOpenUsage={handlers.onOpenUsage}
-              onRetryCommands={handlers.onRetryCommands}
-            />
-            {!subagent && (
-              <CommandResultStrip
-                result={results.commandResult}
-                disabled={!!busy || locked}
-                onPick={handlers.onPickOption}
-                onDismiss={handlers.onDismissResult}
-              />
-            )}
-            <ComposerQueue
-              session={session}
-              meta={meta}
-              queue={session.queue ?? NO_QUEUE}
-              subagent={!!subagent}
-              busy={busy}
-              locked={locked}
-              action={handlers.action}
-            />
-          </>
-        }
+        {...(typed ? { above } : { ask: { question: above, field: false, yes: bar } })}
         attachments={
           (attachments.uploads.length > 0 || files.length > 0) && (
             <AttachedFiles box={box} attachments={attachments} onText={updateText} />
           )
         }
-        bar={
-          <ComposerToolbar
-            task={task}
-            message={{
-              hasText: answering ? !!picks.ownText : !!text.trim(),
-              cmdName: cmd?.name ?? '',
-              cmdArgs: !!cmd?.args,
-              asideOK: pickers.asideOK,
-              editing: !!editing,
-              staged: picks.staged,
-              unopened: picks.unopened,
-            }}
-            rules={rules}
-            handlers={handlers}
-            settings={settings}
-            choices={choices}
-            execution={pickers.execution}
-            attach={attachments.attach}
-            stop={stop}
-            reopen={reopen}
-            tools={tools}
-            busy={busy}
-            project={project}
-            startControls={startControls}
-          />
-        }
+        bar={bar}
       />
     </ChatTranslation>
   );

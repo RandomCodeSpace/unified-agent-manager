@@ -64,11 +64,10 @@ export function useLiveHead({
     const { todos: _todos, ...others } = counts ?? {};
     const head = {
       ...live,
-      openLabel: 'Show the steps',
       progress: live.progress && { ...live.progress, onOpen: () => onOpenSection?.('todos') },
       counts: onOpenSection && anyCount(others) ? <Counts counts={others} onOpen={onOpenSection} /> : undefined,
     };
-    if (open === null) return head;
+    if (open === null) return { ...head, openLabel: 'Show the steps' };
     // The turn draws its steps here itself (TurnHead).
     return { ...head, detail: <div ref={dock.setSheet} data-live-steps="" />, open, onOpenChange: dock.openSteps };
   }, [now, open, todos, dock, counts, onOpenSection]);

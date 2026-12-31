@@ -8,6 +8,7 @@ import { ToolRow } from '../../src/components/Transcript';
 import { EditDiffCache, EDIT_DIFF_BYTES, EDIT_DIFF_LIMIT } from '../../src/lib/edit-diff-cache';
 
 const path = '/work/file.txt';
+const PATCH = `Changes of ${path}`;
 const patch =
   'diff --git a/work/file.txt b/work/file.txt\n--- a/work/file.txt\n+++ b/work/file.txt\n@@ -1 +1 @@\n-before\n+recorded-first\n';
 const row: Item = {
@@ -69,19 +70,19 @@ test('a failed committed edit fetches only its exact recorded patch when opened 
   expect(read).not.toHaveBeenCalled();
   expect(editButton().textContent).toContain('+1');
   await userEvent.click(editButton());
-  await screen.findByRole('table');
+  await screen.findByRole('group', { name: PATCH });
   expect(read).toHaveBeenCalledWith('task', 'tool', 'agent', 'completion', path, expect.any(AbortSignal));
   expect(body).not.toHaveBeenCalled();
-  expect(screen.getByRole('table').textContent).toContain('recorded-first');
+  expect(screen.getByRole('group', { name: PATCH }).textContent).toContain('recorded-first');
   await userEvent.click(editButton());
-  expect(screen.queryByRole('table')).toBeNull();
+  expect(screen.queryByRole('group', { name: PATCH })).toBeNull();
   await userEvent.click(editButton());
-  await screen.findByRole('table');
+  await screen.findByRole('group', { name: PATCH });
   expect(read).toHaveBeenCalledTimes(1);
   view.rerender(<View mounted={false} />);
-  expect(screen.queryByRole('table')).toBeNull();
+  expect(screen.queryByRole('group', { name: PATCH })).toBeNull();
   view.rerender(<View />);
-  await screen.findByRole('table');
+  await screen.findByRole('group', { name: PATCH });
   expect(read).toHaveBeenCalledTimes(1);
   // Native patch text is absent from both storage systems' synchronous keys.
   expect(localStorage.length).toBe(0);
@@ -109,9 +110,9 @@ test('failed reads retry and reject a response for another agent or event', asyn
   openCall();
   await userEvent.click(editButton());
   await screen.findByRole('alert');
-  expect(screen.queryByRole('table')).toBeNull();
+  expect(screen.queryByRole('group', { name: PATCH })).toBeNull();
   await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
-  await screen.findByRole('table');
+  await screen.findByRole('group', { name: PATCH });
   expect(read).toHaveBeenCalledTimes(2);
 });
 
@@ -120,16 +121,16 @@ test('inactivity, a closed turn, and a new history generation release readers an
   const view = render(<View />);
   openCall();
   fireEvent.click(editButton());
-  await screen.findByRole('table');
+  await screen.findByRole('group', { name: PATCH });
   view.rerender(<View mounted={false} />);
-  expect(screen.queryByRole('table')).toBeNull();
+  expect(screen.queryByRole('group', { name: PATCH })).toBeNull();
   view.rerender(<View active={false} />);
-  expect(screen.queryByRole('table')).toBeNull();
+  expect(screen.queryByRole('group', { name: PATCH })).toBeNull();
   view.rerender(<View />);
-  await screen.findByRole('table');
+  await screen.findByRole('group', { name: PATCH });
   expect(read).toHaveBeenCalledTimes(2);
   view.rerender(<View generation={1} />);
-  await screen.findByRole('table');
+  await screen.findByRole('group', { name: PATCH });
   expect(read).toHaveBeenCalledTimes(3);
 });
 
@@ -141,12 +142,12 @@ test('an inline patch renders at most 400 rows until Show all and supports keybo
   openCall();
   editButton().focus();
   await userEvent.keyboard('{Enter}');
-  const table = await screen.findByRole('table');
+  const table = await screen.findByRole('group', { name: PATCH });
   // The first 400 lines alone: Nodaic draws rows only near the screen, the others as text.
   expect(table.textContent).toContain('line-398');
   expect(table.textContent).not.toContain('line-400');
   await userEvent.click(screen.getByRole('button', { name: /^Show all 45[01] lines$/ }));
-  expect(screen.getByRole('table').textContent).toContain('line-449');
+  expect(screen.getByRole('group', { name: PATCH }).textContent).toContain('line-449');
   expect(editButton().getAttribute('aria-expanded')).toBe('true');
 });
 

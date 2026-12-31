@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import type { FileDiff, SessionSummary } from '../../src/api';
 import { FileView } from '../../src/components/changes/fileView';
@@ -22,7 +22,7 @@ const long: FileDiff = {
 
 const of = (file: FileDiff) => ({ path: file.path, status: 'modified', file, patch: filePatch(file) });
 
-test('what is written of a comment does not move to another line that is asked for', () => {
+test('what is written of a comment does not move to another line that is asked for', async () => {
   function Reviewed({ line }: Readonly<{ line: number }>) {
     const { drafts } = useReview({ id: 'asked' } as SessionSummary);
     return <FileView {...of(long)} error={null} drafts={drafts} onComment={() => {}} draftLine={line} />;
@@ -33,7 +33,7 @@ test('what is written of a comment does not move to another line that is asked f
   page.rerender(view(2));
   const box = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Comment on line 2' });
   expect(box.value).toBe('');
-  expect(document.activeElement).toBe(box);
+  await waitFor(() => expect(document.activeElement).toBe(box));
   // Nor is it lost: that line keeps its box.
   const first = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Comment on line 1' });
   expect(first.value).toBe('For line 1');
@@ -80,7 +80,7 @@ test('a renamed file names the path it came from', () => {
       'diff --git a/docs/old.md b/docs/new.md\nsimilarity index 80%\nrename from docs/old.md\nrename to docs/new.md\n--- a/docs/old.md\n+++ b/docs/new.md\n@@ -1 +1,2 @@\n a\n+b\n',
   };
   const { unmount } = render(<FileView {...of(edited)} status="renamed" error={null} />);
-  expect(document.querySelector('.nd-diff-path')?.textContent).toMatch(/^docs\/old\.md.*docs\/new\.md/);
+  expect(document.querySelector('.nd-listing-path')?.textContent).toMatch(/^docs\/old\.md.*docs\/new\.md/);
   unmount();
   const pure: FileDiff = {
     path: 'docs/new.md',

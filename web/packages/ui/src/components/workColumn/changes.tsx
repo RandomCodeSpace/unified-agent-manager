@@ -1,8 +1,8 @@
-import { ChangedFiles, DiffCount } from '@nodaic/ui';
-import { memo, useMemo } from 'react';
+import { ChangedFiles, DiffCount, Row } from '@nodaic/ui';
+import { memo, useMemo, useState } from 'react';
 import type { Changes as ChangesData } from '../../api';
 import { plural } from '../../lib/plural';
-import { Head, SECTION } from './parts';
+import { Head, ROW, SECTION } from './parts';
 
 /** The most file rows Changes shows before the row for the others. */
 export const CHANGE_ROWS = 8;
@@ -26,10 +26,13 @@ export const ChangesSection = memo(function ChangesSection({
   onOpen,
 }: Readonly<{ changes: ChangesData | null; onOpen: (path?: string) => void }>) {
   const totals = changeTotals(changes);
+  const [all, setAll] = useState(false);
   const files = useMemo(
     () => (changes?.files ?? []).map((f) => ({ path: f.path, added: f.additions, removed: f.deletions })),
     [changes],
   );
+  // One file more has the place of the row that would show it.
+  const more = !all && files.length > CHANGE_ROWS + 1;
   if (!totals) return null;
   const count = plural(totals.files, 'file');
   return (
@@ -50,7 +53,17 @@ export const ChangesSection = memo(function ChangesSection({
         action="Show them"
         onOpen={() => onOpen()}
       />
-      <ChangedFiles label="Changed files" className="-mx-1.5" files={files} most={CHANGE_ROWS} onOpen={onOpen} />
+      <ChangedFiles
+        label="Changed files"
+        className="-mx-1.5"
+        files={more ? files.slice(0, CHANGE_ROWS) : files}
+        onOpen={onOpen}
+      />
+      {more && (
+        <Row size="small" className={ROW} onClick={() => setAll(true)}>
+          Show {files.length - CHANGE_ROWS} more
+        </Row>
+      )}
     </section>
   );
 });

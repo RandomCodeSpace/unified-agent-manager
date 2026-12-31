@@ -59,8 +59,8 @@ const row = (sheet: Sheet, path: string) => {
 };
 const open = async (user: User, sheet: Sheet, path: string) => {
   await user.click(await row(sheet, path));
-  const view = within(await sheet.findByRole('region', { name: path }));
-  await waitFor(() => expect(view.queryByLabelText('Loading the diff…')).toBeNull());
+  const view = within(await sheet.findByRole('group', { name: `Changes of ${path}` }));
+  await waitFor(() => expect(view.queryByLabelText('Loading…')).toBeNull());
   return view;
 };
 async function toggle(user: User, path: string) {
@@ -71,8 +71,8 @@ async function toggle(user: User, path: string) {
 /** The lines of the diff, each with its sign, which a style draws. */
 const SIGN: Record<string, string> = { added: '+', removed: '-', context: ' ' };
 const codeOf = (row: Element) =>
-  `${SIGN[row.getAttribute('data-nd-kind')!]}${row.querySelector('.nd-diff-code')!.textContent}`;
-const lines = () => [...document.querySelectorAll('.nd-diff .nd-diff-line')].map(codeOf);
+  `${SIGN[row.getAttribute('data-nd-kind') ?? 'context']}${row.querySelector('.nd-listing-text')!.textContent}`;
+const lines = () => [...document.querySelectorAll('.nd-listing .nd-listing-line')].map(codeOf);
 
 test('hidden, a whitespace change reads as unchanged; the counts stay, and a file with nothing else says so', async () => {
   const { user, sheet } = await changes();
@@ -83,7 +83,7 @@ test('hidden, a whitespace change reads as unchanged; the counts stay, and a fil
   await waitFor(() => expect(lines()).not.toContain('-  one'));
   expect(lines()).toEqual([' one', '-two', '+TWO', ' line 3', ' line 4', ' line 20', '-old', '+new', ' line 22']);
   expect(sheet.getByText('Whitespace changes hidden')).toBeTruthy();
-  expect([...document.querySelectorAll('.nd-diff-hunk')].map((bar) => bar.textContent)).toEqual([
+  expect([...document.querySelectorAll('.nd-listing-bar')].map((bar) => bar.textContent)).toEqual([
     expect.stringMatching(/^Lines 1–4(?!.*hidden)/),
     expect.stringMatching(/^15 unchanged lines · whitespace changes hidden/),
   ]);
@@ -136,8 +136,10 @@ test('shown again, each part reverts whole, and what is written of a comment sta
   await waitFor(() => expect(lines()).toContain('-  one'));
   expect(view.getByRole<HTMLTextAreaElement>('textbox').value).toBe('Half a thought');
   expect(document.querySelector('[data-draft=""]')!.contains(view.getByRole('textbox'))).toBe(true); // an update still waits for it
-  await user.click(view.getAllByRole('button', { name: 'Revert' })[0]);
-  expect(revert.mock.calls).toEqual([['t1', 'src/app.ts', `${MIXED}\n`]]);
+  // The part that was hidden is there, with a Revert of its own.
+  const bar = [...document.querySelectorAll<HTMLElement>('.nd-listing-bar')].find((b) => /^5 unch/.test(b.textContent));
+  await user.click(within(bar!).getByRole('button', { name: 'Revert' }));
+  expect(revert.mock.calls).toEqual([['t1', 'src/app.ts', '@@ -10,1 +10,1 @@\n-\tx\n+  x\n']]);
 });
 
 test('hidden, a new version of the file that cannot be read keeps Revert file off', async () => {
@@ -204,7 +206,7 @@ test('a comment on a hidden line keeps the whole diff on screen until it is sent
   await user.click(view.getByRole('button', { name: 'Add comment' }));
   expect(view.getByText('Keep the tab')).toBeTruthy();
   expect(lines()).toContain('-\tx');
-  await user.click(view.getByRole('button', { name: 'Remove the comment: Line 10' }));
+  await user.click(view.getByRole('button', { name: 'Remove the comment' }));
   await waitFor(() => expect(lines()).not.toContain('-\tx'));
   expect(sheet.getByText('Whitespace changes hidden')).toBeTruthy();
 });
@@ -269,9 +271,9 @@ test('a comment goes with its line as lines come above it, and is saved there', 
   await user.keyboard(' here?');
   expect(box.value).toBe('Why here?');
   const at = (el: Element) => {
-    let row = el.closest('.nd-diff-extra')!;
-    while (!row.matches('.nd-diff-line')) row = row.previousElementSibling!;
-    return codeOf(row);
+    let piece = el.closest('.nd-listing-place')!.previousElementSibling!;
+    while (!piece.querySelector('.nd-listing-line')) piece = piece.previousElementSibling!;
+    return codeOf([...piece.querySelectorAll('.nd-listing-line')].at(-1)!);
   };
   expect(at(box)).toBe('+added()');
   expect(at(view.getByText('The first?'))).toBe(' first()');
@@ -284,7 +286,8 @@ test('a comment goes with its line as lines come above it, and is saved there', 
   await user.click(view.getByRole('button', { name: 'Comment on line 13' }));
   await user.keyboard('And this?');
   await become('4', '@@ -9,2 +9,3 @@\n last()\n last()\n+more()\n');
-  expect(await view.findByText(/Its line changed or is not in the diff any more\./)).toBeTruthy();
+  await waitFor(() => expect(lines()).toContain('+more()'));
+  expect(view.getByText(/^Line 13: it changed, or it is not in the changes any more\.$/)).toBeTruthy();
   expect(view.getByRole<HTMLTextAreaElement>('textbox').value).toBe('And this?');
 });
 
@@ -302,20 +305,19 @@ test('a comment outlives new versions of its file: the box keeps the reader in i
   expect((document.activeElement as HTMLTextAreaElement).value).toBe('Why not b');
 
   await become('3', '@@ -7 +7 @@\n-x\n+y\n');
-  expect((await view.findByText(/Its line changed or is not in the diff any more\./)).textContent).toMatch(/^Line 1:/);
+  expect((await view.findByText(/it changed, or it is not in the changes any more\./)).textContent).toMatch(/^Line 1:/);
   expect(document.activeElement).toBe(view.getByRole('textbox'));
-  // Beside the diff that scrolls: the reader can be far down in it.
-  expect(view.getByRole('textbox').closest('[role="table"]')).toBeNull();
+  // It stands at the head of its file, before the lines.
+  const first = document.querySelector('.nd-listing-line')!;
+  expect(view.getByRole('textbox').compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   await user.keyboard('{End}?');
   await become('4');
   await sheet.findByText('This file has no changes any more.');
-  const left = within(sheet.getByRole('region', { name: 'src/zed.ts' }));
-  expect(left.getByText(/Its line has no changes any more\./).textContent).toMatch(/^Line 1:/);
-  expect(left.getByText('Why not b?')).toBeTruthy();
-  await user.click(left.getByRole('button', { name: 'Edit the comment: Line 1' }));
+  const left = within(sheet.getByRole('group', { name: 'Changes of src/zed.ts' }));
+  expect(left.getByText(/it is not in the changes any more\./).textContent).toMatch(/^Line 1:/);
   expect(left.getByRole<HTMLTextAreaElement>('textbox').value).toBe('Why not b?');
   await user.click(left.getByRole('button', { name: 'Add comment' }));
-  expect(sheet.queryByRole('region', { name: 'src/zed.ts' })).toBeNull();
+  expect(sheet.queryByRole('group', { name: 'Changes of src/zed.ts' })).toBeNull();
   expect(sheet.getByText('zed.ts:1')).toBeTruthy();
   expect(sheet.getByTitle('Why not b?')).toBeTruthy();
 });
