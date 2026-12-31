@@ -98,7 +98,7 @@ function Views() {
   const signIn = useSignIn(api);
   const { auth } = signIn;
   const sidebar = useSidebar({ auth, size });
-  const { closeSidebar } = sidebar;
+  const { closeSidebar, toggleActions } = sidebar;
   /** As another view opens, the list of threads gives its place back. */
   const closeList = useCallback(() => {
     closeSearch();
@@ -178,23 +178,13 @@ function Views() {
       ...listActions,
       ...projectActions,
       ...filterActions,
-      ...sidebar.toggleActions,
+      ...toggleActions,
       ...viewActions,
       onNewTask: openNewTask,
       onHome: goHome,
       onSuggestSettle: () => suggestSettle(api, setNotice),
     }),
-    [
-      listActions,
-      projectActions,
-      filterActions,
-      sidebar.toggleActions,
-      viewActions,
-      openNewTask,
-      goHome,
-      api,
-      setNotice,
-    ],
+    [listActions, projectActions, filterActions, toggleActions, viewActions, openNewTask, goHome, api, setNotice],
   );
   const openUsage = useOpenUsage(phone, goHome);
   const leading = useLeading(phone, goHome);
@@ -209,6 +199,7 @@ function Views() {
     <PageFollowers
       auth={auth}
       mismatched={mismatched}
+      searchOpen={searchOpen}
       markLooked={live.markLooked}
       view={view}
       openers={openers}
