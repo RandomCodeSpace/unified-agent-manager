@@ -55,6 +55,7 @@ import type {
   McpTaskStatus,
   McpTool,
   Reference,
+  Reverted,
   Scope,
   IssueRef,
   SpecFeature,
@@ -418,15 +419,24 @@ export function sessionEndpoints({ call, slow, download, filePreview, uploadFile
      * Puts back one hunk (as the task scope's patch shows it, from its @@ line), or without one the whole file, which `digest`
      * (the listed file's) guards; 409 when the file changed since, or when no commit holds it and the Thread did not create it.
      */
-    /** A renamed file's whole-file revert names its old path too, which comes back as `path` goes. */
-    revertChange: (id: string, path: string, hunk?: string, digest?: string, oldPath?: string, signal?: AbortSignal) =>
-      call<void>(
-        'POST',
-        `/api/sessions/${enc(id)}/changes/revert`,
-        { path, hunk, digest, old_path: oldPath },
-        false,
-        signal,
-      ),
+    /**
+     * A renamed file's whole-file revert names its old path too, which comes back as `path` goes. `undo` is for a page
+     * that asks nothing before it, as the file is `undoable`: one that cannot be undone after all is then refused with
+     * the code `no_undo` and changes nothing.
+     */
+    revertChange: (id: string, path: string, hunk?: string, digest?: string, oldPath?: string, undo?: boolean) =>
+      call<Reverted>('POST', `/api/sessions/${enc(id)}/changes/revert`, {
+        path,
+        hunk,
+        digest,
+        old_path: oldPath,
+        undo,
+      }),
+    /**
+     * Brings back what the revert that answered `undo` took away. It changes nothing when that is used or too old
+     * (`undo_gone`), or when a file is not as the revert left it (`undo_changed`): the refusal's message says why.
+     */
+    undoRevert: (id: string, undo: string) => call<void>('POST', `/api/sessions/${enc(id)}/changes/undo`, { undo }),
     gitInit: (id: string) => slow<void>(`/api/sessions/${enc(id)}/git/init`),
     subagent: (id: string, agentId: string, signal?: AbortSignal) =>
       foregroundRead(

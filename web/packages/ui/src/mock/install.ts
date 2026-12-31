@@ -36,6 +36,7 @@ import { gitMock } from './git';
 import { issuesMock } from './issues';
 import { specKitMock } from './specKit';
 import { worktreesMock } from './worktrees';
+import { revertsMock } from './reverts';
 import { chartRoute } from './charts';
 import { routinesMock } from './routines';
 import { accountMock } from './account';
@@ -410,6 +411,18 @@ export function install(): {
         patch: '',
       });
   }
+  // `?mock&largechange` adds a file of Thread t1 that is too large for an undo of its revert.
+  if (new URLSearchParams(window.location.search).has('largechange'))
+    st.changes.p1.push({
+      path: 'internal/vterm/testdata/session.log',
+      status: 'modified',
+      additions: 2,
+      deletions: 0,
+      patch:
+        '--- a/internal/vterm/testdata/session.log\n+++ b/internal/vterm/testdata/session.log\n@@ -1,1 +1,3 @@\n start\n+redraw\n+end\n',
+      by: ['t1'],
+      large: true,
+    });
   if (new URLSearchParams(window.location.search).has('budget'))
     st.tasks.push(...budgetTasks(st.projects.find((p) => p.id === 'p1')!.dir));
   // `?mock&talk`: a Thread where news of subagents and other Threads arrives.
@@ -607,6 +620,7 @@ export function install(): {
     summary: (t) => summary(t),
   });
   const worktrees = worktreesMock();
+  const reverts = revertsMock(() => st.changes);
   // The commit panel's routes; a Task's files are the ones its edit tools name.
   const git = gitMock({
     projects: () => st.projects,
@@ -2744,7 +2758,7 @@ export function install(): {
               : "Files this thread's agent edited, compared with HEAD. Changes made to them by anything else show too.",
         supported: true,
         counts: { task: mine.length, turn: turn.length, workspace: all.length },
-        files: files.map(({ path: fp, status, additions, deletions, patch, committed, only_whitespace }) => ({
+        files: files.map(({ path: fp, status, additions, deletions, patch, committed, only_whitespace, large }) => ({
           path: fp,
           status,
           additions,
@@ -2752,6 +2766,7 @@ export function install(): {
           digest: `${patch.length}`,
           ...(scope !== 'workspace' && committed ? { committed } : {}),
           ...(only_whitespace ? { only_whitespace } : {}),
+          ...(large ? {} : { undoable: true }),
         })),
         ...(scope !== 'workspace' && files.some((f) => f.committed)
           ? {
@@ -2765,15 +2780,13 @@ export function install(): {
     }
     if ((r = m(/^\/api\/sessions\/([^/]+)\/changes\/revert$/)) && method === 'POST') {
       const t = find(decodeURIComponent(r[1]));
-      const { path, hunk } = body as { path: string; hunk?: string };
-      const list = t ? (st.changes[t.project_id] ?? []) : [];
-      const f = list.find((x) => x.path === path && x.by?.includes(t!.id));
-      if (!t || !f) return fail(400, 'path is not among the files this thread edited');
-      // A hunk leaves the patch; the last one, or the whole file, takes the file off the list.
-      const at = hunk ? f.patch.indexOf(hunk.split('\n')[0]) : -1;
-      if (at >= 0) f.patch = f.patch.slice(0, at) + f.patch.slice(at + hunk!.length);
-      if (!hunk || !f.patch.includes('\n@@')) st.changes[t.project_id] = list.filter((x) => x !== f);
-      return json(200, { ok: true });
+      if (!t) return fail(404, 'session not found');
+      return json(...reverts.revert(t.id, t.project_id, body as { path: string; hunk?: string; undo?: boolean }));
+    }
+    if ((r = m(/^\/api\/sessions\/([^/]+)\/changes\/undo$/)) && method === 'POST') {
+      const t = find(decodeURIComponent(r[1]));
+      if (!t) return fail(404, 'session not found');
+      return json(...reverts.undoRevert(t.id, String(body.undo)));
     }
     if ((r = m(/^\/api\/sessions\/([^/]+)\/changes\/file$/))) {
       const t = find(decodeURIComponent(r[1]));

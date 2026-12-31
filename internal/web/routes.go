@@ -222,6 +222,7 @@ func (s *Server) changeRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/sessions/{id}/turns/{timing_id}/changes", s.handleTurnChanges)
 	mux.HandleFunc("GET /api/sessions/{id}/changes/file", s.handleFileChange)
 	mux.HandleFunc("POST /api/sessions/{id}/changes/revert", s.handleRevertChange)
+	mux.HandleFunc("POST /api/sessions/{id}/changes/undo", s.handleUndoRevert)
 	mux.HandleFunc("POST /api/sessions/{id}/git/init", s.handleGitInit)
 	mux.HandleFunc("POST /api/sessions/{id}/git/branch", s.handleSwitchBranch)
 }

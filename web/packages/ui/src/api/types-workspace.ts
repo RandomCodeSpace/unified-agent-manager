@@ -169,8 +169,16 @@ export interface ChangeFile {
   session_tracked?: boolean;
   /** On the task and turn scopes: the service refuses to revert this file, in no commit and not created by the Thread. */
   no_revert?: boolean;
+  /** A revert of this file can be undone. One without it (too large to keep, or an older service) needs a question first. */
+  undoable?: boolean;
   /** On the task and turn scopes: the file differs in white space alone. */
   only_whitespace?: boolean;
+}
+
+/** What a revert answers; `undo` names it for `undoRevert`, and is absent for one that cannot be undone. */
+export interface Reverted {
+  ok: boolean;
+  undo?: string;
 }
 
 export interface Changes {

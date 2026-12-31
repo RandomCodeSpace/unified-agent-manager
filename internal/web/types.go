@@ -994,6 +994,10 @@ type ChangedFile struct {
 	// NoRevert marks a task-scope file RevertChange refuses: in no commit
 	// and not created by the Thread.
 	NoRevert bool `json:"no_revert,omitempty"`
+	// Undoable marks a file whose revert can be undone. The page asks before
+	// any other: what that revert takes away is too large to keep or no normal
+	// file, or the service is an older one that keeps nothing.
+	Undoable bool `json:"undoable,omitempty"`
 	// OnlyWhitespace marks a task- or turn-scope file that differs in white
 	// space alone, as git's --ignore-all-space has it.
 	OnlyWhitespace bool `json:"only_whitespace,omitempty"`

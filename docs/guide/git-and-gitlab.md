@@ -263,6 +263,12 @@ committed rename shows as one row. Reverting that row restores the old
 path and deletes the new one. If the old path is in use again, move the
 file there to a safe place first.
 
+UAM keeps what a revert takes away: up to 4 MB for one file, and 16 MB and 50
+reverts for one Thread. It keeps them in memory, so they are gone after a restart
+of UAM. An undo brings back the content, the permissions, the link and the old
+name of the file. It works only while the file is as the revert left it, so it
+never takes away what came after. Undo the last revert of a file first.
+
 ## Ship
 
 **Ship** takes a Thread's work to a merged pull request or merge request with one

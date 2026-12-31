@@ -38,6 +38,8 @@ export interface MockChange {
   /** How much of its change the Thread already committed. */
   committed?: 'committed' | 'partly';
   only_whitespace?: boolean;
+  /** Too large for the service to keep, so its revert has no undo. */
+  large?: boolean;
 }
 
 export interface MockState {

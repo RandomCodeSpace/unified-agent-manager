@@ -81,6 +81,9 @@ type threadChangedFiles struct {
 	// turn's native capture still in flight reads again after them
 	// (turn_changes.go).
 	idleToolEdits uint64
+	// undos are the reverts that can be undone, the newest last
+	// (revert_undo.go); not persisted.
+	undos []*revertUndo
 }
 
 // nativePathsRecord is the native paths as stored; nil before a read. The
@@ -774,6 +777,7 @@ func (r *gitRepo) baseFileDiff(ctx context.Context, base, path string) (agentapi
 // digestFiles sets each file's Digest from its size and modification time,
 // read without following a final symlink: cheap enough for every listing,
 // and it changes whenever the content does. A file that is gone gets "gone".
+// It also marks the files whose revert can be undone.
 func digestFiles(top string, files []ChangedFile) {
 	root, err := os.OpenRoot(top)
 	if err != nil {
@@ -782,6 +786,7 @@ func digestFiles(top string, files []ChangedFile) {
 	defer func() { _ = root.Close() }()
 	for i := range files {
 		files[i].Digest = fileDigest(root, files[i].Path)
+		files[i].Undoable = !files[i].NoRevert && undoable(root, files[i].Path)
 	}
 }
 
