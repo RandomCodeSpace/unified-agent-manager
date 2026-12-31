@@ -5,6 +5,8 @@ import type { Page } from '@playwright/test';
 import {
   aside,
   isSuggestion,
+  ownForm,
+  pressForm,
   SECOND_MODEL,
   sidebarRow,
   suggest,
@@ -377,7 +379,7 @@ test("/plan as a new Thread's first message starts the Thread in Plan with its t
   ).toEqual(['reply My request: add a draft script']);
 });
 
-test('/btw asks an aside: tagged as not sent to the agent, answered in a reader over the composer, nothing added to the conversation', async ({
+test('/btw asks an aside: in a form that says the agent never gets it, answered in a reader over the composer, nothing added to the conversation', async ({
   page,
   uam,
   project,
@@ -391,12 +393,12 @@ test('/btw asks an aside: tagged as not sent to the agent, answered in a reader 
   await expect(conv.getByRole('article', { name: 'Your message' })).toHaveCount(1);
 
   const box = messageBox(page);
-  const tag = page.getByText('Aside · not sent to the agent', { exact: true });
-  await expect(tag).toHaveCount(0);
+  const form = ownForm(page, 'Ask aside');
+  await expect(form).toHaveCount(0);
   const composer = (await page.locator('form').filter({ has: box }).boundingBox())!;
   await box.fill('/btw what was the topic?');
-  await expect(tag).toBeVisible();
-  await page.getByRole('button', { name: 'Ask aside', exact: true }).click();
+  await expect(form).toHaveAccessibleName('Ask aside: never sent to the agent');
+  await pressForm(form, 'Ask aside');
 
   const reader = page.getByRole('dialog', { name: 'Asides in this thread' });
   await expect(reader.getByText('The topic was the main one.')).toBeVisible();
@@ -416,7 +418,7 @@ test('/btw asks an aside: tagged as not sent to the agent, answered in a reader 
   await page.keyboard.press('Escape');
   await expect(reader).toBeHidden();
   await expect(box).toHaveValue('');
-  await expect(tag).toHaveCount(0);
+  await expect(form).toHaveCount(0);
 
   // The turn's details carry a chip; the conversation has no new message and the agent was asked nothing.
   await toggleDetails(turnDetails(page));
@@ -478,7 +480,7 @@ test('at a reached budget /btw with a question is blocked with the reason and th
   // With room in the budget an aside is asked, and kept with the Thread.
   const box = messageBox(page);
   await box.fill('/btw asked under the budget');
-  await page.getByRole('button', { name: 'Ask aside', exact: true }).click();
+  await pressForm(ownForm(page, 'Ask aside'), 'Ask aside');
   const reader = page.getByRole('dialog', { name: 'Asides in this thread' });
   await expect(reader.getByText('Answered under the budget.')).toBeVisible();
   await page.keyboard.press('Escape');

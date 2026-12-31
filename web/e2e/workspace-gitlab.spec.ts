@@ -284,17 +284,21 @@ test("a branch's HEAD pipeline and merge request show in the work column as dire
     const mr = column.getByRole('link', { name: new RegExp(`^Merge request !${MR_IID} `) });
     await expect(mr).toHaveAttribute('href', `${WEB}/merge_requests/${MR_IID}`);
     await expect(mr).toHaveAttribute('target', '_blank');
-    await column.getByRole('button', { name: `Pipeline #${PIPELINE_ID} Failed` }).click();
-    const panel = page.getByRole('dialog', { name: `Pipeline #${PIPELINE_ID}` });
-    await expect(panel.getByRole('link', { name: `Pipeline #${PIPELINE_ID}` })).toHaveAttribute(
+    // It opens in its row, not in a window.
+    const row = page.getByRole('button', { name: `Pipeline #${PIPELINE_ID} 1 of 1 job failed` });
+    await row.click();
+    await expect(row).toHaveAttribute('aria-expanded', 'true');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    const panel = column.getByRole('listitem').filter({ has: row });
+    await expect(panel.getByRole('link', { name: 'Open in GitLab' })).toHaveAttribute(
       'href',
       `${WEB}/pipelines/${PIPELINE_ID}`,
     );
-    await expect(panel.getByText(/^Latest commit on/)).toBeVisible();
+    await expect(panel.getByText(/, its latest commit/)).toBeVisible();
     await expect(panel.getByRole('link', { name: 'unit' })).toHaveAttribute('href', `${WEB}/jobs/${JOB_ID}`);
 
     await panel.getByRole('button', { name: 'unit log' }).click();
-    await expect(panel.getByRole('region', { name: 'unit log' })).toContainText('--- FAIL: TestWidget');
+    await expect(panel.getByRole('group', { name: /^unit log/ })).toContainText('--- FAIL: TestWidget');
     expect(own.gitlab.requests.some((r) => r.path.endsWith(`/jobs/${JOB_ID}/trace`) && r.authorized)).toBe(true);
 
     if (state.can_investigate) {
@@ -339,11 +343,12 @@ test("a runner's stamped job log counts the failed tests and shows the failing l
     await page.reload();
 
     const column = page.getByRole('complementary', { name: 'Work' });
-    await column.getByRole('button', { name: `Pipeline #${PIPELINE_ID} Failed` }).click();
-    const panel = page.getByRole('dialog', { name: `Pipeline #${PIPELINE_ID}` });
-    await expect(panel.getByText('Tests failed · 2 tests')).toBeVisible();
+    const row = page.getByRole('button', { name: `Pipeline #${PIPELINE_ID} 1 of 1 job failed` });
+    await row.click();
+    const panel = column.getByRole('listitem').filter({ has: row });
+    await expect(panel.getByText('Tests failed, 2 tests')).toBeVisible();
     await panel.getByRole('button', { name: 'unit log' }).click();
-    const log = panel.getByRole('region', { name: 'unit log' });
+    const log = panel.getByRole('group', { name: /^unit log/ });
     for (const name of ['TestGreet', 'TestFarewell'])
       await expect(log.getByText(`--- FAIL: ${name} (0.00s)`, { exact: true })).toHaveAttribute('data-tone', 'danger');
     await expect(log).not.toContainText('2026-12-15T');
@@ -372,8 +377,9 @@ test('a GitLab Thread on a detached HEAD shows a No pipeline note in the work co
 
     const column = page.getByRole('complementary', { name: 'Work' });
     await expect(column.getByRole('button', { name: /^Pipeline #/ })).toHaveCount(0);
-    await column.getByRole('button', { name: 'No pipeline' }).click();
-    await expect(page.getByText('Check out a branch to follow its pipelines.')).toBeVisible();
+    await expect(column.getByRole('listitem').filter({ hasText: 'No pipeline' })).toContainText(
+      'Check out a branch to follow its pipelines.',
+    );
   } finally {
     await own.stop();
   }

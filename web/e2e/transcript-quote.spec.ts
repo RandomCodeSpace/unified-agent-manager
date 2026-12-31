@@ -68,7 +68,7 @@ test('a drag in a reply shows the bar beside the text; Quote and Copy take it, A
   expect(over.y + over.height).toBeLessThanOrEqual((await line(20).boundingBox())!.y);
   await bar(page).getByRole('button', { name: 'Ask aside' }).click();
   await expect(messageBox(page)).toHaveValue(/^\/btw > Line 20 [^\n]*\n>\n> Line 21 [^\n]*\n>\n> Line 22/);
-  await expect(page.getByText('Your draft is kept. It comes back after the question.')).toBeVisible();
+  await expect(page.getByText('Your draft comes back after the question')).toBeVisible();
   await messageBox(page).fill('');
   await expect(messageBox(page)).toHaveValue(`First this.\n\n> ${text}\n\nWhy?`);
 });

@@ -1,7 +1,7 @@
 import { refuseThreadWrites } from './state';
 // Sending while idle and while a turn runs: Enter, Shift+Enter, After this turn, Send now and Stop.
 import path from 'node:path';
-import { sendBy, sidebarRow } from './composer-helpers';
+import { ownForm, pressForm, sendBy, sidebarRow } from './composer-helpers';
 import { conversation, expect, lastUserText, send, startThread, test, threadState } from './harness';
 import { ownService } from './shell-helpers';
 import { capturedTurn } from './workspace-helpers';
@@ -449,10 +449,11 @@ test('Branch from here copies the conversation through that reply into a new Thr
 
   await conversation(page).getByRole('button', { name: 'Turn actions' }).first().click();
   await page.getByRole('menuitem', { name: 'Branch from here' }).click();
-  const picker = page.getByRole('dialog', { name: 'Branch from here' });
-  await expect(picker).toContainText('Copies the conversation through this reply into a new thread.');
-  await expect(picker.getByRole('combobox', { name: 'Branch model' }).locator('option:checked')).toHaveText('Mock');
-  await picker.getByRole('button', { name: 'Branch thread' }).click();
+  const form = ownForm(page, 'Branch');
+  await expect(form).toHaveAccessibleName('Branch: after “First source answer.”');
+  await expect(form).toContainText('A new thread gets the conversation up to this answer.');
+  await expect(form.getByRole('combobox', { name: 'Model' }).locator('option:checked')).toHaveText('Mock');
+  await pressForm(form, 'Branch thread');
 
   await expect(page).not.toHaveURL(source);
   await expect(page).toHaveURL(/#task=[0-9a-f-]{36}$/);
