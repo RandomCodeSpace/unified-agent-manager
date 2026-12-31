@@ -189,7 +189,7 @@ export function useTurnOutcome({
         };
   const hasMenu = !!(end && (own || (end.userItemId && (replyActions?.branch || replyActions?.rewind))));
   const copy = !!end && !!reply?.text && (
-    <span className={cn('flex', copyClass)}>
+    <span className={cn('flex pointer-coarse:mx-2.5', copyClass)}>
       {/* A reply that cannot be read has its own line, with its report. */}
       <VisualBoundary fallback={null} resetKey={reply}>
         <ReplyCopy reply={reply} />
