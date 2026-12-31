@@ -164,15 +164,17 @@ test("a subagent's view comes back where it was left, after the Thread and after
   await view.hover();
   await page.mouse.wheel(0, 900);
   await expect(line).toBeInViewport();
-  let place = await at();
   // The wheel's scroll has come to rest for a moment: the list keeps its place then.
+  let place = Number.NaN;
   await expect
-    .poll(async () => {
-      const was = place;
-      await page.waitForTimeout(300);
-      place = await at();
-      return place - was;
-    })
+    .poll(
+      async () => {
+        const was = place;
+        place = await at();
+        return place - was;
+      },
+      { intervals: [300] },
+    )
     .toBe(0);
   await page.goBack();
   await expect(view).toHaveCount(0);
