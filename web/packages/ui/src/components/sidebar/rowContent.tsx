@@ -84,7 +84,7 @@ const SHORT: Partial<Record<StatusWord, string>> = { 'Needs answer': 'Answer', '
 /** The states with nothing left to do: a read row with one is quiet. */
 const QUIET = new Set(['Finished', 'Idle', 'Stopped', 'Settled', 'Archived']);
 
-/** What a row says of its Thread's state. `rested`: nothing but its time; `live`: it works, and its ring turns. */
+/** What a row says of its Thread's state. `rested`: nothing but its time; `live`: it works. */
 function rowState(session: SessionSummary, unread: boolean) {
   const { label } = taskStatus(session, unread);
   const live = label === 'Working' || label === 'Starting';
@@ -139,7 +139,7 @@ const When = ({ session }: Readonly<{ session: SessionSummary }>) => (
 );
 
 /**
- * The state at the right edge of a row of one line: an icon and a word, the ring alone while it works, the time alone
+ * The state at the right edge of a row of one line: an icon and a word, the mark of work alone while it works, the time alone
  * once it rests. A child's glyph leads its line (`glyphs` false), so its word stands alone.
  */
 function RowState({
@@ -166,7 +166,7 @@ function RowState({
 /** The parts of a card's bar, by the letter of a child's state (lib/tasks.ts childParts), in their order. */
 const PARTS = [
   { value: 'd', label: 'done', tone: 'success' },
-  { value: 'w', label: 'working', tone: 'info' },
+  { value: 'w', label: 'working', tone: 'work' },
   { value: 'y', label: 'need you', tone: 'attention' },
   { value: 'e', label: 'failed', tone: 'danger' },
   { value: 'r', label: 'waiting', tone: 'neutral' },
@@ -303,7 +303,7 @@ function twoLines(parts: StateParts): RowLook {
 function cardHead(parts: StateParts, group: NonNullable<RowLine['group']>): RowLook {
   const { session, project, state, providerIcons } = parts;
   const [working, failed] = ['w', 'e'].map((letter) => count(group.parts, letter));
-  // The ring beside the arrow says that it works.
+  // The mark beside the arrow says that it works.
   const words = !state.rested && !state.live;
   // There is room for the brands only while the line says no more than how far the children are.
   const brands = providerIcons && !words && !group.waiting ? brandUses(session.models_used) : null;
@@ -316,7 +316,6 @@ function cardHead(parts: StateParts, group: NonNullable<RowLine['group']>): RowL
           , <When session={session} />
         </span>
         {(state.live || (group.closed && working > 0)) && (
-          // Not hidden from screen readers as a whole: rings under an [aria-hidden] stand still (index.css).
           <span data-rung="live" className="flex">
             <WorkingMark />
           </span>
@@ -355,7 +354,7 @@ function cardHead(parts: StateParts, group: NonNullable<RowLine['group']>): RowL
             {group.waiting} {group.waiting === 1 ? 'needs' : 'need'} you
           </Text>
         )}
-        {/* What the bar and the ring say of the others. */}
+        {/* What the bar and the mark say of the others. */}
         {working > 0 && <span className="sr-only">, {working} working</span>}
         {failed > 0 && <span className="sr-only">, {failed} failed</span>}
       </span>
@@ -374,8 +373,7 @@ function cardHead(parts: StateParts, group: NonNullable<RowLine['group']>): RowL
 }
 
 /**
- * A child's state before its title, in the place of the mark its card has. Each glyph hides itself from screen readers:
- * a ring under an [aria-hidden] stands still (index.css).
+ * A child's state before its title, in the place of the mark its card has. Each glyph hides itself from screen readers.
  */
 function ChildGlyph({ state, fresh }: Readonly<{ state: RowStateOf; /** Nothing sent yet. */ fresh: boolean }>) {
   let tone: 'warning' | 'neutral' | undefined;

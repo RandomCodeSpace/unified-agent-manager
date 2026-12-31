@@ -1,7 +1,18 @@
 // Back on a phone: it closes the top sheet or drawer first, and a sheet closed any other way leaves no press behind.
 import path from 'node:path';
 import type { Page } from '@playwright/test';
-import { conversation, expect, newThread, openHome, send, startThread, test, threadState, rowName } from './harness';
+import {
+  conversation,
+  expect,
+  newThread,
+  openHome,
+  send,
+  startThread,
+  test,
+  threadState,
+  rowName,
+  freshTap,
+} from './harness';
 import { changeRow, startYoloThread } from './workspace-helpers';
 
 test('on a phone Back closes the top sheet before it leaves the Thread, and one closed otherwise costs no press', async ({
@@ -36,6 +47,7 @@ test('on a phone Back closes the top sheet before it leaves the Thread, and one 
     const row = (name: string) =>
       drawer.getByRole('list', { name: 'Unsettled threads' }).getByRole('button', { name: rowName({ title: name }) });
     const openDrawer = async () => {
+      await freshTap();
       await page.getByRole('button', { name: /^Show sidebar/ }).tap();
       await expect(drawer).toBeVisible();
       await onEntry(page, 1);

@@ -12,6 +12,8 @@ import {
   threadState,
   toggleDetails,
   turnDetails,
+  liveLine,
+  stepsSoFar,
 } from './harness';
 import { agentRow, agentsSection, delegate, pickMode, script, subagentAsked, subagentEnded } from './activity-helpers';
 
@@ -211,8 +213,7 @@ test('stopping a subagent ends its running tool call, and the Thread is finished
   await agentRow(page, 'Run napper', 'running').click();
   const transcript = page.getByRole('region', { name: /^Transcript of / });
   // Its live line opens the steps so far, the running call among them; closed again, the end line opens the same list.
-  // The live line names the running call too, a moment later, so the step is the button that is not the line.
-  const live = transcript.getByRole('button', { name: /the steps so far$/ });
+  const live = stepsSoFar(page);
   await live.click();
   await expect(
     transcript.getByRole('list', { name: 'Steps' }).getByRole('button', { name: /Running sleep 90\b/ }),
@@ -329,8 +330,8 @@ test('a subagent runs in the background: the Thread reads Working after its turn
     .toEqual(['completed', 1]);
   expect((await detail()).subagents[0].background).toBe(true);
   await expect(threadState(page, 'Working')).toBeVisible();
-  // The conversation says so too: its last line names what runs, with a clock.
-  const live = conv.locator('[data-live-line]');
+  // The live line says so too: it names what runs, with a clock.
+  const live = liveLine(page);
   await expect(live).toHaveText(/In the background: 1 subagent\s*\d+s$/);
   await expect(agentRow(page, 'Run counter', 'running')).toBeVisible();
 

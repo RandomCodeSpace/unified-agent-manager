@@ -47,8 +47,9 @@ changed, and how many subagents and other Threads took part.
 - A turn that a routine or another Thread started, with no message of yours before it,
   has its own line.
 
-While a turn runs, the line shows what happens now, for example `Running tests go test
-./... 12s`. Select it to see the steps so far.
+While a turn runs, the **live line** directly above the message field shows what happens
+now, for example `Running tests go test ./... 12s`. It stays there while you scroll. Select
+it to see the steps so far at the end of the conversation.
 
 **Short remarks go into the details.** While it works, the agent says things such as "I
 look at the tests now". When the turn ends, its short remarks before the last text go

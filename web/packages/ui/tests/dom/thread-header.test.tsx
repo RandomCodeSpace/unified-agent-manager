@@ -3,7 +3,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import * as data from '../../src/mock/data';
 import { PHONE } from '../../src/lib/phone';
-import { composer, openMenu, openTask, sidebar } from './render';
+import { composer, liveLines, openMenu, openTask, sidebar } from './render';
 import { STATE_LABELS } from '../../src/components/common';
 
 afterEach(() => vi.restoreAllMocks());
@@ -13,7 +13,6 @@ const bar = () => screen.getByRole('group', { name: /^State: / });
 // The label's rung says how much the state asks of the owner (StateLabel): `now` is the one filled tag, `live` and `bad`
 // colour the glyph and the word, `done` the glyph alone, `off` nothing.
 test.each([
-  ['t8', 'Working', 'live'],
   ['t5', 'Interrupted', 'bad'],
   ['t4', 'Error', 'bad'],
   ['t-chart', 'Finished', 'done'],
@@ -21,6 +20,13 @@ test.each([
   await openTask(id);
   expect(bar().getAttribute('aria-label')).toBe(`State: ${word}`);
   expect(within(bar()).getByText(word).dataset.rung).toBe(rung);
+});
+
+test('a Thread at work has its state in the name of the bar alone: the live line over the message field shows it', async () => {
+  await openTask('t8');
+  expect(bar().getAttribute('aria-label')).toBe('State: Working');
+  expect(within(bar()).queryByText('Working')).toBeNull();
+  expect(liveLines()).toHaveLength(1);
 });
 
 test('a finished turn says Finished once, muted, and the menu has names alone', async () => {

@@ -34,11 +34,17 @@ interface RowReader {
 /** The state and the numbers of what a reader shows, with its time. */
 const Facts = ({
   status,
+  model,
   facts,
   took,
-}: Readonly<{ status?: SubagentStatus; facts: string[]; took?: ComponentProps<typeof Took>['subagent'] | false }>) => (
+}: Readonly<{
+  status?: SubagentStatus;
+  model?: string;
+  facts: string[];
+  took?: ComponentProps<typeof Took>['subagent'] | false;
+}>) => (
   <span className="flex flex-wrap items-center gap-x-1.5 tabular-nums">
-    {status && <SubagentMark status={status} />}
+    {status && <SubagentMark status={status} model={model} />}
     {facts.filter(Boolean).join(' · ')}
     {took && (
       <>
@@ -100,6 +106,7 @@ export function SubagentReader({
       description={
         <Facts
           status={s.status}
+          model={s.model}
           facts={[
             needsYou(caption) ? caption.split(':')[0] : STATUS_LABEL[s.status],
             s.type ?? '',
@@ -197,6 +204,7 @@ export function FusionPhaseReader({
       description={
         <Facts
           status={status}
+          model={p.model}
           facts={facts}
           took={!!status && !!p.started_at && { status, started_at: p.started_at, ended_at: p.ended_at }}
         />

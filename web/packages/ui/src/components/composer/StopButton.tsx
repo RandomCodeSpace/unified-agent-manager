@@ -19,12 +19,12 @@ interface StopProps {
 const stopLabel = ({ stop, autopilot }: StopProps) =>
   stop.backgroundOnly ? 'Stop thread' : autopilot ? 'Stop autopilot' : 'Stop turn';
 
-/** Stop, beside Send: it rises in with what it can stop. */
+/** Stop, before Send and far enough from it that a press on one is never one on the other: it rises in with what it can stop. */
 export function StopButton(props: Readonly<StopProps>) {
   const { session, stop, busy, locked } = props;
   const { cancel } = session.capabilities;
   return (
-    <Appear show={stop.shown} className="shrink-0">
+    <Appear show={stop.shown} className="me-5 shrink-0">
       <Tip
         label={
           !cancel

@@ -36,6 +36,7 @@ import { useTaskHistory } from './task/useTaskHistory';
 import { useTaskStatus } from './task/useTaskStatus';
 import { useTurnOver } from './task/useTurnOver';
 import { useTaskActions } from './taskActions';
+import { useLivePlace } from './transcript/liveLine';
 import { TaskWork } from './workColumn/TaskWork';
 import { useEvidence } from './workColumn/useEvidence';
 import { useWorkColumn } from './workColumn/useWorkColumn';
@@ -176,6 +177,7 @@ export const Task = memo(
     const renameInHeader = useCallback(() => startRename(session.id, 'header'), [startRename, session.id]);
     // "Tell the agent why" after a Deny puts the start of a reply in the composer; `n` tells one press from the next.
     const [fill, setFill] = useState<Fill | undefined>();
+    const livePlace = useLivePlace();
     const explain = useCallback(
       (text: string, how?: Fill['how']) => setFill((f) => ({ text, how, n: (f?.n ?? 0) + 1 })),
       [],
@@ -308,6 +310,7 @@ export const Task = memo(
               onInteractionUpdate={onCardDecided}
               onExplain={explain}
               secretAsked={!!question?.secret}
+              livePlace={livePlace}
               dock={
                 <TaskDock
                   session={session}
@@ -323,6 +326,7 @@ export const Task = memo(
                   replied={replied}
                   onWork={workOn}
                   onThread={backToThread}
+                  livePlace={livePlace}
                 >
                   <Composer
                     key={session.id}

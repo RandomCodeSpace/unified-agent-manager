@@ -42,7 +42,7 @@ function WorkingThreads({ activity, onOpen }: Readonly<{ activity: ThreadActivit
             mark={<ProjectBadge badge={project.badge} size="m" />}
             detail={project.name}
             detailEnd={
-              <Text as="span" size="s" tone={now === 'Running a tool' ? undefined : 'info'}>
+              <Text as="span" size="s" tone={now === 'Running a tool' ? undefined : 'work'}>
                 {now}
               </Text>
             }
@@ -59,7 +59,7 @@ function WorkingThreads({ activity, onOpen }: Readonly<{ activity: ThreadActivit
         <Row
           look="quiet"
           end={
-            <Text as="span" size="s" tone="info">
+            <Text as="span" size="s" tone="work">
               {plural(background, 'call')}
             </Text>
           }
@@ -71,14 +71,14 @@ function WorkingThreads({ activity, onOpen }: Readonly<{ activity: ThreadActivit
   );
 }
 
-/** Below this width of the sidebar's foot the words have no room beside the whole version: the number stands in the ring. */
+/** Below this width of the sidebar's foot the words have no room beside the whole version: only the number stays beside the dot. */
 const WIDE = '@max-[18.5rem]/foot:hidden';
 const NARROW = '-mx-1 hidden @max-[18.5rem]/foot:inline-flex';
 
-/** The ring with the number in it: the sidebar's foot when narrow, and the collapsed rail. */
-const RingCount = ({ n, className = 'inline-flex' }: Readonly<{ n: number; className?: string }>) => (
-  <span className={cn('relative size-5.5 items-center justify-center', className)}>
-    <WorkingMark className="absolute inset-0 size-full" />
+/** The dot and the number: the sidebar's foot when narrow, and the collapsed rail. */
+const DotCount = ({ n, className = 'inline-flex' }: Readonly<{ n: number; className?: string }>) => (
+  <span className={cn('items-center gap-0.5', className)}>
+    <WorkingMark />
     <span className="text-meta leading-none">{n}</span>
   </span>
 );
@@ -113,18 +113,18 @@ export function WorkingButton({ activity, rail }: Readonly<{ activity: ThreadAct
             size={rail ? 'icon' : 'xs'}
             aria-label={label}
             className={cn('tabular-nums', !rail && 'h-8')}
-            tone="info"
+            tone="work"
           >
             <span className="inline-flex">
               {rail ? (
-                <RingCount n={n} />
+                <DotCount n={n} />
               ) : (
                 <>
                   <span className={cn('flex items-center gap-1.5', WIDE)}>
                     <WorkingMark />
                     {label}
                   </span>
-                  <RingCount n={n} className={NARROW} />
+                  <DotCount n={n} className={NARROW} />
                 </>
               )}
             </span>

@@ -130,6 +130,13 @@ for (const [over, draft] of [
       });
       seen.observe(box, { attributes: true, attributeFilter: ['aria-label'] });
     });
+    // A message being written keeps the field, and the question waits beside it until the owner goes to it.
+    if (draft) {
+      const go = page.getByRole('button', { name: 'Answer it' });
+      await expect(go).toBeVisible();
+      await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue(draft);
+      await go.click();
+    }
     const question = page.getByRole('radiogroup', { name: 'Which port?' });
     await expect(question.getByRole('radio', { name: '8080 Recommended' })).toBeChecked();
     await expect(page.locator('body')).toHaveAttribute('data-stray-enter', 'pressed');

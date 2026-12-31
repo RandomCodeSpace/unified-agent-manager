@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Page } from '@playwright/test';
-import { conversation, expect, send, startThread, test, threadState, toolResult } from './harness';
+import { conversation, expect, send, startThread, test, threadState, toolResult, freshPointer } from './harness';
 import { pickMode, script } from './activity-helpers';
 
 test('a file write asks with its diff and the path once; a long reason is cut', async ({
@@ -92,6 +92,8 @@ test('a grant for the session, where Copilot offers it, names what it allows, st
     await expect(card(n).getByRole('button', { name: 'Allow all writing of files in this session' })).toBeVisible();
     // The main button stands last, at the right.
     await expect(card(n).getByRole('button').last()).toHaveText('Allow once');
+    // The next request comes to the place of this one.
+    await freshPointer(page);
     await card(n).getByRole('button', { name: 'Allow once' }).click();
   }
   await expect(card(3).getByRole('button', { name: 'Allow once' })).toBeVisible();

@@ -154,7 +154,7 @@ its state.
 | On the second line you see | Meaning |
 |---|---|
 | **Needs answer** or **Needs permission** | The Thread waits for you. |
-| **Working**, with a ring | It works. |
+| **Working**, with a dot | It works. |
 | **Waiting to start** | It starts by itself when there is [[#Threads that wait to start|room]]. |
 | **Retrying** | The turn failed. UAM [[guide/conversation#Failure recovery|tries again]] by itself. |
 | **Ship stuck** | UAM cannot continue its [[guide/git-and-gitlab#Ship|Ship]]. Open the Thread. |
@@ -169,7 +169,7 @@ branch and the changed files.
   the list, and for 10 seconds after. Only their states change.
 - **Child Threads** are on one card with the Thread that started them, also when
   they are in another Project. The top of the card tells how many are done and
-  how many need you. The bar has one part for each child: green is done, blue
+  how many need you. The bar has one part for each child: green is done, teal
   works, orange needs you, red failed, and grey waits or was stopped. A Project
   filter also limits these counts. Close the
   card with its chevron. When the parent is settled, archived or gone, an active
@@ -184,7 +184,7 @@ branch and the changed files.
 - **Settled** shows the ten Threads settled last. **Show all** shows the rest.
 - **4 working**, at the bottom, is there while Threads work. Select it to see what each
   one does now: **Thinking**, **Running a tool** or **Subagents at work**. Select a Thread
-  there to open it. In a narrow or hidden sidebar, only the ring with the number stays.
+  there to open it. In a narrow or hidden sidebar, only the dot with the number stays.
 - **Keyboard.** The arrow keys move in the list and Enter opens a Thread.
   Ctrl+B (Cmd+B on a Mac) hides or shows the sidebar.
 - **Provider marks.** With **Settings → Threads → Conversation → Show provider

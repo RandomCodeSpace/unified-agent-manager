@@ -15,6 +15,7 @@ import {
   toggleDetails,
   turnDetails,
   type Model,
+  liveLine,
 } from './harness';
 import { openSettings, threadId } from './settings-helpers';
 import { ownService, type OwnService } from './shell-helpers';
@@ -94,7 +95,7 @@ async function startWork(browser: Browser, mockURL: string, workdir: string): Pr
     await send(page, 'delegate the count');
     await expect(conversation(page).getByText('Counter is at work.')).toBeVisible();
     await expect(agentRow(page, 'Run counter', 'running')).toBeVisible();
-    await expect(conversation(page).locator('[data-live-line]')).toHaveText(/In the background: 1 subagent\s*\d+s$/);
+    await expect(liveLine(page)).toHaveText(/In the background: 1 subagent\s*\d+s$/);
   } catch (err) {
     await own.stop();
     throw err;

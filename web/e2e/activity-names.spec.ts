@@ -1,5 +1,5 @@
 // What a subagent is called and what it does: its own name stays readable in its view, and its step has one wording everywhere.
-import { expect, newThread, openHome, send, test } from './harness';
+import { expect, newThread, openHome, send, test, liveLine } from './harness';
 import { agentRow, agentsSection, delegate, pickMode, script, subagentAsked } from './activity-helpers';
 
 test("a subagent's view keeps its own name readable, and its step reads the same in the work column, the Agents list and its live line", async ({
@@ -62,8 +62,8 @@ test("a subagent's view keeps its own name readable, and its step reads the same
   await expect(list).toHaveCount(0);
 
   await row.click();
-  const view = page.getByRole('region', { name: /^Transcript of / });
-  await expect(view.locator('[data-live-line]')).toHaveText(/^Running\s*sleep 12; echo pages/);
+  await expect(page.getByRole('region', { name: /^Transcript of / })).toBeVisible();
+  await expect(liveLine(page)).toHaveText(/^Running\s*sleep 12; echo pages/);
   // The Thread's crumb gives way first, down to its badge: the subagent's own name shows whole.
   const trail = page.getByRole('navigation', { name: 'Trail' });
   const own = trail.locator('[aria-current="page"] .truncate');

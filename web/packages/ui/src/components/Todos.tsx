@@ -46,7 +46,7 @@ const GLYPH: Record<TodoStatus, LucideIcon> = { in_progress: CircleDot, blocked:
 
 /** The tone of each stage's segment. */
 const METER_STATES = [
-  { value: 'in_progress', label: 'in progress', tone: 'info' },
+  { value: 'in_progress', label: 'in progress', tone: 'work' },
   { value: 'blocked', label: 'blocked', tone: 'warning' },
   { value: 'pending', label: 'to do', tone: 'neutral' },
   { value: 'done', label: 'done', tone: 'success' },

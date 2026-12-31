@@ -5,7 +5,8 @@ import { createPortal } from 'react-dom';
 import { useApi } from '../../ApiContext';
 import { describeError, type ServiceStatus } from '../../api';
 import { cn } from '../../lib/cn';
-import { Dot, WorkingMark } from '../common/status';
+import { Dot } from '../common/status';
+import { Spinner } from '../ui/spinner';
 import { useApp } from '../common/primitives';
 import { Button } from '../ui/button';
 import type { ActionItem } from '../ui/actions';
@@ -221,7 +222,7 @@ export function SidebarToggle({
         {
           key: 'restarting',
           label: `Restarting UAM ${restartTarget}…`,
-          icon: <WorkingMark />,
+          icon: <Spinner />,
           disabled: true,
           onSelect: () => {},
         },
@@ -263,7 +264,7 @@ export function SidebarToggle({
       )}
     >
       <Tag>
-        <WorkingMark />
+        <Spinner />
         Restarting UAM {restartTarget}…
       </Tag>
     </output>

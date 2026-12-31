@@ -30,7 +30,7 @@ import { RewindHold, RewindPanel } from '../Rewind';
 import { Transcript } from '../Transcript';
 import { Contained } from '../VisualBoundary';
 import { interruptedText, Loading, Note, Spinner, TranscriptSkeleton } from '../common';
-import { LiveStep, liveNow, sameLiveNow, type LiveNow } from '../transcript/liveLine';
+import { LivePlace, LiveStep, liveNow, sameLiveNow, type LiveNow } from '../transcript/liveLine';
 import { TurnStatus } from '../transcript/turnHead';
 import type { TurnEnding } from '../transcript/shared';
 import { useTaskActions } from '../taskActions';
@@ -110,6 +110,8 @@ interface TaskConversationProps {
   secretAsked: boolean;
   /** What stands below the conversation (TaskDock). */
   dock: ReactNode;
+  /** Where the dock shows the live line. */
+  livePlace: HTMLElement;
 }
 
 /** The conversation, and the bar at selected text. */
@@ -174,6 +176,7 @@ function Messages({
   onInteractionUpdate,
   onExplain,
   dock,
+  livePlace,
 }: Readonly<TaskConversationProps>) {
   const api = useApi();
   const actions = useTaskActions();
@@ -194,8 +197,13 @@ function Messages({
   // Subagents that outlive the turn run on without one: their live line closes the conversation until the last one ends.
   const agentsAlone =
     !LIVE.includes(session.state) && session.subagents.some((s) => s.status === 'running') && !session.history_after;
-  const alone = compactingAlone || settingUp || agentsAlone;
+  // While the reader is in older pages, the running turn is not among them: its live line still says what it does.
+  const olderShown = working && !turnOver && !!session.history_after;
+  const alone = compactingAlone || settingUp || agentsAlone || olderShown;
   const step = useLiveStep(running || alone ? liveNow(session, compacting) : null);
+  // Under a subagent's view the live line over the message field is the subagent's.
+  const [covered] = useState(() => document.createElement('div'));
+  const place = viewed ? covered : livePlace;
   // A failure or a restart is said once: on the last turn's end line, with its cause and what to do, the provider's
   // own words in that turn's details. A cut call keeps its card, which says it and offers to run it again.
   const failed = session.state === 'failed';
@@ -239,7 +247,11 @@ function Messages({
       dock={dock}
       over={
         // No boundary of its own: it would cover the thread with nothing until the code of the view is here.
-        viewed && <SubagentView session={session} subagent={viewed} />
+        viewed && (
+          <LivePlace value={livePlace}>
+            <SubagentView session={session} subagent={viewed} />
+          </LivePlace>
+        )
       }
       onPointerDownCapture={() => toward(null)}
       {...scrollHandlers}
@@ -307,7 +319,7 @@ function Messages({
           className="flex flex-col gap-3.5"
         >
           <Contained what="This conversation" of={session.id}>
-            <LiveStep now={step}>
+            <LiveStep now={step} place={place}>
               <Transcript
                 sessionId={session.id}
                 planVersion={session.plan_version}
@@ -373,7 +385,7 @@ function Messages({
           </Contained>
         </HistoryAnchor>
         {alone && (
-          <LiveStep now={step}>
+          <LiveStep now={step} place={place}>
             <TurnStatus working main />
           </LiveStep>
         )}

@@ -1,7 +1,7 @@
 // Rewind to before a prompt, with the files (docs/guide/conversation.md, "Rewind to before this prompt").
 import fs from 'node:fs';
 import path from 'node:path';
-import { askArgs, conversation, expect, send, startThread, test, threadState } from './harness';
+import { askArgs, conversation, expect, send, startThread, test, threadState, liveLine } from './harness';
 import { allowEach, capturedTurn, startYoloThread } from './workspace-helpers';
 
 test('rewinding the last turn with its files restores the disk and shortens the conversation', async ({
@@ -224,7 +224,7 @@ test('Rewind is offered only while the Thread is idle: not while it works, waits
   await offered(true);
 
   await send(page, 'idle gate slow');
-  await expect(conv.locator('[data-live-line]')).toContainText('sleep 120');
+  await expect(liveLine(page)).toContainText('sleep 120');
   await expect(threadState(page, 'Working')).toBeVisible();
   await offered(false);
   await page.getByRole('button', { name: 'Stop turn' }).click();

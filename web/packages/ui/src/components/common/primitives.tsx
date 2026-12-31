@@ -219,14 +219,14 @@ export function useLate(active: boolean, ms: number): boolean {
   return active && late;
 }
 
-/** The time now, again each second while `on`. */
-export function useSecond(on = true): number {
+/** The time now, again each second (or each `every` ms) while `on`. */
+export function useSecond(on = true, every = 1000): number {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (!on) return;
-    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    const timer = window.setInterval(() => setNow(Date.now()), every);
     return () => window.clearInterval(timer);
-  }, [on]);
+  }, [on, every]);
   return now;
 }
 

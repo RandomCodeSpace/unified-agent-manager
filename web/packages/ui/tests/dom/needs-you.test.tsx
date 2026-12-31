@@ -129,16 +129,17 @@ describe('the Task list', () => {
     expect(within(head).getByText(/1 needs you$/)).toBeTruthy();
   });
 
-  test('a closed card turns its ring while a child works; open, the child does', async () => {
+  test('a closed card has the mark of work while a child works; open, the child does, and none of them moves', async () => {
     const state = data.seed();
     state.tasks.find((t) => t.id === 't1')!.spawned_by = 't3';
     vi.spyOn(data, 'seed').mockReturnValue(state);
     const { user } = renderApp();
     const side = await sidebar();
-    const rings = (id: string) => document.querySelectorAll(`[data-task-row="${id}"] .nd-spinner`).length;
-    expect([rings('t3'), rings('t1')]).toEqual([0, 1]);
+    const marks = (id: string) => document.querySelectorAll(`[data-task-row="${id}"] [data-working]`).length;
+    expect([marks('t3'), marks('t1')]).toEqual([0, 1]);
+    expect(document.querySelector('[data-task-row] .nd-spinner')).toBeNull();
     await user.click(side.getByRole('button', { name: 'Collapse child threads of Doctor: add terminal line' }));
-    expect(rings('t3')).toBe(1);
+    expect(marks('t3')).toBe(1);
     expect(side.getByRole('button', { name: /^Doctor: add terminal line.*0 of 2 done ?, 1 working/ })).toBeTruthy();
   });
 
@@ -308,7 +309,7 @@ describe('the Task list', () => {
       // A rested Thread says its Project and its time alone.
       const rested = /^(Finished|Can settle|Idle)$/.test(label.textContent!);
       expect(label.classList.contains('sr-only')).toBe(rested);
-      expect(label.querySelectorAll('.nd-spinner')).toHaveLength(
+      expect(label.querySelectorAll('[data-working]')).toHaveLength(
         /(Working|Starting)$/.test(label.textContent!) ? 1 : 0,
       );
       // No fill behind any state.
@@ -381,7 +382,7 @@ describe('the Task list', () => {
     const label = (id: string) => document.querySelector<HTMLElement>(`[data-task-row="${id}"] [data-rung]`)!;
     const weight = (id: string) => rowWeight(threadRow(id));
     expect(label('t1').dataset.rung).toBe('live');
-    expect(toneOf(label('t1'))).toBe('info');
+    expect(toneOf(label('t1'))).toBe('work');
     for (const id of ['t19', 't6']) {
       expect(toneOf(label(id))).toBe('attention');
       expect(isTag(label(id))).toBe(false);

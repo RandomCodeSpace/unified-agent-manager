@@ -1,5 +1,5 @@
 import { Duration } from '@nodaic/ui';
-import { createContext, useContext, type ReactNode } from 'react';
+import { createContext, useContext, useState, type ReactNode } from 'react';
 import type { SessionDetail, TurnTiming } from '../../api';
 import { cn } from '../../lib/cn';
 import { stepWords, uamCallParts, uamCallText, uamToolWord } from '../../lib/transcript';
@@ -22,11 +22,40 @@ const LiveNowContext = createContext<LiveNow | null>(null);
 /** What the turn waits for from the owner ("Needs permission"), else null. Apart, because a turn's line needs only this. */
 const LiveWaitContext = createContext<string | null>(null);
 
-export const LiveStep = ({ now, children }: Readonly<{ now: LiveNow | null; children: ReactNode }>) => (
-  <LiveNowContext value={now}>
-    <LiveWaitContext value={now?.tone === 'attention' ? now.verb : null}>{children}</LiveWaitContext>
-  </LiveNowContext>
-);
+/**
+ * Where the live line stands: the row directly over the message field (TaskDock), so it has one place however long the
+ * conversation is and wherever the reader is in it. Without a place it stands where its turn is.
+ */
+export const LivePlace = createContext<HTMLElement | null>(null);
+
+/** A new place for the live line, for the dock to show. Made once, so the line comes to it without another draw of the thread. */
+export function useLivePlace(): HTMLElement {
+  const [place] = useState(() => {
+    const el = document.createElement('div');
+    el.className = 'min-w-0 empty:hidden max-sm:basis-full';
+    return el;
+  });
+  return place;
+}
+
+export function LiveStep({
+  now,
+  place,
+  children,
+}: Readonly<{
+  now: LiveNow | null;
+  /** Without it, the place around it stays. */ place?: HTMLElement;
+  children: ReactNode;
+}>) {
+  const around = useContext(LivePlace);
+  return (
+    <LivePlace value={place ?? around}>
+      <LiveNowContext value={now}>
+        <LiveWaitContext value={now?.tone === 'attention' ? now.verb : null}>{children}</LiveWaitContext>
+      </LiveNowContext>
+    </LivePlace>
+  );
+}
 
 /** The state of the line of a turn that goes on: at work, or waiting for the owner, which stands still. */
 export function useLiveState() {

@@ -251,16 +251,15 @@ test('Theme and Motion are kept in this browser, applied at once and still after
   await expect(theme.getByRole('radio', { name: 'Match system' })).toBeChecked();
   await expect(root).toHaveAttribute('data-theme', 'light');
   expect(await stored('uam.theme')).toBeNull();
-  // Nothing moves unless the owner chooses it.
-  await expect(motion.getByRole('radio', { name: 'Off', exact: true })).toBeChecked();
-  await expect(root).toHaveAttribute('data-nd-motion', 'none');
+  await expect(motion.getByRole('radio', { name: 'Match system' })).toBeChecked();
+  await expect(root).not.toHaveAttribute('data-nd-motion');
 
   await theme.getByRole('radio', { name: 'Dark' }).click();
   await expect(root).toHaveAttribute('data-theme', 'dark');
   expect(await stored('uam.theme')).toBe('dark');
-  await motion.getByRole('radio', { name: 'Match system' }).click();
-  await expect(root).not.toHaveAttribute('data-nd-motion');
-  expect(await stored('uam.motion')).toBe('system');
+  await motion.getByRole('radio', { name: 'Off', exact: true }).click();
+  await expect(root).toHaveAttribute('data-nd-motion', 'none');
+  expect(await stored('uam.motion')).toBe('off');
   // This browser's alone: the service keeps neither.
   const saved = await readSettings(uam);
   expect(saved).not.toHaveProperty('theme');
@@ -277,9 +276,9 @@ test('Theme and Motion are kept in this browser, applied at once and still after
   await expect(root).toHaveAttribute('data-theme', 'dark');
   await openSettings(page, 'Appearance & notifications');
   await expect(theme.getByRole('radio', { name: 'Dark' })).toBeChecked();
-  await expect(motion.getByRole('radio', { name: 'Match system' })).toBeChecked();
+  await expect(motion.getByRole('radio', { name: 'Off', exact: true })).toBeChecked();
   await expect(root).toHaveAttribute('data-theme', 'dark');
-  await expect(root).not.toHaveAttribute('data-nd-motion');
+  await expect(root).toHaveAttribute('data-nd-motion', 'none');
 
   await theme.getByRole('radio', { name: 'Light' }).click();
   await expect(root).toHaveAttribute('data-theme', 'light');

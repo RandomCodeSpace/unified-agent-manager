@@ -180,12 +180,12 @@ export const ChildCard = memo(function ChildCard({ thread: newest }: { thread: C
         title={name}
         onClick={() => actions.select(thread.id)}
         mark={<Mark aria-hidden="true" />}
-        tone={ended ? ended.tone : waiting ? 'attention' : 'info'}
+        tone={ended ? ended.tone : waiting ? 'attention' : 'work'}
         aside={
           waiting ? (
             <Tag tone="attention">Waiting for you</Tag>
           ) : (
-            <Text as="span" size="s" tone={ended ? 'neutral' : 'info'}>
+            <Text as="span" size="s" tone={ended ? 'neutral' : 'work'}>
               {ended ? ended.state : 'Working'}
             </Text>
           )

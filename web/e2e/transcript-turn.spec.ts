@@ -11,6 +11,7 @@ import {
   toggleDetails,
   turnDetails,
   type Project,
+  liveLine,
 } from './harness';
 import { yolo } from './transcript-helpers';
 import { startYoloThread } from './workspace-helpers';
@@ -34,7 +35,7 @@ test('the turn ends in a live line with a clock, then in one end line after the 
   );
   await startYoloThread(page, project, 'run then end');
   const conv = conversation(page);
-  const working = conv.locator('[data-live-line]');
+  const working = liveLine(page);
   await expect(working).toBeVisible();
   const clock = async () => Number(/(\d+)s/.exec((await working.textContent()) ?? '')?.[1] ?? NaN);
   await expect(working).toContainText(/\d+s/);

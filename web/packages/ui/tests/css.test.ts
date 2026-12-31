@@ -50,7 +50,10 @@ test('a pane that holds much has an opaque background and nothing in it that com
 test('the mark of work that runs is no animation, so it costs a picture for each step and not for each frame', () => {
   const spinner = source('@nodaic/ui/css/spinner.css');
   // The one animation shows a late mark after a moment, one time.
-  assert.deepEqual(spinner.match(/animation:[^;}]*/g), ['animation:0s .3s both nd-spinner-late']);
+  assert.deepEqual(
+    spinner.match(/animation:[^;}]*/g)?.filter((rule) => rule !== 'animation:none'),
+    ['animation:0s .3s both nd-spinner-late'],
+  );
   assert.match(source('components/ui/spinner.tsx'), /<NodaicSpinner tone=/);
   // The movement setting is Nodaic's to follow (lib/motion.ts): no rule of UAM's hangs on it.
   assert.doesNotMatch(source('index.css'), /data-nd-motion|--nd-marks/);
@@ -379,8 +382,8 @@ const LOOKS = [
   ],
   [
     'components/sidebar/working.tsx',
-    /const RingCount[^]*?<WorkingMark className="absolute inset-0 size-full" \/>/,
-    'the rail counts differ in shape: Working is a ring',
+    /const DotCount[^]*?<WorkingMark \/>\s*<span/,
+    'the rail counts differ in shape: Working is a dot before its number',
   ],
   ['components/Subagents.tsx', /\bbg-badge-/, "a subagent's mark is its number: a hue would read as a state", false],
   ['components/Subagents.tsx', /BADGE_TEXT/, "a subagent's name is ink, never a hue that reads as a state", false],
@@ -548,7 +551,7 @@ test('the looks the DOM tests cannot see stay where they are set', () => {
   assert.deepEqual(broken, []);
 });
 
-test('no tone of purple in any look: working and loading are blue; charts hold no violet', () => {
+test('no tone of purple in any look: running work is teal and links are blue; charts hold no violet', () => {
   const hue = (hex) => {
     const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
     const max = Math.max(r, g, b);
@@ -558,8 +561,9 @@ test('no tone of purple in any look: working and loading are blue; charts hold n
     return (h * 60 + 360) % 360;
   };
   for (const { name, tokens } of palettes) {
-    const working = hue(tokens.activity);
-    assert.ok(working >= 200 && working < 250, `${name}: activity is blue, not hue ${Math.round(working)}`);
+    const [working, link] = [hue(tokens.activity), hue(tokens.accent)];
+    assert.ok(working >= 175 && working < 195, `${name}: activity is teal, not hue ${Math.round(working)}`);
+    assert.ok(link >= 200 && link < 250, `${name}: a link is blue, not hue ${Math.round(link)}`);
   }
   const isPurple = (hex) => {
     const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));

@@ -2,7 +2,7 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import * as mockData from '../../src/mock/data';
-import { composer, fill, openTask, renderApp } from './render';
+import { composer, fill, liveLines, openTask, renderApp } from './render';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -66,17 +66,18 @@ test('Settings has a setup command for each Project that can have a worktree, of
 
 test('while the setup runs, the live line says so with its time, the message waits for it, and Stop is there', async () => {
   const { task, mock } = await openSettingUp();
-  const conversation = await screen.findByRole('region', { name: 'Conversation' });
-  const line = (await within(conversation).findByText('Setting up the worktree')).closest('[data-live-line]')!;
+  const line = (await screen.findByText('Setting up the worktree', { ignore: '[role=status]' })).closest(
+    '[data-live-line]',
+  )!;
   expect(line.textContent).toMatch(/1[2-9]s/);
-  expect(conversation.querySelectorAll('[data-live-line]')).toHaveLength(1);
+  expect(liveLines()).toEqual([line]);
   expect(await screen.findByText('Sent after the setup')).toBeTruthy();
   expect(screen.getByTitle('Add dark mode')).toBeTruthy();
   expect(within(composer().form!).getByRole('button', { name: /^Stop/ })).toBeTruthy();
   // It ends: the line goes with it.
   Object.assign(task, { state: 'working', setup_started_at: undefined });
   mock.broadcast('session', { session: task });
-  await waitFor(() => expect(within(conversation).queryByText('Setting up the worktree')).toBeNull());
+  await waitFor(() => expect(screen.queryByText('Setting up the worktree')).toBeNull());
 });
 
 test('a message sent while the setup runs waits behind the first, with one Send and no turn to join', async () => {

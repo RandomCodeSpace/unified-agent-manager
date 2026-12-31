@@ -24,7 +24,8 @@
   --color-faint: color-mix(in srgb, var(--nd-dim) 70%, var(--nd-line-strong));
   --color-hairline: var(--nd-line);
   --color-accent: var(--nd-link);
-  --color-activity: var(--nd-info-text);
+  /* Only for what works now. */
+  --color-activity: var(--nd-work-text);
   --color-attention: var(--nd-attention-text);
   --color-success: var(--nd-success-text);
   --color-warning: var(--nd-warning-text);

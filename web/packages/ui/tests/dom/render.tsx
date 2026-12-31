@@ -407,3 +407,8 @@ export const offered = (select: HTMLElement) =>
   within(select)
     .queryAllByRole('option')
     .map((o) => o.textContent);
+
+/** The live line of the Thread: it stands over the message field, outside the conversation. */
+export const liveLines = () => [...document.querySelectorAll<HTMLElement>('[data-live-line]')];
+/** Its button, which opens the steps so far at the end of the conversation. */
+export const stepsSoFar = (timeout = 4000) => screen.findByRole('button', { name: /the steps so far$/ }, { timeout });

@@ -25,7 +25,18 @@ import { SubagentScope } from '../../src/components/Subagents';
 import { TaskActionsContext, TaskList, type TaskActions } from '../../src/components/taskActions';
 import { VisualBoundary } from '../../src/components/VisualBoundary';
 import { openDetails as openEach, ownButtons, shownText, stepName, titleOf } from './details';
-import { withUam, composer, fill, log, openMenu, openSubagentIndex, openTask, renderApp } from './render';
+import {
+  withUam,
+  composer,
+  fill,
+  liveLines,
+  log,
+  openMenu,
+  openSubagentIndex,
+  openTask,
+  renderApp,
+  stepsSoFar,
+} from './render';
 
 // These tests draw the transcript without the mock service: no reply has receipts unless a test says so.
 beforeEach(() => {
@@ -1794,8 +1805,10 @@ describe('activity', () => {
     const { user } = await openTask('t3');
     await fill(user, composer(), 'Run the tests please');
     await user.keyboard('{Enter}');
-    const line = await log().findByRole('button', { name: /the steps so far$/ }, { timeout: 8000 });
-    expect(line.closest('[data-live-line]')).toBeTruthy();
+    const line = await stepsSoFar(8000);
+    expect(liveLines()).toEqual([line.closest('[data-live-line]')]);
+    // It stands over the message field, not among the words.
+    expect(conversation().contains(line)).toBe(false);
     // The running call is no row in the words, and its output is nowhere there; the streaming thought never stands there either.
     await waitFor(() => expect(log().queryByText(/go test \.\/\.\.\. -count=1/)).toBeNull());
     expect(log().queryByRole('button', { name: /^bash.*go test \.\/\.\.\. -count=1.*running$/ })).toBeNull();
@@ -1804,8 +1817,10 @@ describe('activity', () => {
     // The line opens the steps so far; once the call completes the details count it.
     await user.click(line);
     await waitFor(() => expect(line.getAttribute('aria-expanded')).toBe('true'));
-    const details = () => line.closest('[data-reply]')!.querySelector('[data-turn-details]') as HTMLElement;
+    // The steps open at the end of the conversation, right over the line.
+    const details = () => [...conversation().querySelectorAll('[data-turn-details]')].at(-1)!;
     await waitFor(() => expect(details().textContent).toMatch(/1 thought·1 command/), { timeout: 6000 });
+    expect(details().closest('[data-reply]')!.lastElementChild!.contains(details())).toBe(true);
   }, 20000);
 
   test("the live line names what runs, in the activity tone, the command in mono and the step's clock, and keeps its place", () => {
@@ -2401,13 +2416,12 @@ describe('activity', () => {
 
   test('subagents at work have no rows in the transcript: the running turn ends in its live line', async () => {
     await openTask('t8');
-    const line = await log().findByRole('button', { name: /the steps so far$/ });
+    await stepsSoFar();
     expect(log().queryByRole('region', { name: 'Subagents at work' })).toBeNull();
     expect(log().queryByRole('button', { name: /, (failed|running|completed)/ })).toBeNull();
     expect(log().queryByText('axe-core is not installed in this project.')).toBeNull();
     // Nothing of them stands at their calls either.
     expect(log().queryByRole('button', { name: 'Open' })).toBeNull();
-    expect(line.closest('[data-reply]')!.lastElementChild!.contains(line)).toBe(true);
   });
 });
 

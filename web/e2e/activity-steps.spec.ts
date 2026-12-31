@@ -1,5 +1,16 @@
 // What the agent is doing: live tool steps, model and local phases, background shells, retries.
-import { conversation, expect, newThread, openHome, send, startThread, test, threadState } from './harness';
+import {
+  conversation,
+  expect,
+  newThread,
+  openHome,
+  send,
+  startThread,
+  test,
+  threadState,
+  liveLine,
+  stepsSoFar,
+} from './harness';
 import { commandsSection, pickMode, script } from './activity-helpers';
 import { stopThreads } from './settings-helpers';
 
@@ -22,7 +33,7 @@ test('a command runs as the live line, which opens its output, then shows as a f
 
   const conv = conversation(page);
   // The turn's one live line names the command; it opens the steps so far, the running one with its newest lines.
-  const live = conv.getByRole('button', { name: /the steps so far$/ });
+  const live = stepsSoFar(page);
   await expect(live).toHaveAccessibleName(/^Running .*the steps so far$/);
   await expect(live).toContainText(COUNT);
   await live.click();
@@ -75,7 +86,7 @@ test('the sidebar and the live line tell the model phase from a local tool, and 
   const working = page.getByRole('navigation', { name: 'Threads' }).getByRole('button', { name: '1 working' });
   const now = page.getByRole('dialog', { name: 'Working now' });
   // The model at work: the live line says Thinking (with no step yet it opens nothing, so it is no button).
-  const live = conversation(page).locator('[data-live-line]');
+  const live = liveLine(page);
   await expect(live).toContainText('Thinking');
   await working.click();
   await expect(now).toContainText('Thinking');
@@ -180,7 +191,7 @@ test('the command an agent waits on is not a background command: Commands neithe
   await newThread(page, project);
   await pickMode(page, 'Allow all');
   await send(page, 'start the sleeper then wait');
-  await expect(conversation(page).getByRole('button', { name: /^Running sleep 12\b/ })).toBeVisible();
+  await expect(liveLine(page).getByRole('button', { name: /^Running sleep 12\b/ })).toBeVisible();
   // The provider lists both shells, the waited one marked `sync`: wait until the service says so.
   const id = new URL(page.url()).hash.replace('#task=', '');
   type Shells = { background_tasks?: { tasks: { command: string; sync?: boolean; status: string }[] } };

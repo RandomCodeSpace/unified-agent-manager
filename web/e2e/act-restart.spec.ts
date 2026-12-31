@@ -15,6 +15,8 @@ import {
   threadState,
   toggleDetails,
   turnDetails,
+  liveLine,
+  freshPointer,
 } from './harness';
 import { agentRow, pickMode, script, subagentAsked } from './activity-helpers';
 import { sendBy } from './composer-helpers';
@@ -80,7 +82,7 @@ test('a restart mid-turn: a started call offers Run again, which sends and shows
     await pickMode(page, 'Allow all');
     await send(page, 'run the sleeper');
     // The turn's live line names the running command.
-    await expect(conv.getByRole('button', { name: /^Running sleep 120\b/ })).toBeVisible();
+    await expect(liveLine(page).getByRole('button', { name: /^Running sleep 120\b/ })).toBeVisible();
 
     await own.restart();
     await expect(threadState(page, 'Interrupted')).toBeVisible({ timeout: 30_000 });
@@ -110,6 +112,8 @@ test('a restart mid-turn: a started call offers Run again, which sends and shows
     await expect(cut.getByRole('code')).toHaveText('printf asked > asked.txt');
     await expect(cut.getByRole('button', { name: 'Run again' })).toHaveCount(0);
     expect(fs.existsSync(path.join(workdir, 'asked.txt'))).toBe(false);
+    // It stands where Run again was pressed in the other Thread.
+    await freshPointer(page);
     await cut.getByRole('button', { name: 'Ask again' }).click();
     // The request is sent at once, and the permission prompt comes back as usual.
     const card = conv.getByRole('group', { name: 'Run shell command' });

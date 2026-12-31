@@ -144,7 +144,7 @@ export function SubagentBar({
             </span>
             {phone && (
               <span className="flex size-4 shrink-0 items-center justify-center">
-                <SubagentMark status={s.status} />
+                <SubagentMark status={s.status} model={s.model} waits={!!ask} />
                 <span className="sr-only">{word}</span>
               </span>
             )}
@@ -155,7 +155,7 @@ export function SubagentBar({
             {/* Its state in a word: the mark and the word the agents sheet uses. */}
             <span className="flex items-center gap-1">
               <span className="flex size-4 items-center justify-center">
-                <SubagentMark status={s.status} />
+                <SubagentMark status={s.status} model={s.model} waits={!!ask} />
               </span>
               {word}
             </span>

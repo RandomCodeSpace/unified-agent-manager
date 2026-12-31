@@ -1,4 +1,4 @@
-import { Dot, Menu, MenuGroup, MenuItem, Popover } from '@nodaic/ui';
+import { Menu, MenuGroup, MenuItem, Popover } from '@nodaic/ui';
 import {
   AppWindow,
   ChevronRight,
@@ -105,8 +105,6 @@ function headerState(
   // "Stopped", with what stopped it when it was not you (lib/stop).
   const stop = state === 'cancelled' ? stopWords(session) : null;
   if (session.waiting) return { word: WAITING, detail: waitingWhy(session.waiting) };
-  // Working is a still dot in its tone: the one moving mark in the pane is the strip's live line.
-  if (turnBusy(state)) icon = <Dot tone="info" className="mx-1" />;
   if (!turnBusy(state) && shipStuck(session)) return { word: SHIP_STUCK, detail: session.ship?.reason };
   if (state === 'working' && session.budget?.wrapping_up) {
     detail = 'Wrapping up: budget reached, tools are denied and the agent is writing a handoff';
@@ -186,7 +184,7 @@ function ParentCrumb({
   );
 }
 
-/** The header's state chip: a read-only Thread's stage, else the state unless a request's card or the composer's question already says it (`askShown`). */
+/** The header's state chip: a read-only Thread's stage, a request that waits, else the state of a Thread at rest. */
 function HeaderState({
   session,
   state,
@@ -212,6 +210,8 @@ function HeaderState({
         className={cn(!phone && 'ml-1')}
       />
     );
+  // The live line over the message field says that it works, and at what: here it would be said twice.
+  if (turnBusy(state) && !session.waiting) return null;
   const finished = shown.word === STATE_LABELS.completed;
   const stopped = shown.word === STOPPED_BY_YOU;
   // Where its settle check is, of a thread that the service checks: completed, and not about to go on.

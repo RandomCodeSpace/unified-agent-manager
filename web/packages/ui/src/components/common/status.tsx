@@ -31,7 +31,6 @@ import { cn } from '../../lib/cn';
 import { COMPACT_FROM, formatCount, fullNumber } from '../../lib/cost';
 import type { ShownState } from '../../lib/tasks';
 import type { BlockTone } from '../ui/blocks';
-import { Spinner } from '../ui/spinner';
 import { useSettings, useStreamLost } from './primitives';
 import { uamText } from '../ui/uam';
 
@@ -64,7 +63,7 @@ export const TONE_TEXT: Record<Tone, string> = {
 
 /** The names of Nodaic for UAM's tones. */
 export const NODAIC_TONE: Record<Tone, NodaicTone> = {
-  accent: 'info',
+  accent: 'work',
   attention: 'attention',
   success: 'success',
   error: 'danger',
@@ -86,11 +85,15 @@ export const interruptedText = (s: Pick<SessionSummary, 'state_detail'>) =>
   s.state_detail?.startsWith('UAM stopped ') ? s.state_detail : INTERRUPTED_TEXT;
 
 /**
- * The same quiet ring used by requests and buttons, at 14px for task activity.
- * Its one transform animation stops under the app's reduced-motion setting.
+ * What works, in a list, a count or the frame: a still dot in the colour of work. Only the live line of the open Thread has
+ * a mark that moves, so the cost is the same with one Thread at work and with sixty.
  */
-export function WorkingMark({ className }: Readonly<{ className?: string }>) {
-  return <Spinner tone="info" className={className} />;
+export function WorkingMark() {
+  return (
+    <span aria-hidden="true" data-working="" className="inline-flex size-3 shrink-0 items-center justify-center">
+      <NodaicDot tone="work" />
+    </span>
+  );
 }
 
 /**

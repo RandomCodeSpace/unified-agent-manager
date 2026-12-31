@@ -11,7 +11,7 @@ import {
   type ProviderInfo,
 } from '../api';
 import { copyText, useCopied } from '../lib/clipboard';
-import { Note, Skeleton, useApp, WorkingMark } from './common';
+import { Note, Skeleton, Spinner, useApp } from './common';
 import { useConfirm } from './ui/confirm';
 import { HelpTip } from './ui/tooltip';
 import { Button } from './ui/button';
@@ -474,7 +474,7 @@ export function CopilotAccount({ provider, checks = 0 }: Readonly<{ provider: Pr
                   Cancel
                 </Button>
                 <span role="status" className="flex items-center gap-2 text-caption text-warning">
-                  <WorkingMark />
+                  <Spinner />
                   {code ? 'Waiting for approval on GitHub…' : 'Getting a code from GitHub…'}
                 </span>
               </div>

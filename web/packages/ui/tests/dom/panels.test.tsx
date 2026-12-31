@@ -14,6 +14,7 @@ import {
   wide,
   type User,
   checked,
+  liveLines,
   wordsOf,
 } from './render';
 import { joinedWords } from './look';
@@ -840,17 +841,13 @@ describe('one working ring per place', () => {
     await user.click(await screen.findByRole('button', { name: 'Open as conversation' }));
   };
 
-  test("while subagents run, only the live line's mark moves: the header, their rows and the count line are still", async () => {
+  test("while subagents run, only the live line's mark moves: the header, their rows and the count line have none", async () => {
     await openTask('t8');
     const pane = document.querySelector('main')!;
     const header = pane.querySelector('header')!;
-    // The header: Working as a still label; the strip says how many run in a still block.
+    // The header has the state in its name alone.
     expect(rings(header)).toHaveLength(0);
-    expect(
-      within(within(header).getByRole('group', { name: 'State: Working' }))
-        .getByText('Working')
-        .getAttribute('data-rung'),
-    ).toBe('live');
+    expect(within(header).getByRole('group', { name: 'State: Working' }).querySelector('.nd-spinner')).toBeNull();
     // The count line says how many run in plain words.
     const count = screen.getByRole('button', { name: /^Agents, 3 running\. Show them$/ });
     expect(rings(count)).toHaveLength(0);
@@ -861,7 +858,7 @@ describe('one working ring per place', () => {
     expect(pane.querySelectorAll('[data-breathing-dot]').length).toBeLessThanOrEqual(1);
   });
 
-  test('a running subagent\'s step turns no ring: its running call carries the step dots, its thought streams unlabelled; its bar says "Running"', async () => {
+  test('a running subagent\'s step has no mark of its own: the live line over the message field has it, its thought streams unlabelled; its bar says "Running" beside the logo of its model', async () => {
     const { user } = await openTask('t8');
     await openSubagent(user, /^Survey templates for missing alt text and labels .*, running/);
     const transcript = await screen.findByRole('region', {
@@ -870,33 +867,31 @@ describe('one working ring per place', () => {
     const bar = screen.getByRole('group', { name: /^State: / });
     expect(bar.getAttribute('aria-label')).toBe('State: Running');
     expect(within(bar).getByText('Running')).toBeTruthy();
-    // First its bash call is the step: its mark is the one of the live line. The bar has the one of the state.
-    expect(rings(transcript)).toHaveLength(0);
-    expect(rings(bar)).toHaveLength(1);
-    expect(transcript.querySelectorAll(DOTS).length).toBeLessThanOrEqual(1);
-    // Its live line ("Working") is the one mark at its foot, through its calls and the thought the mock streams: no
+    // The bar has the logo of its model with a still badge, and nothing that moves.
+    expect(rings(bar)).toHaveLength(0);
+    expect(bar.querySelector('[data-agent-mark]')!.getAttribute('data-tone')).toBe('work');
+    // The live line over the message field is this subagent's now, through its calls and the thought the mock streams: no
     // "Thinking…" label, no second mark.
-    await waitFor(() => expect(transcript.querySelector('[data-live-line] .nd-spinner')).not.toBeNull());
-    expect(transcript.querySelectorAll(DOTS)).toHaveLength(1);
+    await waitFor(() => expect(liveLines()).toHaveLength(1));
+    expect(liveLines()[0].querySelector('.nd-spinner')).not.toBeNull();
+    expect(transcript.querySelectorAll(DOTS)).toHaveLength(0);
     expect(within(transcript).queryByText('Thinking…')).toBeNull();
   });
   test("a subagent's foot is its live line, its step in the words of its row in Agents: no filler verb, no ring", async () => {
     const { user } = await openTask('t8');
     await openSubagent(user, /^Verify store callers .*, running/);
     const transcript = await screen.findByRole('region', { name: /^Transcript of / });
-    await waitFor(() =>
-      expect(transcript.querySelector('[data-live-line]')?.textContent).toMatch(/^Reading Read file \d of 3/),
-    );
+    await waitFor(() => expect(liveLines()[0]?.textContent).toMatch(/^Reading Read file \d of 3/));
     expect(within(transcript).queryByText(/…$/, { ignore: '.sr-only, textarea, input' })).toBeNull();
     expect(rings(transcript)).toHaveLength(0);
   });
-  test("a running background command's row has its time and its Stop, with no chip, dot or ring", async () => {
+  test("a running background command's row has the still mark of work, its time and its Stop", async () => {
     wide();
     await openTask('t1');
     const row = (
       await screen.findByRole('button', { name: /^Repeat the redraw tests .*background command, running/ })
     ).closest('li')!;
-    expect(row.querySelector('[data-tone]:not(button)')).toBeNull();
+    expect(row.querySelectorAll('[data-working]')).toHaveLength(1);
     expect(rings(row)).toHaveLength(0);
     expect(within(row).getByRole('button', { name: 'Stop background command: Repeat the redraw tests' })).toBeTruthy();
   });

@@ -1345,10 +1345,10 @@ describe('settings', () => {
     expect(document.documentElement.dataset.theme).toBe('dark');
     await user.click(theme.getByRole('radio', { name: 'Light' }));
     expect(document.documentElement.dataset.theme).toBe('light');
-    await user.click(
-      within(browser.getByRole('radiogroup', { name: 'Motion' })).getByRole('radio', { name: 'Match system' }),
-    );
-    expect(localStorage.getItem('uam.motion')).toBe('system');
+    const motion = within(browser.getByRole('radiogroup', { name: 'Motion' }));
+    expect(checked(motion.getByRole('radio', { name: 'Match system' }))).toBe('true');
+    await user.click(motion.getByRole('radio', { name: 'Off' }));
+    expect(localStorage.getItem('uam.motion')).toBe('off');
     expect(browser.queryByRole('radiogroup', { name: 'Activity' })).toBeNull();
     expect(browser.queryByRole('radio', { name: 'Detailed' })).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Close' }));

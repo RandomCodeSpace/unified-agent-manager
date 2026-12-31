@@ -39,8 +39,15 @@ the dark, a higher part is lighter.
 
 Titles and strong words have the full ink, text to read is softer, and small data
 is the quietest. Weights are 400, 500 and 600. Each line of text is a whole number
-of pixels high. Blue is for actions, the selection and running work; each other
-colour names a state.
+of pixels high. Blue is for actions, the selection and links. Teal is only for
+running work. Orange needs you, red failed, and green passed or was added.
+
+## Movement
+
+One mark moves at most: the dot of the live line, in the open conversation. All
+other marks of running work are still dots, so the cost does not grow with the
+number of Threads and agents. The dot stands still for a system that asks for less
+movement.
 
 ## Sidebar
 
@@ -62,8 +69,10 @@ a finger.
 
 ## Transcript
 
-The conversation, the message field and the row with the counts are one frame. The
-row stands above the field and never covers text. A reader further up has a round
+The conversation, the message field and the row with the live line and the counts are
+one frame. The row stands above the field, keeps its height and never covers text.
+The live line is the one place that says what the turn does now: the header does not
+say "Working". A reader further up has a round
 button to the newest message. In a wide window, marks at the right edge show the
 owner's messages.
 
@@ -75,6 +84,12 @@ button, and a press on the picture does the same.
 [[guide/conversation#Conversation]] · [[guide/conversation#Receipts]] · [[guide/agents-and-automation#Subagents]]
 
 ## Work column
+
+In a list of agents, threads or commands, what failed stands first, then what runs,
+then the ended ones in a fold. All rows have their mark in one column. A subagent has
+the logo of its model with a still badge: running, finished, failed, stopped or
+waiting for you. So many agents cost no more than one. Past the first minute a time
+has no seconds. A reason stands at one place only.
 
 [[guide/conversation#Work column]] · [[guide/conversation#Each turn's todo list]] · [[guide/usage-and-budgets#Budget]]
 

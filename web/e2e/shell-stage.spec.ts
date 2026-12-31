@@ -10,6 +10,7 @@ import {
   threadState,
   type Project,
   rowName,
+  freshPointer,
 } from './harness';
 import { git, startWorktreeThread, worktrees } from './workspace-helpers';
 import type { Page } from '@playwright/test';
@@ -392,6 +393,7 @@ test('an Undo that fails keeps its line for another try; one that cannot pin aga
   await expect(line).toBeVisible();
 
   await refuse('pin');
+  await freshPointer(page);
   await line.getByRole('button', { name: 'Undo' }).click();
   await expect(page.getByRole('alert')).toContainText('The thread is back. It was not pinned again: the disk is full');
   await expect(row(page, project, 'Back thread', 'Finished')).toBeVisible();

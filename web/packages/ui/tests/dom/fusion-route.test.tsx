@@ -4,7 +4,7 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import * as data from '../../src/mock/data';
-import { log, openTask, wide } from './render';
+import { liveLines, log, openTask, stepsSoFar, wide } from './render';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -57,15 +57,15 @@ test('a Critique turn names its route in its details, its reviewing phase on its
   ]);
   expect(rows[0].textContent).toMatch(/Finished/);
   expect(rows[1].textContent).toMatch(/Reviewing/);
-  // The step to come has no time and reads faint; the done one keeps how long it took.
+  // The step to come has no time and reads faint; the done one keeps how long it took, in minutes past the first one.
   expect(rows[2].textContent).toContain('Runs only if the review asks for changes');
   expect(rows[2].firstElementChild!.getAttribute('data-look')).toBe('quiet');
-  expect(rows[0].textContent).toMatch(/Finished\s+1m 10s\s*$/);
-  await user.click(await waitFor(() => log().getByRole('button', { name: /the steps so far$/ })));
+  expect(rows[0].textContent).toMatch(/Finished\s+1m\s*$/);
+  await user.click(await stepsSoFar());
   const route = await waitFor(() => log().getByText('Fusion High · Critique · 2 models'));
   expect(route.getAttribute('title')).toMatch(/^Using Critique/);
   expect(screen.queryByRole('region', { name: /at work$/ })).toBeNull();
-  await waitFor(() => expect(log().getByText('Critic reviewing').closest('[data-live-line]')).not.toBeNull());
+  await waitFor(() => expect(liveLines()[0]?.textContent).toMatch(/^Critic reviewing/));
 });
 
 test('a Fusion Thread with no agents keeps a Fusion steps row that opens the agents sheet', async () => {
@@ -103,7 +103,7 @@ test('a Fusion Standard turn names the model it picked and why in its details, w
   // One model draws no step rows: its route is said in the turn's details alone.
   await screen.findByRole('region', { name: 'Agents' });
   expect(screen.queryByRole('list', { name: 'Fusion steps' })).toBeNull();
-  await user.click(await waitFor(() => log().getByRole('button', { name: /the steps so far$/ })));
+  await user.click(await stepsSoFar());
   const route = await waitFor(() => log().getByText('Fusion Standard · Kimi K3'));
   expect(route.getAttribute('title')).toMatch(/^Copilot Fusion selected Kimi K3/);
   expect(screen.queryByRole('region', { name: 'Fusion at work' })).toBeNull();

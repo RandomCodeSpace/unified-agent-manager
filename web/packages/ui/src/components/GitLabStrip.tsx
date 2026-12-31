@@ -121,7 +121,7 @@ export const toneText = (status: string) => TONE_TEXT[statusTone(status)];
 const TONE_TAG = {
   success: 'success',
   error: 'danger',
-  activity: 'info',
+  activity: 'work',
   muted: 'neutral',
   warning: 'warning',
   attention: 'attention',

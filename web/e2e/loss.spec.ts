@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Locator, Page } from '@playwright/test';
-import { askArgs, conversation, expect, openHome, startThread, test, threadState, toolResult } from './harness';
+import { askArgs, conversation, expect, openHome, startThread, test, threadState, toolResult, pause } from './harness';
 import { chain, changedFile, changesPanel, commitFixtures, openChanges, startYoloThread } from './workspace-helpers';
 
 /** The middle of a control, for a click that does not follow it when the page changes. */
@@ -26,7 +26,6 @@ async function clicks(page: Page, control: Locator, pauses: number[]) {
 }
 
 /** The time between two clicks of a hand, or until the guard of a new question is over: time itself is what these cases try. */
-const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
 const field = (page: Page) => page.getByRole('textbox', { name: 'Message' });
 const own = (page: Page) => page.getByRole('textbox', { name: 'Your answer' });

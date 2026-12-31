@@ -1,5 +1,5 @@
 import { Row } from '@nodaic/ui';
-import { CircleX, History } from 'lucide-react';
+import { History } from 'lucide-react';
 import { memo } from 'react';
 import { modelName, type SessionDetail, type Subagent } from '../../api';
 import { cn } from '../../lib/cn';
@@ -8,9 +8,9 @@ import { uamCallText } from '../../lib/transcript';
 import { subagentName, workCount, workCountText } from '../../lib/subagents';
 import { firstLine } from '../../lib/todos';
 import { useApp } from '../common';
-import { rowSummary, STATUS_WORD, useActions, useScope } from '../Subagents';
+import { needsYou, rowSummary, STATUS_WORD, SubagentMark, useActions, useScope } from '../Subagents';
 import { SECTION, ROW, GLYPH, Head } from './parts';
-import { Elapsed, Runs } from './runs';
+import { Elapsed, runMark, Runs } from './runs';
 
 /** A subagent's row: its name over what it does now, or why it failed, and its time. A press opens it in the Conversation pane. */
 function SubagentRow({ s, onShow }: Readonly<{ s: Subagent; onShow: (id: string) => void }>) {
@@ -18,19 +18,20 @@ function SubagentRow({ s, onShow }: Readonly<{ s: Subagent; onShow: (id: string)
   // say enough: its result is one press away.
   const words = useScope((d) => (s.status === 'running' && rowSummary(d.summaries, s, d.task.interactions)) || '');
   const failed = s.status === 'failed';
+  const waits = !!words && needsYou(words);
   return (
     <li>
       <Row
         size="small"
         className={ROW}
-        mark={failed ? <CircleX aria-hidden="true" className={cn(GLYPH, 'text-error')} /> : undefined}
+        mark={<SubagentMark status={s.status} model={s.model} waits={waits} />}
         detail={
           failed && s.error ? (
             <span className="text-error" title={s.error}>
               {firstLine(s.error)}{' '}
             </span>
           ) : words ? (
-            <span className={words.startsWith('Needs ') ? 'text-attention' : undefined}>{uamCallText(words)} </span>
+            <span className={waits ? 'text-attention' : undefined}>{uamCallText(words)} </span>
           ) : undefined
         }
         end={
@@ -93,9 +94,7 @@ export const AgentsSection = memo(function AgentsSection({
                   size="small"
                   className={ROW}
                   look={status ? undefined : 'quiet'}
-                  mark={
-                    status === 'failed' ? <CircleX aria-hidden="true" className={cn(GLYPH, 'text-error')} /> : undefined
-                  }
+                  mark={runMark(status)}
                   detail={
                     <span className={status === 'failed' ? 'text-error' : undefined} title={caption}>
                       {caption}

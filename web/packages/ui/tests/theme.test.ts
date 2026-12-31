@@ -186,13 +186,13 @@ for (const { name, look, scheme, tokens } of palettes) {
   });
 }
 
-test('Paper is warm paper in light and warm charcoal in dark, and each look has one blue', () => {
+test('Paper is warm paper in light and warm charcoal in dark, and running work has a colour of its own in each look', () => {
   assert.deepEqual([light.canvas, light.float, light.rail], ['#f3f1ec', '#fcfbf8', '#eae7e0']);
   assert.deepEqual([dark.canvas, dark.float, dark.rail], ['#1c1a17', '#2b2822', '#151411']);
-  // One blue for work, links and actions (owner, 2026-12-22, palette 2); orange is only for what waits on the owner.
+  // Teal is only for running work, blue for links and actions, orange for what waits on the owner (owner, 2026-12-31).
   for (const { name, tokens } of palettes) {
     const apart = Math.abs(hue(tokens.activity) - hue(tokens.accent));
-    assert.ok(apart < 5, `${name}: work and links have one hue, not ${apart.toFixed(0)} degrees apart`);
+    assert.ok(apart >= 18, `${name}: work and links are only ${apart.toFixed(0)} degrees apart`);
   }
 });
 
@@ -232,8 +232,10 @@ const dimmed = (c) => {
   ];
 };
 
-for (const { name: scheme, tokens } of palettes) {
-  test(`${scheme} state colours stay apart on a dimmed screen`, () => {
+for (const { name, look, scheme, tokens } of palettes) {
+  test(`${name} state colours stay apart on a dimmed screen`, () => {
+    // The mark of work stands before each word of work. It has its own, stronger colour: a dark teal word is near to grey.
+    const mark = tokensOf(look, scheme === 'dark')['nd-work-point'];
     // Todo bar segments, Thread row states and chips, the rail's count badges, a file link beside a done mark.
     const pairs = [
       ['activity', 'success'],
@@ -243,10 +245,15 @@ for (const { name: scheme, tokens } of palettes) {
       ['error', 'attention'],
       ['attention', 'success'],
       ['accent', 'success'],
-      ['activity', 'muted'],
+      ['mark', 'muted'],
+      ['mark', 'success'],
+      ['mark', 'warning'],
+      ['mark', 'attention'],
+      ['mark', 'error'],
     ];
+    const colours = { ...tokens, mark };
     const close = pairs
-      .map(([a, b]) => [a, b, Math.hypot(...dimmed(tokens[a]).map((v, i) => v - dimmed(tokens[b])[i]))])
+      .map(([a, b]) => [a, b, Math.hypot(...dimmed(colours[a]).map((v, i) => v - dimmed(colours[b])[i]))])
       .filter(([, , d]) => d < 0.028)
       .map(([a, b, d]) => `${a} / ${b}: ${d.toFixed(3)}`);
     assert.deepEqual(close, []);

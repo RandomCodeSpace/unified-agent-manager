@@ -2,12 +2,12 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { DEFAULT_MOTION, MOTION_KEY, parseMotion } from '../src/lib/motion.ts';
 
-test('a stored choice wins; nothing stored, an old choice or garbage holds the marks still', () => {
+test('a stored choice wins; nothing stored or garbage follows the system; the old choice of less movement holds still', () => {
   assert.equal(MOTION_KEY, 'uam.motion');
-  assert.equal(DEFAULT_MOTION, 'off');
+  assert.equal(DEFAULT_MOTION, 'system');
   for (const choice of ['on', 'off', 'system']) assert.equal(parseMotion(choice), choice);
-  // "minimal" is from before the one spinner.
-  for (const other of [null, 'minimal', 'reduce', '']) assert.equal(parseMotion(other), 'off');
+  for (const other of [null, 'reduce', '']) assert.equal(parseMotion(other), 'system');
+  assert.equal(parseMotion('minimal'), 'off');
 });
 
 test('each choice has its value of Nodaic, and Match system has none', async (t) => {

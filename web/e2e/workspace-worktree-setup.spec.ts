@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Page } from '@playwright/test';
-import { conversation, expect, lastUserText, test, threadState, type Project } from './harness';
+import { conversation, expect, lastUserText, test, threadState, type Project, liveLine } from './harness';
 import { openSettings } from './settings-helpers';
 import { git, startWorktreeThread, worktrees } from './workspace-helpers';
 
@@ -36,7 +36,7 @@ test('the first message waits, visibly, for the setup of its worktree, which has
   model.reply('Build it', 'Built.');
   await setCommand(page, project, 'cp .env ready.local && echo $UAM_PORT_BASE >> ready.local && sleep 6');
   const worktree = await startWorktreeThread(page, project, 'Build it', true);
-  const line = conversation(page).locator('[data-live-line]');
+  const line = liveLine(page);
   await expect(line).toContainText('Setting up the worktree');
   await expect(line).toContainText(/\ds$/);
   await expect(page.getByText('Sent after the setup', { exact: true })).toBeVisible();
@@ -95,7 +95,7 @@ test('Stop ends the setup and keeps the message; Resume sends it without a secon
   await uam.api('PATCH', `/api/projects/${project.id}`, { setup_command: 'echo run >> runs.txt; sleep 90' });
   model.reply('keep these words', 'Kept.');
   const worktree = await startWorktreeThread(page, project, 'keep these words', true);
-  await expect(conversation(page).locator('[data-live-line]')).toContainText('Setting up the worktree');
+  await expect(liveLine(page)).toContainText('Setting up the worktree');
   await page.getByRole('button', { name: /^Stop/ }).click();
   await expect(threadState(page, 'Stopped')).toBeVisible();
   await expect(page.getByText('Paused', { exact: true })).toBeVisible();

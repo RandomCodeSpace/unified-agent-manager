@@ -89,7 +89,7 @@ const TONE: Record<OutcomeTone, string> = {
 
 /** The stop of a run in the history; a finished one needs no colour. */
 const STOP: Record<OutcomeTone, Tone> = {
-  accent: 'info',
+  accent: 'work',
   attention: 'attention',
   error: 'danger',
   warning: 'warning',

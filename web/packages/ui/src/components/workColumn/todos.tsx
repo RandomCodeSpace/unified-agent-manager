@@ -156,6 +156,8 @@ export const TodosSection = memo(
     const earlier = repeated ? ended.slice(0, -1) : ended;
     const [reader, setReader] = useState<TodoReaderState | null>(null);
     const messages = useScope((d) => d.messages);
+    // A failed agent says its reason in Agents: a todo that is blocked by it does not say it again.
+    const failures = useScope((d) => d.subagents.flatMap((s) => (s.error && firstLine(s.error)) || []).join('\n'));
     const readerId = useId();
     const section = useRef<HTMLElement>(null);
     // A turn a link asks for unfolds, and comes into view with the focus once its list is here. One that is not listed is
@@ -270,7 +272,11 @@ export const TodosSection = memo(
             className={ROW}
             wrap="all"
             mark={TODO_GLYPH[t.status]}
-            detail={t.status === 'blocked' && t.note ? <span title={t.note}>{firstLine(t.note)}</span> : undefined}
+            detail={
+              t.status === 'blocked' && t.note && !failures?.split('\n').includes(firstLine(t.note) ?? '') ? (
+                <span title={t.note}>{firstLine(t.note)}</span>
+              ) : undefined
+            }
             aria-haspopup="dialog"
             data-now={current || undefined}
             end={

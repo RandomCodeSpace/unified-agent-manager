@@ -11,7 +11,7 @@ const KINDS: { key: Exclude<RowKind, 'all'>; label: string }[] = [
   { key: 'commands', label: 'Commands' },
 ];
 const FILTERS: { key: IndexFilter; label: string; tone?: Tone }[] = [
-  { key: 'running', label: 'Running', tone: 'info' },
+  { key: 'running', label: 'Running', tone: 'work' },
   { key: 'failed', label: 'Failed', tone: 'danger' },
   { key: 'done', label: 'Finished', tone: 'neutral' },
   { key: 'stopped', label: 'Stopped', tone: 'neutral' },

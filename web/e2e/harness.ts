@@ -631,6 +631,21 @@ export async function pressMenuKey(page: Page) {
 /** The open Thread's conversation. */
 export const conversation = (page: Page) => page.getByRole('region', { name: 'Conversation' });
 
+/** What the turn does now: the line directly over the message field, of the Thread or of the subagent that is open. */
+export const liveLine = (page: Page) => page.getByRole('main').locator('[data-live-line]');
+/** The live line as the button that opens the steps so far, at the end of the conversation. */
+export const stepsSoFar = (page: Page) => liveLine(page).getByRole('button', { name: /the steps so far$/ });
+
+/**
+ * The pointer leaves and comes back, so the next click is one of its own. A second click on the same place right after a
+ * first one does nothing when another control came there (lib/pressGuard.ts).
+ */
+export const freshPointer = (page: Page) => page.mouse.move(2, 2);
+/** The same for a finger, which does not rest anywhere: only the time counts. */
+export const freshTap = () => pause(750);
+/** For what is about time itself: anything else waits for a state. */
+export const pause = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
+
 /** The end line of the open Thread's newest finished turn: it opens the turn's details. */
 export const turnDetails = (page: Page) =>
   conversation(page)

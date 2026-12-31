@@ -4,6 +4,11 @@ import { fireEvent } from '@testing-library/react';
 export function openDetails(root: ParentNode = document.body) {
   for (const line of root.querySelectorAll('[data-turn-steps] > :first-child .nd-turn-line[aria-expanded="false"]'))
     fireEvent.click(line);
+  // The line of a running turn stands over the message field: its steps are in `root` all the same.
+  const inRoot = new Set([...root.querySelectorAll('[data-turn-steps]')].map((steps) => steps.id));
+  for (const line of document.querySelectorAll('[data-steps-in]'))
+    if (inRoot.has(line.getAttribute('data-steps-in')!))
+      for (const button of line.querySelectorAll('[aria-expanded="false"]')) fireEvent.click(button);
 }
 
 /** The words of a step's line: what it tells, without its clock, state, result and time. */

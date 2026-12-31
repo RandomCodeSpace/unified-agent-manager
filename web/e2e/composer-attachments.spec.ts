@@ -3,7 +3,7 @@
 import type { ChatCompletionRequest } from '@copilotkit/aimock';
 import type { Locator, Page } from '@playwright/test';
 import { attach, uploadsDone, PNG, useVisionMock, type Upload } from './composer-helpers';
-import { conversation, expect, startThread, test, threadState } from './harness';
+import { conversation, expect, startThread, test, threadState, freshPointer } from './harness';
 
 const text = (name: string, body = `${name} body\n`): Upload => ({
   name,
@@ -54,6 +54,8 @@ test('the service types an upload by its bytes; SVG and archives go as files for
     const id = (await startThread(page, project, 'upload rules')).split('#task=')[1];
     await expect(threadState(page, 'Finished')).toBeVisible();
     const drop = async (name: string) => {
+      // The next file comes to the place of this one.
+      await freshPointer(page);
       await chip(page, name).click();
       await expect(chip(page, name)).toHaveCount(0);
     };

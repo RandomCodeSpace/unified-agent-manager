@@ -1,7 +1,8 @@
 import { TurnLine } from '@nodaic/chat';
 import { Text } from '@nodaic/ui';
 import { ChevronRight, ChevronUp } from 'lucide-react';
-import { memo, use, useRef, useState, type ReactNode } from 'react';
+import { memo, use, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { createPortal } from 'react-dom';
 import type { Item, Subagent, TurnTiming } from '../../api';
 import { cn } from '../../lib/cn';
 import { checkReceipt } from '../../lib/receipts';
@@ -19,7 +20,7 @@ import { Button } from '../ui/button';
 import { uamText } from '../ui/uam';
 import { threadName } from './arrivals';
 import { Early, earlyEnd, earlyState, inLine } from './earlyEnd';
-import { LiveDetail, LiveDoing, LiveTime, useLiveState } from './liveLine';
+import { LiveDetail, LiveDoing, LivePlace, LiveTime, useLiveState } from './liveLine';
 import { beganWords, threadWords, type ThreadNews } from './news';
 import {
   NO_SUBAGENTS,
@@ -72,6 +73,21 @@ function lineWords(parts: ReactNode[], opens: string | false): { time: ReactNode
   };
 }
 
+const focusLine = (line: RefObject<HTMLElement | null>) =>
+  line.current?.querySelector('button')?.focus({ preventScroll: true });
+
+/** The live line leaves its place when the turn ends: the focus it had goes to the line that takes over in the conversation. */
+function KeepsFocus({ line, children }: Readonly<{ line: RefObject<HTMLElement | null>; children: ReactNode }>) {
+  useLayoutEffect(() => {
+    const live = line.current;
+    return () => {
+      if (!live?.contains(document.activeElement)) return;
+      requestAnimationFrame(() => focusLine(line));
+    };
+  }, [line]);
+  return children;
+}
+
 /** What a press on the line does, for a screen reader: the button that the line is has no other name. */
 const pressWords = (open: boolean, what: string) => `${open ? 'Hide' : 'Show'} ${what}`;
 
@@ -83,7 +99,7 @@ const itemIds = (entries: Entry[]) =>
   JSON.stringify(entries.flatMap(({ item }) => (item ? endsOf(item).map((one) => one.id) : [])));
 
 /**
- * A block's end (DESIGN.md turn end), or while it runs its live line (`LiveLine`). Ended, one row: "28m · 2 files +52 −3 ›".
+ * A block's end (DESIGN.md turn end), or while it runs its live line, which stands over the message field (`LivePlace`). Ended, one row: "28m · 2 files +52 −3 ›".
  * The time its turns worked, without "Took"; the files only when they changed files, opening the changes; then, only because
  * the owner must know, the claims the record contradicts and an early end ("Stopped", "Interrupted", "Failed"); last, cut
  * where it does not fit, what news the details have: "6 subagents, 1 failed · 4 threads". An answer to another Thread is this
@@ -156,6 +172,10 @@ export const TurnHead = memo(
     const [open, setOpen] = useDisclosure(`${scope}:${scopedId}`);
     const liveState = useLiveState();
     const lineRef = useRef<HTMLDivElement>(null);
+    // While the turn runs its line stands over the message field, and its steps open here, at the end of the conversation.
+    const place = use(LivePlace);
+    const docked = working && !inner ? place : null;
+    const stepsRef = useRef<HTMLDivElement>(null);
     const ledger = useReferenceLedger({
       id: `${scope}-${scopedId}`,
       sessionId: agentId ? undefined : ctx.sessionId,
@@ -206,6 +226,11 @@ export const TurnHead = memo(
       line?.scrollIntoView({ block: 'nearest' });
       line?.focus({ preventScroll: true });
       setOpen(false);
+    };
+    // The steps open right over the line, at the end of the conversation: a reader further up is taken there.
+    const openAtEnd = (next: boolean) => {
+      setOpen(next);
+      if (next) requestAnimationFrame(() => stepsRef.current?.scrollIntoView({ block: 'end' }));
     };
 
     const elapsed = working ? null : lineDuration(timing);
@@ -335,47 +360,59 @@ export const TurnHead = memo(
         )}
       </div>
     );
-    // One line while the turn runs and after it: it keeps its place, its height and the focus.
-    const line = (working || shows) && (
-      <TurnLine
-        ref={lineRef}
-        id={domId}
-        data-live-line={working ? '' : undefined}
-        data-turn-end={working || inner ? undefined : ''}
-        data-turn-steps={working || opens ? '' : undefined}
-        data-history-anchor={inner ? undefined : `turn-head-${id}`}
-        data-history-items={inner ? undefined : itemIds(entries)}
-        title={!working && opens && at ? `Ended ${dateTime(at)}` : undefined}
-        {...(working ? liveState : earlyState(early))}
-        doing={<LiveDoing agent={!!agentId} />}
-        pressLabel={pressWords(open, working ? 'the steps so far' : "this turn's details")}
-        time={working ? <LiveTime timing={timing} /> : words.time}
-        changes={working ? undefined : outcome.files}
-        actions={!working && !first && outcome.actions}
-        open={open}
-        onOpenChange={setOpen}
-        detail={
-          (working || opens) &&
-          (() => (
-            <>
-              {facts}
-              {steps}
-              {children && (
-                <div id={timelineId} className="flex flex-col">
-                  {children}
-                </div>
-              )}
-              <Button {...LINE_BUTTON} tone="neutral" onClick={collapse}>
-                <ChevronUp aria-hidden="true" />
-                Collapse
-              </Button>
-            </>
-          ))
-        }
-      >
-        {working ? liveState.state === 'waiting' && <LiveDetail /> : words.more}
-      </TurnLine>
+    const where = {
+      id: domId,
+      'data-turn-steps': working || opens ? '' : undefined,
+      'data-history-anchor': inner ? undefined : `turn-head-${id}`,
+      'data-history-items': inner ? undefined : itemIds(entries),
+    };
+    const detail = () => (
+      <>
+        {facts}
+        {steps}
+        {children && (
+          <div id={timelineId} className="flex flex-col">
+            {children}
+          </div>
+        )}
+        <Button {...LINE_BUTTON} tone="neutral" onClick={collapse}>
+          <ChevronUp aria-hidden="true" />
+          Collapse
+        </Button>
+      </>
     );
+    const live = {
+      ref: lineRef,
+      'data-live-line': '',
+      ...liveState,
+      doing: <LiveDoing agent={!!agentId} />,
+      pressLabel: pressWords(open, 'the steps so far'),
+      time: <LiveTime timing={timing} />,
+      open,
+      onOpenChange: setOpen,
+      children: liveState.state === 'waiting' && <LiveDetail />,
+    };
+    let line: ReactNode;
+    if (working) line = docked ? null : <TurnLine {...where} {...live} detail={detail} />;
+    else if (shows)
+      line = (
+        <TurnLine
+          ref={lineRef}
+          {...where}
+          data-turn-end={inner ? undefined : ''}
+          title={opens && at ? `Ended ${dateTime(at)}` : undefined}
+          {...earlyState(early)}
+          pressLabel={pressWords(open, "this turn's details")}
+          time={words.time}
+          changes={outcome.files}
+          actions={!first && outcome.actions}
+          open={open}
+          onOpenChange={setOpen}
+          detail={opens && detail}
+        >
+          {words.more}
+        </TurnLine>
+      );
     const steps = !children && (
       <>
         <Timeline
@@ -403,6 +440,21 @@ export const TurnHead = memo(
         )}
       </>
     );
+    // Its steps are drawn here, not by the line, so it comes after them.
+    if (docked)
+      line = (
+        <>
+          <div ref={stepsRef} {...where}>
+            {open && detail()}
+          </div>
+          {createPortal(
+            <KeepsFocus line={lineRef}>
+              <TurnLine {...live} data-steps-in={domId} detailPlace="elsewhere" onOpenChange={openAtEnd} />
+            </KeepsFocus>,
+            docked,
+          )}
+        </>
+      );
     if (inner)
       return (
         <div
@@ -470,8 +522,9 @@ export function TurnStatus({
 }>) {
   const [open, setOpen] = useState(false);
   const liveState = useLiveState();
-  if (working)
-    return (
+  const place = use(LivePlace);
+  if (working) {
+    const line = (
       <TurnLine
         data-live-line=""
         {...liveState}
@@ -481,6 +534,8 @@ export function TurnStatus({
         {liveState.state === 'waiting' && <LiveDetail />}
       </TurnLine>
     );
+    return place ? createPortal(line, place) : line;
+  }
   const early = earlyEnd(timing, ending);
   const elapsed = lineDuration(timing);
   if (!elapsed && !early && !empty) return null;

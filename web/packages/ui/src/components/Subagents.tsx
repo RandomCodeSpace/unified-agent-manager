@@ -1,4 +1,4 @@
-import { ConfirmDialog, Count, Dot, Link, Row, type RowProps, Spinner, Tag } from '@nodaic/ui';
+import { ConfirmDialog, Count, Dot, Link, Row, type RowProps, StateIcon, Tag, type Tone } from '@nodaic/ui';
 import { useApi } from '../ApiContext';
 import { awaitsUser, isSubagentCall, subagentSummary, duration, formatMs, toolLabel } from '../lib/transcript';
 import { Check, ChevronRight, CornerDownRight, Diamond, Layers, Minus, Terminal, Workflow, X } from 'lucide-react';
@@ -52,7 +52,8 @@ import {
   type SubagentCounts,
 } from '../lib/subagents';
 import type { AgentTranscript } from '../state';
-import { Num, SubagentIdleIcon, WordGap, clockTime, useApp, useMedia, useSecond } from './common';
+import { ModelIcon } from './ModelIcon';
+import { Num, WordGap, WorkingMark, clockTime, useApp, useMedia, useSecond } from './common';
 import { SubagentRetry } from './StatusLine';
 import { Button } from './ui/button';
 import { useConfirm } from './ui/confirm';
@@ -526,20 +527,41 @@ export function Counts({ c, lead }: Readonly<{ c: SubagentCounts; lead?: ReactNo
   );
 }
 
+const MARK_TONE: Record<SubagentStatus, Tone> = {
+  running: 'work',
+  completed: 'success',
+  idle: 'success',
+  failed: 'danger',
+  cancelled: 'neutral',
+};
+
 /**
- * A subagent's state as a glyph (AgentChip's, without the word): the step dots while it runs
- * (the running tool step's mark), a check, a cross, the idle glyph, a dash.
+ * Who works, and how it stands: the logo of the subagent's model with a still badge, in the colour of work while it runs,
+ * green once it is done, red when it failed, orange while it waits on the owner. The words beside it say the same.
  */
-export function SubagentMark({ status }: Readonly<{ status: SubagentStatus }>) {
+export function SubagentMark({
+  status,
+  model = '',
+  waits = false,
+}: Readonly<{ status: SubagentStatus; model?: string; waits?: boolean }>) {
+  return (
+    <StateIcon
+      data-agent-mark=""
+      tone={waits ? 'attention' : MARK_TONE[status]}
+      icon={<ModelIcon model={model} className="size-4" fallback={<Workflow className="size-4 text-muted" />} />}
+    />
+  );
+}
+
+/** The state of a background command as a glyph: the mark of work while it runs, a check, a cross, a dash. */
+function CommandMark({ status }: Readonly<{ status: SubagentStatus }>) {
   switch (status) {
     case 'running':
-      return <Spinner tone="info" size="small" />;
+      return <WorkingMark />;
     case 'completed':
       return <Check aria-hidden="true" className="size-3.5 shrink-0 text-success" strokeWidth={2.5} />;
     case 'failed':
       return <X aria-hidden="true" className="size-3.5 shrink-0 text-error" strokeWidth={2.5} />;
-    case 'idle':
-      return <SubagentIdleIcon className="shrink-0 text-muted" />;
     default:
       return <Minus aria-hidden="true" className="size-3.5 shrink-0 text-faint" strokeWidth={2.5} />;
   }
@@ -672,15 +694,23 @@ function rowLines(phone: boolean, name: ReactNode, words: ReactNode) {
 /** A sheet row's marks: the sign of its indent, its state in one column, then what tells the row apart (its place, or its kind). */
 function RowMarks({
   status,
+  model,
+  waits,
+  mark = status && <SubagentMark status={status} model={model} waits={waits} />,
   lead,
   children,
-}: Readonly<{ status?: SubagentStatus; lead?: ReactNode; children?: ReactNode }>) {
+}: Readonly<{
+  status?: SubagentStatus;
+  model?: string;
+  waits?: boolean;
+  /** In place of a subagent's. */ mark?: ReactNode;
+  lead?: ReactNode;
+  children?: ReactNode;
+}>) {
   return (
     <span className="flex items-center gap-1.5">
       {lead}
-      <span className="flex size-4 shrink-0 items-center justify-center">
-        {status && <SubagentMark status={status} />}
-      </span>
+      <span className="flex size-4 shrink-0 items-center justify-center">{mark}</span>
       {children}
     </span>
   );
@@ -752,6 +782,8 @@ export const SubagentRow = memo(function SubagentRow({
         mark={
           <RowMarks
             status={s.status}
+            model={s.model}
+            waits={needsYou(caption)}
             lead={depth > 0 && <CornerDownRight aria-hidden="true" className="size-3 shrink-0 text-faint" />}
           >
             {!!place && <PlaceMark place={place} />}
@@ -798,7 +830,7 @@ export function FollowUpRow({ f, onShow }: Readonly<{ f: FollowUp; onShow: (f: F
       look="quiet"
       data-index-row=""
       mark={
-        <RowMarks status={f.run.status === 'running' ? 'running' : undefined}>
+        <RowMarks status={f.run.status === 'running' ? 'running' : undefined} model={f.subagent.model}>
           <span aria-hidden="true">↪</span>
         </RowMarks>
       }
@@ -850,7 +882,7 @@ export function CommandRow({ command: c }: Readonly<{ command: BackgroundCommand
       ),
     ),
     mark: (
-      <RowMarks status={status}>
+      <RowMarks mark={<CommandMark status={status} />}>
         <Terminal aria-hidden="true" className="size-3 shrink-0 text-faint" />
       </RowMarks>
     ),
@@ -929,7 +961,7 @@ export function FusionPhaseRow({
       expanded={open}
       chosen={open}
       mark={
-        <RowMarks status={mark ?? undefined}>
+        <RowMarks mark={mark && <CommandMark status={mark} />}>
           <Diamond aria-hidden="true" className="size-3 shrink-0 fill-current text-faint" />
         </RowMarks>
       }

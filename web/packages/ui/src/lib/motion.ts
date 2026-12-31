@@ -1,14 +1,16 @@
-// Stored per browser. Nothing moves unless the owner chooses it: without a graphics card each step costs a picture, also
-// while nobody looks. "On" moves only Nodaic's spinner, in steps, three times a second, and only in view.
+// Stored per browser. One mark moves at most, the dot of the live line: without a graphics card each step costs a picture,
+// also while nobody looks. It stands still too where the system asks for less movement.
 export type Motion = 'on' | 'off' | 'system';
 
 export const MOTION_KEY = 'uam.motion';
 
-export const DEFAULT_MOTION: Motion = 'off';
+export const DEFAULT_MOTION: Motion = 'system';
 
-/** Anything else uses the default, also "minimal" from before the one spinner. */
-export const parseMotion = (raw: string | null): Motion =>
-  raw === 'off' || raw === 'system' || raw === 'on' ? raw : DEFAULT_MOTION;
+/** Anything else uses the default. "Minimal", from before the one mark, asked for less: it holds that still. */
+export const parseMotion = (raw: string | null): Motion => {
+  if (raw === 'off' || raw === 'system' || raw === 'on') return raw;
+  return raw === 'minimal' ? 'off' : DEFAULT_MOTION;
+};
 
 export function loadMotion(): Motion {
   try {

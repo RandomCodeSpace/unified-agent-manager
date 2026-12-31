@@ -1,31 +1,47 @@
 // What the sections of the work column that list work share (Agents, Threads, Commands): the clock of a row, and the
-// order of the rows, what runs first, then what failed, then the ended ones folded.
+// order of the rows, what failed first, then what runs, then the ended ones folded.
+import { CircleX } from 'lucide-react';
 import { useContext, useState, type ReactNode } from 'react';
 import type { SubagentStatus } from '../../api';
 import { countParts, countSubagents } from '../../lib/subagents';
 import { formatMs } from '../../lib/transcript';
-import { useOffScreen, useSecond } from '../common';
+import { StateGlyph, useOffScreen, useSecond, WorkingMark } from '../common';
+import { cn } from '../../lib/cn';
 import { CoveredContext } from '../../lib/covered';
-import { KeptFold, RIGHT } from './parts';
+import { GLYPH, KeptFold, RIGHT } from './parts';
 
-/** Time since `start` (to `end` once it ended), a second at a time while it runs on screen; still once the column closes or scrolls away. */
+/** A row's time: seconds in the first minute, then only minutes. A list is read at a glance, and seconds that count beside each other are noise. */
+const rowTime = (ms: number) => formatMs(Math.floor(ms / 1000) * 1000)?.replace(/m \d+s$/, 'm');
+const MINUTE = 60_000;
+
+/** The mark of a row: what waits on the owner, what failed and what runs have one, in the same column. */
+export function runMark(status?: SubagentStatus, waits?: 'Needs answer' | 'Needs permission' | false): ReactNode {
+  if (waits) return <StateGlyph status={waits} />;
+  if (status === 'failed') return <CircleX aria-hidden="true" className={cn(GLYPH, 'text-error')} />;
+  return status === 'running' ? <WorkingMark /> : undefined;
+}
+
+/** Time since `start` (to `end` once it ended), while it runs on screen; still once the column closes or scrolls away. */
 export function Elapsed({ start, end, running }: Readonly<{ start?: string; end?: string; running: boolean }>) {
   const [el, setEl] = useState<HTMLSpanElement | null>(null);
   const covered = useContext(CoveredContext);
   const off = useOffScreen(el) || covered;
-  const now = useSecond(running && !!start && !off);
   const from = start ? Date.parse(start) : Number.NaN;
+  // Past the first minute only its minutes show: it looks at the clock less often.
+  const [long, setLong] = useState(false);
+  const now = useSecond(running && !!start && !off, long ? 10_000 : 1000);
+  if (now - from >= MINUTE !== long) setLong(!long);
   const to = running ? now : end ? Date.parse(end) : Number.NaN;
   const ms = to - from;
   return (
     // A running clock is out of the row's name: a screen reader would read the row in focus again each second.
     <span ref={setEl} aria-hidden={running || undefined} className={RIGHT}>
-      {Number.isFinite(ms) ? formatMs(Math.floor(Math.max(0, ms) / 1000) * 1000) : ''}
+      {Number.isFinite(ms) ? rowTime(Math.max(0, ms)) : ''}
     </span>
   );
 }
 
-/** A section's rows: what runs, then what failed, then the others folded under their count ("2 finished · 1 stopped"). */
+/** A section's rows: what failed, then what runs, then the others folded under their count ("2 finished · 1 stopped"). */
 export function Runs<T>({
   items,
   status,
@@ -44,7 +60,7 @@ export function Runs<T>({
   const words = countParts(countSubagents(ended.map((x) => ({ status: status(x) }))));
   return (
     <>
-      {running.length + failed.length > 0 && <ul className="flex flex-col">{[...running, ...failed].map(row)}</ul>}
+      {running.length + failed.length > 0 && <ul className="flex flex-col">{[...failed, ...running].map(row)}</ul>}
       {ended.length > 0 && (
         <KeptFold label={words.map((p) => p.text).join(' · ')} storageKey={storageKey}>
           <ul className="flex flex-col">{ended.map(row)}</ul>

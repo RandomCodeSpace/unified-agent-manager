@@ -1,5 +1,4 @@
 import { Row } from '@nodaic/ui';
-import { CircleX } from 'lucide-react';
 import { memo, use } from 'react';
 import type { ChildThread, SubagentStatus } from '../../api';
 import { cn } from '../../lib/cn';
@@ -7,8 +6,8 @@ import { workCount, workCountText } from '../../lib/subagents';
 import { TaskList, useTaskActions } from '../taskActions';
 import { childRow, type ChildRow } from '../transcript/childThread';
 import { Button } from '../ui/button';
-import { GLYPH, Head, ROW, SECTION } from './parts';
-import { Elapsed, Runs } from './runs';
+import { Head, ROW, SECTION } from './parts';
+import { Elapsed, runMark, Runs } from './runs';
 
 function threadStatus(t: ChildRow): SubagentStatus {
   if (t.running) return 'running';
@@ -27,7 +26,7 @@ function ThreadRow({ t }: Readonly<{ t: ChildRow }>) {
       <Row
         size="small"
         className={ROW}
-        mark={t.failed ? <CircleX aria-hidden="true" className={cn(GLYPH, 'text-error')} /> : undefined}
+        mark={runMark(threadStatus(t), !!t.question && 'Needs answer')}
         detail={
           <span className={cn(t.question && 'text-attention')} title={t.question || undefined}>
             {t.question || t.state}{' '}

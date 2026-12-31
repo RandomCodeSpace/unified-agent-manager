@@ -11,6 +11,7 @@ import {
   threadState,
   type Project,
   rowName,
+  liveLine,
 } from './harness';
 
 const row = (page: Page, project: Project, title: string) =>
@@ -18,8 +19,6 @@ const row = (page: Page, project: Project, title: string) =>
     .getByRole('list', { name: 'Unsettled threads' })
     .getByRole('button', { name: rowName({ project: project.name }) })
     .filter({ hasText: title });
-/** The running turn's live line: a turn that waits on the owner has none. */
-const liveLine = (page: Page) => page.getByRole('main').locator('[data-live-line]');
 
 test('a permission card: the header keeps its Needs permission pill, no live line repeats the wait, and Finished returns once answered', async ({
   page,

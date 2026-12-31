@@ -1,6 +1,17 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { askArgs, conversation, expect, rowName, send, startThread, test, threadState, toolResult } from './harness';
+import {
+  askArgs,
+  conversation,
+  expect,
+  rowName,
+  send,
+  startThread,
+  test,
+  threadState,
+  toolResult,
+  liveLine,
+} from './harness';
 
 test('Allow once runs the shell command and shows its output', async ({ page, project, model, workdir }) => {
   model.toolRound(
@@ -114,7 +125,7 @@ test('the live line under an answered question keeps its words and its gap', asy
   await conversation(page).getByRole('button', { name: 'Allow once' }).click();
   await expect(threadState(page, 'Needs answer')).toBeVisible();
   // While the question waits on the owner the turn has no live line: the question says what waits.
-  const counts = conversation(page).locator('[data-live-line]');
+  const counts = liveLine(page);
   await expect(counts).toHaveCount(0);
 
   await page.getByRole('radio', { name: 'Spaces Recommended' }).click();
@@ -162,6 +173,8 @@ test('the live mark pauses while Settings covers the working Thread and runs aga
     latency: 250,
     chunkSize: 4,
   });
+  // Also on a machine that asks for less movement.
+  await page.addInitScript(() => localStorage.setItem('uam.motion', 'on'));
   await startThread(page, project, 'slow under settings');
   await expect(threadState(page, 'Working')).toBeVisible();
   // The mark of the live line: Settings makes the Thread pane inert, and the mark under it stands still.

@@ -58,9 +58,16 @@ const TOUCH_WEBKIT = typeof CSS !== 'undefined' && CSS.supports('-webkit-touch-c
 /** The gap left above a row the view lands on. */
 const LAND_MARGIN = 16;
 
-/** The button that opens the details of the first turn line in `el`. */
-const turnToggle = (el?: Element | null) =>
-  el?.querySelector<HTMLElement>('[data-turn-steps] button[aria-expanded]') ?? null;
+/** The button that opens the details of the first turn line in `el`; that of a running turn stands over the message field. */
+const turnToggle = (el?: Element | null) => {
+  const steps = el?.querySelector('[data-turn-steps]');
+  return (
+    steps?.querySelector<HTMLElement>('button[aria-expanded]') ??
+    (steps?.id
+      ? document.querySelector<HTMLElement>(`[data-steps-in="${CSS.escape(steps.id)}"] button[aria-expanded]`)
+      : null)
+  );
+};
 
 /** The place each Thread was left at. One left at its end has none: it opens at its end. */
 const places = keptMap<Place>(100);

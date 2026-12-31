@@ -14,6 +14,7 @@ import {
   threadState,
   toggleDetails,
   type Project,
+  liveLine,
 } from './harness';
 import { keepSettings } from './settings-helpers';
 import { bash, chain, worktrees } from './workspace-helpers';
@@ -88,7 +89,7 @@ test('one message builds a feature: the constitution first, a stop after the tas
 
     await start(page, project, 'Export the report as CSV', 'Stop after the tasks');
     const chat = conversation(page);
-    await expect(chat.locator('[data-live-line]')).toContainText('Preparing Spec Kit');
+    await expect(liveLine(page)).toContainText('Preparing Spec Kit');
     await expect(chat.getByText('The constitution has five principles.')).toBeVisible();
     await expect(chat.getByText('This is the plan.')).toBeVisible();
     // UAM's own prompt is in the details of the turn that it began, before the owner's.

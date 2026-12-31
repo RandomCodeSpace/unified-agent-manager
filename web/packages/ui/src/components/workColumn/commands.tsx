@@ -1,5 +1,5 @@
 import { CodeBlock, ConfirmDialog, Row } from '@nodaic/ui';
-import { CircleX, Square } from 'lucide-react';
+import { Square } from 'lucide-react';
 import { memo, useId, useRef, useState } from 'react';
 import { useApi } from '../../ApiContext';
 import { describeError, type SubagentStatus } from '../../api';
@@ -9,8 +9,8 @@ import { STATUS_WORD, useActions, useScope } from '../Subagents';
 import { Button } from '../ui/button';
 import { useConfirm } from '../ui/confirm';
 import { Tip } from '../ui/tooltip';
-import { GLYPH, Head, ROW, SECTION } from './parts';
-import { Elapsed, Runs } from './runs';
+import { Head, ROW, SECTION } from './parts';
+import { Elapsed, runMark, Runs } from './runs';
 
 const commandStatus = (c: BackgroundCommand): SubagentStatus =>
   commandRunning(c) ? 'running' : (c.status as SubagentStatus);
@@ -48,7 +48,7 @@ function ShellRow({ sessionId, c, locked }: Readonly<{ sessionId: string; c: Bac
   };
   const row = {
     size: 'small',
-    mark: status === 'failed' ? <CircleX aria-hidden="true" className={cn(GLYPH, 'text-error')} /> : undefined,
+    mark: runMark(status),
     detail: c.description ? (
       // The room at the end is the stop button's.
       <code translate="no" className={cn('block truncate font-mono', stoppable && 'mr-6')}>

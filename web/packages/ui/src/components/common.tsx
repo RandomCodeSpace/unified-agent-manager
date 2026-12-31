@@ -13,6 +13,7 @@ export {
   ProjectBadge,
   STATE_LABELS,
   Sep,
+  StateGlyph,
   StateLabel,
   SubagentIdleIcon,
   TONE_TEXT,
