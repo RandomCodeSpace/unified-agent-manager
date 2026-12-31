@@ -41,6 +41,16 @@ export function useEnds({
   const moved = useRef<Direction | null>(null);
   /** The end that waits for the reader. */
   const waiting = useRef<Direction | null>(null);
+  /** The end whose page is on its way. */
+  const coming = useRef<Direction | null>(null);
+  useLayoutEffect(() => {
+    if (request?.loading) coming.current = request.direction ?? 'older';
+    else if (coming.current) {
+      // The reader went to the newest message before it came: the next move that way reads it.
+      if (!request?.error) waiting.current = coming.current;
+      coming.current = null;
+    }
+  }, [request]);
   useLayoutEffect(() => {
     moved.current = null;
     waiting.current = null;
@@ -50,6 +60,8 @@ export function useEnds({
     const view = scroller.current;
     const isShort = !!view && view.scrollHeight < view.clientHeight * 3;
     const waits = !!after || (isShort && boundItems(items, 'newer', READ_BY_ITSELF).droppedBefore.length > 0);
+    const atNewest = !!view && view.scrollHeight - view.scrollTop - view.clientHeight < 1;
+    if (waiting.current === direction && atNewest) return;
     if (waits && moved.current !== direction) waiting.current = direction;
     else read(direction);
   };

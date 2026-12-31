@@ -3,7 +3,7 @@ import type { TextSource } from '@nodaic/ui';
 import { useContext, useMemo } from 'react';
 import { TempRootContext } from '../../lib/previewContext';
 import { WorkdirContext } from './codeBlock';
-import { withoutTemporary } from './rules';
+import { DOCUMENT, withoutTemporary } from './rules';
 
 /**
  * Markdown from a program or a person, as Nodaic draws it, with the rules of the Thread around it (`TextRules`). HTML in it
@@ -38,7 +38,7 @@ export function Markdown({
     <NdMarkdown
       text={shown}
       growing={streaming}
-      about={shown}
+      about={size === 'page' ? DOCUMENT : shown}
       rules={breaks ? BREAKS : undefined}
       compact={size !== 'page'}
       size={size ? 'large' : 'medium'}

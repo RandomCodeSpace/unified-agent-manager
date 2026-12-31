@@ -1,5 +1,5 @@
-// The blocks of a text that UAM draws itself: diagrams, shell sessions, and fences of data as a table.
-import type { MarkdownCodeBlockProps, MarkdownRules } from '@nodaic/chat/markdown';
+// The blocks of a text that UAM draws itself: diagrams, formulas, shell sessions, and fences of data as a table.
+import { Markdown, type MarkdownCodeBlockProps, type MarkdownRules } from '@nodaic/chat/markdown';
 import { ShellBlock } from '@nodaic/ui';
 import { Suspense, useMemo, useState } from 'react';
 import { cardHeight } from '../../lib/diagramHeights';
@@ -14,22 +14,26 @@ import { CodeBlock } from './codeBlock';
 
 const DiagramCard = lazyAgain(() => import('../Diagram').then((m) => ({ default: m.DiagramCard })));
 
+/** The block as written. It gets its colors when it is complete, as all code of a text. */
+const Source = ({ text, language, growing }: Readonly<MarkdownCodeBlockProps>) => (
+  <CodeBlock title={language} language={growing ? undefined : language} code={text} fit />
+);
+
 /** A diagram. Until its code is here, its room when it was drawn before, else its source. */
-function DiagramBlock({ text, growing }: Readonly<MarkdownCodeBlockProps>) {
+function DiagramBlock(block: Readonly<MarkdownCodeBlockProps>) {
+  const { text, growing } = block;
   const height = growing ? undefined : cardHeight(text);
   return (
-    <Suspense
-      fallback={height ? <div className="my-2.5" style={{ height }} /> : <CodeBlock language="mermaid" code={text} />}
-    >
+    <Suspense fallback={height ? <div className="my-2.5" style={{ height }} /> : <Source {...block} />}>
       <DiagramCard source={text} ready={!growing} />
     </Suspense>
   );
 }
 
 /** A shell session (`commandsOf`): one block, and each command has a button that copies it alone. */
-function ShellFence({ text, language, growing }: Readonly<MarkdownCodeBlockProps>) {
-  const commands = growing ? null : commandsOf(text);
-  if (!commands) return <CodeBlock language={language} code={text} fit />;
+function ShellFence(block: Readonly<MarkdownCodeBlockProps>) {
+  const commands = block.growing ? null : commandsOf(block.text);
+  if (!commands) return <Source {...block} />;
   return (
     <ShellBlock
       fit
@@ -42,11 +46,15 @@ function ShellFence({ text, language, growing }: Readonly<MarkdownCodeBlockProps
   );
 }
 
+/** A fence of math is a formula, as between `$$`. */
+const MathFence = ({ text }: Readonly<MarkdownCodeBlockProps>) => <Markdown text={`$$\n${text}\n$$`} />;
+
 /**
  * A csv, tsv or json fence that reads as rows (`fenceTable`) shows as the reply's sortable table, with the fence as
  * written one press away. Any other, and one that still grows, is its code block.
  */
-function DataFence({ language, text, growing }: Readonly<MarkdownCodeBlockProps>) {
+function DataFence(block: Readonly<MarkdownCodeBlockProps>) {
+  const { language, text, growing } = block;
   const [raw, setRaw] = useState(false);
   const data = useMemo(() => {
     const table = growing ? null : fenceTable(language, text);
@@ -66,7 +74,7 @@ function DataFence({ language, text, growing }: Readonly<MarkdownCodeBlockProps>
       rows,
     };
   }, [language, text, growing]);
-  if (!data) return <CodeBlock language={language} code={text} fit />;
+  if (!data) return <Source {...block} />;
   const toggle = (
     <Button size="xs" tone="neutral" onClick={() => setRaw(!raw)}>
       {raw ? 'Show table' : `Show ${language.toUpperCase()}`}
@@ -90,6 +98,7 @@ const Suggestion = ({ text }: Readonly<MarkdownCodeBlockProps>) => (
 
 export const textBlocks: MarkdownRules['blocks'] = {
   mermaid: DiagramBlock,
+  math: MathFence,
   sh: ShellFence,
   bash: ShellFence,
   shell: ShellFence,

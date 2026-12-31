@@ -154,7 +154,7 @@ const Row = memo(function Row({ step, agentId }: Readonly<{ step: StepEntry; age
             <IconButton
               size="tiny"
               tone="neutral"
-              label={`Actions for ${action} ${subject ?? ''}`}
+              label={`Actions for ${[action, subject].filter(Boolean).join(' ')}`}
               {...menu.button(id)}
             >
               <Ellipsis />

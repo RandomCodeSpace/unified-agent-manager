@@ -57,6 +57,8 @@ const ICONS: Record<EntryIcon, ComponentType<{ className?: string }>> = {
   warning: TriangleAlert,
   check: ListChecks,
   uam: (props) => <UamMark mono {...props} />,
+  // The mark in colour is for what UAM itself did.
+  action: UamMark,
   again: RotateCw,
   budget: Gauge,
   ship: Ship,

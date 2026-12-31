@@ -16,9 +16,11 @@ import {
   type ReactNode,
 } from 'react';
 import { sourceIds, type RowSelection } from '../lib/chart-selection';
+import { cn } from '../lib/cn';
 import {
   barColumns,
   cellStatus,
+  cellTone,
   isIdentifier,
   missing,
   magnitude,
@@ -213,6 +215,9 @@ export const DataTable = memo(function DataTable({
           // A bare mark ("✓") gets its word.
           const written = /\p{L}/u.test(String(value)) ? String(value).trim() : word;
           node = <late.StateCell state={state}>{written[0].toUpperCase() + written.slice(1)}</late.StateCell>;
+        } else {
+          const tone = cellTone(column.name, value);
+          if (tone) node = <span className={cn('font-semibold', tone)}>{node}</span>;
         }
         return { text: String(value ?? ''), node: <>{node}</> };
       }),

@@ -359,7 +359,7 @@ export function detailReducer(state: DetailState, action: DetailAction): DetailS
     const bytes = JSON.stringify(frame).length * 2;
     if (page.frames.length >= 256 || page.bytes + bytes > 2 * 1024 * 1024) {
       page = undefined;
-      pageError = 'History changed too quickly. Scroll up to retry.';
+      pageError = 'History changed too quickly. Try again.';
     } else page = { ...page, bytes: page.bytes + bytes, frames: [...page.frames, frame] };
   }
   const id = frameItemId(frame);

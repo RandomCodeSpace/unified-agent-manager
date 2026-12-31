@@ -1,6 +1,13 @@
 // What UAM knows about the words of a text, as the rules of Nodaic's Markdown: files, items of GitLab, its own name, the
 // pictures that may load, and the blocks and tables that it draws itself.
-import { MarkdownProvider, type LinkSource, type MarkdownLink, type MarkdownRules } from '@nodaic/chat/markdown';
+import {
+  MarkdownProvider,
+  type LinkSource,
+  type MarkdownLink,
+  type MarkdownPicture,
+  type MarkdownRules,
+  type MarkdownWord,
+} from '@nodaic/chat/markdown';
 import { useContext, useEffect, useMemo, type ReactNode } from 'react';
 import { useApi } from '../../ApiContext';
 import type { ApiClient } from '../../api';
@@ -74,6 +81,8 @@ const sourceOf = (about: unknown): string => {
   const text = about && typeof about === 'object' && 'text' in about ? about.text : about;
   return typeof text === 'string' ? text : '';
 };
+/** What a file or a plan is about: its words stay as they are, also the name of UAM. */
+export const DOCUMENT = { kind: 'document' };
 /** Text that a person wrote shows as written: its code and its paths are no links. */
 const isOwn = (about: unknown) => !!about && typeof about === 'object' && 'kind' in about && about.kind === 'user';
 
@@ -85,7 +94,14 @@ const replyOf = (about: unknown) =>
 /** A subagent of the reply's turn that a whole name in bold or in code means: a press shows it. */
 function agentLink(words: string, about: unknown, code: boolean, now: Facts['now']): MarkdownLink | undefined {
   const agent = namedSubagent(words, replyOf(about)?.agents ?? [], code);
-  return agent && { kind: 'link', icon: <PlaceMark id={agent.id} />, onOpen: () => now.show?.(agent.id) };
+  return (
+    agent && {
+      kind: 'link',
+      icon: <PlaceMark id={agent.id} />,
+      tip: `Open the subagent ${agent.name}`,
+      onOpen: () => now.show?.(agent.id),
+    }
+  );
 }
 
 /** The numbers of items that a reply cites, once the service said what they are: a press shows the item under the reply's turn. */
@@ -108,7 +124,14 @@ function citedNumber(sessionId: string) {
         const index = citedSpans(input, citedNumbers(refs)).find((span) => span.start === at)?.index;
         const tip = index === undefined ? '' : referenceWords(refs[index]) || refs[index].state || '';
         link =
-          index === undefined ? null : { kind: 'link', tip, onOpen: () => pickReference(sessionId, reply.id, index) };
+          index === undefined
+            ? null
+            : // As a function it is a tip that also the keyboard gets.
+              {
+                kind: 'link',
+                tip: tip ? () => tip : undefined,
+                onOpen: () => pickReference(sessionId, reply.id, index),
+              };
         return link;
       },
       watch: watchReferences,
@@ -130,7 +153,14 @@ function fileTails(about: unknown): FileTails | null {
 }
 
 /** The part of the page that gets the focus back when the preview closes. */
-const opener = () => (document.activeElement instanceof HTMLElement ? document.activeElement : undefined);
+const opener = () => {
+  const now = document.activeElement;
+  // A choice of a menu goes away with it: the name that opened the menu stays.
+  const from = now?.closest('[role="menu"]')
+    ? document.querySelector('[aria-haspopup="menu"][aria-expanded="true"]')
+    : now;
+  return from instanceof HTMLElement ? from : undefined;
+};
 const linesOf = (hash: string) => {
   const [, line, end] = /#L(\d+)(?:-L?(\d+))?$/.exec(hash) ?? [];
   return line ? `:${line}${end ? `-${end}` : ''}` : '';
@@ -166,19 +196,27 @@ function fileLinks({ api, sessionId, files, now }: Facts) {
   const folder = (path: string) => ({
     onOpen: () => now.preview?.({ folder: path, name: fileLabel(path).name, description: path }, opener()),
   });
-  /** The link of a file that is known, or that is certain enough to have the box of its link while the answer comes. */
-  const linkOf = (written: Named, tail: string | undefined, label: string | undefined, answer: FileAnswer) => {
-    const { project, matches, more, kind } = answer;
-    const path = answer.target ?? written.path;
+  /** What a file looks like in the text. */
+  const lookOf = (
+    { path, hash }: Named,
+    tail: string | undefined,
+    label: string | undefined,
+    { project, kind }: FileAnswer,
+  ) => {
     const isFolder = kind === 'directory';
-    const lines = label === undefined ? linesOf(written.hash) : '';
-    const { name } = fileLabel(path);
-    const shown = tail && tail.length <= path.length ? tail : name;
-    const look = {
+    const lines = linesOf(hash);
+    const shown = tail && tail.length <= path.length ? tail : fileLabel(path).name;
+    return {
       kind: 'file' as const,
       icon: <FileIcon path={path} folder={isFolder} className="" />,
       label: label ?? (project ? `${project.name}/` : '') + shown + (isFolder ? '/' : '') + lines,
+      tip: path + lines,
     };
+  };
+  const linkOf = (written: Named, tail: string | undefined, label: string | undefined, answer: FileAnswer) => {
+    const { project, matches, more, kind } = answer;
+    const path = answer.target ?? written.path;
+    const look = lookOf({ ...written, path }, tail, label, answer);
     if (matches)
       return {
         ...look,
@@ -191,37 +229,43 @@ function fileLinks({ api, sessionId, files, now }: Facts) {
         })),
       };
     const tip =
-      path +
-      lines +
+      look.tip +
       (answer.from_project ? "\nIn the project's folder" : '') +
       (project ? `\nIn the project ${project.name}` : '');
-    return { ...look, tip, ...(isFolder ? folder(path) : open(path, written.hash, project)) };
+    return {
+      ...look,
+      tip,
+      ...(kind === 'directory' ? folder(path) : open(path, written.hash, project)),
+    };
   };
 
   return {
-    /** `exact`: only the file at the path itself is linked. `plain`: what the words are while they lead nowhere. */
+    /**
+     * `about`: what the text belongs to. `exact`: only the file at the path itself is linked. `plain`: what the words are
+     * while they lead nowhere.
+     */
     source(
       file: Named,
       text: string,
       {
-        tails,
+        about,
         label,
         exact = false,
         plain = null,
-      }: {
-        tails: FileTails | null;
-        label?: string;
-        exact?: boolean;
-        plain?: MarkdownLink | null;
-      },
-    ): LinkSource | undefined {
+      }: { about: unknown; label?: string; exact?: boolean; plain?: MarkdownLink | null },
+    ): MarkdownLink | LinkSource | undefined {
       if (!files) return undefined;
       const { path } = file;
-      const tail = tailOf(tails, path);
-      const key = JSON.stringify([path, file.hash, text, tail, label, exact, !!plain]);
+      const reply = replyOf(about);
+      const tail = tailOf(fileTails(about), path);
+      const isCertain = !exact && certainFile(text, path);
+      const waiting = () => lookOf(file, tail, label, { kind: text.endsWith('/') ? 'directory' : 'file' });
+      // The agent can still make the files that a growing reply names: they are asked for once it is complete.
+      if (reply && typeof reply.text !== 'string') return isCertain ? waiting() : (plain ?? undefined);
+      // Each reply asks for itself: a name that was no file in one can be one in the next.
+      const key = JSON.stringify([reply?.id, path, file.hash, text, tail, label, exact, !!plain]);
       const held = sources.get(key);
       if (held) return held;
-      const isCertain = !exact && certainFile(text, path);
       let answered: FileAnswer | undefined;
       let link: MarkdownLink | undefined;
       let watching = 0;
@@ -230,7 +274,8 @@ function fileLinks({ api, sessionId, files, now }: Facts) {
       const read = () => {
         if (missing || !files.eligible(text, path)) return plain;
         const known = exact ? files.cache.exact(path) : files.cache.get(path);
-        if (known === undefined) return isCertain ? undefined : plain;
+        // Certain enough to have the box of its link while the answer comes.
+        if (known === undefined) return isCertain ? (link ??= waiting()) : plain;
         const answer = files.cache.answer(path);
         if (!known || !answer) {
           missing = watching > 0;
@@ -293,10 +338,28 @@ const gitLabLink = ({ href, ref }: GitLabPlace, label?: string): MarkdownLink =>
 const CITED_NUMBER = /[#!]?\d+/;
 
 /** The product's mark before each of its names. */
-const uamWord = { find: UAM_NAME, link: (): MarkdownLink => ({ kind: 'link', icon: <UamMark mono /> }) };
+const uamWord: MarkdownWord = {
+  find: UAM_NAME,
+  link: (_, { entry }) => (entry === DOCUMENT ? undefined : { kind: 'link', icon: <UamMark mono /> }),
+};
+
+/** A picture from another place loads when the reader asks for it, except from this server and the project's GitLab. */
+function pictureOf(address: string, gitlabHost?: string): MarkdownPicture | undefined {
+  if (/^(?:data:image\/|blob:)/i.test(address)) return { src: address };
+  if (!URL.canParse(address)) return MISSING;
+  const url = new URL(address);
+  if (url.protocol !== 'https:') return undefined;
+  const isTrusted = url.origin === window.location.origin || url.host === gitlabHost;
+  return { src: address, original: address, asks: !isTrusted };
+}
 
 /** The rules of texts outside a Thread. */
-const plainRules: MarkdownRules = { blocks: textBlocks, table: ReplyTable, words: [uamWord] };
+const plainRules: MarkdownRules = {
+  blocks: textBlocks,
+  table: ReplyTable,
+  words: [uamWord],
+  image: (address) => pictureOf(address),
+};
 
 function threadRules(facts: Facts): MarkdownRules {
   const { api, sessionId, workdir, base, tempRoots, origin, files, now } = facts;
@@ -316,7 +379,7 @@ function threadRules(facts: Facts): MarkdownRules {
       if (temporary) return links.temporary(temporary);
       const hinted = words.includes('/') ? undefined : hintPath(words, workdir ?? '');
       const file = codeFile(words, workdir, true) ?? (hinted ? { path: hinted, hash: '' } : null);
-      return file ? links.source(file, words, { tails: fileTails(entry) }) : undefined;
+      return file ? links.source(file, words, { about: entry }) : undefined;
     },
     link: (address, words, { entry }) => {
       const temporary = tempFile(address, workdir, tempRoots);
@@ -335,7 +398,7 @@ function threadRules(facts: Facts): MarkdownRules {
       if (!file) return WORDS;
       return (
         links.source(file, local, {
-          tails: fileTails(entry),
+          about: entry,
           label: ownWords(words, address, file.path),
           plain: WORDS,
         }) ?? WORDS
@@ -361,13 +424,12 @@ function threadRules(facts: Facts): MarkdownRules {
           const temporary = tempCode(path, workdir, tempRoots);
           if (temporary) return links.temporary(temporary);
           const file = codeFile(path, workdir, true);
-          return file ? links.source(file, path, { tails: fileTails(entry), exact: true }) : undefined;
+          return file ? links.source(file, path, { about: entry, exact: true }) : undefined;
         },
       },
       uamWord,
     ],
     image: (address, alt) => {
-      if (/^(?:data:image\/|blob:)/i.test(address)) return { src: address };
       if (localPath(address)) {
         const file = files && taskFile(address, workdir, base);
         if (!file) return MISSING;
@@ -379,24 +441,35 @@ function threadRules(facts: Facts): MarkdownRules {
           onOpen: () => now.preview?.({ url, name, description: file.path, image: true, file: true }, opener()),
         };
       }
-      // A picture from another place loads when the reader asks for it, except from this server and the project's GitLab.
-      const url = URL.canParse(address) ? new URL(address) : undefined;
-      if (url?.protocol !== 'https:') return undefined;
-      const isTrusted = url.origin === window.location.origin || url.host === gitlabHost;
-      return { src: address, original: address, asks: !isTrusted };
+      return pictureOf(address, gitlabHost);
     },
   };
 }
 
+/** Code, a link with the pictures in its words, and a picture */
+const PICTURES =
+  /(`+)[^]*?\1|\[((?:[^[\]\n]|!\[[^\]\n]*\]\([^)\s]+\))*)\]\(([^)\s]+)\)|!\[([^\]\n]*)\]\((\/[^)\s]+)\)/g;
+
 /**
  * A picture of the temporary folder becomes the link of its file: only a press on it asks for its access, and no picture
- * loads before that.
+ * loads before that. From the words of a link it goes in front of that link.
  */
 export function withoutTemporary(text: string, workdir: string | undefined, tempRoots: Facts['tempRoots']): string {
   if (!text.includes('](/')) return text;
-  return text.replace(/!\[([^\]\n]*)\](\((\/[^)\s]+)\))/g, (all, alt: string, link: string, address: string) => {
-    const file = tempFile(address, workdir, tempRoots);
-    return file ? `[${alt || fileLabel(file.path).name}]${link}` : all;
+  return text.replace(PICTURES, (all, code?: string, words?: string, link?: string, alt?: string, address?: string) => {
+    if (code) return all;
+    if (link !== undefined) {
+      const files: string[] = [];
+      const rest = words!.replace(PICTURES, (picture) => {
+        const file = withoutTemporary(picture, workdir, tempRoots);
+        if (file === picture) return picture;
+        files.push(file);
+        return '';
+      });
+      return files.length ? `${files.join(' ')} [${rest.trim() || link}](${link})` : all;
+    }
+    const file = tempFile(address!, workdir, tempRoots);
+    return file ? `[${alt || fileLabel(file.path).name}](${address})` : all;
   });
 }
 

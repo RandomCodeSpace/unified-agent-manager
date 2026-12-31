@@ -1,5 +1,4 @@
 import { readFile } from 'node:fs/promises';
-import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { defineConfig, transformWithOxc, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
@@ -9,7 +8,7 @@ import { nodaicStyles, readAhead } from '@nodaic/ui/vite';
 export default defineConfig({
   base: '/',
   publicDir: 'packages/ui/public',
-  plugins: [nodaicStyles(), react(), tailwindcss(), katexParser(), classicScripts(), mockAttachmentRoute()],
+  plugins: [nodaicStyles(), react(), tailwindcss(), classicScripts(), mockAttachmentRoute()],
   build: {
     outDir: '../internal/web/dist',
     emptyOutDir: true,
@@ -35,10 +34,8 @@ export default defineConfig({
             { name: 'home', test: /[\\/](?:packages[\\/]ui|node_modules)[\\/]/, tags: ['$initial'] },
             // The demo with all that it uses, or its start waits for the files below.
             { name: 'mock', test: /[\\/]ui[\\/]src[\\/]mock[\\/]/ },
-            // What Home reads ahead when it is idle. The Markdown parser names KaTeX for a function that nothing calls.
-            ...readAhead(['packages/ui/src/components/Usage.tsx', 'packages/ui/src/components/behindHome.ts'], {
-              not: /[\\/]katex[\\/]/,
-            }),
+            // What Home reads ahead when it is idle.
+            ...readAhead(['packages/ui/src/components/Usage.tsx', 'packages/ui/src/components/behindHome.ts']),
             // On demand: what each chart needs in one file. The chart types and the parts that only some charts have stay apart.
             {
               name: 'echarts',
@@ -50,22 +47,6 @@ export default defineConfig({
     },
   },
 });
-
-/**
- * rehype-katex parses each formula's HTML with hast-util-from-html-isomorphic, whose browser build sets it as a
- * template's innerHTML: every style attribute in it then breaks the service's style-src policy, one console error
- * each. Its default build, which Node and the DOM tests load, parses in script (parse5) into the same tree; React then
- * applies the styles through the CSSOM, which the policy allows.
- */
-function katexParser(): Plugin {
-  return {
-    name: 'uam-katex-parser',
-    enforce: 'pre',
-    resolveId(source, importer) {
-      if (source === 'hast-util-from-html-isomorphic' && importer) return createRequire(importer).resolve(source);
-    },
-  };
-}
 
 // Theme must run before first paint. The service worker needs a stable URL at the site root.
 // Compile both as standalone scripts, without the module runtime or a dependency on the app.

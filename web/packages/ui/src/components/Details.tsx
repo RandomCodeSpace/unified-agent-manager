@@ -21,7 +21,6 @@ import {
   type DetailAction,
   type DetailState,
 } from '../lib/detail-state';
-import { describeError } from '../api';
 import { itemCursor } from '../lib/historyWindow';
 import { EditDiffCache } from '../lib/edit-diff-cache';
 import { openEventStream } from '../lib/eventStream';
@@ -505,29 +504,6 @@ export function BodyNotice({ body, retry }: Readonly<{ body?: BodyState; retry?:
       {loadingText(body.status, connectionLost)}
     </p>
   );
-}
-export function useBodyCopy(item: Item, copy: (text: string) => void) {
-  const context = useContext(Details);
-  const [error, setError] = useState('');
-  const alive = useRef(true);
-  useEffect(() => {
-    alive.current = true;
-    return () => {
-      alive.current = false;
-    };
-  }, []);
-  const run = (field: 'input' | 'output' | 'text') => {
-    setError('');
-    void (context?.read(item) ?? Promise.resolve(item))
-      .then((body) => {
-        if (alive.current) copy(field === 'text' ? (body.text ?? '') : (body.tool?.[field] ?? ''));
-      })
-      .catch((reason) => {
-        if (alive.current && !(reason instanceof DOMException && reason.name === 'AbortError'))
-          setError(describeError(reason));
-      });
-  };
-  return { copyBody: run, copyError: error };
 }
 export function useDetailAgent(id: string, open: boolean) {
   const context = useContext(Details);

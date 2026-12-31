@@ -108,8 +108,6 @@ function jsonTable(source: string): FenceTable | null {
   };
 }
 
-export const TABLE_FENCES: ReadonlySet<string> = new Set(['csv', 'tsv', 'json']);
-
 export function fenceTable(language: string, source: string): FenceTable | null {
   if (source.length > MAX_SOURCE) return null;
   if (language === 'json') return jsonTable(source);

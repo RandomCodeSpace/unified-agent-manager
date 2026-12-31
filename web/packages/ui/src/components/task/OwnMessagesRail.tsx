@@ -10,6 +10,12 @@ import type { TaskHistory } from './useTaskHistory';
 
 const Rail = memo(MessageRail);
 
+/**
+ * Beside this list, the rail shows only from 56rem on. Its marks stand in the side of the text, so that 36rem are enough
+ * for a pointer, as in the other `Conversation` of Nodaic: from there on, its place counts as wide.
+ */
+const PLACE = 'pointer-fine:left-auto pointer-fine:w-[max(100%,min(56rem,(100%-36rem)*9999))]';
+
 /** "16:42", "yesterday 16:42", "28 Sep 16:42", in the browser's locale. */
 function sentAt(iso: string, now = new Date()): string {
   const at = new Date(iso);
@@ -96,6 +102,7 @@ export function OwnMessagesRail({
   });
   return (
     <Rail
+      className={PLACE}
       messages={messages}
       view={view}
       list={list}

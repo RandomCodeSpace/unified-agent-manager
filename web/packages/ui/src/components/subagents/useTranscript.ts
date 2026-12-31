@@ -159,15 +159,19 @@ export function useTranscript({
   useEffect(() => {
     if (returning && isIdle) readOn();
   }, [returning, isIdle, items]);
-  // A finished one opens at its top the first time, a running one at its end.
+  // A running one opens at its end, a finished one at its top: the first time, and when its place is not here any more.
   const opens = useEffectEvent(() => {
-    if (!live && !places.has(memory)) conversation.current?.toStart();
+    const place = places.get(memory);
+    if (place === undefined ? live : !place || items.some((item) => item.id === place)) return;
+    if (live) conversation.current?.toEnd();
+    else conversation.current?.toStart();
   });
   const keepPlace = useEffectEvent(() => {
     if (ready || returning) places.set(memory, returning ?? conversation.current?.place() ?? '');
   });
   useLayoutEffect(() => {
-    if (ready) opens();
+    // After the commit and before the paint: the list draws at once where it goes.
+    if (ready) queueMicrotask(() => opens());
   }, [ready]);
   useLayoutEffect(() => () => keepPlace(), []);
 

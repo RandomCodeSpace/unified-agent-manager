@@ -52,14 +52,21 @@ function DetailOf({ id, source }: Readonly<{ id: string; source: EntrySource }>)
     case 'asked':
       return <QuestionDetail asked={source.asked} />;
     case 'words':
+      if (!source.text) return null;
       if (source.code) return <CodeBlock title={source.code} code={source.text} />;
+      if (source.plain) return <Exact text={source.text} />;
       return <Markdown text={source.text} />;
     case 'thread':
       return <ChildCard thread={source.thread} />;
     case 'agent':
       return <SubagentChip subagents={[source.agent]} calls={1} reply={source.agent.id} />;
     case 'part':
-      return <TurnDetail id={id} view={source.view} timing={source.view.turn.timing} inner />;
+      return (
+        <>
+          {source.head && <DetailOf id={id} source={source.head} />}
+          <TurnDetail id={id} view={source.view} timing={source.view.turn.timing} inner />
+        </>
+      );
     case 'turn': {
       const { block, views, ending } = source;
       const { away, timing } = block;
@@ -68,7 +75,7 @@ function DetailOf({ id, source }: Readonly<{ id: string; source: EntrySource }>)
         return <TurnDetail id={id} view={view} timing={timing} failure={ending?.detail} />;
       return (
         <Facts>
-          {ending?.detail && <p className="break-words whitespace-pre-wrap">{ending.detail}</p>}
+          {ending?.detail && <Exact text={ending.detail} />}
           {!block.runs && timing?.output_tokens ? <TurnWaybill timing={timing} /> : null}
           {away.length > 0 && <p>{`${plural(away.length, 'more turn')} not loaded yet.`}</p>}
         </Facts>
@@ -79,6 +86,8 @@ function DetailOf({ id, source }: Readonly<{ id: string; source: EntrySource }>)
   }
 }
 
+/** Words that are no Markdown. */
+const Exact = ({ text }: Readonly<{ text: string }>) => <p className="break-words whitespace-pre-wrap">{text}</p>;
 const Facts = ({ children }: Readonly<{ children: ReactNode }>) => (
   <div data-turn-details="" className="flex flex-col gap-2 text-caption text-muted empty:hidden">
     {children}
@@ -121,7 +130,7 @@ function TurnDetail({
   const asideTurn = asideTurnOf(view);
   return (
     <Facts>
-      {failure && <p className="break-words whitespace-pre-wrap">{failure}</p>}
+      {failure && <Exact text={failure} />}
       <TurnFacts
         timing={working ? undefined : timing}
         at={working || inner ? undefined : (turn.timing?.ended_at ?? end?.at)}

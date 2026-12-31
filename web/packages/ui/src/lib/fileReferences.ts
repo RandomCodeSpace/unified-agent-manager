@@ -374,9 +374,10 @@ export class FileReferences {
     // One request for exact paths at a time. It is short, and its answers keep, so scrolling on does not stop it.
     if (!this.active || this.controller) return;
     const paths: string[] = [];
-    for (const path of this.wanted.keys()) {
+    for (const [path, { search }] of this.wanted) {
       if (this.attempted.has(path)) continue;
-      if (this.cache.fresh(path) || this.names.has(path)) {
+      const isNoFile = !search && this.cache.exact(path) === null;
+      if (isNoFile || this.cache.fresh(path) || this.names.has(path)) {
         this.attempted.add(path);
         continue;
       }

@@ -11,7 +11,7 @@ import { callProduct } from './tools.ts';
 import { earlyEnd, gitLabCallsFor, turnChangeFor, type StepContext, type TurnChange } from './turns.ts';
 
 /** Whether a call's product stands in the answer in its own card (`CallProduct`). */
-export const ownsProduct = (item: Item) => callProduct(item) === 'chart' || callProduct(item) === 'artifact';
+const ownsProduct = (item: Item) => ['chart', 'artifact'].includes(callProduct(item) ?? '');
 
 /** What all turns of a conversation are told. */
 export interface Shared {
@@ -146,8 +146,8 @@ export const viewOf = kept(
       noReply: !agentId && !turn.open && !lastReply && !final && !spawned.some((s) => s.status === 'running'),
       working,
       early: working ? undefined : earlyEnd(turn.timing, told.ending),
-      /** Something of it stands in the conversation. */
-      stands: entries.some((entry) => promoted(entry, steps, ownsProduct)),
+      /** What of it stands in the conversation. */
+      stands: entries.filter((entry) => promoted(entry, steps, ownsProduct)),
     };
   },
 );

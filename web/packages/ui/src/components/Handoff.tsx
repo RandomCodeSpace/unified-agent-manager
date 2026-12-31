@@ -89,7 +89,6 @@ export function InterruptedCard({
   /** When it ran again: the card then stands for the request that did it. */
   ranAgain?: string;
   className?: string;
-  'data-history-anchor'?: string;
   /** Both absent where the Thread takes no message (read-only). */
   onRunAgain?: () => Promise<unknown>;
   onAskAgain?: () => Promise<unknown>;

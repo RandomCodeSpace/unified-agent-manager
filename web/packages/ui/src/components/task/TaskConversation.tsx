@@ -208,7 +208,6 @@ function Messages({
             sentence,
             retry: waits ? undefined : retry,
             detail: failureDetail || undefined,
-            alert: !retry,
           }
         : interrupted
           ? { word: 'Interrupted', sentence }
@@ -321,6 +320,11 @@ function Messages({
   return (
     <LivePlace value={place}>
       <SaysLive now={step} />
+      {failed && !retry && (
+        <p role="alert" className="sr-only">
+          {sentence}
+        </p>
+      )}
       <Transcript
         control={history.conversation}
         scroller={scrollerRef}
@@ -368,7 +372,7 @@ function Messages({
           )
         }
         onAtEndChange={history.onAtEndChange}
-        onLatest={session.history_after ? history.scrollToBottom : undefined}
+        onLatest={history.scrollToBottom}
         rail={!historyLoading && <OwnMessagesRail session={session} view={scrollerRef} history={history} />}
         seeking={history.seeking ? 'Loading earlier messages…' : undefined}
       />

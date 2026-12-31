@@ -206,7 +206,7 @@ export const CallProduct = memo(function CallProduct({
   className?: string;
 }) {
   return (
-    <div data-history-anchor={item.id} className={className}>
+    <div className={className}>
       {isChartCall(item) && sessionId ? (
         <Suspense
           fallback={

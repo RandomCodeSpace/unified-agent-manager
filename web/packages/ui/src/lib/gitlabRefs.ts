@@ -35,7 +35,6 @@ const OUTPUT_LIMIT = 64 << 10;
 
 /** The service's reference for an item: `mr:2`, `epic:3:group/sub`. */
 export const refKey = (r: GitLabRef) => [r.kind, r.id, r.group ?? r.project].filter(Boolean).join(':');
-export const sameRef = (a?: GitLabRef | null, b?: GitLabRef | null) => !!a && !!b && refKey(a) === refKey(b);
 
 /** A service reference back to a ref; undefined for anything else. */
 export function parseRefKey(key: string): GitLabRef | undefined {

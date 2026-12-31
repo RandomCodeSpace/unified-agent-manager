@@ -3,14 +3,14 @@ import type { StepEntry } from '@nodaic/chat/next';
 import { toast, type ItemAction } from '@nodaic/ui';
 import { ArrowUpRight, Copy, ExternalLink, FileDiff, FileText, GitBranch, Pencil, RotateCcw } from 'lucide-react';
 import { useContext } from 'react';
-import { describeError, type Item } from '../../api';
+import { describeError, type Item, type TurnTiming } from '../../api';
 import { copyText } from '../../lib/clipboard';
 import { nameTails, tailOf } from '../../lib/filePaths';
 import { filesOf, namedFile } from '../../lib/fileReferences';
 import { CUT } from '../../lib/heldText';
 import { readableInput, toolKind } from '../../lib/transcript';
 import type { BranchReply } from '../../lib/transcript/turns';
-import { SHOW_FILES, blockFiles, type ConversationEntry } from '../../state/entries';
+import { SHOW_FILES, blockFiles, changesOf, type ConversationEntry } from '../../state/entries';
 import type { EntrySource } from '../../state/entryNews';
 import { WorkdirContext, useOpenFile } from '../common';
 import { useBodyRead } from '../Details';
@@ -18,6 +18,7 @@ import { useActions } from '../Subagents';
 import { useTaskActions } from '../taskActions';
 
 type Entry = ConversationEntry | StepEntry;
+const NOTHING = 'There is nothing to copy.';
 
 export interface OwnerActions {
   /** Branch the exact owner message at the final reply's stable foot. */
@@ -30,11 +31,25 @@ export interface OwnerActions {
   editBlocked?: string;
 }
 
-/** The changes of a turn that its own record has, when that is the turn whose menu this is. */
-const ownChanges = ({ block, views, said }: Extract<EntrySource, { kind: 'turn' }>) => {
-  const { changed } = blockFiles(block, views);
-  return changed?.changes && changed === said.turn.end?.timing ? changed : undefined;
-};
+/** The turn whose menu this is, and the files that its line tells of: of the line of a block, or of one turn in its steps. */
+function turnOf(of: Extract<EntrySource, { kind: 'turn' | 'part' }>) {
+  const { turn } = of.kind === 'turn' ? of.said : of.view;
+  const files =
+    of.kind === 'turn' ? blockFiles(of.block, of.views) : blockFiles({ turns: [of.view.turn], away: [] }, [of.view]);
+  return { ...turn, ...files };
+}
+
+/** What came from another agent opens it, and what somebody wrote can be copied. */
+const wordsActions = ({ thread, agent, url, text }: Extract<EntrySource, { kind: 'words' }>): ItemAction[] => [
+  ...(thread
+    ? [{ value: 'thread', label: 'Open the thread', icon: <ArrowUpRight />, inRow: true, movesFocus: true }]
+    : []),
+  ...(agent
+    ? [{ value: 'agent', label: 'Open the subagent', icon: <ArrowUpRight />, inRow: true, movesFocus: true }]
+    : []),
+  ...(url ? [{ value: 'url', label: 'Open in GitLab', icon: <ExternalLink />, inRow: true, href: url }] : []),
+  ...(text ? [{ value: 'text', label: 'Copy text', icon: <Copy />, copies: text }] : []),
+];
 
 /**
  * The actions of each entry, and what a press on one of them does. `elementOf` finds an entry in the page: what a press
@@ -52,7 +67,7 @@ export function useEntryActions({
   source: (id: string) => EntrySource | undefined;
   elementOf: (id: string, part?: string) => HTMLElement | null;
   /** Opens the changes that the turn's record has. */
-  onTurnChanges: (of: Extract<EntrySource, { kind: 'turn' }>, id: string) => void;
+  onTurnChanges: (of: TurnTiming, id: string) => void;
 }) {
   const read = useBodyRead();
   const { open: openFile } = useOpenFile();
@@ -66,7 +81,8 @@ export function useEntryActions({
       const text = of((await read?.(item)) ?? item) ?? '';
       // The service answers with the shortened copy when it cannot read the record.
       if (text.endsWith(CUT)) throw new Error('The full message could not be read.');
-      await copyText(text);
+      if (!(await copyText(text))) throw new Error('The browser did not permit the copy.');
+      toast({ title: 'Copied' });
     } catch (fault) {
       if (!(fault instanceof DOMException && fault.name === 'AbortError')) toast({ title: describeError(fault) });
     }
@@ -76,10 +92,10 @@ export function useEntryActions({
     value,
     label,
     icon: <Copy />,
-    ...(there ? (text && !item.clipped ? { copies: text } : {}) : { off: 'There is nothing to copy.' }),
+    ...(there ? (text && !item.clipped ? { copies: text } : {}) : { off: NOTHING }),
   });
 
-  const actions = (entry: Entry): ItemAction[] => {
+  const actionsOf = (entry: Entry): ItemAction[] => {
     const of = source(entry.id);
     switch (of?.kind) {
       case 'message': {
@@ -100,19 +116,23 @@ export function useEntryActions({
             : []),
         ];
       }
-      case 'turn': {
-        const { end, lastReply } = of.said.turn;
-        if (!end) return [];
-        const own = ownChanges(of);
-        const { edits } = blockFiles(of.block, of.views);
+      case 'turn':
+      case 'part': {
+        const { end, lastReply, edits, changed } = turnOf(of);
+        const head = of.kind === 'part' && of.head?.kind === 'words' ? wordsActions(of.head) : [];
+        if (!end) return head;
+        // The changes that its own record has.
+        const own = changesOf(changed) && changed === end.timing;
         return [
+          ...head,
           ...(lastReply?.text
             ? [{ ...copies(lastReply, 'copy', 'Copy message', lastReply.text, true), inRow: true } as ItemAction]
             : []),
           ...(own
             ? [{ value: 'changes', label: "This turn's changes", icon: <FileDiff />, movesFocus: true, group: true }]
             : []),
-          ...(own && edits?.onOpen
+          // The files in the line of a block open by themselves; in the step of one turn they are only words.
+          ...((own || of.kind === 'part') && edits?.onOpen
             ? [{ value: 'edits', label: 'Show these files in Changes', icon: <FileDiff />, movesFocus: true }]
             : []),
           ...(end.userItemId && onBranch
@@ -152,23 +172,24 @@ export function useEntryActions({
       case 'thought':
         return [copies(of.item, 'copy', 'Copy thinking', of.item.partial ? undefined : of.item.text, true)];
       case 'words':
-        return [
-          ...(of.thread
-            ? [{ value: 'thread', label: 'Open the thread', icon: <ArrowUpRight />, inRow: true, movesFocus: true }]
-            : []),
-          ...(of.agent
-            ? [{ value: 'agent', label: 'Open the subagent', icon: <ArrowUpRight />, inRow: true, movesFocus: true }]
-            : []),
-          ...(of.url
-            ? [{ value: 'url', label: 'Open in GitLab', icon: <ExternalLink />, inRow: true, href: of.url }]
-            : []),
-          ...(of.text ? [{ value: 'copy', label: 'Copy text', icon: <Copy />, copies: of.text }] : []),
-        ];
+        return wordsActions(of);
       default:
         return [];
     }
   };
 
+  /** Nodaic opens the menu of each step and of each turn: one without actions of its own copies its words. */
+  const actions = (entry: Entry): ItemAction[] => {
+    const all = actionsOf(entry);
+    if (all.length || (entry.kind !== 'step' && entry.kind !== 'turn')) return all;
+    const words = entry.kind === 'step' && [entry.action, entry.subject, entry.result].filter(Boolean).join(' ');
+    return [{ value: 'copy', label: 'Copy text', icon: <Copy />, ...(words ? { copies: words } : { off: NOTHING }) }];
+  };
+
+  const openOf = ({ thread, agent }: Extract<EntrySource, { kind: 'words' }>, action: string) => {
+    if (action === 'thread' && thread) select(thread);
+    if (action === 'agent' && agent) show?.(agent);
+  };
   const onAction = (action: string, entry: Entry) => {
     const { id } = entry;
     const of = source(id);
@@ -183,18 +204,19 @@ export function useEntryActions({
         if (action === 'copy') void copyOf(of.item, (item) => item.text);
         if (action === 'edit') onEdit?.(id, elementOf(id));
         return;
-      case 'turn': {
-        const { edits, changed } = blockFiles(of.block, of.views);
-        const { end, lastReply } = of.said.turn;
+      case 'turn':
+      case 'part': {
+        const { end, lastReply, edits, changed } = turnOf(of);
         const openEdits = () => edits?.onOpen?.({ files: edits.files, latest: edits.latest });
         if (action === SHOW_FILES)
-          if (changed?.changes?.status === 'available') onTurnChanges(of, id);
+          if (changed && changesOf(changed)?.status === 'available') onTurnChanges(changed, id);
           else openEdits();
-        if (action === 'changes') onTurnChanges(of, id);
+        if (action === 'changes' && changed) onTurnChanges(changed, id);
         if (action === 'edits') openEdits();
         if (action === 'copy' && lastReply) void copyOf(lastReply, (item) => item.text);
         if (action === 'branch' && end) onBranch?.(end.userItemId, elementOf(id));
         if (action === 'rewind' && end) onRewind?.(end.userItemId, elementOf(id));
+        if (of.kind === 'part' && of.head?.kind === 'words') openOf(of.head, action);
         return;
       }
       case 'call':
@@ -207,8 +229,7 @@ export function useEntryActions({
         if (action === 'copy') void copyOf(of.item, (item) => item.text);
         return;
       case 'words':
-        if (action === 'thread' && of.thread) select(of.thread);
-        if (action === 'agent' && of.agent) show?.(of.agent);
+        openOf(of, action);
     }
   };
   return { actions, onAction };

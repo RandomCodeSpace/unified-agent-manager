@@ -17,6 +17,7 @@ import {
   type TimelineRow,
 } from '../lib/transcript/timeline.ts';
 import { firstLine } from '../lib/transcript/tools.ts';
+import { isUamCall } from '../lib/transcript/uamCalls.ts';
 import { namedFile } from '../lib/fileReferences.ts';
 import { firstRun, waitedWords, workFrom, workOf, type Work } from '../lib/transcript/work.ts';
 import type { TurnView } from '../lib/transcript/views.ts';
@@ -80,7 +81,7 @@ export function stepMaker(told: Told, sources: Map<string, EntrySource>) {
     return stepOf(
       item.id,
       {
-        icon: words.uam ? icons.uam : icons[words.icon],
+        icon: icons[isUamCall(item.tool) ? 'action' : words.uam ? 'uam' : words.icon],
         ...wordsOf(words, namedFile(item, workdir)),
         wrote: WRITES.includes(words.icon) || undefined,
         state: state === 'lost' ? 'stopped' : state === 'done' ? undefined : state,
@@ -99,21 +100,27 @@ export function stepMaker(told: Told, sources: Map<string, EntrySource>) {
   };
   /** A request that was decided, or a question that has its answer. */
   const decided = (interaction: Interaction, item?: Item): TimedStep => {
-    const { word, tone } = approvalMark(interaction);
+    const { word, full, tone } = approvalMark(interaction);
     const detail = askedFor(interaction);
     const { time, decided_at = time } = interaction;
     const { work, waited } = item ? workOf(item, [interaction]) : { work: { at: Date.parse(decided_at) }, waited: 0 };
-    return stepOf(item?.id ?? interaction.id, {
-      icon:
-        interaction.kind === 'question'
-          ? icons.question
-          : icons[tone === 'ok' ? 'allowed' : tone === 'denied' ? 'denied' : 'lapsed'],
-      action: interaction.title,
-      subject: detail || undefined,
-      result: joined([word, waitedWords(waited)]),
-      since: item?.time ?? time,
-      ...work,
-    });
+    return stepOf(
+      item?.id ?? interaction.id,
+      {
+        icon:
+          interaction.kind === 'question'
+            ? icons.question
+            : icons[tone === 'ok' ? 'allowed' : tone === 'denied' ? 'denied' : 'lapsed'],
+        action: interaction.title,
+        subject: detail || undefined,
+        result: joined([word, waitedWords(waited)]),
+        since: item?.time ?? time,
+        ...work,
+        opens: true,
+      },
+      // What was chosen, whole: the line has only its outcome.
+      { kind: 'words', text: full, plain: true },
+    );
   };
   const agentStep = (item: Item, agent: Subagent): TimedStep => {
     const { status, since, work, error } = firstRun(item, agent);

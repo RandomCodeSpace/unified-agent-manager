@@ -34,7 +34,6 @@ import type { Conversation as Facts } from '../lib/transcript/conversation';
 import {
   SHOW_ASIDES,
   SHOW_WHOLE,
-  blockFiles,
   conversationEntries,
   type ConversationEntry,
   type EntryFacts,
@@ -101,7 +100,7 @@ interface Props
   control?: Ref<TranscriptControl>;
   /** The box that scrolls. */
   scroller?: Ref<HTMLElement>;
-  /** The newest items are not loaded: this loads them and goes there. */
+  /** Goes to the newest item in place of the list, for example because it is not loaded. */
   onLatest?: () => void;
   /** The marks of the owner's messages, beside the conversation. */
   rail?: ReactNode;
@@ -112,6 +111,8 @@ interface Props
 type Slot = 'start' | 'end';
 const Slots = createContext<Partial<Record<Slot, ReactNode>>>({});
 const Slotted = ({ of }: Readonly<{ of: Slot }>) => use(Slots)[of];
+/** The reader is at the end while less than this is below the view. */
+const END_SLACK = 32;
 /** The parts before and after the entries change with each frame. For the list they stay the same, so it is not made again. */
 const START = <Slotted of="start" />;
 const END = <Slotted of="end" />;
@@ -212,7 +213,8 @@ export function Transcript({
   const wrapper = useRef<HTMLDivElement>(null);
   const list = useRef<ConversationControl>(null);
   const scrollBox = () => wrapper.current?.querySelector('section') ?? null;
-  useImperativeHandle(scroller, scrollBox as () => HTMLElement);
+  // One time: with each new render it would be empty for a moment, while what is beside the conversation asks for it.
+  useImperativeHandle(scroller, () => wrapper.current!.querySelector('section')!, []);
 
   const [atEnd, setAtEnd] = useState(true);
   const { whole, show: showWhole } = useWhole(items);
@@ -281,10 +283,8 @@ export function Transcript({
     onRewind: agentId ? undefined : onRewind,
     onEdit: agentId ? undefined : onEdit,
     editBlocked,
-    onTurnChanges: (of, id) => {
-      const timing = blockFiles(of.block, of.views).changed;
-      if (timing) setChanges({ timing, generation: readerGeneration, open: true, anchor: elementOf(id, 'files') });
-    },
+    onTurnChanges: (timing, id) =>
+      setChanges({ timing, generation: readerGeneration, open: true, anchor: elementOf(id, 'files') }),
   });
   const press = (action: string, entry: ConversationEntry | StepEntry) => {
     const { id } = entry;
@@ -345,7 +345,7 @@ export function Transcript({
     },
     place: () => {
       const box = scrollBox();
-      if (!box || atEnd) return undefined;
+      if (!box || box.scrollHeight - box.scrollTop - box.clientHeight < END_SLACK) return undefined;
       const { top } = box.getBoundingClientRect();
       const first = [...box.querySelectorAll<HTMLElement>('[data-id]')].find(
         (one) => one.getBoundingClientRect().bottom > top,

@@ -266,6 +266,12 @@ export function useTaskHistory({
     else places.delete(session.id);
   });
   useLayoutEffect(() => () => keepPlace(), [session.id]);
+  // Nodaic keeps a place once the reader rests there. Who left while the page still moved comes back to the message.
+  const comeBack = useEffectEvent(() => {
+    const place = places.get(session.id);
+    if (place && !seeking && !target && conversation.current && !conversation.current.place()) goBack(place, true);
+  });
+  useLayoutEffect(() => queueMicrotask(() => comeBack()), [session.id]);
 
   /**
    * Goes to the call that started a subagent, or to any other item: it stands in the conversation, or in the steps of its
