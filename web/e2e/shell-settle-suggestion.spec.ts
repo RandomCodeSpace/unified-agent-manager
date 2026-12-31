@@ -108,6 +108,9 @@ test('a stored "done" verdict marks the Thread Can settle after a restart; a new
 
     // Acting on it is the row's existing Settle.
     await suggestedSettle.click();
+    // Its place says so, with Undo, until some time after the pointer has left the list.
+    await expect(rows.getByRole('button', { name: /^Undo/ })).toBeVisible();
+    await freshPointer(page);
     await expect(rows.getByRole('button', { name: /First note/ })).toHaveCount(0);
     await expect(rows.getByRole('button', { name: rowName({ title: 'Second note', state: 'Finished' }) })).toHaveCount(
       1,

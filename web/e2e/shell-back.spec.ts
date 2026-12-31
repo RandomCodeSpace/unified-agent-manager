@@ -125,6 +125,7 @@ test('on a phone Back goes from Home to the Thread before it, closes a sheet the
 
     // A reload closes the sheet, and its entry goes too.
     await onEntry(page, 0);
+    await freshTap();
     await openProjects(page);
     await page.reload();
     await expect(list).toBeVisible();
