@@ -56,7 +56,9 @@ describe('Home', () => {
     const { user } = renderApp('#task=t10');
     await openHome(user);
     const view = () => {
-      const [list, ...more] = onScreen('nav[aria-label="Threads"] ul[aria-label]');
+      const [list, ...more] = onScreen(
+        'nav[aria-label="Threads"] ul:is([aria-label$="threads"], [aria-label="Results"])',
+      );
       expect(more.filter((other) => !list.contains(other))).toEqual([]);
       return list.parentElement!;
     };
@@ -67,19 +69,20 @@ describe('Home', () => {
     };
     scroll(home, 120);
     await user.click(taskRow('t2')!);
-    await waitFor(() => expect(home.closest('[inert][aria-hidden="true"]')).not.toBeNull());
+    await waitFor(() => expect(home.closest('[data-behind][aria-hidden="true"]')).not.toBeNull());
     const beside = view();
     expect(beside.scrollTop).toBe(120);
-    scroll(beside, 60);
+    // Further down: here a list has no height, so a way up is for it a list that became short.
+    scroll(beside, 180);
     await openHome(user);
     expect(view()).toBe(home);
-    expect(home.scrollTop).toBe(60);
+    expect(home.scrollTop).toBe(180);
     const field = screen.getByRole('searchbox', { name: 'Search threads' });
     await user.type(field, 'dot');
     expect(view().scrollTop).toBe(0);
     // What was typed is for one visit.
     await user.click(taskRow('t6')!);
-    await waitFor(() => expect(field.closest('[inert]')).not.toBeNull());
+    await waitFor(() => expect(field.closest('[data-behind]')).not.toBeNull());
     await openHome(user);
     expect(field).toHaveProperty('value', '');
     expect(title()).toBe('All threads 20');

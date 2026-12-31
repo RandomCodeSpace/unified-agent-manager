@@ -13,6 +13,7 @@ import {
   type KeyboardEvent,
   type RefObject,
 } from 'react';
+import { inReach } from '../lib/behind';
 import { cn } from '../lib/cn';
 import { usePage } from '../lib/page';
 import { plural } from '../lib/plural';
@@ -224,7 +225,7 @@ export const Home = memo(function Home({
     type('');
     if (!searchOpen) return;
     onSearchChange(false);
-    requestAnimationFrame(() => document.getElementById(rail ? 'search-rail' : 'search-threads')?.focus());
+    requestAnimationFrame(() => inReach(rail ? 'search-rail' : 'search-threads')?.focus());
   };
   const open = (id: string) => {
     const project = search?.projectOf(id);

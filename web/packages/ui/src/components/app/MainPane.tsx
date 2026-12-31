@@ -3,7 +3,6 @@ import { Heading } from '@nodaic/ui';
 // that could not load, and the skeleton. Home, which also says that a thread is gone, has a place of its own
 // (components/Home.tsx).
 import { memo, Suspense, useContext, type ReactNode, type RefObject } from 'react';
-import { cn } from '../../lib/cn';
 import { CoveredContext } from '../../lib/covered';
 import { usePage } from '../../lib/page';
 import { PaneContext, usePane } from '../../lib/shownPane';
@@ -43,12 +42,7 @@ function Place({ children }: Readonly<{ children: ReactNode }>) {
   const own = usePane((pane) => pane.own);
   const covered = usePane((pane) => pane.covered);
   return (
-    <WorkspacePane
-      className={cn('flex min-h-0 flex-1 flex-col', covered && '[content-visibility:hidden]')}
-      stale={stale}
-      own={own}
-      covered={covered}
-    >
+    <WorkspacePane className="flex min-h-0 flex-1 flex-col" stale={stale} own={own} covered={covered}>
       <CoveredContext.Provider value={covered}>{children}</CoveredContext.Provider>
     </WorkspacePane>
   );

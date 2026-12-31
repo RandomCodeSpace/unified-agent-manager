@@ -1,4 +1,5 @@
 import { Component, createRef, type ReactNode, type RefObject } from 'react';
+import { isBehind } from '../lib/behind';
 import { bandHeight, retainBands, windowEdges, type HistoryBand } from '../lib/historyBands';
 
 /** Without CSS scroll anchoring (WebKit), rows settling above the view after a commit push it. */
@@ -71,14 +72,14 @@ function anchorNode(el: HTMLElement, anchor: Anchor): HTMLElement | null {
 export function historyRow(root: HTMLElement, id: string): HTMLElement | null {
   const itemId = CSS.escape(`item-${id}`);
   const exact = root.querySelector<HTMLElement>(`[data-history-anchor="${CSS.escape(id)}"], #${itemId}`);
-  return exact && !exact.closest('[inert]') ? exact : groupRow(root, id);
+  return exact && !isBehind(exact) ? exact : groupRow(root, id);
 }
 
 /** The innermost one: in the open details of a block that is the head of the item's own turn. */
 function groupRow(root: HTMLElement, id: string): HTMLElement | null {
   return (
     [...root.querySelectorAll<HTMLElement>('[data-history-items]')]
-      .filter((node) => groupIds(node).includes(id) && !node.closest('[inert]'))
+      .filter((node) => groupIds(node).includes(id) && !isBehind(node))
       .at(-1) ?? null
   );
 }
@@ -99,7 +100,7 @@ export function placeOf(view: HTMLElement): Place | undefined {
       node.dataset.historyItems === undefined
         ? (node.dataset.historyAnchor ?? node.id.slice(5))
         : groupIds(node).at(-1);
-    if (!id || !rect.height || node.closest('[inert]')) continue;
+    if (!id || !rect.height || isBehind(node)) continue;
     place = { id, offset: rect.top - top };
     if (rect.bottom > top) break;
   }
@@ -202,7 +203,7 @@ export class HistoryAnchor extends Component<Props, Record<string, never>, Ancho
     const previousIds = new Set(previous.itemIds);
     const candidate = (row: HTMLElement) => {
       const rect = row.getBoundingClientRect();
-      if (row.closest('[inert]') || rect.bottom <= viewport.top || rect.top >= viewport.bottom) return false;
+      if (isBehind(row) || rect.bottom <= viewport.top || rect.top >= viewport.bottom) return false;
       if (!active) return true;
       if (row.dataset.historyItems === undefined) {
         const id = row.dataset.historyAnchor ?? row.id.slice(5);

@@ -61,6 +61,4 @@ export function joinedWords(el: Element): string[] {
 
 /** What is on the screen, and not in a list or a thread that stays ready behind another one. */
 export const onScreen = (selector: string, root: ParentNode = document) =>
-  [...root.querySelectorAll<HTMLElement>(selector)].filter(
-    (el) => !el.closest('[class~="[content-visibility:hidden]"]'),
-  );
+  [...root.querySelectorAll<HTMLElement>(selector)].filter((el) => !el.closest('[data-behind]'));

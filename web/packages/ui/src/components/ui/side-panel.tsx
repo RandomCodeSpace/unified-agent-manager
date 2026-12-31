@@ -10,6 +10,7 @@ import {
   type ReactNode,
   type RefObject,
 } from 'react';
+import { isBehind } from '../../lib/behind';
 import { cn } from '../../lib/cn';
 import { PlaceContext, markPlace, type PanelPlace } from '../../lib/threadPanel';
 import { restoreScroll } from '../../lib/restoreScroll';
@@ -65,7 +66,7 @@ export function useKeptLog(log: RefObject<HTMLElement | null>) {
 
 /** Whether the keyboard has no place: nothing is focused, or what is cannot be seen or used. */
 export const focusLost = (at: Element | null) =>
-  !at?.isConnected || at === document.body || !!at.closest('[hidden], [inert]');
+  !at?.isConnected || at === document.body || isBehind(at) || !!at.closest('[hidden]');
 
 /** The line at the top of a tab: what shows, and what can be done with it. Without tabs above it Close is at its end. */
 export function PanelBar({ children, className }: Readonly<{ children?: ReactNode; className?: string }>) {

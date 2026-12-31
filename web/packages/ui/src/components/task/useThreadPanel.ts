@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState, type RefObject } from 'react';
+import { isBehind } from '../../lib/behind';
 import { useApi } from '../../ApiContext';
 import type { Project, SessionDetail } from '../../api';
 import type { CommandOutput } from '../../lib/commandOutput';
@@ -89,7 +90,7 @@ export function useThreadPanel({
         else back?.focus({ preventScroll: true });
       };
       // What opened it is inert until the wide panel gives the conversation back.
-      if (from?.closest('[inert]')) requestAnimationFrame(focus);
+      if (from && isBehind(from)) requestAnimationFrame(focus);
       else focus();
     },
     [scrollerRef],

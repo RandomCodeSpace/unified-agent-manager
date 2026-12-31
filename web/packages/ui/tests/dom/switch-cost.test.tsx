@@ -58,14 +58,20 @@ test('focus reaching the outgoing Thread, or already in it when the switch start
   expect(document.activeElement).toBe(document.body);
 });
 
-test('a covering view makes the pane inert and hidden, stale or not', () => {
-  const view = render(<Pane stale={false} covered />);
-  expect(pane().inert).toBe(true);
-  expect(pane().getAttribute('aria-hidden')).toBe('true');
+test('a covering view takes the pane out of reach without a new style for each part of it, stale or not', async () => {
+  const behind = () => ['data-behind', 'aria-hidden', 'inert'].map((name) => pane().hasAttribute(name));
+  const view = render(<Pane stale={false} />);
+  act(() => screen.getByRole('button', { name: 'Old Thread action' }).focus());
+  const looks = pane().className;
+  view.rerender(<Pane stale={false} covered />);
+  expect(behind()).toEqual([true, true, false]);
+  expect(pane().className).toBe(looks);
+  // WebKit leaves the focus there, and the keys would go on to it.
+  await waitFor(() => expect(document.activeElement).toBe(document.body));
   view.rerender(<Pane stale covered={false} />);
-  expect(pane().inert).toBe(false);
+  expect(behind()).toEqual([false, false, false]);
   view.rerender(<Pane stale covered />);
-  expect(pane().inert).toBe(true);
+  expect(behind()).toEqual([true, true, false]);
 });
 
 function Composer({ stale }: Readonly<{ stale: boolean }>) {

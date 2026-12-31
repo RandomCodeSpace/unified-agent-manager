@@ -15,6 +15,7 @@ import {
   type WheelEvent,
 } from 'react';
 import { flushSync } from 'react-dom';
+import { isBehind } from '../../lib/behind';
 import { useApi } from '../../ApiContext';
 import { describeError, isStatus, type HistoryPage, type Item, type SessionDetail } from '../../api';
 import { historyPage } from '../../lib/historyArchive';
@@ -593,7 +594,7 @@ export function useTaskHistory({
       const row = everywhere<HTMLElement>(
         `#${CSS.escape(`item-${toolCallId}`)}, [data-history-anchor="${CSS.escape(toolCallId)}"]`,
       )[0];
-      return row?.closest('[inert]') ? null : row;
+      return row && isBehind(row) ? null : row;
     };
     // Its row, else what folds the call: the reply's subagent chip, else the turn's activity, opened.
     let fold: HTMLElement | undefined;

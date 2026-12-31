@@ -7,12 +7,13 @@ import {
   type RefObject,
   type SetStateAction,
 } from 'react';
+import { inReach, isBehind } from './behind';
 import { editing, keysTaken } from './overlays';
 
 /** Where focus lands when the view it came from is gone: the open Task's conversation, else the main pane (also while a view covers the Thread). */
 export const conversation = () => {
   const section = document.querySelector<HTMLElement>('main section[aria-label="Conversation"]');
-  return section && !section.closest('[inert]') ? section : document.getElementById('main');
+  return section && !isBehind(section) ? section : document.getElementById('main');
 };
 
 /**
@@ -72,7 +73,7 @@ export function useViewFocus({
     const was = restoreTo.current;
     restoreTo.current = undefined;
     // Home left the screen with the view that came from it: its controls are new, with the same ids.
-    const back = was && !was.isConnected && was.id ? document.getElementById(was.id) : was;
+    const back = was && !was.isConnected && was.id ? inReach(was.id) : was;
     back?.focus();
     // An opener that cannot take focus (gone, inert, in the closed drawer) gives way to the conversation.
     if (!back || document.activeElement !== back) conversation()?.focus();

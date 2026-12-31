@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { WorkspaceChange } from '@nodaic/ui';
 import type { Auth } from '../state';
+import { inReach } from './behind';
 import { FRAME_DIALOG, popupOpen } from './overlays';
 import { readJSON, writeJSON } from './storage';
 import type { PageSize } from './usePageSize';
@@ -23,7 +24,7 @@ export function useSidebar({ auth, size: { phone, narrow, over } }: { auth: Auth
   // now inert or gone.
   const followFocus = useCallback((next: boolean) => {
     if (!document.activeElement?.closest('nav[aria-label="Threads"], nav[aria-label="Sidebar"]')) return;
-    requestAnimationFrame(() => document.getElementById(next ? 'sidebar-hide' : 'sidebar-show')?.focus());
+    requestAnimationFrame(() => inReach(next ? 'sidebar-hide' : 'sidebar-show')?.focus());
   }, []);
 
   /** Remembered in a wide window only: in a narrow one the sidebar starts closed. */
@@ -53,7 +54,7 @@ export function useSidebar({ auth, size: { phone, narrow, over } }: { auth: Auth
       if (popupOpen() || document.querySelector(`${FRAME_DIALOG}:not(.nd-workspace-sidebar)`)) return;
       e.preventDefault();
       // The start of the head of a view: its way to the list.
-      if (phone) document.getElementById('home')?.click();
+      if (phone) inReach('home')?.click();
       else toggle();
     };
     document.addEventListener('keydown', onKey);

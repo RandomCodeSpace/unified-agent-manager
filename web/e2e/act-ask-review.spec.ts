@@ -1,6 +1,6 @@
 // What the owner reads when the agent waits on them: the question with the agent's reason and each option's consequence,
 // Allow all with a waiting request, the session grants, and a turn a Deny ended.
-import { closeModels, modelButton, modelMenu, openModels, permits } from './composer-helpers';
+import { closeModels, modelButton, modelMenu, openModels, permits, pressForm } from './composer-helpers';
 import {
   askArgs,
   conversation,
@@ -71,7 +71,7 @@ test("the agent's reason stays in the conversation, the question shows each opti
 
   // The draft typed before the question is kept, and can wait in the queue meanwhile.
   await expect(form.getByText('Draft kept: Also list the reports')).toBeVisible();
-  await form.getByRole('button', { name: 'Queue it' }).click();
+  await pressForm(form, 'Queue it');
   await expect(form.getByText(/^Draft kept/)).toHaveCount(0);
 
   await keep.click();

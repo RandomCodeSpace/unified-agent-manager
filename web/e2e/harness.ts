@@ -477,8 +477,9 @@ export async function toPhone(page: Page, size = { width: 390, height: 844 }) {
 /** On a phone, the way from a view to the list of threads: the logo with the number of the ones that need you. */
 export const homeButton = (page: Page) => page.locator('#home');
 
-/** The list of threads in the full width: Home, and a search over another view. */
-export const threadList = (page: Page) => page.locator('nav[aria-label="Threads"][data-view]');
+/** The list of threads in the full width: Home, and a search over another view. Behind a thread it stays in the page. */
+export const threadList = (page: Page) =>
+  page.locator('nav[aria-label="Threads"][data-view]').filter({ visible: true });
 
 /** Opens the page of a new Thread, in the Project last in use, and returns its list of Projects. */
 export async function openNewThread(page: Page) {

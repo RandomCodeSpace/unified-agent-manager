@@ -1,4 +1,6 @@
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, type RefObject } from 'react';
+import { BEHIND, behind, leaveFocus } from '../lib/behind';
+import { cn } from '../lib/cn';
 import { BAR_BOX, BAR_ROW } from './common/status';
 import { Loading, Skeleton, TranscriptSkeleton, useLate } from './common/primitives';
 import { Spinner } from './ui/spinner';
@@ -79,7 +81,7 @@ export function WorkspacePane({
     const el = pane.current;
     if (!el) return;
     reached.current &&= stale;
-    el.inert = covered;
+    if (covered) leaveFocus(el);
     if (reached.current) reach();
     return () => {
       for (const part of inert.current.splice(0)) part.inert = false;
@@ -94,9 +96,8 @@ export function WorkspacePane({
   return (
     <div
       ref={pane}
-      className={className}
-      inert={covered}
-      aria-hidden={covered || undefined}
+      className={cn(className, BEHIND)}
+      {...behind(covered)}
       aria-busy={stale || undefined}
       data-stale={stale ? (own ? 'own' : 'left') : undefined}
       onPointerDownCapture={

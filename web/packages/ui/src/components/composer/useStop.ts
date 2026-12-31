@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
+import { isBehind } from '../../lib/behind';
 import { useApi } from '../../ApiContext';
 import { describeError } from '../../api';
 import { COARSE, type ComposerTask } from './shared';
@@ -42,7 +43,7 @@ export function useStop({
     const active = document.activeElement;
     if (
       window.matchMedia(COARSE).matches ||
-      (active && active !== document.body && active !== button.current && !active.closest('[inert]'))
+      (active && active !== document.body && active !== button.current && !isBehind(active))
     )
       return;
     textarea.current?.focus();

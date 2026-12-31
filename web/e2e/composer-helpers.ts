@@ -187,11 +187,11 @@ export const ownForm = (page: Page, kind: 'Rewind' | 'Edit' | 'Branch' | 'Ask as
   page.getByRole('form', { name: new RegExp(`^${kind}: `) });
 
 /** Presses an answer of a form on the message field. One that has just come takes no press for half a second, and says so. */
-export async function pressForm(form: Locator, name: string | RegExp) {
+export async function pressForm(form: Locator, name: string | RegExp, role: 'button' | 'radio' = 'button') {
   const early = form.getByText('This question is new. Press again to answer it.');
   let again = true;
   while (again) {
-    await form.getByRole('button', { name, exact: true }).click();
+    await form.getByRole(role, { name, exact: true }).click();
     again = await early.waitFor({ timeout: 300 }).then(
       () => true,
       () => false,

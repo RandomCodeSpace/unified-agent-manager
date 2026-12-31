@@ -11,6 +11,8 @@ import type { ThreadList } from '../sidebar/useThreadList';
 import type { useAnswers } from './useAnswers';
 import type { useSearch } from './useSearch';
 
+const NOTHING: readonly RowSection[] = [];
+
 export function HomeRows({
   list: { projectOf, chosen, foldCard },
   sections,
@@ -79,20 +81,20 @@ export function HomeRows({
           empty={chosen ? `No active threads in ${chosen.name}.` : 'No active threads.'}
         />
       </Resting>
-      {children ||
-        (search && (
-          <ThreadRows
-            {...rows}
-            label="Results"
-            className={cn('min-w-0', columns && 'col-span-2')}
-            sections={search.sections}
-            control={found}
-            current={marked}
-            marks={query.split(/\s+/)}
-            buttonsOf={(id) => search.buttonsOf(id) ?? answers.buttonsOf(id)}
-            onButton={(value, id) => search.onButton(value, id, actions) || answers.onButton(value, id)}
-          />
-        ))}
+      {children}
+      <Resting rests={!!children || !search} what="The result" className="absolute inset-0 flex">
+        <ThreadRows
+          {...rows}
+          label="Results"
+          className="min-w-0 flex-1"
+          sections={search?.sections ?? NOTHING}
+          control={found}
+          current={marked}
+          marks={query.split(/\s+/)}
+          buttonsOf={(id) => search?.buttonsOf(id) ?? answers.buttonsOf(id)}
+          onButton={(value, id) => search?.onButton(value, id, actions) || answers.onButton(value, id)}
+        />
+      </Resting>
     </div>
   );
 }

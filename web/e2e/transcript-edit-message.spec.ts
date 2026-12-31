@@ -118,7 +118,7 @@ test('an edited message rewinds the conversation only, names the files that choo
   const file = form.getByRole('list', { name: '1 file' }).getByRole('listitem').filter({ hasText: 'README.md' });
   await expect(file).toContainText('stays as it is');
   // Choosing files says so before anything is sent; the owner goes back to the default.
-  await form.getByRole('radio', { name: 'Conversation and files' }).click();
+  await pressForm(form, 'Conversation and files', 'radio');
   await expect(file).toContainText('goes back');
   await expect(form.getByRole('button', { name: 'Rewind 1 message and 1 file, then send' })).toBeVisible();
   await form.getByRole('radio', { name: 'Conversation only' }).click();

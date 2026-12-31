@@ -141,7 +141,7 @@ test("the logo's menu and the state in the header start the settle check, which 
     await expect(threadState(page, 'Finished')).toBeVisible();
 
     // The logo's hidden menu.
-    await page.locator('#sidebar-hide').click({ button: 'right' });
+    await page.locator('#sidebar-hide').filter({ visible: true }).click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'Suggest auto settle' }).click();
     await expect(page.getByText(/^Could not suggest auto settle:/)).toBeVisible();
 

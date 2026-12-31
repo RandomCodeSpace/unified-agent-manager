@@ -1,6 +1,7 @@
 // The lists of threads on the page (components/sidebar/threadRows.tsx).
 import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
 import type { RowsControl } from '@nodaic/ui';
+import { isBehind } from './behind';
 import { useVisit } from './visit';
 
 interface RowList {
@@ -24,17 +25,24 @@ export function useRowList(control: RowList['control'], view: RowList['view'], p
     lists.add(list);
     return () => void lists.delete(list);
   }, [control, view]);
-  // As it is made, it takes the place from the memory of Nodaic.
+  // As it is made, it takes the place from the memory of Nodaic. To ask the box for its place would cost a layout.
+  const own = useRef<number>(undefined);
   const made = useRef(false);
   useLayoutEffect(() => {
     const top = place && made.current ? places.get(place) : undefined;
-    if (top !== undefined && view.current?.scrollTop !== top) view.current?.scrollTo(0, top);
     made.current = true;
+    if (top === undefined || top === own.current) return;
+    view.current?.scrollTo(0, top);
+    // The browser tells the list in the next frame, and a change of the rows before that would put the old place back.
+    view.current?.dispatchEvent(new Event('scroll'));
   }, [visit, view, place]);
   useEffect(() => {
     const box = view.current;
     if (!box || !place) return;
-    const keep = () => places.set(place, box.scrollTop);
+    const keep = () => {
+      own.current = box.scrollTop;
+      places.set(place, own.current);
+    };
     box.addEventListener('scroll', keep, { passive: true });
     return () => box.removeEventListener('scroll', keep);
   }, [view, place]);
@@ -46,7 +54,7 @@ export function useRowList(control: RowList['control'], view: RowList['view'], p
  */
 export function leaveRow(...row: Parameters<RowsControl['leave']>): boolean {
   return [...lists]
-    .filter(({ view }) => !view.current?.closest('[inert]'))
+    .filter(({ view }) => !view.current || !isBehind(view.current))
     .map(({ control }) => !!control.current?.leave(...row))
     .includes(true);
 }

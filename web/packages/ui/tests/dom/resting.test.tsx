@@ -46,7 +46,7 @@ test('draws nothing at rest and is out of reach, and comes back with what is new
   choose('t1');
   const part = screen.getByText('t1, visit 1');
   rest(true);
-  expect(part.closest('[inert][aria-hidden="true"]')).not.toBeNull();
+  expect(part.closest('[data-behind][aria-hidden="true"]')).not.toBeNull();
   const before = drawn;
   choose('t2');
   choose('t3');
@@ -55,7 +55,7 @@ test('draws nothing at rest and is out of reach, and comes back with what is new
   rest(false);
   // The same element, with the last news only.
   expect(part.textContent).toBe('t3, visit 2');
-  expect(part.closest('[inert], [aria-hidden]')).toBeNull();
+  expect(part.closest('[data-behind], [aria-hidden]')).toBeNull();
   expect(drawn).toBe(before + 1);
 });
 

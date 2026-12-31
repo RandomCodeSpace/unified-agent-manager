@@ -44,7 +44,7 @@ function seen(match: (el: Element) => boolean) {
 /** The list of threads where it can be used: a closed sidebar keeps it, inert. */
 const shownThreads = () => {
   const list = screen.queryByRole('navigation', { name: 'Threads' });
-  return list?.closest('[inert]') ? null : list;
+  return list?.closest('[inert], [data-behind]') ? null : list;
 };
 
 describe('app shell', () => {
@@ -284,7 +284,7 @@ describe('app shell', () => {
     );
     await user.click(side.getByRole('button', { name: 'Settings' }));
     await waitFor(() => expect(header().textContent).toBe('Features'));
-    expect(section.closest('[inert][aria-hidden="true"]')).not.toBeNull();
+    expect(section.closest('[data-behind][aria-hidden="true"]')).not.toBeNull();
     // The thread list stays in view and in use, with the open thread; only the conversation is out of the way of the keys.
     const row = onScreen('nav[aria-label="Threads"] [aria-current="true"]')[0];
     expect(row?.textContent).toContain('Doctor: add terminal line');
