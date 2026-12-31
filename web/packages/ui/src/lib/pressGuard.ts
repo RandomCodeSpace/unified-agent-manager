@@ -4,8 +4,10 @@
 
 /** Longer than the pause of a double click and of a second click by a person who saw no answer yet. */
 const QUIET_MS = 700;
-/** The pointer rests while it stays this near to the last click, in px. */
-const NEAR = 24;
+/** The pointer rests while it stays this near to the last click, in px: what systems allow for a double click. */
+const NEAR = 5;
+/** A finger does not come down on the same point again. */
+const NEAR_TOUCH = 24;
 
 /** Who scrolls or types after a click has seen the new page: the next click is a new one. */
 const OTHER_ACTS = ['wheel', 'keydown', 'input'] as const;
@@ -20,6 +22,8 @@ interface Press {
   control: Element;
   x: number;
   y: number;
+  /** A finger rests nowhere: only the time since its press counts. */
+  touch: boolean;
   /** What stands under the pointer now, and since when. */
   under: Element | null;
   since: number;
@@ -29,11 +33,12 @@ interface Press {
 export function guardPresses(): () => void {
   let last: Press | undefined;
 
-  const far = (e: MouseEvent, press: Press) => Math.hypot(e.clientX - press.x, e.clientY - press.y) > NEAR;
+  const far = (e: MouseEvent, press: Press) =>
+    Math.hypot(e.clientX - press.x, e.clientY - press.y) > (press.touch ? NEAR_TOUCH : NEAR);
 
   // The browser tells what came under a pointer that did not move, also when the page needed long to change.
   const over = (e: MouseEvent) => {
-    if (!last) return;
+    if (!last || last.touch) return;
     if (far(e, last)) return forget();
     const under = controlOf(e.target);
     if (under === last.under) return;
@@ -66,7 +71,8 @@ export function guardPresses(): () => void {
       return;
     }
     forget();
-    last = { control, x: e.clientX, y: e.clientY, under: control, since: e.timeStamp };
+    const touch = (e as PointerEvent).pointerType === 'touch';
+    last = { control, x: e.clientX, y: e.clientY, touch, under: control, since: e.timeStamp };
     document.addEventListener('mouseover', over, true);
     for (const other of OTHER_ACTS) document.addEventListener(other, forget, { capture: true, passive: true });
   };
