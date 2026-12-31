@@ -70,6 +70,7 @@ import { seedAsides } from './asides';
 import { seedUtility, utilityLog } from './utility';
 import { manyChanges } from './manyChanges';
 import { publishedPages } from './pages';
+import { ARRIVED, homeState, putHomeState } from './home';
 import { cleanPath } from '../lib/folders';
 import { tokenPriceFixture, tokenUsageFixture } from './token-usage';
 
@@ -400,6 +401,7 @@ export function install(): {
     st.settings = { ...st.settings, spec_kit: true };
     st.tasks.push(specKit.seed(st.tasks.find((t) => t.id === 't10')!));
   }
+  putHomeState(st);
   const received: Received[] = [];
   // Each Task's kept asides, oldest first; a new one is kept and sent as the service does.
   const asides = seedAsides();
@@ -744,6 +746,12 @@ export function install(): {
         changed.add(t);
       }
   };
+  if (homeState() === 'arrives')
+    later(() => {
+      const t = st.tasks.find((one) => one.id === 't8')!;
+      t.interactions.push(ARRIVED);
+      touch(t, { pending: t.interactions.length, state: 'awaiting_permission' });
+    }, 2000);
   const pushItem = (t: MockTask, item: Item) => {
     const list = item.agent_id ? (t.agentItems[item.agent_id] ??= []) : t.items;
     const i = list.findIndex((x) => x.id === item.id);
@@ -1051,6 +1059,10 @@ export function install(): {
           model_calls: modelCalls(),
           doing: doing(),
           next_runs: routines.nextRuns(),
+          disk_low:
+            new URLSearchParams(window.location.search).get('disk') === 'low'
+              ? { state: 'look', free_bytes: 1.9 * 1024 ** 3, of: 'worktrees' }
+              : undefined,
           sessions: st.tasks.map(summary),
           session: t ? detail(t) : null,
         });

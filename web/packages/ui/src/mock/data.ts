@@ -2184,6 +2184,7 @@ The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the 
       name: "Chart this month's commits",
       title: '',
       state: 'completed',
+      outcome: 'September had 113 commits, about 3.8 a day. The busiest days were the 20th (9) and the 13th (8).',
       artifacts: 2,
       created_at: ago(14),
       updated_at: ago(11),
@@ -3078,6 +3079,7 @@ The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the 
       name: 'Sign the release archives',
       title: '',
       state: 'completed',
+      outcome: 'The release job signs every archive now. Next: upload the .sig files, then document the key.',
       created_at: ago(25),
       updated_at: ago(8),
       items: [
