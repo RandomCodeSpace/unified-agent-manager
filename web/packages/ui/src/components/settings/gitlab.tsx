@@ -86,10 +86,17 @@ export function GitLab({ checks }: Readonly<{ checks: number }>) {
   const names = [...new Set([...hosts.map((h) => h.host), ...(checked && status?.authenticated ? [checked] : [])])];
   const buttons = (name: string) => {
     const saved = hosts.some((h) => h.host === name);
+    const word = failed && name === checked ? 'Sign in again' : 'Edit';
     return (
       <>
-        <Button size="sm" variant="secondary" disabled={!!draft} aria-label={`Edit ${name}`} onClick={() => edit(name)}>
-          {failed && name === checked ? 'Sign in again' : 'Edit'}
+        <Button
+          size="sm"
+          variant="secondary"
+          disabled={!!draft}
+          aria-label={`${word} ${name}`}
+          onClick={() => edit(name)}
+        >
+          {word}
         </Button>
         {saved && (
           <Button
@@ -214,7 +221,10 @@ export function GitLab({ checks }: Readonly<{ checks: number }>) {
 /** The last check of the connection. Until the present one answers, the last one of this window stands. */
 function useStatus(checks: number) {
   const api = useApi();
-  const [last, setLast] = useKept<GitLabStatus | null>('last gitlab status', null);
+  const [last, setLast] = useKept<{ api: ReturnType<typeof useApi>; status: GitLabStatus } | null>(
+    'last gitlab status',
+    null,
+  );
   const [tries, setTries] = useState(0);
   const now = checks + tries;
   const [answer, setAnswer] = useState<{ check: number; error?: string }>();
@@ -223,7 +233,7 @@ function useStatus(checks: number) {
     api.gitlabStatus().then(
       (status) => {
         if (!active) return;
-        setLast(status);
+        setLast({ api, status });
         setAnswer({ check: now });
       },
       (e: unknown) => {
@@ -238,7 +248,9 @@ function useStatus(checks: number) {
     };
   }, [api, now, setLast]);
   const busy = answer?.check !== now;
-  return { status: last, busy, error: busy ? undefined : answer?.error, again: () => setTries((n) => n + 1) };
+  // Another instance has another account.
+  const status = last?.api === api ? last.status : null;
+  return { status, busy, error: busy ? undefined : answer?.error, again: () => setTries((n) => n + 1) };
 }
 
 function HostForm({

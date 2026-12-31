@@ -53,8 +53,10 @@ function useJump(area: RefObject<HTMLElement | null>, at: PageFrame['at']) {
       if (!row) return;
       observer.disconnect();
       row.scrollIntoView({ block: 'center' });
-      const control = controlOf(row) ?? row;
-      control.focus({ preventScroll: true });
+      const control = controlOf(row);
+      // A group whose controls are still on their way takes the focus itself.
+      if (!control) row.tabIndex = -1;
+      (control ?? row).focus({ preventScroll: true });
       flash(row);
     }
     observer.observe(box, { childList: true, subtree: true, attributeFilter: ['data-setting'] });
@@ -364,9 +366,9 @@ export const Mono = ({ cut, ...rest }: Omit<ComponentProps<'span'>, 'className'>
 );
 
 /** A sentence about a list or a group, where a row would stand. */
-export const Said = ({ children }: Readonly<{ children: ReactNode }>) => (
+export const Said = (props: ComponentProps<typeof Note>) => (
   <div className="py-2">
-    <Note>{children}</Note>
+    <Note {...props} />
   </div>
 );
 

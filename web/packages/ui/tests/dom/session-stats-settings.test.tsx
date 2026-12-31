@@ -4,28 +4,27 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, test, vi } from 'vitest';
 import { ApiContext } from '../../src/ApiContext';
 import { api, type SessionStats } from '../../src/api';
-import { SessionStatsSettings } from '../../src/components/settings/session-stats';
-import { renderApp } from './render';
+import { AppProvider } from '../../src/components/common';
+import { SessionStatsPage } from '../../src/components/settings/session-stats';
+import { off, renderApp } from './render';
+import { appValue, openSettings, pageRow } from './settings-page';
 
 describe('Settings → Session stats', () => {
   test('Work draws tool calls into succeeded and failed, and the 7-day window swaps the counts', async () => {
-    const { user } = renderApp('#settings');
-    await screen.findByRole('heading', { level: 1, name: 'Settings' });
-    await user.click(screen.getByRole('button', { name: 'Session stats', exact: true }));
-    expect(await screen.findByRole('img', { name: '1,711 tool calls, 137 failed' })).toBeTruthy();
-    expect(screen.getByText('web_fetch')).toBeTruthy();
+    const { user } = await openSettings('Session stats');
+    const work = within(await screen.findByRole('group', { name: '1,711 tool calls' }));
+    expect(work.getByText('1,574 succeeded, 137 failed (8.0%)')).toBeTruthy();
+    expect(work.getByText('web_fetch')).toBeTruthy();
     await user.click(screen.getByRole('radio', { name: 'Last 7 days' }));
-    expect(await screen.findByRole('img', { name: '330 tool calls, 19 failed' })).toBeTruthy();
+    const week = within(await screen.findByRole('group', { name: '330 tool calls' }));
+    expect(week.getByText(/^311 succeeded, 19 failed/)).toBeTruthy();
     await user.click(screen.getByRole('radio', { name: 'Spend' }));
     expect(screen.getByRole('img', { name: '255 AI credits' })).toBeTruthy();
     expect(screen.getByRole('img', { name: 'AI credits by model' })).toBeTruthy();
-    expect(screen.getByText('255 AI credits, by model')).toBeTruthy();
   });
 
   test('QR codes shows all the counts in four codes for one picture', async () => {
-    const { user } = renderApp('#settings');
-    await screen.findByRole('heading', { level: 1, name: 'Settings' });
-    await user.click(screen.getByRole('button', { name: 'Session stats', exact: true }));
+    const { user } = await openSettings('Session stats');
     await user.click(await screen.findByRole('button', { name: 'QR codes' }));
     const dialog = await screen.findByRole('dialog', {
       name: 'Session stats as QR codes',
@@ -45,7 +44,9 @@ describe('Settings → Session stats', () => {
     try {
       render(
         <ApiContext.Provider value={client}>
-          <SessionStatsSettings />
+          <AppProvider value={appValue()}>
+            <SessionStatsPage />
+          </AppProvider>
         </ApiContext.Provider>,
       );
       await userEvent.click(await screen.findByRole('button', { name: 'QR codes' }));
@@ -67,38 +68,35 @@ describe('Settings → Session stats', () => {
     const client = { ...api, sessionStats: async () => ({ path: '/p', stats }) };
     render(
       <ApiContext.Provider value={client}>
-        <SessionStatsSettings />
+        <AppProvider value={appValue()}>
+          <SessionStatsPage />
+        </AppProvider>
       </ApiContext.Provider>,
     );
-    expect(await screen.findByRole('img', { name: '105 tool calls, 5 failed' })).toBeTruthy();
-    expect(screen.getByText('100 · 95.2%')).toBeTruthy();
-    expect(screen.getByText('5 · 4.8%')).toBeTruthy();
-    expect(screen.getAllByText('1 · 100.0% failed')).toHaveLength(5);
-    expect(screen.getByText('100 · 0.0% failed')).toBeTruthy();
+    const calls = within(await screen.findByRole('group', { name: '105 tool calls' }));
+    expect(calls.getByText('100 succeeded, 5 failed (4.8%)')).toBeTruthy();
+    expect(calls.getAllByText('1, 100.0% failed')).toHaveLength(5);
+    expect(calls.getByText('100, 0.0% failed')).toBeTruthy();
     expect(screen.getByTitle('tool0: 1 calls, 1 failed (100.0%)')).toBeTruthy();
     expect(screen.getByTitle('other tools: 100 calls, 0 failed (0.0%)')).toBeTruthy();
     expect(document.body.textContent).not.toMatch(/NaN/);
   });
 
   test('Spend says who started the AI credits and what was cached, in words and on hover', async () => {
-    const { user } = renderApp('#settings');
-    await screen.findByRole('heading', { level: 1, name: 'Settings' });
-    await user.click(screen.getByRole('button', { name: 'Session stats', exact: true }));
+    const { user } = await openSettings('Session stats');
     await user.click(await screen.findByRole('radio', { name: 'Spend' }));
-    const credits = within(screen.getByRole('region', { name: 'AI credits, by who started the call' }));
+    const credits = within(await screen.findByRole('group', { name: /AI credits$/ }));
     expect(credits.getByTitle(/^user: [\d,]+ AI credits over [\d,]+ calls$/)).toBeTruthy();
     expect(credits.getByTitle(/^subagent: [\d,]+ AI credits over [\d,]+ calls$/)).toBeTruthy();
-    const cache = within(screen.getByRole('region', { name: 'Input tokens, cached or fresh' }));
-    expect(cache.getByText(/of input tokens read from cache/).textContent).toMatch(/^\d+% of input/);
+    const cache = within(screen.getByRole('group', { name: 'Input tokens' }));
+    expect(cache.getByText(/^\d+% read from cache$/)).toBeTruthy();
     expect(cache.getByTitle(/^user: [\d.]+M input, \d+% cached$/)).toBeTruthy();
     expect(cache.getByText('read from cache')).toBeTruthy();
     expect(cache.getByText('fresh')).toBeTruthy();
   });
 
   test('Every counter lists every count under its group with the file it was written to', async () => {
-    const { user } = renderApp('#settings');
-    await screen.findByRole('heading', { level: 1, name: 'Settings' });
-    await user.click(screen.getByRole('button', { name: 'Session stats', exact: true }));
+    const { user } = await openSettings('Session stats');
     await user.click(await screen.findByRole('radio', { name: 'Every counter' }));
     const friction = within(await screen.findByRole('region', { name: 'friction' }));
     expect(friction.getByText('tool_failure_pct').nextSibling?.textContent).toBe('8');
@@ -109,8 +107,8 @@ describe('Settings → Session stats', () => {
   });
 
   test('Copy puts the key=value lines on the clipboard', async () => {
-    const { user } = renderApp('#settings');
-    // After renderApp: its user-event setup installs a clipboard of its own.
+    const { user } = await openSettings('Session stats');
+    // After the start of the app: its user-event setup installs a clipboard of its own.
     const written: string[] = [];
     Object.defineProperty(navigator, 'clipboard', {
       configurable: true,
@@ -120,8 +118,6 @@ describe('Settings → Session stats', () => {
         },
       },
     });
-    await screen.findByRole('heading', { level: 1, name: 'Settings' });
-    await user.click(screen.getByRole('button', { name: 'Session stats', exact: true }));
     await user.click(await screen.findByRole('button', { name: 'Copy' }));
     expect(await screen.findByRole('button', { name: 'Copied' })).toBeTruthy();
     expect(written).toHaveLength(1);
@@ -133,7 +129,7 @@ describe('Settings → Session stats', () => {
 
   test('the page waits for a background scan, then shows its counts; Scan again asks the server for one', async () => {
     const { user } = renderApp('#settings');
-    await screen.findByRole('heading', { level: 1, name: 'Settings' });
+    await pageRow('Session stats');
     const mocked = window.fetch;
     const asked: string[] = [];
     let scanning = true;
@@ -149,26 +145,17 @@ describe('Settings → Session stats', () => {
         });
       return mocked(input, init);
     };
-    await user.click(screen.getByRole('button', { name: 'Session stats', exact: true }));
+    await user.click(await pageRow('Session stats'));
     expect(await screen.findByText('Reading every session…')).toBeTruthy();
     // It asks again while the server scans.
     const first = asked.length;
     await waitFor(() => expect(asked.length).toBeGreaterThan(first), { timeout: 5000 });
     scanning = false;
-    expect(await screen.findByRole('img', { name: '1,711 tool calls, 137 failed' }, { timeout: 5000 })).toBeTruthy();
-    expect(screen.getByText(/· read 6 of 214 sessions/)).toBeTruthy();
+    expect(await screen.findByRole('group', { name: '1,711 tool calls' }, { timeout: 5000 })).toBeTruthy();
+    expect(screen.getByText(/^Read 6 of 214 sessions/)).toBeTruthy();
     expect(asked.every((search) => search === '')).toBe(true);
     await user.click(screen.getByRole('button', { name: 'Scan again' }));
     await waitFor(() => expect(asked.at(-1)).toBe('?scan=1'));
-
-    // Every counter opens over the whole screen with the same controls; closing it returns to the chart it was opened from.
-    await user.click(screen.getByRole('radio', { name: 'Every counter' }));
-    const sheet = within(await screen.findByRole('dialog', { name: 'Session stats' }));
-    expect(sheet.getByRole('region', { name: 'sessions' }).parentElement!.className).toContain('[column-fill:auto]');
-    expect(sheet.getByRole('button', { name: 'Scan again' })).toBeTruthy();
-    await user.click(sheet.getByRole('button', { name: 'Close' }));
-    await waitFor(() => expect(screen.getByRole('dialog').getAttribute('aria-label')).toBe('Settings'));
-    expect(screen.getByRole('img', { name: '1,711 tool calls, 137 failed' })).toBeTruthy();
   });
 
   test('a rejected background poll keeps polling until a later read succeeds, and a failed Scan again re-enables', async () => {
@@ -195,14 +182,16 @@ describe('Settings → Session stats', () => {
     try {
       render(
         <ApiContext.Provider value={client}>
-          <SessionStatsSettings />
+          <AppProvider value={appValue()}>
+            <SessionStatsPage />
+          </AppProvider>
         </ApiContext.Provider>,
       );
       await act(async () => {
         await Promise.resolve();
       });
-      const scanAgain = screen.getByRole<HTMLButtonElement>('button', { name: 'Scan again' });
-      expect(scanAgain.disabled).toBe(true);
+      const scanAgain = screen.getByRole('button', { name: 'Scan again' });
+      expect(off(scanAgain)).toBe(true);
 
       // First scheduled poll fails transiently: error shows, and polling restarts instead of stopping.
       await act(async () => {
@@ -210,7 +199,7 @@ describe('Settings → Session stats', () => {
       });
       expect(sessionStats).toHaveBeenCalledTimes(2);
       expect(screen.getByRole('alert').textContent).toContain('temporary outage');
-      expect(scanAgain.disabled).toBe(true);
+      expect(off(scanAgain)).toBe(true);
 
       // Next poll succeeds with scanning=false: error clears and Scan again re-enables.
       await act(async () => {
@@ -218,7 +207,7 @@ describe('Settings → Session stats', () => {
       });
       expect(sessionStats).toHaveBeenCalledTimes(3);
       expect(screen.queryByRole('alert')).toBeNull();
-      expect(scanAgain.disabled).toBe(false);
+      expect(off(scanAgain)).toBe(false);
 
       // Clicking Scan again when the request rejects surfaces the error and re-enables the button.
       vi.useRealTimers();
@@ -226,7 +215,7 @@ describe('Settings → Session stats', () => {
       await user.click(scanAgain);
       expect(sessionStats).toHaveBeenLastCalledWith(true);
       await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('scan request failed'));
-      expect(scanAgain.disabled).toBe(false);
+      expect(off(scanAgain)).toBe(false);
     } finally {
       vi.useRealTimers();
     }

@@ -1,8 +1,11 @@
 // The way of a test into Settings: the page beside the threads, with the list of its pages.
 import { screen, waitFor, within } from '@testing-library/react';
 import { expect, onTestFinished, vi } from 'vitest';
+import type { ComponentProps } from 'react';
 import type { Settings } from '../../src/api';
+import type { AppProvider } from '../../src/components/common';
 import * as data from '../../src/mock/data';
+import { DEFAULT_SETTINGS } from '../../src/state/connection';
 import { renderApp, type User } from './render';
 
 /** The list of the pages, with Find a setting. */
@@ -56,3 +59,15 @@ export function savedSettings(settings: Partial<Settings>) {
   const seed = vi.spyOn(data, 'seed').mockReturnValue(state);
   onTestFinished(() => seed.mockRestore());
 }
+
+/** What the app gives to a page of Settings that a test draws alone. */
+export const appValue = (over: Partial<ComponentProps<typeof AppProvider>['value']> = {}) => ({
+  meta: null,
+  metaError: null,
+  loaded: true,
+  dispatch: () => {},
+  narrow: false,
+  settings: DEFAULT_SETTINGS,
+  refreshMeta: () => {},
+  ...over,
+});

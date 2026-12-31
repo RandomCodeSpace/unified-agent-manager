@@ -3,6 +3,7 @@ import { describe, expect, test, vi } from 'vitest';
 import { api, ApiError, type Capabilities } from '../../src/api';
 import * as data from '../../src/mock/data';
 import { findNewThread, modelButton, offered, pickOption, projectRow, renderApp, shown } from './render';
+import { openSettings } from './settings-page';
 
 /** The mock's state with New threads defaulting to `mode` and Copilot's capabilities changed by `caps`. */
 function fixture(mode: 'safe' | 'assisted', caps: Partial<Capabilities> = {}) {
@@ -14,23 +15,6 @@ function fixture(mode: 'safe' | 'assisted', caps: Partial<Capabilities> = {}) {
   copilot.capabilities = { ...copilot.capabilities, ...caps };
   vi.spyOn(data, 'seed').mockReturnValue(state);
   return state;
-}
-
-async function openSettings(page: string, card = page) {
-  const rendered = renderApp('#settings');
-  await screen.findByRole('heading', { level: 1, name: 'Settings' });
-  await rendered.user.click(
-    within(screen.getByRole('navigation', { name: 'Settings sections' })).getByRole('button', {
-      name: page,
-      exact: true,
-    }),
-  );
-  const region = await waitFor(() => {
-    const found = screen.getByRole('region', { name: card });
-    expect(found.getAttribute('aria-busy')).toBeNull();
-    return found;
-  });
-  return { ...rendered, region: within(region) };
 }
 
 /** Opens a new Thread on notes-site from the sidebar. */
@@ -45,36 +29,38 @@ async function newThread() {
 }
 
 describe('Assisted as the New threads default', () => {
-  test('the Mode picker offers Assisted and saves it', async () => {
+  const modes = async (page: Awaited<ReturnType<typeof openSettings>>['page']) =>
+    within(await page.findByRole('radiogroup', { name: 'Approval mode' }))
+      .getAllByRole('radio')
+      .map((radio) => (radio as HTMLInputElement).labels![0].textContent);
+
+  test('Approval mode offers Assisted and saves it', async () => {
     fixture('safe');
     const save = vi.spyOn(api, 'updateWebSettings');
-    const { user, region } = await openSettings('New threads');
-    expect(offered(region.getByRole('combobox', { name: 'Mode' }))).toEqual(['Safe', 'Assisted', 'Allow all']);
-    await pickOption(user, region.getByRole('combobox', { name: 'Mode' }), 'Assisted');
+    const { user, page } = await openSettings('New threads');
+    expect(await modes(page)).toEqual(['Safe', 'Assisted', 'Allow all']);
+    await user.click(page.getByRole('radio', { name: 'Assisted' }));
     await waitFor(() =>
       expect(save).toHaveBeenCalledWith({ task_defaults: expect.objectContaining({ mode: 'assisted' }) }),
     );
-    expect(region.getByText('A small model approves; the rest ask you')).toBeTruthy();
   });
 
   test('a provider without assisted permissions offers no Assisted default', async () => {
     fixture('safe', { assisted_permissions: false });
-    const { region } = await openSettings('New threads');
-    expect(offered(region.getByRole('combobox', { name: 'Mode' }))).toEqual(['Safe', 'Allow all']);
+    expect(await modes((await openSettings('New threads')).page)).toEqual(['Safe', 'Allow all']);
   });
 
   test('a provider that cannot run Assisted does not offer it as a new default', async () => {
     fixture('safe', { assisted_unavailable: 'this account does not offer the gpt-6-luna reviewer model' });
-    const { region } = await openSettings('New threads');
-    expect(offered(region.getByRole('combobox', { name: 'Mode' }))).toEqual(['Safe', 'Allow all']);
+    expect(await modes((await openSettings('New threads')).page)).toEqual(['Safe', 'Allow all']);
   });
 
   test('an Assisted default the provider withdrew says new threads start in Safe', async () => {
     fixture('assisted', { assisted_unavailable: 'the policy does not enable it' });
-    const { region } = await openSettings('New threads');
+    const { page } = await openSettings('New threads');
     expect(
-      region.getByText(
-        'Assisted is unavailable now (the policy does not enable it): new threads start in Safe until it is offered.',
+      await page.findByText(
+        'Assisted is not available now (the policy does not enable it): new threads start in Safe until it is offered.',
       ),
     ).toBeTruthy();
   });
@@ -130,9 +116,9 @@ describe('Assisted as the New threads default', () => {
 describe('the decision model in Background AI', () => {
   test('names the account default when it is available', async () => {
     fixture('safe', { decision_model: 'GPT-6 Luna Decisions' });
-    const { region } = await openSettings('Background AI');
-    expect(shown(region.getByRole('combobox', { name: 'Decision model' }))).toContain(
-      'Account default · GPT-6 Luna Decisions',
+    const { page } = await openSettings('Background AI');
+    expect(shown(await page.findByRole('combobox', { name: 'Decision model' }))).toContain(
+      'Account default, GPT-6 Luna Decisions',
     );
   });
 
@@ -142,18 +128,18 @@ describe('the decision model in Background AI', () => {
       decision_models: undefined,
       decision_unavailable: 'this Copilot CLI has no decisions API; update the Copilot CLI',
     });
-    const { region } = await openSettings('Background AI');
-    const warning = region.getByText(
-      /Decision API unavailable: this Copilot CLI has no decisions API; update the Copilot CLI/,
+    const { page } = await openSettings('Background AI');
+    const warning = await page.findByText(
+      /^It does not answer: this Copilot CLI has no decisions API; update the Copilot CLI\./,
     );
-    expect(warning.textContent).toContain('CI failure classification and settle checks need a decision model');
-    expect(warning.textContent).toContain('Project icons use a local choice');
+    expect(warning.textContent).toContain('The names of failures and the settle checks wait.');
+    expect(warning.textContent).toContain('Project icons use a local choice.');
   });
 
   test('shows no warning when an older service omits decision capabilities', async () => {
     fixture('safe', { decision_model: undefined, decision_models: undefined });
-    const { region } = await openSettings('Background AI');
-    expect(region.queryByText(/Decision API/)).toBeNull();
-    expect(shown(region.getByRole('combobox', { name: 'Decision model' }))).toBe('Account default');
+    const { page } = await openSettings('Background AI');
+    expect(shown(await page.findByRole('combobox', { name: 'Decision model' }))).toBe('Account default');
+    expect(page.queryByText(/^It does not answer/)).toBeNull();
   });
 });

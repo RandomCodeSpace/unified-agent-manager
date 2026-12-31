@@ -16,7 +16,7 @@ import { useCopied } from '../../lib/clipboard';
 import { Note, Skeleton, Spinner } from '../common';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
-import { Fault, Refusal, SettingRow, Mono } from './parts';
+import { Fault, Mono, Refusal, Said, SettingRow } from './parts';
 import { useCopilotAccount, type CopilotSignIn } from './useCopilotAccount';
 
 /** GitHub's page for a new fine-grained personal access token. */
@@ -129,16 +129,12 @@ export function CopilotAccount({
           {!is.env && !(offerDevice && waiting) && <TokenRow account={account} viaGh={is.viaGh} sign={sign} />}
           <SignOutRows account={account} is={is} sign={sign} />
           {formError && <Refusal text={formError} />}
-          {done && (
-            <Note role="status" className="py-2">
-              {done}
-            </Note>
-          )}
+          {done && <Said role="status">{done}</Said>}
           {!deviceCapable && (
-            <Note className="py-2">
+            <Said>
               Signing in with a code shown in the browser is not supported here. To use it, run{' '}
               <Mono>copilot login</Mono> on the server as the user that runs UAM, then choose Check again.
-            </Note>
+            </Said>
           )}
         </>
       )}

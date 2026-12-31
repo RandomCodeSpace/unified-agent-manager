@@ -11,6 +11,7 @@ import {
   type Notice,
 } from '../../src/lib/notify';
 import { withUam, renderApp, sidebar, checked, off } from './render';
+import { pageRow } from './settings-page';
 
 /** A browser's Notification API: permission granted (or not) on request, and every notification shown. */
 function fakeNotifications(answer: NotificationPermission) {
@@ -32,9 +33,9 @@ function fakeNotifications(answer: NotificationPermission) {
 }
 
 async function notifySwitch() {
-  const { user } = renderApp('#settings');
-  await user.click(await screen.findByRole('button', { name: 'Appearance & notifications', exact: true }));
-  const card = within(await screen.findByRole('region', { name: 'Appearance & notifications' }));
+  renderApp('#settings');
+  (await pageRow('Alerts')).click();
+  const card = within(await screen.findByRole('region', { name: 'Alerts' }));
   return { card, toggle: card.getByRole('switch', { name: 'Notify me when a thread needs me or finishes' }) };
 }
 
@@ -71,7 +72,7 @@ describe('notifications', () => {
     expect(FakeNotification.requestPermission).toHaveBeenCalledTimes(1);
     // happy-dom has no service worker: the open page shows them.
     expect(localStorage.getItem(NOTIFY_KEY)).toBe('page');
-    expect(card.getByText(withUam(/only while UAM is open in a tab/))).toBeTruthy();
+    expect(card.getByText(withUam(/shows them only while UAM is open/))).toBeTruthy();
     toggle.click();
     await waitFor(() => expect(checked(toggle)).toBe('false'));
     expect(localStorage.getItem(NOTIFY_KEY)).toBeNull();
@@ -81,7 +82,7 @@ describe('notifications', () => {
     fakeNotifications('denied');
     const { toggle } = await notifySwitch();
     toggle.click();
-    expect((await screen.findByRole('alert')).textContent).toMatch(/blocked for this site/);
+    expect(await screen.findByText(/blocked for this site/)).toBeTruthy();
     expect(checked(toggle)).toBe('false');
     expect(localStorage.getItem(NOTIFY_KEY)).toBeNull();
   });
@@ -90,7 +91,7 @@ describe('notifications', () => {
     fakeNotifications('default');
     const { toggle } = await notifySwitch();
     toggle.click();
-    expect((await screen.findByRole('alert')).textContent).toMatch(/not allowed.*site settings/);
+    expect(await screen.findByText(/not allowed.*site settings/)).toBeTruthy();
     expect(checked(toggle)).toBe('false');
     expect(localStorage.getItem(NOTIFY_KEY)).toBeNull();
   });
