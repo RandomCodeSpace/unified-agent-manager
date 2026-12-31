@@ -190,7 +190,7 @@ test('a page without focus draws the lines that a wheel brings into view, also i
       .find(Boolean);
     return row?.querySelector('.nd-listing-text')?.textContent;
   });
-  await panel.getByRole('button', { name: 'Expand changes' }).click();
+  await panel.getByRole('button', { name: 'Full width' }).click();
   await expect(region.locator('.nd-listing-text').filter({ hasText: seen! }).first()).toBeInViewport();
   await wheel();
 });

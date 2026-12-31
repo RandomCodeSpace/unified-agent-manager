@@ -60,6 +60,26 @@ test('a diff is read one time, and again only as its file changes; its last line
   expect(linesOf()).toEqual(['-two', '+THREE']);
 });
 
+test('opened again, the lines are there at once; only what changed or failed is read again', async () => {
+  const files = ['a.txt', 'b.txt', 'c.txt'].map((path) => changed(path, { digest: '1' }));
+  const { client, again, reopen } = renderChanges(files, {});
+  const asked = () => client.changeFile.mock.calls.map(([, , path]) => path);
+  client.changeFile.mockClear();
+  await waitFor(() => expect(linesOf()).toEqual(['-a', '+b', '-a', '+b', '-a', '+b']));
+  client.changeFile.mockRejectedValueOnce(new Error('git did not finish in time'));
+  const now = { changes: listing([files[0], changed('b.txt', { digest: '2' }), files[2]]) };
+  // As a thread comes back, its list is read first.
+  reopen({ changes: null });
+  again(now);
+  expect(linesOf()).toEqual(['-a', '+b', '-a', '+b', '-a', '+b']);
+  expect(await screen.findByText(/git did not finish in time/)).toBeTruthy();
+  expect(asked()).toEqual(['b.txt']);
+  reopen(now);
+  await waitFor(() => expect(linesOf()).toEqual(['-a', '+b', '-a', '+b', '-a', '+b']));
+  expect(screen.queryByText(/git did not finish in time/)).toBeNull();
+  expect(asked()).toEqual(['b.txt', 'b.txt']);
+});
+
 test('three diffs are read at one time, those of files that left the list no more', async () => {
   const asked: { path: string; signal: AbortSignal; come: () => void }[] = [];
   const reader = new DiffReader(
@@ -237,7 +257,7 @@ test('Revert takes one part back at once, and Undo at its place brings it back',
 
 test('a file that is reverted keeps its place and its Undo, also as the panel opens again', async () => {
   const files = [undoable('a.txt'), undoable('b.txt', { additions: 4, deletions: 2 }), undoable('c.txt')];
-  const { user, client, again, unmount } = renderChanges(files, diffs, thread('file'));
+  const { user, client, again, reopen } = renderChanges(files, diffs, thread('file'));
   client.revertChange.mockResolvedValueOnce({ ok: true, undo: 'u2' });
   await user.click((await openMenu(user, 'Actions for b.txt')).getByRole('menuitem', { name: 'Revert file' }));
   // The digest of the list goes with it, so the service can refuse a file that changed since.
@@ -246,17 +266,16 @@ test('a file that is reverted keeps its place and its Undo, also as the panel op
   again({ changes: listing(left) });
   await waitFor(() => expect(filesShown()).toEqual(['a.txt', 'b.txt', 'c.txt']));
   expect(within(revertedAt('b.txt')).getByRole('img', { name: '4 added, 2 removed' })).toBeTruthy();
-  unmount();
-  const next = renderChanges(left, diffs, thread('file'));
+  reopen({ changes: listing(left) });
   // Another change of the file came after it: the reason stands at the top, and Undo stays for when that goes away.
-  next.client.undoRevert
+  client.undoRevert
     .mockRejectedValueOnce(new ApiError(409, 'b.txt changed after the revert.', { code: 'undo_changed' }))
     .mockRejectedValueOnce(new ApiError(410, 'Too much time went by.', { code: 'undo_gone' }));
   const undo = await screen.findByRole('button', { name: 'Undo' });
-  await next.user.click(undo);
+  await user.click(undo);
   const says = (why: string) => screen.findByText(`Could not undo the revert in b.txt: ${why}`);
   await says('b.txt changed after the revert.');
-  await next.user.click(undo);
+  await user.click(undo);
   await says('Too much time went by.');
   expect(screen.queryByText(/^You reverted/)).toBeNull();
   expect(filesShown()).toEqual(['a.txt', 'c.txt']);
@@ -377,6 +396,20 @@ test('the list says what is shell work, and holds the other files of the folder 
   await user.click(screen.getByRole('button', { name: /^Also changed here, not by this thread/ }));
   await user.click(screen.getByText('notes.txt'));
   expect(screen.getByRole('list', { name: 'Changed files' })).toBeTruthy();
+});
+
+test('a thread with no change of its own shows the other changed files of the folder at once', async () => {
+  const others = [changed('notes.txt', { status: 'untracked' })];
+  const { user, again } = renderChanges([], {}, { changes: listing([], { others }) });
+  expect(screen.getByText('This thread changed no files.')).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: /^Also changed here, not by this thread/ }));
+  expect(screen.getByText('notes.txt')).toBeTruthy();
+  // The full width has them as well.
+  again({ expanded: true });
+  expect(screen.getByText('notes.txt')).toBeTruthy();
+  again({ changes: listing([]) });
+  expect(screen.getByText('This thread changed no files.')).toBeTruthy();
+  expect(screen.queryByRole('list', { name: 'Changed files' })).toBeNull();
 });
 
 test('the list goes to a file with a comment, and can leave out what is viewed', async () => {

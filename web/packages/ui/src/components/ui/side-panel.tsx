@@ -1,9 +1,17 @@
 // What a tab of the panel at the right of a thread takes from the frame around it (task/ThreadFrame.tsx): the line at its
 // top, and its place.
 import { Text } from '@nodaic/ui';
-import { createContext, useCallback, useContext, type ReactNode } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useLayoutEffect,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from 'react';
 import { cn } from '../../lib/cn';
-import { PlaceContext, markPlace } from '../../lib/threadPanel';
+import { PlaceContext, markPlace, type PanelPlace } from '../../lib/threadPanel';
 import { restoreScroll } from '../../lib/restoreScroll';
 
 export interface PanelFrame {
@@ -30,6 +38,27 @@ export function useKeptScroll() {
     },
     [place],
   );
+}
+
+/** The same for a log. It goes to its end each time it comes, and only a reader who went up has a place to find again. */
+export function useKeptLog(log: RefObject<HTMLElement | null>) {
+  const tab = useContext(PlaceContext);
+  const [own] = useState<PanelPlace>(() => ({ top: 0 }));
+  const place = tab ?? own;
+  useLayoutEffect(() => {
+    const el = log.current;
+    if (!el) return;
+    const keep = () => {
+      const held = el.scrollHeight - el.clientHeight - el.scrollTop > 4;
+      markPlace(place, { held, top: held ? Math.max(el.scrollTop, 1) : 0 });
+    };
+    el.addEventListener('scroll', keep, { passive: true });
+    // The log goes to its end as it draws its lines, so the reader's place comes after that, and before the picture.
+    queueMicrotask(() => {
+      if (place.held) el.scrollTo({ top: place.top });
+    });
+    return () => el.removeEventListener('scroll', keep);
+  }, [log, place]);
 }
 
 /** Whether the keyboard has no place: nothing is focused, or what is cannot be seen or used. */

@@ -1,7 +1,7 @@
 // What Changes attributes to a Thread, and a turn's own changes (docs/guide/git-and-gitlab.md, "Changes").
 import fs from 'node:fs';
 import path from 'node:path';
-import { conversation, expect, send, startThread, test, threadState } from './harness';
+import { conversation, expect, send, startThread, test, threadState, closePanel, panel } from './harness';
 import {
   allowEach,
   bash,
@@ -16,6 +16,8 @@ import {
   git,
   readAgain,
   startYoloThread,
+  changedLines,
+  openChanges,
 } from './workspace-helpers';
 
 test("a turn's changes stay as that turn left them after a later turn", async ({ page, project, model, workdir }) => {
@@ -186,7 +188,7 @@ test('a file the Thread committed stays in Changes, and the list holds it apart 
   await expect(panel.getByText('feat: add c1')).toBeVisible();
 });
 
-test("in a low window Changes opens expanded, and the owner's own choice there wins", async ({
+test('in a low window Changes opens beside the conversation and its lines have most of the height', async ({
   page,
   project,
   model,
@@ -211,7 +213,7 @@ test("in a low window Changes opens expanded, and the owner's own choice there w
       .click();
     await expect(diffLine(panel, 'added', /^line 2$/)).toBeVisible();
   };
-  const diffHeight = () =>
+  const linesHeight = () =>
     panel
       .getByRole('group', { name: 'Changed lines' })
       .evaluate((el) =>
@@ -219,24 +221,62 @@ test("in a low window Changes opens expanded, and the owner's own choice there w
       );
 
   await openChanges();
-  await expect(panel.getByRole('button', { name: 'Show beside the thread' })).toBeVisible();
-  expect(await diffHeight()).toBeGreaterThan(450);
-  await panel.getByRole('button', { name: 'Close changes' }).click();
-  await expect(panel).toHaveCount(0);
-
-  // Closing it is no choice; Show beside the thread is one, and holds the next time.
-  await openChanges();
-  await panel.getByRole('button', { name: 'Show beside the thread' }).click();
-  await expect(panel.getByRole('button', { name: 'Expand changes' })).toBeVisible();
-  await expect(conversation(page).getByText('Long file written.')).toBeVisible();
-  await panel.getByRole('button', { name: 'Close changes' }).click();
+  // Beside the conversation the lines have the height of the window, without the head and the foot of the panel.
+  await expect(panel.getByRole('button', { name: 'Full width' })).toBeVisible();
+  await expect(conversation(page).getByText('Long file written.')).toBeInViewport();
+  expect(await linesHeight()).toBeGreaterThan(370);
+  // The full width is the owner's choice for this time: closed and opened again it is beside the conversation.
+  await panel.getByRole('button', { name: 'Full width' }).click();
+  await expect(panel.getByRole('button', { name: /^Show beside the thread/ })).toBeVisible();
+  await expect.poll(async () => (await panel.boundingBox())!.width).toBeGreaterThan(900);
+  await closePanel(page);
   await expect(panel).toHaveCount(0);
   await openChanges();
-  await expect(panel.getByRole('button', { name: 'Expand changes' })).toBeVisible();
-  await panel.getByRole('button', { name: 'Close changes' }).click();
+  await expect(panel.getByRole('button', { name: 'Full width' })).toBeVisible();
+});
 
-  // A window with the height for both opens it beside the conversation, as before.
-  await page.setViewportSize({ width: 1280, height: 900 });
-  await openChanges();
-  await expect(panel.getByRole('button', { name: 'Expand changes' })).toBeVisible();
+test('no button at the head of a changed file is outside of a narrow window, also beside two labels', async ({
+  page,
+  project,
+  model,
+  workdir,
+}) => {
+  const name = '.github/workflows/ci.yml';
+  const first = `mkdir -p .github/workflows && echo 'on: push' > ${name}`;
+  chain(
+    model,
+    'change the pipeline',
+    [
+      [bash('call_ci', `${first} && ${commit('ci: add a pipeline', name)}`)],
+      [
+        {
+          id: 'call_edit',
+          name: 'edit',
+          arguments: { path: path.join(workdir, name), old_str: 'on: push', new_str: 'on: pull_request' },
+        },
+      ],
+    ],
+    'Changed the pipeline.',
+  );
+  await startYoloThread(page, project, 'change the pipeline');
+  await expect(conversation(page).getByText('Changed the pipeline.')).toBeVisible();
+  await expect(threadState(page, 'Finished')).toBeVisible();
+  await openChanges(page);
+  const file = (await changesPanel(page)).getByRole('group', { name, exact: true });
+  for (const label of ['CI workflow', 'Partly committed'])
+    await expect(file.getByText(label, { exact: true })).toBeVisible();
+  for (const size of [
+    { width: 1024, height: 768 },
+    { width: 390, height: 844 },
+  ]) {
+    await page.setViewportSize(size);
+    await expect(page.getByRole('dialog', { name: 'Changes', exact: true })).toBeVisible();
+    for (const control of [
+      file.getByRole('checkbox', { name: `Viewed ${name}` }),
+      file.getByRole('button', { name: `Actions for ${name}` }),
+      file.getByRole('button', { name: 'Revert', exact: true }),
+    ])
+      await expect(control).toBeInViewport({ ratio: 1 });
+    expect(await changedLines(panel(page, 'Changes')).evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+  }
 });

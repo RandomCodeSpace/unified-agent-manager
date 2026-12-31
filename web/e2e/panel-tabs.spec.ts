@@ -1,7 +1,19 @@
-// The tabs of what is open at the right of the conversation (docs/guide/conversation.md, "Side panels").
+// The four tabs at the right of the conversation (docs/guide/conversation.md, "Side panels").
 import path from 'node:path';
 import type { Locator } from '@playwright/test';
-import { conversation, expect, newThread, send, test, threadState, toPhone } from './harness';
+import {
+  closePanel,
+  conversation,
+  expect,
+  newThread,
+  panel,
+  panelShows,
+  panelTab,
+  send,
+  test,
+  threadState,
+  toPhone,
+} from './harness';
 import {
   changeList,
   changeRow,
@@ -19,8 +31,8 @@ const lines = (word: string) => Array.from({ length: 200 }, (_, i) => `${word} $
 const place = (part: Locator) =>
   part.evaluate((el) => Math.max(...[el, ...el.querySelectorAll('*')].map((e) => Math.round(e.scrollTop))));
 
-/** The × of a tab, which a screen reader does not see: there Delete closes it. */
-const closeOf = (tab: Locator) => tab.locator('.nd-document-tab-close');
+/** The panel has these beside the conversation, whatever is open. */
+const TABS = [/^Work/, /^Changes/, 'Files', /^Terminal/];
 
 /** Turns the wheel over it, and returns where that brought it. */
 async function scroll(part: Locator) {
@@ -31,7 +43,7 @@ async function scroll(part: Locator) {
   return place(part);
 }
 
-test('Changes and a file are two tabs: each comes back where it was left, and the conversation does not move', async ({
+test('Changes and Files are two of the four tabs: each comes back where it was left, and the conversation does not move', async ({
   page,
   project,
   model,
@@ -64,20 +76,20 @@ test('Changes and a file are two tabs: each comes back where it was left, and th
   const changes = await changesPanel(page);
   const long = await changedFile(changes, 'long.txt');
   await expect(long).toContainText('line 2');
-  // One thing open is a tab beside Work.
-  await expect(page.getByRole('tab')).toHaveText(['Work', /^Changes/]);
+  // The four tabs are there, also those with nothing open.
+  await expect(page.getByRole('tab')).toHaveText(TABS);
   const inChanges = await scroll(changedLines(changes));
   const link = conv.getByRole('link', { name: 'Open notes.txt', exact: true });
   const beside = await link.boundingBox();
 
   await link.click();
-  const file = page.getByRole('complementary', { name: 'Preview notes.txt' });
+  const file = panelShows(page, 'Files', 'notes.txt');
   await expect(file).toContainText('note 2');
   await expect(changes).toBeHidden();
-  await expect(page.getByRole('tab')).toHaveText(['Work', /^Changes\s*(?:401 added\s*)?\+401$/, 'notes.txt']);
+  await expect(page.getByRole('tab')).toHaveText(['Work', /^Changes\s*(?:401 added\s*)?\+401$/, 'Files', 'Terminal']);
   // The edge follows the pointer, and a double click puts it back.
   const width = async () => (await file.boundingBox())!.width;
-  const edge = file.getByRole('separator', { name: 'Preview notes.txt' });
+  const edge = file.getByRole('separator', { name: 'Files' });
   const [wide, grip] = [await width(), (await edge.boundingBox())!];
   await page.mouse.move(grip.x + grip.width / 2, 400);
   await page.mouse.down();
@@ -88,37 +100,45 @@ test('Changes and a file are two tabs: each comes back where it was left, and th
   await expect.poll(width).toBe(wide);
   const inFile = await scroll(file);
 
-  await page.getByRole('tab', { name: 'Changes' }).click();
+  await panelTab(page, 'Changes').click();
   await expect(long).toBeVisible();
   await expect(file).toBeHidden();
   expect(await place(changedLines(changes))).toBe(inChanges);
   await page.keyboard.press('ArrowRight');
   await expect(file).toBeVisible();
-  await expect(page.getByRole('tab', { name: 'notes.txt' })).toBeFocused();
+  await expect(panelTab(page, 'Files')).toBeFocused();
   expect(await place(file)).toBe(inFile);
   expect(await link.boundingBox()).toEqual(beside);
 
   // Work is as wide as the file, and the conversation stays where it is.
-  const work = page.getByRole('complementary', { name: 'Work' });
+  const work = panel(page, 'Work');
   await page.keyboard.press('Home');
   await expect(work).toBeVisible();
-  await expect(page.getByRole('tab', { name: 'Work' })).toBeFocused();
+  await expect(panelTab(page, 'Work')).toBeFocused();
   expect((await work.boundingBox())!.width).toBe(wide);
   expect(await link.boundingBox()).toEqual(beside);
   await page.keyboard.press('End');
+  await expect(panel(page, 'Terminal')).toBeVisible();
+  await expect(panelTab(page, 'Terminal')).toBeFocused();
+  await page.keyboard.press('ArrowLeft');
   await expect(file).toBeVisible();
+  expect(await place(file)).toBe(inFile);
 
-  // One tab less leaves the file beside Work; Esc closes the panel.
-  await closeOf(page.getByRole('tab', { name: 'Changes' })).click();
-  await expect(page.getByRole('tab')).toHaveText(['Work', 'notes.txt']);
+  // No key takes a tab away; Esc closes the panel, and the file is there again with its tab.
+  await page.keyboard.press('Delete');
+  await expect(page.getByRole('tab')).toHaveCount(4);
   await expect(file).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(file).toHaveCount(0);
   await expect(work).toBeVisible();
   await expect.poll(async () => (await work.boundingBox())!.width).toBe(312);
+  await openChanges(page);
+  await panelTab(page, 'Files').click();
+  await expect(file).toContainText('note 2');
+  await expect.poll(() => place(file)).toBe(inFile);
 });
 
-test("two things opened from the work column stand beside its tab, and the column's button goes between it and them", async ({
+test("what the work column opens comes in its own tab, and the column's button goes between Work and the tab before it", async ({
   page,
   project,
   model,
@@ -140,24 +160,24 @@ test("two things opened from the work column stand beside its tab, and the colum
   await startYoloThread(page, project, 'write and count');
   await expect(conversation(page).getByText('Wrote and started.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
-  const column = page.getByRole('complementary', { name: 'Work' });
+  const column = panel(page, 'Work');
   const button = page.getByRole('button', { name: 'Work column' });
-  const tip = page.getByText('Back to 2 open tabs');
   const tab = page.getByRole('tab');
   const openIn = (name: RegExp) => column.getByRole('button', { name }).click();
 
   await openIn(/^Changes .*Show them$/);
-  await expect(page.getByRole('complementary', { name: 'Changes' })).toBeVisible();
+  await expect(panel(page, 'Changes')).toBeVisible();
   await expect(column).toBeHidden();
   await button.click();
   await expect(column).toBeVisible();
+  await expect(panelTab(page, 'Work')).toHaveAttribute('aria-selected', 'true');
   await openIn(/^Count to 400 .*background command, running/);
-  const output = page.getByRole('region', { name: 'Output of seq 1 400; sleep 60' });
+  const output = panelShows(page, 'Terminal', /Count to 400/).getByRole('group', {
+    name: 'Output of seq 1 400; sleep 60',
+  });
   await expect(output).toContainText('400');
-  await expect(tab).toHaveCount(3);
-  await expect(tab.nth(0)).toHaveText('Work');
-  await expect(tab.nth(1)).toHaveText(/^Changes/);
-  await expect(tab.nth(2)).toHaveAccessibleName('seq 1 400; sleep 60');
+  await expect(tab).toHaveText(TABS);
+  await expect(panelTab(page, 'Terminal')).toHaveAttribute('aria-selected', 'true');
   // Not with the wheel: for a moment after it no tip opens.
   const left = await output.evaluate((el) => {
     el.scrollTop = 600;
@@ -165,29 +185,28 @@ test("two things opened from the work column stand beside its tab, and the colum
   });
   expect(left).toBeGreaterThan(400);
 
-  // Work and back: the tabs and the place of the one in front are as they were.
+  // Work and back: the output is at the place where it was left.
   await button.click();
   await expect(column).toBeVisible();
   await expect(page.getByRole('tab', { selected: true })).toHaveText('Work');
   await page.mouse.move(700, 500);
   await button.hover();
-  await expect(tip).toBeVisible();
+  await expect(page.getByText('Back to Terminal')).toBeVisible();
   await button.click();
   await expect(column).toBeHidden();
-  await expect(page.getByRole('tab', { selected: true })).toHaveAccessibleName('seq 1 400; sleep 60');
-  expect(await output.evaluate((el) => el.scrollTop)).toBe(left);
+  await expect(output).toBeVisible();
+  await expect.poll(() => output.evaluate((el) => el.scrollTop)).toBe(left);
 
   // Esc in the message box is not for the panels.
   await page.getByRole('textbox', { name: 'Message' }).click();
   await page.keyboard.press('Escape');
-  await expect(tab).toHaveCount(3);
+  await expect(output).toBeVisible();
 
-  // What is open already comes to the front; closing all of them gives the column back.
+  // Closing the panel gives the column back.
   await button.click();
   await openIn(/^Changes .*Show them$/);
-  await expect(tab).toHaveCount(3);
   await expect(page.getByRole('tab', { selected: true })).toHaveText(/^Changes/);
-  await page.getByRole('button', { name: 'Close all tabs' }).click();
+  await closePanel(page);
   await expect(tab).toHaveCount(0);
   await expect(column).toBeVisible();
 });
@@ -220,7 +239,7 @@ test('a page behind another tab rests, and comes back as the reader left it', as
   await view.getByRole('textbox', { name: 'Name' }).fill('half a form');
   await expect.poll(ticks).toBeGreaterThan(2);
 
-  await page.getByRole('tab', { name: 'Changes' }).click();
+  await panelTab(page, 'Changes').click();
   await expect(changes).toBeVisible();
   await expect(frame).toBeHidden();
   /** How often it ticks in the time of ten ticks. */
@@ -232,22 +251,22 @@ test('a page behind another tab rests, and comes back as the reader left it', as
   await expect.poll(pace).toBe(0);
   const rested = await ticks();
 
-  await page.getByRole('tab', { name: 'busy.html' }).click();
+  await panelTab(page, 'Files').click();
   await expect(view.getByRole('textbox', { name: 'Name' })).toHaveValue('half a form');
   expect(await ticks()).toBeGreaterThanOrEqual(rested);
   await expect.poll(pace).toBeGreaterThan(2);
 });
 
-test('a comment that is not written to its end outlives a sixth tab, another thread and a narrow window', async ({
+test('a comment that is not written to its end outlives six open files, another thread and a narrow window; the sixth file replaces the one not looked at for the longest', async ({
   page,
   project,
   model,
   workdir,
 }) => {
   await page.setViewportSize({ width: 1440, height: 800 });
-  const names = ['one.txt', 'two.txt', 'three.txt', 'four.txt', 'five.txt'];
+  const names = ['one.txt', 'two.txt', 'three.txt', 'four.txt', 'five.txt', 'six.txt'];
   model.toolRound(
-    'write six files',
+    'write seven files',
     ['long.txt', ...names].map((name, i) => ({
       id: `call_${i}`,
       name: 'create',
@@ -256,15 +275,16 @@ test('a comment that is not written to its end outlives a sixth tab, another thr
     `Wrote ${names.map((name) => `\`${name}\``).join(', ')}.`,
   );
   model.reply('say hello', 'Hello.');
-  const first = await startYoloThread(page, project, 'write six files');
+  const first = await startYoloThread(page, project, 'write seven files');
   const conv = conversation(page);
   await expect(conv.getByText(/^Wrote/)).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
 
   await openChanges(page);
-  const long = await changedFile(await changesPanel(page), 'long.txt');
+  const changes = await changesPanel(page);
+  const long = await changedFile(changes, 'long.txt');
   await expect(long).toContainText('long.txt 2');
-  await scroll(long);
+  await scroll(changedLines(changes));
   const box = long.getByRole('textbox', { name: 'Comment on line 60' });
   await long.getByRole('button', { name: 'Comment on line 60', exact: true }).click();
   await expect(box).toBeFocused();
@@ -275,14 +295,30 @@ test('a comment that is not written to its end outlives a sixth tab, another thr
     await expect(box).not.toBeFocused();
   };
 
-  const tab = (name: string | RegExp) => page.getByRole('tab', { name });
-  const file = (name: string) => page.getByRole('complementary', { name: `Preview ${name}` });
-  for (const name of names) {
+  const open = async (name: string) => {
     await conv.getByRole('link', { name: `Open ${name}`, exact: true }).click();
-    await expect(file(name)).toContainText(`${name} 2`);
-  }
-  await expect(tab('Changes')).toHaveCount(0);
-  await openChanges(page);
+    await expect(panelShows(page, 'Files', name)).toContainText(`${name} 2`);
+  };
+  /** The files that the menu of the name at the top offers, of which `shown` is marked. */
+  const offers = async (shown: string, all: string[]) => {
+    await panelShows(page, 'Files', shown)
+      .getByRole('button', { name: /, choose another file$/ })
+      .click();
+    const files = page.getByRole('menu').getByRole('group', { name: 'Open files' }).getByRole('menuitemradio');
+    await expect(files).toHaveCount(all.length);
+    for (const [i, name] of all.entries()) await expect(files.nth(i)).toHaveAccessibleName(new RegExp(`^${name}`));
+    await expect(files.and(page.getByRole('menuitemradio', { checked: true }))).toHaveText(new RegExp(`^${shown}`));
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('menu')).toHaveCount(0);
+  };
+  for (const name of names.slice(0, 5)) await open(name);
+  await offers('five.txt', names.slice(0, 5));
+  // Looked at again, the first file stays, and the sixth takes the place of the second.
+  await open('one.txt');
+  await open('six.txt');
+  const kept = ['one.txt', 'six.txt', 'three.txt', 'four.txt', 'five.txt'];
+  await offers('six.txt', kept);
+  await panelTab(page, 'Changes').click();
   await there();
 
   await newThread(page, project);
@@ -292,21 +328,21 @@ test('a comment that is not written to its end outlives a sixth tab, another thr
   const width = (px: number) => page.setViewportSize({ width: px, height: 800 });
   const second = page.url();
   await go(first);
-  // Five, and Work.
-  await expect(page.getByRole('tab')).toHaveCount(6);
+  await expect(panelTab(page, 'Changes')).toHaveAttribute('aria-selected', 'true');
   await there();
 
-  // Narrow, the file in front is a sheet, and Changes behind it is gone from the page.
-  await tab('five.txt').click();
-  await expect(file('five.txt')).toBeVisible();
+  // Narrow, the file in front lies over the page, and Changes behind it is gone from the page.
+  await panelTab(page, 'Files').click();
+  await offers('six.txt', kept);
   await width(900);
-  await expect(page.getByRole('dialog', { name: 'Preview five.txt' })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Files', exact: true })).toContainText('six.txt 2');
+  await expect(page.getByRole('tab')).toHaveCount(0);
   await width(1440);
-  await expect(page.getByRole('tab')).toHaveCount(6);
-  await tab('Changes').click();
+  await expect(page.getByRole('tab')).toHaveText(TABS);
+  await panelTab(page, 'Changes').click();
   await there();
 
-  // A visit in a narrow window shows no sheet, and forgets no tab.
+  // A visit in a narrow window shows no panel, and forgets nothing that is open in it.
   await go(second);
   await expect(conv.getByText('Hello.')).toBeVisible();
   await width(900);
@@ -314,8 +350,11 @@ test('a comment that is not written to its end outlives a sixth tab, another thr
   await expect(conv.getByText(/^Wrote/)).toBeVisible();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await width(1440);
-  await expect(page.getByRole('tab')).toHaveCount(6);
+  await expect(page.getByRole('tab')).toHaveCount(0);
+  await openChanges(page);
   await there();
+  await panelTab(page, 'Files').click();
+  await offers('six.txt', kept);
 });
 
 test.describe('on a touch screen', () => {
@@ -347,30 +386,34 @@ test.describe('on a touch screen', () => {
     const over = () => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
 
     await link(names[0]).tap();
-    await expect(page.getByRole('complementary', { name: `Preview ${names[0]}` })).toContainText(`${names[0]} 2`);
+    await expect(panelShows(page, 'Files', names[0])).toContainText(`${names[0]} 2`);
     await link(names[1]).tap();
     const tab = page.getByRole('tab');
-    await expect(tab).toHaveCount(3);
-    for (const part of [...(await tab.all()), ...(await closeOf(tab).all())]) {
+    await expect(tab).toHaveText(TABS);
+    const buttons = ['Full width', 'Close the panel', 'All files', 'File actions'].map((name) =>
+      page.getByRole('button', { name, exact: true }),
+    );
+    for (const part of [...(await tab.all()), ...buttons]) {
       const box = (await part.boundingBox())!;
       expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
     }
-    // A link to a line of the file behind brings its tab to the front, at that line.
+    // A link to a line of the file that is open behind this one shows it again, at that line.
     await link(`${names[0]} at line 150`).tap();
-    await expect(tab).toHaveCount(3);
-    await expect(page.getByRole('tab', { selected: true })).toHaveAccessibleName(names[0]);
+    await expect(panelShows(page, 'Files', names[0])).toBeVisible();
     const cited = page.locator('[role="listitem"][aria-current="location"]').filter({ visible: true });
     await expect(cited).toHaveText(`${names[0]} 150`);
     await expect(cited).toHaveAttribute('data-nd-kind', 'added');
     await expect(cited).toBeInViewport();
     expect(await over()).toBeLessThanOrEqual(0);
-    await page.getByRole('button', { name: 'Close all tabs' }).tap();
+    await page.getByRole('button', { name: 'Close the panel' }).tap();
     await expect(tab).toHaveCount(0);
 
     await toPhone(page);
     for (const name of [names[1], `${names[0]} at line 150`]) {
       await link(name).tap();
-      const sheet = page.getByRole('dialog', { name: `Preview ${name.split(' ')[0]}` });
+      const sheet = page
+        .getByRole('dialog', { name: 'Files', exact: true })
+        .filter({ has: page.getByRole('heading', { level: 2, name: name.split(' ')[0] }) });
       await expect(sheet).toContainText(`${name.split(' ')[0]} 1`);
       await expect(tab).toHaveCount(0);
       // It slides in.
@@ -395,7 +438,7 @@ test.describe('on a touch screen', () => {
     await changeRow(changes, names[0]).tap();
     await expect.poll(entries).toBe(1);
     await fileAction(page, changes.getByRole('group', { name: names[0], exact: true }), names[0], 'Open file');
-    await expect(page.getByRole('dialog', { name: `Preview ${names[0]}` })).toContainText(`${names[0]} 2`);
+    await expect(page.getByRole('dialog', { name: 'Files', exact: true })).toContainText(`${names[0]} 2`);
     await expect(changes).toHaveCount(0);
     await expect.poll(entries).toBe(1);
     await page.goBack();

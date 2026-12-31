@@ -730,6 +730,9 @@ export const panel = (page: Page, tab: 'Work' | 'Changes' | 'Files' | 'Terminal'
 /** The panel while its tab `tab` shows what is called `name` in the line at its top: an open file or page, or an output. */
 export const panelShows = (page: Page, tab: 'Files' | 'Terminal', name: string | RegExp) =>
   panel(page, tab).filter({ has: page.getByRole('heading', { level: 2, name }) });
+/** A tab of the panel, which has all four of them beside the conversation, and none over the page. */
+export const panelTab = (page: Page, tab: 'Work' | 'Changes' | 'Files' | 'Terminal') =>
+  page.getByRole('tab', { name: new RegExp(`^${tab}( |$)`) });
 /** Beside the conversation the button closes the panel; over the page it names what shows. */
 export const closePanel = (page: Page) =>
   page.getByRole('button', { name: /^Close (the panel|work|changes|files|terminal)$/ }).click();

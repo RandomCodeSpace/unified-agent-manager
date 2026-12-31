@@ -5,6 +5,7 @@ import { expect, vi } from 'vitest';
 import { ApiContext } from '../../src/ApiContext';
 import { api, type ChangeFile, type Changes, type FileDiff, type SessionSummary } from '../../src/api';
 import { ChangesSheet } from '../../src/components/Changes';
+import { clearKept } from '../../src/lib/kept';
 import type { PanelPlace } from '../../src/lib/threadPanel';
 
 export const changed = (path: string, more: Partial<ChangeFile> = {}): ChangeFile => ({
@@ -61,14 +62,22 @@ export function renderChanges(files: ChangeFile[], diffs: Record<string, FileDif
       />
     </ApiContext.Provider>
   );
+  // As a page just loaded.
+  clearKept();
   const page = render(sheet());
+  let { rerender, unmount } = page;
   return {
     ...page,
     client,
     onRefresh,
     onOpenFile,
     user: userEvent.setup(),
-    again: (more: Over) => page.rerender(sheet({ ...more })),
+    again: (more: Over) => rerender(sheet(more)),
+    /** Changes was closed, and opens again. */
+    reopen: (more: Over = {}) => {
+      unmount();
+      ({ rerender, unmount } = render(sheet(more)));
+    },
   };
 }
 

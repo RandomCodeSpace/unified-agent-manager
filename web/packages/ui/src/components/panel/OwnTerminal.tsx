@@ -5,6 +5,7 @@ import { formatDuration } from '../../lib/commandRunner';
 import { isRunning, type Run, type Terminal } from '../../lib/terminals';
 import { useOnce } from '../../lib/visit';
 import { Button } from '../ui/button';
+import { useKeptLog } from '../ui/side-panel';
 
 /** A command as the log draws it: how it ended, at the end of its line. */
 export function entryOf(run: Run): CommandEntry {
@@ -73,6 +74,8 @@ export function OwnTerminal({
     setText(text);
   };
   const log = useRef<CommandLogControl>(null);
+  const lines = useRef<HTMLDivElement>(null);
+  useKeptLog(lines);
   const field = useRef<HTMLInputElement>(null);
   useOnce(true, () => {
     if (asked) field.current?.focus({ preventScroll: true });
@@ -107,6 +110,7 @@ export function OwnTerminal({
   return (
     <div data-terminal="" className="flex min-h-0 flex-1 flex-col" role="presentation" onKeyDown={onKeys}>
       <CommandLog
+        ref={lines}
         label="Your terminal"
         className="min-h-0 flex-1"
         entries={entries}

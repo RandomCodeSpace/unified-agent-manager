@@ -1,10 +1,22 @@
 // The file preview beside the conversation: a Markdown file rendered or as source, and reloading when the file changes.
 import fs from 'node:fs';
 import path from 'node:path';
-import { conversation, expect, send, startThread, test, threadState, toggleDetails, turnDetails } from './harness';
+import type { Locator } from '@playwright/test';
+import {
+  conversation,
+  expect,
+  send,
+  startThread,
+  test,
+  threadState,
+  toggleDetails,
+  turnDetails,
+  panel as panelOf,
+  panelShows,
+} from './harness';
 import { threadId, yolo } from './transcript-helpers';
 
-test('a Markdown preview renders and toggles to source, reloads in place when a tool edits the file, and Reload reads other changes', async ({
+test('a Markdown preview renders and toggles to source, reloads in place when a tool edits the file, and Read again reads other changes', async ({
   page,
   project,
   model,
@@ -50,7 +62,7 @@ test('a Markdown preview renders and toggles to source, reloads in place when a 
   await actions.locator('xpath=ancestor::li[1]').hover();
   await actions.click();
   await page.getByRole('menuitem', { name: 'Open notes.md' }).click();
-  const preview = page.getByRole('complementary', { name: 'Preview notes.md' });
+  const preview = panelShows(page, 'Files', 'notes.md');
   await expect(preview.getByRole('heading', { level: 1, name: 'Notes title' })).toBeVisible();
   await expect(preview.getByRole('listitem')).toHaveText(['first point', 'second point']);
   await expect(preview).not.toContainText('# Notes title');
@@ -58,7 +70,7 @@ test('a Markdown preview renders and toggles to source, reloads in place when a 
   const table = preview.getByRole('table');
   for (const value of ['12 s', '26 s']) {
     const cell = table.getByRole('cell').filter({ hasText: value });
-    await expect(cell.locator('svg')).toBeVisible();
+    await expect(cell).toHaveAttribute('data-nd-share');
   }
   expect(await table.evaluate((el) => el.parentElement!.scrollWidth - el.parentElement!.clientWidth)).toBe(0);
 
@@ -77,10 +89,11 @@ test('a Markdown preview renders and toggles to source, reloads in place when a 
   expect(fs.readFileSync(file, 'utf8')).toContain('- edited point');
   await expect(preview.getByRole('listitem')).toHaveText(['first point', 'edited point']);
 
-  // A change from outside the Thread shows after Reload.
+  // A change from outside the Thread shows after Read again.
   fs.writeFileSync(file, '# Notes title\n\n- changed outside\n');
   await expect(preview.getByRole('listitem')).toHaveText(['first point', 'edited point']);
-  await preview.getByRole('button', { name: 'Reload' }).click();
+  await preview.getByRole('button', { name: 'File actions' }).click();
+  await page.getByRole('menuitem', { name: 'Read again' }).click();
   await expect(preview.getByRole('listitem')).toHaveText(['changed outside']);
 });
 
@@ -138,7 +151,7 @@ test('a page built from several files runs in the preview, reloads when its styl
   await expect(threadState(page, 'Finished')).toBeVisible();
 
   await conv.getByRole('link', { name: 'Open site/index.html' }).click();
-  const preview = page.getByRole('complementary', { name: 'Preview index.html' });
+  const preview = panelShows(page, 'Files', 'index.html');
   const frame = preview.locator('iframe').contentFrame();
   await expect(frame.getByText('ran by app.js')).toBeVisible();
   const colour = () => frame.getByRole('heading', { name: 'Site title' }).evaluate((el) => getComputedStyle(el).color);
@@ -149,13 +162,22 @@ test('a page built from several files runs in the preview, reloads when its styl
   await expect(conv.getByText('Recoloured the title.')).toBeVisible();
   await expect.poll(colour).toBe('rgb(0, 0, 200)');
 
-  await expect(preview.getByRole('radio', { name: 'Fit panel' })).toBeChecked();
   // Beside the conversation, wider than the work column whose place it takes.
   expect((await preview.boundingBox())!.width).toBeGreaterThan(400);
   await expect(conv.getByText('Recoloured the title.')).toBeInViewport();
-  await preview.getByRole('button', { name: 'Widen details' }).click();
-  await preview.getByRole('radio', { name: 'Phone' }).click();
-  await expect.poll(async () => (await preview.locator('iframe').boundingBox())?.width).toBe(390);
+  const framed = preview.locator('iframe');
+  const width = async (part: Locator) => (await part.boundingBox())!.width;
+  const fits = async () => expect(await width(framed)).toBeGreaterThan((await width(preview)) - 4);
+  await fits();
+  await preview.getByRole('button', { name: 'Full width' }).click();
+  const choose = async (item: string) => {
+    await preview.getByRole('button', { name: 'File actions' }).click();
+    await page.getByRole('menuitem', { name: item }).click();
+  };
+  await choose('Show at the width of a phone');
+  await expect.poll(() => width(framed)).toBe(390);
+  await choose('Fit the panel');
+  await expect.poll(() => width(framed)).toBeGreaterThan(800);
   await preview.getByRole('radio', { name: 'Source' }).click();
   await expect(preview).toContainText('<h1>Site title</h1>');
   await expect(preview.locator('iframe')).toHaveCount(0);
@@ -168,7 +190,7 @@ test('a page built from several files runs in the preview, reloads when its styl
   await tab.close();
 });
 
-test("a folder reference lists the folder in the preview; a file in it opens, ignored files and folders outside the Thread's folder do not", async ({
+test("a folder reference shows the folder in the tab Files; a file in it opens, ignored files and folders outside the Thread's folder do not", async ({
   page,
   project,
   model,
@@ -196,20 +218,18 @@ test("a folder reference lists the folder in the preview; a file in it opens, ig
   await expect(conv.getByRole('link', { name: 'elsewhere' })).toHaveCount(0);
 
   await chip.click();
-  const preview = page.getByRole('complementary', { name: 'Preview src' });
+  const preview = panelOf(page, 'Files');
   const list = preview.getByRole('list', { name: 'Files in src' });
   await expect(list.getByRole('button')).toHaveText([/^lib\//, /^app\.go/]);
   await expect(list).not.toContainText('debug.log');
-  await list.getByRole('button', { name: /^src\/lib\// }).click();
-  await expect(
-    page.getByRole('complementary', { name: 'Preview lib' }).getByRole('list', { name: 'Files in src/lib' }),
-  ).toContainText('util.go');
+  await list.getByRole('button', { name: /^lib\// }).click();
+  await expect(preview.getByRole('list', { name: 'Files in src/lib' })).toContainText('util.go');
   await page.getByRole('button', { name: 'Up to src' }).click();
   await preview
     .getByRole('list', { name: 'Files in src' })
-    .getByRole('button', { name: /^src\/app\.go/ })
+    .getByRole('button', { name: /^app\.go/ })
     .click();
-  await expect(page.getByRole('complementary', { name: 'Preview app.go' })).toContainText('package app');
+  await expect(panelShows(page, 'Files', 'app.go')).toContainText('package app');
   fs.rmSync(outside, { recursive: true, force: true });
 });
 

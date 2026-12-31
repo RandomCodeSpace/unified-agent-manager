@@ -15,7 +15,7 @@ export interface ReadDiff {
 }
 
 export class DiffReader {
-  #read: ReadonlyMap<string, ReadDiff> = new Map();
+  #read: ReadonlyMap<string, ReadDiff>;
   /** The files of the list as they are now. */
   #now = new Map<string, string>();
   /** The paths that were asked for, the first one first. */
@@ -24,8 +24,13 @@ export class DiffReader {
   readonly #tell = new Set<() => void>();
   readonly #load: (path: string, signal: AbortSignal) => Promise<FileDiff>;
 
-  constructor(load: (path: string, signal: AbortSignal) => Promise<FileDiff>) {
+  /** `read`: what an earlier reader read. */
+  constructor(
+    load: (path: string, signal: AbortSignal) => Promise<FileDiff>,
+    read: ReadonlyMap<string, ReadDiff> = new Map(),
+  ) {
     this.#load = load;
+    this.#read = read;
   }
 
   /** What was read. It is a new map when something in it changed. */
