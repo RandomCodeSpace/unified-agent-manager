@@ -289,6 +289,7 @@ test("an edit call's recorded diff in the transcript shows 400 lines until Show 
       .toEqual(Array.from({ length: count }, (_, i) => 'row ' + (i + 1)));
     await table.evaluate((el) => {
       el.scrollTop = el.scrollHeight;
+      el.scrollIntoView({ block: 'end' });
     });
     await expect(table.getByRole('row', { name: new RegExp('\\+ added row ' + count + '$') })).toBeInViewport();
   };

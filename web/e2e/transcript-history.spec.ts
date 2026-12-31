@@ -37,7 +37,7 @@ import {
 const TURNS = 12;
 const ask = (n: number) => `history turn ${String(n).padStart(2, '0')}`;
 const answer = (n: number) => `Reply ${n} of the history`;
-const bulk = (n: number) => Array.from({ length: 10 }, (_, k) => `${n}.${k} ${'x'.repeat(1600)}`).join('\n');
+const bulk = (n: number) => Array.from({ length: 160 }, (_, k) => `${n}.${k} ${'x'.repeat(96)}`).join('\n');
 
 /** `turns` finished turns (twelve by default) in one Thread; returns its URL. */
 async function history(page: Page, project: Project, model: Model, turns = TURNS) {
@@ -53,8 +53,8 @@ async function history(page: Page, project: Project, model: Model, turns = TURNS
 }
 
 /** A second reader with no cached pages: a fresh browser context signed in. Its window is lower than the newest page, so nothing older is read on opening. */
-async function freshReader(browser: Browser, url: string, token: string, height = 600): Promise<Page> {
-  const context = await browser.newContext({ viewport: { width: 1280, height } });
+async function freshReader(browser: Browser, url: string, token: string): Promise<Page> {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 600 } });
   const res = await context.request.post(new URL('/api/login', url).href, { data: { token } });
   expect(res.status()).toBe(204);
   return context.newPage();
@@ -80,12 +80,6 @@ async function wheelUp(page: Page, px: number) {
   await page.mouse.wheel(0, -px);
   await settledScrollTop(page);
 }
-
-/**
- * So low that the first page is much higher than the view. Less than 300 px above its end, the list of Nodaic goes to
- * that end when the blocks of code in an older page get their right height.
- */
-const LOW = 440;
 
 const replyCounts = (page: Page) =>
   conversation(page).evaluate((el) => {
@@ -142,7 +136,7 @@ test('scrolling up pages older history to the first message, holds still while a
 }) => {
   test.setTimeout(120_000);
   const url = await history(page, project, model);
-  const reader = await freshReader(browser, url, uam.token, LOW);
+  const reader = await freshReader(browser, url, uam.token);
   const hold = await holdHistory(reader);
   await reader.goto(url);
   const conv = conversation(reader);
@@ -160,7 +154,7 @@ test('scrolling up pages older history to the first message, holds still while a
   await reader.context().close();
 
   model.reply('history live turn', lines(120), perLine(60));
-  const live = await freshReader(browser, url, uam.token, LOW);
+  const live = await freshReader(browser, url, uam.token);
   const liveHold = await holdHistory(live);
   await live.goto(url);
   const liveConv = conversation(live);

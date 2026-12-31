@@ -62,7 +62,7 @@ export const readThrough = (page: Page, pattern: RegExp) =>
     /** The parts for this place are drawn: on a busy computer, some frames after the scroll. */
     const isDrawn = () => {
       const view = el.getBoundingClientRect();
-      return Array.from(el.querySelectorAll('[data-id]'), (part) => part.getBoundingClientRect()).some(
+      return Array.from(el.querySelectorAll('.nd-talk-list > *'), (part) => part.getBoundingClientRect()).some(
         (part) => part.top < view.bottom && part.bottom > view.top,
       );
     };
