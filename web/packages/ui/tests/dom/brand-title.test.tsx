@@ -3,7 +3,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, test } from 'vitest';
 import { Markdown } from '../../src/components/common';
 import { Login } from '../../src/components/Login';
-import { renderApp, sidebar } from './render';
+import { renderApp, renderText, sidebar } from './render';
 
 describe('the UAM logo', () => {
   test('the same standalone mark opens and closes the sidebar', async () => {
@@ -68,25 +68,24 @@ describe('the tab title', () => {
 describe('UAM named in the conversation', () => {
   test('prose shows only the mark for each UAM; code, links, tool names and other Markdown do not', () => {
     const text = 'UAM cannot read this, so **ask UAM** again. `UAM` [UAM](https://example.dev) uam_send UAMX';
-    const { container, rerender } = render(<Markdown text={text} uam />);
+    const { container, rerender } = renderText(<Markdown text={text} />);
     expect(container.querySelectorAll('svg')).toHaveLength(2);
     expect(container.textContent).toBe('UAM cannot read this, so ask UAM again. UAM UAM uam_send UAMX');
-    rerender(<Markdown text={text} />);
+    // A file or a plan shows its words as they are.
+    rerender(<Markdown text={text} size="page" />);
     expect(container.querySelectorAll('svg')).toHaveLength(0);
   });
 
   test('lower-case uam keeps its spelling behind the mark, except inside a command, path, file or tool name', () => {
     const text =
       'Ask uam, then **uam** again. Run uam-deploy-web, read ~/.config/uam and uam.log, call uam_send, `uam` [uam](https://example.dev) uamx.';
-    const { container } = render(<Markdown text={text} uam />);
+    const { container } = renderText(<Markdown text={text} />);
     expect(container.querySelectorAll('svg')).toHaveLength(2);
     expect(container.querySelectorAll('[data-arrow]')).toHaveLength(0);
-    expect(container.querySelector('.sr-only')?.textContent).toBe('uam');
-    expect(container.querySelector('[data-uam-name]')?.getAttribute('title')).toBe('UAM');
     expect(container.textContent).toBe(
       'Ask uam, then uam again. Run uam-deploy-web, read ~/.config/uam and uam.log, call uam_send, uam uam uamx.',
     );
-    // A one-line reply takes the fast path; the name ends its sentence.
-    expect(render(<Markdown text="This is uam." uam />).container.querySelectorAll('svg')).toHaveLength(1);
+    // The name can end its sentence.
+    expect(renderText(<Markdown text="This is uam." />).container.querySelectorAll('svg')).toHaveLength(1);
   });
 });

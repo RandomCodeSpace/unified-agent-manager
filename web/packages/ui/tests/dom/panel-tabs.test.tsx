@@ -783,7 +783,7 @@ test('Close all tabs of a file that was opened inside another panel leaves the f
   const { user } = await openTask('t1');
   await openFile(user, path);
   await user.click(panel().getByRole('button', { name: 'Close all tabs' }));
-  expect(document.activeElement?.contains(document.querySelector('[role="log"]'))).toBe(true);
+  expect(document.activeElement?.contains(document.querySelector('.nd-conversation-view'))).toBe(true);
   expect(document.activeElement).not.toBe(document.body);
   await waitFor(() => expect(document.querySelector('aside[aria-label^="Preview"]')).toBeNull());
   await act(async () => {});
@@ -816,7 +816,7 @@ test('an image of the temporary folder opens over the page, asked for by its cli
       item: { id: 'shot', kind: 'assistant', time: new Date().toISOString(), text: `See \`${shot}\`.` },
     }),
   );
-  const link = await screen.findByRole('button', { name: `Open temporary file ${shot}` });
+  const link = await screen.findByRole('button', { name: /^shot\.png.*temporary/ });
   expect(asked).not.toHaveBeenCalled();
   await user.click(link);
   const viewer = within(await screen.findByRole('dialog', { name: 'shot.png' }));

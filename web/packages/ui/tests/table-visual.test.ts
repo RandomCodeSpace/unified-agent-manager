@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { barColumns, cellStatus, magnitude, numeric, statusColumns } from '../src/lib/table-visual.ts';
+import { barColumns, cellStatus, cellTone, magnitude, numeric, statusColumns } from '../src/lib/table-visual.ts';
 
 // A table as MarkdownTable builds it: column names and each row's cell text.
 const table = (names, ...rows) => [names.map((name) => ({ name })), rows.map((values) => ({ values }))];
@@ -154,4 +154,18 @@ test('known series can compare small values without turning category codes or ne
     [830, null, 2],
   ].map((values) => ({ values }));
   assert.deepEqual(barColumns(columns, rows), [null, 64, null]);
+});
+
+test('a level or an outcome has its color only in a column that is headed so', () => {
+  const tones = (column, ...cells) => cells.map((cell) => cellTone(column, cell));
+  assert.deepEqual(tones('Severity', 'High', 'low', 'Unknown'), ['text-error', 'text-muted', undefined]);
+  assert.deepEqual(tones('Status', 'Passed', '✅ Fixed', 'done', 'FAILED', 'a sentence', null), [
+    'text-success',
+    'text-success',
+    'text-success',
+    'text-error',
+    undefined,
+    undefined,
+  ]);
+  assert.deepEqual(tones('Notes', 'High', 'Passed'), [undefined, undefined]);
 });

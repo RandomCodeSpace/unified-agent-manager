@@ -22,7 +22,7 @@ test('while the conversation compacts, the live line says so with the breathing 
 test("a Task compacting mid-turn says so on its turn's live line, not in the header", async () => {
   await openTask('t7');
   // The live line over the message field says it, once.
-  const log = await screen.findByRole('log');
+  const log = await screen.findByRole('region', { name: 'Conversation' });
   await waitFor(() =>
     expect(liveLines().map((l) => l.textContent)).toEqual([expect.stringMatching(/^Compacting the conversation/)]),
   );
@@ -46,9 +46,7 @@ test('a compaction between two turns has its own live line at the end, and the t
   await waitFor(() => expect(liveLines()).toHaveLength(1));
   const [line] = liveLines();
   expect(line.textContent).toMatch(/^Compacting the conversation/);
-  const end = within(conversation)
-    .getAllByRole('button', { name: /this turn's details$/ })
-    .at(-1)!;
+  const end = [...conversation.querySelectorAll('.nd-talk-turn')].at(-1)!;
   expect(end.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });
 
@@ -66,9 +64,7 @@ test('subagents that outlive the turn have a live line of their own at the end',
   const [line] = liveLines();
   expect(line.textContent).toMatch(/^In the background: 2 subagents/);
   expect(line.querySelector('.nd-spinner')).not.toBeNull();
-  const end = within(conversation)
-    .getAllByRole('button', { name: /this turn's details$/ })
-    .at(-1)!;
+  const end = [...conversation.querySelectorAll('.nd-talk-turn')].at(-1)!;
   expect(end.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });
 

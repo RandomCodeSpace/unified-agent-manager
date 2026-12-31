@@ -6,6 +6,7 @@ import { expect, test, vi } from 'vitest';
 import type { GitLabPipelineState, Item } from '../../src/api';
 import { Markdown } from '../../src/components/common';
 import { GitLabItemsContext, TurnStrip } from '../../src/components/GitLabStrip';
+import { InThread } from './render';
 
 const P = 'https://gitlab.example.com/group/repo/-';
 const origin = { host: 'gitlab.example.com', path: 'group/repo' };
@@ -65,33 +66,31 @@ test('one item over the cap shows too: nothing hides behind "+1 more"', () => {
   expect(chips.queryByRole('button')).toBeNull();
 });
 
-test("a prose link keeps GitLab's mark with its first word and a noun with its number", () => {
+test("a link in a text has GitLab's mark, and the words around it stay as written", () => {
   render(
-    <GitLab>
+    <InThread origin={origin}>
       <Markdown text={`See merge request !72 and the job ${P}/jobs/7 for the trace.`} />
-    </GitLab>,
+    </InThread>,
   );
-  const pieces = (name: string) =>
-    [...screen.getByRole('link', { name }).querySelectorAll('span')].map((s) => [
-      s.textContent,
-      s.className,
-      !!s.querySelector('svg'),
-    ]);
-  expect(pieces('merge request !72')).toEqual([
-    ['merge', 'whitespace-nowrap', true],
-    ['request !72', 'whitespace-nowrap', false],
-  ]);
-  // The noun the reply wrote names the bare address: "the job #7", never "job Job #7".
-  expect(pieces('job #7')).toEqual([['job #7', 'whitespace-nowrap', true]]);
+  for (const [name, address] of [
+    ['merge request !72', `${P}/merge_requests/72`],
+    ['#7', `${P}/jobs/7`],
+  ]) {
+    const link = screen.getByRole('link', { name });
+    expect(link.getAttribute('href')).toBe(address);
+    expect(link.querySelector('svg')).toBeTruthy();
+    // The mark and a short name stay in one line.
+    expect(link.classList.contains('nd-markdown-line')).toBe(true);
+  }
   expect(document.body.textContent).toContain('See merge request !72 and the job #7 for the trace.');
 });
 
 test('a long address in a GitLab link wraps as text does', () => {
   const url = 'https://gitlab.example.com/group/repo';
   render(
-    <GitLab>
+    <InThread origin={origin}>
       <Markdown text={`Project: ${url}`} />
-    </GitLab>,
+    </InThread>,
   );
-  expect(screen.getByRole('link', { name: url }).querySelector('span')?.className).toBe('');
+  expect(screen.getByRole('link', { name: url }).classList.contains('nd-markdown-line')).toBe(false);
 });

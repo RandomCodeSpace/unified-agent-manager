@@ -325,8 +325,9 @@ describe('changes', () => {
     vi.spyOn(mockData, 'seed').mockReturnValue(state);
     onTestFinished(() => vi.restoreAllMocks());
     const { user } = await openTask('t20');
-    // The files part of a turn's end line: "1 file", with "52 added, 3 removed" when its counts are known.
-    const latest = screen.getAllByRole('button', { name: /^\d+ files?(?: \d+ added(?:, \d+ removed)?)?$/ }).at(-1)!;
+    // The files part of the line of a turn.
+    const latest = [...document.querySelectorAll<HTMLElement>('.nd-talk-turn [data-act="files"]')].at(-1)!;
+    expect(latest.textContent).toMatch(/^1 file/);
     await user.click(latest);
     const sheet = within(await screen.findByRole('dialog', { name: 'Changes' }));
     // That file is open under the list.

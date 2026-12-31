@@ -115,7 +115,9 @@ test('streamed words draw no panel, whichever tab is in front, and no tab reads 
       mock.broadcast('delta', { session_id: 't1', item_id: 'streamed', kind: 'assistant', text: ` ${i}` });
       await frame();
     }
-    await waitFor(() => expect(document.querySelector('[role="log"]')!.textContent).toContain(` ${from + 24}`));
+    await waitFor(() =>
+      expect(document.querySelector('.nd-conversation-view')!.textContent).toContain(` ${from + 24}`),
+    );
     return drawn.count;
   };
   expect(await stream(100)).toEqual({});

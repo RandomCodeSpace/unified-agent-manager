@@ -3,9 +3,10 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import { api, type Aside, type AsideAnswer, type Command } from '../../src/api';
 import { ASIDE_COMMAND, withAside } from '../../src/components/AskAside';
 import { forgetAsides, keepAside } from '../../src/lib/asides';
-import { Transcript } from '../../src/components/Transcript';
 import { ASIDE_FOLLOW_UPS, ASIDE_QUESTION_BYTES, asideQuestion, asideTurn } from '../../src/lib/aside';
+import { openDetails } from './details';
 import { composer, openTask, type User } from './render';
+import { Talk } from './talk';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -43,31 +44,15 @@ async function dismiss(user: User, name = TASK) {
 }
 
 /**
- * The asides chips in message feet and in the turns' details (each turn's details opened first), with the transcript
- * item each belongs to.
+ * The buttons that open the asides of a turn, at a message of the owner and in the turns' details (each opened first), with
+ * the message or the line that each belongs to.
  */
 function chips() {
-  for (const line of document.querySelectorAll<HTMLButtonElement>(
-    '[data-turn-end][data-turn-steps] > :first-child .nd-turn-line[aria-expanded="false"]',
-  ))
-    act(() => line.click());
-  // A message's foot names its message; a turn's chip (in its details once the turn has ended), the turn's last reply:
-  // the last row before its end line.
-  const reply = (chip: Element) => {
-    const turn = chip.closest('[data-reply]');
-    const end = turn?.querySelector('[data-turn-end]');
-    return [...(turn?.querySelectorAll('[data-history-anchor]:not([data-history-anchor^="turn-head-"])') ?? [])]
-      .filter((row) => !end || row.compareDocumentPosition(end) & Node.DOCUMENT_POSITION_FOLLOWING)
-      .at(-1);
-  };
-  return screen.queryAllByRole('button', { name: /asides? in this turn/ }).map((chip) => ({
-    chip,
-    item: (
-      chip.closest('[data-history-anchor]:not([data-history-anchor^="turn-head-"])') ??
-      chip.closest('.group\\/copy')?.querySelector('[data-history-anchor]') ??
-      reply(chip)
-    )?.getAttribute('data-history-anchor'),
-  }));
+  act(() => openDetails());
+  const place = (chip: Element) => chip.closest<HTMLElement>('.nd-talk-user, .nd-talk-detail')!.dataset.id;
+  return screen
+    .queryAllByRole('button', { name: /asides? in this turn|side questions?$/ })
+    .map((chip) => ({ chip, item: place(chip) }));
 }
 
 describe('/btw', () => {
@@ -117,7 +102,7 @@ describe('/btw', () => {
     expect(document.activeElement).toBe(composer());
     // Kept with the latest turn: its reply's chip counts it.
     await waitFor(() =>
-      expect(chips().find((c) => c.item === 'i6')?.chip.textContent).toBe('btw 2 asides in this turn'),
+      expect(chips().find((c) => c.item === 'turn:i6')?.chip.textContent).toBe('btw 2 asides in this turn'),
     );
   });
 
@@ -149,8 +134,8 @@ describe('/btw', () => {
     const { user } = await openTask('t3');
     await waitFor(() =>
       expect(chips().map((c) => [c.item, c.chip.textContent])).toEqual([
-        ['i4', 'btw 2 asides in this turn'],
-        ['i6', 'btw 1 aside in this turn'],
+        ['turn:r1', 'btw 2 asides in this turn'],
+        ['turn:i6', 'btw 1 aside in this turn'],
       ]),
     );
     const [first] = chips();
@@ -180,7 +165,7 @@ describe('/btw', () => {
       { id: 'a1', kind: 'assistant' as const, text: 'Running it.', time: at },
     ];
     const view = render(
-      <Transcript
+      <Talk
         sessionId="live"
         provider="copilot"
         workdir="/w"
@@ -191,12 +176,10 @@ describe('/btw', () => {
         working
       />,
     );
-    await waitFor(() =>
-      expect(chips().map((c) => [c.item, c.chip.textContent])).toEqual([['u1', 'btw 1 aside in this turn']]),
-    );
+    await waitFor(() => expect(chips().map((c) => [c.item, c.chip.textContent])).toEqual([['u1', '1 side question']]));
     // Once the turn ends, its details take the chip.
     view.rerender(
-      <Transcript
+      <Talk
         sessionId="live"
         provider="copilot"
         workdir="/w"
@@ -207,7 +190,7 @@ describe('/btw', () => {
         working={false}
       />,
     );
-    await waitFor(() => expect(chips().map((c) => c.item)).toEqual(['a1']));
+    await waitFor(() => expect(chips().map((c) => c.item)).toEqual(['turn:a1']));
   });
 
   test("a bare /btw opens the Task's asides without asking", async () => {
@@ -259,7 +242,7 @@ describe('/btw', () => {
     );
     await waitFor(() => expect(composer()?.disabled).toBe(false));
     await waitFor(() =>
-      expect(chips().find((c) => c.item === 'i6')?.chip.textContent).toBe('btw 2 asides in this turn'),
+      expect(chips().find((c) => c.item === 'turn:i6')?.chip.textContent).toBe('btw 2 asides in this turn'),
     );
     await btw(user, 'second question');
     const dialog = await screen.findByRole('dialog', { name: TASK });
@@ -290,7 +273,7 @@ describe('/btw', () => {
     await dismiss(user);
     const signal = ask.mock.calls[0][3]!;
     expect(signal.aborted).toBe(false);
-    const chip = chips().find((c) => c.item === 'i6')!.chip;
+    const chip = chips().find((c) => c.item === 'turn:i6')!.chip;
     expect(chip.textContent).toBe('btw 2 asides in this turn, one waiting for its answer');
     // The turn's ring is enough: the waiting aside is a still hourglass.
     expect(chip.querySelector('.nd-spinner')).toBeNull();
@@ -308,7 +291,7 @@ describe('/btw', () => {
     window.dispatchEvent(new HashChangeEvent('hashchange'));
     await waitFor(() => expect(composer()?.disabled).toBe(false));
     await waitFor(() =>
-      expect(chips().find((c) => c.item === 'i6')?.chip.textContent).toBe('btw 1 aside in this turn'),
+      expect(chips().find((c) => c.item === 'turn:i6')?.chip.textContent).toBe('btw 1 aside in this turn'),
     );
     await btw(user);
     const dialog = await screen.findByRole('dialog', { name: TASK });

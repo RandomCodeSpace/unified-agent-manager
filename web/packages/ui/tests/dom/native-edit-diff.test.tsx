@@ -4,8 +4,9 @@ import { expect, test, vi } from 'vitest';
 import { ApiContext } from '../../src/ApiContext';
 import { api, type Item, type ItemDiffData, type SessionDetail } from '../../src/api';
 import { DetailsProvider } from '../../src/components/Details';
-import { ToolRow } from '../../src/components/Transcript';
 import { EditDiffCache, EDIT_DIFF_BYTES, EDIT_DIFF_LIMIT } from '../../src/lib/edit-diff-cache';
+import { contentOf, openDetails, openerOf, stepsIn } from './details';
+import { OneTurn } from './talk';
 
 const path = '/work/file.txt';
 const patch =
@@ -33,7 +34,10 @@ const response = (text = patch): ItemDiffData => ({
   status: 'available',
   patch: text,
 });
+let harnesses = 0;
 function harness(read = vi.fn(async () => response())) {
+  // What the page remembers of a thread, also when its conversation is not on the screen.
+  const memory = `task-${harnesses++}`;
   const body = vi.fn(api.itemBody);
   const client = { ...api, itemDiff: read, itemBody: body };
   function View({
@@ -50,7 +54,7 @@ function harness(read = vi.fn(async () => response())) {
     return (
       <ApiContext.Provider value={client}>
         <DetailsProvider session={session} active={active} generation={generation} versions={{}} onAuthLost={() => {}}>
-          {mounted && <ToolRow item={item} live={false} sessionId="task" />}
+          {mounted && <OneTurn items={[item]} sessionId="task" memory={memory} />}
         </DetailsProvider>
       </ApiContext.Provider>
     );
@@ -58,9 +62,11 @@ function harness(read = vi.fn(async () => response())) {
   return { View, read, body };
 }
 /** The file's own step, in the details of the call's step. */
-const editButton = () =>
-  within(document.querySelector<HTMLElement>('.nd-work-detail')!).getByRole('button', { name: /^Edited .*file\.txt/ });
-const openCall = () => fireEvent.click(document.querySelector('button[aria-expanded]')!);
+const editButton = () => within(contentOf(stepsIn()[0])!).getByRole('button', { name: /^Edited .*file\.txt/ });
+const openCall = () => {
+  openDetails();
+  fireEvent.click(openerOf(stepsIn()[0]));
+};
 
 test('a failed committed edit fetches only its exact recorded patch when opened and releases the viewer on close', async () => {
   const { View, read, body } = harness();

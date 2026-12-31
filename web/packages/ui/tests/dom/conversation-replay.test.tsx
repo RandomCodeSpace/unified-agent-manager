@@ -3,7 +3,8 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { expect, onTestFinished, test, vi } from 'vitest';
 import type { Interaction, Item } from '../../src/api';
 import * as data from '../../src/mock/data';
-import { composer, log, openTask } from './render';
+import { actionsOf, contentOf, lineOf, openDetails, openerOf, resultOf, stepsIn } from './details';
+import { composer, liveLines, log, openTask } from './render';
 import { ascending, choose, ready } from './table';
 
 function savedThread(id: string) {
@@ -25,9 +26,8 @@ test('a saved answer stays one answer when the stream replays it and the owner c
   expect(log().getAllByText(text)).toHaveLength(1);
   expect(log().queryByRole('table')).toBeNull();
   expect(log().queryByRole('figure')).toBeNull();
-  await user.click(
-    within(log().getByText(text).closest<HTMLElement>('[data-reply]')!).getByRole('button', { name: 'Copy message' }),
-  );
+  const line = lineOf(log().getByText(text))!;
+  await user.click((await actionsOf(line)).getByRole('menuitem', { name: 'Copy message' }));
   expect(await navigator.clipboard.readText()).toBe(text);
   expect(mock.received).toEqual([]);
 });
@@ -50,12 +50,17 @@ test('parallel work can retry and be interrupted without moving the draft or sub
   for (const item of [attempt, retry, retry]) {
     act(() => mock.broadcast('item', { session_id: task.id, item }));
   }
-  // At most one live mark: the live step is drawn once, in the transcript.
-  expect(document.querySelectorAll('[data-live-progress]').length).toBeLessThanOrEqual(1);
+  // What runs now is told in one place, over the message field.
+  expect(liveLines()).toHaveLength(1);
   expect(log().getAllByText(/The contrast fixes change two theme tokens/)).toHaveLength(1);
   expect(document.activeElement).toBe(draft);
   act(() => mock.broadcast('session', { session: { ...task, state: 'interrupted', subagents_running: 0 } }));
-  await waitFor(() => expect(document.querySelector('[data-live-progress]')).toBeNull());
+  // The turn has its line again; the live line tells only of the subagents that work on.
+  await waitFor(() =>
+    expect(liveLines().map((line) => line.textContent)).toEqual([
+      expect.stringMatching(/In the background: 3 subagents/),
+    ]),
+  );
   expect(screen.getAllByText('Interrupted').length).toBeGreaterThan(0);
   expect(composer().value).toBe('Keep this draft');
   expect(mock.received).toEqual([]);
@@ -89,8 +94,10 @@ test('an old decision stays inspectable through reload and cannot answer the nex
   });
   const card = within(await screen.findByRole('group', { name: next.title }));
   const deny = card.getByRole('button', { name: 'Deny' });
-  await user.click(log().getByRole('button', { name: /this turn's details$/ }));
-  expect(await log().findByText(/Answered .*Allow once/i)).toBeTruthy();
+  openDetails();
+  const [decided] = stepsIn().filter((step) => resultOf(step) === 'allowed');
+  fireEvent.click(openerOf(decided));
+  expect(contentOf(decided)!.textContent).toMatch(/Answered · Allow once$/);
   expect(mock.received).toEqual([]);
   await user.click(deny);
   await waitFor(() => expect(deny.isConnected).toBe(false));

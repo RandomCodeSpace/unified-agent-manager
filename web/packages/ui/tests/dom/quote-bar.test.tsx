@@ -14,9 +14,7 @@ afterEach(() => {
   forgetAsides();
 });
 
-const replies = () => [
-  ...document.querySelectorAll<HTMLElement>('section[aria-label="Conversation"] [data-reply-text]'),
-];
+const replies = () => [...document.querySelectorAll<HTMLElement>('.nd-talk-words')];
 const bar = () => screen.queryByRole('toolbar', { name: 'Actions for the selected text' });
 const textIn = (el: Element) => {
   const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);

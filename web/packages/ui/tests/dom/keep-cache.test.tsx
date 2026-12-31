@@ -4,10 +4,10 @@
 import { act, render, screen } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { api, type Item } from '../../src/api';
-import { Transcript } from '../../src/components/Transcript';
 import * as data from '../../src/mock/data';
-import { openDetails, shownText, titleOf } from './details';
-import { composer, liveLines, renderApp } from './render';
+import { openDetails, shownText, stepsIn, titleOf } from './details';
+import { composer, renderApp } from './render';
+import { Talk } from './talk';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -26,8 +26,7 @@ async function open(change: (items: Item[]) => Item[] = (items) => items) {
   return { ...rendered, task };
 }
 /** The steps of the notes, wherever they are. */
-const lines = (el: HTMLElement = document.body) =>
-  [...el.querySelectorAll<HTMLElement>('.nd-work')].filter((step) => /kept the cache/.test(titleOf(step)));
+const lines = (el: HTMLElement = document.body) => stepsIn(el).filter((step) => /kept the cache/.test(titleOf(step)));
 /** The words on the screen in `el`, without the running clocks. */
 const words = (el: HTMLElement = screen.getByRole('main')) =>
   shownText(el).replace(/(?<=subagent)\s*\d+m \d{1,2}s/g, '');
@@ -50,10 +49,9 @@ test('the notes are one line with their number, and the page around them is as i
   ]);
   // Each is a step of its turn, at its time: also of the one that still waits.
   const [first, , second] = lines();
-  expect(first.closest('[data-reply]')?.textContent).toContain('Both are back');
-  expect(second.closest('[data-reply]')?.textContent).toContain('One more subagent looks at the test helpers.');
-  expect(second.closest('li')!.querySelector('.nd-lane')).toBeTruthy();
-  expect(second.compareDocumentPosition(liveLines()[0])).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  expect(first.closest('.nd-talk-message')?.textContent).toContain('Both are back');
+  expect(second.closest('.nd-talk-message')?.textContent).toContain('One more subagent looks at the test helpers.');
+  expect(second.querySelector('.nd-lane')).toBeTruthy();
 });
 
 test('a note that arrives is no news: the last reply stays the one with a suggested answer, and nothing is announced', async () => {
@@ -98,7 +96,7 @@ const kept = (s: number) => item('notice', `kept${s}`, s, { kept_cache: true });
 const show = (items: Item[], working = false) => {
   vi.spyOn(api, 'receipts').mockResolvedValue({});
   return render(
-    <Transcript
+    <Talk
       sessionId="s"
       items={items}
       turnTimings={[{ id: 't', user_item_id: 'u', started_at: at(0), ended_at: at(5), state: 'completed' }]}
@@ -106,7 +104,6 @@ const show = (items: Item[], working = false) => {
       subagents={[]}
       live={working}
       working={working}
-      liveCard
       provider="copilot"
       workdir="/w"
     />,
@@ -139,7 +136,7 @@ test("a reply, a tool call, the owner's message and the end of a subagent each b
     'UAM kept the cache active',
     'UAM kept the cache active',
   ]);
-  expect(container.querySelectorAll('[data-arrival]')).toHaveLength(2);
+  expect(stepsIn(container).filter((step) => /finished/.test(titleOf(step)))).toHaveLength(2);
 });
 
 test('the line does not make the turn before it look at work while the next one starts', () => {

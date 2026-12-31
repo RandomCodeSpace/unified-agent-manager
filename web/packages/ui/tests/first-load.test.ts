@@ -49,7 +49,7 @@ test('Home loads without the code of a Thread, of a menu and of Markdown', async
     // The windows that Home opens load late (components/ui/windows.ts).
     '/@base-ui/react/dialog/',
     '/@base-ui/react/popover/',
-    '/react-markdown/',
+    '/@nodaic/chat/',
   ])
     assert.ok(!has(path), `${path} is on the first load`);
   // 189 KB when this was written. The real build has more, for what other views share with Home, and the styles.

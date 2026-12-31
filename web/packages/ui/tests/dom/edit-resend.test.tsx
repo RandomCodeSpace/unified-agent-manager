@@ -9,7 +9,8 @@ import {
   type SnapshotData,
 } from '../../src/api';
 import * as data from '../../src/mock/data';
-import { composer, openTask, renderApp, setBudget, checked } from './render';
+import { actionsOf } from './details';
+import { composer, off, openTask, renderApp, setBudget, checked, type User } from './render';
 
 function fixture() {
   const state = data.seed();
@@ -50,17 +51,16 @@ const sent: ResendResult = {
   submission: { request_id: 'p', status: 'accepted', time: new Date().toISOString() } as ResendResult['submission'],
 };
 
-/** Edit on the second turn's message (the prompt with attachments). */
-const editButton = () =>
-  within(document.querySelector<HTMLElement>('[data-history-anchor="i5"]')!).getByRole('button', {
-    name: 'Edit message',
-  });
+const messageOf = (id: string) => document.querySelector<HTMLElement>(`.nd-talk-user[data-id="${id}"]`)!;
+/** Edit on a message: the second turn's (the prompt with attachments). */
+const edit = async (user: User, id = 'i5') =>
+  user.click((await actionsOf(messageOf(id))).getByRole('menuitem', { name: 'Edit message' }));
 
 /** Opens Edit and resend on that message. */
 async function startEdit() {
   const opened = await openTask('t3');
   await opened.user.type(composer(), 'My other draft');
-  await opened.user.click(editButton());
+  await edit(opened.user);
   const strip = within(await screen.findByRole('group', { name: 'Editing a past prompt' }));
   await waitFor(() => expect(composer().value).toContain('Does it handle `TERM=dumb`?'));
   // Conversation only until the owner chooses files; the files that choice would restore are named first.
@@ -82,7 +82,7 @@ describe('edit and resend', () => {
     const input = document.querySelector<HTMLInputElement>('form input[type="file"]')!;
     await user.upload(input, new File(['hello from a log\n'], 'build.log', { type: 'text/plain' }));
     await screen.findByRole('button', { name: 'Send. Wait for the upload to finish' });
-    await user.click(editButton());
+    await edit(user);
     const strip = within(await screen.findByRole('group', { name: 'Editing a past prompt' }));
     // The upload ends while its chip is parked.
     act(() => finish({ id: 'att-txt-9', name: 'build.log', mime: 'text/plain', size: 17 }));
@@ -104,7 +104,7 @@ describe('edit and resend', () => {
     await waitFor(() => expect(composer().value).toBe('My other draft'));
     expect(screen.queryByRole('group', { name: 'Editing a past prompt' })).toBeNull();
     // Escape in the box stops editing too.
-    await user.click(editButton());
+    await edit(user);
     await waitFor(() => expect(composer().value).toContain('Does it handle'));
     composer().focus();
     await user.keyboard('{Escape}');
@@ -132,16 +132,15 @@ describe('edit and resend', () => {
     expect(composer().value).toContain('Does it handle `TERM=dumb`?');
   });
 
-  test('a message of attachments alone keeps Edit and its time, with nothing to copy', async () => {
+  test('a message of attachments alone keeps Edit, with nothing to copy', async () => {
     const { source } = fixture();
     // The fixture's state stays the mock's seed until restored: the next test starts from a fresh one.
     onTestFinished(() => vi.restoreAllMocks());
     source.items.find((i) => i.id === 'i5')!.text = '';
     await openTask('t3');
-    const row = within(document.querySelector<HTMLElement>('[data-history-anchor="i5"]')!);
-    expect(row.getByRole('button', { name: 'Edit message' })).toBeTruthy();
-    expect(row.getByRole('time')).toBeTruthy();
-    expect(row.queryByRole('button', { name: 'Copy message' })).toBeNull();
+    const menu = await actionsOf(messageOf('i5'));
+    expect(off(menu.getByRole('menuitem', { name: 'Edit message' }))).toBe(false);
+    expect(off(menu.getByRole('menuitem', { name: /^Copy message/ }))).toBe(true);
   });
 
   test('an edit opened again on the same message starts on Conversation only', async () => {
@@ -151,7 +150,7 @@ describe('edit and resend', () => {
     await strip.findByText(/restores 1 file/);
     await user.click(strip.getByRole('button', { name: 'Stop editing' }));
     await waitFor(() => expect(screen.queryByRole('group', { name: 'Editing a past prompt' })).toBeNull());
-    await user.click(editButton());
+    await edit(user);
     const again = within(await screen.findByRole('group', { name: 'Editing a past prompt' }));
     await again.findByText(/files stay as they are/);
     expect(checked(again.getByRole('radio', { name: 'Conversation only' }))).toBe('true');
@@ -162,13 +161,9 @@ describe('edit and resend', () => {
     const { user, strip } = await startEdit();
     await user.click(strip.getByRole('radio', { name: 'Conversation and files' }));
     await strip.findByText(/restores 1 file/);
-    await user.click(
-      within(document.querySelector<HTMLElement>('[data-history-anchor="i1"]')!).getByRole('button', {
-        name: 'Edit message',
-      }),
-    );
+    await edit(user, 'i1');
     await waitFor(() => expect(composer().value).not.toContain('TERM=dumb'));
-    await user.click(editButton());
+    await edit(user);
     const again = within(await screen.findByRole('group', { name: 'Editing a past prompt' }));
     await again.findByText(/files stay as they are/);
     expect(checked(again.getByRole('radio', { name: 'Conversation only' }))).toBe('true');
@@ -317,7 +312,7 @@ describe('edit and resend', () => {
     try {
       await waitFor(() => expect(snapshot?.session?.id).toBe('t3'));
       await waitFor(() => expect(composer()?.disabled).toBe(false));
-      await opened.user.click(editButton());
+      await edit(opened.user);
       await screen.findByRole('group', { name: 'Editing a past prompt' });
       const original = snapshot!;
       const plan: Interaction = {

@@ -7,14 +7,16 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import type { Answer, ApiClient, Interaction, SessionDetail } from '../../src/api';
 import { ApiContext } from '../../src/ApiContext';
 import { InteractionCard } from '../../src/components/Interactions';
-import { QuestionBlock } from '../../src/components/Transcript';
-import { questionOf } from '../../src/lib/transcript';
 import * as data from '../../src/mock/data';
+import { contentOf, openerOf } from './details';
 import { composer, openTask } from './render';
+import { OneTurn } from './talk';
 
 afterEach(() => vi.restoreAllMocks());
 
 const time = new Date().toISOString();
+/** The line of the question that has its answer. */
+const settled = () => document.querySelector<HTMLElement>('[data-id^="asked:"]')!;
 
 const oneField: Interaction = {
   id: 'f18',
@@ -116,16 +118,11 @@ describe('an elicitation form', () => {
     await user.click(card.getByRole('button', { name: 'Answer' }));
     await waitFor(() => expect(sent).toHaveLength(1));
     cleanup();
-    render(
-      <QuestionBlock
-        id="q"
-        asked={questionOf(undefined, { ...asked, state: 'answered', resolution: 'answered' }, false)!}
-      />,
-    );
-    const settled = within(screen.getByRole('region', { name: 'Question' }));
-    // The quiet line shows the answer; "You answered" is in its name.
-    expect(settled.getByRole('button', { name: /You answered ?Name: v1 · Notes: —$/ })).toBeTruthy();
-    expect(settled.getByText('Name: v1 · Notes: —')).toBeTruthy();
+    render(<OneTurn items={[]} interactions={[{ ...asked, state: 'answered', resolution: 'answered' }]} />);
+    // The quiet line shows the answer; "You answered" is in what it opens.
+    expect(settled().querySelector('.nd-talk-result')!.textContent).toBe('Name: v1 · Notes: —');
+    await user.click(openerOf(settled()));
+    expect(contentOf(settled())!.textContent).toContain('You answered');
   });
 
   test('answered on the composer, the settled one-field form reads the value sent from this page', async () => {
@@ -147,9 +144,9 @@ describe('an elicitation form', () => {
     await user.type(composer(), '3');
     await user.click(within(composer().form!).getByRole('button', { name: /^Answer/ }));
     await waitFor(() => expect(sent).toEqual([{ answers: [['3']] }]));
-    const settled = within(await screen.findByRole('region', { name: 'Question' }));
-    await waitFor(() => expect(settled.queryByRole('button', { name: /You wrote ?3$/ })).toBeTruthy());
-    expect(settled.getByText('3')).toBeTruthy();
+    await waitFor(() => expect(settled()?.querySelector('.nd-talk-result')?.textContent).toBe('3'));
+    await user.click(openerOf(settled()));
+    expect(contentOf(settled())!.textContent).toContain('You wrote');
   });
 });
 

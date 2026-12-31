@@ -1,6 +1,7 @@
 // The todo reader in the app (DESIGN.md Work column and todo reader): rows grouped by the turn that added them, a row's detail, the way to the turn.
 import { screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
+import { landedAt } from './details';
 import { renderApp, wide } from './render';
 
 afterEach(() => vi.restoreAllMocks());
@@ -107,9 +108,7 @@ test('Go to turn closes the reader and lands on the prompt that started the turn
   const { user, reader } = await openReader();
   await user.click(within(within(reader).getAllByRole('region')[0]).getByRole('button', { name: /^Go to turn/ }));
   await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Todos' })).toBeNull());
-  await waitFor(() =>
-    expect(document.querySelector('[data-reply="i1"] [data-nd-flash], [data-reply="i1"][data-nd-flash]')).toBeTruthy(),
-  );
+  await waitFor(() => expect(landedAt()).toBe('i1'));
 });
 
 test('a row toggle and a subagent dot are targets of at least 24px, larger on touch', async () => {

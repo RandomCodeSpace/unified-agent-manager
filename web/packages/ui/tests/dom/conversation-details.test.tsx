@@ -27,13 +27,11 @@ test("a turn whose timing has not come yet shows no clock, not the last turn's",
 
 test('an interrupted turn says its whole reason, in a line of its own that wraps', async () => {
   await openTask('t5');
-  const reason = await log().findByText(/^UAM stopped while this turn was running/);
-  const notice = reason.closest<HTMLElement>('.nd-notice')!;
-  expect(notice.hasAttribute('data-wrap')).toBe(true);
-  expect(notice.textContent.trim()).toBe(
-    'Interrupted: UAM stopped while this turn was running; it was not resumed or resent.',
-  );
-  expect(log().getAllByText(/^UAM stopped while this turn was running/)).toHaveLength(1);
+  const reason = 'Interrupted: UAM stopped while this turn was running; it was not resumed or resent.';
+  // The product's name in it is its mark's word, an element of its own.
+  const lines = () => [...document.querySelectorAll('.nd-talk-news')].map((line) => line.textContent);
+  await waitFor(() => expect(lines()).toContain(reason));
+  expect(log().getAllByText(/stopped while this turn was running/)).toHaveLength(1);
 });
 
 test('a file alone keeps both ways to send while a turn runs', async () => {

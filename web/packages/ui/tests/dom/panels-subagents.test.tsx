@@ -17,7 +17,7 @@ describe('subagents', () => {
   // The turns' details hold their replies' chips (the live rows left the transcript for the work column).
   const chip = async (user: User, name: RegExp) =>
     waitFor(async () => {
-      openDetails(document.querySelector('[role="log"]') ?? document.body);
+      openDetails(document.querySelector('.nd-conversation-view') ?? document.body);
       return log().getByRole('button', { name });
     });
   // A subagent opens from the strip's sheet: its row's reader, then "Open as conversation".
@@ -76,10 +76,10 @@ describe('subagents', () => {
     expect(within(bar()).getByText('Failed')).toBeTruthy();
     expect(window.location.hash).toBe('#task=t8&agent=a3');
     // The error is said once, at the end under Error, as what went back to the thread; not again as a result.
-    const error = within(transcript).getByRole('region', { name: 'Error' });
+    const error = await screen.findByRole('region', { name: 'Error' });
     expect(error.textContent).toContain('axe-core is not installed in this project.');
     expect(error.textContent).toContain('to Accessibility pass on the post template');
-    expect(within(transcript).queryByRole('region', { name: 'Result' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Result' })).toBeNull();
     // The count line keeps the Thread's agents, as in the Thread; no switcher of its own.
     expect(screen.getByRole('button', { name: COUNT.agents })).toBeTruthy();
     expect(screen.queryByRole('group', { name: 'Subagents' })).toBeNull();
@@ -304,8 +304,8 @@ describe('subagents', () => {
     expect(transcript.queryByRole('textbox')).toBeNull();
     await user.click(within(bar()).getByRole('button', { name: /^Back to / }));
     await waitFor(() => expect(screen.queryByRole('region', { name: /^Transcript of / })).toBeNull());
-    // Its reply has no rows of its own on the page: it lands on the chip that holds its call.
-    await waitFor(() => expect(flashed()).toBe(held));
+    // It lands on the step of its call, in the steps of its turn.
+    await waitFor(() => expect(flashed()?.textContent).toContain('Audit package internal/web'));
   });
   test('Stop on the bar is confirmed; a failed stop says so, an accepted one waits for the run to end', async () => {
     const { user } = await openTask('t8');

@@ -1,7 +1,8 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, test, vi } from 'vitest';
 import { Markdown } from '../../src/components/common';
+import { renderText as render } from './render';
 import { ascending, choose, columnButton, descending, open, ready, resize, stubResize } from './table';
 
 stubResize();
@@ -18,9 +19,11 @@ test.each([false, true])(
   async (streaming) => {
     const user = userEvent.setup();
     const value = 'very-long-value'.repeat(20);
-    render(<Markdown text={`| Name | Value |\n| --- | ---: |\n| original path | ${value} |`} streaming={streaming} />);
+    render(
+      <Markdown text={`| Name | Value |\n| --- | ---: |\n| original path | ${value} |\n`} streaming={streaming} />,
+    );
     if (!streaming) await ready();
-    const table = screen.getByRole('table', { name: streaming ? 'Table' : 'Table: Name, Value' });
+    const table = screen.getByRole('table', { name: 'Table: Name, Value' });
     const box = table.parentElement!;
     // A table that fits is no tab stop; a wider one scrolls sideways in its own box, which the keyboard reaches.
     expect(box.hasAttribute('tabindex')).toBe(false);
@@ -93,7 +96,8 @@ test('column filters combine locally, show empty results and clear without chang
 });
 
 test('a streaming table keeps its plain rows and gains controls only when complete', async () => {
-  const view = render(<Markdown text={source} streaming />);
+  // A row shows when its line is complete.
+  const view = render(<Markdown text={`${source}\n`} streaming />);
   expect(screen.getAllByRole('row')).toHaveLength(4);
   expect(screen.queryByRole('button', { name: columnButton('Count') })).toBeNull();
   view.rerender(<Markdown text={source} />);

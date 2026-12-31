@@ -2,6 +2,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { api, ApiError, type RewindPreview, type RewindReceipt } from '../../src/api';
 import * as data from '../../src/mock/data';
+import { actionNames, actionsOf, firstLine } from './details';
 import { composer, openTask } from './render';
 
 function fixture(change?: (task: ReturnType<typeof data.seed>['tasks'][number]) => void) {
@@ -31,11 +32,9 @@ function fixture(change?: (task: ReturnType<typeof data.seed>['tasks'][number]) 
 
 async function openRewind(id = 't3') {
   const { user, mock } = await openTask(id);
-  const trigger = screen.getAllByRole('button', { name: 'Turn actions' })[0];
-  await user.click(trigger);
-  await user.click(await screen.findByRole('menuitem', { name: 'Rewind to before this prompt…' }));
+  await user.click((await actionsOf(firstLine())).getByRole('menuitem', { name: 'Rewind to before this prompt…' }));
   const panel = await screen.findByRole('dialog', { name: 'Rewind to before this prompt?' });
-  return { user, mock, trigger, panel };
+  return { user, mock, panel };
 }
 
 describe('native rewind', () => {
@@ -43,7 +42,7 @@ describe('native rewind', () => {
     const { preview } = fixture();
     const read = vi.spyOn(api, 'rewindPreview').mockResolvedValue(preview);
     const rewind = vi.spyOn(api, 'rewind');
-    const { user, mock, trigger, panel } = await openRewind();
+    const { user, mock, panel } = await openRewind();
     expect(panel.getAttribute('aria-modal')).not.toBe('true');
     expect(screen.getByRole('region', { name: 'Conversation' }).hasAttribute('inert')).toBe(false);
     const p = within(panel);
@@ -58,7 +57,7 @@ describe('native rewind', () => {
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Rewind to before this prompt?' })).toBeNull());
     expect(rewind).not.toHaveBeenCalled();
     expect(mock.received.filter((r) => r.route === 'prompt')).toHaveLength(0);
-    await waitFor(() => expect(document.activeElement).toBe(trigger));
+    await waitFor(() => expect(firstLine().contains(document.activeElement)).toBe(true));
   });
 
   test('confirm sends the bound preview once and shows structured per-file outcomes', async () => {
@@ -150,8 +149,7 @@ describe('native rewind', () => {
     const rewind = vi.spyOn(api, 'rewind');
     const { user } = await openTask('t3');
     await screen.findByText(/result was lost/);
-    // With Rewind held back there is nothing else in a reply's menu, so it is not there at all.
-    expect(screen.queryByRole('button', { name: 'Turn actions' })).toBeNull();
+    expect(await actionNames(firstLine())).not.toContain('Rewind to before this prompt…');
     await user.click(screen.getByRole('button', { name: 'Reread conversation' }));
     await waitFor(() => expect(reconcile).toHaveBeenCalledWith('t3', 'held-request'));
     expect(rewind).not.toHaveBeenCalled();

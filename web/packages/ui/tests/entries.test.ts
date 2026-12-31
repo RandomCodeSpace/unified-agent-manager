@@ -5,6 +5,7 @@ import type { Interaction, Item, Subagent, TurnTiming } from '../src/api.ts';
 import { perfTask, seed, type MockTask } from '../src/mock/data.ts';
 import { conversationEntries, type ConversationEntry, type EntryFacts } from '../src/state/entries.ts';
 import type { Icons, TimedStep } from '../src/state/entryNews.ts';
+import { itemAt, messageBefore, placeOfEnd, placeOfItem, placeOfReply } from '../src/state/entryPlaces.ts';
 
 /** A moment after all of the turns here. */
 const NOW = Date.UTC(2026, 0, 5, 10, 30);
@@ -461,15 +462,16 @@ test('the turns after a message are one line, with one step for each turn', () =
   const line = list[2];
   assert.ok(line.kind === 'turn' && line.steps);
   assert.deepEqual(
-    line.steps.map(({ id, action, took }) => ({ id, action, took })),
+    line.steps.map(({ id, action, subject, took }) => ({ id, action, subject, took })),
     [
-      { id: 'part:u', action: 'Your message', took: 180_000 },
-      { id: 'part:p', action: 'Write the docs asked', took: 180_000 },
+      { id: 'part:u', action: 'Your message', subject: undefined, took: 180_000 },
+      { id: 'part:p', action: 'Write the docs', subject: 'asked: “Is the build ready?”', took: 180_000 },
     ],
   );
+  // Its head says the question: no step says it again.
   assert.deepEqual(
     line.steps[1].steps?.map((step) => step.id),
-    ['step:p', 'step:c2', 'step:a2'],
+    ['step:c2', 'step:a2'],
   );
 });
 
@@ -572,4 +574,46 @@ test('nothing folds for a reader who is further up', () => {
   ]);
   assert.deepEqual(kinds(entries(ended, { ...over, ...up })), ['u', 'm', 'a', 'turn:c']);
   assert.deepEqual(kinds(entries(ended, over)), ['u', 'a', 'turn:c'], 'the remark is a step once the end is in view');
+});
+
+test('each item of a Thread has a place to go to: its entry, its step, or the line of its turn', () => {
+  const peer = { from: 'docs', from_name: 'Write the docs' };
+  const items = [
+    say('u', 'user', 0, 'Start.'),
+    ran('c1', 1, 'make'),
+    say('a1', 'assistant', 2, 'Started.'),
+    say('p', 'user', 5, 'Is the build ready?'),
+    ran('c2', 6, 'make check'),
+    say('a2', 'assistant', 7, 'It is.'),
+    say('v', 'user', 9, 'Thanks.'),
+    say('a3', 'assistant', 10, 'You are welcome.'),
+    ran('late', 11, 'make clean'),
+  ];
+  const turnTimings = [turn('t1', 'u', 0, 3), turn('t2', 'p', 5, 8, { peer }), turn('t3', 'v', 9, 12)];
+  const all = conversationEntries()(items, facts({ turnTimings }));
+  const place = (id: string) => placeOfItem(all, id)?.id;
+  assert.deepEqual(['u', 'a1', 'c1', 'c2', 'a3', 'late'].map(place), [
+    'u',
+    'a1',
+    'step:c1',
+    'step:c2',
+    'a3',
+    'step:late',
+  ]);
+  assert.equal(place('unknown'), undefined);
+  // The reply to a message starts after it. A turn that another Thread began has only its step.
+  assert.equal(placeOfReply(all, 'u'), 'a1');
+  assert.equal(placeOfReply(all, 'v'), 'a3');
+  assert.equal(placeOfReply(all, 'p'), 'part:p');
+  assert.equal(placeOfReply(all, 'start'), 'u');
+  assert.equal(placeOfEnd(all, 'a2'), 'part:p');
+  assert.equal(messageBefore(all.entries, 'step:c2'), 'u');
+  assert.equal(messageBefore(all.entries, 'a3'), 'v');
+  assert.equal(itemAt(all.entries, 'v', false), 'v');
+});
+
+test('a step of the turn that runs has its place over the message field', () => {
+  const items = [say('u', 'user', 0, 'Start.'), ran('c', 1, 'make', { status: 'running' })];
+  const all = conversationEntries()(items, facts({ live: true, working: true, turnTimings: [] }));
+  assert.deepEqual(placeOfItem(all, 'c'), { id: 'step:c', running: true });
 });

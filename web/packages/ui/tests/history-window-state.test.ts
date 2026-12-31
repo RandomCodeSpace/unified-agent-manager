@@ -748,3 +748,23 @@ test('subagent appends during a terminal forward request do not leave a gap in i
   assert.deepEqual(ids(state.agent.items), expected);
   boundedAgent(state);
 });
+
+test('a new copy with only the newest items keeps the older ones that the page has, as far as they cannot have changed', () => {
+  const items = transcript(40);
+  const held = loaded(items, 40);
+  const fresh = (state, newest, before = itemCursor(newest[0].id)) =>
+    reducer(state, { type: 'snapshot', data: snapshot(session(newest, before), 30) }).detail;
+  const kept = fresh(held, [...items.slice(-10), item(40)]);
+  assert.deepEqual(ids(kept.items), ids([...items, item(40)]));
+  assert.equal(kept.history_before, held.detail.history_before, 'the next page starts where it did');
+  // A call that ran in the older part can have ended meanwhile: from there on back, all is read again.
+  const open = { ...item(12), kind: 'tool', tool: { name: 'bash', status: 'running' } };
+  const running = loaded([...items.slice(0, 12), open, ...items.slice(13)], 40);
+  const after = fresh(running, items.slice(-10));
+  assert.equal(after.items[0].id, '13');
+  assert.equal(cursorId(after.history_before), cursorId(itemCursor('13')));
+  // Nothing joins the two, or the service started again: only the new copy.
+  assert.deepEqual(ids(fresh(held, [item(90), item(91)]).items), ['90', '91']);
+  const again = reducer(held, { type: 'snapshot', data: snapshot(session(items.slice(-5), '', 'new epoch'), 30) });
+  assert.equal(again.detail.items.length, 5);
+});

@@ -3,9 +3,10 @@ import userEvent from '@testing-library/user-event';
 import { expect, test, vi } from 'vitest';
 import { ApiContext } from '../../src/ApiContext';
 import { api, type Item, type TurnChanges, type TurnTiming } from '../../src/api';
-import { Transcript } from '../../src/components/Transcript';
 import { SessionContext } from '../../src/components/common';
+import { actionNames, actionsOf, lineOf } from './details';
 import { PanelWidth } from './panelWidth';
+import { Talk } from './talk';
 
 const at = '2026-10-09T12:00:00Z';
 const items: Item[] = [
@@ -27,13 +28,17 @@ const record: TurnChanges = {
   files: [{ path: '/work/old.txt', kind: 'modified', additions: 2, deletions: 1 }],
 };
 
+/** The button of the files in the line of the turn. */
+const FILES = /^1 file\b/;
+const line = () => lineOf(screen.getByText('First reply.'))!;
+
 function fixture(read = vi.fn().mockResolvedValue(record)) {
   const client = { ...api, turnChanges: read };
   const all = vi.fn();
   const view = (active = true, generation = 'one', timings = [timing], value = items) => (
     <ApiContext.Provider value={client}>
       <SessionContext.Provider value="task">
-        <Transcript
+        <Talk
           sessionId="task"
           provider="copilot"
           workdir="/work"
@@ -56,7 +61,8 @@ function fixture(read = vi.fn().mockResolvedValue(record)) {
 test('native turn facts load only when its files open and remain historical across later turns', async () => {
   const user = userEvent.setup();
   const f = fixture();
-  const foot = screen.getByRole('button', { name: '1 file 2 added, 1 removed' });
+  const foot = screen.getByRole('button', { name: FILES });
+  expect(foot.textContent).toBe('1 file+2−1');
   expect(f.read).not.toHaveBeenCalled();
   const later: TurnTiming = {
     ...timing,
@@ -102,7 +108,7 @@ test('a captured path reads relative to the Thread folder and wraps only after a
     ],
   };
   fixture(vi.fn().mockResolvedValue(nested));
-  await user.click(screen.getByRole('button', { name: '1 file 2 added, 1 removed' }));
+  await user.click(screen.getByRole('button', { name: FILES }));
   const dialog = await screen.findByRole('dialog', { name: /^This turn.s changes$/ });
   const inside = await within(dialog).findByTitle('/work/internal/web/session_load.go');
   expect(inside.textContent).toBe('internal/web/session_load.go');
@@ -114,10 +120,9 @@ test('a captured path reads relative to the Thread folder and wraps only after a
 test("the reply menu opens the readonly historical reader, which leads on to the Thread's current changes", async () => {
   const user = userEvent.setup();
   const f = fixture();
-  await user.click(screen.getByRole('button', { name: 'Turn actions' }));
-  const menu = await screen.findByRole('menu');
-  expect(within(menu).queryByRole('menuitem', { name: /All changes|Rewind|Branch|Edit and resend/ })).toBeNull();
-  await user.click(within(menu).getByRole('menuitem', { name: "This turn's changes" }));
+  const menu = await actionsOf(line());
+  expect(menu.queryByRole('menuitem', { name: /All changes|Rewind|Branch|Edit and resend/ })).toBeNull();
+  await user.click(menu.getByRole('menuitem', { name: "This turn's changes" }));
   await user.click(
     await within(await screen.findByRole('dialog')).findByRole('button', { name: 'Open current changes' }),
   );
@@ -130,7 +135,7 @@ test('one reply menu carries the turn changes and Branch from here', async () =>
   render(
     <ApiContext.Provider value={{ ...api, turnChanges: vi.fn() }}>
       <SessionContext.Provider value="task">
-        <Transcript
+        <Talk
           sessionId="task"
           workdir="/work"
           items={items}
@@ -145,24 +150,16 @@ test('one reply menu carries the turn changes and Branch from here', async () =>
       </SessionContext.Provider>
     </ApiContext.Provider>,
   );
-  const triggers = screen.getAllByRole('button', { name: 'Turn actions' });
-  expect(triggers).toHaveLength(1);
-  await user.click(triggers[0]);
-  const menu = await screen.findByRole('menu');
-  expect(
-    within(menu)
-      .getAllByRole('menuitem')
-      .map((item) => item.textContent),
-  ).toEqual(["This turn's changes", 'Branch from here']);
-  await user.click(within(menu).getByRole('menuitem', { name: 'Branch from here' }));
-  expect(branch).toHaveBeenCalledWith('owner', triggers[0]);
+  expect(await actionNames(line())).toEqual(['Copy message', "This turn's changes", 'Branch from here']);
+  await user.click((await actionsOf(line())).getByRole('menuitem', { name: 'Branch from here' }));
+  expect(branch).toHaveBeenCalledWith('owner', line());
 });
 
 test('a turn that changed no file shows no changes in its outcome bar or its menu', async () => {
   render(
     <ApiContext.Provider value={{ ...api, turnChanges: vi.fn() }}>
       <SessionContext.Provider value="task">
-        <Transcript
+        <Talk
           sessionId="task"
           workdir="/work"
           items={items}
@@ -177,8 +174,7 @@ test('a turn that changed no file shows no changes in its outcome bar or its men
     </ApiContext.Provider>,
   );
   expect(screen.queryByRole('button', { name: /0 files/ })).toBeNull();
-  // Nothing to offer: the menu itself is gone.
-  expect(screen.queryByRole('button', { name: 'Turn actions' })).toBeNull();
+  expect(await actionNames(line())).toEqual(['Copy message']);
 });
 
 test('unavailable native facts never display guessed zero or fetch historical rows', async () => {
@@ -189,8 +185,7 @@ test('unavailable native facts never display guessed zero or fetch historical ro
   // No chip and no "unavailable" noise in the card; the reason stays one step away in the turn's menu.
   expect(screen.queryByRole('button', { name: /^\d+ files?\b/ })).toBeNull();
   expect(document.body.textContent).not.toContain('Changes unavailable');
-  await user.click(screen.getByRole('button', { name: 'Turn actions' }));
-  await user.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name: "This turn's changes" }));
+  await user.click((await actionsOf(line())).getByRole('menuitem', { name: "This turn's changes" }));
   const dialog = await screen.findByRole('dialog');
   expect(dialog.textContent).toContain('Copilot still wrote the files of this turn when it ended');
   expect(dialog.textContent).not.toMatch(/native|captur|histor/i);
@@ -206,7 +201,7 @@ test.each(['inactive', 'generation', 'unmount'])('a %s reader drops its rows and
       }),
   );
   const f = fixture(read);
-  await userEvent.setup().click(screen.getByRole('button', { name: '1 file 2 added, 1 removed' }));
+  await userEvent.setup().click(screen.getByRole('button', { name: FILES }));
   await waitFor(() => expect(read).toHaveBeenCalledTimes(1));
   const signal = read.mock.calls[0][2]!;
   if (kind === 'unmount') f.unmount();
@@ -219,7 +214,7 @@ test.each(['inactive', 'generation', 'unmount'])('a %s reader drops its rows and
 
 test('wrong immutable timing identity is rejected and legacy replies stay unchanged', async () => {
   const f = fixture(vi.fn().mockResolvedValue({ ...record, timing_id: 'wrong' }));
-  await userEvent.setup().click(screen.getByRole('button', { name: '1 file 2 added, 1 removed' }));
+  await userEvent.setup().click(screen.getByRole('button', { name: FILES }));
   expect(await screen.findByRole('alert')).toHaveProperty(
     'textContent',
     'The thread changed. Close this reader and open it again.',

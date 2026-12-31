@@ -3,9 +3,9 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import type { Item } from '../../src/api';
-import { Transcript } from '../../src/components/Transcript';
-import { openDetails, titleOf } from './details';
+import { contentOf, openDetails, openerOf, resultOf, stepCalled } from './details';
 import { renderApp, checked } from './render';
+import { Talk } from './talk';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -71,7 +71,7 @@ describe('Check gate', () => {
       { id: 'n2', kind: 'notice', time: '2026-12-10T00:00:21Z', text: 'UAM ran `make test` · passed in 41s' },
     ];
     const view = render(
-      <Transcript
+      <Talk
         sessionId="s"
         items={items}
         interactions={[]}
@@ -86,18 +86,15 @@ describe('Check gate', () => {
     // The conversation has the words of the agent; the check is in the details.
     expect(view.queryByText('2 failed')).toBeNull();
     openDetails();
-    expect(view.getByText(/ran the check, and it failed/).closest('[data-turn-inner]')).toBeTruthy();
-    const failed = view.getByText('2 failed');
-    const line = failed.closest('li')!;
-    expect(titleOf(line)).toBe('UAM ran make test · sent the failures back (1 of 2)');
-    expect(failed.closest<HTMLElement>('[data-tone]')!.dataset.tone).toBe('danger');
-    const show = within(line).getByRole('button', { name: /UAM ran make test .*2 failed/ });
-    expect(show.getAttribute('aria-expanded')).toBe('false');
+    expect(view.getByText(/ran the check, and it failed/).closest('.nd-talk-step')).toBeTruthy();
+    const line = stepCalled('UAM ran make test · sent the failures back (1 of 2)')!;
+    expect(resultOf(line)).toBe('2 failed');
+    expect(view.getByText('2 failed').closest<HTMLElement>('[data-tone]')!.dataset.tone).toBe('danger');
+    expect(openerOf(line).getAttribute('aria-expanded')).toBe('false');
     expect(view.queryByText(/retries = 3/)).toBeNull();
-    await userEvent.setup().click(show);
-    expect(view.getByText(/retries = 3, want 2/).closest('pre')).toBeTruthy();
-    expect(view.getByText(/retries = 3, want 2/).textContent).not.toContain('```');
-    const passed = view.getByText('passed');
-    expect(titleOf(passed.closest('li')!)).toBe('UAM ran make test · in 41s');
+    await userEvent.setup().click(openerOf(line));
+    expect(contentOf(line)!.querySelector('pre')!.textContent).toContain('retries = 3, want 2');
+    expect(contentOf(line)!.textContent).not.toContain('```');
+    expect(resultOf(stepCalled('UAM ran make test · in 41s')!)).toBe('passed');
   });
 });

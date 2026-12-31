@@ -1,7 +1,19 @@
 // Component test environment: happy-dom plus the few browser APIs it lacks or leaves inert.
 // Every test starts with fresh storage, an empty URL fragment and no rendered tree.
 import { act, cleanup, configure } from '@testing-library/react';
-import { afterEach, beforeEach } from 'vitest';
+import { createElement, type ComponentProps } from 'react';
+import { afterEach, beforeEach, vi } from 'vitest';
+import { PIECE, piecesOf, topOf } from './layout';
+
+// The conversation remembers what was open in a thread and where its reader was, as long as the page lives. Here each
+// test is a page of its own.
+const pages = vi.hoisted(() => ({ n: 0 }));
+vi.mock('@nodaic/chat/next', async (original) => {
+  const next = await original<typeof import('@nodaic/chat/next')>();
+  const Conversation = (props: ComponentProps<typeof next.Conversation>) =>
+    createElement(next.Conversation, { ...props, memory: props.memory && `${pages.n} ${props.memory}` });
+  return { ...next, Conversation };
+});
 
 // Under Vitest the in-browser mock drops its demo latencies, but tests that ask for `?slow=` still wait,
 // and a flow of several requests under a loaded runner can pass the default 1 s.
@@ -33,6 +45,9 @@ window.addEventListener(
   },
   { capture: true },
 );
+
+// The page has a doctype, which happy-dom does not know: KaTeX draws nothing without one.
+Object.defineProperty(document, 'compatMode', { configurable: true, value: 'CSS1Compat' });
 
 // The mock draws stored screenshots on a 2D canvas; the environment has no canvas backend.
 // WebGL stays absent (getContext('webgl2') is null), as on a browser with it turned off.
@@ -117,19 +132,24 @@ Element.prototype.getClientRects = function (this: Element) {
   return (inView(this) ? [this.getBoundingClientRect()] : []) as unknown as DOMRectList;
 };
 
-// A list draws only the rows near its view. Here its view has room for every thread of the demo.
+// A list draws only the rows near its view. Here its view has room for every thread of the demo, and that of the
+// conversation for all its messages.
 const { get: clientHeight } = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientHeight')!;
 Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
   configurable: true,
   get(this: HTMLElement) {
-    return this.classList.contains('nd-items') ? 2400 : (clientHeight!.call(this) as number);
+    if (this.classList.contains('nd-items')) return 2400;
+    return this.classList.contains('nd-conversation-view') ? 100_000 : (clientHeight!.call(this) as number);
   },
 });
 
-// Its rows have a height and stand below each other, so it knows which ones are in view.
+// Their rows have a height and stand below each other, so each list knows which ones are in view.
 const ROW = 52;
 const rect = Element.prototype.getBoundingClientRect;
 Element.prototype.getBoundingClientRect = function (this: Element) {
+  const list = this.closest('.nd-talk-list');
+  const place = list ? piecesOf(list).indexOf(this) : -1;
+  if (place >= 0) return new DOMRect(0, topOf(list!, place), 300, PIECE);
   if (!this.parentElement?.classList.contains('nd-items-list')) return rect.call(this);
   const above = Array.prototype.indexOf.call(this.parentElement.children, this) * ROW;
   return new DOMRect(0, above - (this.closest('.nd-items')?.scrollTop ?? 0), 300, ROW);
@@ -145,6 +165,7 @@ const noopOpen = () => null;
 window.open = noopOpen;
 
 beforeEach(() => {
+  pages.n++;
   // No pointer rests where an earlier test's press ended (ui/tooltip.tsx gives a button that appears under it no tip).
   document.dispatchEvent(new Event('pointermove'));
   localStorage.clear();
