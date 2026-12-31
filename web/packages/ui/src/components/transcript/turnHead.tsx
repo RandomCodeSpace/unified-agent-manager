@@ -266,7 +266,7 @@ export const TurnHead = memo(
     // A turn with nothing to say still ends in its line when it has actions: copy and the menu show there on hover.
     const shows = first
       ? early || outcome.files || contradicted.length > 0 || silent
-      : says || early || outcome.files || details || outcome.actions;
+      : says || early || outcome.files || details || outcome.copy || outcome.actions;
     const told = {
       timing: working ? undefined : timing,
       at: working || inner ? undefined : at,
@@ -399,6 +399,7 @@ export const TurnHead = memo(
           pressLabel={pressWords(open, "this turn's details")}
           time={words.time}
           changes={outcome.files}
+          mainAction={!first && outcome.copy}
           actions={!first && outcome.actions}
           open={open}
           onOpenChange={setOpen}
@@ -419,7 +420,12 @@ export const TurnHead = memo(
           head={
             first && {
               time: elapsed,
-              actions: outcome.actions,
+              actions: (outcome.copy || outcome.actions) && (
+                <span className="flex shrink-0 items-center gap-1 pointer-coarse:ml-0.5 pointer-coarse:gap-5">
+                  {outcome.copy}
+                  {outcome.actions}
+                </span>
+              ),
               below: (line || facts) && (
                 <>
                   {line}
