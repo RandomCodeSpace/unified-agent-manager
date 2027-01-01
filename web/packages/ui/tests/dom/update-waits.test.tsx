@@ -137,3 +137,17 @@ test('what was written for a project that is removed meanwhile does not hold it'
   await update();
   await waitFor(() => expect(reloads()).toBe(1));
 });
+
+test('a new routine without words does not hold it, whatever was chosen or erased', async () => {
+  const { user, update } = start('#routines=p1');
+  await user.click(await screen.findByRole('button', { name: 'New routine' }));
+  const page = await region('New routine');
+  const prompt = page.getByLabelText('What the agent should do');
+  await user.click(page.getByRole('switch', { name: 'Subagents' }));
+  await user.type(prompt, 'Verify');
+  await update();
+  expect(reloads()).toBe(0);
+  await user.clear(prompt);
+  await update();
+  await waitFor(() => expect(reloads()).toBe(1));
+});
