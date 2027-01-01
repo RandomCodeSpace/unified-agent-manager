@@ -38,6 +38,10 @@ updates:
     open-pull-requests-limit: 5
     commit-message:
       prefix: "chore(deps)"
+    # Nodaic is the look of the interface: its packages move together, by hand,
+    # after a person has seen the new look.
+    ignore:
+      - dependency-name: "@nodaic/*"
     groups:
       web:
         patterns:
