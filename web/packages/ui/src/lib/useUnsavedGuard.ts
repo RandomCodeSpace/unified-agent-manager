@@ -2,6 +2,7 @@ import type { OpenDetails } from '@nodaic/ui';
 import { useCallback, useRef, useState } from 'react';
 import { uncommittedRefusal, unsavedRefusal, type GitPending, type Uncommitted } from '../api';
 import { rowAnchor } from '../components/ui/confirm';
+import { codeHere } from './useThreadViews';
 
 /**
  * A Settle or Archive the service refused over unsaved git work (`unsaved_work`): the Thread's own changes, or all its own worktree's work.
@@ -39,9 +40,10 @@ export type Refused = Pick<UnsavedTarget, 'pending' | 'paths' | 'uncommitted' | 
 
 /**
  * The state behind `SettleGuard` (components/SettleGuard.tsx). `askUnsaved` and `askPutAway` open the confirmation when a Settle or an Archive
- * meets unsaved work; `guard` is what the question takes.
+ * meets unsaved work; `guard` is what the question takes. Until its code is here it is the only one that waits:
+ * `dropOthers` takes the other dialogs away.
  */
-export function useUnsavedGuard() {
+export function useUnsavedGuard(dropOthers: () => void) {
   // Settle and Archive of a Thread whose folder has unsaved git work ask first (SettleGuard): the service refuses
   // without `force`, naming the counts and the first files. `changesRequest` asks the Thread's view to open its Changes.
   const [unsaved, setUnsaved] = useState<UnsavedTarget | null>(null);
@@ -57,28 +59,36 @@ export function useUnsavedGuard() {
   /** The newest dry run of each Thread: an older one asks nothing, and neither does one that a question overtook. */
   const checks = useRef(new Map<string, object>());
   /** Opens the confirmation; `list` reads the files that are in no commit when no refusal named them. */
-  const openUnsaved = useCallback((t: UnsavedTarget, list?: () => Promise<Uncommitted>) => {
-    checks.current.delete(t.id);
-    if (asking.current && asking.current !== t.id) {
-      waiting.current.push([t, list]);
-      return;
-    }
-    // A refusal while the question is open fills it in where it is.
-    if (asking.current !== t.id) setInRow(!!t.anchor?.closest(`[${ASKS_IN_ROW}]`));
-    asking.current = t.id;
-    unsavedAsked.current += 1;
-    setUnsaved(t);
-    setUnsavedOpen(true);
-    list?.()
-      .then((uncommitted) => {
-        const paths = uncommitted.files
-          .filter((f) => f.status !== 'untracked')
-          .slice(0, 3)
-          .map((f) => f.path);
-        setUnsaved((u) => (u === t ? { ...t, paths, uncommitted } : u));
-      })
-      .catch(() => {});
-  }, []);
+  const openUnsaved = useCallback(
+    (t: UnsavedTarget, list?: () => Promise<Uncommitted>) => {
+      checks.current.delete(t.id);
+      if (!codeHere()) {
+        dropOthers();
+        asking.current = null;
+        waiting.current = [];
+      }
+      if (asking.current && asking.current !== t.id) {
+        waiting.current.push([t, list]);
+        return;
+      }
+      // A refusal while the question is open fills it in where it is.
+      if (asking.current !== t.id) setInRow(!!t.anchor?.closest(`[${ASKS_IN_ROW}]`));
+      asking.current = t.id;
+      unsavedAsked.current += 1;
+      setUnsaved(t);
+      setUnsavedOpen(true);
+      list?.()
+        .then((uncommitted) => {
+          const paths = uncommitted.files
+            .filter((f) => f.status !== 'untracked')
+            .slice(0, 3)
+            .map((f) => f.path);
+          setUnsaved((u) => (u === t ? { ...t, paths, uncommitted } : u));
+        })
+        .catch(() => {});
+    },
+    [dropOthers],
+  );
   /**
    * Settle or Archive a Thread. Unsaved work the summary knows will stop it (`known`, see `putAwayWork`) opens the
    * confirmation at once, with no request; otherwise `request` runs, and a refusal over work the summary did not know
