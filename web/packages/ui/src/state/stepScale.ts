@@ -1,16 +1,14 @@
 // The time bars in the steps of a turn, without React: where each bar stands, and how long the scale is.
-import type { Interaction } from '../api';
-import { formatMs, spansWithin, waitSpans, type Span } from '../lib/transcript/activity.ts';
+import type { StepBar, StepHead, StepScale } from '@nodaic/chat/next';
+import type { Interaction, TurnTiming } from '../api';
+import { clockTime } from '../lib/clock.ts';
+import { plural } from '../lib/plural.ts';
+import { formatMs, shortMs, spansWithin, waitSpans, type Span } from '../lib/transcript/activity.ts';
 import type { TimedStep } from './entryNews.ts';
 
 /** Shorter than this, a wait stays as it is. */
 const SHORTEST = 1000;
 
-/** A bar, in milliseconds from the start of the scale. One without `took` goes on to now. */
-interface StepBar {
-  at: number;
-  took?: number;
-}
 export type BarOf = (step: Pick<TimedStep, 'at' | 'to'> & { state?: string }) => StepBar | undefined;
 
 /** When the owner was asked, from the start of the steps on. A request that still waits goes on. */
@@ -39,6 +37,9 @@ export function longestWait(start: number, end: number, waits: readonly Span[]):
   return SHORTEST * 2 ** Math.max(Math.floor(2 * Math.log2(Math.max(low, 1) / SHORTEST)) / 2, 0);
 }
 
+/** What a scale does not show, in words. Nothing when it shows all of the time. */
+export const leftOut = (ms: number) => (ms >= 1000 ? `without ${formatMs(ms)} of waiting for you` : undefined);
+
 /**
  * The time of a turn's steps without the part of each wait that is longer than `most`: what worked at that time has its
  * bar at the end of the wait.
@@ -58,10 +59,79 @@ export function stepScale(start: number, waits: readonly Span[], most: number) {
   return {
     place,
     barOf,
-    /** What a scale to this moment does not show, in words. Nothing when it shows all of the time. */
-    leftOut: (end: number) => {
-      const out = outBefore(end);
-      return out >= 1000 ? `without ${formatMs(out)} of waiting for you` : undefined;
+    outBefore,
+  };
+}
+
+/** The steps of one turn, and what is known of its time. */
+export interface StepTurn {
+  steps: readonly TimedStep[];
+  timing?: TurnTiming;
+  requests?: readonly Interaction[];
+  /** The step that stands for the turn in a list of several. */
+  part?: TimedStep;
+}
+/** Steps with their bars. Without any time, they have none. */
+export interface TimedSteps {
+  steps: readonly TimedStep[];
+  scale?: StepScale;
+  head?: StepHead;
+}
+
+const isFailed = (step: TimedStep): boolean => step.state === 'failed' || !!step.steps?.some(isFailed);
+const startOf = (step: TimedStep) => step.at ?? Number.NaN;
+const endOf = (step: TimedStep) => step.to ?? startOf(step);
+const known = (moments: readonly number[]) => moments.filter((moment) => !Number.isNaN(moment));
+
+/**
+ * The steps of some turns on one scale. It has only the time in which a turn ran: a turn starts where the one before it
+ * ended, however long nothing happened between them. `now`: the last turn still runs.
+ */
+export function stepTimes(turns: readonly StepTurn[], now?: number): TimedSteps {
+  let length = 0;
+  let all = 0;
+  let out = 0;
+  let from: number | undefined;
+  let to: number | undefined;
+  const placed = turns.map(({ steps, timing, requests, part }, i): readonly TimedStep[] => {
+    const plain = part ? [{ ...part, steps }] : steps;
+    const start = Math.min(...known([...steps.map(startOf), Date.parse(timing?.started_at ?? '')]));
+    if (!Number.isFinite(start)) return plain;
+    const live = now !== undefined && i === turns.length - 1;
+    const last = Math.max(start, ...known(steps.map(endOf)));
+    const end = Math.max(live ? now : Date.parse(timing?.ended_at ?? '') || last, start);
+    const waits = waitsFrom(start, requests);
+    const scale = stepScale(start, waits, longestWait(start, end, waits));
+    const before = length;
+    const barOf = (step: TimedStep): TimedStep => {
+      const bar = scale.barOf(step);
+      return {
+        ...step,
+        bar: bar && { ...bar, at: before + bar.at, tone: step.wrote && !step.state ? 'success' : undefined },
+        steps: step.steps?.map(barOf),
+      };
+    };
+    length += scale.place(end);
+    all += end - start;
+    out += scale.outBefore(end);
+    from ??= start;
+    to = end;
+    const own = steps.map(barOf);
+    if (!part) return own;
+    return [{ ...part, bar: { at: before, took: live ? undefined : scale.place(end) }, steps: own }];
+  });
+  const steps = placed.flat();
+  if (from === undefined || to === undefined) return { steps };
+  const own = turns.flatMap((turn) => turn.steps).filter((step) => step.icon);
+  const failed = own.filter(isFailed).length;
+  return {
+    steps,
+    scale: { length },
+    head: {
+      text: [plural(own.length, 'step'), failed && `${failed} failed`, leftOut(out)].filter(Boolean).join(', '),
+      from: clockTime(new Date(from).toISOString()),
+      to: now === undefined ? clockTime(new Date(to).toISOString()) : 'now',
+      total: shortMs(all),
     },
   };
 }

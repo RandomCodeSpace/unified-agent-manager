@@ -14,7 +14,6 @@ const EXISTS_MS = 30_000;
 const MISSING_MS = 5_000;
 const RETRY_MS = 2_000;
 const RETRY_MAX_MS = 30_000;
-const SCROLL_COALESCE_MS = 100;
 
 export function localHints(item: Item, workdir: string): string[] {
   if (!item.tool || !localTools.has(item.tool.name)) return [];
@@ -27,6 +26,18 @@ export function localHints(item: Item, workdir: string): string[] {
     const normalized = hintPath(path, workdir);
     return normalized ? [normalized] : [];
   });
+}
+
+/** The files that a call read or wrote and that open in the preview: those a file tool names, then each recorded edit. */
+export function filesOf(item: Item, workdir: string): string[] {
+  const edited = (item.tool?.file_edits ?? []).flatMap((edit) => hintPath(edit.path, workdir) ?? []);
+  return [...new Set([...localHints(item, workdir).slice(0, 5), ...edited])];
+}
+/** The one file that a finished file tool names. A command says its words, whatever it changed. */
+export function namedFile(item: Item, workdir: string): string | undefined {
+  if (item.tool?.status !== 'completed' || !localHints(item, workdir).length) return undefined;
+  const files = filesOf(item, workdir);
+  return files.length === 1 ? files[0] : undefined;
 }
 
 /** What a path that names something is: a file or folder, by its own path or another (`target`), or one of several files. */
@@ -173,54 +184,50 @@ export function fitsFileBatch(paths: string[], path: string): boolean {
 
 /** Asks for the exact paths, or with `search` for the files that names without their folder mean. */
 type Resolve = (paths: string[], signal: AbortSignal, search: boolean) => Promise<{ files: ResolvedFile[] }>;
-interface Root {
-  visible: boolean;
+/** How many texts on screen name a path, and how many of them take a file that the name only ends. */
+interface Wanted {
+  all: number;
+  search: number;
 }
 
-const MAX_TASK_CACHES = 32;
+const MAX_TASK_FILES = 32;
 const MAX_HINT_SOURCES = 256;
-const taskCaches = new WeakMap<object, Map<string, FileCache>>();
+const taskFiles = new WeakMap<object, Map<string, FileReferences>>();
 
 /**
- * The answers for one Task folder, kept across lookup lifetimes (Thread switches, history
- * reloads) of the same API client, so an opened Thread shows its known links at once.
+ * The files of one Thread's folder, the same for the life of the page: after a change of the Thread and back, its known
+ * links show at once, and its texts need not be drawn again.
  */
-export function taskFileCache(client: object, sessionId: string, workdir: string): FileCache {
-  let caches = taskCaches.get(client);
-  if (!caches) taskCaches.set(client, (caches = new Map()));
+export function filesOfTask(client: object, sessionId: string, workdir: string, resolve: Resolve): FileReferences {
+  let all = taskFiles.get(client);
+  if (!all) taskFiles.set(client, (all = new Map()));
   const key = `${sessionId}\n${workdir}`;
-  const cache = caches.get(key) ?? new FileCache();
-  caches.delete(key);
-  caches.set(key, cache);
-  while (caches.size > MAX_TASK_CACHES) caches.delete(caches.keys().next().value!);
-  return cache;
+  const files = all.get(key) ?? new FileReferences(workdir, resolve);
+  all.delete(key);
+  all.set(key, files);
+  while (all.size > MAX_TASK_FILES) all.delete(all.keys().next().value!);
+  return files;
 }
 
-/** One selected task. Candidate text stays in the rendered DOM, never an unbounded request queue. */
+/** Looks up the paths that the texts on screen name (`want`). */
 export class FileReferences {
   readonly cache: FileCache;
   private readonly sources = new Map<string, { items: readonly Item[]; hints: Set<string> }>();
-  private readonly roots = new Map<Element, Root>();
-  private attempted = new WeakSet<Element>();
-  private nearby = new WeakSet<Element>();
-  private visibilityChanged = false;
+  private readonly wanted = new Map<string, Wanted>();
+  /** The wanted paths that need no request now: they were asked for, or their answer is fresh. */
+  private readonly attempted = new Set<string>();
   private readonly listeners = new Set<() => void>();
-  /** How often each path was changed by a completed tool while this lookup lived, for open views to reload. */
+  /** How often each path was changed by a completed tool, for open views to reload. */
   private readonly changes = new Map<string, number>();
   private readonly changeListeners = new Set<() => void>();
-  private observer?: IntersectionObserver;
   private controller?: AbortController;
   /** The names to search the folder for, in a request of its own: exact paths do not wait for it. */
   private readonly names = new Set<string>();
   private searching?: AbortController;
   private timer?: ReturnType<typeof setTimeout>;
-  private demandFrame?: number;
   private retry?: ReturnType<typeof setTimeout>;
-  private scrollTimer?: ReturnType<typeof setTimeout>;
-  private firstScan = true;
   private retryDelay = RETRY_MS;
   private epoch = 0;
-  private revision = 0;
   private active = false;
   readonly workdir: string;
   private readonly resolve: Resolve;
@@ -231,10 +238,7 @@ export class FileReferences {
   }
   private readonly expired = (path: string) => {
     // Expiry permits a fresh lookup of this path, without retrying evictions or errors.
-    for (const element of this.roots.keys())
-      this.forCandidates(element, (candidate) => {
-        if (candidate.dataset.fileReference === path) this.attempted.delete(candidate);
-      });
+    this.attempted.delete(path);
     this.demand();
   };
   subscribe = (listener: () => void) => {
@@ -243,7 +247,6 @@ export class FileReferences {
       this.listeners.delete(listener);
     };
   };
-  snapshot = () => this.revision;
   subscribeChanges = (listener: () => void) => {
     this.changeListeners.add(listener);
     return () => {
@@ -258,7 +261,6 @@ export class FileReferences {
     return count;
   };
   private emit() {
-    this.revision++;
     this.listeners.forEach((listener) => listener());
   }
   /**
@@ -270,24 +272,8 @@ export class FileReferences {
   }
   start() {
     this.active = true;
-    this.firstScan = true;
     this.cache.expired = this.expired;
-    this.observer = new IntersectionObserver(
-      (entries) => {
-        let changed = false;
-        for (const entry of entries) {
-          const root = this.roots.get(entry.target);
-          if (root && root.visible !== entry.isIntersecting) {
-            root.visible = entry.isIntersecting;
-            if (root.visible) this.forCandidates(entry.target, (element) => this.attempted.delete(element));
-            changed = true;
-          }
-        }
-        if (changed) this.demand();
-      },
-      { rootMargin: '200px' },
-    );
-    for (const element of this.roots.keys()) this.observer.observe(element);
+    this.attempted.clear();
     this.demand();
   }
   stop() {
@@ -298,27 +284,29 @@ export class FileReferences {
     this.names.clear();
     clearTimeout(this.timer);
     this.timer = undefined;
-    if (this.demandFrame !== undefined) cancelAnimationFrame(this.demandFrame);
-    this.demandFrame = undefined;
     clearTimeout(this.retry);
     this.retry = undefined;
     if (this.cache.expired === this.expired) this.cache.expired = undefined;
-    if (this.scrollTimer !== undefined) clearTimeout(this.scrollTimer);
-    this.scrollTimer = undefined;
-    this.observer?.disconnect();
-    this.observer = undefined;
     this.sources.clear();
-    this.attempted = new WeakSet();
-    this.nearby = new WeakSet();
     this.emit();
   }
-  observe(element: Element) {
-    this.roots.set(element, { visible: false });
-    this.observer?.observe(element);
+  /**
+   * A text on screen names `path`: it is asked for, unless the answer is known. `changed` is called after each answer to
+   * anything. With `exact`, only the file at `path` itself is an answer, so nothing is searched for it.
+   */
+  want(path: string, changed: () => void, exact = false) {
+    const held = this.wanted.get(path) ?? { all: 0, search: 0 };
+    if (!held.all || (!exact && !held.search)) this.attempted.delete(path);
+    held.all++;
+    if (!exact) held.search++;
+    this.wanted.set(path, held);
+    const stop = this.subscribe(changed);
+    this.demand();
     return () => {
-      this.observer?.unobserve(element);
-      this.roots.delete(element);
-      this.demand();
+      stop();
+      held.all--;
+      if (!exact) held.search--;
+      if (!held.all && this.wanted.get(path) === held) this.wanted.delete(path);
     };
   }
   setItems(source: string, items: readonly Item[]) {
@@ -360,7 +348,7 @@ export class FileReferences {
       this.changeListeners.forEach((listener) => listener());
     }
     if (changed || invalidated) {
-      this.attempted = new WeakSet();
+      this.attempted.clear();
       this.emit();
       this.demand();
     }
@@ -371,107 +359,37 @@ export class FileReferences {
     if (previous?.items.length) this.sources.set(source, { items: [], hints: previous.hints });
   }
   focus = () => {
-    this.attempted = new WeakSet();
-    this.emit();
+    this.attempted.clear();
     this.demand();
   };
-  scrolled = () => {
-    // Coalesce scroll events without changing scrolling or anchoring behavior.
-    if (!this.active || this.scrollTimer !== undefined) return;
-    this.scrollTimer = setTimeout(() => {
-      this.scrollTimer = undefined;
-      this.visibilityChanged = true;
-      this.demand();
-    }, SCROLL_COALESCE_MS);
-  };
-  demand = () => {
-    if (!this.active || this.timer !== undefined || this.demandFrame !== undefined) return;
-    const schedule = () => {
-      this.demandFrame = undefined;
-      this.firstScan = false;
-      if (!this.active || this.timer !== undefined) return;
-      this.timer = setTimeout(() => {
-        this.timer = undefined;
-        void this.scan();
-      }, 0);
-    };
-    // Yield the initial mount scan past first paint so thread switches never block paint on layout reads.
-    if (this.firstScan && typeof requestAnimationFrame === 'function')
-      this.demandFrame = requestAnimationFrame(schedule);
-    else schedule();
-  };
-  private forCandidates(root: Element, visit: (element: HTMLElement) => void) {
-    // The candidates are the transcript's own spans and divs (common.tsx), so `dataset` is there.
-    root.querySelectorAll<HTMLElement>('[data-file-reference]').forEach(visit);
+  /** Asks after this task, so that all paths of a text go in one request. */
+  private demand() {
+    if (!this.active || this.timer !== undefined) return;
+    this.timer = setTimeout(() => {
+      this.timer = undefined;
+      void this.ask();
+    }, 0);
   }
-  private near(candidate: Element, replyNear?: Map<Element, boolean>): boolean {
-    if (replyNear) {
-      const block =
-        typeof candidate.closest === 'function' ? candidate.closest('[data-reply], [data-history-anchor]') : null;
-      if (block) {
-        let ok = replyNear.get(block);
-        if (ok === undefined) {
-          const r = block.getBoundingClientRect();
-          ok = r.bottom >= -200 && r.top <= window.innerHeight + 200;
-          replyNear.set(block, ok);
-        }
-        if (!ok) return false;
-      }
-    }
-    const rect = candidate.getBoundingClientRect();
-    return rect.bottom >= -200 && rect.top <= window.innerHeight + 200 && !!candidate.getClientRects().length;
-  }
-  private async scan() {
-    if (!this.active) return;
-    const replyNear = new Map<Element, boolean>();
-    if (this.visibilityChanged) {
-      this.visibilityChanged = false;
-      for (const [element, root] of this.roots) {
-        if (!root.visible) continue;
-        this.forCandidates(element, (candidate) => {
-          const near = this.near(candidate, replyNear);
-          if (near && !this.nearby.has(candidate)) this.attempted.delete(candidate);
-          if (near) this.nearby.add(candidate);
-          else this.nearby.delete(candidate);
-        });
-      }
-    }
+  private async ask() {
     // One request for exact paths at a time. It is short, and its answers keep, so scrolling on does not stop it.
-    if (this.controller) return;
+    if (!this.active || this.controller) return;
     const paths: string[] = [];
-    const included = new Set<string>();
-    // Those that a mention other than one in plain text asks for: only for these is the folder searched.
-    const searched = new Set<string>();
-    for (const [element, root] of this.roots) {
-      if (!root.visible) continue;
-      this.forCandidates(element, (candidate) => {
-        const path = candidate.dataset.fileReference;
-        if (path && candidate.dataset.exact === undefined) searched.add(path);
-        if (!path || this.attempted.has(candidate)) return;
-        // Keep marking duplicates after a full batch so a failed answer cannot retry
-        // through another spelling of the same visible candidate. No layout reads then.
-        if (included.has(path)) {
-          this.attempted.add(candidate);
-          return;
-        }
-        if (!fitsFileBatch(paths, path)) return;
-        if (!this.near(candidate, replyNear)) return;
-        this.nearby.add(candidate);
-        if (this.cache.fresh(path) || this.names.has(path)) {
-          this.attempted.add(candidate);
-          return;
-        }
-        paths.push(path);
-        included.add(path);
-        this.attempted.add(candidate);
-      });
+    for (const [path, { search }] of this.wanted) {
+      if (this.attempted.has(path)) continue;
+      const isNoFile = !search && this.cache.exact(path) === null;
+      if (isNoFile || this.cache.fresh(path) || this.names.has(path)) {
+        this.attempted.add(path);
+        continue;
+      }
+      if (!fitsFileBatch(paths, path)) continue;
+      paths.push(path);
+      this.attempted.add(path);
     }
     if (!paths.length) return;
+    const included = new Set(paths);
     const epoch = this.epoch;
     const controller = new AbortController();
     this.controller = controller;
-    // Stop showing expired answers before the request returns.
-    this.emit();
     try {
       const result = await this.resolve(paths, controller.signal, false);
       if (!this.active || controller.signal.aborted || epoch !== this.epoch) return;
@@ -480,7 +398,7 @@ export class FileReferences {
         if (!file.search) this.keep(file);
         else {
           this.cache.setNoExact(file.path);
-          if (searched.has(file.path)) this.names.add(file.path);
+          if (this.wanted.get(file.path)?.search) this.names.add(file.path);
         }
       }
       this.retryDelay = RETRY_MS;
@@ -526,7 +444,7 @@ export class FileReferences {
     else if (exists === false && file.kind === 'unavailable') this.cache.set(path, false);
   }
   /**
-   * Never cache transport or auth failures. Retry the visible candidates with backoff, as a slow or briefly unreachable
+   * Never cache transport or auth failures. Retry the wanted paths with backoff, as a slow or briefly unreachable
    * instance must not leave them unlinked for good. A refusal (an instance without file lookups) is an answer: they are
    * code, and a new mention asks again.
    */
@@ -547,7 +465,7 @@ export class FileReferences {
     if (this.retry !== undefined) return;
     this.retry = setTimeout(() => {
       this.retry = undefined;
-      this.attempted = new WeakSet();
+      this.attempted.clear();
       this.demand();
     }, this.retryDelay);
     this.retryDelay = Math.min(this.retryDelay * 2, RETRY_MAX_MS);

@@ -1,39 +1,26 @@
-import { useApi } from '../../ApiContext';
+// What the transcript of a subagent does (transcript.tsx draws it): it reads the transcript and its pages, goes to a run,
+// and comes back to the place it was left at.
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { historyRow, placeOf, showPlace, type Place } from '../HistoryAnchor';
-import { windowInteractions } from '../../lib/transcript';
-import { useDetailAgent, useItemBody } from '../Details';
-import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type WheelEvent } from 'react';
+import { useApi } from '../../ApiContext';
 import { describeError, type Interaction, type Item, type Subagent } from '../../api';
 import { historyPage } from '../../lib/historyArchive';
-import { ms } from '../../lib/subagents';
-import type { AgentTranscript } from '../../state';
-import { useFileHintItems } from '../FileReferences';
-import { useApp } from '../common';
-import { sameText, type Seek } from '../Subagents';
 import { keptMap } from '../../lib/kept';
+import { ms } from '../../lib/subagents';
+import { windowInteractions } from '../../lib/transcript';
+import type { AgentTranscript } from '../../state';
+import { useApp } from '../common';
+import { useDetailAgent, useItemBody } from '../Details';
+import { useFileHintItems } from '../FileReferences';
+import { sameText, type Seek } from '../Subagents';
+import type { TranscriptControl } from '../Transcript';
+import { useEnds, type Direction } from '../transcript/useEnds';
 
-/** Distance from the bottom, in px, under which the view counts as "at the bottom". */
-const BOTTOM_SLACK = 32;
 const NO_ITEMS: Item[] = [];
 
-/** The place each subagent's transcript was left at, by Thread and subagent. One left where it opens has none. */
-const places = keptMap<Place>(100);
+/** The item each transcript was left at, by Thread and subagent; empty when that was its end. Nodaic keeps the exact place. */
+const places = keptMap<string>(100);
 
-/** Whether the view is within reach (two screens, 200px to 1000px) of the window's `direction` edge. */
-function nearEdge(el: HTMLElement, direction: 'older' | 'newer'): boolean {
-  const rect = el.querySelector('[data-history-window]')?.getBoundingClientRect();
-  const edge = el.getBoundingClientRect();
-  let distance: number;
-  if (direction === 'older') distance = rect ? edge.top - rect.top : el.scrollTop;
-  else distance = rect ? rect.bottom - edge.bottom : el.scrollHeight - el.scrollTop - el.clientHeight;
-  return distance < Math.min(1000, Math.max(200, el.clientHeight * 2));
-}
-
-/**
- * What a subagent's transcript does (transcript.tsx draws it): it reads the transcript and its older and newer pages,
- * follows a running one's end, goes to a run, and comes back to the place it was left at.
- */
 export function useTranscript({
   sessionId,
   subagent,
@@ -53,20 +40,16 @@ export function useTranscript({
   parent?: Item;
   seek?: Seek | null;
 }>) {
-  // Always on screen: it mounts with the view and leaves with it.
-  const open = true;
   const api = useApi();
   const { dispatch } = useApp();
-  const scroller = useRef<HTMLDivElement>(null);
+  const scroller = useRef<HTMLElement>(null);
+  const conversation = useRef<TranscriptControl>(null);
   const live = subagent.status === 'running';
-  // The place to come back to, until the view is there.
-  const placeKey = `${sessionId} ${subagent.id}`;
-  const [returning, setReturning] = useState(() => places.get(placeKey));
-  // A running one follows its output; a finished one opens at the top of what is held.
-  const atBottom = useRef(live && !returning);
+  const memory = `${sessionId} ${subagent.id}`;
   const [attempt, setAttempt] = useState(0);
-  const detail = useDetailAgent(subagent.id, open);
-  const transcript = detail.compact ? detail.agent : legacyTranscript;
+  const detail = useDetailAgent(subagent.id, true);
+  const { agent, store } = detail;
+  const transcript = detail.compact ? agent : legacyTranscript;
   const finished = subagent.status === 'completed' || subagent.status === 'idle';
   // One another subagent spawned has its call in that subagent's transcript.
   const parentItem: Item = parent ?? {
@@ -77,7 +60,7 @@ export function useTranscript({
     compact: { has_text: false, has_reasoning: false },
   };
   // A background launch's call only acknowledges the launch, so its body is not read.
-  const readsParent = open && !!subagent.parent_tool_call_id && finished && !subagent.background;
+  const readsParent = !!subagent.parent_tool_call_id && finished && !subagent.background;
   const {
     item: parentFullItem,
     body: parentBody,
@@ -86,18 +69,16 @@ export function useTranscript({
   } = useItemBody(parentItem, readsParent);
   const pageRead = useRef<{ token: number; controller: AbortController } | null>(null);
   const pageToken = useRef(0);
-  const retryAfter = useRef(0);
-  const [windowReset, setWindowReset] = useState(0);
   useEffect(
     () => () => {
       pageRead.current?.controller.abort();
       pageRead.current = null;
     },
-    [sessionId, subagent.id, open, detail.agent?.seq],
+    [sessionId, subagent.id, agent?.seq],
   );
 
   useEffect(() => {
-    if (detail.compact || !open) return;
+    if (detail.compact) return;
     let cancelled = false;
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), 10000);
@@ -115,64 +96,37 @@ export function useTranscript({
       window.clearTimeout(timer);
       dispatch({ type: 'agent_unloaded', sessionId, agentId: subagent.id });
     };
-  }, [sessionId, subagent.id, snapshotSeq, attempt, dispatch, detail.compact, open, api]);
+  }, [sessionId, subagent.id, snapshotSeq, attempt, dispatch, detail.compact, api]);
 
-  // Follow new output only while the reader is at the bottom.
   const items: Item[] = transcript?.items ?? NO_ITEMS;
   // The result: the `task` call's output; for a background launch, its own last message (once the window reaches its end).
   let result = detail.compact ? parentFullItem?.tool?.output : legacyResult;
   if (subagent.background)
     result =
-      finished && !detail.agent?.after
-        ? [...items].reverse().find((item) => item.kind === 'assistant' && item.text?.trim())?.text
+      finished && !agent?.after
+        ? items.findLast((item) => item.kind === 'assistant' && item.text?.trim())?.text
         : undefined;
   // Read as a conversation: what it was asked (its first message, once the window reaches the start),
   // its work, then the result. Its last message is the result when it says the same (always, for a
   // background launch), so it is drawn once, under Result.
-  const atStart = !detail.agent?.before;
-  const prompt = atStart && items[0]?.kind === 'user' ? items[0] : undefined;
+  const prompt = !agent?.before && items[0]?.kind === 'user' ? items[0] : undefined;
   const last =
-    finished && !detail.agent?.after
-      ? [...items].reverse().find((item) => item.kind === 'assistant' && item.text?.trim())
-      : undefined;
+    finished && !agent?.after ? items.findLast((item) => item.kind === 'assistant' && item.text?.trim()) : undefined;
   const lastIsResult = !!last && !!result && (subagent.background || sameText(result, last.text ?? ''));
   const work = useMemo(() => items.filter((item) => !(lastIsResult && item === last)), [items, lastIsResult, last]);
-  useFileHintItems(subagent.id, items, open);
-  useLayoutEffect(() => {
-    const el = scroller.current;
-    if (!el) return;
-    if (atBottom.current && !detail.agent?.after) el.scrollTop = el.scrollHeight;
-  }, [items, detail.agent?.after]);
+  useFileHintItems(subagent.id, items, true);
 
-  function loadOlder(direction: 'older' | 'newer' = 'older') {
-    const agent = detail.agent,
-      store = detail.store;
+  function load(direction: Direction) {
     const before = direction === 'older' ? agent?.before : agent?.after;
-    if (
-      Date.now() < retryAfter.current ||
-      !detail.compact ||
-      !open ||
-      !agent ||
-      !before ||
-      agent.loading ||
-      agent.page ||
-      pageRead.current ||
-      !store
-    )
-      return;
+    if (!detail.compact || !agent || !before || agent.loading || agent.page || pageRead.current || !store) return;
     const controller = new AbortController(),
       token = ++pageToken.current;
     pageRead.current = { token, controller };
     store.action({ type: 'page_start', agentId: subagent.id, before, token, direction });
+    const failed = (error: string) => store.action({ type: 'page_failed', agentId: subagent.id, token, error });
     const timer = window.setTimeout(() => {
       if (pageRead.current?.token !== token) return;
-      retryAfter.current = Date.now() + 1000;
-      store.action({
-        type: 'page_failed',
-        agentId: subagent.id,
-        token,
-        error: 'Loading earlier messages timed out. Scroll up to retry.',
-      });
+      failed('Loading messages took too long.');
       controller.abort();
     }, 10000);
     void historyPage(sessionId, subagent.id, before, direction, store.value.epoch, () =>
@@ -181,208 +135,127 @@ export function useTranscript({
       .then((page) => {
         if (controller.signal.aborted || pageRead.current?.token !== token || store.value.agent?.page?.token !== token)
           return;
-        atBottom.current = false;
         store.action({ type: 'page_done', agentId: subagent.id, before, token, page });
       })
       .catch((error) => {
-        if (pageRead.current?.token === token && !controller.signal.aborted) {
-          retryAfter.current = Date.now() + 1000;
-          store.action({ type: 'page_failed', agentId: subagent.id, token, error: describeError(error) });
-        }
+        if (pageRead.current?.token === token && !controller.signal.aborted) failed(describeError(error));
       })
       .finally(() => {
         window.clearTimeout(timer);
         if (pageRead.current?.token === token) pageRead.current = null;
       });
   }
-  // When the reader last moved the transcript themselves (wheel, touch, keys), and whether a finger is down.
-  const userAt = useRef(0);
-  const touching = useRef(false);
-  const loadOnDemand = useEffectEvent(loadOlder);
-  useEffect(() => {
-    const el = scroller.current;
-    if (!el || !open) return;
-    let touchY = 0;
-    const key = (event: globalThis.KeyboardEvent) => {
-      userAt.current = performance.now();
-      if (['Home', 'PageUp', 'ArrowUp'].includes(event.key) && nearEdge(el, 'older')) loadOnDemand();
-      if (['End', 'PageDown', 'ArrowDown'].includes(event.key) && nearEdge(el, 'newer')) loadOnDemand('newer');
-    };
-    const start = (event: TouchEvent) => {
-      touchY = event.touches[0]?.clientY ?? 0;
-      touching.current = true;
-      userAt.current = performance.now();
-    };
-    const end = (event: TouchEvent) => {
-      touching.current = event.touches.length > 0;
-    };
-    const move = (event: TouchEvent) => {
-      userAt.current = performance.now();
-      const y = event.touches[0]?.clientY ?? touchY;
-      if (y > touchY && nearEdge(el, 'older')) loadOnDemand();
-      if (y < touchY && nearEdge(el, 'newer')) loadOnDemand('newer');
-      touchY = y;
-    };
-    el.addEventListener('keydown', key);
-    el.addEventListener('touchstart', start, { passive: true });
-    el.addEventListener('touchmove', move, { passive: true });
-    el.addEventListener('touchend', end);
-    el.addEventListener('touchcancel', end);
-    return () => {
-      el.removeEventListener('keydown', key);
-      el.removeEventListener('touchstart', start);
-      el.removeEventListener('touchmove', move);
-      el.removeEventListener('touchend', end);
-      el.removeEventListener('touchcancel', end);
-    };
-  }, [open]);
-  const scrollTop = useRef(0);
-  function onScroll() {
-    const el = scroller.current;
-    if (!el) return;
-    atBottom.current = !detail.agent?.after && el.scrollHeight - el.scrollTop - el.clientHeight < BOTTOM_SLACK;
-    if (el.scrollTop < scrollTop.current && nearEdge(el, 'older')) loadOlder();
-    else if (el.scrollTop > scrollTop.current && nearEdge(el, 'newer')) loadOlder('newer');
-    scrollTop.current = el.scrollTop;
-  }
+  const loading = !transcript || transcript.loading;
+  const isIdle = !loading && !agent?.page;
+  const failed = !!transcript?.error || !!agent?.pageError;
 
-  // Seeking a run: page towards its start until the first item at or after it is here, then show
-  // it; the first run is the transcript's start, a running run with nothing recorded yet its end.
-  // The reader scrolling or touching meanwhile takes over: nothing is written under them.
+  // Back where the reader left it: the pages up to that place are read before the conversation comes.
+  const [returning, setReturning] = useState(() => places.get(memory) || undefined);
+  const isBack = !returning || failed || (isIdle && (!agent?.before || items.some((item) => item.id === returning)));
+  if (returning && isBack && !loading) setReturning(undefined);
+  /** There is a conversation to show. */
+  const ready = (!loading || items.length > 0) && !transcript?.error && isBack;
+  const readOn = useEffectEvent(() => load('older'));
+  useEffect(() => {
+    if (returning && isIdle) readOn();
+  }, [returning, isIdle, items]);
+  // A running one opens at its end, a finished one at its top: the first time, and when its place is not here any more.
+  const opens = useEffectEvent(() => {
+    const place = places.get(memory);
+    if (place === undefined ? live : !place || items.some((item) => item.id === place)) return;
+    if (live) conversation.current?.toEnd();
+    else conversation.current?.toStart();
+  });
+  const keepPlace = useEffectEvent(() => {
+    if (ready || returning) places.set(memory, returning ?? conversation.current?.place() ?? '');
+  });
+  useLayoutEffect(() => {
+    // After the commit and before the paint: the list draws at once where it goes.
+    if (ready) queueMicrotask(() => opens());
+  }, [ready]);
+  useLayoutEffect(() => () => keepPlace(), []);
+
+  // Seeking a run: page towards its start until the first item at or after it is here, then show it; the first run is
+  // the transcript's start, a running run with nothing recorded yet its end.
   const [sought, setSought] = useState(seek?.n);
-  const [seeking, setSeeking] = useState<Seek | null>(null);
+  const [seeking, setSeeking] = useState<Pick<Seek, 'time' | 'first' | 'running'> | null>(null);
   const [lost, setLost] = useState(false);
   if (seek && seek.n !== sought) {
     setSought(seek.n);
     setSeeking(seek);
     setLost(false);
   }
-  const seekStart = useRef(0);
-  useEffect(() => {
-    if (seeking) seekStart.current = performance.now();
-  }, [seeking]);
   const seekNow = useEffectEvent(() => {
-    const el = scroller.current;
     const run = seeking;
-    if (!run || !el || !transcript || transcript.loading || detail.agent?.page) return;
+    if (!run || !ready || !isIdle) return;
     // A failed read says so itself; the run is not called gone for it.
-    if (transcript.error || detail.agent?.pageError || touching.current || userAt.current > seekStart.current)
-      return setSeeking(null);
-    const more = detail.compact && open;
-    const before = more && detail.agent?.before,
-      after = more && detail.agent?.after;
+    if (failed) return setSeeking(null);
     if (run.first) {
-      if (before) return loadOlder();
+      if (agent?.before) return load('older');
       setSeeking(null);
-      atBottom.current = false;
-      el.scrollTop = 0;
+      conversation.current?.toStart();
       return;
     }
     // Compared as instants: an item's and a run's times may differ in zone or fraction.
     const start = ms(run.time);
     const at = items.findIndex((item) => ms(item.time) >= start);
-    if ((at === 0 || (at < 0 && !items.length)) && before) return loadOlder();
-    if (at < 0 && after) return loadOlder('newer');
+    if ((at === 0 || (at < 0 && !items.length)) && agent?.before) return load('older');
+    if (at < 0 && agent?.after) return load('newer');
     setSeeking(null);
-    if (at < 0 && run.running) {
-      el.scrollTop = el.scrollHeight;
-      return;
-    }
-    const id = items[at]?.id;
-    const row = id
-      ? (el.querySelector<HTMLElement>(`[data-history-anchor="${CSS.escape(id)}"], #${CSS.escape(`item-${id}`)}`) ??
-        [...el.querySelectorAll<HTMLElement>('[data-history-items]')].find((node) =>
-          (JSON.parse(node.dataset.historyItems ?? '[]') as string[]).includes(id),
-        ))
-      : undefined;
-    if (!row) return setLost(true);
-    atBottom.current = false;
-    el.scrollTop += row.getBoundingClientRect().top - el.getBoundingClientRect().top - 12;
+    if (at < 0 && run.running) conversation.current?.toEnd();
+    else if (at < 0 || !conversation.current?.show(items[at].id)) setLost(true);
   });
   useEffect(() => {
-    if (seeking === null) return;
+    if (!seeking) return;
     const frame = requestAnimationFrame(seekNow);
     return () => cancelAnimationFrame(frame);
-  }, [seeking, items, transcript?.loading, transcript?.error, detail.agent?.page, detail.agent?.pageError]);
-
-  // Back where the reader left it: at once when the row is held, else once the pages up to it are read (`read`). A
-  // place that is gone, a failed read or the reader scrolling meanwhile lets it go.
-  const returnToPlace = useEffectEvent((read: boolean) => {
-    const el = scroller.current;
-    if (!returning || !el || !transcript || transcript.loading || detail.agent?.page) return;
-    const row = userAt.current ? null : historyRow(el, returning.id);
-    const failed = !!transcript.error || !!detail.agent?.pageError;
-    if (!row && !failed && !userAt.current && detail.compact && detail.agent?.before) {
-      if (read) loadOlder();
-      return;
-    }
-    setReturning(undefined);
-    if (row) showPlace(el, el.querySelector<HTMLElement>('[data-history-window]') ?? row, row, returning.offset);
-    else if (live && !userAt.current) {
-      atBottom.current = true;
-      el.scrollTop = el.scrollHeight;
-    }
-  });
-  useLayoutEffect(() => {
-    if (!returning) return;
-    returnToPlace(false);
-    const frame = requestAnimationFrame(() => returnToPlace(true));
-    return () => cancelAnimationFrame(frame);
-  }, [returning, items, transcript?.loading, transcript?.error, detail.agent?.page, detail.agent?.pageError]);
-  const keepPlace = useEffectEvent((el: HTMLElement | null) => {
-    const home = !el || (live ? atBottom.current : el.scrollTop < 1);
-    const place = returning ?? (home ? undefined : placeOf(el));
-    if (place) places.set(placeKey, place);
-    else places.delete(placeKey);
-  });
-  useLayoutEffect(() => {
-    const el = scroller.current;
-    return () => keepPlace(el);
-  }, []);
+  }, [seeking, items, ready, isIdle, failed]);
 
   const visibleInteractions = detail.compact
-    ? windowInteractions(items, interactions, 0, !!detail.agent?.before, !!detail.agent?.after)
+    ? windowInteractions(items, interactions, 0, !!agent?.before, !!agent?.after)
     : interactions;
   function latest() {
     pageRead.current?.controller.abort();
     pageRead.current = null;
-    flushSync(() => {
-      detail.store?.action({ type: 'latest', agentId: subagent.id });
-      setWindowReset((value) => value + 1);
-    });
-    atBottom.current = true;
-    if (scroller.current) scroller.current.scrollTop = scroller.current.scrollHeight;
+    setSeeking(null);
+    flushSync(() => store?.action({ type: 'latest', agentId: subagent.id }));
+    conversation.current?.toEnd();
   }
-  function onWheel(event: WheelEvent<HTMLElement>) {
-    if (event.ctrlKey) return;
-    userAt.current = performance.now();
-    if (event.deltaY < 0 && nearEdge(event.currentTarget, 'older')) loadOlder();
-    if (event.deltaY > 0 && nearEdge(event.currentTarget, 'newer')) loadOlder('newer');
-  }
-  function reload() {
-    if (detail.compact) detail.retry?.();
-    else setAttempt((n) => n + 1);
-  }
+  const { older, newer } = useEnds({
+    before: agent?.before,
+    after: agent?.after,
+    request: { direction: agent?.page?.direction, loading: !!agent?.page || !!agent?.loading, error: agent?.pageError },
+    active: detail.compact && !loading,
+    read: load,
+    toStart: () => setSeeking({ time: '', first: true, running: false }),
+  });
+  /** The reader who moves meanwhile takes over: the search for a run ends. */
+  const takesOver = () => {
+    if (seeking) setSeeking(null);
+  };
+
   return {
     scroller,
+    conversation,
+    memory,
+    ready,
     detail,
     transcript,
-    items,
     work,
+    items,
     prompt,
     result,
     live,
-    returning,
     lost,
-    windowReset,
     visibleInteractions,
     readsParent,
     parentBody,
     parentAttach,
     parentRetry,
-    onScroll,
-    onWheel,
+    older,
+    newer,
+    handlers: { onWheelCapture: takesOver, onTouchMoveCapture: takesOver },
     latest,
-    reload,
+    reload: () => (detail.compact ? detail.retry?.() : setAttempt((n) => n + 1)),
   };
 }

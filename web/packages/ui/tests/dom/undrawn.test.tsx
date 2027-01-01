@@ -45,6 +45,8 @@ test('one reply that cannot be drawn shows its text on request; the others stay'
   });
   const { user } = await openTask('t3');
   await log().findByText('This part cannot be drawn.');
+  await user.click(await log().findByRole('button', { name: 'Copy the report' }));
+  expect(await navigator.clipboard.readText()).toContain('UAM could not draw: This part');
   const show = await log().findByRole('button', { name: 'Show its text' });
   await user.click(show);
   expect(log().getByText('It has no text.')).toBeTruthy();
@@ -62,7 +64,7 @@ test('a message field that cannot be drawn keeps what was typed and the Stop of 
   const { user } = renderApp('#task=t1');
   await sidebar();
   expect(await screen.findByText('The message field cannot be drawn.')).toBeTruthy();
-  expect(screen.getByRole('button', { name: 'Stop' })).toBeTruthy();
+  expect(await screen.findByRole('button', { name: 'Stop' })).toBeTruthy();
   await user.click(await screen.findByRole('button', { name: 'Show its text' }));
   expect(screen.getByText('half a thought')).toBeTruthy();
 });

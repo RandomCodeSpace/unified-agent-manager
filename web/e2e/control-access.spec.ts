@@ -171,15 +171,17 @@ test.describe('to a finger', () => {
     await threadWithChanges(page, model, project, workdir);
     await toPhone(page);
     await accessible(page, page.locator('body'));
-    // A long press on the message shows its buttons.
-    const message = conversation(page).locator('.nd-message[data-actions="over"]').first();
-    const { x, y } = (await message.locator('.nd-message-body').boundingBox())!;
+    // A long press on the message shows its actions.
+    const message = conversation(page).locator('.nd-talk-user > .nd-talk-card').first();
+    const { x, y } = (await message.boundingBox())!;
     const cdp = await page.context().newCDPSession(page);
     const finger = { x: x + 12, y: y + 12 };
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [finger] });
-    await expect(message).toHaveAttribute('data-nd-held');
+    await expect(page.getByRole('menuitem', { name: 'Edit message' })).toBeVisible();
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-    await usable(page, message.locator('.nd-message-actions'));
+    await usable(page, page.getByRole('menu'));
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('menu')).toHaveCount(0);
     await page.getByRole('button', { name: 'Thread actions' }).tap();
     await usable(page, page.getByRole('menu'));
     await page.getByRole('menuitem', { name: /^Changes/ }).tap();

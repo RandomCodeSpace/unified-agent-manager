@@ -88,26 +88,3 @@ export function uamText(node: ReactNode): ReactNode {
   }
   return Array.isArray(node) ? Children.map(node, uamText) : node;
 }
-
-interface MdNode {
-  type: string;
-  value?: string;
-  children?: MdNode[];
-}
-
-/** Render Markdown through the same React component as UI prose. */
-export function remarkUam(node: MdNode) {
-  if (!node.children || node.type === 'link' || node.type === 'linkReference') return;
-  node.children = node.children.flatMap((child): MdNode[] => {
-    if (child.type !== 'text' || !child.value || !UAM_NAME.test(child.value)) {
-      remarkUam(child);
-      return [child];
-    }
-    return child.value.split(UAM_NAME).flatMap((part, i): MdNode[] => {
-      if (!part) return [];
-      const text = { type: 'text', value: part };
-      const mention = { type: 'uamName', data: { hName: 'uam-name' }, children: [text] };
-      return [i % 2 ? mention : text];
-    });
-  });
-}

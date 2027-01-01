@@ -1,22 +1,10 @@
 // A render error in one part of a Thread stays in that part: the rest of the transcript, the composer and the sidebar stay.
-import { screen, waitFor } from '@testing-library/react';
+import { act, screen, waitFor } from '@testing-library/react';
 import { expect, test, vi } from 'vitest';
 import type * as ChangesModule from '../../src/components/Changes';
-import type * as Common from '../../src/components/common';
+import { talked } from './details';
 import { composer, log, openChanges, openFromMenu, openTask, sidebar, withUam } from './render';
 import { onScreen } from './look';
-
-// One reply's markdown throws while it renders; every other reply renders as usual.
-vi.mock('../../src/components/common', async (original) => {
-  const actual = await original<typeof Common>();
-  return {
-    ...actual,
-    Markdown: (props: Parameters<typeof actual.Markdown>[0]) => {
-      if (props.text.includes('cannot render')) throw new Error('render failed');
-      return actual.Markdown(props);
-    },
-  };
-});
 
 // The Changes sheet throws while panelThrows is set.
 let panelThrows = false;
@@ -31,38 +19,33 @@ vi.mock('../../src/components/Changes', async (original) => {
   };
 });
 
-test('a transcript row that throws is one line; the rest of the transcript and the composer stay', async () => {
+test('an item that no entry can be made of is one line; the rest of the conversation and the composer stay', async () => {
   const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
   const { mock } = await openTask('t3');
-  // A turn's sign-off speaks for the turn's end, which the new message moves: everything else stays as it was.
-  const kept = log()
-    .getAllByText(/./)
-    .filter((node) => !node.closest('[data-history-anchor^="turn-head-"]'))
-    .map((node) => node.textContent);
-  mock.broadcast('item', {
-    session_id: 't3',
-    item: { id: 'next', kind: 'user', time: new Date().toISOString(), text: 'Go on.' },
-  });
-  mock.broadcast('item', {
-    session_id: 't3',
-    item: { id: 'broken', kind: 'assistant', time: new Date().toISOString(), text: 'This reply cannot render.' },
-  });
+  // The check of what the last reply claims comes a moment after the conversation.
+  await log().findByRole('button', { name: 'Steps' });
+  const kept = talked();
+  // The first frame appends the item. The next one replaces its damaged text.
+  const broken = (text: unknown, append = false) =>
+    act(() =>
+      mock.broadcast('item', {
+        session_id: 't3',
+        append,
+        item: { id: 'broken', kind: 'user', time: new Date().toISOString(), text },
+      }),
+    );
+  broken({ not: 'words' }, true);
   expect(await log().findByText('This part cannot be drawn.')).toBeTruthy();
-  for (const text of kept)
-    expect(log().getAllByText((_, node) => node?.textContent === text).length).toBeGreaterThan(0);
-  expect(log().getAllByRole('button', { name: /this turn's details$/ }).length).toBeGreaterThan(0);
-  expect(screen.queryByText(withUam('UAM cannot draw this page'))).toBeNull();
+  expect(talked().slice(0, kept.length)).toEqual(kept);
+  expect(screen.queryByText(withUam('UAM could not show this page'))).toBeNull();
   expect(composer().disabled).toBe(false);
   await sidebar();
-  // The row draws again once the reply changes.
-  mock.broadcast('item', {
-    session_id: 't3',
-    item: { id: 'broken', kind: 'assistant', time: new Date().toISOString(), text: 'This reply renders now.' },
-  });
-  expect(await log().findByText('This reply renders now.')).toBeTruthy();
+  // The line goes once the item can be read.
+  broken('This one can be read.');
+  expect(await log().findByText('This one can be read.')).toBeTruthy();
   expect(log().queryByText('This part cannot be drawn.')).toBeNull();
-  // React still reports what it caught.
-  await waitFor(() => expect(quiet).toHaveBeenCalled());
+  // The page still reports what it caught.
+  expect(quiet).toHaveBeenCalled();
   quiet.mockRestore();
 });
 

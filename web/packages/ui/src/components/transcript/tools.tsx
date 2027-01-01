@@ -1,22 +1,18 @@
 import { Step } from '@nodaic/chat';
 import { Card, ShowMore, Text } from '@nodaic/ui';
-import { ChevronRight, Copy, FileText } from 'lucide-react';
-import { Suspense, memo, useContext, type RefObject } from 'react';
+import { FileText } from 'lucide-react';
+import { Suspense, memo, useContext } from 'react';
 import type { Item, NativeFileEdit } from '../../api';
-import { useCopied } from '../../lib/clipboard';
 import { cn } from '../../lib/cn';
 import { lineCountsText } from '../../lib/cost';
-import { hintPath, nameTails, tailOf } from '../../lib/filePaths';
-import { localHints } from '../../lib/fileReferences';
-import { isChartCall, isPublishCall, readableInput, toolKind, toolLabel } from '../../lib/transcript';
+import { hintPath } from '../../lib/filePaths';
+import { isChartCall, isPublishCall, readableInput, toolLabel } from '../../lib/transcript';
 import { openCall } from '../../lib/turnState';
 import { ImageThumbs } from '../Attachments';
 import { CodeBlock, FileLink, LineCounts, Markdown, Skeleton, WorkdirContext, useOpenFile } from '../common';
 import { PageCardSkeleton } from '../PageCardSkeleton';
-import { useBodyCopy, useDisclosure, useEditDiff } from '../Details';
+import { useDisclosure, useEditDiff } from '../Details';
 import { Button } from '../ui/button';
-import type { ActionItem } from '../ui/actions';
-import { isDiff } from './shared';
 import { lazyAgain } from '../../lib/lazyAgain';
 
 /** A chart card loads with the first chart shown, never with the app; meanwhile it stands as the card does while its rows load. */
@@ -24,66 +20,8 @@ const ChartCard = lazyAgain(() => import('../Chart').then((m) => ({ default: m.C
 const ArtifactCard = lazyAgain(() => import('../Artifacts').then((m) => ({ default: m.ArtifactCard })));
 const InlinePatch = lazyAgain(() => import('../changes/inlinePatch').then((m) => ({ default: m.InlinePatch })));
 
-/** A call's row menu (right-click): expand, open its files in the preview, copy its command or input and its output. */
-export function useToolActions(
-  item: Item,
-  open: boolean,
-  toggle: () => void,
-  sessionId: string | undefined,
-  /** The step: a file that its menu opens gives the focus back to its button. */ step: RefObject<HTMLElement | null>,
-) {
-  const [, copy] = useCopied();
-  const { open: openFile } = useOpenFile();
-  const workdir = useContext(WorkdirContext);
-  const t = item.tool;
-  // The input copies as its details read it: the command, or the input decoded.
-  const inputCopy = useBodyCopy(item, (input) => copy(readableInput(t?.name ?? '', input).text));
-  const outputCopy = useBodyCopy(item, copy);
-  const { name, arg } = toolLabel(t);
-  // The files a local file tool read or wrote open in the preview, as their links in a reply do, and so does each one
-  // with a recorded edit, whose row has no key of its own for it.
-  const named = localHints(item, workdir ?? '').slice(0, 5);
-  const edited = (t?.file_edits ?? []).flatMap((edit) => hintPath(edit.path, workdir ?? '') ?? []);
-  const files = sessionId && openFile ? [...new Set([...named, ...edited])] : [];
-  const tails = nameTails(files);
-  const items: ActionItem[] = [
-    { key: 'toggle', label: open ? 'Collapse' : 'Expand', icon: <ChevronRight />, onSelect: toggle },
-    ...files.map((path, i): ActionItem => ({
-      key: `file:${path}`,
-      label: `Open ${tailOf(tails, path) ?? (path.split('/').pop() || path)}`,
-      icon: <FileText />,
-      separator: i === 0,
-      onSelect: () => {
-        const button = step.current?.querySelector('button');
-        if (button) openFile!(path, button);
-      },
-    })),
-    {
-      key: 'cmd',
-      label: toolKind(name) === 'command' ? 'Copy command' : 'Copy input',
-      icon: <Copy />,
-      disabled: !t?.input && !t?.has_input,
-      onSelect: () => inputCopy.copyBody('input'),
-      separator: true,
-    },
-    {
-      key: 'out',
-      label: 'Copy output',
-      icon: <Copy />,
-      disabled: !t?.output && !t?.has_output,
-      onSelect: () => outputCopy.copyBody('output'),
-    },
-  ];
-  // The one file that a finished file tool names stands as its link in the row. A command's row says the command, whatever
-  // it changed.
-  const file = t?.status === 'completed' && named.length && files.length === 1 ? files[0] : undefined;
-  return {
-    items,
-    file,
-    label: arg ? `${name} ${arg}` : name,
-    copyError: inputCopy.copyError || outputCopy.copyError,
-  };
-}
+/** Text that holds a git diff (a `diff --git` header and a hunk), highlighted as one. */
+const isDiff = (text: string) => /^diff --git /m.test(text) && /^@@ /m.test(text);
 
 /** What a running call says of itself. */
 export function toolProgress(tool: Item['tool']) {
@@ -117,7 +55,7 @@ export function ToolDetails({ item }: Readonly<{ item: Item }>) {
   );
   return (
     <>
-      {item.text && <Markdown uam text={item.text} />}
+      {item.text && <Markdown text={item.text} />}
       {t?.input && input && (
         <CodeBlock
           title={input.kind === 'command' && !raw ? 'command' : t.name}
@@ -268,7 +206,7 @@ export const CallProduct = memo(function CallProduct({
   className?: string;
 }) {
   return (
-    <div data-history-anchor={item.id} className={className}>
+    <div className={className}>
       {isChartCall(item) && sessionId ? (
         <Suspense
           fallback={

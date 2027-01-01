@@ -126,12 +126,13 @@ test("a reply's whole bold name or inline-code id of one of its subagents opens 
   t8.subagents!.find((s) => s.id === 'a1')!.name = 'Check contrast of the theme tokens';
   vi.spyOn(data, 'seed').mockReturnValue(state);
   const { user } = renderApp('#task=t8');
-  const turn = await waitFor(() => {
-    const el = document.querySelector<HTMLElement>('[data-reply="i1"]');
-    expect(el?.textContent).toContain('are running.');
+  const prose = await waitFor(() => {
+    const el = [...document.querySelectorAll<HTMLElement>('.nd-talk-words')].find((words) =>
+      words.textContent.includes('are running.'),
+    );
+    expect(el).toBeTruthy();
     return el!;
   });
-  const prose = turn.querySelector<HTMLElement>('[data-history-anchor="i2"]')!;
   const links = within(prose).getAllByRole('button', {
     name: /^(Run the accessibility linter|a4|Verify store callers)$/,
   });
@@ -143,7 +144,7 @@ test("a reply's whole bold name or inline-code id of one of its subagents opens 
   ]);
   // A name inside a link stays text: no button inside a link.
   expect(
-    within(turn).getByRole('link', { name: 'Verify store callers' }).querySelector('button, [role="button"]'),
+    within(prose).getByRole('link', { name: 'Verify store callers' }).querySelector('button, [role="button"]'),
   ).toBeNull();
   // Its number, for the eye alone: the same one marks it in the agents sheet.
   expect(links.map((b) => b.querySelector('[aria-hidden]')?.textContent)).toEqual(['3', '4', '5']);

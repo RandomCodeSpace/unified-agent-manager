@@ -38,12 +38,11 @@ test("Edit stays on the owner's message: dimmed with its reason while a request 
   const edit = original.getByRole('button', { name: 'Edit message' });
   const form = ownForm(page, 'Edit');
 
-  // A request waits: Edit is there, dimmed, and its tooltip says why. Pressing it starts nothing.
+  // A request waits: Edit is there, dimmed, and its tip says why. Pressing it starts nothing.
+  await original.hover();
   await expect(edit).toHaveAccessibleDescription('Answer the waiting request first.');
   await expect(edit).toHaveAttribute('aria-disabled', 'true');
-  await original.hover();
-  await edit.hover();
-  await expect(page.getByRole('tooltip')).toHaveText('Answer the waiting request first.');
+  await expect(edit).toHaveAttribute('title', /Answer the waiting request first\.$/);
   await edit.click({ force: true });
   await expect(form).toHaveCount(0);
 
@@ -62,6 +61,7 @@ test("Edit stays on the owner's message: dimmed with its reason while a request 
   // Stopped with a message still waiting: Edit names the queue.
   await page.getByRole('button', { name: 'Stop turn' }).click();
   await expect(threadState(page, 'Stopped')).toBeVisible();
+  await original.hover();
   await expect(edit).toHaveAccessibleDescription('Edit when the waiting messages are sent, or clear them.');
   await page.getByRole('button', { name: 'Resume' }).click();
   await expect(conv.getByText('Reworded note answered.')).toBeVisible();
@@ -72,12 +72,18 @@ test("Edit stays on the owner's message: dimmed with its reason while a request 
   // A turn runs: Edit names the turn.
   await send(page, 'stream slowly');
   await expect(threadState(page, 'Working')).toBeVisible();
+  await original.hover();
   await expect(edit).toHaveAccessibleDescription('Edit when this turn ends, or stop it.');
   await page.getByRole('button', { name: 'Stop turn' }).click();
   await expect(threadState(page, 'Stopped')).toBeVisible();
 
-  // Idle: Edit works on every message of the owner's, and asks on the message field.
-  await expect(conv.getByRole('button', { name: 'Edit message', exact: true })).toHaveCount(3);
+  // Idle: Edit works on every message of the owner's, and opens the editing strip.
+  const own = conv.getByRole('article', { name: 'Your message' });
+  await expect(own).toHaveCount(3);
+  for (const message of await own.all()) {
+    await message.hover();
+    await expect(message.getByRole('button', { name: 'Edit message', exact: true })).toBeEnabled();
+  }
   await original.hover();
   await edit.click();
   await expect(form).toHaveAccessibleName(/^Edit: your message from /);

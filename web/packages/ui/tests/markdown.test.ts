@@ -1,10 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createElement } from 'react';
-import { renderToStaticMarkup } from 'react-dom/server';
-import ReactMarkdown from 'react-markdown';
-import remarkGfm from 'remark-gfm';
-import { parseSimpleParagraph, splitBlocks, uamMentions } from '../src/lib/markdown.ts';
+import { firstBlock, uamMentions } from '../src/lib/markdown.ts';
 import {
   codeFile,
   localPath,
@@ -12,58 +8,17 @@ import {
   outsideFile,
   registerRealWorkdir,
   sameNameTails,
-  sameTails,
   tailOf,
   taskFile,
   withoutFences,
 } from '../src/lib/filePaths.ts';
 import { plainPaths, replyTails } from '../src/lib/plainPaths.ts';
 
-const html = (text) => renderToStaticMarkup(createElement(ReactMarkdown, { remarkPlugins: [remarkGfm] }, text));
-
-const SAMPLES = [
-  'One paragraph.\n\nAnother **one**.\n\n## Heading\n\nText after.',
-  '1. first\n\n2. second, loose\n\n3. third\n\nAfter the list.',
-  '- a\n- b\n\n  continued in b\n\n- c\n\nPara',
-  'Before\n\n```go\nfunc main() {\n\n\tprintln("x")\n}\n```\n\nAfter the fence.',
-  '~~~\nunclosed tilde fence\n\nstill code',
-  'Para\n\n    indented code\n\n    more code\n\nNext para',
-  '> quote one\n\n> quote two\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\nDone.',
-  'Text[^1] and [ref].\n\n[^1]: A footnote\n\n    continued\n\n[ref]: https://example.com',
-  '<!--\n\ncomment\n\n-->\n\nText',
-  'Title\n=====\n\n---\n\n- [x] task\n- [ ] open\n\n* * *\n\nend',
-  '\n\nleading blanks\n\n\n\ntrailing blanks\n\n',
-  '1) paren list\n\n2) second\n\nText\n\n3. new list',
-  'A\n\n```\ncode with ``` inside is not a closer ```\n\nstill code\n```\n\nB',
-  'Steps:\n\n1. Run:\n\n   ```sh\n   make\n\n   make test\n   ```\n\n2. Check the output\n   - nested\n\n     nested para\n\nDone, see `x`.\n\n```mermaid\nflowchart LR\n\n  A --> B\n```',
-];
-
-test('the blocks render exactly as the whole text', () => {
-  for (const text of SAMPLES) assert.equal(splitBlocks(text).map(html).join('\n'), html(text), text);
-});
-
-test('every streamed prefix renders as the whole prefix, and finished blocks never change', () => {
-  for (const text of SAMPLES) {
-    // A definition or an HTML comment arriving later makes the whole text one block again.
-    const merges = /\n\[|<!--/.test(text);
-    let previous = [];
-    for (let n = 1; n <= text.length; n++) {
-      const prefix = text.slice(0, n);
-      const blocks = splitBlocks(prefix);
-      assert.equal(blocks.map(html).join('\n'), html(prefix), JSON.stringify(prefix));
-      // All but the last block of the previous split are final: same text, same place.
-      if (!merges)
-        for (let i = 0; i < previous.length - 1; i++) assert.equal(blocks[i], previous[i], JSON.stringify(prefix));
-      previous = blocks;
-    }
-  }
-});
-
-test('blocks split at blank lines outside fences, never inside a list or a fence', () => {
-  assert.deepEqual(splitBlocks('a\n\nb\n\n\nc'), ['a', 'b', 'c']);
-  assert.deepEqual(splitBlocks('- a\n\n- b\n\nc'), ['- a\n\n- b', 'c']);
-  assert.deepEqual(splitBlocks('```\nx\n\ny\n```\n\nz'), ['```\nx\n\ny\n```', 'z']);
-  assert.deepEqual(splitBlocks('[a]: https://x\n\ntext'), ['[a]: https://x\n\ntext']);
+test('the first block ends at a blank line, never inside a fence or a list', () => {
+  assert.deepEqual(firstBlock('a\n\nb\n\n\nc'), ['a', 'b\n\n\nc']);
+  assert.deepEqual(firstBlock('- a\n\n- b\n\nc'), ['- a\n\n- b', 'c']);
+  assert.deepEqual(firstBlock('```\nx\n\ny\n```\n\nz'), ['```\nx\n\ny\n```', 'z']);
+  assert.deepEqual(firstBlock('one'), ['one', '']);
 });
 
 test('a src or href is a host path unless it has a web scheme', () => {
@@ -287,78 +242,6 @@ test("an absolute path through the Task folder's real path names the same file",
   assert.equal(taskFile('/real/other/a.ts', '/home/dev/linked'), null);
 });
 
-test('numbered bold steps stay one block with the text between them, up to a heading', () => {
-  assert.deepEqual(splitBlocks('**1. A**\n\nwhy\n\n**2. B**\n\nend'), ['**1. A**\n\nwhy\n\n**2. B**', 'end']);
-  assert.deepEqual(splitBlocks('**1. A**\n\n## H\n\n**2. B**'), ['**1. A**', '## H', '**2. B**']);
-});
-
-test('a run of label paragraphs stays one block', () => {
-  assert.deepEqual(splitBlocks('a\n\n**A:** 1\n\n**B**: 2\n\nc'), ['a', '**A:** 1\n\n**B**: 2', 'c']);
-});
-
-test('parseSimpleParagraph matches unified/remarkGfm on every accepted line and rejects complex syntax', () => {
-  const renderSimple = (tokens) =>
-    renderToStaticMarkup(
-      createElement(
-        'p',
-        null,
-        ...tokens.map((t, i) =>
-          t.kind === 'text' ? t.value : createElement(t.kind === 'code' ? 'code' : 'strong', { key: i }, t.value),
-        ),
-      ),
-    );
-  const accepted = [
-    'Plain sentence with punctuation: a, b; c?',
-    'Step 1: the `pkg0` exports are checked against every caller, and **all** callers updated.',
-    'Reading pkg4: 7 exports, 0 without callers. ',
-    'Use `foo_bar/baz.ts:12` or `a<T>` with **two** bold **spans** here.',
-    'Single char **a** and digits **123** and code `x`.',
-    'Mixed `a+b` and **foo bar** with trailing spaces   ',
-  ];
-  for (const line of accepted) {
-    const tokens = parseSimpleParagraph(line);
-    assert.ok(tokens, `expected fast path for: ${line}`);
-    assert.equal(renderSimple(tokens), html(line), line);
-  }
-  const rejected = [
-    '',
-    '   ',
-    ' leading space',
-    'two\nlines',
-    'two\rlines',
-    '# Heading',
-    '> quote',
-    '- list item',
-    '+ list item',
-    '* list item',
-    '1. ordered item',
-    '1) ordered item',
-    '**TL;DR:** summary lead',
-    '**bold at start**',
-    'See [link](https://example.com)',
-    'Visit https://example.com today',
-    'Visit www.example.com today',
-    'Email a@b.com today',
-    'Html <span>tag</span>',
-    'Entity &amp; here',
-    'Strike ~~old~~ text',
-    'Italic *one* word',
-    'Triple ***bold*** word',
-    'Underline _italic_ word',
-    'Escape \\*star\\*',
-    'Table | cell',
-    'Unclosed `code',
-    'Double ``code`` span',
-    'Padded ` code ` span',
-    'Unclosed **bold',
-    'Punctuation **bold:** here',
-    'Code inside **bold `x` here**',
-  ];
-  for (const line of rejected) {
-    assert.equal(parseSimpleParagraph(line), null, `expected fallback for: ${JSON.stringify(line)}`);
-  }
-});
-
 test('files a reply names under one base name get the shortest tail that tells them apart; a name used once gets none', () => {
   const tails = sameNameTails(
     '- `review-1201/README.md` the fixture guide\n- `README.md` the root guide\n- [notes](./docs/a/x.md:4) and `src/b/x.md`, `x.md#top`\n- `inventory.py` once, `inventory.py:25` again',
@@ -378,7 +261,7 @@ test('files a reply names under one base name get the shortest tail that tells t
   assert.equal(tailOf(null, 'README.md'), undefined);
 });
 
-test('a code block gives no tails, plain text does, and a reply that grows keeps equal tails', () => {
+test('a code block gives no tails, plain text does', () => {
   const block = '```sh\ncat old/a.go\n```\n\n> ~~~\n> `old/b.go`\n> ~~~\n';
   assert.equal(withoutFences(`${block}\n\`\`\`inline\`\`\` a\n\n\`\`\`\nopen/a.go`).trim(), '```inline``` a');
   assert.equal(replyTails(`${block}\n\`new/a.go\` and new/b.go`).size, 0);
@@ -390,16 +273,6 @@ test('a code block gives no tails, plain text does, and a reply that grows keeps
       ['two/a.go', 'two/a.go'],
     ],
   );
-  assert.equal(sameTails(tails, replyTails('`one/a.go` and two/a.go, and more words')), true);
-  assert.equal(sameTails(tails, tails), true);
-  for (const other of [
-    '`one/a.go`',
-    '`one/a.go` and x/two/a.go',
-    '`one/a.go` and two/a.go and `b/c.go` `d/c.go`',
-    '`a/c.go` `b/c.go`',
-  ])
-    assert.equal(sameTails(tails, replyTails(other)), false, other);
-  assert.equal(sameTails(replyTails('`a/x.go` `b/x.go`'), replyTails('`a/x.go` `b/x.go` `c/x.go`')), false);
 });
 
 test('draft marks have the original spelling and UTF-16 offsets, including after Markdown syntax', () => {

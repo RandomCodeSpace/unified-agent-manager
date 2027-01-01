@@ -1,6 +1,7 @@
 import type { Item } from '../api';
 
-export const ACTIVE_ITEMS = 150;
+/** The conversation draws only what is near the reader, so the count only limits what is held. */
+export const ACTIVE_ITEMS = 1000;
 export const ACTIVE_BYTES = 4 * 1024 * 1024;
 export const TAIL_ITEMS = 50;
 
@@ -88,6 +89,15 @@ export const idleSteerEcho = (previous: Item, next: Item) =>
   !next.delivery &&
   !next.steer_status;
 
+export function movedEchoes(live: Map<string, Item>, incoming: Item[]): Set<string> {
+  const moved = new Set<string>();
+  for (const item of incoming) {
+    const previous = live.get(item.id);
+    if (previous && idleSteerEcho(previous, item)) moved.add(item.id);
+  }
+  return moved;
+}
+
 /** Place only confirmed receipts by the surrounding IDs in the provider page. */
 export function placeIdleSteerEchoes(items: Item[], page: Item[], moved: Set<string>): Item[] {
   if (!moved.size) return items;
@@ -117,36 +127,19 @@ export function placeIdleSteerEchoes(items: Item[], page: Item[], moved: Set<str
   return result;
 }
 
+export const byId = (items: Item[]) => new Map(items.map((item) => [item.id, item]));
+
 /** Page overlaps keep their timeline position and the existing live value. */
 export function mergeItems(existing: Item[], incoming: Item[], direction: 'older' | 'newer'): Item[] {
-  const live = new Map(existing.map((item) => [item.id, item]));
-  const moved = new Set(
-    incoming
-      .filter((item) => {
-        const previous = live.get(item.id);
-        return previous && idleSteerEcho(previous, item);
-      })
-      .map((item) => item.id),
-  );
-  const seen = new Set<string>();
-  const merged: Item[] = [];
-  const pages: Array<[Item[], boolean]> =
-    direction === 'older'
-      ? [
-          [incoming, false],
-          [existing, true],
-        ]
-      : [
-          [existing, true],
-          [incoming, false],
-        ];
-  for (const [page, fromLive] of pages) {
+  const live = byId(existing);
+  const moved = movedEchoes(live, incoming);
+  const kept = moved.size ? existing.filter((item) => !moved.has(item.id)) : existing;
+  const ordered = direction === 'older' ? [incoming, kept] : [kept, incoming];
+  const merged = new Map<string, Item>();
+  for (const page of ordered) {
     for (const item of page) {
-      if (fromLive && moved.has(item.id)) continue;
-      if (seen.has(item.id)) continue;
-      seen.add(item.id);
-      merged.push(moved.has(item.id) ? item : (live.get(item.id) ?? item));
+      if (!merged.has(item.id)) merged.set(item.id, moved.has(item.id) ? item : (live.get(item.id) ?? item));
     }
   }
-  return placeIdleSteerEchoes(merged, incoming, moved);
+  return placeIdleSteerEchoes([...merged.values()], incoming, moved);
 }

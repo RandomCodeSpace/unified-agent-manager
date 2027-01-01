@@ -11,6 +11,9 @@ import {
   rowName,
   toggleDetails,
   turnDetails,
+  arrivals,
+  turnLine,
+  openStep,
 } from './harness';
 import { reactions } from './access-helpers';
 import { threadsSection, script, spawn, startLaunched } from './activity-helpers';
@@ -51,8 +54,10 @@ test.describe('with a touch pointer', () => {
     const card = conv.getByRole('region', { name: 'Started thread Port helper' });
     await expect(card).toHaveCount(0);
 
-    // Its card is in the details, with the question and its events open.
+    // Its card is a step of the details, with the question and its events open.
     await toggleDetails(turnDetails(page));
+    const started = conv.locator('.nd-talk-step[data-id^="step:thread:"]');
+    await openStep(started);
     await expect(card.getByText('Waiting for you', { exact: true })).toBeVisible();
     const events = card.getByRole('list', { name: 'Events of Port helper' });
     await expect(events.getByText('Started by this thread')).toBeVisible();
@@ -112,11 +117,15 @@ test.describe('with a touch pointer', () => {
     // The child's end wakes the parent: both answers have one line under them, and it names the child.
     await page.goto(parent);
     await expect(conv.getByText('Child finished.')).toBeVisible();
-    const line = conv.locator('[data-arrival]');
-    await expect(conv.locator('[data-turn-end]')).toHaveCount(1);
-    await expect(turnDetails(page)).toHaveAccessibleName(/Port helper finished/);
+    const line = arrivals(page);
+    await expect(line).toHaveCount(1);
+    await expect(line).toHaveAttribute('data-id', /^part:/);
+    await expect(conv.locator('.nd-talk-turn')).toHaveCount(1);
+    await expect(turnLine(page)).toContainText('Port helper finished');
     // The details were open when the owner left, so they are open again.
     await expect(turnDetails(page)).toHaveAttribute('aria-expanded', 'true');
+    // The first turn is now one of two, each with a line of its own. Opening it restores the open card.
+    await openStep(conv.locator('.nd-talk-step[data-id^="part:"]').first());
     await expect(card.getByText('Completed', { exact: true })).toBeVisible();
     await expect(card.getByText('1 question answered')).toBeVisible();
     await expect(card.getByRole('button', { name: /^Answer/ })).toHaveCount(0);
@@ -127,9 +136,13 @@ test.describe('with a touch pointer', () => {
     await expect(events.getByText(/Which port\? · you answered 8080/)).toBeVisible();
     await expect(events.getByText(/^Turn ended · completed/)).toBeVisible();
     await expect(conv.getByText(/got the owner's answer|waits for the owner|ended its turn/)).toHaveCount(0);
-    await expect(line.locator('.nd-work-title')).toHaveText(/^Port helper\s*finished: Port noted\.$/);
+    await expect(line.locator('.nd-talk-title')).toHaveText(/^Port helper\s*finished: Port noted\.$/);
     await expect(conv.getByText(WAKE, { exact: false })).toHaveCount(0);
-    await expect(conv.getByRole('button', { name: 'Edit message' })).toHaveCount(1);
+    const own = conv.getByRole('article', { name: 'Your message' });
+    await expect(own).toHaveCount(1);
+    await own.getByRole('button', { name: 'Message actions' }).tap();
+    await expect(page.getByRole('menuitem', { name: 'Edit message' })).toBeEnabled();
+    await page.keyboard.press('Escape');
     // Closed, all of the conversation is in view, and nothing offers a way to its end.
     await toggleDetails(turnDetails(page));
     await expect(card).toHaveCount(0);
@@ -182,8 +195,8 @@ test("stopping a started Thread does not wake its parent: the work column says S
   );
   expect(model.served().filter((s) => s.fixture === `reply ${WAKE}`)).toHaveLength(0);
   await expect(conv.getByText(/stopped by the owner/)).toHaveCount(0);
-  const line = conv.locator('[data-arrival]');
+  const line = arrivals(page);
   await expect(line).toHaveCount(0);
   await toggleDetails(turnDetails(page));
-  await expect(line.locator('.nd-work-title')).toHaveText(/^Slow helper\s*was stopped by you/);
+  await expect(line.locator('.nd-talk-title')).toHaveText(/^Slow helper\s*was stopped by you/);
 });

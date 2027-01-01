@@ -1,7 +1,19 @@
 // Reading while a reply streams: holding still when scrolled up, following again, reloading mid-stream, a dropped event stream.
 import type { WebSocketRoute } from '@playwright/test';
 import { conversation, expect, send, startThread, test, threadState } from './harness';
-import { expectPinned, line, lines, occurrences, perLine, settledScrollTop } from './transcript-helpers';
+import {
+  expectPinned,
+  gap,
+  line,
+  lines,
+  newestLine,
+  perLine,
+  readThrough,
+  settledScrollTop,
+} from './transcript-helpers';
+
+/** Every line of a reply of 200 lines, once and in order. */
+const allLines = Array.from({ length: 200 }, (_, i) => line(i + 1));
 
 test('scrolling up mid-stream holds still, and Jump to bottom follows the stream again', async ({
   page,
@@ -14,15 +26,17 @@ test('scrolling up mid-stream holds still, and Jump to bottom follows the stream
   const jump = page.getByRole('button', { name: 'Go to the newest message' });
   await expect(conv.getByText(line(60), { exact: true })).toBeAttached();
   await expectPinned(page);
-  // A log, but not a live region: each streamed delta would be read out again.
-  await expect(conv.getByRole('log')).toHaveAttribute('aria-live', 'off');
+  // No live region has the words: each streamed delta would be read out again.
+  await expect(
+    conv.locator('.nd-talk-words').locator('xpath=ancestor-or-self::*[@aria-live or @role="log"]'),
+  ).toHaveCount(0);
 
   await conv.hover();
   await page.mouse.wheel(0, -800);
   await expect(jump).toBeVisible();
   // The painted part floats over the conversation, inside the larger touch target.
   const shadows = await jump.evaluate((el) => {
-    const probe = el.appendChild(document.createElement('span'));
+    const probe = document.body.appendChild(document.createElement('span'));
     probe.style.boxShadow = 'var(--nd-edge-float)';
     const floating = getComputedStyle(probe).boxShadow;
     probe.remove();
@@ -41,9 +55,12 @@ test('scrolling up mid-stream holds still, and Jump to bottom follows the stream
     });
   const first = await firstShown();
   expect(first).toMatch(/^stream line \d{3}$/);
-  const arrived = await conv.getByText(/^stream line \d{3}$/).count();
+  const [below, height] = [
+    await gap(page),
+    await conv.getByText(first!, { exact: true }).evaluate((p) => p.clientHeight),
+  ];
   // Twenty more lines arrive below while the reader stays put.
-  await expect(conv.getByText(line(arrived + 20), { exact: true })).toBeAttached();
+  await expect.poll(() => gap(page)).toBeGreaterThan(below + 20 * height);
   expect(Math.abs((await settledScrollTop(page)) - held)).toBeLessThanOrEqual(2);
   expect(await firstShown()).toBe(first);
   await expect(threadState(page, 'Working')).toBeVisible();
@@ -52,9 +69,9 @@ test('scrolling up mid-stream holds still, and Jump to bottom follows the stream
   await expectPinned(page);
   await expect(jump).toHaveCount(0);
   // Following again: still pinned while the rest streams in.
-  const now = await conv.getByText(/^stream line \d{3}$/).count();
+  const now = await newestLine(page);
   if (now < 180) {
-    await expect(conv.getByText(line(now + 15), { exact: true })).toBeAttached();
+    await expect.poll(() => newestLine(page)).toBeGreaterThanOrEqual(now + 15);
     await expectPinned(page);
   }
   await expect(threadState(page, 'Finished')).toBeVisible();
@@ -74,17 +91,12 @@ test('reloading mid-stream shows the text so far, and the reply ends whole and o
 
   await page.reload();
   // Still streaming after the reload, with what had arrived.
-  await expect(conv.getByText(line(50), { exact: true })).toBeAttached();
+  await expect.poll(() => newestLine(page)).toBeGreaterThanOrEqual(50);
   await expect(threadState(page, 'Working')).toBeVisible();
-  await expect(conv.getByText(line(1), { exact: true })).toHaveCount(1);
 
   await expect(threadState(page, 'Finished')).toBeVisible();
-  const counts = await occurrences(conv, /stream line \d{3}/);
-  expect(Object.keys(counts)).toHaveLength(200);
-  expect(Object.entries(counts).filter(([, n]) => n !== 1)).toEqual([]);
-  await expect(conv.locator('[data-reply]')).toHaveCount(1);
-  await expect(conv.getByText('stream then reload', { exact: true })).toHaveCount(1);
   await expectPinned(page);
+  expect(await readThrough(page, /stream then reload|stream line \d{3}/)).toEqual(['stream then reload', ...allLines]);
 });
 
 test('a dropped event stream reconnects on its own, and the streaming reply ends whole and once', async ({
@@ -118,11 +130,8 @@ test('a dropped event stream reconnects on its own, and the streaming reply ends
   await expect(threadState(page, 'Working')).toBeVisible();
 
   await expect(threadState(page, 'Finished')).toBeVisible();
-  const counts = await occurrences(conv, /stream line \d{3}/);
-  expect(Object.keys(counts)).toHaveLength(200);
-  expect(Object.entries(counts).filter(([, n]) => n !== 1)).toEqual([]);
-  await expect(conv.locator('[data-reply]')).toHaveCount(1);
   await expectPinned(page);
+  expect(await readThrough(page, /stream line \d{3}/)).toEqual(allLines);
   // Reconnecting resent nothing: the prompt went to the model once.
   expect(model.served().filter((s) => s.fixture === 'reply stream through a drop')).toHaveLength(1);
 });
@@ -143,9 +152,13 @@ test('a prompt sent while scrolled up brings the latest into view, and switching
   await expectPinned(page);
 
   // Switching Threads ends pinned to the bottom each way.
-  for (const url of [first, second, first]) {
+  for (const [url, count] of [
+    [first, 120],
+    [second, 80],
+    [first, 120],
+  ] as const) {
     await page.evaluate((hash) => (location.hash = hash), new URL(url).hash);
-    await expect(conv.getByText(line(80), { exact: true })).toBeAttached();
+    await expect(conv.getByText(line(count), { exact: true })).toBeAttached();
     await expectPinned(page);
     await expect(page.getByRole('button', { name: 'Go to the newest message' })).toHaveCount(0);
   }

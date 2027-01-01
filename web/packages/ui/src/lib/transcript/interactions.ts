@@ -1,14 +1,6 @@
 import type { Interaction, InteractionState, Item } from '../../api';
 import { allowedFor } from '../requests.ts';
-import { isRealUserTurn } from '../turnState.ts';
 import { ASK_TOOL, CANCELLED, askedText, questionOf, type AskedQuestion } from './asked.ts';
-
-/** Reveal roughly 100 more items, keeping the first turn whole (including steers). */
-export function transcriptWindowStart(items: Item[], before = items.length): number {
-  let start = Math.max(0, before - 100);
-  while (start > 0 && !isRealUserTurn(items[start])) start--;
-  return start;
-}
 
 /** Hidden rows keep their decisions; they must not reappear as unrelated loose requests. */
 export function windowInteractions(

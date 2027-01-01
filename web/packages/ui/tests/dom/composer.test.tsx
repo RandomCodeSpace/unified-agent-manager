@@ -4,6 +4,7 @@ import { api, ApiError } from '../../src/api';
 import * as mockData from '../../src/mock/data';
 import { PHONE } from '../../src/lib/phone';
 import { isRed, weightOf } from './look';
+import { contentOf, openerOf } from './details';
 import { composer, fill, log, modelButton, openFromMenu, openMenu, openTask, menuWords } from './render';
 
 const box = () => within(composer().form!);
@@ -463,8 +464,9 @@ describe('sending', () => {
   test('after a failed turn the last prompt can be put back to edit', async () => {
     const { user } = await openTask('t4');
     // The provider's words are in the failed turn's details.
-    await user.click(screen.getAllByRole('button', { name: /this turn's details$/ }).at(-1)!);
-    expect(screen.getByText('Error: provider process exited (code 1).')).toBeTruthy();
+    const last = [...document.querySelectorAll('.nd-talk-turn')].at(-1)!;
+    await user.click(openerOf(last));
+    expect(contentOf(last)!.textContent).toContain('Error: provider process exited (code 1).');
     await user.click(screen.getByRole('button', { name: 'Resend last prompt' }));
     expect(composer().value).toBe(
       'Bump every action in .github/workflows to the current release and keep the SHA pins.',

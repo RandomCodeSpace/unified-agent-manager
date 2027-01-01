@@ -1,6 +1,5 @@
-// A whole reply that ends a working Thread's transcript is marked up at once: a Copilot Fusion reply
-// arrives whole while the critic still reviews (mock t8, a working Thread). A reply still arriving in
-// deltas keeps its last block plain until it is whole.
+// The last reply of a working Thread has its marks at once: one that arrives whole while a critic still reviews it
+// (mock t8), and one that still arrives in deltas.
 import { waitFor } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import * as data from '../../src/mock/data';
@@ -22,14 +21,11 @@ async function openWithReply(partial: boolean) {
   return waitFor(() => log().getByText(/Check the dark theme after\./));
 }
 
-test('a whole reply at the foot of a working turn shows its alert as a callout', async () => {
-  const line = await openWithReply(false);
-  expect(line.closest<HTMLElement>('[data-callout]')?.dataset.callout).toBe('warning');
+test.each([
+  ['a whole reply', false],
+  ['a reply still arriving', true],
+])('%s at the foot of a working turn shows its alert as a callout', async (_, partial) => {
+  const line = await openWithReply(partial);
+  expect(line.closest<HTMLElement>('blockquote')?.dataset.tone).toBe('warning');
   expect(log().queryByText(/\[!WARNING\]/)).toBeNull();
-});
-
-test('a reply still arriving keeps its last block as written', async () => {
-  const line = await openWithReply(true);
-  expect(line.closest('[data-callout]')).toBeNull();
-  expect(line.textContent).toMatch(/^\[!WARNING\]/);
 });

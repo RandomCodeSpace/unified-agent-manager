@@ -84,7 +84,7 @@ function Aside({ row, open, onOpen }: Readonly<{ row: AsideRow; open: boolean; o
       onExpandedChange={onOpen}
       contentOf={() => (
         <RowContent>
-          {row.answer !== undefined && <Markdown uam text={row.answer} />}
+          {row.answer !== undefined && <Markdown text={row.answer} />}
           {row.truncated && (
             <Text as="p" size="xs" tone="neutral">
               The answer was longer. Only its start is shown.

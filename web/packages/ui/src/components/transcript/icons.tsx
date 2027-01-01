@@ -1,0 +1,72 @@
+// The picture of each kind of step and line.
+import {
+  BookOpen,
+  Brain,
+  FilePen,
+  FilePlus,
+  FileText,
+  Files,
+  FolderSearch,
+  Gauge,
+  GitPullRequest,
+  Globe,
+  Image as ImageIcon,
+  ListChecks,
+  ListTree,
+  MessageCircleQuestion,
+  MessageSquare,
+  Plug,
+  Reply,
+  RotateCw,
+  Search,
+  Shield,
+  ShieldQuestionMark,
+  ShieldX,
+  Ship,
+  Signpost,
+  Terminal,
+  Timer,
+  TriangleAlert,
+  Workflow,
+} from 'lucide-react';
+import type { ComponentType } from 'react';
+import type { EntryIcon, Icons } from '../../state/entryNews';
+import { UamMark } from '../ui/uam';
+
+const ICONS: Record<EntryIcon, ComponentType<{ className?: string }>> = {
+  thought: Brain,
+  skill: BookOpen,
+  read: FileText,
+  image: ImageIcon,
+  search: Search,
+  find: FolderSearch,
+  fetch: Globe,
+  tool: Plug,
+  edit: FilePen,
+  create: FilePlus,
+  files: Files,
+  intent: Signpost,
+  command: Terminal,
+  question: MessageCircleQuestion,
+  subagent: Workflow,
+  allowed: ShieldQuestionMark,
+  denied: ShieldX,
+  lapsed: Shield,
+  message: MessageSquare,
+  reply: Reply,
+  warning: TriangleAlert,
+  check: ListChecks,
+  uam: (props) => <UamMark mono {...props} />,
+  // The mark in colour is for what UAM itself did.
+  action: UamMark,
+  again: RotateCw,
+  budget: Gauge,
+  ship: Ship,
+  spec: ListTree,
+  request: GitPullRequest,
+  cache: Timer,
+};
+/** An icon that is not of Nodaic has no size in its lines. */
+export const icons = Object.fromEntries(
+  Object.entries(ICONS).map(([name, Icon]) => [name, <Icon key={name} className="size-3.5 shrink-0" />]),
+) as Icons;

@@ -25,6 +25,7 @@ import { ChangesSection } from '../../src/components/workColumn/changes';
 import { TodosSection, openTodos } from '../../src/components/workColumn/todos';
 import { TodosPage } from '../../src/components/workColumn/TodosPage';
 import { useCurrentTodos } from '../../src/components/workColumn/useTodos';
+import { firstLine, landedAt, openerOf } from './details';
 import { openChanges, openMenu, openTask, openWork, wide } from './render';
 
 /** The words of `el`, one space between two. */
@@ -848,14 +849,8 @@ describe("the todos link in a turn's details", () => {
   const LINK = 'Todos 3 of 6 done in this turn. Show them';
   const openDetails = async () => {
     const { user } = await openTask('t3');
-    const line = await waitFor(() => {
-      const button = document.querySelector<HTMLElement>(
-        '[data-reply="i1"] [data-turn-steps] > :first-child .nd-turn-line',
-      );
-      expect(button).not.toBeNull();
-      return button!;
-    });
-    await user.click(line);
+    await waitFor(() => expect(firstLine()).toBeTruthy());
+    await user.click(openerOf(firstLine()));
     return { user, link: await screen.findByRole('button', { name: LINK }) };
   };
 
@@ -884,10 +879,6 @@ describe("the todos link in a turn's details", () => {
       await within(sheet).findByRole('button', { name: /^“Add a line to uam doctor.*Go to the message$/ }),
     );
     await waitFor(() => expect(workSheet()).toBeNull());
-    await waitFor(() =>
-      expect(
-        document.querySelector('[data-reply="i1"] [data-nd-flash], [data-reply="i1"][data-nd-flash]'),
-      ).toBeTruthy(),
-    );
+    await waitFor(() => expect(landedAt()).toBe('i1'));
   });
 });

@@ -115,20 +115,3 @@
     font-variant-ligatures: none;
   }
 }
-@layer components {
-  /* Isolate each turn's layout & style recalc while the transcript scrolls. */
-  [data-reply] {
-    contain: layout style;
-  }
-  /* Settled historical turns skip off-screen layout and paint while remembering their measured height. */
-  [role='log'] [data-reply]:not(:last-child) {
-    content-visibility: auto;
-    contain-intrinsic-size: auto 180px;
-    overflow-clip-margin: 12px;
-    /* Without the clip margin (WebKit) the box itself reaches as far, or it would cut the hit area of the turn's last line. */
-    @supports not (overflow-clip-margin: 12px) {
-      margin-bottom: -12px;
-      padding-bottom: 12px;
-    }
-  }
-}

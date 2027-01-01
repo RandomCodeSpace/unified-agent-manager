@@ -1,6 +1,6 @@
 // A Thread the owner stopped stays stopped: a detached shell that outlives the stopped turn cannot
 // wake it, and uam says plainly that it cannot stop that shell. A call the stop cut reads as stopped.
-import { conversation, expect, send, test, threadState, liveLine } from './harness';
+import { stepCalled, conversation, expect, send, test, threadState, liveLine } from './harness';
 import { commandRow, commandsSection } from './activity-helpers';
 import { startYoloThread } from './workspace-helpers';
 
@@ -94,9 +94,7 @@ test('a command the stop cut reads as stopped, not as a call without a result', 
   await page.getByRole('button', { name: 'Stop turn' }).click();
   await expect(threadState(page, 'Stopped')).toBeVisible();
   // The step of the cut call says that it was stopped.
-  await conversation(page)
-    .getByRole('button', { name: /this turn's details$/ })
-    .click();
-  await expect(conversation(page).getByRole('button', { name: /^Ran sleep 120 .*\bstopped/ })).toBeVisible();
+  await conversation(page).locator('.nd-talk-open').click();
+  await expect(stepCalled(page, /^Ran\s*sleep 120/).locator('.nd-talk-result')).toHaveText(/^stopped\b/);
   await expect(conversation(page).getByText(/no result/i)).toHaveCount(0);
 });

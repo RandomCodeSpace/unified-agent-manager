@@ -51,7 +51,6 @@ export {
   linkInteractions,
   mergeByTime,
   sessionGrants,
-  transcriptWindowStart,
   windowInteractions,
   type Entry,
   type SessionGrant,
@@ -60,9 +59,7 @@ export {
 export {
   changedFiles,
   completedDuration,
-  currentStep,
   duration,
-  elapsedSince,
   foregroundItems,
   formatMs,
   shortMs,
@@ -71,7 +68,6 @@ export {
   promoted,
   scratchPlan,
   showTurnEnd,
-  timingForTurn,
 } from './transcript/activity.ts';
 
 export { promptBefore, turnRecords, turnWithFollowUps } from './transcript/blocks.ts';
@@ -80,11 +76,9 @@ export {
   agentIdOf,
   callState,
   callWords,
-  cappedRows,
   foldLabel,
   foldNames,
   saidResult,
-  stepFailed,
   timelineRows,
   type StepIcon,
   type StepWords,

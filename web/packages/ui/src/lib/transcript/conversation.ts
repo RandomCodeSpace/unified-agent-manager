@@ -385,7 +385,7 @@ function group(
       answers: rows.flatMap(({ item }) => (item && answers?.has(item.id) ? [item] : [])),
       began,
       spawned: reply?.subagents ?? NONE,
-      calls: reply?.calls.length,
+      calls: reply?.calls.length || undefined,
     });
     blockId ??= blockIds.get((rows[0]?.item ?? rows[0]?.interaction)?.id ?? began?.id ?? '');
     lead = ahead;

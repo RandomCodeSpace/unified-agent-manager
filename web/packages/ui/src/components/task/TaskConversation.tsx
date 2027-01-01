@@ -1,40 +1,29 @@
-import { useMemo, useState, type ReactNode, type RefObject } from 'react';
-import { Conversation, Notice, Welcome } from '@nodaic/chat';
+import { Fragment, useMemo, type ReactNode, type RefObject } from 'react';
+import { Notice, Welcome } from '@nodaic/chat';
 import { Code, Link } from '@nodaic/ui';
 import { MessageSquareText, ShieldX } from 'lucide-react';
 import { useApi } from '../../ApiContext';
 import { LIVE, newRequestId, readOnly, type Item, type Project, type SessionDetail, type Subagent } from '../../api';
-import { cn } from '../../lib/cn';
 import { UNKNOWN_FAILURE_SENTENCE } from '../../lib/failureWords';
 import { WAITING, waitingWhy } from '../../lib/tasks';
 import { rerunRequest } from '../../lib/transcript';
 import { isRealUserTurn } from '../../lib/turnState';
-import { type HistoryRequest } from '../../state';
 import type { Fill } from '../Composer';
 import { HandoffCard, InterruptedCard } from '../Handoff';
-import { HistoryAnchor } from '../HistoryAnchor';
 import { HistoryStatus } from '../HistoryStatus';
 import { QuoteBar } from '../QuoteBar';
 import { RewindHold } from '../Rewind';
 import { Transcript } from '../Transcript';
 import { PlainConversation, Told } from '../Undrawn';
 import { Contained, VisualBoundary } from '../VisualBoundary';
-import { interruptedText, Loading, Note, Spinner, TranscriptSkeleton } from '../common';
-import {
-  LivePlace,
-  LiveStep,
-  liveNow,
-  sameLiveNow,
-  useLiveDock,
-  type LiveDock,
-  type LiveNow,
-} from '../transcript/liveLine';
+import { interruptedText, Note, TranscriptSkeleton } from '../common';
+import { LivePlace, SaysLive, liveNow, useLiveDock, type LiveDock } from '../transcript/liveLine';
 import type { Fault } from '../../lib/undrawn';
 import type { TurnEnding } from '../../lib/transcript/turns';
 import { useTaskActions } from '../taskActions';
 import { Button } from '../ui/button';
 import type { ThreadPanelControl } from './useThreadPanel';
-import { OwnMessagesRail } from './OwnMessagesRail';
+import { useOwnMessagesRail } from './OwnMessagesRail';
 import type { useOwnQuestion } from './useOwnQuestion';
 import type { useStopCause } from './useStopCause';
 import type { TaskHistory } from './useTaskHistory';
@@ -78,7 +67,6 @@ interface TaskConversationProps {
   scrollerRef: RefObject<HTMLElement | null>;
   history: TaskHistory;
   historyLoading: boolean;
-  historyRequest: HistoryRequest | null;
   historyGeneration: number;
   snapshotSeq: number;
   liveItems: Item[];
@@ -134,22 +122,8 @@ function Messages({
   session,
   viewed,
   scrollerRef,
-  history: {
-    log: logRef,
-    jump,
-    toward,
-    scrollHandlers,
-    seeking,
-    windowReset,
-    visibleStart,
-    visibleItems,
-    knownIds,
-    visibleInteractions,
-    scrollToBottom,
-    jumpToMessage,
-  },
+  history,
   historyLoading,
-  historyRequest,
   historyGeneration,
   snapshotSeq,
   liveItems,
@@ -172,9 +146,8 @@ function Messages({
   liveDock,
 }: Readonly<TaskConversationProps>) {
   const api = useApi();
+  const rail = useOwnMessagesRail(session, history.jumpToMessage);
   const actions = useTaskActions();
-  const newer = historyRequest?.direction === 'newer' ? historyRequest : null;
-  const older = newer ? null : historyRequest;
   const loadCall = (itemId: string) => api.itemBody(session.id, itemId, '').then((body) => body.item);
   // A compaction between two turns is no turn's step: its own live line closes the conversation.
   const last = session.turn_timings?.at(-1);
@@ -193,7 +166,10 @@ function Messages({
   // While the reader is in older pages, the running turn is not among them: its live line still says what it does.
   const olderShown = working && !turnOver && !!session.history_after;
   const alone = compactingAlone || settingUp || agentsAlone || olderShown;
-  const step = useLiveStep(running || alone ? liveNow(session, compacting) : null);
+  const step = running || alone ? liveNow(session, compacting) : null;
+  // Under a subagent's view the live line of the message field is the subagent's.
+  const covered = useLiveDock();
+  const place = viewed ? covered : liveDock;
   // A failure or a restart is said once: on the last turn's end line, with its cause and what to do, the provider's
   // own words in that turn's details. A cut call keeps its card, which says it and offers to run it again.
   const failed = session.state === 'failed';
@@ -216,7 +192,6 @@ function Messages({
             sentence,
             retry: waits ? undefined : retry,
             detail: failureDetail || undefined,
-            alert: !retry,
           }
         : interrupted
           ? { word: 'Interrupted', sentence }
@@ -224,235 +199,153 @@ function Messages({
     [failed, interrupted, sentence, failureDetail, retry, waits],
   );
 
-  // Under a subagent's view the live line of the message field is the subagent's.
-  const covered = useLiveDock();
+  const canRewind =
+    session.capabilities.rewind && session.open && !readOnly(session) && !session.rewind && active && connected;
+  const isQuiet =
+    !live && !session.pending && !session.queued && !session.subagents_running && !session.background_tasks_running;
+  const isStart = !session.history_before;
+  const start = parts(
+    historyLoading && <TranscriptSkeleton label="Loading recorded history…" />,
+    !historyLoading && (session.history === 'loading' || session.history === 'unavailable') && (
+      <HistoryStatus key={`${session.history}:${session.history_reason}`} session={session} />
+    ),
+    // Only at the true start of what the service holds; above it, the conversation still loads more.
+    isStart && session.routine_id && <Note>Started by a routine.</Note>,
+    isStart && session.rerun_of && (
+      <Note>
+        Runs again the last message of{' '}
+        {rerunOf ? <Link onClick={() => actions.select(session.rerun_of!)}>{rerunOf}</Link> : 'another thread'}, to
+        compare.
+      </Note>
+    ),
+    isStart && session.fork_of && (
+      <Note>
+        Branched from{' '}
+        {forkSourceLive ? (
+          <Link onClick={() => actions.select(session.fork_of!)}>the source thread</Link>
+        ) : (
+          'the source thread'
+        )}
+        . Both threads use the same project and current files.
+      </Note>
+    ),
+    isStart && session.history_truncated && (
+      <Note>Earlier history was truncated; only the most recent part is shown.</Note>
+    ),
+    session.items.length === 0 && session.state === 'idle' && !readOnly(session) && !historyLoading && <NewTaskIntro />,
+  );
+  const runAgain =
+    !readOnly(session) && !viewed && cutCall
+      ? async () => api.prompt(session.id, await rerunRequest(cutCall, loadCall), newRequestId(), 'send')
+      : undefined;
+  const end = parts(
+    session.rewind && <RewindHold session={session} />,
+    question.error && (
+      <Note tone="error" role="alert">
+        {question.error}
+      </Note>
+    ),
+    session.denied && session.state === 'completed' && !session.history_after && !viewed && (
+      <DeniedLine denied={session.denied} onExplain={onExplain} />
+    ),
+    cutCall && !session.history_after && (
+      <InterruptedCard
+        lead={interruptedText(session)}
+        call={cutCall}
+        onRunAgain={runAgain}
+        onAskAgain={runAgain}
+        blocked={session.budget?.reached ? 'The budget is reached; raise it in Context and usage to run it again.' : ''}
+      />
+    ),
+    session.handoff && !live && !session.history_after && (
+      <HandoffCard
+        session={session}
+        items={liveItems}
+        onContinue={actions.continueFrom ? (text) => actions.continueFrom?.(session.project_id, text) : undefined}
+      />
+    ),
+  );
 
   return (
-    <Conversation
-      place="own"
-      size="large"
-      width="full"
-      label="Conversation"
-      scrollRef={scrollerRef}
-      atEnd={!jump}
-      onToEnd={scrollToBottom}
-      rail={!historyLoading && <OwnMessagesRail session={session} first={visibleItems[0]} onGo={jumpToMessage} />}
-      dock={dock}
-      over={
-        // No Suspense of its own: it would cover the thread with nothing until the code of the view is here.
-        viewed && (
-          <LivePlace value={liveDock}>
-            <Contained what="This subagent" of={viewed.id}>
-              <SubagentView session={session} subagent={viewed} />
-            </Contained>
-          </LivePlace>
-        )
-      }
-      onPointerDownCapture={() => toward(null)}
-      {...scrollHandlers}
-    >
-      {seeking && (
-        <div className="sticky top-0 h-0">
-          <Loading label="Loading earlier messages…" className="pt-1" />
-        </div>
-      )}
-      {historyLoading && <TranscriptSkeleton label="Loading recorded history…" />}
-      <div
-        ref={logRef}
-        // At the end is room for the way to the next thread (NextThread), which stands over it.
-        className={cn(
-          'transcript @container flex flex-col gap-4 pb-3 [content-visibility:visible]',
-          seeking && 'invisible',
+    <LivePlace value={place}>
+      <SaysLive now={step} />
+      <VisualBoundary
+        resetKey={session.id}
+        fallback={(fault) => (
+          <>
+            <Told fault={fault} onFault={onFault} />
+            <PlainConversation items={transcriptItems} />
+            {dock}
+          </>
         )}
-        role="log"
-        aria-live="off"
-        aria-busy={historyLoading || undefined}
       >
-        {!historyLoading && <HistoryStatus key={`${session.history}:${session.history_reason}`} session={session} />}
-        {/* Only at the true start of what the service holds; above it, scrolling still loads more. */}
-        {session.routine_id && visibleStart === 0 && !session.history_before && <Note>Started by a routine.</Note>}
-        {session.rerun_of && visibleStart === 0 && !session.history_before && (
-          <Note>
-            Runs again the last message of{' '}
-            {rerunOf ? <Link onClick={() => actions.select(session.rerun_of!)}>{rerunOf}</Link> : 'another thread'}, to
-            compare.
-          </Note>
-        )}
-        {session.fork_of && visibleStart === 0 && !session.history_before && (
-          <Note>
-            Branched from{' '}
-            {forkSourceLive ? (
-              <Link onClick={() => actions.select(session.fork_of!)}>the source thread</Link>
-            ) : (
-              'the source thread'
-            )}
-            . Both threads use the same project and current files.
-          </Note>
-        )}
-        {session.history_truncated && visibleStart === 0 && !session.history_before && (
-          <Note>Earlier history was truncated; only the most recent part is shown.</Note>
-        )}
-        {(visibleStart > 0 || session.history_before) && (
-          <output className="flex items-center gap-2 text-caption text-muted">
-            {older?.error ??
-              (older?.loading ? (
-                <>
-                  <Spinner />
-                  Loading earlier messages…
-                </>
-              ) : (
-                'Scroll up for earlier messages'
-              ))}
-          </output>
-        )}
-        {session.items.length === 0 && session.state === 'idle' && !readOnly(session) && !historyLoading && (
-          <NewTaskIntro />
-        )}
-        <HistoryAnchor
+        <Transcript
+          control={history.conversation}
           scroller={scrollerRef}
-          firstItem={visibleItems[0]?.id ?? ''}
-          lastItem={visibleItems.at(-1)?.id}
-          itemIds={session.representation === 'compact-v1' ? visibleItems.map((item) => item.id) : undefined}
-          knownIds={knownIds}
-          resetKey={`${session.epoch}:${historyGeneration}:${windowReset}`}
-          className="flex flex-col gap-3.5"
-        >
-          <LivePlace value={viewed ? covered : liveDock}>
-            <LiveStep now={step}>
-              <VisualBoundary
-                resetKey={session.id}
-                fallback={(fault) => (
-                  <>
-                    <Told fault={fault} onFault={onFault} />
-                    <PlainConversation items={transcriptItems} />
-                  </>
-                )}
-              >
-                <Transcript
-                  sessionId={session.id}
-                  planVersion={session.plan_version}
-                  planPath={session.plan_path}
-                  planAvailable={session.open}
-                  items={transcriptItems}
-                  identityItems={session.history_index}
-                  liveItems={liveItems}
-                  turnTimings={session.turn_timings}
-                  steeredPeers={session.steered_peers}
-                  childThreads={session.child_threads}
-                  forkWakes={session.fork_wakes}
-                  interactions={visibleInteractions}
-                  subagents={session.subagents}
-                  liveCard={!session.history_after}
-                  atEnd={!jump}
-                  live={live && !session.history_after}
-                  working={running}
-                  connected={connected}
-                  provider={session.provider}
-                  workdir={session.workdir}
-                  ending={ending}
-                  onOpenChanges={openTurnChanges}
-                  onOpenThreadChanges={noGit ? undefined : openChanges}
-                  readersActive={active && connected}
-                  readerGeneration={`${session.epoch}:${snapshotSeq}:${historyGeneration}`}
-                  changedLine={!noGit}
-                  onBranch={
-                    session.capabilities.fork &&
-                    active &&
-                    connected &&
-                    !live &&
-                    !session.pending &&
-                    !session.queued &&
-                    !session.subagents_running &&
-                    !session.background_tasks_running
-                      ? question.branch
-                      : undefined
-                  }
-                  onRewind={
-                    session.capabilities.rewind &&
-                    session.open &&
-                    !readOnly(session) &&
-                    !session.rewind &&
-                    active &&
-                    connected &&
-                    !live &&
-                    !session.pending &&
-                    !session.queued &&
-                    !session.subagents_running &&
-                    !session.background_tasks_running
-                      ? question.rewind
-                      : undefined
-                  }
-                  onEdit={question.edit}
-                  cut={question.cut}
-                  editBlocked={editBlocked(session, {
-                    live,
-                    answering,
-                    connected: active && connected,
-                  })}
-                />
-              </VisualBoundary>
-            </LiveStep>
-          </LivePlace>
-        </HistoryAnchor>
-        {session.rewind && <RewindHold session={session} />}
-        {question.error && (
-          <Note tone="error" role="alert">
-            {question.error}
-          </Note>
-        )}
-        {session.history_after && (
-          <output className="flex items-center gap-2 text-caption text-muted">
-            {newer?.error ??
-              (newer?.loading ? (
-                <>
-                  <Spinner />
-                  Loading newer messages…
-                </>
-              ) : (
-                'Scroll down for newer messages'
-              ))}
-          </output>
-        )}
-        {session.denied && session.state === 'completed' && !session.history_after && !viewed && (
-          <DeniedLine denied={session.denied} onExplain={onExplain} />
-        )}
-        {cutCall && !session.history_after && (
-          <InterruptedCard
-            lead={interruptedText(session)}
-            call={cutCall}
-            onRunAgain={
-              !readOnly(session) && !viewed
-                ? async () => api.prompt(session.id, await rerunRequest(cutCall, loadCall), newRequestId(), 'send')
-                : undefined
-            }
-            onAskAgain={
-              !readOnly(session) && !viewed
-                ? async () => api.prompt(session.id, await rerunRequest(cutCall, loadCall), newRequestId(), 'send')
-                : undefined
-            }
-            blocked={
-              session.budget?.reached ? 'The budget is reached; raise it in Context and usage to run it again.' : ''
-            }
-          />
-        )}
-        {session.handoff && !live && !session.history_after && (
-          <HandoffCard
-            session={session}
-            items={liveItems}
-            onContinue={actions.continueFrom ? (text) => actions.continueFrom?.(session.project_id, text) : undefined}
-          />
-        )}
-      </div>
-    </Conversation>
+          label="Conversation"
+          memory={session.id}
+          sessionId={session.id}
+          planVersion={session.plan_version}
+          planPath={session.plan_path}
+          planAvailable={session.open}
+          items={transcriptItems}
+          identityItems={session.history_index}
+          liveItems={liveItems}
+          turnTimings={session.turn_timings}
+          steeredPeers={session.steered_peers}
+          childThreads={session.child_threads}
+          forkWakes={session.fork_wakes}
+          interactions={history.visibleInteractions}
+          subagents={session.subagents}
+          liveCard={!session.history_after}
+          live={live && !session.history_after}
+          working={running}
+          connected={connected}
+          workdir={session.workdir}
+          ending={ending}
+          onOpenChanges={openTurnChanges}
+          onOpenThreadChanges={noGit ? undefined : openChanges}
+          readersActive={active && connected}
+          readerGeneration={`${session.epoch}:${snapshotSeq}:${historyGeneration}`}
+          changedLine={!noGit}
+          onBranch={session.capabilities.fork && active && connected && isQuiet ? question.branch : undefined}
+          onRewind={canRewind && isQuiet ? question.rewind : undefined}
+          onEdit={question.edit}
+          cut={question.cut}
+          editBlocked={editBlocked(session, { live, answering, connected: active && connected })}
+          older={history.older}
+          newer={history.newer}
+          start={start}
+          end={end}
+          dock={dock}
+          over={
+            // No boundary of its own: it would cover the thread with nothing until the code of the view is here.
+            viewed && (
+              <LivePlace value={liveDock}>
+                <Contained what="This subagent" of={viewed.id}>
+                  <SubagentView session={session} subagent={viewed} />
+                </Contained>
+              </LivePlace>
+            )
+          }
+          onAtEndChange={history.onAtEndChange}
+          onLatest={history.scrollToBottom}
+          rail={historyLoading ? undefined : rail}
+          seeking={history.seeking ? 'Loading earlier messages…' : undefined}
+        />
+      </VisualBoundary>
+    </LivePlace>
   );
 }
 
-/** The live step, the same object while a frame changes nothing it shows, so the line alone draws again. */
-function useLiveStep(next: LiveNow | null): LiveNow | null {
-  const [held, setHeld] = useState(next);
-  if (sameLiveNow(held, next)) return held;
-  setHeld(next);
-  return next;
+/** The parts before or after the messages, below one another; undefined when there is none. */
+function parts(...all: ReactNode[]): ReactNode {
+  const there = all.filter(Boolean);
+  return there.length ? (
+    <div className="flex flex-col gap-4">
+      {all.map((part, i) => (part ? <Fragment key={i}>{part}</Fragment> : null))}
+    </div>
+  ) : undefined;
 }
 
 /**

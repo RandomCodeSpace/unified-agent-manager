@@ -106,7 +106,9 @@ describe('GitHub Copilot sign-in', () => {
     await chooseModel(user, 'Qwen3 Coder');
     await user.click(screen.getByRole('button', { name: 'Send' }));
     await waitFor(() => expect(window.location.hash).toMatch(/^#task=t\d+$/));
-    expect(await within(await screen.findByRole('log')).findByText('Add a sitemap')).toBeTruthy();
+    expect(
+      await within(await screen.findByRole('region', { name: 'Conversation' })).findByText('Add a sitemap'),
+    ).toBeTruthy();
     // The banner still says the account is signed out.
     expect(screen.getByText('GitHub Copilot is signed out. Sign in in Settings.')).toBeTruthy();
   });

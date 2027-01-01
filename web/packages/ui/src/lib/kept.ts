@@ -12,21 +12,26 @@ const threadOf = (key: string, value: unknown) =>
   (value as { thread?: string } | undefined)?.thread ?? key.split(' ', 1)[0];
 
 /** A Map of the last `limit` entries that were set. One that says `keep` stays over the limit. */
-export function keptMap<T>(limit: number, keep: (value: T) => boolean = () => false): Map<string, T> {
-  const map = new (class extends Map<string, T> {
+export function boundedMap<T>(limit: number, keep?: (value: T) => boolean, threadCache = false): Map<string, T> {
+  return new (class extends Map<string, T> {
     override set(key: string, value: T) {
-      if (removed.has(threadOf(key, value))) return this;
+      if (threadCache && removed.has(threadOf(key, value))) return this;
       this.delete(key);
       super.set(key, value);
       if (this.size <= limit) return this;
       for (const [old, held] of this) {
-        if (old === key || keep(held)) continue;
+        if (old === key || keep?.(held)) continue;
         this.delete(old);
         break;
       }
       return this;
     }
   })();
+}
+
+/** A cache of the page. A cache of a single component uses boundedMap so the page does not keep it alive. */
+export function keptMap<T>(limit: number, keep?: (value: T) => boolean): Map<string, T> {
+  const map = boundedMap(limit, keep, true);
   caches.add(map);
   return map;
 }

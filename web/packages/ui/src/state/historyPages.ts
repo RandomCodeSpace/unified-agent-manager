@@ -2,11 +2,11 @@
 // "the latest" brings the end back. What streams in meanwhile is newer than its copy in the page, and stays.
 
 import { recentProjection, windowPage } from '../lib/historyState.ts';
-import { boundItems, idleSteerEcho, itemCursor, mergeItems, TAIL_ITEMS } from '../lib/historyWindow.ts';
+import { boundItems, byId, idleSteerEcho, itemCursor, mergeItems, TAIL_ITEMS } from '../lib/historyWindow.ts';
 import type { Item, SessionDetail } from '../api';
 import type { ActionOf, Frame, State } from '../state.ts';
 import { frameChars, tooManyHeld, type HeldFrame } from './heldFrames.ts';
-import { appendDelta, appendToolOutput, trimItems, upsert } from './items.ts';
+import { applyFrame } from './items.ts';
 
 export function historyLatest(state: State, action: ActionOf<'history_latest'>): State {
   if (state.detail?.id !== action.sessionId || !state.detail.recent_items) return state;
@@ -72,7 +72,7 @@ export function holdForPage(state: State, frame: Frame<'item' | 'delta' | 'tool_
       ? {
           ...request,
           loading: false,
-          error: `History changed too quickly. Scroll ${request.direction === 'newer' ? 'down' : 'up'} to retry.`,
+          error: 'History changed too quickly. Try again.',
           buffered: [],
           bufferedChars: 0,
         }
@@ -119,20 +119,16 @@ export function historyLoaded(state: State, { sessionId, before, page }: ActionO
   return { ...state, detail: next, historyRequest: null, historyItemSeq: pageSeqs(state, next, pageItems, page.seq) };
 }
 
-const byId = (items: Item[]) => new Map(items.map((item) => [item.id, item]));
-
 /** The page's items with the frames that arrived while it was read, unless the page has them already. */
 function withHeldFrames(items: Item[], frames: HeldFrame[], pageSeq: number): Item[] {
   for (const frame of frames) {
     if (frame.seq <= pageSeq) continue;
-    if (frame.name === 'items_trimmed') items = trimItems(items, frame.items, '');
-    else if (frame.name !== 'subagent' && !frame.agent_id) {
+    if (frame.name !== 'items_trimmed') {
+      if (frame.name === 'subagent' || frame.agent_id) continue;
       const id = frame.name === 'item' ? frame.item.id : frame.item_id;
       if (!items.some((i) => i.id === id)) continue;
-      if (frame.name === 'item') items = upsert(items, frame.item);
-      else if (frame.name === 'delta') items = appendDelta(items, id, frame.kind, frame.text);
-      else items = appendToolOutput(items, id, frame.text);
     }
+    items = applyFrame(items, frame);
   }
   return items;
 }
@@ -178,6 +174,11 @@ function joinedToLatest(detail: SessionDetail, streamed: Item[]): SessionDetail 
 function pageSeqs(state: State, detail: SessionDetail, pageItems: Item[], pageSeq: number): Record<string, number> {
   const seqs = { ...state.historyItemSeq };
   for (const item of pageItems) seqs[item.id] = Math.max(seqs[item.id] ?? -1, pageSeq);
+  return retainSeqs(detail, seqs);
+}
+
+/** Keep sequence numbers for both windows, in the new map made for this page or frame. */
+export function retainSeqs(detail: SessionDetail, seqs: Record<string, number>) {
   const retained = new Set([...detail.items, ...(detail.recent_items ?? [])].map((item) => item.id));
   for (const id of Object.keys(seqs)) if (!retained.has(id)) delete seqs[id];
   return seqs;

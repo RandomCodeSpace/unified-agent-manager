@@ -1,23 +1,13 @@
 import { useApi } from '../ApiContext';
-import {
-  createContext,
-  startTransition,
-  useCallback,
-  useContext,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  useSyncExternalStore,
-  type ReactNode,
-} from 'react';
+import { createContext, useCallback, useContext, useLayoutEffect, useSyncExternalStore, type ReactNode } from 'react';
 import { subscribeAuthLoss, type Item } from '../api';
-import { FileReferences, taskFileCache } from '../lib/fileReferences';
+import { filesOfTask, type FileReferences } from '../lib/fileReferences';
 
 const Files = createContext<FileReferences | null>(null);
+/** The lookup of the Thread's files, for the rules of its texts (components/common/rules.tsx). */
+export const useTaskFiles = () => useContext(Files);
 
-/** Keyed by task, workdir and history/auth lifetime at the Task boundary. */
+/** The files of a Thread's folder. A new `generation` of its history, or the page in front again, asks again. */
 export function FileReferencesProvider({
   sessionId,
   workdir,
@@ -34,18 +24,8 @@ export function FileReferencesProvider({
   children: ReactNode;
 }>) {
   const api = useApi();
-  // A new lifecycle clears lookup state without remounting the transcript or composer.
-  const owner = useMemo(
-    () =>
-      new FileReferences(
-        workdir,
-        // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed by session/workdir/generation/active; api is stable.
-        (paths, signal, search) =>
-          search ? api.searchFiles(sessionId, paths, signal) : api.resolveFiles(sessionId, paths, signal),
-        taskFileCache(api, sessionId, workdir),
-      ),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- intentionally recreated when generation or active flips.
-    [sessionId, workdir, generation, active],
+  const owner = filesOfTask(api, sessionId, workdir, (paths, signal, search) =>
+    search ? api.searchFiles(sessionId, paths, signal) : api.resolveFiles(sessionId, paths, signal),
   );
   useLayoutEffect(() => {
     if (!active) return;
@@ -55,17 +35,15 @@ export function FileReferencesProvider({
       owner.cache.clear();
     });
     window.addEventListener('focus', owner.focus);
-    window.addEventListener('scroll', owner.scrolled, true);
     return () => {
       unsubscribe();
       window.removeEventListener('focus', owner.focus);
-      window.removeEventListener('scroll', owner.scrolled, true);
       owner.stop();
     };
-  }, [owner, active]);
+  }, [owner, generation, active]);
   useLayoutEffect(() => {
     if (active) owner.setItems('main', items);
-  }, [owner, items, active]);
+  }, [owner, generation, items, active]);
   return <Files.Provider value={owner}>{children}</Files.Provider>;
 }
 
@@ -76,56 +54,6 @@ export function useFileHintItems(source: string, items: readonly Item[], open: b
     else owner?.removeItems(source);
   }, [owner, source, items, open]);
   useLayoutEffect(() => () => owner?.removeItems(source), [owner, source]);
-}
-
-/** Not a candidate, a candidate that waits for its answer, and one that is no file. */
-const INELIGIBLE = 'ineligible';
-const WAITING = 'waiting';
-const MISSING = 'missing';
-
-/**
- * Whether `path` is to be looked up, whether its answer is still to come, and what it is when it names a file or folder.
- * With `asked` false it only says whether an answer is to come, for a mention that is still arriving. With `exact` only
- * the file at `path` itself answers.
- */
-export function useFileReference(path: string | undefined, inlineText?: string, asked = true, exact = false) {
-  const owner = useContext(Files);
-  const lookup = path ? owner : null;
-  const snapshot = useCallback(() => {
-    if (!lookup || !path || (inlineText !== undefined && !lookup.eligible(inlineText, path))) return INELIGIBLE;
-    if (!asked) return WAITING;
-    if (exact) {
-      const answer = lookup.cache.exact(path);
-      return answer === undefined ? WAITING : (answer ?? MISSING);
-    }
-    const exists = lookup.cache.get(path);
-    if (exists === undefined) return WAITING;
-    return lookup.cache.answer(path) ?? MISSING;
-  }, [lookup, path, inlineText, asked, exact]);
-  // A mention that was answered as no file stays code while it shows, whatever a later answer says.
-  const [missing, setMissing] = useState<string>();
-  // Unrelated resolver answers need no render. Every render reads the store
-  // (answers expire); an answer renders as a transition, since a store React must render at once
-  // (useSyncExternalStore) restarts a history page's render under way.
-  const state = asked && path && missing === path ? MISSING : snapshot();
-  const rendered = useRef(state);
-  const [, render] = useState(0);
-  useEffect(() => {
-    rendered.current = state;
-  });
-  useEffect(() => {
-    if (!lookup || !asked || missing === path) return;
-    const update = () => {
-      const next = snapshot();
-      if (next === MISSING) startTransition(() => setMissing(path));
-      else if (next !== rendered.current) startTransition(() => render((n) => n + 1));
-    };
-    update();
-    return lookup.subscribe(update);
-  }, [lookup, snapshot, asked, missing, path]);
-  const waiting = state === WAITING;
-  const answer = typeof state === 'string' ? undefined : state;
-  return { eligible: asked && (waiting || !!answer), waiting, answer };
 }
 
 /**
@@ -141,22 +69,4 @@ export function useFileVersion(path: string | null | undefined, folder = false):
       ? owner.folderChangeCount(path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '')
       : owner.changeCount(path);
   });
-}
-
-/**
- * Asks for the references under the attached element when its text changes, or once it stops streaming (only then do
- * references render): a streamed delta asks for none, so no frame scans the page's layout for them.
- */
-export function useFileDemand(text: string, streaming = false) {
-  const owner = useContext(Files);
-  const attach = useCallback(
-    (element: HTMLElement | null) => {
-      if (element) return owner?.observe(element);
-    },
-    [owner],
-  );
-  useEffect(() => {
-    if (!streaming) owner?.demand();
-  }, [owner, text, streaming]);
-  return attach;
 }

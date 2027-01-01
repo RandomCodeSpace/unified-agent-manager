@@ -48,7 +48,7 @@ import {
   upsertInteraction,
   withFacts,
 } from './state/thread.ts';
-import { deltaFrame, itemFrame, itemsTrimmedFrame, toolOutputFrame } from './state/transcript.ts';
+import { itemsTrimmedFrame, textFrame } from './state/transcript.ts';
 
 export type Connection = 'connecting' | 'connected' | 'reconnecting' | 'offline';
 /** Whether this browser is signed in to the service: unknown until its first answer. */
@@ -312,11 +312,9 @@ function threadUpdate(state: State, d: ThreadFrame): State {
     case 'history':
       return historyFrame(state, detail, d);
     case 'item':
-      return itemFrame(state, detail, d);
     case 'delta':
-      return deltaFrame(state, detail, d);
     case 'tool_output':
-      return toolOutputFrame(state, detail, d);
+      return textFrame(state, detail, d);
     case 'items_trimmed':
       return itemsTrimmedFrame(state, detail, d);
     case 'interaction':

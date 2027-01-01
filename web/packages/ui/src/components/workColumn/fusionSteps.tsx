@@ -153,7 +153,7 @@ function StepContent({ f, p, turn }: Readonly<{ f: Fusion; p: FusionPhase; turn:
           Its thinking, messages and steps are the conversation's.
         </Text>
       )}
-      {reviews(p) && p.note && <Markdown uam text={p.note} />}
+      {reviews(p) && p.note && <Markdown text={p.note} />}
       {p.defect && (
         <Text as="p" size="s">
           <span className="font-medium">Defect: </span>

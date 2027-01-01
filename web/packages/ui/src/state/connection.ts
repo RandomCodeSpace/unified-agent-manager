@@ -68,7 +68,7 @@ export function snapshotArrived(state: State, { data }: ActionOf<'snapshot'>): S
     disk_low,
     next_runs,
   } = data;
-  const detail = session?.id === state.selectedId ? initialWindow(session) : null;
+  const detail = session?.id === state.selectedId ? initialWindow(session, state.detail ?? state.previous) : null;
   // A stream opened on another Thread than the one selected since: a thread frame brings this one, the pane loads until then.
   const pending = !!state.selectedId && !detail;
   // A fresh snapshot invalidates subagent transcripts loaded under the old stream;

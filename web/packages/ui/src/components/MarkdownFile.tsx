@@ -1,4 +1,4 @@
-import { Markdown, MdBaseContext, SessionContext, WorkdirContext } from './common';
+import { Markdown, MdBaseContext, SessionContext, TextRules, WorkdirContext } from './common';
 
 /** Whether a path names a Markdown file, which renders rather than showing its source. */
 export const isMarkdown = (path: string | undefined): boolean => !!path && /\.(md|markdown)$/i.test(path);
@@ -15,8 +15,10 @@ export function MarkdownFile({
     <SessionContext.Provider value={sessionId}>
       <WorkdirContext.Provider value={workdir}>
         <MdBaseContext.Provider value={base}>
-          {/* A document, not a reply: its headings step down in size (a reply's stay at the body size). */}
-          <Markdown text={text} size="page" className="shrink-0" />
+          <TextRules>
+            {/* A document, not a reply: its headings step down in size (a reply's stay at the body size). */}
+            <Markdown text={text} size="page" className="shrink-0" />
+          </TextRules>
         </MdBaseContext.Provider>
       </WorkdirContext.Provider>
     </SessionContext.Provider>

@@ -1,7 +1,7 @@
 import type { Interaction, Item, Subagent, TurnTiming } from '../../api';
 import { isRealUserTurn, openCall } from '../turnState.ts';
 import { askedOn, awaitsUser, type Entry } from './interactions.ts';
-import { CHANGE_TOOLS, changePaths, isSubagentCall, toolKind, toolLabel } from './tools.ts';
+import { CHANGE_TOOLS, changePaths, isSubagentCall, toolKind } from './tools.ts';
 import { isUamCall } from './uamCalls.ts';
 
 /** "12s", "1m 4s" or "<1s" between two ISO timestamps; null when they are not in order. */
@@ -57,13 +57,6 @@ export function foregroundItems(items: Item[]): Item[] {
   return items;
 }
 
-/** Link the recorded interval to the ordinary user message that began its turn. */
-export function timingForTurn(timings: TurnTiming[], userItemId: string | undefined): TurnTiming | undefined {
-  if (!userItemId) return undefined;
-  for (let i = timings.length - 1; i >= 0; i--) if (timings[i].user_item_id === userItemId) return timings[i];
-  return undefined;
-}
-
 /** A wake, pipeline delivery or peer starts its own turn, even before its prompt arrives. */
 export const followUp = (t: TurnTiming) => !t.user_item_id && !t.woke && !t.ci && !t.peer && !t.uam_prompt;
 
@@ -89,18 +82,6 @@ export function showTurnEnd(
   { hasContent, last, live }: { hasContent: boolean; last: boolean; live: boolean },
 ): boolean {
   return (!last || !live) && (hasContent || completedDuration(timing) !== null);
-}
-
-/** Never use session.updated_at as turn time: it also changes for unrelated updates. */
-export function elapsedSince(start: string | undefined, now: number): string | null {
-  if (!start) return null;
-  const ms = now - Date.parse(start);
-  if (!Number.isFinite(ms) || ms < 0) return null;
-  if (ms < 1000) return '<1s';
-  const seconds = Math.floor(ms / 1000);
-  if (seconds < 60) return `${seconds}s`;
-  if (seconds < 3600) return `${Math.floor(seconds / 60)}m`;
-  return `${Math.floor(seconds / 3600)}h ${Math.floor((seconds % 3600) / 60)}m`;
 }
 
 // ---------------------------------------------------------------------------------------
@@ -171,49 +152,6 @@ function spanMs(spans: [number, number][]): number {
     end = to;
   }
   return total;
-}
-
-export interface Step {
-  /** "Thinking…", "Running: bash npm test", "Waiting for your approval: bash rm -rf build". */
-  label: string;
-  tone: 'muted' | 'attention';
-  /** The label is a state word that shimmers, not a command to read. */
-  shimmer: boolean;
-  /** The thought streaming or the call running, which the foot shows unfolded (DESIGN.md live step); absent for a call that waits for the user or asks a question. */
-  item?: Item;
-}
-
-/**
- * What the live foot line names while a turn runs: thinking that still streams, or the last
- * call still open (by name and argument), waiting for the user when its request does. Null
- * when the agent is between steps or prose streams, so the line falls back to its verb. A
- * call `own` claims (a chart) and a subagent's call (the live subagent card
- * shows it) are never a step. A streaming thought and a running call carry their item, which
- * the foot shows unfolded until it folds into the counts.
- */
-export function currentStep(items: readonly Item[], ctx: ActivityContext, own?: (item: Item) => boolean): Step | null {
-  const last = items.at(-1);
-  if (!last) return null;
-  if (last.kind === 'reasoning')
-    return last.id === ctx.streamingId ? { label: 'Thinking…', tone: 'muted', shimmer: true, item: last } : null;
-  if (last.kind !== 'tool' || own?.(last) || isSubagentCall(last)) return null;
-  const status = last.tool?.status;
-  if (!ctx.live || (status !== 'pending' && status !== 'running')) return null;
-  const { name, arg } = toolLabel(last.tool);
-  const call = arg ? `${name} ${arg}` : name;
-  const pending = ctx.approvals?.get(last.id)?.find(awaitsUser);
-  if (pending)
-    return {
-      label: `Waiting for your ${pending.kind === 'question' ? 'answer' : 'approval'}: ${call}`,
-      tone: 'attention',
-      shimmer: false,
-    };
-  return {
-    label: `Running: ${call}`,
-    tone: 'muted',
-    shimmer: false,
-    item: toolKind(name) === 'question' ? undefined : last,
-  };
 }
 
 /**

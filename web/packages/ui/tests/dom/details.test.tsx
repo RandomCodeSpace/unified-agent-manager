@@ -1,12 +1,18 @@
-import { stepName } from './details';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { expect, onTestFinished, test, vi } from 'vitest';
 import type { ApiClient, Item, SessionDetail } from '../../src/api';
 import { ApiContext } from '../../src/ApiContext';
 import { DetailsProvider, useItemBody } from '../../src/components/Details';
-import { Thinking, ToolRow } from '../../src/components/Transcript';
 import * as mockData from '../../src/mock/data';
+import { actionsOf, openDetails, openerOf, stepCalled, stepsIn } from './details';
 import { renderApp, sidebar } from './render';
+import { OneTurn } from './talk';
+
+/** The button of the turn's one step, once the steps are open. */
+const theStep = () => {
+  openDetails();
+  return openerOf(stepsIn()[0]) as HTMLButtonElement;
+};
 
 /** A detail stream the test feeds frames into. */
 class FakeEventSource {
@@ -43,13 +49,14 @@ const session = {
 const row: Item = {
   id: 'tool',
   kind: 'tool',
-  time: '2026-10-08T12:00:00Z',
+  time: '2026-10-08T10:00:00Z',
   compact: { has_text: false },
   tool: { name: 'bash', status: 'running', has_input: true, has_output: true },
 };
 const fakeApi = {
   detailEventsUrl: () => '/api/events/detail',
   auth: async () => ({ authenticated: true }),
+  receipts: () => new Promise(() => {}),
 } as unknown as ApiClient;
 const versions = {};
 
@@ -61,10 +68,11 @@ test('tool progress remains visible with an unloaded body and requests no body',
     render(
       <ApiContext.Provider value={fakeApi}>
         <DetailsProvider session={session} active generation={0} versions={versions} onAuthLost={() => {}}>
-          <ToolRow item={{ ...row, tool: { ...row.tool!, progress: 'Waiting for file' } }} live />
+          <OneTurn items={[{ ...row, tool: { ...row.tool!, progress: 'Waiting for file' } }]} live />
         </DetailsProvider>
       </ApiContext.Provider>,
     );
+    openDetails();
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 10));
     });
@@ -135,11 +143,11 @@ test('a closing compact tool row lets its body go without a loading notice', asy
     const { container } = render(
       <ApiContext.Provider value={fakeApi}>
         <DetailsProvider session={session} active generation={0} versions={versions} onAuthLost={() => {}}>
-          <ToolRow item={done} live={false} />
+          <OneTurn items={[done]} />
         </DetailsProvider>
       </ApiContext.Provider>,
     );
-    const toggle = container.querySelector<HTMLButtonElement>('button[aria-expanded]')!;
+    const toggle = theStep();
     act(() => toggle.click());
     await waitFor(() => expect(FakeEventSource.opened.length).toBe(1));
     FakeEventSource.opened[0].emit('body', {
@@ -177,20 +185,20 @@ test('a closed compact thought shows no loading notice and opens no detail strea
     const thought: Item = {
       id: 'think',
       kind: 'reasoning',
-      time: '2026-10-08T12:00:00Z',
+      time: '2026-10-08T10:00:00Z',
       compact: { has_text: false, has_reasoning: true },
     };
     const { container } = render(
       <ApiContext.Provider value={fakeApi}>
         <DetailsProvider session={session} active generation={0} versions={versions} onAuthLost={() => {}}>
-          <Thinking item={thought} streaming={false} endedAt="2026-10-08T12:00:02Z" />
+          <OneTurn items={[thought]} />
         </DetailsProvider>
       </ApiContext.Provider>,
     );
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 10));
     });
-    expect(screen.getByRole('button', { name: /^Thought for 2s Done$/ }).getAttribute('aria-expanded')).toBe('false');
+    expect(theStep().getAttribute('aria-expanded')).toBe('false');
     expect(container.textContent).not.toContain('Details load as you scroll here…');
     expect(FakeEventSource.opened).toHaveLength(0);
   } finally {
@@ -222,11 +230,12 @@ test.each([
             versions={versions}
             onAuthLost={() => {}}
           >
-            <ToolRow item={done} live={false} />
+            <OneTurn items={[done]} />
           </DetailsProvider>
         </ApiContext.Provider>,
       );
-      act(() => container.querySelector<HTMLButtonElement>('button[aria-expanded]')!.click());
+      const step = theStep();
+      act(() => step.click());
       expect(await screen.findByText(shown)).toBeTruthy();
       expect(container.textContent).not.toContain(hidden);
       expect(FakeEventSource.opened).toHaveLength(0);
@@ -241,7 +250,7 @@ test.each([
 const CONNECTION_TEXT = 'Details load when the connection returns…';
 const SCROLL_TEXT = 'Details load as you scroll here…';
 /** The end line of the Thread's last turn, which holds the added step: its details button. */
-const lastDetails = () => screen.getAllByRole('button', { name: /this turn's details$/ }).at(-1)!;
+const lastDetails = () => openerOf([...document.querySelectorAll('.nd-talk-turn')].at(-1)!);
 function appWithStep() {
   const original = mockData.seed;
   const seed = vi.spyOn(mockData, 'seed').mockImplementation(() => {
@@ -270,7 +279,8 @@ function appWithStep() {
   const view = renderApp('#task=t3');
   const openStep = () => {
     act(() => lastDetails().click());
-    act(() => screen.getByRole('button', { name: stepName(/^Ran Check the unloaded step/) }).click());
+    const step = openerOf(stepCalled('Ran Check the unloaded step')!);
+    act(() => step.click());
   };
   return { ...view, openStep };
 }
@@ -279,7 +289,7 @@ const shownThread = () => document.querySelector<HTMLElement>('main h1')?.textCo
 test('in the app, an unloaded step opened while the connection is lost says it loads when it returns', async () => {
   const { openStep } = appWithStep();
   await waitFor(() => expect(shownThread()).toBe('Doctor: add terminal line'));
-  await screen.findAllByRole('button', { name: /this turn's details$/ });
+  await waitFor(() => expect(lastDetails()).toBeTruthy());
   // The reconnect never answers, so the connection stays lost.
   window.EventSource = Object.assign(
     function Held() {
@@ -296,7 +306,7 @@ test('in the app, an unloaded step opened while the connection is lost says it l
 test('in the app, an unloaded step on the cached copy shown during a Thread switch keeps the scroll wording', async () => {
   const { user, openStep } = appWithStep();
   await waitFor(() => expect(shownThread()).toBe('Doctor: add terminal line'));
-  await screen.findAllByRole('button', { name: /this turn's details$/ });
+  await waitFor(() => expect(lastDetails()).toBeTruthy());
   await user.click(
     (await sidebar()).getByRole('button', { name: /^Fix re-attach redraw regression.*unified-agent-manager/ }),
   );
@@ -312,4 +322,46 @@ test('in the app, an unloaded step on the cached copy shown during a Thread swit
   openStep();
   expect(await screen.findByText(SCROLL_TEXT)).toBeTruthy();
   expect(screen.queryByText(CONNECTION_TEXT)).toBeNull();
+});
+
+test('a folded message can also load the rest of its text from the service', async () => {
+  const text = 'a'.repeat(10000);
+  const message: Item = { id: 'long', time: row.time, kind: 'user', clipped: true, text };
+  const itemBody = vi.fn(async () => ({
+    session_id: session.id,
+    epoch: session.epoch,
+    item: { ...message, text: text + ' Last words.', clipped: false },
+  }));
+  const api = { ...fakeApi, itemBody } as unknown as ApiClient;
+  const view = render(
+    <ApiContext value={api}>
+      <DetailsProvider session={session} active generation={0} versions={{}} onAuthLost={() => {}}>
+        <OneTurn sessionId={session.id} items={[message]} />
+      </DetailsProvider>
+    </ApiContext>,
+  );
+  const all = () => screen.getByRole('button', { name: 'Show all' });
+  fireEvent.click(all());
+  await screen.findByRole('button', { name: 'Show less' });
+  expect(itemBody).not.toHaveBeenCalled();
+  fireEvent.click(all());
+  await waitFor(() => expect(view.container.textContent).toContain('Last words.'));
+  expect(itemBody).toHaveBeenCalledTimes(1);
+});
+
+test('a failed read for Copy reports the error to the reader', async () => {
+  const message: Item = { id: 'short', time: row.time, kind: 'user', clipped: true, text: 'First words.' };
+  const itemBody = vi.fn().mockRejectedValue(new Error('The record is gone.'));
+  const api = { ...fakeApi, itemBody } as unknown as ApiClient;
+  const view = render(
+    <ApiContext value={api}>
+      <DetailsProvider session={session} active generation={0} versions={{}} onAuthLost={() => {}}>
+        <OneTurn sessionId={session.id} items={[message]} />
+      </DetailsProvider>
+    </ApiContext>,
+  );
+  const menu = await actionsOf(view.container.querySelector('[data-id="short"]')!);
+  fireEvent.click(menu.getByRole('menuitem', { name: 'Copy message' }));
+  await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('The record is gone.'));
+  expect(itemBody).toHaveBeenCalledTimes(1);
 });

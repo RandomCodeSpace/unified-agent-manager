@@ -116,9 +116,9 @@ test('Settings and Routines over a Thread give it back at its scroll position wi
   await expect(threadState(page, 'Finished')).toBeVisible();
 
   // Open the turn's steps and one call in them, then scroll to the middle.
-  const counts = conv.getByRole('button', { name: /this turn's details$/ }).first();
+  const counts = conv.locator('.nd-talk-open').first();
   await toggleDetails(counts);
-  const call = conv.getByRole('button', { name: /Ran seq 1 3 Done ok/ });
+  const call = conv.getByRole('button', { name: /^Ran seq 1 3/ });
   await call.click();
   await expect(call).toHaveAttribute('aria-expanded', 'true');
   // The reader's place: the paragraph at the top of the view and its offset.

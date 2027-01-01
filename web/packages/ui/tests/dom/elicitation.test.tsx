@@ -1,14 +1,17 @@
 // An MCP elicitation on the message field: its fields all at once, or its link. Each may be declined or cancelled; a link is
 // only shown, never opened by UAM.
-import { screen, waitFor, within } from '@testing-library/react';
+import { waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import type { Interaction } from '../../src/api';
 import { answers, ask, askForm, openAsk } from './ask';
+import { contentOf, openerOf } from './details';
 import { composer, openMenu } from './render';
 
 afterEach(() => vi.restoreAllMocks());
 
 const time = new Date().toISOString();
+/** The line of the question that has its answer. */
+const settled = () => document.querySelector<HTMLElement>('[data-id^="asked:"]')!;
 
 const oneField: Interaction = {
   id: 'f18',
@@ -132,10 +135,12 @@ describe('an elicitation form', () => {
     await user.type(ask().getByRole('textbox', { name: /^Name/ }), 'v1');
     await user.click(answer());
     await waitFor(() => expect(sent).toEqual([{ answers: [['v1'], []] }]));
-    const settled = within(await screen.findByRole('region', { name: 'Question' }));
-    // The quiet line shows the answer; "You answered" is in its name.
-    expect(await settled.findByRole('button', { name: /You answered ?Name: v1 · Notes: —$/ })).toBeTruthy();
-    expect(settled.getByText('Name: v1 · Notes: —')).toBeTruthy();
+    await waitFor(() =>
+      expect(settled()?.querySelector('.nd-talk-result')?.textContent).toBe('Answer: Name: v1 · Notes: —'),
+    );
+    expect(openerOf(settled()).textContent).toBe('2 questions · Name · Notes');
+    await user.click(openerOf(settled()));
+    expect(contentOf(settled())!.textContent).toContain('You answered');
   });
 
   test('the settled form of one field reads the value sent from this page', async () => {
@@ -145,9 +150,9 @@ describe('an elicitation form', () => {
     await user.type(ask().getByRole('spinbutton', { name: /^Candidates/ }), '3');
     await user.click(answer());
     await waitFor(() => expect(sent).toEqual([{ answers: [['3']] }]));
-    const settled = within(await screen.findByRole('region', { name: 'Question' }));
-    await waitFor(() => expect(settled.queryByRole('button', { name: /You wrote ?3$/ })).toBeTruthy());
-    expect(settled.getByText('3')).toBeTruthy();
+    await waitFor(() => expect(settled()?.querySelector('.nd-talk-result')?.textContent).toBe('Answer: 3'));
+    await user.click(openerOf(settled()));
+    expect(contentOf(settled())!.textContent).toContain('You wrote');
   });
 });
 

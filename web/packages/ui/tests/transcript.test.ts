@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { turnRecords } from '../src/lib/transcript/blocks.ts';
 import {
   BUDGET_STOPPED,
   DECLINED_ANSWER,
@@ -26,7 +27,6 @@ import {
   subagentSummary,
   timelineRows,
   toolLabel,
-  transcriptWindowStart,
   UAM_TOOL_WORDS,
   uamCallParts,
   doingLine,
@@ -108,21 +108,6 @@ test('a call that returned images folds; only its images stand in the answer', (
     timelineRows([{ item: shot }], { live: false }).map((row) => row.key),
     ['v1'],
   );
-});
-
-test('recent history starts at a whole turn and paging reveals every retained item', () => {
-  const items = Array.from({ length: 345 }, (_, index) => ({
-    id: String(index),
-    kind: index % 30 === 0 ? 'user' : 'assistant',
-  }));
-  items[240].delivery = 'steer';
-  assert.equal(transcriptWindowStart(items), 210);
-  assert.equal(transcriptWindowStart(items, 210), 90);
-  assert.equal(transcriptWindowStart(items, 90), 0);
-  assert.equal(transcriptWindowStart([]), 0);
-  assert.equal(transcriptWindowStart(items.slice(0, 60)), 0);
-  // A long single turn keeps its complete summary and timing.
-  assert.equal(transcriptWindowStart(items.map((it, i) => ({ ...it, kind: i === 0 ? 'user' : 'tool' }))), 0);
 });
 
 test('older interactions stay with their hidden rows, including decisions made later', () => {
@@ -538,15 +523,6 @@ test('a question interaction alone drives the block, so any provider gets it', (
   assert.deepEqual(questions, []);
 });
 
-test('elapsed time uses a recorded start and rejects unknown times', async () => {
-  const { elapsedSince } = await import('../src/lib/transcript.ts');
-  const start = '2026-09-24T12:00:00Z';
-  assert.equal(elapsedSince(start, Date.parse('2026-09-24T12:13:00Z')), '13m');
-  assert.equal(elapsedSince(undefined, Date.now()), null);
-  assert.equal(elapsedSince('invalid', Date.now()), null);
-  assert.equal(elapsedSince(start, Date.parse('2026-09-24T11:59:00Z')), null);
-});
-
 test('completed duration excludes recorded time waiting for user input', async () => {
   const { completedDuration } = await import('../src/lib/transcript.ts');
   const timing = {
@@ -702,15 +678,15 @@ test('all current turn segments stay live across steer, while earlier turns stay
 });
 
 test('recorded final duration is stable and unknown history has no invented interval', async () => {
-  const { completedDuration, timingForTurn } = await import('../src/lib/transcript.ts');
+  const { completedDuration } = await import('../src/lib/transcript.ts');
   const working = { id: 'turn', user_item_id: 'user', started_at: '2026-09-24T12:00:00Z', state: 'working' };
   assert.equal(completedDuration(working), null);
   for (const state of ['completed', 'cancelled', 'failed']) {
     const ended = { ...working, ended_at: '2026-09-24T12:00:42Z', state };
     assert.equal(completedDuration(ended), '42s');
-    assert.deepEqual(timingForTurn([ended], 'user'), ended);
+    assert.deepEqual(turnRecords([ended], () => true).get('user')?.own, ended);
   }
-  assert.equal(timingForTurn([working], 'imported-user'), undefined);
+  assert.equal(turnRecords([working], () => true).get('imported-user')?.own, undefined);
   assert.equal(completedDuration(undefined), null);
   assert.equal(completedDuration({ ...working, state: 'unknown' }), null);
   assert.equal(completedDuration({ ...working, state: 'completed', ended_at: 'invalid' }), null);
@@ -718,7 +694,7 @@ test('recorded final duration is stable and unknown history has no invented inte
 });
 
 test('autopilot user continuations retain the original foreground across prose segments', async () => {
-  const { foregroundItems, timingForTurn } = await import('../src/lib/transcript.ts');
+  const { foregroundItems } = await import('../src/lib/transcript.ts');
   const items = [
     { id: 'old-user', kind: 'user' },
     { id: 'old-reply', kind: 'assistant' },
@@ -735,7 +711,7 @@ test('autopilot user continuations retain the original foreground across prose s
     foreground.map((item) => item.id),
     ['user', 'progress', 'auto', 'later', 'steer', 'final'],
   );
-  assert.equal(timingForTurn([timing], foreground[0].id), timing);
+  assert.equal(turnRecords([timing], () => true).get(foreground[0].id)?.own, timing);
 });
 
 test('an empty response keeps its recorded duration after the next ordinary prompt arrives', async () => {

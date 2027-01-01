@@ -1,7 +1,8 @@
-import { render, screen, within } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, test } from 'vitest';
 import { Markdown } from '../../src/components/common';
+import { renderText } from './render';
 import { ascending, choose, ready } from './table';
 
 const body = () =>
@@ -13,7 +14,7 @@ const body = () =>
 test('a csv fence renders as the sortable table, and Show CSV gives the fence as written', async () => {
   const user = userEvent.setup();
   const csv = 'package,requests\nrouter,"48,210"\n"auth, core",864\n';
-  render(<Markdown text={`Rows:\n\n\`\`\`csv\n${csv}\`\`\`\n`} />);
+  renderText(<Markdown text={`Rows:\n\n\`\`\`csv\n${csv}\`\`\`\n`} />);
   await ready();
   expect(screen.getByRole('table', { name: 'Table: package, requests' })).toBeTruthy();
   expect(body()).toEqual([
@@ -36,10 +37,10 @@ test('a csv fence renders as the sortable table, and Show CSV gives the fence as
 test('a tsv fence and a json array of flat objects render as tables; the json stays one press away', async () => {
   const user = userEvent.setup();
   const json = '[{"name":"a","n":1,"ok":true},{"name":"b","n":null,"ok":false}]';
-  const view = render(<Markdown text={'```tsv\nname\tn\na\t1\n```'} />);
+  const view = renderText(<Markdown text={'```tsv\nname\tn\na\t1\n```'} />);
   expect(body()).toEqual([['a', '1']]);
   view.unmount();
-  render(<Markdown text={`\`\`\`json\n${json}\n\`\`\``} />);
+  renderText(<Markdown text={`\`\`\`json\n${json}\n\`\`\``} />);
   expect(body()).toEqual([
     ['a', '1', 'true'],
     ['b', '—', 'false'],
@@ -55,17 +56,26 @@ test.each([
   ['json objects with different keys', '```json\n[{"a":1},{"b":2}]\n```'],
   ['invalid json', '```json\n[{"a":1},\n```'],
 ])('%s stays a plain code block', (_, text) => {
-  render(<Markdown text={text} />);
+  renderText(<Markdown text={text} />);
   expect(screen.queryByRole('table')).toBeNull();
   expect(screen.queryByRole('button', { name: /^Show / })).toBeNull();
   expect(document.querySelector('pre')?.textContent).toBe(text.split('\n').slice(1, -1).join('\n'));
   expect(screen.getByRole('button', { name: 'Copy code' })).toBeTruthy();
 });
 
-test('a csv fence still streaming is a code block until the reply completes', () => {
-  const text = '```csv\na,b\n1,2\n```';
-  const view = render(<Markdown text={text} streaming />);
+test('a csv fence still streaming is a code block until the fence is complete', () => {
+  const open = '```csv\na,b\n1,2\n';
+  const view = renderText(<Markdown text={open} streaming />);
   expect(screen.queryByRole('table')).toBeNull();
-  view.rerender(<Markdown text={text} />);
+  expect(document.querySelector('pre')?.textContent).toBe('a,b\n1,2');
+  view.rerender(<Markdown text={`${open}\`\`\`\n`} streaming />);
   expect(body()).toEqual([['1', '2']]);
+});
+
+test('a table in uppercase and a GitLab suggestion with line counts use their usual blocks', async () => {
+  renderText(<Markdown text={'```CSV\nfrom,to\na,b\nc,d\n```\n\n```suggestion:-0+0\nreturn 1;\n```'} />);
+  await ready();
+  expect(screen.getByRole('table', { name: 'Table: from, to' })).toBeTruthy();
+  expect(screen.getByText('Suggested change')).toBeTruthy();
+  expect(document.querySelector('pre')?.textContent).toBe('return 1;');
 });

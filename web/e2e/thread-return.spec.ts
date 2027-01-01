@@ -11,6 +11,8 @@ import {
   request,
   send,
   startThread,
+  stepCalled,
+  openStep,
   test,
   threadState,
   turnDetails,
@@ -22,9 +24,11 @@ import { bash, chain, commitFixtures, startYoloThread } from './workspace-helper
 
 const box = (page: Page) => page.getByRole('textbox', { name: 'Message' });
 /** As Back and Forward do: a press on a row would close a menu by itself. Home stays below a thread, with the same rows. */
-async function go(page: Page, id: string) {
+async function go(page: Page, id: string, reply?: string) {
   await page.evaluate((to) => (location.hash = `#task=${to}`), id);
-  await expect(page.locator(`button[data-key="${id}"][aria-current="true"]`)).toBeAttached();
+  // With a wide panel the sidebar folds to a rail. The open thread still has its own reply.
+  if (reply) await expect(conversation(page).getByText(reply, { exact: true })).toBeVisible();
+  else await expect(page.locator(`button[data-key="${id}"][aria-current="true"]`)).toBeAttached();
   await expect(page.locator('[data-stale]')).toHaveCount(0);
 }
 
@@ -46,8 +50,8 @@ test('the details that were open are open, and another turn goes on under them',
 
   await go(page, first);
   await turnDetails(page).click();
-  const step = conversation(page).getByRole('button', { name: /^Ran echo a-word-of-the-tool/ });
-  await step.click();
+  const step = stepCalled(page, /^Ran\s*echo a-word-of-the-tool/);
+  await openStep(step);
   const output = conversation(page).getByRole('group', { name: 'output' }).getByText('a-word-of-the-tool');
   await expect(output.first()).toBeVisible();
   const kept = await output.count();
@@ -200,7 +204,7 @@ test('its panel is open where it was, and the message field has the focus', asyn
   await expect(panel(page, 'Changes').getByText('notes.txt').first()).toBeVisible();
   await go(page, other);
   await expect(panel(page, 'Changes')).toHaveCount(0);
-  await go(page, first);
+  await go(page, first, 'It is added.');
   await expect(panel(page, 'Changes').getByText('notes.txt').first()).toBeVisible();
   await expect(box(page)).toBeFocused();
   await closePanel(page);

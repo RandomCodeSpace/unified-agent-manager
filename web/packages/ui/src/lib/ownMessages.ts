@@ -44,7 +44,10 @@ export function ownMessages(
   const texts = new Map(said.map((item) => [item.id, item.text]));
   const list: OwnMessage[] = [];
   for (const item of mergeOutline(outline?.filter(isRealUserTurn), loaded.filter(isRealUserTurn))) {
-    if (!sent.has(item.id) && !uamSaid(item.text || texts.get(item.id)))
+    // A damaged message has its own line in the conversation. It has no preview on the rail.
+    const text = item.text || texts.get(item.id);
+    if (text !== undefined && typeof text !== 'string') continue;
+    if (!sent.has(item.id) && !uamSaid(text))
       list.push({
         id: item.id,
         time: item.time,

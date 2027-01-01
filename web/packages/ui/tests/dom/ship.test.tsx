@@ -3,14 +3,22 @@
 import { render, screen, waitFor, within, fireEvent } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { ApiContext } from '../../src/ApiContext';
-import { api, type GitLabPipelineState, type SessionSummary, type Ship, type Uncommitted } from '../../src/api';
+import {
+  api,
+  type GitLabPipelineState,
+  type SessionSummary,
+  type Ship,
+  type TurnTiming,
+  type Uncommitted,
+} from '../../src/api';
 import { GitLabItemsContext } from '../../src/components/GitLabStrip';
 import { ShipDialog } from '../../src/components/ShipDialog';
 import { TaskActionsContext } from '../../src/components/taskActions';
 import { LinksSection } from '../../src/components/workColumn/links';
-import { CICaption } from '../../src/components/transcript/captions';
 import * as data from '../../src/mock/data';
-import { checked, openMenu, openTask, sidebar, type User, wide, withUam } from './render';
+import { contentOf, openDetails, openerOf, stepsIn, titleOf } from './details';
+import { checked, openMenu, openTask, sidebar, type User, wide } from './render';
+import { Talk } from './talk';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -287,27 +295,45 @@ test('the row says that a second model reviews, and that the agent checks what i
   expect(within(box).getByRole('link', { name: 'Merge request !5 Checking findings (round 1 of 2)' })).toBeTruthy();
 });
 
-test("a Ship's round says what keeps the request from merging", async () => {
-  const { container } = render(
-    <CICaption
-      text="[uam] Pull request #12 cannot merge yet."
-      ci={
+test("a Ship's round says what keeps the request from merging", () => {
+  const time = '2026-12-24T10:00:00Z';
+  render(
+    <Talk
+      sessionId="s"
+      workdir="/w"
+      items={[
+        { id: 'u', kind: 'user', time, text: '[uam] Pull request #12 cannot merge yet.' },
+        { id: 'a', kind: 'assistant', time, text: 'I solved the conflict.' },
+      ]}
+      turnTimings={[
         {
-          branch: 'b',
-          ref: 'pull request #12',
-          url: 'https://x.example/12',
-          round: 1,
-          of: 2,
-          why: 'conflicts with main',
-        } as Parameters<typeof CICaption>[0]['ci']
-      }
+          id: 't',
+          user_item_id: 'u',
+          started_at: time,
+          ended_at: time,
+          state: 'completed',
+          ci: {
+            branch: 'b',
+            ref: 'pull request #12',
+            url: 'https://x.example/12',
+            round: 1,
+            of: 2,
+            why: 'conflicts with main',
+          },
+        } as TurnTiming,
+      ]}
+      interactions={[]}
+      subagents={[]}
+      live={false}
+      working={false}
     />,
   );
-  expect(container.textContent).toContain('pull request #12 conflicts with main');
-  expect(screen.getByText(withUam(/asked the agent to solve it \(1 of 2\)/))).toBeTruthy();
+  openDetails();
+  const [step] = stepsIn();
+  expect(titleOf(step)).toContain('pull request #12 conflicts with main');
+  expect(titleOf(step)).toMatch(/asked the agent to solve it \(1 of 2\)/);
   // The message the agent got is behind the step.
-  const step = screen.getByRole('button', { expanded: false });
   expect(screen.queryByText(/cannot merge yet/)).toBeNull();
-  fireEvent.click(step);
-  expect(await screen.findByText(/cannot merge yet/)).toBeTruthy();
+  fireEvent.click(openerOf(step));
+  expect(contentOf(step)!.textContent).toContain('cannot merge yet');
 });

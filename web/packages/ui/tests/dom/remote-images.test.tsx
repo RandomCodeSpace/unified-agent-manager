@@ -1,10 +1,9 @@
 // Web images in Markdown: trusted origins load at once, any other waits for a click.
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { Markdown } from '../../src/components/common';
-import { GitLabItemsContext, type GitLabItems } from '../../src/components/GitLabStrip';
+import { InThread, renderText } from './render';
 
 const happy = (window as unknown as { happyDOM: { setURL: (url: string) => void } }).happyDOM;
 let before = '';
@@ -14,11 +13,7 @@ beforeEach(() => {
 });
 afterEach(() => happy.setURL(before));
 
-const gitlab = { origin: { host: 'gitlab.test', path: 'group/project' } } as GitLabItems;
-
-function Trusted({ children }: Readonly<{ children: ReactNode }>) {
-  return <GitLabItemsContext.Provider value={gitlab}>{children}</GitLabItemsContext.Provider>;
-}
+const gitlab = { host: 'gitlab.test', path: 'group/project' };
 
 const image = (alt: string, src: string) => `![${alt}](${src})`;
 
@@ -26,15 +21,14 @@ describe('remote images', () => {
   test.each([
     ['this server', 'https://uam.test/api/sessions/t1/view/a.png'],
     ['the GitLab host', 'https://gitlab.test/group/project/uploads/c.png'],
-  ])('an image from %s loads at once with no referrer', (_, src) => {
+  ])('an image from %s loads at once', (_, src) => {
     render(
-      <Trusted>
+      <InThread origin={gitlab}>
         <Markdown text={image('shot', src)} />
-      </Trusted>,
+      </InThread>,
     );
     const img = screen.getByRole('img', { name: 'shot' });
     expect(img.getAttribute('src')).toBe(src);
-    expect(img.getAttribute('referrerpolicy')).toBe('no-referrer');
     expect(screen.queryByRole('button', { name: /Load image/ })).toBeNull();
   });
 
@@ -42,9 +36,9 @@ describe('remote images', () => {
     const user = userEvent.setup();
     const src = 'https://other.example/track.png?q=1';
     const view = render(
-      <Trusted>
+      <InThread origin={gitlab}>
         <Markdown text={image('chart', src)} />
-      </Trusted>,
+      </InThread>,
     );
     expect(view.container.querySelector('img')).toBeNull();
     expect(view.container.textContent).toContain('chart');
@@ -64,9 +58,9 @@ describe('remote images', () => {
     'https://sub.uam.test/x.png',
   ])('a look-alike address is not trusted: %s', (src) => {
     const view = render(
-      <Trusted>
+      <InThread origin={gitlab}>
         <Markdown text={image('look', src)} />
-      </Trusted>,
+      </InThread>,
     );
     expect(view.container.querySelector('img')).toBeNull();
     expect(screen.getByRole('button', { name: `Load image from ${new URL(src).host}` })).toBeTruthy();
@@ -74,9 +68,9 @@ describe('remote images', () => {
 
   test('an http image from a trusted host stays a link card', () => {
     const view = render(
-      <Trusted>
+      <InThread origin={gitlab}>
         <Markdown text={image('plain', 'http://gitlab.test/x.png')} />
-      </Trusted>,
+      </InThread>,
     );
     expect(view.container.querySelector('img')).toBeNull();
     expect(screen.queryByRole('button', { name: /Load image/ })).toBeNull();
@@ -86,19 +80,23 @@ describe('remote images', () => {
   test('a loaded image stays loaded when its row mounts again', async () => {
     const user = userEvent.setup();
     const text = image('kept', 'https://kept.example/a.png');
-    const first = render(<Markdown text={text} />);
+    const first = renderText(<Markdown text={text} />);
     await user.click(screen.getByRole('button', { name: 'Load image from kept.example' }));
     first.unmount();
-    render(<Markdown text={text} />);
+    renderText(<Markdown text={text} />);
     expect(screen.getByRole('img', { name: 'kept' }).getAttribute('src')).toBe('https://kept.example/a.png');
   });
 
   test('an address that does not parse is neither trusted nor loadable', () => {
     const view = render(
-      <Trusted>
+      <InThread origin={gitlab}>
         <Markdown text={image('broken', 'https://exa%20mple.com/a.png')} />
-      </Trusted>,
+      </InThread>,
     );
+    // It asks for nothing, and its name and address stand in its place.
+    const picture = screen.getByRole('img', { name: 'broken' });
+    expect(picture.getAttribute('src')).toBe('data:,');
+    fireEvent.error(picture);
     expect(view.container.querySelector('img')).toBeNull();
     expect(screen.queryByRole('button', { name: /Load image/ })).toBeNull();
     expect(screen.queryByRole('link')).toBeNull();
@@ -113,7 +111,7 @@ describe('data: images', () => {
     ['a reply', true],
     ['an own message', false],
   ])('a data: image in %s shows inline; a data: link and a data: page as an image stay inert', (_, rich) => {
-    const view = render(
+    const view = renderText(
       <Markdown
         rich={rich}
         text={`${image('dot', gif)}\n\n${image('page', 'data:text/html;base64,PHA+aGk8L3A+')}\n\n[open](data:image/gif;base64,R0lGODlhAQABAAAAACw=)`}

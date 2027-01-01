@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { ownForm, pressForm, rewindResult } from './composer-helpers';
-import { conversation, expect, send, test, threadState, closePanel } from './harness';
+import { turnsWithActions, openTurnMenu, conversation, expect, send, test, threadState, closePanel } from './harness';
 import {
   capturedTurn,
   changedFile,
@@ -61,7 +61,7 @@ test('shared folder refuses Rewind with files and whole-file Revert of a file an
   // Back in Thread A, Rewind takes back the conversation only and explains why.
   await page.goto(threadA);
   await expect(conv.getByText('Shared folder edited.')).toBeVisible();
-  await conv.getByRole('button', { name: 'Turn actions' }).first().click();
+  await openTurnMenu(turnsWithActions(page).first());
   await page.getByRole('menuitem', { name: 'Rewind to before this prompt…' }).click();
   const rewind = ownForm(page, 'Rewind');
   await expect(rewind).toContainText('Another active thread shares this folder');
@@ -110,7 +110,7 @@ test('shared folder refuses Rewind with files and whole-file Revert of a file an
   await capturedTurn(page, 0);
 
   // Rewind with files is offered and restores the worktree file without touching the shared folder.
-  await conv.getByRole('button', { name: 'Turn actions' }).nth(1).click();
+  await openTurnMenu(turnsWithActions(page).nth(1));
   await page.getByRole('menuitem', { name: 'Rewind to before this prompt…' }).click();
   await expect(rewind.getByRole('radio', { name: 'Conversation and files' })).toBeChecked();
   await pressForm(rewind, /^Rewind 1 message and 1 file$/);

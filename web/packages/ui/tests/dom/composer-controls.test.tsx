@@ -4,6 +4,8 @@ import { UamApp } from '@uam/ui';
 import { api, newRequestId, type SessionSummary } from '../../src/api';
 import * as mockData from '../../src/mock/data';
 import { install } from '../../src/mock/install';
+import { actionsOf } from './details';
+import { PIECE, layOut, scrollUpUntil } from './layout';
 import {
   chooseModel,
   closeModels,
@@ -366,14 +368,15 @@ describe('attachments', () => {
     expect(sent[0].body.text).toBe('');
     expect(sent[0].body.attachments).toHaveLength(1);
     // Chips only: no text, and no Copy for text it does not have.
-    const bubble = (await log().findByTitle('Open build.log')).closest<HTMLElement>('[data-history-anchor]')!;
     // A screen reader is told who wrote it by the message's name.
-    expect(bubble.querySelector('[aria-label="Your message"]')).not.toBeNull();
-    // Nodaic's `FileCard` draws the kind of the file as a badge before the name, and the link says that it opens a tab.
-    expect(bubble.textContent).toMatch(/^build\.log \(opens in a new tab\)17 B/);
-    // Its foot still has Edit, the only way to send it again changed.
-    expect(within(bubble).getByRole('button', { name: /^Edit message/ })).toBeTruthy();
-    expect(within(bubble).queryByRole('button', { name: 'Copy message' })).toBeNull();
+    const file = await log().findByRole('link', { name: 'build.log 17 B' });
+    const bubble = file.closest<HTMLElement>('[aria-label="Your message"]')!;
+    expect(bubble.textContent?.trim()).toBe('build.log 17 B');
+    // Its menu still has Edit, the only way to send it again changed. It waits for the end of the turn, as every Edit does.
+    const menu = await actionsOf(bubble);
+    expect(menu.getByRole('menuitem', { name: /^Edit message/ })).toBeTruthy();
+    expect(off(menu.getByRole('menuitem', { name: /^Copy message/ }))).toBe(true);
+    await user.keyboard('{Escape}');
     await waitFor(() => expect(composer().value).toBe(''));
   });
 
@@ -389,7 +392,7 @@ describe('attachments', () => {
     expect(sent).toHaveLength(1);
     expect(sent[0].body).toMatchObject({ text: '', mode: 'steer' });
     expect(sent[0].body.attachments).toHaveLength(1);
-    expect(await log().findByTitle('Open build.log')).toBeTruthy();
+    expect(await log().findByRole('link', { name: 'build.log 17 B' })).toBeTruthy();
   });
 
   test('an attachment alone queues with its name as the label', async () => {
@@ -459,7 +462,7 @@ describe('attachments', () => {
     const sent = mock.received.filter((r) => r.route === 'prompt')[0];
     expect(sent.body.text).toBe('short note');
     expect(sent.body.attachments).toHaveLength(1);
-    expect(await log().findByTitle('Open pasted-text.txt')).toBeTruthy();
+    expect(await log().findByRole('link', { name: /^pasted-text\.txt / })).toBeTruthy();
   });
 
   test('Keep as text puts a long paste back in the message', async () => {
@@ -774,11 +777,12 @@ describe('changing the execution mode', () => {
       return state;
     });
     onTestFinished(() => seed.mockRestore());
+    layOut(10 * PIECE);
     const { user } = await openTask('t-perf');
     const oldest = () => log().queryAllByText(/^Package 1: removed/).length > 0;
     expect(oldest()).toBe(false);
-    fireEvent.wheel(screen.getByRole('region', { name: 'Conversation' }), { deltaY: -100 });
-    await waitFor(() => expect(oldest()).toBe(true));
+    await scrollUpUntil(oldest);
+    expect(oldest()).toBe(true);
     // The service's detail reply carries its newest seq, past this Thread's frames once anything else has happened.
     const fetched = window.fetch;
     const fetch = vi.spyOn(window, 'fetch').mockImplementation(async (input, init) => {

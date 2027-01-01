@@ -115,7 +115,7 @@ test('one Thread works at a time: the next waits and says why, starts by itself,
     await toggleDetails(turnDetails(page));
     await expect(
       conversation(page).getByRole('button', {
-        name: /\bUAM restarted · asked the agent to continue the unfinished work Done\b/,
+        name: /\bUAM restarted · asked the agent to continue the unfinished work$/,
       }),
     ).toBeVisible();
   } finally {

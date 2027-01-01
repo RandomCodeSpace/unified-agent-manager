@@ -19,7 +19,10 @@ import { Fragment, type ReactNode } from 'react';
 import type { ChildEvent, HandoffReport } from '../../api';
 import { plural } from '../../lib/plural';
 import { WAITING } from '../../lib/tasks';
-import { StepClock } from './row';
+import { clockTime, dateTime } from '../common';
+
+/** The column of the clocks: with "AM" and "PM", all rows need the room of "10:26 AM". */
+export const CLOCKS = new Intl.DateTimeFormat(undefined, { hour: 'numeric' }).resolvedOptions().hour12 ? 'long' : true;
 
 /** How a started Thread's turn or stage ended, in the card's words: the state word, the timeline's words and the mark. */
 const CHILD_ENDS: Record<string, { state: string; words: string; icon: LucideIcon; tone: Tone }> = {
@@ -46,7 +49,11 @@ export const turnEnd = (e: ChildEvent) => e.kind === 'end' && e.end !== 'settled
 export const filesChanged = (n: number) => `${plural(n, 'file')} changed`;
 
 export function ChildEventRow({ event, pending }: Readonly<{ event: ChildEvent; pending: boolean }>) {
-  const clock = <StepClock at={event.at} />;
+  const clock = (
+    <time dateTime={event.at} title={dateTime(event.at, true)}>
+      {clockTime(event.at)}
+    </time>
+  );
   switch (event.kind) {
     case 'started':
       return <Step clock={clock} icon={<CornerDownRight aria-hidden="true" />} title="Started by this thread" />;

@@ -1,5 +1,5 @@
 import type { Interaction, Item, Subagent, ToolCall } from '../../api';
-import { itemLive, type ActivityContext } from './activity.ts';
+import { itemLive } from './activity.ts';
 import { lineCountsText } from '../cost.ts';
 import { plural } from '../plural.ts';
 import { openCall } from '../turnState.ts';
@@ -197,14 +197,10 @@ export type TimelineRow =
   | { type: 'entry'; key: string; entry: Entry; start: number; end: number }
   | { type: 'fold'; key: string; items: Item[]; fold: NonNullable<StepWords['fold']>; start: number; end: number }
   | { type: 'agents'; key: string; agents: { item: Item; agent: Subagent }[]; start: number; end: number }
-  | { type: 'gap'; key: string; ms: number; you: boolean }
-  | { type: 'more'; key: string; hidden: number; calls: number };
+  | { type: 'gap'; key: string; ms: number; you: boolean };
 
 /** Gaps between two steps longer than this show on the rail. */
 export const GAP_MS = 30_000;
-/** Timelines with more steps than this show the first, "N earlier steps", and the last `CAP_TAIL`. */
-export const STEP_CAP = 20;
-const CAP_TAIL = 12;
 
 const FOLD_LABEL: Record<NonNullable<StepWords['fold']>, (n: number) => string> = {
   read: (n) => `Read ${plural(n, 'file')}`,
@@ -226,8 +222,8 @@ export function foldNames(fold: NonNullable<StepWords['fold']>, items: readonly 
  * A turn's work as timeline rows (DESIGN.md steps): each thought with something in it, each call
  * (`subagentOf` names the subagent that a call started: those one after the other are one row) and each decided
  * request; consecutive completed calls of one kind fold; a gap over 30s between one step's end and
- * the next one's start is its own row, "waiting on you" when the turn asked the person within it (or right after a decided request). Over
- * `STEP_CAP` steps, unless `all`, the first, a "N earlier steps" row and the last 12. What stands only here (`notes`) has
+ * the next one's start is its own row, "waiting on you" when the turn asked the person within it (or right after a decided request).
+ * What stands only here (`notes`) has
  * its row too; no gap leads to news, which the model did not work on.
  */
 export function timelineRows(
@@ -237,7 +233,6 @@ export function timelineRows(
     liveSince,
     approvals,
     subagentOf,
-    all = false,
     notes,
     agent = false,
   }: {
@@ -245,7 +240,6 @@ export function timelineRows(
     liveSince?: number;
     approvals?: Map<string, Interaction[]>;
     subagentOf?: (item: Item) => Subagent | undefined;
-    all?: boolean;
     notes?: ReadonlySet<Item>;
     agent?: boolean;
   },
@@ -316,23 +310,5 @@ export function timelineRows(
         you: (step.type === 'entry' && !!step.entry.interaction) || asks.some((t) => t > step.end && t < next.start),
       });
   });
-  return all ? rows : cappedRows(rows);
-}
-
-/** The rows of a long timeline: the first step, how many came after it, and the last ones. */
-export function cappedRows(rows: TimelineRow[]): TimelineRow[] {
-  const steps = rows.filter((row) => row.type !== 'gap' && row.type !== 'more');
-  if (steps.length <= STEP_CAP) return rows;
-  const calls = steps.reduce((n, s) => n + (s.type === 'fold' ? s.items.length : 1), 0);
-  const tail = rows.slice(rows.indexOf(steps[steps.length - CAP_TAIL]));
-  return [rows[0], { type: 'more', key: 'more', hidden: steps.length - 1 - CAP_TAIL, calls }, ...tail];
-}
-
-/** Whether a step failed, as its line says: of subagents that started together, all of them. */
-export function stepFailed(row: TimelineRow, ctx: ActivityContext): boolean {
-  if (row.type === 'agents') return row.agents.every(({ agent }) => agent.status === 'failed');
-  const item = row.type === 'entry' ? row.entry.item : undefined;
-  if (item?.kind !== 'tool') return false;
-  const live = itemLive(item, ctx);
-  return callState(item, live, callWords(item, live, ctx.approvals?.get(item.id))) === 'failed';
+  return rows;
 }

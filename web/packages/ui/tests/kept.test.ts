@@ -1,7 +1,7 @@
 // The caches of a page: the newest entries of each, and nothing of a removed Thread.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { clearKept, forget, keptMap } from '../src/lib/kept.ts';
+import { boundedMap, clearKept, forget, keptMap } from '../src/lib/kept.ts';
 
 test('a cache holds the entries set last, and one set again counts as new', () => {
   const map = keptMap<number>(3);
@@ -43,4 +43,17 @@ test('an entry that must stay is over the limit, and a sign-out clears all', () 
   assert.deepEqual([...asides.keys()], ['a', 'c', 'd']);
   clearKept();
   assert.equal(asides.size, 0);
+});
+
+test('the last Markdown links of a folder stay with it only', () => {
+  const links = boundedMap<string>(2);
+  for (const file of ['a.ts', 'b.ts', 'c.ts']) links.set(file, '/repo/' + file);
+  clearKept();
+  assert.deepEqual(
+    [...links],
+    [
+      ['b.ts', '/repo/b.ts'],
+      ['c.ts', '/repo/c.ts'],
+    ],
+  );
 });

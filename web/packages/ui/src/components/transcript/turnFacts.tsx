@@ -24,10 +24,6 @@ interface Facts {
   agent: boolean;
 }
 const splitOf = ({ timing, entries }: Facts) => (timing && completedDuration(timing) ? timeSplit(timing, entries) : '');
-/** Whether `TurnFacts` has something to say. */
-export const hasFacts = (told: Facts) =>
-  !!told.at || !!splitOf(told) || (!told.agent && !!(told.timing?.budget_wrap_at || told.timing?.output_tokens));
-
 /** What a turn used, under its steps: its time split and its waybill (tokens, model, cost, steps). */
 export function TurnFacts(told: Readonly<Facts>) {
   const { timing, at, agent } = told;

@@ -1,19 +1,37 @@
 // Renders the real app the way main.tsx does under `vite dev ?mock`: the in-browser fake of the
 // service (src/mock/install.ts) replaces fetch, EventSource and XMLHttpRequest first.
 import { choiceParts } from '../../src/lib/answer';
-import { StrictMode } from 'react';
+import { StrictMode, type ReactElement, type ReactNode } from 'react';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, vi } from 'vitest';
 import { UamApp } from '@uam/ui';
+import { SessionContext, TextRules } from '../../src/components/common';
+import { GitLabItemsContext } from '../../src/components/GitLabStrip';
 import { ARRIVAL_GUARD_MS } from '../../src/lib/arrivalGuard';
 import { forgetFiles } from '../../src/lib/filesAway';
+import type { GitLabOrigin } from '../../src/lib/gitlabRefs';
 import { clearKept } from '../../src/lib/kept';
 import * as data from '../../src/mock/data';
 import { install } from '../../src/mock/install';
 // The app loads a Thread's code on need; read here once, it is there within a tick, as it is on an idle page.
 import { onScreen } from './look';
 import '../../src/components/Task';
+
+/** Draws a text as in a Thread: with the rules for its links, tables and blocks around it. */
+export const renderText = (text: ReactElement) => render(text, { wrapper: TextRules });
+
+/** Texts of the Thread `thread`, whose project is at `origin` on a GitLab. */
+export function InThread({ origin, children }: Readonly<{ origin: GitLabOrigin; children: ReactNode }>) {
+  const state = { supported: true, auto_investigate: false, can_investigate: false };
+  return (
+    <SessionContext.Provider value="thread">
+      <GitLabItemsContext.Provider value={{ sessionId: 'thread', origin, state, update: () => undefined }}>
+        <TextRules>{children}</TextRules>
+      </GitLabItemsContext.Provider>
+    </SessionContext.Provider>
+  );
+}
 
 /** Like ByText, including the original spelling inside an inline UAM mark. */
 export const withUam = (expected: string | RegExp) => (_: string, el: Element | null) => {
@@ -313,7 +331,11 @@ export const readIt = () =>
   });
 
 /** The transcript's log region. */
-export const log = () => within(document.querySelector<HTMLElement>('[role="log"]') ?? screen.getByRole('log'));
+export const log = () =>
+  within(
+    document.querySelector<HTMLElement>('section[aria-label="Conversation"]') ??
+      screen.getByRole('region', { name: 'Conversation' }),
+  );
 
 /** What the head of each section that has a page says that it does. */
 const PAGE_HEAD = {

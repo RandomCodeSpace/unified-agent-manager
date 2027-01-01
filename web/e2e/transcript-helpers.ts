@@ -51,13 +51,67 @@ export const offsetOf = (page: Page, text: string) =>
     return found.length ? found[0].getBoundingClientRect().top - el.getBoundingClientRect().top : null;
   }, text);
 
-/** How many times each match of `pattern` occurs in the conversation's text. */
-export const occurrences = (conv: Locator, pattern: RegExp) =>
-  conv.evaluate((el, source) => {
-    const counts: Record<string, number> = {};
-    for (const m of (el.textContent ?? '').matchAll(new RegExp(source, 'g'))) counts[m[0]] = (counts[m[0]] ?? 0) + 1;
-    return counts;
+/**
+ * Each match of `pattern` in the conversation, read from its start to its end: only the parts near the view are in the
+ * page. A match that comes twice is in the answer twice.
+ */
+export const readThrough = (page: Page, pattern: RegExp) =>
+  conversation(page).evaluate(async (el, source) => {
+    const frame = () => new Promise((r) => requestAnimationFrame(() => r(null)));
+    const found: string[] = [];
+    /** The parts for this place are drawn: on a busy computer, some frames after the scroll. */
+    const isDrawn = () => {
+      const view = el.getBoundingClientRect();
+      return Array.from(el.querySelectorAll('.nd-talk-list > *'), (part) => part.getBoundingClientRect()).some(
+        (part) => part.top < view.bottom && part.bottom > view.top,
+      );
+    };
+    el.scrollTop = 0;
+    for (;;) {
+      await frame();
+      await frame();
+      for (let i = 0; i < 100 && !isDrawn(); i++) await frame();
+      const here = Array.from((el.textContent ?? '').matchAll(new RegExp(source, 'g')), ([match]) => match);
+      // The page can hold less under the view than one step before. What both have must be the same, in the same order.
+      const known = here.findLastIndex((match) => found.includes(match)) + 1;
+      if (found.length && !known) throw new Error(`nothing joins ${found.at(-1)} and ${here[0]}`);
+      const end = found.lastIndexOf(here[known - 1]) + 1;
+      const both = Math.min(known, end);
+      const older = here.slice(0, known - both);
+      if (
+        found.slice(end - both, end).join() !== here.slice(known - both, known).join() ||
+        older.some((match) => found.includes(match))
+      )
+        throw new Error(`not in one order at ${here[known - 1]}`);
+      found.push(...here.slice(known));
+      if (el.scrollHeight - el.scrollTop - el.clientHeight < 1) return found;
+      el.scrollTop += el.clientHeight / 2;
+    }
   }, pattern.source);
+
+/** Scrolls until `target` is in the page and in view: only the parts near the view are in the page. */
+export async function bring(page: Page, target: Locator) {
+  const view = conversation(page);
+  if (!(await target.count())) await view.evaluate((el) => (el.scrollTop = 0));
+  for (let i = 0; i < 100; i++) {
+    await settledScrollTop(page);
+    if (await target.count()) break;
+    await view.evaluate((el) => (el.scrollTop += el.clientHeight / 2));
+  }
+  // The list can draw it again while it comes into view.
+  await expect(() => target.first().scrollIntoViewIfNeeded({ timeout: 2_000 })).toPass();
+}
+
+/** The number of the newest `stream line` in the page. */
+export const newestLine = (page: Page) =>
+  conversation(page).evaluate((el) =>
+    Number(Array.from((el.textContent ?? '').matchAll(/stream line (\d{3})/g), ([, n]) => n).at(-1) ?? 0),
+  );
+
+/** The end of the conversation whose messages are not all loaded. */
+export const openEnd = (conv: Locator) => conv.locator('.nd-talk-side');
+/** It says that its page is on the way. */
+export const loadingPage = (conv: Locator) => openEnd(conv).getByRole('img', { name: 'Loading' });
 
 /** Waits two animation frames: layout effects and the frame after them have run. */
 export const frames = (page: Page) =>

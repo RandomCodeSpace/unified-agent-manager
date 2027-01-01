@@ -308,7 +308,7 @@ test('a draft with a file is there again after Rewind, Branch and Ask aside, als
     await expect(page.locator('#composer-form')).toContainText('notes.txt');
   };
   const ask = async (item: string, kind: 'Rewind' | 'Branch') => {
-    await conversation(page).getByRole('button', { name: 'Turn actions' }).click();
+    await conversation(page).getByRole('button', { name: 'Actions for this turn' }).click();
     await page.getByRole('menuitem', { name: item }).click();
     await expect(ownForm(page, kind)).toBeVisible();
   };

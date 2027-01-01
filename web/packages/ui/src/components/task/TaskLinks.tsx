@@ -9,7 +9,7 @@ import { ArtifactsRevisionContext, PreviewContext, ScrollerContext, TempRootCont
 import { FileReferencesProvider } from '../FileReferences';
 import { GitLabItemsContext, type GitLabItems } from '../GitLabStrip';
 import { SubagentScope } from '../Subagents';
-import { SessionContext, WorkdirContext, useApp } from '../common';
+import { SessionContext, TextRules, WorkdirContext, useApp } from '../common';
 import type { WorkColumnPlace } from '../workColumn/useWorkColumn';
 import type { ThreadPanelControl } from './useThreadPanel';
 import type { TaskHistory } from './useTaskHistory';
@@ -89,7 +89,9 @@ export function TaskLinks({
                     onOpen={openPage}
                   >
                     <GitLabItemsContext.Provider value={gitlabItems}>
-                      <ViewerPlace>{children}</ViewerPlace>
+                      <ViewerPlace>
+                        <TextRules>{children}</TextRules>
+                      </ViewerPlace>
                     </GitLabItemsContext.Provider>
                   </SubagentScope>
                 </TempRootContext.Provider>

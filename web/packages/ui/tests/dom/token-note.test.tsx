@@ -5,6 +5,7 @@ import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { api, type PlanReview } from '../../src/api';
 import { COMPOSER_FORM } from '../../src/components/composer/shared';
 import * as data from '../../src/mock/data';
+import { actionsOf } from './details';
 import { composer, fill, findNewThread, openTask, renderApp, type User } from './render';
 
 afterEach(() => vi.restoreAllMocks());
@@ -184,11 +185,8 @@ describe('a thread', () => {
     });
     const resend = vi.spyOn(api, 'resend').mockRejectedValue(new TypeError('Failed to fetch'));
     const { user } = await openTask('t3');
-    await user.click(
-      within(document.querySelector<HTMLElement>('[data-history-anchor="i5"]')!).getByRole('button', {
-        name: 'Edit message',
-      }),
-    );
+    const menu = await actionsOf(document.querySelector('.nd-talk-user[data-id="i5"]')!);
+    await user.click(menu.getByRole('menuitem', { name: 'Edit message' }));
     await waitFor(() => expect(composer().value).toBe(TEXT));
     await waitFor(() => expect(button('Send anyway').disabled).toBe(false));
     await trySending(user, /^Rewind 1 message, then send\. /);

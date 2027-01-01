@@ -10,6 +10,7 @@ import {
   newThread,
   openHome,
   openPlaces,
+  openTurnMenu,
   panel,
   placeButton,
   send,
@@ -218,14 +219,24 @@ export const commit = (message: string, ...files: string[]) =>
 
 /**
  * Waits until uam has read the native captures of the `index`th turn with
- * changes: its files button then opens the turn's reader. uam reads them once
- * the CLI is idle, retrying for a while; a prompt sent before that leaves them
- * unknown for good, and a rewind sent before then can find the CLI busy.
+ * changes: the menu of that turn then opens the list of its files. uam reads
+ * them once the CLI is idle, retrying for a while; a prompt sent before that
+ * leaves them unknown for good, and a rewind sent before then can find the CLI busy.
  */
 export async function capturedTurn(page: Page, index: number) {
-  await expect(
-    conversation(page)
-      .getByRole('button', { name: /^\d+ files?\b.*added/ })
-      .nth(index),
-  ).toHaveAttribute('aria-haspopup', 'dialog', { timeout: 45_000 });
+  const line = conversation(page)
+    .locator('.nd-talk-turn')
+    .filter({ has: page.locator('[data-do="files"]') })
+    .nth(index);
+  const reader = page.getByRole('dialog', { name: 'This turn’s changes', exact: true });
+  await expect(async () => {
+    try {
+      await openTurnMenu(line);
+      await page.getByRole('menuitem', { name: "This turn's changes", exact: true }).press('Enter', { timeout: 1000 });
+      await expect(reader.getByRole('listitem').first()).toBeVisible({ timeout: 2000 });
+    } finally {
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('menu').or(reader)).toHaveCount(0);
+    }
+  }).toPass({ timeout: 45_000 });
 }

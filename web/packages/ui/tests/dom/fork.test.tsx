@@ -2,6 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { api, ApiError } from '../../src/api';
 import * as data from '../../src/mock/data';
+import { actionsOf, firstLine } from './details';
 import { composer, openTask, pickOption } from './render';
 
 function fixture() {
@@ -37,8 +38,7 @@ describe('native task branching', () => {
     fixture();
     const fork = vi.spyOn(api, 'fork');
     const { user, mock } = await openTask('t3');
-    const trigger = screen.getAllByRole('button', { name: 'Turn actions' })[0];
-    await user.click(trigger);
+    await actionsOf(firstLine());
     await user.click(await screen.findByRole('menuitem', { name: 'Branch from here' }));
     const form = await branchForm();
     // On the message field: no window over the page.
@@ -46,12 +46,12 @@ describe('native task branching', () => {
     expect(screen.getByRole('region', { name: 'Conversation' }).hasAttribute('inert')).toBe(false);
     expect(form.getByText(/same project and files/)).toBeTruthy();
     // Nothing of the conversation goes away.
-    expect(document.querySelector('[data-cut]')).toBeNull();
+    expect(document.querySelector('[data-id="cut:here"]')).toBeNull();
     await user.click(form.getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('form', { name: /^Branch: / })).toBeNull());
     expect(fork).not.toHaveBeenCalled();
     expect(mock.received.filter((r) => r.route === 'prompt')).toHaveLength(0);
-    await waitFor(() => expect(document.activeElement).toBe(trigger));
+    await waitFor(() => expect(firstLine().contains(document.activeElement)).toBe(true));
   });
 
   test('branches the selected prefix once and keeps the source draft', async () => {
@@ -59,8 +59,7 @@ describe('native task branching', () => {
     const fork = vi.spyOn(api, 'fork').mockImplementation(async () => forked());
     const { user, mock } = await openTask(source.id);
     await user.type(composer(), 'Draft stays on the source');
-    const trigger = screen.getAllByRole('button', { name: 'Turn actions' })[0];
-    await user.click(trigger);
+    await actionsOf(firstLine());
     await user.click(await screen.findByRole('menuitem', { name: 'Branch from here' }));
     const form = await branchForm();
     await user.click(form.getByRole('button', { name: 'Branch thread' }));
@@ -114,7 +113,7 @@ describe('native task branching', () => {
       .mockRejectedValueOnce(new Error('Connection lost'))
       .mockImplementationOnce(async () => forked());
     const { user } = await openTask('t3');
-    await user.click(screen.getAllByRole('button', { name: 'Turn actions' })[0]);
+    await actionsOf(firstLine());
     await user.click(await screen.findByRole('menuitem', { name: 'Branch from here' }));
     const form = await branchForm();
     await pickOption(user, form.getByRole('combobox', { name: 'Model' }), 'Default');
@@ -134,7 +133,7 @@ describe('native task branching', () => {
       .spyOn(api, 'fork')
       .mockRejectedValue(new ApiError(409, 'Branch outcome is unknown', { code: 'fork_uncertain' }));
     const { user } = await openTask('t3');
-    await user.click(screen.getAllByRole('button', { name: 'Turn actions' })[0]);
+    await actionsOf(firstLine());
     await user.click(await screen.findByRole('menuitem', { name: 'Branch from here' }));
     const form = await branchForm();
     await user.click(form.getByRole('button', { name: 'Branch thread' }));
@@ -157,7 +156,7 @@ describe('native task branching', () => {
       .mockRejectedValueOnce(new Error('Connection lost'))
       .mockResolvedValueOnce(undefined);
     const { user } = await openTask('t3');
-    await user.click(screen.getAllByRole('button', { name: 'Turn actions' })[0]);
+    await actionsOf(firstLine());
     await user.click(await screen.findByRole('menuitem', { name: 'Branch from here' }));
     const form = await branchForm();
     expect(form.queryByRole('button', { name: 'Dismiss' })).toBeNull();
@@ -183,7 +182,7 @@ describe('native task branching', () => {
       .mockImplementationOnce(async () => forked());
     const dismiss = vi.spyOn(api, 'dismissFork');
     const { user } = await openTask('t3');
-    await user.click(screen.getAllByRole('button', { name: 'Turn actions' })[0]);
+    await actionsOf(firstLine());
     await user.click(await screen.findByRole('menuitem', { name: 'Branch from here' }));
     const form = await branchForm();
     await user.click(form.getByRole('button', { name: 'Branch thread' }));

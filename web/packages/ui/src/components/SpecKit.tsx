@@ -1,11 +1,10 @@
 import { ArrowRight, FileText, ListTree, X } from 'lucide-react';
-import { memo, useState, type ReactNode } from 'react';
+import { memo, type ReactNode } from 'react';
 import { Code, Progress, Row, Separator } from '@nodaic/ui';
 import type { SpecFeature, SpecKitChoice } from '../api';
 import { INSTALL_SPECIFY, SPEC_KIT_CHOICES, SPEC_KIT_SENTENCE } from '../lib/specKit';
 import { Button } from './ui/button';
 import { Segmented } from './ui/segmented';
-import { cn } from '../lib/cn';
 import { Head, ROW, SECTION } from './workColumn/parts';
 
 /** Spec Kit's line on top of the message box. On a phone the sentence, then the choice, go below the name. */
@@ -138,24 +137,3 @@ export const SpecSection = memo(function SpecSection({
     </section>
   );
 });
-
-/** The part that the service added to a message, folded to one quiet line. */
-export function SpecKitNote({ added, choice }: Readonly<{ added: string; choice: SpecKitChoice }>) {
-  const [open, setOpen] = useState(false);
-  return (
-    <div className="flex flex-col">
-      <Row
-        size="tiny"
-        look="quiet"
-        className={cn(ROW, 'w-fit max-w-full')}
-        expanded={open}
-        onExpandedChange={setOpen}
-        foldPlace="end"
-        mark={<ListTree aria-hidden="true" className="size-3.5" />}
-      >
-        Spec Kit: {choice === 'all' ? 'all steps' : 'stop after the tasks'}
-      </Row>
-      {open && <p className="pt-1 text-caption whitespace-pre-wrap text-muted">{added}</p>}
-    </div>
-  );
-}

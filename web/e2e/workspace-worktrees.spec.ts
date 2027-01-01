@@ -3,6 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { type Page } from '@playwright/test';
 import {
+  turnsWithActions,
+  openTurnMenu,
   conversation,
   expect,
   freshPointer,
@@ -375,7 +377,7 @@ test('Branch from here on a worktree Thread makes a new worktree on a new branch
   // Branching while uam still reads the finished turn is refused ("the thread changed while reading its record").
   await capturedTurn(page, 0);
 
-  await conv.getByRole('button', { name: 'Turn actions' }).first().click();
+  await openTurnMenu(turnsWithActions(page).first());
   await page.getByRole('menuitem', { name: 'Branch from here' }).click();
   await pressForm(ownForm(page, 'Branch'), 'Branch thread');
   await expect(page).not.toHaveURL(url);

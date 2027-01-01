@@ -4,9 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test, vi } from 'vitest';
 import { api } from '../../src/api';
 import { Markdown } from '../../src/components/common';
-import { GitLabItemsContext } from '../../src/components/GitLabStrip';
-import type { GitLabOrigin } from '../../src/lib/gitlabRefs';
-import { withMouse } from './render';
+import { InThread, withMouse } from './render';
 
 const S = 'https://gitlab.example.com';
 const own = { host: 'gitlab.example.com', path: 'shop/web/checkout', web_url: `${S}/shop/web/checkout` };
@@ -17,23 +15,16 @@ const SHA = '8c41d2e7aa'.padEnd(40, '0');
 afterEach(() => vi.restoreAllMocks());
 
 /** The links of a reply: [words, address], with "plain" for one without GitLab's mark. */
-function links(text: string, origin: GitLabOrigin = own) {
+function links(text: string, origin = own) {
   const { container, unmount } = render(
-    <GitLabItemsContext.Provider
-      value={{
-        sessionId: 'thread',
-        origin,
-        state: { supported: true, auto_investigate: false, can_investigate: false },
-        update: vi.fn(),
-      }}
-    >
+    <InThread origin={origin}>
       <Markdown text={text} />
-    </GitLabItemsContext.Provider>,
+    </InThread>,
   );
   const found = [...container.querySelectorAll('a')].map((a) => [
     a.textContent,
     a.getAttribute('href'),
-    ...(a.hasAttribute('data-gitlab-link') ? [] : ['plain']),
+    ...(a.querySelector('svg') ? [] : ['plain']),
   ]);
   unmount();
   return found;
@@ -44,7 +35,7 @@ test.each<[string, string, string[][]]>([
   ['merge request', `${P}/merge_requests/12`, [['MR !12', `${P}/merge_requests/12`]]],
   ['to a comment', `See ${P}/issues/57#note_1.`, [['issue #57', `${P}/issues/57#note_1`]]],
   ['with a query', `${P}/work_items/57?tab=x`, [['Issue #57', `${P}/work_items/57?tab=x`]]],
-  ['pipeline', `(${P}/pipelines/5)`, [['pipeline #5', `${P}/pipelines/5`]]],
+  ['pipeline', `It runs (${P}/pipelines/5)`, [['pipeline #5', `${P}/pipelines/5`]]],
   ['job with a line', `${P}/jobs/7#L12`, [['Job #7', `${P}/jobs/7#L12`]]],
   ['older address', `${S}/shop/web/checkout/issues/57`, [['Issue #57', `${S}/shop/web/checkout/issues/57`]]],
   [
@@ -61,7 +52,7 @@ test.each<[string, string, string[][]]>([
   ['page of a merge request', `[diff](${P}/merge_requests/12/diffs)`, [['diff', `${P}/merge_requests/12/diffs`]]],
   // Addresses in another project of the same GitLab.
   ['other merge request', `${W}/merge_requests/12`, [['MR shop/warehouse!12', `${W}/merge_requests/12`]]],
-  ['noun before another', `the issue ${W}/issues/57 is open`, [['issue shop/warehouse#57', `${W}/issues/57`]]],
+  ['noun before another', `the issue ${W}/issues/57 is open`, [['shop/warehouse#57', `${W}/issues/57`]]],
   // Addresses elsewhere.
   [
     'another host',
@@ -201,16 +192,9 @@ test('a GitLab with a port, in clear and below a folder keeps all of it', () => 
 
 test('a picture that links to GitLab stays a picture, in that link alone', () => {
   const { container } = render(
-    <GitLabItemsContext.Provider
-      value={{
-        sessionId: 'thread',
-        origin: own,
-        state: { supported: true, auto_investigate: false, can_investigate: false },
-        update: vi.fn(),
-      }}
-    >
+    <InThread origin={own}>
       <Markdown text={`[![build](${P}/badges/main/pipeline.svg)](${P}/pipelines/5)`} />
-    </GitLabItemsContext.Provider>,
+    </InThread>,
   );
   expect([...container.querySelectorAll('a')].map((a) => a.getAttribute('href'))).toEqual([`${P}/pipelines/5`]);
   expect(container.querySelector('a img')?.getAttribute('alt')).toBe('build');
@@ -218,16 +202,9 @@ test('a picture that links to GitLab stays a picture, in that link alone', () =>
 
 const item = (text: string) =>
   render(
-    <GitLabItemsContext.Provider
-      value={{
-        sessionId: 'thread',
-        origin: own,
-        state: { supported: true, auto_investigate: false, can_investigate: false },
-        update: vi.fn(),
-      }}
-    >
+    <InThread origin={own}>
       <Markdown text={text} />
-    </GitLabItemsContext.Provider>,
+    </InThread>,
   );
 
 test('GitLab is asked for the state of an item when somebody points at its link, not before', async () => {

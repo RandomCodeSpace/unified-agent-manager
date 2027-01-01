@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {
+  stepCalled,
   closePanel,
   conversation,
   expect,
@@ -12,6 +13,7 @@ import {
   test,
   threadState,
 } from './harness';
+import { bring } from './transcript-helpers';
 
 test('a published site opens from its card, republishing adds a version, and the tab Files lists and deletes versions', async ({
   page,
@@ -54,16 +56,14 @@ test('a published site opens from its card, republishing adds a version, and the
   await expect(threadState(page, 'Finished')).toBeVisible();
   const receipt = conv.getByText('Published the site.');
   await expect(receipt).toHaveCount(0);
-  const activity = conv.getByRole('button', { name: /this turn's details$/ });
-  await expect(conv.locator('[data-uam-tool="uam_publish"]')).toHaveCount(0);
+  const activity = conv.locator('.nd-talk-open');
+  const step = stepCalled(page, /Publish site/);
+  await expect(step).toHaveCount(0);
   await activity.click();
   await expect(receipt).toBeVisible();
   // The call is in Activity. Its published page stays in the conversation.
-  const step = conv.locator('[data-uam-tool="uam_publish"]');
   await expect(step).toHaveCount(1);
   await expect(step.locator('svg [data-arrow]')).toHaveCount(1);
-  await expect(step).toHaveText('UAM Publish');
-  await expect(step).toHaveAttribute('title', 'uam_publish');
   await activity.click();
   await expect(cards.first().getByText('version 1', { exact: true })).toBeVisible();
   const inline = cards.first().locator('iframe');
@@ -183,7 +183,7 @@ test('a published module page runs in the preview: its imports, JSON and CSS are
     '@font-face { font-family: Published; src: url(face.woff2) format("woff2") }\n',
   );
   fs.copyFileSync(
-    path.join(import.meta.dirname, '..', 'node_modules', 'katex', 'dist', 'fonts', 'KaTeX_Main-Regular.woff2'),
+    path.join(import.meta.dirname, '../node_modules/@nodaic/ui/dist/fonts/figtree-latin-wght-normal.woff2'),
     path.join(site, 'face.woff2'),
   );
   model.toolRound(
@@ -256,10 +256,11 @@ test('the card has its height from the first draw, the wheel over the page scrol
   const waiting = conv.locator('[aria-busy="true"]').filter({
     has: page.locator('[aria-busy="true"]').filter({ hasText: 'Loading the page…' }),
   });
+  await bring(page, waiting);
   await expect(waiting).toHaveCount(3);
   await expect.poll(async () => (await waiting.last().boundingBox())?.height).toBe(reserved);
   list.open();
-  await card('Long page').scrollIntoViewIfNeeded();
+  await bring(page, card('Long page'));
   await expect(card('Long page').locator('iframe')).toBeAttached();
   expect(await height('Long page')).toBe(reserved);
   pages.open();
@@ -284,7 +285,7 @@ test('the card has its height from the first draw, the wheel over the page scrol
 
   // A press on the page opens it, also where the page has a button of its own.
   const preview = panelShows(page, 'Files', 'Long page');
-  await card('Long page').scrollIntoViewIfNeeded();
+  await bring(page, card('Long page'));
   const button = (await long.getByRole('button', { name: 'Press' }).boundingBox())!;
   await page.mouse.click(button.x + 5, button.y + 5);
   await expect(preview.locator('iframe').contentFrame().getByRole('heading', { name: 'Long page' })).toBeVisible();
@@ -301,7 +302,7 @@ test('the card has its height from the first draw, the wheel over the page scrol
   await closePanel(page);
 
   // A short page has no fade. Its card gets the page's height when it is drawn the next time, not while it is read.
-  await card('Short page').scrollIntoViewIfNeeded();
+  await bring(page, card('Short page'));
   await expect(
     card('Short page').locator('iframe').contentFrame().getByRole('heading', { name: 'Short page' }),
   ).toBeVisible();
@@ -309,6 +310,7 @@ test('the card has its height from the first draw, the wheel over the page scrol
   expect(await height('Short page')).toBe(reserved);
   list = gate();
   await page.reload();
+  await bring(page, waiting);
   await expect(waiting).toHaveCount(3);
   const places = () => waiting.evaluateAll((all) => all.map((el) => el.parentElement!.getBoundingClientRect().height));
   await expect.poll(async () => (await places()).filter((_, i) => i !== 1)).toEqual([frame, reserved]);
@@ -316,7 +318,7 @@ test('the card has its height from the first draw, the wheel over the page scrol
   list.open();
   await expect(card('Short page')).toBeAttached();
   expect(await height('Short page')).toBe(short);
-  await card('Short page').scrollIntoViewIfNeeded();
+  await bring(page, card('Short page'));
   await expect(
     card('Short page').locator('iframe').contentFrame().getByRole('heading', { name: 'Short page' }),
   ).toBeVisible();
@@ -325,7 +327,7 @@ test('the card has its height from the first draw, the wheel over the page scrol
 
   // On a phone the card is lower and as wide as the text.
   await page.setViewportSize({ width: 390, height: 844 });
-  await card('Long page').scrollIntoViewIfNeeded();
+  await bring(page, card('Long page'));
   expect(await height('Long page')).toBe(frame + 280);
   expect(await scroller.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
   // In forced colours the card has an edge, and the fade does not hide text.
@@ -342,7 +344,7 @@ test('the card has its height from the first draw, the wheel over the page scrol
   });
   await page.route(/\/artifacts\/[^/]+\/v\/\d+\//, (route) => route.abort());
   await page.reload();
-  await card('Short page').scrollIntoViewIfNeeded();
+  await bring(page, card('Short page'));
   await expect(card('Short page').getByRole('button', { name: 'Try again' })).toBeInViewport({ ratio: 1 });
 });
 
@@ -448,6 +450,10 @@ test('a page in its card rests before it is seen, plays when it is seen and at a
   // Its place comes near the reader and stays out of view: it comes to rest there.
   const scroller = page.getByRole('region', { name: 'Conversation' });
   await expect(async () => {
+    await scroller.evaluate((el) => (el.scrollTop -= 100));
+    expect(await card.count()).toBe(1);
+  }).toPass({ intervals: [50] });
+  await expect(async () => {
     const [top, box] = [(await scroller.boundingBox())!.y, (await card.boundingBox())!];
     await scroller.evaluate((el, by) => (el.scrollTop += by), box.y + box.height - top + 200);
     await expect(card.locator('iframe')).toBeAttached({ timeout: 500 });
@@ -456,14 +462,14 @@ test('a page in its card rests before it is seen, plays when it is seen and at a
   await expect.poll(state).toBe(RESTS);
   // When it is seen it plays for 3 s, with what it had no time to draw.
   const unseen = await read('#ticks');
-  await card.scrollIntoViewIfNeeded();
+  await bring(page, card);
   await expect.poll(state).toBe(PLAYS);
   await expect.poll(() => read('#drawn')).toBe(1);
   await expect.poll(state).toBe(RESTS);
   expect((await read('#ticks')) - unseen).toBeGreaterThan(20);
   // At another width it draws again, moves for as long, and rests.
   await page.setViewportSize({ width: 700, height: 900 });
-  await card.scrollIntoViewIfNeeded();
+  await bring(page, card);
   await expect.poll(state).toBe(PLAYS);
   await expect.poll(() => read('#drawn')).toBeGreaterThan(1);
   await expect.poll(state).toBe(RESTS);
@@ -471,7 +477,7 @@ test('a page in its card rests before it is seen, plays when it is seen and at a
   // A file that never comes keeps the load event back, and the page comes to rest without it.
   hold = true;
   await page.reload();
-  await card.scrollIntoViewIfNeeded();
+  await bring(page, card);
   await expect.poll(() => read('#drawn')).toBeGreaterThan(0);
   await expect.poll(state, { timeout: 30_000 }).toBe(RESTS);
   await expect(card.getByRole('alert')).toHaveCount(0);

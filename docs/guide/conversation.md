@@ -386,8 +386,8 @@ sends the failures back to the agent. It works only in Threads in **Allow all**.
 **Use it only for Projects you trust.** The check runs as your user without
 approval, also scripts that the agent just changed.
 
-A check can run for ten minutes. Its result is in the details of the turn; select
-the check step to read a part of its output. When the check still fails and UAM does not send it
+A check can run for ten minutes. Its result is a step in the details of the turn: open
+the step to read a part of its output. When the check still fails and UAM does not send it
 back again, the conversation says so. A failure can start a turn that costs credits, at
 most twice for each message you send. Then it waits for you. UAM runs no check when the
 turn failed or stopped, when a message waits, or when the budget is reached. A new

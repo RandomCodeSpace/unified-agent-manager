@@ -1,18 +1,18 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { useRef } from 'react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { ApiContext } from '../../src/ApiContext';
 import { api, type Item, type Reference } from '../../src/api';
-import { MdCite, ReferenceProse } from '../../src/components/ReferenceCite';
-import { useReferenceLedger } from '../../src/components/References';
+import { SessionContext, TextRules } from '../../src/components/common';
+import { openDetails } from './details';
+import { Talk } from './talk';
 
 afterEach(() => vi.restoreAllMocks());
 
 const reply = {
   id: 'r2',
   kind: 'assistant',
-  text: 'Issues 4 and 6 are open; 5 is closed. Issue 31 and #1 too.',
+  text: 'Issues 4, 5 and 6: 5 is closed. Issue 31 and #1 too, not `issue 4` or [issue 6](https://example.com/6).',
   time: '2026-11-22T10:00:00Z',
 } as Item;
 const REFS: Reference[] = [
@@ -51,42 +51,59 @@ const REFS: Reference[] = [
   },
 ] as Reference[];
 
-function SignOff({ sessionId }: Readonly<{ sessionId: string }>) {
-  const anchor = useRef<HTMLSpanElement>(null);
-  const ledger = useReferenceLedger({ id: 'turn-r2', sessionId, reply, end: '2026-11-22T10:00:05Z', anchor });
-  return (
-    <div>
-      <ReferenceProse sessionId={sessionId} reply={reply}>
-        <MdCite data-reference="1">5</MdCite>
-      </ReferenceProse>
-      <span ref={anchor}>
-        {ledger.summary && (
-          <button type="button" aria-expanded={ledger.open} aria-controls={ledger.listId} onClick={ledger.toggle}>
-            {ledger.summary}
-          </button>
-        )}
-      </span>
-      {ledger.list}
-    </div>
-  );
-}
-
 function draw(sessionId: string, refs: Reference[] | Error) {
   const spy = vi.spyOn(api, 'references');
   if (refs instanceof Error) spy.mockRejectedValue(refs);
   else spy.mockResolvedValue({ references: refs });
   render(
     <ApiContext.Provider value={api}>
-      <SignOff sessionId={sessionId} />
+      <SessionContext value={sessionId}>
+        <TextRules>
+          <Talk
+            sessionId={sessionId}
+            workdir="/w"
+            items={[{ id: 'u2', kind: 'user', text: 'What is open?', time: '2026-11-22T09:59:00Z' }, reply]}
+            turnTimings={[
+              {
+                id: 't2',
+                user_item_id: 'u2',
+                started_at: '2026-11-22T09:59:00Z',
+                ended_at: '2026-11-22T10:00:05Z',
+                state: 'completed',
+              },
+            ]}
+            interactions={[]}
+            subagents={[]}
+            live={false}
+            working={false}
+          />
+        </TextRules>
+      </SessionContext>
     </ApiContext.Provider>,
   );
   return spy;
 }
+/** The marks of the cited numbers in the words of the reply. */
+const cites = () => [
+  ...document.querySelectorAll<HTMLElement>('.nd-talk-words [role="button"], .nd-talk-words button'),
+];
+const cite = (name: string) =>
+  vi.waitFor(() => {
+    const mark = cites().find((one) => one.textContent === name);
+    expect(mark).toBeTruthy();
+    return mark!;
+  });
+/** The button that counts them, in the details of the turn. */
+const count = () => screen.findByRole('button', { name: /^5 references/ });
 
 test('the ledger counts the cited items by recorded state and lists each with what the Thread defined', async () => {
   const spy = draw('task-ledger', REFS);
-  const summary = await screen.findByRole('button', { name: '5 references · 2 open · 1 closed · 2 unknown' });
-  expect(spy).toHaveBeenCalledWith('task-ledger', 'r2', expect.any(AbortSignal));
+  await cite('4');
+  openDetails();
+  const summary = await screen.findByRole('button', {
+    name: '5 references, 2 open, 1 closed, 2 unknown. Show the references this reply cites',
+  });
+  expect(spy).toHaveBeenCalledWith('task-ledger', 'r2');
   expect(summary.getAttribute('aria-expanded')).toBe('false');
   await userEvent.click(summary);
   expect(summary.getAttribute('aria-expanded')).toBe('true');
@@ -110,28 +127,31 @@ test('the ledger counts the cited items by recorded state and lists each with wh
   expect(within(rows[4]).getByRole('list', { name: 'Matches for #1' })).toBeTruthy();
 });
 
-test('a cited number in the prose opens the ledger', async () => {
+test('a cited number in the words is a mark, but not in code or in a link, and it opens the ledger on its row', async () => {
   draw('task-prose', REFS);
-  const cite = await screen.findByRole('button', { name: "#5: Crash on save. Show in this reply's references" });
-  const summary = screen.getByRole('button', { name: /^5 references/ });
-  expect(summary.getAttribute('aria-expanded')).toBe('false');
-  await userEvent.click(cite);
-  expect(summary.getAttribute('aria-expanded')).toBe('true');
-  expect(screen.getByRole('list', { name: 'References this reply cites' })).toBeTruthy();
+  const mark = await cite('5');
+  expect(cites().map((one) => one.textContent)).toEqual(['4', '5', '6', '31', '#1']);
+  expect(screen.queryByRole('list', { name: 'References this reply cites' })).toBeNull();
+  await userEvent.click(mark);
+  expect((await count()).getAttribute('aria-expanded')).toBe('true');
+  const list = await screen.findByRole('list', { name: 'References this reply cites' });
+  expect(list.children[1].hasAttribute('data-nd-flash')).toBe(true);
 });
 
 test("a cited number's definition is a tip on keyboard focus, not a native title", async () => {
   draw('task-cite-tip', REFS);
-  const cite = await screen.findByRole('button', { name: "#5: Crash on save. Show in this reply's references" });
-  expect(cite.hasAttribute('title')).toBe(false);
+  const mark = await cite('5');
+  expect(mark.hasAttribute('title')).toBe(false);
+  cites()[0].focus();
   await userEvent.tab();
-  expect(document.activeElement).toBe(cite);
+  expect(document.activeElement).toBe(mark);
   expect((await screen.findByRole('tooltip')).textContent).toBe('Crash on save');
 });
 
 test('a failed read shows no ledger and the number stays text', async () => {
   const spy = draw('task-failed', new Error('offline'));
   await vi.waitFor(() => expect(spy).toHaveBeenCalled());
+  openDetails();
   expect(screen.queryByRole('button', { name: /references/ })).toBeNull();
-  expect(screen.getByText('5').tagName).not.toBe('BUTTON');
+  expect(cites()).toEqual([]);
 });

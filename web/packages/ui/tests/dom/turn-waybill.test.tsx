@@ -2,7 +2,8 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, test } from 'vitest';
 import type { Item, TurnTiming } from '../../src/api';
-import { Transcript } from '../../src/components/Transcript';
+import { lineOf } from './details';
+import { Talk } from './talk';
 
 const at = (s: number) => `2026-10-09T12:00:${String(s).padStart(2, '0')}Z`;
 const items: Item[] = [
@@ -41,7 +42,7 @@ const flash: TurnTiming = {
 
 const show = (timing: TurnTiming, ...followUps: TurnTiming[]) =>
   render(
-    <Transcript
+    <Talk
       sessionId="task"
       items={items}
       turnTimings={[timing, ...followUps]}
@@ -63,11 +64,10 @@ test("the end line's time opens the turn's details, which hold its waybill; noth
   const user = userEvent.setup();
   show(luna);
   // The line says the time alone, without "Took"; the owner's wait is in the details' time split.
-  const button = screen.getByRole('button', { name: /^48s ?\. Show this turn's details$/ });
+  const button = screen.getByRole('button', { name: /^48s\s*, details of this turn$/ });
   expect(button.getAttribute('aria-expanded')).toBe('false');
-  expect(button.closest('[data-history-anchor^="turn-head-"]')).toBeTruthy();
   // The line is the turn's last row, under the reply, not inside it.
-  expect(button.closest('[data-history-anchor="answer"]')).toBeNull();
+  expect(lineOf(screen.getByText('Fixed.'))!.contains(button)).toBe(true);
   expect(screen.queryByLabelText("This turn's waybill")).toBeNull();
   await user.click(button);
   expect(button.getAttribute('aria-expanded')).toBe('true');
@@ -79,7 +79,7 @@ test("the end line's time opens the turn's details, which hold its waybill; noth
 test('a priced turn opens and closes by keyboard: weight, carrier, postage with its premium multiplier sum, route with paused time', async () => {
   const user = userEvent.setup();
   show(luna);
-  const button = screen.getByRole('button', { name: /^48s ?\. (?:Show|Hide) this turn's details$/ });
+  const button = screen.getByRole('button', { name: /^48s\s*, details of this turn$/ });
   button.focus();
   await user.keyboard('{Enter}');
   expect(sections(await waybill())).toEqual({
@@ -97,7 +97,7 @@ test('a priced turn opens and closes by keyboard: weight, carrier, postage with 
 test('a turn without credits reads Unpriced, with no premium line and no paused time', async () => {
   const user = userEvent.setup();
   show(flash);
-  await user.click(screen.getByRole('button', { name: /^6s ?\. (?:Show|Hide) this turn's details$/ }));
+  await user.click(screen.getByRole('button', { name: /^6s\s*, details of this turn$/ }));
   const list = await waybill();
   const read = sections(list);
   expect(read.Cost).toBe('Unpriced · the provider reported no cost for this turn');
@@ -108,7 +108,7 @@ test('a turn without credits reads Unpriced, with no premium line and no paused 
 test('credits with no premium cost show no premium line', async () => {
   const user = userEvent.setup();
   show({ ...luna, premium_cost: 0 });
-  await user.click(screen.getByRole('button', { name: /^48s ?\. (?:Show|Hide) this turn's details$/ }));
+  await user.click(screen.getByRole('button', { name: /^48s\s*, details of this turn$/ }));
   expect(sections(await waybill()).Cost).toBe('0.42 AI credits');
 });
 
@@ -124,6 +124,6 @@ test('a background result the provider delivered in a turn of its own counts tow
     generation_ms: 1800,
     output_tokens: 86,
   });
-  await user.click(screen.getByRole('button', { name: /^53s ?\. Show this turn's details$/ }));
+  await user.click(screen.getByRole('button', { name: /^53s\s*, details of this turn$/ }));
   expect(sections(await waybill()).Steps).toBe('5 model calls · 33s generating · 6s paused');
 });

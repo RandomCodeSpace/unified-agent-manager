@@ -190,12 +190,13 @@ export const ownForm = (page: Page, kind: 'Rewind' | 'Edit' | 'Branch' | 'Ask as
 export async function pressForm(form: Locator, name: string | RegExp, role: 'button' | 'radio' = 'button') {
   const early = form.getByText('This question is new. Press again to answer it.');
   const control = form.getByRole(role, { name, exact: true });
+  // Sending a guide takes its button away. The question and its earlier notice can both stay.
   let again = true;
   while (again) {
     await control.click();
     again = await Promise.race([
       early.waitFor({ timeout: 1000 }).then(
-        () => true,
+        () => control.isVisible(),
         () => false,
       ),
       // The form is gone: the press was taken.

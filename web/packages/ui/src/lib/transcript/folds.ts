@@ -1,7 +1,7 @@
 // What of a turn goes into its details once it ended: the agent's short remarks, the answer to another Thread, a visual's
 // caption, and a failure that a later try made good. And the turn itself, as its block is told of it.
 import type { Item, Subagent, TurnPeer, TurnTiming } from '../../api';
-import { plainWords, proseOnly } from '../richMarkdown.ts';
+import { plainWords, proseOnly } from '../markdown.ts';
 import { sameData, sameProps, type SameRules } from '../sameProps.ts';
 import type { TurnRecord } from './blocks.ts';
 import type { Entry } from './interactions.ts';
@@ -171,7 +171,13 @@ export function kept<Told extends { turn: BlockTurn }, Out>(of: (told: Told) => 
     if (!first) return of(told);
     const by = first.item ?? first.interaction;
     const held = made.get(by);
-    const rules = { turn: sameTurn, folded: sameList, peers: samePeers([told.turn]) };
+    const rules = {
+      turn: sameTurn,
+      folded: sameList,
+      peers: samePeers([told.turn]),
+      subagentOf: (a: (item: Item) => unknown, b: (item: Item) => unknown) =>
+        a === b || told.turn.entries.every(({ item }) => !item || a(item) === b(item)),
+    };
     if (held && sameProps(held.told, told, rules as SameRules<Told>)) return held.out;
     const out = of(told);
     made.set(by, { told, out });

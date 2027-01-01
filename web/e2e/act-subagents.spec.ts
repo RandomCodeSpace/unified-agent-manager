@@ -15,6 +15,8 @@ import {
   liveLine,
   stepsSoFar,
   request,
+  stepCalled,
+  countsOf,
 } from './harness';
 import {
   agentRow,
@@ -203,11 +205,7 @@ test('stopping a subagent ends its running tool call, and the Thread is finished
   // Its live line opens the steps so far, the running call among them; closed again, the end line opens the same list.
   const live = stepsSoFar(page);
   await live.click();
-  await expect(
-    liveLine(page)
-      .getByRole('list', { name: 'Steps' })
-      .getByRole('button', { name: /Running sleep 90\b/ }),
-  ).toBeVisible();
+  await expect(stepCalled(page, /Running\s*sleep 90\b/)).toBeVisible();
   await live.click();
   await expect(live).toHaveAttribute('aria-expanded', 'false');
   await threadState(page, 'Running').getByRole('button', { name: 'Stop subagent Run napper' }).click();
@@ -218,11 +216,9 @@ test('stopping a subagent ends its running tool call, and the Thread is finished
   // The call it was in ends with it: no step is left running, long before the sleep would end.
   await expect(threadState(page, 'Stopped')).toBeVisible();
   await expect(transcript.getByRole('region', { name: 'Result' })).toContainText('Stopped by you.');
-  await transcript.getByRole('button', { name: /this turn's details$/ }).click();
-  await expect(transcript.getByRole('button', { name: /sleep 90 .*No result(?: auto-approved)?/ })).toBeVisible();
-  await expect(
-    transcript.getByRole('list', { name: 'Steps' }).getByRole('button', { name: /\bRunning\b/ }),
-  ).toHaveCount(0);
+  await transcript.locator('.nd-talk-open').click();
+  await expect(stepCalled(page, /sleep 90/)).toContainText('no result');
+  await expect(stepCalled(page, /\bRunning\b/)).toHaveCount(0);
 
   // The turn that started it had ended, and Copilot starts none for a subagent the owner stopped.
   await page.goBack();
@@ -407,7 +403,7 @@ test("a message to a subagent that is gone is a failed step in the turn's detail
   await expect(conv.getByText('I told it.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
   await toggleDetails(turnDetails(page));
-  await expect(conv.getByText('1 failed', { exact: true })).toBeVisible();
+  await expect(countsOf(page)).toContainText('1 failed');
 });
 
 test('Stop while a background subagent waits on permission finishes the Thread without a reload', async ({
