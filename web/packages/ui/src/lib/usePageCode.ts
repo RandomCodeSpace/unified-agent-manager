@@ -5,10 +5,10 @@ import type { useThreadDialogs } from '../components/app/ThreadDialogs';
 import { usePage } from './page';
 import { hashNewTask } from './useHashRoute';
 import { codeHere, useDropWaiting, useThreadViews } from './useThreadViews';
-import { agentOf, type ViewState } from './useViewState';
+import { agentOf, projectOf, type ViewState } from './useViewState';
 
 export function usePageCode({
-  view: { newTask, agentView, settingsOpen, routinesFor, projectPage },
+  view: { page, newTask, agentView },
   threadDialogs: { question, tryModel, unsaved, shipConfirm, dropThreadDialogs },
   onCodeLost,
 }: {
@@ -44,7 +44,7 @@ export function usePageCode({
   useDropWaiting({
     waits: dialogWaits,
     here: !!views,
-    place: `${selectedId ?? newTask?.projectId ?? hashNewTask()} ${agentOf({ agentView }, selectedId)} ${settingsOpen} ${routinesFor} ${projectPage}`,
+    place: `${selectedId ?? newTask?.projectId ?? hashNewTask()} ${agentOf({ agentView }, selectedId)} ${page?.kind} ${projectOf(page)}`,
     drop: dropThreadDialogs,
   });
   return useMemo(

@@ -41,7 +41,7 @@ export const usesMessageField = (ix: Interaction): boolean => {
 };
 
 /** A write request's detail is the path, a blank line and the CLI's git patch (CLI 1.0.113 starts it with a blank line of its own): those two parts, or null for any other detail. */
-export function writePatch(detail?: string): { path: string; patch: string } | null {
+function writePatch(detail?: string): { path: string; patch: string } | null {
   const cut = detail?.indexOf('\n\n') ?? -1;
   const patch = !detail || cut < 0 ? '' : detail.slice(cut + 2).replace(/^\n+/, '');
   if (!detail || !patch.startsWith('diff --git ')) return null;
@@ -166,7 +166,7 @@ export function hostKey(text: string): { server: string; kind: string; key: stri
 }
 
 // Managed requests omit the automatic approval flag. Only known one-time choices can be primary.
-export function oneTimeOption(options: readonly Option[]): Option | undefined {
+function oneTimeOption(options: readonly Option[]): Option | undefined {
   return (
     options.find((o) => !o.reject && o.allow_once) ??
     options.find((o) => !o.reject && !o.hint && (o.id === 'approve_once' || o.id === 'once'))

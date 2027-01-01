@@ -120,7 +120,7 @@ const the = (n: number, noun: string) => (n === 1 ? `the ${noun}` : `the ${n} ${
  * What the owner has to do before the lifecycle rules let a Thread settle or be archived (a busy or compacting one, or
  * work that outlived its turn), in one sentence with only what is true now; '' when nothing stops it.
  */
-export function stageReason(s: SessionSummary): string {
+function stageReason(s: SessionSummary): string {
   const queued = s.queued ?? 0;
   const commands = s.background_tasks_running ?? 0;
   const first = [

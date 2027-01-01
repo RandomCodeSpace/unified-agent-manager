@@ -24,7 +24,7 @@ const NO_DOCK: LiveDock = {
  * The todo of now says more than the command that runs for it, which the steps have; without a todo, the line has the
  * command or the file.
  */
-export function composerLive(now: LiveNow, todos?: TurnActivity['todos']) {
+function composerLive(now: LiveNow, todos?: TurnActivity['todos']) {
   const { counts } = todos ?? {};
   const todo = now.tone === 'activity' && todos?.now ? todos.todos.find((t) => t.id === todos.now)?.title : undefined;
   return {

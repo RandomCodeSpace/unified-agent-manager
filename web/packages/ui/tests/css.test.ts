@@ -20,9 +20,9 @@ const flat = (file) =>
     .replace(/\} </g, '}<');
 
 test('dark: follows the page scheme (data-theme), not the OS colour scheme, and merges as its own variant', async () => {
-  const css = styles.build(['dark:bg-canvas', 'dark:[--color-canvas:var(--color-float)]']);
+  const css = styles.build(['dark:bg-canvas', 'dark:[--color-canvas:var(--color-rail)]']);
   assert.ok(css.includes(".dark\\:bg-canvas:where([data-theme='dark'], [data-theme='dark'] *) {"));
-  assert.match(css, /--color-canvas: var\(--color-float\)/);
+  assert.match(css, /--color-canvas: var\(--color-rail\)/);
   assert.doesNotMatch(css, /prefers-color-scheme/);
   const { cn } = await import('../src/lib/cn.ts');
   assert.equal(cn('bg-error', 'dark:bg-canvas'), 'bg-error dark:bg-canvas');
@@ -156,7 +156,7 @@ const LOOKS = [
   ],
   [
     'components/common/status.tsx',
-    /tone=\{fresh \? undefined : \(tint \?\? NODAIC_TONE\[tone\]\)\}/,
+    /tone=\{tint \?\? NODAIC_TONE\[tone\]\}/,
     'a live, done or bad state colours its word',
   ],
   [
@@ -246,7 +246,7 @@ const LOOKS = [
   ],
   [
     'components/common/status.tsx',
-    /rung === 'now' && !bare && !plain\) \{[^]*?<Tag tone="attention"/,
+    /rung === 'now' && !bare\) \{[^]*?<Tag tone="attention"/,
     "the one filled tag is the attention chip, and the phone's glyph-only label has none",
   ],
   [
@@ -353,7 +353,7 @@ const LOOKS = [
     'the rail counts differ in shape: Working is a dot before its number',
   ],
   ['components/Subagents.tsx', /\bbg-badge-/, "a subagent's mark is its number: a hue would read as a state", false],
-  ['components/Subagents.tsx', /BADGE_TEXT/, "a subagent's name is ink, never a hue that reads as a state", false],
+  ['components/Subagents.tsx', /BADGE_SERIES/, "a subagent's name is ink, never a hue that reads as a state", false],
   [
     'components/SettingsNav.tsx',
     /chosen=\{page\.id === current\}\s+chosenAs="page"/,

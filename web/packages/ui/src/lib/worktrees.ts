@@ -12,7 +12,7 @@ export function sizeText(bytes: number): string {
 }
 
 /** The free share of the disk in whole percent, rounded down so 9.9% reads as under the 10% line. */
-export function percentFree(disk: DiskInfo): number {
+function percentFree(disk: DiskInfo): number {
   return disk.total_bytes ? Math.floor((disk.free_bytes / disk.total_bytes) * 100) : 0;
 }
 

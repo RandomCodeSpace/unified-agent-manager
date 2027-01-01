@@ -1,12 +1,4 @@
-import {
-  startTransition,
-  useCallback,
-  useEffect,
-  useRef,
-  type Dispatch,
-  type RefObject,
-  type SetStateAction,
-} from 'react';
+import { startTransition, useCallback, useEffect, useRef, type RefObject } from 'react';
 import { inReach, isBehind } from './behind';
 import { editing, keysTaken } from './overlays';
 
@@ -17,27 +9,21 @@ export const conversation = () => {
 };
 
 /**
- * Focus around Settings, Routines and the page of a Project, the views that open over the Thread: `noteOpener` remembers what opened one,
+ * Focus around the page that opens over the Thread (useViewState.ts OpenPage): `noteOpener` remembers what opened it,
  * and `closeView` (their ×, or Esc) closes it and gives that element focus back once the view has left the screen.
  */
 export function useViewFocus({
   viewOpen,
   viewShown,
   pushView: pushViewRef,
-  setUsageOpen,
-  setSettingsOpen,
-  setRoutinesFor,
-  setProjectPage,
+  closePage,
 }: {
   viewOpen: boolean;
   /** The same, as of the last commit. */
   viewShown: RefObject<boolean>;
   /** Set by a move between views (see useHashRoute). */
   pushView: RefObject<boolean>;
-  setUsageOpen: Dispatch<SetStateAction<boolean>>;
-  setSettingsOpen: Dispatch<SetStateAction<boolean>>;
-  setRoutinesFor: Dispatch<SetStateAction<string | null>>;
-  setProjectPage: Dispatch<SetStateAction<string | null>>;
+  closePage: () => void;
 }) {
   // What opened the view: closing the view gives it focus back.
   const opener = useRef<HTMLElement | null>(null);
@@ -60,13 +46,8 @@ export function useViewFocus({
     opener.current = null;
     // Now, if it is on screen beside the view: a view that goes with the focus in it costs a layout.
     restoreTo.current?.focus({ preventScroll: true });
-    startTransition(() => {
-      setUsageOpen(false);
-      setSettingsOpen(false);
-      setRoutinesFor(null);
-      setProjectPage(null);
-    });
-  }, [pushViewRef, setUsageOpen, setSettingsOpen, setRoutinesFor, setProjectPage]);
+    startTransition(closePage);
+  }, [pushViewRef, closePage]);
   // After the close commits: until then the Thread is still inert under the view.
   useEffect(() => {
     if (viewOpen || restoreTo.current === undefined) return;

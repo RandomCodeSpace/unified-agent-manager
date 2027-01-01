@@ -329,15 +329,11 @@ export function InlineName({
 }
 
 /**
- * The quiet loading indicator: nothing for `delay` ms (a wait that short shows nothing new),
+ * The quiet loading indicator: nothing for 300 ms (a wait that short shows nothing new),
  * then a spinner and a word. Replaces skeleton placeholders; what was on screen stays.
  */
-export function Loading({
-  label = 'Loading…',
-  delay = 300,
-  className,
-}: Readonly<{ label?: string; delay?: number; className?: string }>) {
-  const late = useLate(true, delay);
+export function Loading({ label = 'Loading…', className }: Readonly<{ label?: string; className?: string }>) {
+  const late = useLate(true, 300);
   return (
     <output aria-busy="true" className={cn('flex min-h-8 items-center', className)}>
       {late ? (

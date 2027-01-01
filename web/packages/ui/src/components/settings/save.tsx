@@ -112,7 +112,7 @@ const LEFT_OUT: Partial<Settings> = {
 };
 
 /** The change that puts back what `patch` changes, or null where the service has no way back to "never set". */
-export function backTo(settings: Settings, patch: SettingsPatch): SettingsPatch | null {
+function backTo(settings: Settings, patch: SettingsPatch): SettingsPatch | null {
   const back: Record<string, unknown> = {};
   for (const [key, next] of Object.entries(patch)) {
     const was = settings[key as keyof Settings] ?? LEFT_OUT[key as keyof Settings];

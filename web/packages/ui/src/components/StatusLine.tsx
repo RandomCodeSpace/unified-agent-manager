@@ -83,7 +83,7 @@ export function statusLine(
  * The live line's mark: model work breathes (`dot`), local work turns (`ring`), the model's first token still on its
  * way breathes until WAIT_STILL_MS, then is a still clock (`wait`); you (`you`) and subagents (`subagents`) are still.
  */
-export type LiveMark = 'dot' | 'ring' | 'wait' | 'you' | 'subagents';
+type LiveMark = 'dot' | 'ring' | 'wait' | 'you' | 'subagents';
 
 /** What the turn does now, as the strip's one live line: [mark] phase · detail · elapsed (since `since`). */
 export interface Live {
@@ -206,7 +206,7 @@ export function liveLine(session: SessionDetail, compacting: boolean): Live | nu
  * asks ("Sales region analysis asks"), and since when. The main agent's kind is not repeated: the header and the Thread
  * row say it. Null when none waits.
  */
-export function waitingAsk(session: Pick<SessionDetail, 'interactions' | 'subagents'>): {
+function waitingAsk(session: Pick<SessionDetail, 'interactions' | 'subagents'>): {
   detail?: string;
   since: string;
 } | null {

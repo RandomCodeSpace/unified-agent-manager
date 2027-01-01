@@ -7,7 +7,7 @@ import type { TimedStep } from './entryNews.ts';
 const SHORTEST = 1000;
 
 /** A bar, in milliseconds from the start of the scale. One without `took` goes on to now. */
-export interface StepBar {
+interface StepBar {
   at: number;
   took?: number;
 }

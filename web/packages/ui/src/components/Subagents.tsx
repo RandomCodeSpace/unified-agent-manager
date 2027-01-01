@@ -466,7 +466,7 @@ export const STATUS_LABEL: Record<SubagentStatus, string> = {
 };
 
 /** "3 subagents · 2 finished · 1 failed", with each count in its tone. */
-export function Counts({ c, lead }: Readonly<{ c: SubagentCounts; lead?: ReactNode }>) {
+function Counts({ c, lead }: Readonly<{ c: SubagentCounts; lead?: ReactNode }>) {
   return (
     <>
       {lead}

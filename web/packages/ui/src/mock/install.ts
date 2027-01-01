@@ -511,49 +511,9 @@ export function install(): {
         })),
     };
   };
-  // The service's counts across the Threads and the Threads behind them, from their phases as the service derives
-  // them; one Background AI call runs. `?aiidle` shows a service with nothing in flight.
+  // One Background AI call runs. `?aiidle` shows a service with nothing in flight.
   const aiIdle = new URLSearchParams(window.location.search).has('aiidle');
-  const modelCalls = (): ModelCalls =>
-    aiIdle
-      ? {
-          threads: 0,
-          subagents: 0,
-          background: 0,
-          local: 0,
-          busy: 0,
-          model_threads: [],
-          subagent_threads: [],
-          local_threads: [],
-        }
-      : st.tasks.reduce<Required<ModelCalls>>(
-          (c, t) => {
-            const p = t.turn_activity?.phase;
-            if (!p) return c;
-            const calls = p.calls ?? 0,
-              subagents = p.subagents ?? 0;
-            return {
-              ...c,
-              threads: c.threads + (calls > subagents ? 1 : 0),
-              subagents: c.subagents + subagents,
-              local: c.local + (p.kind === 'local' ? 1 : 0),
-              busy: c.busy + (calls || p.kind === 'local' ? 1 : 0),
-              model_threads: calls > subagents ? [...c.model_threads, t.id] : c.model_threads,
-              subagent_threads: subagents ? [...c.subagent_threads, t.id] : c.subagent_threads,
-              local_threads: p.kind === 'local' ? [...c.local_threads, t.id] : c.local_threads,
-            };
-          },
-          {
-            threads: 0,
-            subagents: 0,
-            background: 1,
-            local: 0,
-            busy: 0,
-            model_threads: [],
-            subagent_threads: [],
-            local_threads: [],
-          },
-        );
+  const modelCalls = (): ModelCalls => ({ background: aiIdle ? 0 : 1 });
   /** What each Thread at work does now, as the service says it in one frame for all of them. */
   const doing = (): Record<string, Doing> =>
     Object.fromEntries(
@@ -2024,11 +1984,11 @@ export function install(): {
         state: 'completed',
         open: false,
         pending: 0,
-        created_at: s.created_at,
+        created_at: s.updated_at,
         updated_at: s.updated_at,
         capabilities: st.meta.providers[0].capabilities,
         items: [
-          { id: nextId('u'), kind: 'user', text: s.title, time: s.created_at },
+          { id: nextId('u'), kind: 'user', text: s.title, time: s.updated_at },
           {
             id: nextId('m'),
             kind: 'assistant',
@@ -2373,7 +2333,6 @@ export function install(): {
             ref: 'pull request #12',
             url: 'https://github.com/example/repo/pull/12',
             base: t.ship_base!,
-            merge: body.merge === true || undefined,
           };
       broadcast('session', { session: summary(t) });
       return json(200, summary(t));
@@ -2730,7 +2689,7 @@ export function install(): {
               const queued: QueuedPrompt = {
                 request_id: sub.request_id,
                 text,
-                queued_at: now(),
+
                 ...(extras.files.length ? { files: extras.files } : {}),
                 ...withAttachments,
               };
@@ -3040,11 +2999,6 @@ export function install(): {
       const t = find(decodeURIComponent(r[1]));
       if (!t) return fail(404, 'session not found');
       return historyPage(t.items, HELD, url);
-    }
-    // A turn's todo list as it left it, from `turnTodos`.
-    if ((r = m(/^\/api\/sessions\/([^/]+)\/turns\/([^/]+)\/todos$/)) && method === 'GET') {
-      const kept = find(decodeURIComponent(r[1])) && st.turnTodos[decodeURIComponent(r[2])];
-      return kept ? json(200, kept) : fail(404, 'no todo list was kept for that turn');
     }
     // Every list kept for a Task: the records of its turns in order, and the live list, which for a closed Task is the last one kept (the service's todos.json).
     if ((r = m(/^\/api\/sessions\/([^/]+)\/todos\/history$/)) && method === 'GET') {

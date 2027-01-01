@@ -5,7 +5,7 @@ import { localPath, splitLine, taskFile } from './filePaths.ts';
 /** Both the response prefix and its decoded UTF-8 text stay within this budget. */
 export const PREVIEW_BYTES = 64 * 1024;
 
-export type PreviewKind = 'image' | 'html' | 'pdf' | 'audio' | 'video' | 'text' | 'binary';
+type PreviewKind = 'image' | 'html' | 'pdf' | 'audio' | 'video' | 'text' | 'binary';
 export interface PreviewMetadata {
   mime: string;
   size?: number;

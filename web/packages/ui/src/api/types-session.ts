@@ -45,7 +45,6 @@ export interface ModelUsage {
 export interface WaitingToStart {
   reason: 'limit' | 'thread' | 'account' | 'restart';
   limit?: number;
-  thread?: string;
   title?: string;
   ended?: 'failed' | 'stopped' | 'interrupted' | 'archived' | 'deleted';
   /** The retry of the failed turn waits (`retry`), not the queue's first message. */
@@ -73,8 +72,6 @@ export interface Ship {
   url?: string;
   /** The branch it merges into. */
   base: string;
-  /** Absent when you chose to open the request only. */
-  merge?: boolean;
   /** Commits on the request that are not the Thread's: a new Ship accepts them. */
   theirs?: number;
   /** The commit whose faults, found by a second model, the Ship needs you for: a new Ship that names it accepts them. */
@@ -111,7 +108,6 @@ export interface SessionSummary {
     branch: string;
     /** The branch is an existing one the owner chose, not one made for the Thread. */ existing?: boolean;
     /** The branch it started from, when known. */ base?: string;
-    /** Bytes on disk, once measured in the background. */ size_bytes?: number;
   };
   /** Work in the Thread's working tree saved nowhere else, shared by every Thread in its repository: changed tracked files and commits on no remote; absent outside a repository or before the first read. */
   git_pending?: GitPending;
@@ -227,8 +223,8 @@ export interface SessionSummary {
     | 'context_limit'
     | 'query'
     | 'other';
-  /** The continuation UAM sends the failed turn at `at`, the `attempt`-th of `of` in a row (`failure-retry-v1`); absent when none is pending. `held`: the queue was paused before that turn, and stays paused after the continuation. */
-  retry?: { at: string; attempt: number; of: number; held?: boolean };
+  /** The continuation UAM sends the failed turn at `at`, the `attempt`-th of `of` in a row (`failure-retry-v1`); absent when none is pending. */
+  retry?: { at: string; attempt: number; of: number };
   queued: number;
   /** The queue waits for the owner to resume or clear it; never set with an empty queue. */
   queue_paused: boolean;
@@ -271,8 +267,6 @@ export type ToolStatus = 'pending' | 'running' | 'completed' | 'failed' | 'stopp
 export interface FileDeclaration {
   artifact_id: string;
   path: string;
-  title?: string;
-  type_hint?: string;
 }
 
 export interface NativeFileEdit {
@@ -546,22 +540,9 @@ export interface Doing extends Pick<Phase, 'by' | 'tool' | 'detail'> {
   todos?: TodoCounts;
 }
 
-/**
- * The snapshot's and the `model_calls` frame's counts across this service's Threads: those whose main agent has a
- * model call in flight (compaction included), the subagent calls in flight (in a turn or after it), the Background AI
- * calls in flight, and the Threads running a tool with no model call; live only. The lists name the Threads behind
- * them by ID (at most 50 each): whose main agent calls the model, which have subagent calls, which run a tool; `busy`
- * counts those Threads once each. An older service leaves them out.
- */
+/** The snapshot's and the `model_calls` frame's count of the Background AI calls in flight; live only. An older service leaves it out. */
 export interface ModelCalls {
-  threads: number;
-  subagents: number;
   background: number;
-  local: number;
-  busy: number;
-  model_threads: string[];
-  subagent_threads: string[];
-  local_threads: string[];
 }
 
 /** Live provider-owned shells. Unknown snapshots retain the last observation only. */
@@ -625,7 +606,6 @@ export interface ScheduleSnapshot {
   supported: boolean;
   known: boolean;
   truncated?: boolean;
-  reason?: string;
   entries: {
     id: string;
     recurring: boolean;

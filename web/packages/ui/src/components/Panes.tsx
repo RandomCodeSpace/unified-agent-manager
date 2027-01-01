@@ -18,13 +18,13 @@ import { lostConnection, usePage } from '../lib/page';
 import { PaneContext, usePane, type PaneView as PaneFacts } from '../lib/shownPane';
 import type { PageCode } from '../lib/usePageCode';
 import { COMPOSER_ID, EARLY_ID } from '../lib/useTypeToCompose';
-import type { ViewState } from '../lib/useViewState';
+import { projectOf, type ViewState } from '../lib/useViewState';
 import { Appear } from './ui/appear';
 import { Tag } from '@nodaic/ui';
 
 /** On narrow screens the sidebar toggle already shows the brand. */
 /** A lost connection is the main pane's banner right above this header, so the header does not repeat it. */
-export function PaneHeader({ leading }: Readonly<{ leading: React.ReactNode }>) {
+function PaneHeader({ leading }: Readonly<{ leading: React.ReactNode }>) {
   return (
     <header className={BAR_ROW}>
       <div className={BAR_BOX}>{leading}</div>
@@ -243,7 +243,7 @@ const FIRST_TRY_MS = 5000;
  * banner (`connection`), and a Thread that takes long the skeleton (`lateLoad`).
  */
 export function PaneView({
-  view: { settingsOpen, usageOpen, routinesFor, projectPage, viewOpen, newTask },
+  view: { page, viewOpen, newTask },
   searchOpen,
   mismatched,
   code: { views, viewsFailed },
@@ -267,12 +267,12 @@ export function PaneView({
   const waits = usePage((s) => !!s.selectedId && !s.detail);
   const lateLoad = useLate(waits && !viewOpen, QUIET_MS);
   const codeHere = !!views;
+  const openPage = page?.kind ?? null;
+  const openProject = projectOf(page);
   const pane = useMemo<PaneFacts>(
     () => ({
-      settingsOpen,
-      usageOpen,
-      routinesFor,
-      projectPage,
+      openPage,
+      openProject,
       newTask,
       searchOpen,
       mismatched,
@@ -282,20 +282,7 @@ export function PaneView({
       loading,
       connection,
     }),
-    [
-      settingsOpen,
-      usageOpen,
-      routinesFor,
-      projectPage,
-      newTask,
-      searchOpen,
-      mismatched,
-      codeHere,
-      viewsFailed,
-      lateLoad,
-      loading,
-      connection,
-    ],
+    [openPage, openProject, newTask, searchOpen, mismatched, codeHere, viewsFailed, lateLoad, loading, connection],
   );
   return <PaneContext value={pane}>{children}</PaneContext>;
 }

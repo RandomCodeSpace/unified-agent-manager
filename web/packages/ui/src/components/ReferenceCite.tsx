@@ -2,6 +2,7 @@ import { createContext, useContext, useMemo, useSyncExternalStore, type Componen
 import { Link } from '@nodaic/ui';
 import type { ExtraProps } from 'react-markdown';
 import type { Item, Reference } from '../api';
+import { keptMap } from '../lib/kept';
 import { citedNumbers, referenceName, referenceWords } from '../lib/references';
 import { Tip } from './ui/tooltip';
 
@@ -17,8 +18,8 @@ export interface Held {
   refs: Reference[];
   /** The last row a number in the prose asked for. */ pick?: { index: number; seq: number };
 }
-const LIMIT = 300;
-export const held = new Map<string, Held>();
+/** By "<thread> <reply>". */
+export const held = keptMap<Held>(300);
 const listeners = new Set<() => void>();
 const subscribe = (listener: () => void) => {
   listeners.add(listener);
@@ -27,14 +28,12 @@ const subscribe = (listener: () => void) => {
   };
 };
 export function put(key: string, value: Held) {
-  held.delete(key);
   held.set(key, value);
-  while (held.size > LIMIT) held.delete(held.keys().next().value!);
   listeners.forEach((listener) => listener());
 }
 
 export function useHeld(sessionId: string | undefined, replyId: string | undefined): [string, Held | undefined] {
-  const key = sessionId && replyId ? `${sessionId}\n${replyId}` : '';
+  const key = sessionId && replyId ? `${sessionId} ${replyId}` : '';
   return [key, useSyncExternalStore(subscribe, () => (key ? held.get(key) : undefined))];
 }
 

@@ -29,7 +29,7 @@ export interface DraftAttachment {
 }
 
 /** A file that is not stored: the page had it alone, so after a reload only this tells of it (lib/draftFiles.ts). */
-export type NotStored = Omit<DraftAttachment, 'id'>;
+type NotStored = Omit<DraftAttachment, 'id'>;
 
 export interface Draft {
   text: string;
@@ -71,7 +71,7 @@ const asNew = ({ sentAs: _id, sentWith: _with, ...draft }: Draft): Draft => draf
 
 const KINDS: ReadonlySet<string> = new Set(['image', 'pdf', 'text', 'file']);
 
-export const draftEmpty = (d: Draft): boolean =>
+const draftEmpty = (d: Draft): boolean =>
   !d.text.trim() && d.files.length === 0 && d.attachments.length === 0 && !d.notStored?.length && !d.settings;
 
 /** The stored form, or null when there is nothing worth keeping (the key goes). */

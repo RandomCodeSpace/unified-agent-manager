@@ -83,7 +83,7 @@ export const newPanel = (): ThreadPanel => ({
 });
 
 /** So many stay open in one tab. One more takes the place of the one not looked at for the longest time. */
-export const MAX_OPEN = 5;
+const MAX_OPEN = 5;
 
 const last = (list: readonly string[], key: string) => [...list.filter((k) => k !== key), key];
 

@@ -23,7 +23,7 @@ interface MdNode {
   position?: { start: { column: number; offset?: number } };
 }
 
-export const CALLOUTS = ['note', 'tip', 'important', 'warning', 'caution', 'question', 'blocker'] as const;
+const CALLOUTS = ['note', 'tip', 'important', 'warning', 'caution', 'question', 'blocker'] as const;
 export type CalloutKind = (typeof CALLOUTS)[number];
 
 const ALERT = /^\[!(note|tip|important|warning|caution|question|blocker)\][ \t]*(?:\r?\n|$)/i;

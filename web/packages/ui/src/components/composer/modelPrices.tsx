@@ -6,7 +6,7 @@ export const PRICE_UNIT = 'credits per 1M, in / out';
 const MILLION = 1_000_000;
 
 /** A model's input and output prices in AI credits per 1M tokens, from its own batch size; null where none is reported. */
-export function pricePerMillion(model: Pick<Model, 'prices'>): { input: number | null; output: number | null } {
+function pricePerMillion(model: Pick<Model, 'prices'>): { input: number | null; output: number | null } {
   const p = model.prices;
   const scale = MILLION / (p?.batch_size || MILLION);
   return {
@@ -24,7 +24,7 @@ export const hasPrice = (model: Pick<Model, 'prices'>): boolean => {
 const PRICE = new Intl.NumberFormat('en', { maximumFractionDigits: 2 });
 
 /** A price cell's words: the number as short as it reads (1, 2.5, 0.25), or "Unknown" so a missing price never reads as free or as a gap. */
-export const priceText = (n: number | null): string =>
+const priceText = (n: number | null): string =>
   n === null ? 'Unknown' : n > 0 && n < 0.005 ? '<0.01' : PRICE.format(n);
 
 /** A recent route illustrates the current rate. Fusion can use other models on the next request. */

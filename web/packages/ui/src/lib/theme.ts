@@ -66,7 +66,7 @@ function currentPalette(): string {
 }
 
 /** Calls `listener` whenever the scheme or the look on screen changes; returns the unsubscribe. */
-export function subscribeScheme(listener: () => void): () => void {
+function subscribeScheme(listener: () => void): () => void {
   listeners.add(listener);
   return () => listeners.delete(listener);
 }
