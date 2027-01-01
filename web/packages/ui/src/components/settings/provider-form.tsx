@@ -1,6 +1,6 @@
 // The form of a provider with its own models: an endpoint, whose models are chosen from its list or typed in.
-import { CheckboxGroup, Code, Field, Fieldset, InlineForm, Question } from '@nodaic/ui';
-import { useCallback, useState, type SubmitEvent } from 'react';
+import { CheckboxGroup, Code, Field, Fieldset, InlineForm, Question, Separator } from '@nodaic/ui';
+import { Fragment, useCallback, useState, type SubmitEvent } from 'react';
 import { useApi } from '../../ApiContext';
 import { describeError, type CustomModel } from '../../api';
 import {
@@ -345,14 +345,16 @@ function Models({
       {matches.length > 0 && (
         <div role="group" aria-label="Models to offer" className="max-h-80 overflow-x-hidden overflow-y-auto">
           {matches.map((id) => (
-            <ModelChoice
-              key={id}
-              id={id}
-              draft={d}
-              change={change}
-              test={test?.id === id ? test : undefined}
-              onTest={() => onTest(id)}
-            />
+            <Fragment key={id}>
+              <Separator />
+              <ModelChoice
+                id={id}
+                draft={d}
+                change={change}
+                test={test?.id === id ? test : undefined}
+                onTest={() => onTest(id)}
+              />
+            </Fragment>
           ))}
         </div>
       )}
@@ -406,7 +408,7 @@ function ModelChoice({
   const efforts = d.efforts.get(id) ?? [];
   const chats = role?.role !== 'decision';
   return (
-    <div className="border-t border-hairline py-1.5">
+    <div className="py-1.5">
       <div className="flex min-h-8 flex-wrap items-center gap-x-4 gap-y-1">
         <Checkbox
           className="min-w-0 flex-1 basis-56"

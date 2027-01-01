@@ -1,6 +1,7 @@
 // What a press opens anywhere in the thread (the conversation, the composer, the work column, a panel): a file path, a
 // published page, a GitLab number, a subagent or its call, a command's output, a page of the work column.
 
+import { ViewerPlace } from '@nodaic/ui';
 import { useMemo, type ReactNode, type RefObject } from 'react';
 import type { SessionDetail } from '../../api';
 import { usePage } from '../../lib/page';
@@ -87,7 +88,9 @@ export function TaskLinks({
                     onOutput={control.openOutput}
                     onOpen={openPage}
                   >
-                    <GitLabItemsContext.Provider value={gitlabItems}>{children}</GitLabItemsContext.Provider>
+                    <GitLabItemsContext.Provider value={gitlabItems}>
+                      <ViewerPlace>{children}</ViewerPlace>
+                    </GitLabItemsContext.Provider>
                   </SubagentScope>
                 </TempRootContext.Provider>
               </ArtifactsRevisionContext.Provider>

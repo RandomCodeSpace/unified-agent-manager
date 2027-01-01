@@ -52,17 +52,17 @@ test('a todo of the page Todos says what it waits for and what then comes, each 
     todosPage(page)
       .getByRole('listitem')
       .filter({
-        has: page.getByRole('button', { name: new RegExp(`^${title}\\b.*, (?:to do|done|waits|in progress)$`) }),
+        has: page.getByRole('button', { name: new RegExp(`^Not started ${title}\\b`), expanded: true }),
       })
       .getByRole('list', { name: label })
       .getByRole('button');
   await pageTodo(page, 'Test fix').click();
-  await expect(names('Test fix', 'Waits for')).toHaveText(['Write fix, to do']);
-  await expect(names('Test fix', 'Then comes')).toHaveText(['Ship fix, to do']);
+  await expect(names('Test fix', 'Waits for')).toHaveAccessibleName('Not started Write fix');
+  await expect(names('Test fix', 'Then comes')).toHaveAccessibleName('Not started Ship fix');
   // A name leads to that todo.
   await names('Test fix', 'Then comes').click();
   await expect(pageTodo(page, 'Ship fix')).toHaveAttribute('aria-expanded', 'true');
-  await expect(names('Ship fix', 'Waits for')).toHaveText(['Test fix, to do']);
+  await expect(names('Ship fix', 'Waits for')).toHaveAccessibleName('Not started Test fix');
   // Ready: the one row that it depends on is done, so it waits for nothing. Its description is in its row only.
   await expect(todosPage(page).getByText('Summarise what changed')).toHaveCount(0);
   await pageTodo(page, 'Write notes').click();

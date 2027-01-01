@@ -1,9 +1,8 @@
 import { FileCard } from '@nodaic/chat';
-import { ButtonLink, Dialog, ProseImage, Tag } from '@nodaic/ui';
+import { ImageStrip, ProseImage, Tag } from '@nodaic/ui';
 import { useApi } from '../ApiContext';
 import {
   AtSign,
-  ExternalLink,
   FileText,
   FileType,
   Image as ImageIcon,
@@ -11,11 +10,10 @@ import {
   TriangleAlert,
   type LucideIcon,
 } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
 import { type Attachment } from '../api';
 import { formatSize, kindOf, type Kind } from '../lib/attachments';
 import { cn } from '../lib/cn';
-import { previewClick } from '../lib/preview';
+import { downloadUrl, previewClick } from '../lib/preview';
 import { usePreview } from '../lib/previewContext';
 import { FileIcon } from './FileIcon';
 
@@ -129,83 +127,29 @@ export interface StoredImage {
   size?: number;
 }
 
-/** The viewer's second line: the kind, then the size when it is known. */
-function describeImage(a: StoredImage): string {
-  const size = a.size ? ` · ${formatSize(a.size)}` : '';
-  return `${KIND_LABEL[kindOf(a.mime)]}${size}`;
-}
-
-/**
- * Thumbnails from the serve route; clicking one opens the lightbox with **Open original**. Shared by a user turn's uploads and a tool row's images.
- */
+/** Each message has one viewer. Its pictures keep their order. */
 export function ImageThumbs({
   sessionId,
   images,
   className,
 }: Readonly<{ sessionId: string; images: StoredImage[]; className?: string }>) {
   const api = useApi();
-  const preview = usePreview();
-  const [shown, setShown] = useState<StoredImage | null>(null);
-  const [open, setOpen] = useState(false);
-  if (!images.length) return null;
-  const nameOf = (a: StoredImage) => a.name || 'Image';
-  const alone = images.length === 1;
-  return (
-    <>
-      <div className={cn('flex flex-wrap gap-1.5', className)}>
-        {images.map((a) => (
-          <ProseImage
-            key={a.id}
-            size={alone ? 'medium' : 'small'}
-            // The box without a known size: 256 x 160.
-            className={cn(alone && 'max-w-64')}
-            src={api.attachmentUrl(sessionId, a.id)}
-            alt={nameOf(a)}
-            aria-label={`Open ${nameOf(a)}`}
-            onClick={(event) => {
-              event.preventDefault();
-              if (preview) {
-                preview(
-                  {
-                    url: api.attachmentUrl(sessionId, a.id),
-                    name: nameOf(a),
-                    description: describeImage(a),
-                    image: true,
-                  },
-                  event.currentTarget,
-                );
-                return;
-              }
-              setShown(a);
-              setOpen(true);
-            }}
-          />
-        ))}
-      </div>
-      {!preview && shown && (
-        <Lightbox
-          open={open}
-          onOpenChange={setOpen}
-          onClosed={() => setShown(null)}
-          title={nameOf(shown)}
-          description={describeImage(shown)}
-          src={api.attachmentUrl(sessionId, shown.id)}
-          alt={nameOf(shown)}
-          footer={
-            <ButtonLink
-              href={api.attachmentUrl(sessionId, shown.id)}
-              target="_blank"
-              rel="noopener noreferrer"
-              variant="secondary"
-            >
-              <ExternalLink />
-              Open original
-            </ButtonLink>
-          }
-        />
-      )}
-    </>
-  );
+  const pictures = images.map(({ id, name, size }) => {
+    const src = api.attachmentUrl(sessionId, id);
+    const alt = name || 'Image';
+    return {
+      src,
+      alt,
+      fileName: alt,
+      original: src,
+      download: downloadUrl(src),
+      facts: size ? formatSize(size) : undefined,
+    };
+  });
+  const first = pictures[0];
+  if (!first) return null;
+  if (pictures.length > 1) return <ImageStrip label="Images" images={pictures} className={className} />;
+  return <ProseImage {...first} aria-label={`Open ${first.alt}`} className={cn('max-w-64', className)} />;
 }
 
 /**
@@ -242,58 +186,6 @@ export function ItemAttachments({
           </p>
         ))}
     </>
-  );
-}
-
-/**
- * The image viewer: a dialog as large as the image, at most as large as the window, with `footer` as the buttons under it.
- * A picture shows at most at its own size, so it never blurs; a drawing with its `size` (a diagram's SVG) scales up to fill the window.
- */
-export function Lightbox({
-  open,
-  onOpenChange,
-  onClosed,
-  title,
-  description,
-  src,
-  alt,
-  footer,
-  size,
-  missing,
-}: Readonly<{
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  onClosed?: () => void;
-  title: ReactNode;
-  description?: ReactNode;
-  src: string | undefined;
-  /** What stands in its place while there is no `src`. */
-  missing?: ReactNode;
-  alt: string;
-  footer?: ReactNode;
-  size?: { width: number; height: number };
-}>) {
-  return (
-    <Dialog
-      size={size ? 'full' : 'content'}
-      shade="strong"
-      open={open}
-      onOpenChange={onOpenChange}
-      onClosed={onClosed}
-      title={title}
-      description={description}
-      actions={footer}
-    >
-      {!src ? (
-        missing
-      ) : size ? (
-        <div className="flex h-full min-h-0 items-center justify-center">
-          <img src={src} alt={alt} className="size-full object-contain" />
-        </div>
-      ) : (
-        <img src={src} alt={alt} />
-      )}
-    </Dialog>
   );
 }
 

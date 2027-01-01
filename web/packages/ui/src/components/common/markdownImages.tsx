@@ -1,5 +1,5 @@
-import { ButtonLink, ProseImage, Tag } from '@nodaic/ui';
-import { ExternalLink, ImageIcon, ImageOff } from 'lucide-react';
+import { ProseImage, Tag } from '@nodaic/ui';
+import { ImageIcon, ImageOff } from 'lucide-react';
 import { useContext, useState } from 'react';
 import { useApi } from '../../ApiContext';
 import { PHONE_LINES, cn } from '../../lib/cn';
@@ -7,7 +7,6 @@ import { gitLabWebHost } from '../../lib/gitlabRefs';
 import { localPath, taskFile } from '../../lib/filePaths';
 import { tempFile } from '../../lib/preview';
 import { TempRootContext, usePreview } from '../../lib/previewContext';
-import { Lightbox } from '../Attachments';
 import { GitLabItemsContext } from '../GitLabStrip';
 import { Button } from '../ui/button';
 import { MdBaseContext, SessionContext, WorkdirContext } from './codeBlock';
@@ -77,7 +76,6 @@ function LocalImage({ sessionId, path, alt }: Readonly<{ sessionId: string; path
   // Keyed to the URL: a new file or connection generation gets a fresh attempt.
   const [failedUrl, setFailed] = useState<string | null>(null);
   const [size, setSize] = useState(() => imageSizes.get(url));
-  const [open, setOpen] = useState(false);
   const inLink = useContext(InLinkContext);
   if (failedUrl === url) return <ImageNote alt={alt} detail={path} />;
   const name = path.split('/').pop() || path;
@@ -105,41 +103,23 @@ function LocalImage({ sessionId, path, alt }: Readonly<{ sessionId: string; path
       />
     );
   return (
-    <>
-      {/* The press opens the preview, or this viewer with its path and link, not the picture's own window. */}
-      <ProseImage
-        src={url}
-        alt={alt || name}
-        aria-label={`Open ${alt || name}`}
-        title={path}
-        width={size?.width}
-        height={size?.height}
-        onLoadCapture={(e) => loaded(e.target)}
-        onErrorCapture={() => setFailed(url)}
-        onClick={(event) => {
-          event.preventDefault();
-          if (preview)
-            preview({ url, name: alt || name, description: path, image: true, file: true }, event.currentTarget);
-          else setOpen(true);
-        }}
-      />
-      {!preview && (
-        <Lightbox
-          open={open}
-          onOpenChange={setOpen}
-          title={alt || name}
-          description={path}
-          src={url}
-          alt={alt || name}
-          footer={
-            <ButtonLink href={url} target="_blank" rel="noopener noreferrer" variant="secondary">
-              <ExternalLink />
-              Open original
-            </ButtonLink>
-          }
-        />
-      )}
-    </>
+    <ProseImage
+      src={url}
+      original={url}
+      alt={alt || name}
+      aria-label={`Open ${alt || name}`}
+      title={path}
+      width={size?.width}
+      height={size?.height}
+      onLoadCapture={(e) => loaded(e.target)}
+      onErrorCapture={() => setFailed(url)}
+      onClick={(event) => {
+        if (!preview) return;
+        // Only the file check can say if this copy came from the project folder.
+        event.preventDefault();
+        preview({ url, name: alt || name, description: path, image: true, file: true }, event.currentTarget);
+      }}
+    />
   );
 }
 

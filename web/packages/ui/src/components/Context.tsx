@@ -1,6 +1,6 @@
 // What fills the context of the open conversation, on the page "Context and usage": the bar with its parts, where it
 // compacts, Compact now, and the details, which are read as their fold opens.
-import { MeterColor, ShareMeter } from '@nodaic/ui';
+import { DescriptionList, Group, MeterColor, ShareMeter, Text } from '@nodaic/ui';
 import { useEffect, useEffectEvent, useState, type ReactNode } from 'react';
 import { useApi } from '../ApiContext';
 import {
@@ -18,7 +18,6 @@ import { plural } from '../lib/plural';
 import { Num, useApp, useSettings } from './common';
 import { Button } from './ui/button';
 import { Tip } from './ui/tooltip';
-import { PageSection } from './workColumn/ColumnPage';
 import { Facts, ItemFold, Quiet } from './workColumn/facts';
 
 const tokens = (n: number) => (
@@ -36,17 +35,24 @@ function Amounts({
   rows: readonly { key: string; name: ReactNode; note?: ReactNode; amount: ReactNode }[];
 }>) {
   return (
-    <ul aria-label={label} className="flex flex-col gap-1.5">
-      {rows.map(({ key, name, note, amount }) => (
-        <li key={key} className="flex items-start justify-between gap-3 text-ui">
-          <span className="min-w-0 break-words">
+    <DescriptionList
+      aria-label={label}
+      orientation="between"
+      items={rows.map(({ key, name, note, amount }) => ({
+        key,
+        label: (
+          <>
             {name}
-            {note && <span className="block text-caption text-muted">{note}</span>}
-          </span>
-          <span className="shrink-0 text-muted tabular-nums">{amount}</span>
-        </li>
-      ))}
-    </ul>
+            {note && (
+              <Text as="div" size="xs" tone="neutral">
+                {note}
+              </Text>
+            )}
+          </>
+        ),
+        value: <Text tone="neutral">{amount}</Text>,
+      }))}
+    />
   );
 }
 
@@ -229,7 +235,7 @@ function CompactNow({
         <Button
           size="sm"
           variant="secondary"
-          className="self-start"
+          className="justify-self-start"
           disabled={turn || running}
           onClick={() => void run()}
         >
@@ -310,18 +316,23 @@ export function ContextPart({
   }
   const { prompt, cached } = session.context ?? {};
   return (
-    <PageSection
-      label="Context"
-      end={
-        limit > 0 ? (
-          <>
-            <Num value={used} /> of {tokens(limit)}
-          </>
-        ) : shown ? (
-          <>{tokens(used)}, limit not reported</>
-        ) : (
-          'Not reported yet'
-        )
+    <Group
+      size="pane"
+      level={3}
+      role="region"
+      title="Context"
+      aside={
+        <bdi>
+          {limit > 0 ? (
+            <>
+              <Num value={used} /> of {tokens(limit)}
+            </>
+          ) : shown ? (
+            <>{tokens(used)}, limit not reported</>
+          ) : (
+            'Not reported yet'
+          )}
+        </bdi>
       }
     >
       {limit > 0 && (
@@ -376,7 +387,7 @@ export function ContextPart({
           </ItemFold>
         </>
       )}
-    </PageSection>
+    </Group>
   );
 }
 

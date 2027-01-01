@@ -1,33 +1,28 @@
 // What a todo says once a press opens it in its row, in Work and on the page Todos: the words of the agent, what it waits
 // for and what then comes, when it changed, its agent and its message. Read only: the owner changes the list in the chat.
 
-import { Link, Text } from '@nodaic/ui';
-import { Ban, Check, Circle } from 'lucide-react';
+import { TaskList, Text, type TaskItem } from '@nodaic/ui';
 import type { Todo, TodoStatus } from '../../api';
-import { cn } from '../../lib/cn';
-import { stepsText, todoWord, type RowDetail } from '../../lib/todos';
+import { stepsText, type RowDetail } from '../../lib/todos';
 import { clockTime } from '../common';
 import { useActions } from '../Subagents';
 import { Button } from '../ui/button';
 import { RowContent } from './parts';
 
-const MARK = {
-  in_progress: <Circle aria-hidden="true" className="fill-current text-activity" strokeWidth={4} />,
-  blocked: <Ban aria-hidden="true" className="text-faint" strokeWidth={4} />,
-  pending: <Circle aria-hidden="true" className="text-faint" strokeWidth={4} />,
-  done: <Check aria-hidden="true" className="text-success" strokeWidth={2.5} />,
-};
-
-/** The mark of a state, as in the list of Work: a full circle for what runs, a crossed one for what waits. */
-export const TodoMark = ({ status, className = 'size-3' }: Readonly<{ status: TodoStatus; className?: string }>) => (
-  <span className={cn('inline-flex shrink-0 items-center justify-center [&>svg]:size-full', className)}>
-    {MARK[status]}
-  </span>
-);
-
 /** The state as it reads now: one that a turn left in progress is open again. */
 export const stateNow = (status: TodoStatus, working: boolean): TodoStatus =>
   status === 'in_progress' && !working ? 'pending' : status;
+
+const STATE = { in_progress: 'running', pending: 'open', blocked: 'waiting', done: 'done' } as const;
+
+/** A todo as a row. It runs only while the thread works: one that a turn left in progress is open again. */
+export const taskOf = ({ id, title, status, changed_at }: Todo, working: boolean, detail?: string): TaskItem => ({
+  id,
+  title,
+  state: STATE[stateNow(status, working)],
+  detail,
+  end: status === 'done' && changed_at ? clockTime(changed_at) : undefined,
+});
 
 export const againText = (times?: number) =>
   times ? `Opened again ${times === 1 ? 'once' : `${times} times`}` : undefined;
@@ -45,20 +40,14 @@ function Others({
       <Text as="p" size="xs" tone="neutral">
         {label}
       </Text>
-      <ul aria-label={label} className="flex flex-col gap-1.5 pointer-coarse:gap-4">
-        {todos.map((t) => {
-          const status = stateNow(t.status, working);
-          return (
-            <li key={t.id} className="flex items-start gap-2">
-              <TodoMark status={status} className="mt-0.75 size-3" />
-              <Link onClick={() => onTodo(t.id)}>
-                {t.title}
-                <span className="sr-only">, {todoWord(status).toLowerCase()}</span>
-              </Link>
-            </li>
-          );
-        })}
-      </ul>
+      <TaskList
+        order="given"
+        label={label}
+        tasks={todos.map(({ id, title, status }) => ({ id, title, state: STATE[stateNow(status, working)] }))}
+        most={todos.length}
+        className="-mx-1.5"
+        onOpen={onTodo}
+      />
     </div>
   );
 }

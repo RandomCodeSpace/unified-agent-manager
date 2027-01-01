@@ -1,6 +1,7 @@
 // The page "Agent and MCP servers": who works in the open conversation and with what: its agent, its style, its skills
 // and folders, its MCP servers, and Close conversation.
 
+import { Group } from '@nodaic/ui';
 import { useRef, useState } from 'react';
 import { useApi } from '../../ApiContext';
 import { describeError, LIVE, PROVIDER_STYLE, readOnly, type SessionDetail } from '../../api';
@@ -11,7 +12,7 @@ import { AgentChoices, LoadedSkills, sandboxLine, useTaskAgents } from '../TaskA
 import { Note, useApp } from '../common';
 import { useTaskActions } from '../taskActions';
 import { Button } from '../ui/button';
-import { ColumnPage, PageSection, type PageFrame } from './ColumnPage';
+import { ColumnPage, type PageFrame } from './ColumnPage';
 import { Facts, ItemFold, Quiet, type Fact } from './facts';
 import { hasServers, hasSetup } from './hasSetup';
 
@@ -36,16 +37,16 @@ export function SetupPage({ session, ...frame }: Readonly<PageFrame & { session:
   }
   const still = closed || !!actions.busy[id];
   return (
-    <ColumnPage {...frame} title="Agent and MCP servers">
+    <ColumnPage grouped {...frame} title="Agent and MCP servers">
       {(capabilities.custom_agents || facts.length > 0) && (
-        <PageSection label="Agent">
+        <Group size="pane" level={3} role="region" title="Agent">
           {capabilities.custom_agents && <Agent session={session} />}
           {facts.length > 0 && <Facts rows={facts} />}
           {style && <Quiet>The style stays as it was when the thread started.</Quiet>}
-        </PageSection>
+        </Group>
       )}
       {(skills || !!loaded?.length || folders) && (
-        <PageSection label="Skills and folders">
+        <Group size="pane" level={3} role="region" title="Skills and folders">
           <div className="flex flex-col">
             {skills && (
               <ItemFold label="Skills offered" right={skills.length}>
@@ -63,21 +64,21 @@ export function SetupPage({ session, ...frame }: Readonly<PageFrame & { session:
               </ItemFold>
             )}
           </div>
-        </PageSection>
+        </Group>
       )}
       {hasServers(session) &&
         (session.open || asked ? (
           <McpServers key={id} sessionId={id} snapshot={session.mcp_status} />
         ) : (
-          <PageSection label="MCP servers">
+          <Group size="pane" level={3} role="region" title="MCP servers">
             <Quiet>They connect while the conversation is open.</Quiet>
-            <Button size="sm" variant="secondary" className="self-start" onClick={() => setAsked(true)}>
+            <Button size="sm" variant="secondary" className="justify-self-start" onClick={() => setAsked(true)}>
               Open the conversation and show them
             </Button>
-          </PageSection>
+          </Group>
         ))}
       {(session.open || closed) && !readOnly(session) && (
-        <PageSection label="Conversation">
+        <Group size="pane" level={3} role="region" title="Conversation">
           <Quiet>
             {closed
               ? 'Everything is kept. Your next message opens it again.'
@@ -86,15 +87,19 @@ export function SetupPage({ session, ...frame }: Readonly<PageFrame & { session:
           <Button
             size="sm"
             variant="secondary"
-            className="self-start"
+            className="justify-self-start"
             aria-disabled={still || undefined}
             onClick={still ? undefined : () => actions.close(id)}
           >
             {closed ? 'Conversation closed' : 'Close conversation…'}
           </Button>
-        </PageSection>
+        </Group>
       )}
-      {!hasSetup(session) && <Quiet>Nothing to set in this thread.</Quiet>}
+      {!hasSetup(session) && (
+        <div className="px-4.5">
+          <Quiet>Nothing to set in this thread.</Quiet>
+        </div>
+      )}
     </ColumnPage>
   );
 }

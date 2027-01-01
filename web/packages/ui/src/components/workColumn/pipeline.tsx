@@ -245,12 +245,12 @@ function Facts({ gl: { state, origin, sessionId } }: Readonly<{ gl: GitLabItems 
     <Text as="p" size="xs" tone="neutral">
       {commit && (
         <>
-          <Link quiet href={gitLabTreeUrl(origin, commit.branch)} {...external} translate="no">
-            <span className="text-accent">{commit.branch}</span>
+          <Link quiet tone="info" href={gitLabTreeUrl(origin, commit.branch)} {...external} translate="no">
+            {commit.branch}
           </Link>
           {' at '}
-          <Link quiet href={gitLabCommitUrl(origin, commit.sha)} {...external} translate="no">
-            <span className="text-accent">{commit.sha.slice(0, 8)}</span>
+          <Link quiet tone="info" href={gitLabCommitUrl(origin, commit.sha)} {...external} translate="no">
+            {commit.sha.slice(0, 8)}
           </Link>
           {commit.source === 'head'
             ? ', its latest commit'
@@ -288,8 +288,8 @@ function JobItem({ job, log, onLog }: Readonly<{ job: Job; log: boolean; onLog?:
     <ListItem
       mark={<KindGlyph r={{ kind: 'job', id: job.id }} state={job.status} tone={tone} />}
       title={
-        <Link quiet href={job.web_url} {...external} title={`Stage ${job.stage}`} translate="no">
-          <span className="text-accent">{job.name}</span>
+        <Link quiet tone="info" href={job.web_url} {...external} title={`Stage ${job.stage}`} translate="no">
+          {job.name}
         </Link>
       }
       actions={

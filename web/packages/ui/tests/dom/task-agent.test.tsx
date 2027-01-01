@@ -72,6 +72,9 @@ describe('custom agent', () => {
     await waitFor(() => expect(composer().placeholder).toBe('Guide this turn…'));
     expect(document.getElementById('composer-setup')).toBeNull();
     const page = await openUsage(user);
-    expect(page.getAllByRole('region').map((r) => r.getAttribute('aria-label'))).toEqual(['Context', 'Budget']);
+    expect(page.getAllByRole('region')).toEqual([
+      page.getByRole('region', { name: 'Context' }),
+      page.getByRole('region', { name: 'Budget' }),
+    ]);
   });
 });

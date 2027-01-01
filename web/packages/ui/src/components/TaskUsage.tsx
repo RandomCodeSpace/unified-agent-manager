@@ -1,6 +1,6 @@
 // What a Thread used, on the page "Context and usage": its credits, its time, its tokens and its code, and four folded
 // tables. The native metrics live only while the page is open.
-import { MeterColor, Separator, ShareMeter, Table } from '@nodaic/ui';
+import { Group, MeterColor, Separator, ShareMeter, Table } from '@nodaic/ui';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useApi } from '../ApiContext';
 import {
@@ -16,7 +16,6 @@ import { formatCredits } from '../lib/cost';
 import { LineCounts, Num, useApp } from './common';
 import { plural } from '../lib/plural';
 import { time, ToolTimes, useTimeSplit } from './TimeSplit';
-import { PageSection } from './workColumn/ColumnPage';
 import { Facts, ItemFold, Quiet, type Fact } from './workColumn/facts';
 
 const number = new Intl.NumberFormat('en-US');
@@ -192,13 +191,16 @@ export function UsagePart({
       ? `The provider reports no usage of a closed thread${logged ? '. The tokens are from the session log' : ''}.`
       : error;
   return (
-    <PageSection
-      label="This thread"
-      end={
-        <>
+    <Group
+      size="pane"
+      level={3}
+      role="region"
+      title="This thread"
+      aside={
+        <bdi>
           {session.usage ? <>{units(session.usage.ai_units)} AI credits</> : 'No AI credits reported yet'}
           {snapshot && `, ${plural(snapshot.user_requests, 'request')}`}
-        </>
+        </bdi>
       }
     >
       {times.some((t) => t.value > 0) && <ShareMeter tone="neutral" label="Time in this thread" parts={times} />}
@@ -229,7 +231,7 @@ export function UsagePart({
           </>
         )}
       </div>
-    </PageSection>
+    </Group>
   );
 }
 

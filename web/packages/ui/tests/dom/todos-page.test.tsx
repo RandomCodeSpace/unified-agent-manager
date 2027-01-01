@@ -6,7 +6,7 @@ import { openPage, openTask, wide } from './render';
 
 afterEach(() => vi.restoreAllMocks());
 
-const LINT = /^Run the accessibility linter.*, waits$/;
+const LINT = /^Waiting Run the accessibility linter/;
 const said = (el: Element) => el.textContent.replaceAll(/\s+/g, ' ').trim();
 
 const openTodos = async () => {
@@ -29,7 +29,8 @@ test('the page groups the todos by the message that added them, newest first: wh
     .map(said);
   expect(counts).toEqual(['2 in progress', '1 waits', '2 to do', '3 done', '1 taken off']);
 });
-const todoIds = (g: Element) => [...g.querySelectorAll('[data-todo]')].map((row) => row.getAttribute('data-todo'));
+const todoIds = (g: Element) =>
+  [...g.querySelectorAll('[data-nd-stop]')].map((row) => row.getAttribute('data-nd-stop'));
 
 test('the page waits for the kept lists, so it never shows one order and then another', async () => {
   wide();
@@ -54,21 +55,22 @@ test('a todo opens in its row: what it waits for and what then comes, each a way
   const { user, page } = await openTodos();
   const lint = await page.findByRole('button', { name: LINT });
   await user.click(lint);
-  const card = within(lint.closest<HTMLElement>('.nd-row')!);
+  const card = within(lint.closest<HTMLElement>('li')!);
   const names = (label: string) =>
     within(card.getByRole('list', { name: label }))
       .getAllByRole('button')
       .map((b) => said(b));
   expect(names('Waits for')).toHaveLength(2);
-  expect(names('Then comes')).toEqual(['Summarise the fixes in the reply, to do']);
+  expect(card.getByRole('button', { name: 'Not started Summarise the fixes in the reply' })).toBeTruthy();
+  expect(names('Then comes')).toEqual(['Summarise the fixes in the reply']);
   expect(card.getByText(/^Waits since /)).toBeTruthy();
   // Also a todo that the counts hide.
   await user.click(page.getByRole('button', { name: '1 waits' }));
-  await user.click(card.getByRole('button', { name: /^Install axe-core/ }));
-  const install = page.getByRole('button', { name: /^Install axe-core.*, to do$/, expanded: true });
+  await user.click(card.getByRole('button', { name: /^Not started Install axe-core/ }));
+  const install = page.getByRole('button', { name: /^Not started Install axe-core$/, expanded: true });
   expect(install.closest('[data-message]')).toBeTruthy();
   expect(page.getByRole('button', { name: LINT, expanded: false })).toBeTruthy();
-  await user.click(page.getByRole('button', { name: LINT }));
+  await user.click(page.getByRole('button', { name: LINT, expanded: false }));
   await user.click(page.getByRole('button', { name: 'Open its agent Run the accessibility linter' }));
   expect(await screen.findByRole('region', { name: /^Transcript of Run the accessibility linter/ })).toBeTruthy();
   // The page stays beside its conversation.

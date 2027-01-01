@@ -96,8 +96,8 @@ test('the parent Thread crumb shrinks in a narrow header instead of spilling ove
 // pattern guarantees, false when the pattern must be absent]. A restyle that changes one of these updates this table.
 const LOOKS = [
   [
-    'components/workColumn/todoRow.tsx',
-    /in_progress: <Circle[^>]*\btext-activity\b/,
+    '@nodaic/ui/css/task-list.css',
+    /\.nd-task-mark\[data-state=running\]\{[^}]*background:var\(--nd-work-point\)/,
     'the mark of a todo in progress has the color of what works',
   ],
   ['components/Plan.tsx', /\bborder-[bt]\b/, 'the plan reader has no hairlines', false],
@@ -307,9 +307,9 @@ const LOOKS = [
     false,
   ],
   [
-    'components/Attachments.tsx',
-    /size=\{size \? 'full' : 'content'\}[^]*?className="size-full object-contain"[^]*?<img src=\{src\} alt=\{alt\} \/>/,
-    'the lightbox scales a sized drawing up to fit, keeping its shape, and shows a picture without a size at most at its own size',
+    '@nodaic/ui/css/viewer.css',
+    /\.nd-viewer-paper\{[^}]*inline-size:max-content[^}]*\}[^]*?\.nd-viewer-paper>img\{[^}]*max-inline-size:none/,
+    'the viewer scales from the natural size of the picture, without a second width limit',
   ],
   [
     'components/transcript/shared.tsx',

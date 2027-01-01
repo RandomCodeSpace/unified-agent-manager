@@ -1,9 +1,11 @@
+import { ViewerPlace } from '@nodaic/ui';
+import userEvent from '@testing-library/user-event';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { api, ApiError } from '../../src/api';
-import { ImageThumbs, Lightbox } from '../../src/components/Attachments';
+import { ImageThumbs } from '../../src/components/Attachments';
 import { Button } from '../../src/components/ui/button';
 import * as data from '../../src/mock/data';
 import {
@@ -211,10 +213,13 @@ describe('diagrams', () => {
       expect(large.hasAttribute('disabled') || large.getAttribute('aria-disabled') === 'true').toBe(false),
     );
     await user.click(large);
-    // The window is as large as the screen, and the picture fits itself in it, with zoom (Nodaic).
+    // The drawing opens in the content and keeps the controls that change its scale.
     const viewer = await screen.findByRole('dialog', { name: 'Flowchart' });
     await waitFor(() => expect(viewer.querySelector('.nd-graph-picture svg')).not.toBeNull());
-    expect(viewer.closest('[data-size]')?.getAttribute('data-size')).toBe('full');
+    expect(viewer.closest('.nd-viewer-place')).toBeTruthy();
+    expect(within(viewer).getByRole('button', { name: 'Zoom in' })).toBeTruthy();
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(document.activeElement).toBe(large));
   });
 });
 
@@ -222,38 +227,29 @@ test('one picture alone shows larger than some in a row', () => {
   const images = ['a', 'b'].map((id) => ({ id, mime: 'image/png', name: `${id}.png` }));
   const sizes = () => screen.getAllByRole('button').map((picture) => picture.getAttribute('data-size'));
   const { rerender } = render(<ImageThumbs sessionId="s" images={images} />);
-  expect(sizes()).toEqual(['small', 'small']);
+  expect(sizes()).toEqual(['strip', 'strip']);
   rerender(<ImageThumbs sessionId="s" images={images.slice(1)} />);
   expect(sizes()).toEqual([null]);
   expect(screen.getByRole('button', { name: 'Open b.png' })).toBeTruthy();
 });
 
-describe('lightbox', () => {
-  const svg =
-    'data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22110%22%20height%3D%22160%22%2F%3E';
-
-  test('a drawing with its own size scales up to fill the room, keeping its shape', () => {
-    render(
-      <Lightbox
-        open
-        onOpenChange={() => {}}
-        title="Diagram"
-        src={svg}
-        alt="Diagram"
-        size={{ width: 110, height: 160 }}
-      />,
-    );
-    // It takes the whole room of the viewer, larger than its own size, and keeps its shape in it.
-    const image = screen.getByRole('img', { name: 'Diagram' });
-    expect(image.classList).toContain('size-full');
-    expect(image.classList).toContain('object-contain');
-  });
-
-  test('a picture without a size shows at most at its own size, so it never blurs, in a window as large as it', () => {
-    render(<Lightbox open onOpenChange={() => {}} title="shot.png" src="/shot.png" alt="shot.png" />);
-    const image = screen.getByRole('img', { name: 'shot.png' });
-    expect(image.classList).not.toContain('size-full');
-    // The window takes its size from the picture, and holds it within the screen (Nodaic).
-    expect(screen.getByRole('dialog').closest('[data-size]')?.getAttribute('data-size')).toBe('content');
-  });
+test('a group opens at the pressed picture, and returns to the last picture that was read', async () => {
+  const user = userEvent.setup();
+  const images = ['a', 'b'].map((id) => ({ id, mime: 'image/png', name: `${id}.png` }));
+  render(
+    <ViewerPlace>
+      <ImageThumbs sessionId="s" images={images} />
+    </ViewerPlace>,
+  );
+  const first = screen.getByRole('button', { name: 'a.png' });
+  await user.click(screen.getByRole('button', { name: 'b.png' }));
+  const viewer = await screen.findByRole('dialog', { name: 'b.png' });
+  expect(within(viewer).getByRole('link', { name: 'Download' }).getAttribute('download')).toBe('b.png');
+  await user.keyboard('{ArrowLeft}');
+  await screen.findByRole('dialog', { name: 'a.png' });
+  expect(within(viewer).getByRole('link', { name: 'Open original' }).getAttribute('href')).toBe(
+    api.attachmentUrl('s', 'a'),
+  );
+  await user.click(within(viewer).getByRole('button', { name: 'Close' }));
+  await waitFor(() => expect(document.activeElement).toBe(first));
 });

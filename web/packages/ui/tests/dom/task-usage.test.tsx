@@ -58,7 +58,7 @@ const split: TimeSplit = {
 };
 
 /** A summary row's whole text: its label, figure and sub line. */
-const tile = (label: string) => screen.getByText(label, { selector: 'dt *' }).closest('dt')!.parentElement!.textContent;
+const tile = (label: string) => screen.getByText(label, { selector: 'dt' }).parentElement!.textContent;
 
 const draw = (selected = session, client = api) => drawPage('usage', selected, client);
 /** The words of a control, one space between two. */
@@ -141,7 +141,7 @@ test('the budget comes first, then the numbers of this thread, then four folded 
   } as SessionDetail);
   await tablesReady();
   // The first region is the page, named by its title.
-  const parts = screen.getAllByRole('region').map((r) => r.getAttribute('aria-label'));
+  const parts = screen.getAllByRole('region').map((r) => r.querySelector('h3')?.textContent);
   expect(parts.slice(1)).toEqual(['Context', 'Budget', 'This thread']);
   // The budget is a meter with its line, and the form waits behind Change.
   const budget = within(screen.getByRole('region', { name: 'Budget' }));
@@ -155,12 +155,12 @@ test('the budget comes first, then the numbers of this thread, then four folded 
   expect(budget.getByRole('button', { name: 'Set budget' })).toBeTruthy();
   // The counts, in order, with token counts in the one format and the code delta in two tones (css.test.ts).
   expect([...part().querySelectorAll('dl > *')].map(shownText)).toEqual([
-    'Model47 calls4m 12s',
-    'Tools112 runs6m 51s',
-    'Waited for you3 requests2m 58s',
-    'Tokens in900.1K from cache1.2M',
-    'Tokens out12K reasoning41.9K',
-    'Code4 files+120−33',
+    'Model47 calls 4m 12s',
+    'Tools112 runs 6m 51s',
+    'Waited for you3 requests 2m 58s',
+    'Tokens in900.1K from cache 1.2M',
+    'Tokens out12K reasoning 41.9K',
+    'Code4 files +120−33',
   ]);
   const folds = within(part()).getAllByRole('button');
   expect(folds.map((d) => [words(d), d.getAttribute('aria-expanded')])).toEqual([
@@ -256,7 +256,7 @@ test('closed and settled threads read no native numbers and open nothing; a prov
   const view = draw({ ...session, open: false });
   expect(await screen.findByText('The provider reports no usage of a closed thread.')).toBeTruthy();
   // The rows that need the native read say so, the others keep their numbers.
-  await waitFor(() => expect(tile('Tools')).toBe('Tools112 runs6m 51s'));
+  await waitFor(() => expect(tile('Tools')).toBe('Tools112 runs 6m 51s'));
   expect(screen.getAllByText('Not available')).toHaveLength(3);
   expect(shownText(part())).toContain('9.0 AI credits');
   expect(screen.queryByRole('button', { name: /^By model/ })).toBeNull();
@@ -289,7 +289,7 @@ test('a closed Thread takes its tokens from the session log, with cache and reas
   expect(
     await screen.findByText('The provider reports no usage of a closed thread. The tokens are from the session log.'),
   ).toBeTruthy();
-  expect(tile('Tokens in')).toBe('Tokens in900K from cache1.5M');
+  expect(tile('Tokens in')).toBe('Tokens in900K from cache 1.5M');
   expect(tile('Tokens out')).toBe('Tokens out42K');
   expect(tile('Code')).toBe('CodeNot available');
   expect(read).not.toHaveBeenCalled();

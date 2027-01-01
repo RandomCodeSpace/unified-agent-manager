@@ -133,12 +133,12 @@ test('the page Todos stays with its thread, and the title of a message goes to i
   const group = todosPage(page).getByRole('region', { name: '“plan the site”' });
   await expect(group.getByRole('listitem')).toHaveCount(4);
   for (const [title, state] of [
-    ['Read the brief', 'done'],
-    ['Build the index page', 'done'],
-    ['Publish the site', 'waits'],
-    ['Build the about page', 'to do'],
+    ['Read the brief', 'Done'],
+    ['Build the index page', 'Done'],
+    ['Publish the site', 'Waiting'],
+    ['Build the about page', 'Not started'],
   ])
-    await expect(pageTodo(page, title)).toHaveAccessibleName(new RegExp(`, ${state}$`));
+    await expect(pageTodo(page, title)).toHaveAccessibleName(new RegExp(`^${state} ${title}\\b`));
   await expect(todosPage(page).getByRole('region', { name: '“finish the index”' })).toHaveCount(0);
 
   // Another Thread shows its own Work; the title of the message brings its turn into view.

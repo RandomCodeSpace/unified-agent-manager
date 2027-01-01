@@ -136,7 +136,7 @@ export const NoWork = () => (
 /** An image over the page: it is no part of the panel, which stays under it. */
 export function OpenImage({
   session,
-  control: { image, closeImage, dropImage },
+  control: { image, closeImage, dropImage, imageFocus },
 }: Readonly<{ session: SessionDetail; control: ThreadPanelControl }>) {
   if (!image) return null;
   return (
@@ -147,6 +147,7 @@ export function OpenImage({
         inline
         session={session}
         onClose={closeImage}
+        finalFocus={imageFocus}
         onClosed={dropImage}
       />
     </Suspense>

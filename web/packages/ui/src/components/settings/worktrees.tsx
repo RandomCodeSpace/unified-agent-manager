@@ -2,6 +2,7 @@
 // where new worktrees go.
 import {
   AlertIcon,
+  DescriptionList,
   GitBranchIcon,
   Dot,
   Link,
@@ -620,13 +621,15 @@ function Facts({ list }: Readonly<{ list: Worktrees }>) {
           title={`Stays on origin: ${counted(refused.length, 'branch', 'branches')}`}
           holds={refused.length === 1 ? refused[0]!.branch : undefined}
         >
-          <List compact aria-label="Stays on origin">
-            {refused.map((r) => (
-              <ListItem key={`${r.branch} ${r.reason}`} title={<Code plain>{r.branch}</Code>}>
-                {r.reason}
-              </ListItem>
-            ))}
-          </List>
+          <DescriptionList
+            orientation="between"
+            aria-label="Stays on origin"
+            items={refused.map(({ branch, reason }) => ({
+              key: branch,
+              label: <Code plain>{branch}</Code>,
+              value: reason,
+            }))}
+          />
           <Note>UAM tries again at the next clean-up.</Note>
         </ClosedLine>
       )}

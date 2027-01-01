@@ -716,9 +716,9 @@ export const todoRow = (todos: Locator, title: string, state: 'Running' | 'Waiti
 export const todosPage = (page: Page) =>
   page.getByRole('region', { name: 'Todos', exact: true }).and(page.locator('.nd-pane-page'));
 export const pageTodo = (page: Page, title: string) =>
-  todosPage(page).getByRole('button', {
-    name: new RegExp(`^${title}\\b.*, (?:in progress|waits|to do|done|taken off)$`),
-  });
+  todosPage(page)
+    .getByRole('button', { name: new RegExp(`^(?:Running|Waiting|Not started|Done) ${title}\\b`) })
+    .and(page.locator('[aria-expanded]'));
 
 /** The open Thread's state, as its header group names it ("State: Finished"). */
 export const threadState = (page: Page, state: string) => page.getByRole('group', { name: `State: ${state}` });

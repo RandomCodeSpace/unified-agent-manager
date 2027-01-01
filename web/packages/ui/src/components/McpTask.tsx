@@ -1,4 +1,4 @@
-import { Card, Code, IconButton, Link, List, ListItem } from '@nodaic/ui';
+import { Group, Card, Code, IconButton, Link, List, ListItem } from '@nodaic/ui';
 import { useApi } from '../ApiContext';
 import { ExternalLink, RotateCw } from 'lucide-react';
 import { useEffect, useState, type ReactNode, type SubmitEvent } from 'react';
@@ -16,7 +16,6 @@ import { Input } from './ui/input';
 import { Switch } from './ui/switch';
 import { serversText } from '../lib/mcp';
 import { plural } from '../lib/plural';
-import { PageSection } from './workColumn/ColumnPage';
 import { Quiet } from './workColumn/facts';
 
 const STATE: Record<string, { label: string; tone: Tone }> = {
@@ -415,7 +414,7 @@ export function McpServers({ sessionId, snapshot }: Readonly<{ sessionId: string
   }
 
   return (
-    <PageSection label="MCP servers" end={serversText(servers)}>
+    <Group size="pane" level={3} role="region" title="MCP servers" aside={serversText(servers)}>
       {!status?.ready && !error && <Skeleton label="Reading this thread's MCP servers…" rows={3} />}
       {status?.truncated && (
         <Note tone="warn">Some server states could not fit in this view. Refresh to read current status.</Note>
@@ -473,6 +472,6 @@ export function McpServers({ sessionId, snapshot }: Readonly<{ sessionId: string
           <RotateCw />
         </IconButton>
       </div>
-    </PageSection>
+    </Group>
   );
 }

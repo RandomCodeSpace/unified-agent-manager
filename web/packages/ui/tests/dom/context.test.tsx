@@ -182,7 +182,7 @@ test('the largest messages are read as their fold opens, again when a turn ends 
   await userEvent.click(await screen.findByRole('button', { name: /^Context in detail/ }));
   expect(heaviest).not.toHaveBeenCalled();
   await press(/^Largest messages/);
-  expect((await screen.findByText('tool: bash')).closest('li')?.textContent).toBe('tool: bash40 tokens');
+  expect((await screen.findByText('tool: bash')).closest('dt')?.parentElement?.textContent).toBe('tool: bash40 tokens');
   expect(heaviest).toHaveBeenCalledTimes(1);
   const compact = screen.getByRole('button', { name: 'Compact now' });
   expect(off(compact)).toBe(true);
@@ -237,10 +237,10 @@ test('what each request carries: MCP tools by server and the instruction files, 
   await userEvent.click(cost.getByRole('button', { name: /^docs/ }));
   const items = (list: HTMLElement) =>
     within(list)
-      .getAllByRole('listitem')
-      .map((li) => li.textContent);
-  expect(items(cost.getByRole('list', { name: 'docs tools' }))).toEqual(['search1,200 tokens', 'fetchOn demand']);
-  expect(items(screen.getByRole('list', { name: 'Instruction files' }))).toEqual([
+      .getAllByRole('term')
+      .map((term) => term.parentElement?.textContent);
+  expect(items(cost.getByLabelText('docs tools'))).toEqual(['search1,200 tokens', 'fetchOn demand']);
+  expect(items(screen.getByRole('region', { name: 'Instruction files' }))).toEqual([
     'AGENTS.mdRepository2,400 chars',
     '.github/instructions/go.instructions.mdfuture-place, only for matching files80 chars',
   ]);

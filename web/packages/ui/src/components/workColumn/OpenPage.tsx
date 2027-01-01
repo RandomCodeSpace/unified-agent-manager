@@ -2,12 +2,13 @@
 // which is read ahead (useWorkColumn.ts).
 
 import { memo } from 'react';
-import type { SessionDetail } from '../../api';
+import { taskName, type SessionDetail } from '../../api';
+import { PHONE } from '../../lib/phone';
 import { sameFacts, sameProps } from '../../lib/sameProps';
 import { useLateCode } from '../../lib/useLateCode';
 import { PAGE_TITLE, useWorkPage } from '../../lib/workPages';
 import { sameOutsideTranscript } from '../../state/same';
-import { Skeleton } from '../common';
+import { Skeleton, useMedia } from '../common';
 import { useCodeLost } from '../common/primitives';
 import { Contained } from '../VisualBoundary';
 import { ColumnPage } from './ColumnPage';
@@ -34,7 +35,11 @@ export const OpenPage = memo(Open, (a: Readonly<OpenPageProps>, b: Readonly<Open
 function Open({ column, session, todos }: Readonly<OpenPageProps>) {
   const page = useWorkPage(column.pages);
   const lost = useCodeLost();
-  const frame = { onBack: column.closePage, opener: column.opener };
+  const frame = {
+    above: useMedia(PHONE) ? taskName(session) : undefined,
+    onBack: column.closePage,
+    opener: column.opener,
+  };
   const code = useLateCode(loadPages, () => {
     frame.onBack();
     lost();

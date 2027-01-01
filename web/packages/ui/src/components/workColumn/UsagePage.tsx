@@ -23,6 +23,7 @@ export function UsagePage({ session, ...frame }: Readonly<PageFrame & { session:
   const [asked, setAsked] = useState(0);
   return (
     <ColumnPage
+      grouped
       {...frame}
       title="Context and usage"
       tools={

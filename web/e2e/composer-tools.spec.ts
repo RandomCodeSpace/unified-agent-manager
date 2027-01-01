@@ -153,22 +153,22 @@ test('MCP tools are loaded on demand, not sent with every call; a server set to 
     const serverRow = cost.getByRole('button', { name: /^pintools/ });
     await expect(serverRow).toHaveText(/^\s*pintools\s*\(2\)\s*[\d,]+ tokens\s*$/);
     const total = count(await serverRow.innerText());
-    const tools = cost.getByRole('list', { name: 'pintools tools' });
+    const tools = cost.getByLabel('pintools tools').locator(':scope > div');
     await expect(tools).toBeHidden();
     await serverRow.click();
     // Most expensive first, and the tools add up to their server.
-    await expect(tools.getByRole('listitem')).toHaveText([/^pin_long[\d,]+ tokens$/, /^pin_short[\d,]+ tokens$/]);
-    const each = (await tools.getByRole('listitem').allInnerTexts()).map(count);
+    await expect(tools).toHaveText([/^pin_long[\d,]+ tokens$/, /^pin_short[\d,]+ tokens$/]);
+    const each = (await tools.allInnerTexts()).map(count);
     expect(each[0]).toBeGreaterThan(each[1]);
     expect(each[0] + each[1]).toBe(total);
     // A server left to the default costs nothing up front.
     await cost.getByRole('button', { name: /^packtools/ }).click();
-    await expect(cost.getByRole('list', { name: 'packtools tools' }).getByRole('listitem')).toHaveText([
+    await expect(cost.getByLabel('packtools tools').locator(':scope > div')).toHaveText([
       'pack_echoOn demand',
       'pack_manualOn demand',
     ]);
 
-    const files = context.getByRole('region', { name: 'Instruction files' }).getByRole('listitem');
+    const files = context.getByRole('region', { name: 'Instruction files' }).locator('dl > div');
     await expect(files.filter({ hasText: 'AGENTS.md' })).toHaveText(
       `AGENTS.mdRepository${instructions.length.toLocaleString('en-US')} chars`,
     );
