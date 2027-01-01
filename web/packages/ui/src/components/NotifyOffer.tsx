@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { readOnly, type SessionSummary } from '../api';
-import { closeNotifyOffer, enableNotifications, notifyOffer } from '../lib/notify';
+import { closeNotifyOffer, enableNotifications, notifyOffer } from '../lib/notifyPush';
 
 /** After a hidden page is back, how long a cut connection may take to show: what comes then happened while it was away. */
 export const CATCH_UP_MS = 5000;

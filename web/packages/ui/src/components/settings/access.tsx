@@ -3,7 +3,7 @@ import { Card, CodeBlock, InlineForm, List, ListItem, PlusIcon, SettingGroup, Fi
 import { useState } from 'react';
 import { useApi } from '../../ApiContext';
 import { describeError, errorCode } from '../../api';
-import { pushEndpoint } from '../../lib/notify';
+import { pushEndpoint } from '../../lib/notifyPush';
 import { Note, useSettings } from '../common';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';

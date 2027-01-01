@@ -13,8 +13,9 @@ const hooks = registerHooks({
     );
   },
 });
-const { NOTIFY_KEY, claimNotice, needsHomeScreen, parseNotifyMode, parseNotificationTarget, notificationHash } =
-  await import('../src/lib/notify.ts');
+const { NOTIFY_KEY, parseNotifyMode, parseNotificationTarget, notificationHash } = await import('../src/lib/notify.ts');
+const { claimNotice } = await import('../src/lib/notifyShow.ts');
+const { needsHomeScreen } = await import('../src/lib/notifyPush.ts');
 hooks.deregister();
 
 test('the stored notification mode is push, page or off', () => {

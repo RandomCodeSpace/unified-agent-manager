@@ -5,17 +5,10 @@
 // service's `notify` events itself: mode `page`. Either way the open Task on a visible page is
 // not announced (the page tells the service which Task it shows, so no push goes out for it),
 // each notice shows once across tabs, and nothing here surfaces an error beyond the Settings switch.
+// Here is what each page does from its start; lib/notifyShow.ts shows a notice, and lib/notifyPush.ts turns them on and off.
 import { api } from '../api';
 
 export const NOTIFY_KEY = 'uam.notify';
-/** Set once the owner answered the offer (components/NotifyOffer.tsx) or used the Settings switch: it never comes again. */
-export const NOTIFY_OFFERED_KEY = 'uam.notifyOffered';
-/** The notices a page already showed or skipped, by key, so other tabs skip them (`claimNotice`). */
-export const SEEN_KEY = 'uam.notified';
-const SEEN_FOR_MS = 10 * 60 * 1000;
-const SUBSCRIBE_WAIT_MS = 15_000;
-/** How long an open page in push mode waits for the push before showing a notice itself. */
-export const PUSH_GRACE_MS = 6000;
 
 export type NotifyMode = 'push' | 'page';
 
@@ -52,62 +45,6 @@ export function parseNotifyMode(raw: string | null): NotifyMode | null {
   return raw === 'push' || raw === 'page' ? raw : null;
 }
 
-/** Takes `key` for this tab: the record to store (older entries dropped), or null when another tab took it. */
-export function claimNotice(
-  seen: Readonly<Record<string, number>>,
-  key: string,
-  now: number,
-  retention = SEEN_FOR_MS,
-): Record<string, number> | null {
-  if (key in seen && now - seen[key] < retention) return null;
-  const next: Record<string, number> = {};
-  for (const [k, at] of Object.entries(seen)) if (now - at < retention) next[k] = at;
-  next[key] = now;
-  return next;
-}
-
-/** An iPhone or iPad browser tab, where notifications need the Home Screen app. */
-export function needsHomeScreen(ua: string, touchPoints: number, standalone: boolean): boolean {
-  const ios = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && touchPoints > 1);
-  return ios && !standalone;
-}
-
-export type NotifySupport = 'ok' | 'home-screen' | 'none';
-
-export function notifySupport(): NotifySupport {
-  const standalone =
-    window.matchMedia?.('(display-mode: standalone)').matches ||
-    (navigator as { standalone?: boolean }).standalone === true;
-  if (needsHomeScreen(navigator.userAgent, navigator.maxTouchPoints ?? 0, standalone)) return 'home-screen';
-  return typeof Notification === 'undefined' ? 'none' : 'ok';
-}
-
-/**
- * What to offer this browser: turning notifications on, or on an iPhone or iPad the Home Screen app they need. Null
- * when it cannot show them (also over plain HTTP), when the owner or the browser already decided, and when the answer
- * could not be remembered.
- */
-export function notifyOffer(): 'turn-on' | 'home-screen' | null {
-  if (!window.isSecureContext) return null;
-  try {
-    if (localStorage.getItem(NOTIFY_OFFERED_KEY)) return null;
-  } catch {
-    return null;
-  }
-  const support = notifySupport();
-  if (support === 'ok') return Notification.permission === 'default' ? 'turn-on' : null;
-  return support === 'home-screen' ? 'home-screen' : null;
-}
-
-/** The owner answered the offer, or used the Settings switch: it does not come again. */
-export function closeNotifyOffer(): void {
-  try {
-    localStorage.setItem(NOTIFY_OFFERED_KEY, '1');
-  } catch {
-    // Storage refused: without it nothing is offered.
-  }
-}
-
 /** The stored mode while the browser still allows notifications; null when off. */
 export function loadNotifyMode(): NotifyMode | null {
   try {
@@ -118,126 +55,12 @@ export function loadNotifyMode(): NotifyMode | null {
   }
 }
 
-function saveNotifyMode(mode: NotifyMode | null): void {
+export function saveNotifyMode(mode: NotifyMode | null): void {
   try {
     if (mode) localStorage.setItem(NOTIFY_KEY, mode);
     else localStorage.removeItem(NOTIFY_KEY);
   } catch {
     // Storage refused: notifications stay as they were for this page.
-  }
-}
-
-function keyBytes(base64url: string): Uint8Array<ArrayBuffer> {
-  const b64 = base64url.replace(/-/g, '+').replace(/_/g, '/');
-  const raw = atob(b64 + '='.repeat((4 - (b64.length % 4)) % 4));
-  const out = new Uint8Array(raw.length);
-  for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
-  return out;
-}
-
-function sameKey(a: ArrayBuffer | null | undefined, b: Uint8Array): boolean {
-  if (!a || a.byteLength !== b.length) return false;
-  const x = new Uint8Array(a);
-  return x.every((v, i) => v === b[i]);
-}
-
-function within<T>(promise: Promise<T>, ms: number): Promise<T> {
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('timed out')), ms);
-    promise.then(
-      (v) => {
-        clearTimeout(timer);
-        resolve(v);
-      },
-      (e: unknown) => {
-        clearTimeout(timer);
-        reject(e instanceof Error ? e : new Error(String(e)));
-      },
-    );
-  });
-}
-
-/** The service worker's registration, registering it first; null where there is none (or it is refused). */
-async function worker(): Promise<ServiceWorkerRegistration | null> {
-  if (!('serviceWorker' in navigator)) return null;
-  try {
-    await navigator.serviceWorker.register('/sw.js', { scope: '/' });
-    return await within(navigator.serviceWorker.ready, SUBSCRIBE_WAIT_MS);
-  } catch {
-    return null;
-  }
-}
-
-/** Subscribes this browser to the service's pushes (again: the call is idempotent); false where push is unavailable. */
-async function subscribePush(): Promise<boolean> {
-  const reg = await worker();
-  if (!reg || !('pushManager' in reg)) return false;
-  try {
-    const key = keyBytes((await api.pushKey()).public_key);
-    let sub = await reg.pushManager.getSubscription();
-    if (sub && !sameKey(sub.options.applicationServerKey, key)) {
-      await sub.unsubscribe();
-      sub = null;
-    }
-    sub ??= await within(
-      reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key }),
-      SUBSCRIBE_WAIT_MS,
-    );
-    await api.pushSubscribe(sub.toJSON());
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-export type EnableResult = { mode: NotifyMode } | { error: string };
-
-/** The Settings switch or the offer turned them on: asks for permission (only here), then prefers push. */
-export async function enableNotifications(): Promise<EnableResult> {
-  if (typeof Notification === 'undefined') return { error: 'This browser cannot show notifications.' };
-  closeNotifyOffer();
-  let permission: NotificationPermission;
-  try {
-    permission = await Notification.requestPermission();
-  } catch {
-    permission = Notification.permission;
-  }
-  if (permission === 'denied')
-    return {
-      error: 'Notifications are blocked for this site. Allow them in the browser’s site settings, then try again.',
-    };
-  if (permission !== 'granted')
-    return {
-      error: 'Notifications were not allowed. Allow them for this site in the browser’s site settings, then try again.',
-    };
-  const mode: NotifyMode = (await subscribePush()) ? 'push' : 'page';
-  saveNotifyMode(mode);
-  return { mode };
-}
-
-async function pushSubscription(): Promise<PushSubscription | null | undefined> {
-  return (await navigator.serviceWorker?.getRegistration('/'))?.pushManager.getSubscription();
-}
-
-/** This browser's push subscription as the service names it, "" when it has none. */
-export async function pushEndpoint(): Promise<string> {
-  try {
-    return (await pushSubscription())?.endpoint ?? '';
-  } catch {
-    return '';
-  }
-}
-
-/** The switch turned off: this browser's push subscription goes too. */
-export async function disableNotifications(): Promise<void> {
-  saveNotifyMode(null);
-  try {
-    const sub = await pushSubscription();
-    if (!sub) return;
-    await api.pushUnsubscribe(sub.endpoint).catch(() => {});
-    await sub.unsubscribe();
-  } catch {
-    // Nothing to undo, or the browser refused: the service forgets it once the push service says it is gone.
   }
 }
 
@@ -274,7 +97,7 @@ export function streamOpened(): void {
   report(true);
 }
 
-function openTask(target: NotificationTarget): void {
+export function openTask(target: NotificationTarget): void {
   window.focus();
   const hash = notificationHash(target);
   if (window.location.hash !== hash) window.location.hash = hash;
@@ -290,7 +113,11 @@ export function startNotifications(): () => void {
     else if (data?.type === 'uam-open') {
       const target = parseNotificationTarget(data);
       if (target) openTask(target);
-    } else if (data?.type === 'uam-shown' && typeof data.key === 'string') void claim(data.key);
+    } else if (data?.type === 'uam-shown' && typeof data.key === 'string')
+      void loadShow().then(
+        (show) => show.claim(String(data.key)),
+        () => {},
+      );
   };
   container?.addEventListener('message', onMessage);
   container?.startMessages();
@@ -298,9 +125,12 @@ export function startNotifications(): () => void {
   document.addEventListener('visibilitychange', onVisibility);
   // A subscription the push service rotated, or a service that lost it, is sent again; where push stopped working, the page takes over.
   if (loadNotifyMode() === 'push')
-    void subscribePush().then((ok) => {
-      if (!ok && loadNotifyMode() === 'push') saveNotifyMode('page');
-    });
+    void import('./notifyPush.ts')
+      .then((push) => push.subscribePush())
+      .then(
+        (ok) => !ok && loadNotifyMode() === 'push' && saveNotifyMode('page'),
+        () => {},
+      );
   return () => {
     container?.removeEventListener('message', onMessage);
     document.removeEventListener('visibilitychange', onVisibility);
@@ -310,58 +140,15 @@ export function startNotifications(): () => void {
   };
 }
 
-async function claim(key: string): Promise<boolean> {
-  const take = () => {
-    try {
-      const next = claimNotice(
-        JSON.parse(localStorage.getItem(SEEN_KEY) ?? '{}') as Record<string, number>,
-        key,
-        Date.now(),
-      );
-      if (next) localStorage.setItem(SEEN_KEY, JSON.stringify(next));
-      return next !== null;
-    } catch {
-      return true;
-    }
-  };
-  // The lock makes check-and-take atomic across this browser's tabs.
-  if (navigator.locks) return navigator.locks.request('uam-notify', take);
-  return take();
-}
+/** The page has it with the code of a Thread (components/behindHome.ts), so a notice does not wait for it. */
+const loadShow = () => import('./notifyShow.ts');
+
+/** The Task that a visible page shows. */
+export const viewed = () => (document.visibilityState === 'visible' ? viewing : null);
 
 /** A `notify` event: shown once across tabs (and the push), unless a visible page shows that Task. */
 export async function handleNotice(n: Notice): Promise<void> {
-  const mode = loadNotifyMode();
-  if (!mode) return;
-  const disk = n.kind === 'disk';
-  const target = disk ? null : parseNotificationTarget({ task: n.session_id });
-  if (!target && !disk) return;
-  const onScreen = () => document.visibilityState === 'visible' && (disk || viewing === n.session_id);
-  // A page that shows the Task claims the notice first, so other tabs skip it; one that opens it while waiting does too.
-  if (!onScreen()) await new Promise((r) => setTimeout(r, mode === 'push' ? PUSH_GRACE_MS : 300));
-  if (!loadNotifyMode() || !(await claim(n.key)) || onScreen()) return;
-  const tag = target ? `uam-task-${n.session_id}` : `uam-${n.session_id}`;
-  const options: NotificationOptions & { renotify?: boolean } = {
-    tag,
-    renotify: true,
-    icon: '/icon-192.png',
-    ...(n.body ? { body: n.body } : {}),
-    data: { ...target, key: n.key },
-  };
-  try {
-    const reg = await navigator.serviceWorker?.getRegistration('/');
-    if (reg) return await reg.showNotification(n.title, options);
-  } catch {
-    // Fall back to a page notification.
-  }
-  try {
-    const note = new Notification(n.title, options);
-    note.onclick = () => {
-      note.close();
-      if (target) openTask(target);
-      else window.focus();
-    };
-  } catch {
-    // Notifications are unavailable here after all.
-  }
+  if (!loadNotifyMode()) return;
+  const show = await loadShow().catch(() => null);
+  await show?.showNotice(n);
 }

@@ -3,13 +3,12 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import {
   handleNotice,
   NOTIFY_KEY,
-  PUSH_GRACE_MS,
-  SEEN_KEY,
   setViewing,
   startNotifications,
   streamOpened,
   type Notice,
 } from '../../src/lib/notify';
+import { PUSH_GRACE_MS, SEEN_KEY } from '../../src/lib/notifyShow';
 import { withUam, renderApp, checked, off, openSearch } from './render';
 import { pageRow } from './settings-page';
 
