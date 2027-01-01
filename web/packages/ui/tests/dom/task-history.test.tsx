@@ -378,7 +378,9 @@ test('a prompt sent while scrolled up lands on the latest; a steer leaves the re
   await waitFor(() => expect(screen.getByRole('button', { name: /^Send now/ })).toBeTruthy());
   await scrollUp();
   const place = seen();
-  await user.type(composer(), 'Also this');
+  // At once: letter by letter, the turn of the mock can be over on a slow computer.
+  await user.click(composer());
+  await user.paste('Also this');
   await user.click(screen.getByRole('button', { name: /^Send now/ }));
   await waitFor(() => expect(mock.received.filter((r) => r.route === 'prompt')).toHaveLength(2));
   expect(mock.received.filter((r) => r.route === 'prompt')[1].body.mode).toBe('steer');

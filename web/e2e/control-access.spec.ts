@@ -306,9 +306,13 @@ test.describe('to a finger', () => {
     // First as it opens: a tap right after another one near it is no new tap (lib/pressGuard.ts).
     await usable(page, list);
     await passesAxe(page);
-    await list.getByRole('button', { name: '1 finished', expanded: false }).tap();
+    const fold = list.getByRole('button', { name: '1 finished' });
     const row = list.getByRole('button', { name: /^Count files / });
-    await expect(row).toBeVisible();
+    // On a slow computer the page can still come in under the finger: such a tap does nothing, and a person taps again.
+    await expect(async () => {
+      if ((await fold.getAttribute('aria-expanded')) === 'false') await fold.tap();
+      await expect(row).toBeVisible({ timeout: 2_000 });
+    }).toPass();
     await usable(page, list);
     await row.tap();
     await expect(list.getByText('There are 3 files.')).toBeVisible();

@@ -16,7 +16,7 @@ import {
   type Project,
   closePanel,
 } from './harness';
-import { offsetOf, yolo } from './transcript-helpers';
+import { bring, offsetOf, yolo } from './transcript-helpers';
 
 test('the work column comes with the first change; its header button closes it for this browser, and the count line brings it back', async ({
   page,
@@ -148,7 +148,7 @@ test('the page Todos stays with its thread, and the title of a message goes to i
   await page.evaluate((to) => {
     window.location.hash = to;
   }, new URL(url).hash);
-  await expect(conversation(page).getByText('Index finished.')).toBeAttached();
+  await expect(conversation(page).getByText('That is the index.')).toBeAttached();
   if (!(await todosPage(page).isVisible())) await todos.getByRole('button', { name: /^Earlier turns/ }).click();
   await expect(conversation(page).getByText('Planned.')).not.toBeInViewport();
   await todosPage(page)
@@ -176,6 +176,9 @@ test("a turn's details link to its todos: the hidden column opens with the page 
   const link = page.getByRole('button', { name: 'Todos 1 of 4 done in this turn. Show them' });
   await page.getByRole('button', { name: 'Work column' }).click();
   await expect(column).toBeHidden();
+  // The line of the first turn stands over the second message. Only what is near the view is in the page.
+  const second = conversation(page).getByText('finish the index', { exact: true });
+  await bring(page, second);
   const details = conversation(page).locator('.nd-talk-open').first();
   await details.click();
   await expect(link).toHaveText('Todos 1 of 4');
