@@ -486,7 +486,9 @@ test('a reply too long to keep leaves the newer turn in reach, and a file its fu
   await expect(conv.getByText('Shortened here to save memory.')).toHaveCount(0);
   const file = conv.locator('a[title="notes.txt"]');
   await expect(async () => {
-    await conv.getByText('The newer turn.').scrollIntoViewIfNeeded();
+    // Each try begins at the end: only the parts near the view are in the page.
+    await conv.evaluate((el) => (el.scrollTop = el.scrollHeight));
+    await expect(conv.getByText('The newer turn.')).toBeInViewport();
     await conv.evaluate((el) => (el.scrollTop -= el.clientHeight / 2));
     await file.click({ timeout: 2000 });
   }).toPass();

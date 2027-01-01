@@ -135,7 +135,13 @@ export async function openSettings(page: Page, label: string) {
 }
 
 /** Goes back to the thread, or to the page that was open before Settings. */
-export const closeSettings = (page: Page) => page.getByRole('button', { name: 'Close Settings' }).click();
+export async function closeSettings(page: Page) {
+  const close = page.getByRole('button', { name: 'Close Settings' });
+  await close.click();
+  // It goes back in the history, so the address changes a moment after the press.
+  await expect(close).toHaveCount(0);
+  await expect(page).not.toHaveURL(/#settings/);
+}
 
 /** What a row of Settings says about its last change: saved, or why not. */
 export const answers = (page: Page) => page.getByRole('main').getByRole('alert');

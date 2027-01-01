@@ -483,8 +483,7 @@ export const threadList = (page: Page) =>
 
 /** Opens the page of a new Thread, in the Project last in use, and returns its list of Projects. */
 export async function openNewThread(page: Page) {
-  // While Settings closes, the button of the narrow list can be the visible one for a moment.
-  await expect(() => newThreadButton(page).click({ timeout: 2_000 })).toPass();
+  await newThreadButton(page).click();
   const projects = page.getByRole('region', { name: 'Project', exact: true });
   await expect(projects).toBeVisible();
   return projects;
