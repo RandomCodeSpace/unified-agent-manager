@@ -10,7 +10,7 @@ export function UndoLine({ last, undo, end }: Readonly<Undo & { last: PutAway }>
       <ListItem
         key={`${last.kind} ${last.was.id}`}
         title={taskName(last.was) || 'New thread'}
-        gone={{ ...PUT_AWAY[last.kind], onUndo: () => undo(last), onEnd: end }}
+        gone={{ ...PUT_AWAY[last.kind], onUndo: () => undo(last), onEnd: () => end(last) }}
       />
     </List>
   );
