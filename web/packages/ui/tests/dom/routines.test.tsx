@@ -785,6 +785,54 @@ describe('routines', () => {
     await waitFor(async () => expect((await api.allRoutines()).routines.some((r) => r.id === 'r2')).toBe(false));
   });
 
+  test('a delete that fails turns the routine on again, and its row says why', async () => {
+    const { user } = renderRoutines('p1');
+    const refuse = vi.spyOn(api, 'deleteRoutine').mockRejectedValue(new Error('the state file is read-only'));
+    onTestFinished(() => refuse.mockRestore());
+    const enabled = async () => (await api.allRoutines()).routines.find((r) => r.id === 'r1')!.enabled;
+    await choose(user, await rowOf('Dependency check'), 'Delete');
+    await screen.findByRole('button', { name: /^Undo/ });
+    expect(await enabled()).toBe(false);
+    fireEvent(window, new Event('pagehide'));
+    const row = await rowOf('Dependency check');
+    expect(row.getByRole('alert').textContent).toBe('Not deleted: the state file is read-only');
+    expect(checked(row.getByRole('switch'))).toBe('true');
+    expect(await enabled()).toBe(true);
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+    // The next change of the routine ends the message.
+    await user.click(row.getByRole('switch'));
+    await waitFor(() => expect(row.queryByRole('alert')).toBeNull());
+  });
+
+  test('a routine that cannot be turned on again after a failed delete says that it is paused', async () => {
+    const { user } = renderRoutines('p1');
+    await choose(user, await rowOf('Dependency check'), 'Delete');
+    await screen.findByRole('button', { name: /^Undo/ });
+    const spies = [vi.spyOn(api, 'deleteRoutine'), vi.spyOn(api, 'updateRoutine')];
+    for (const spy of spies) spy.mockRejectedValue(new Error('Could not reach the server'));
+    onTestFinished(() => spies.forEach((spy) => spy.mockRestore()));
+    fireEvent(window, new Event('pagehide'));
+    const row = await rowOf('Dependency check');
+    expect(row.getByRole('alert').textContent).toBe('Not deleted: Could not reach the server. It stays paused.');
+    await waitFor(() => expect(checked(row.getByRole('switch'))).toBe('false'));
+  });
+
+  test('a page that closes before Undo ends deletes the routine with a request that outlives it', async () => {
+    const { user } = renderRoutines('p1');
+    const sent = vi.spyOn(window, 'fetch');
+    onTestFinished(() => sent.mockRestore());
+    await choose(user, await rowOf('Dependency check'), 'Delete');
+    await screen.findByRole('button', { name: /^Undo/ });
+    fireEvent(window, new Event('pagehide'));
+    await waitFor(() =>
+      expect(sent).toHaveBeenCalledWith(
+        '/api/routines/r1',
+        expect.objectContaining({ method: 'DELETE', keepalive: true }),
+      ),
+    );
+    await waitFor(async () => expect((await api.allRoutines()).routines.some((r) => r.id === 'r1')).toBe(false));
+  });
+
   test('close and reopen a draft without losing any values, then use the prompt as its name', async () => {
     const { user } = renderRoutines('p1');
     await user.click(await screen.findByRole('button', { name: 'New routine' }));

@@ -187,6 +187,8 @@ export function createTransport() {
         method,
         credentials: 'same-origin',
         signal,
+        // A delete that starts as the page closes still reaches the service.
+        keepalive: method === 'DELETE',
         headers: bodyless ? undefined : { 'Content-Type': 'application/json' },
         body: bodyless || omitBody ? undefined : JSON.stringify(body ?? {}),
       });
