@@ -325,15 +325,17 @@ function TokenRow({
         >
           <Field
             label="Token"
-            hint={
+            info={
               <>
                 A fine-grained personal access token with the <strong>Copilot Requests</strong> permission; classic
-                tokens (<Code plain>ghp_…</Code>) do not work.{' '}
-                <Link href={TOKEN_PAGE} target="_blank">
-                  Create one on GitHub
-                </Link>
-                . It goes straight to Copilot, which checks it with GitHub and stores it; UAM does not keep it.
+                tokens (<Code plain>ghp_…</Code>) do not work. It goes straight to Copilot, which checks it with GitHub
+                and stores it; UAM does not keep it.
               </>
+            }
+            hint={
+              <Link href={TOKEN_PAGE} target="_blank">
+                Create one on GitHub
+              </Link>
             }
           >
             <Input

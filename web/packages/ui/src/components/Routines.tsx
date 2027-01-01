@@ -279,6 +279,7 @@ export function RoutinesView({
           />
         }
         title="Routines"
+        info="A routine starts a thread on a schedule or on an event, for example each weekday to check dependencies."
         count={routines ? (counts.get(scope ?? 'all') ?? 0) : undefined}
         close="Close routines"
         onClose={onClose}
@@ -308,11 +309,7 @@ export function RoutinesView({
           </Note>
         )}
         {!routines && !loadError && <Skeleton label="Loading routines…" rows={3} />}
-        {routines && !shown.length && (
-          <EmptyState title="No routines yet">
-            Start a thread on a schedule, for example each weekday to check dependencies.
-          </EmptyState>
-        )}
+        {routines && !shown.length && <EmptyState title="No routines yet" />}
         {!!shown.length && (
           <ul aria-label="Routines">
             {shown.map((r, i) => {

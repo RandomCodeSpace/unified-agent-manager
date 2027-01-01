@@ -54,10 +54,16 @@ const lines = (stats: SessionStats) =>
     .map((s) => `${s.key}=${s.value}\n`)
     .join('');
 
-function Card({ title, children, className }: Readonly<{ title: string; children: ReactNode; className?: string }>) {
+/** `info`: how to read it, behind an info icon after the title. */
+function Card({
+  title,
+  info,
+  children,
+  className,
+}: Readonly<{ title: string; info?: string; children: ReactNode; className?: string }>) {
   return (
     <section aria-label={title} className={`flex min-w-0 flex-col gap-2 ${className ?? ''}`}>
-      <NdHeading level={2} size="s">
+      <NdHeading level={2} size="s" info={info}>
         {title}
       </NdHeading>
       {children}
@@ -295,11 +301,14 @@ function CostShares({ c }: Readonly<{ c: Counts }>) {
     };
   });
   return (
-    <Card title="AI credits, by who started the call">
+    <Card
+      title="AI credits, by who started the call"
+      info="As Copilot reports them. Calls of your own models use none. “other” is calls the CLI gave no initiator; its documentation says that marks user-initiated calls."
+    >
       <Headline value={fmt(total)}>AI credits in total</Headline>
       <Shares parts={parts} label={`${fmt(total)} AI credits`} />
       <p className="text-caption text-muted">
-        As Copilot reports them. Calls of your own models use none. Per call:{' '}
+        Per call:{' '}
         {WHO.map(
           (who) => `${who} ${fmt(num(c, `tokens.${who}_ai_units`) / Math.max(1, num(c, `tokens.${who}_calls`)), 2)}`,
         ).join(' · ')}
@@ -319,7 +328,7 @@ function CacheShares({ c }: Readonly<{ c: Counts }>) {
     cached: num(c, `tokens.${who}_cache_read`),
   })).filter((g) => g.input > 0);
   return (
-    <Card title="Input tokens, cached or fresh">
+    <Card title="Input tokens, cached or fresh" info="Bar length is input tokens.">
       <Headline value={pct(num(c, 'tokens.total_cache_read'), num(c, 'tokens.total_input'), 0)}>
         of input tokens read from cache
       </Headline>
@@ -335,7 +344,6 @@ function CacheShares({ c }: Readonly<{ c: Counts }>) {
         }))}
       />
       <MeterKey tone="neutral" parts={CACHE_KEY} />
-      <p className="text-caption text-muted">Bar length is input tokens.</p>
     </Card>
   );
 }
@@ -366,9 +374,6 @@ function SpendView({ c }: Readonly<{ c: Counts }>) {
       </div>
       <ModelStrip c={c} />
       <ModelStrip c={c} cost />
-      <p className="text-caption text-muted">
-        “other” is calls the CLI gave no initiator; its documentation says that marks user-initiated calls.
-      </p>
     </div>
   );
 }

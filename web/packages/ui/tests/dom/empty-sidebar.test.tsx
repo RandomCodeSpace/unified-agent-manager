@@ -35,19 +35,22 @@ describe('the sidebar without a thread', () => {
     [false, true],
     [true, false],
     [true, true],
-  ])('projects: %s, open: %s: Home keeps the choice, and says where the threads will stand', async (projects, open) => {
-    localStorage.setItem('uam.sidebar', JSON.stringify(open));
-    workspace(projects);
-    expect(await screen.findByRole('heading', { level: 1, name: 'Start your first thread' })).toBeTruthy();
-    expect(within(await taskList()).getByText('Your threads stand here.')).toBeTruthy();
-    expect(!!screen.queryByRole('navigation', { name: 'Sidebar' })).toBe(!open);
-    expect(localStorage.getItem('uam.sidebar')).toBe(JSON.stringify(open));
-  });
+  ])(
+    'projects: %s, open: %s: Home keeps the choice, and the list says that it has no thread',
+    async (projects, open) => {
+      localStorage.setItem('uam.sidebar', JSON.stringify(open));
+      workspace(projects);
+      expect(await screen.findByRole('heading', { level: 1, name: 'Start your first thread' })).toBeTruthy();
+      expect(within(await taskList()).getByText('No threads yet.')).toBeTruthy();
+      expect(!!screen.queryByRole('navigation', { name: 'Sidebar' })).toBe(!open);
+      expect(localStorage.getItem('uam.sidebar')).toBe(JSON.stringify(open));
+    },
+  );
 
   test('waits for a snapshot before it calls the page empty', async () => {
     workspace(false, false, '?slow=300');
     expect(await screen.findByRole('heading', { level: 1, name: 'Loading threads…' })).toBeTruthy();
-    expect(screen.queryByText('Your threads stand here.')).toBeNull();
+    expect(screen.queryByText('No threads yet.')).toBeNull();
     expect(await screen.findByRole('heading', { level: 1, name: 'Start your first thread' })).toBeTruthy();
     expect(localStorage.getItem('uam.sidebar')).toBeNull();
   });

@@ -142,7 +142,7 @@ function Instructions({
       <SettingRow
         id={id}
         title={title}
-        help={help}
+        help={help ? `${help} Empty uses the default.` : 'Empty uses the default.'}
         fact={
           saved ? (
             <Code plain>{first.length > 80 ? `${first.slice(0, 80)}…` : first}</Code>
@@ -185,7 +185,6 @@ function Instructions({
               )}
             </>
           }
-          note="Empty uses the default."
         >
           <label htmlFor={label} className="sr-only">
             {title}

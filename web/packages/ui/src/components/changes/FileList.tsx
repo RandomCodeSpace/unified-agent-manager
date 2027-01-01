@@ -1,4 +1,4 @@
-import { ChangedFiles, CountFilter, Text, type ChangedFile } from '@nodaic/ui';
+import { ChangedFiles, CountFilter, InfoTip, Text, type ChangedFile } from '@nodaic/ui';
 import { MessageSquare } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import type { ChangeFile, Changes } from '../../api';
@@ -88,9 +88,11 @@ export function FileList({
             </Text>
           )}
           {lines > LARGE_CHANGE && (
-            <Text size="s" tone="neutral">
-              {lines} changed lines. A review finds the most in about {LARGE_CHANGE} lines or fewer: mark each file that
-              you viewed.
+            <Text size="s" tone="neutral" className="flex items-center gap-1">
+              {lines} changed lines
+              <InfoTip label="a large change">
+                A review finds the most in about {LARGE_CHANGE} lines or fewer. Mark each file that you viewed.
+              </InfoTip>
             </Text>
           )}
         </div>

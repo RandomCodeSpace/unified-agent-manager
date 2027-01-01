@@ -107,6 +107,7 @@ describe('Settings → Backups', () => {
   test('with the switch off the page says so and leads to it; turning it on in Features lists the backups', async () => {
     const { user } = await openBackups();
     expect(screen.getByText('This feature is off')).toBeTruthy();
+    expect(await about(user, 'This feature is off')).toBe('UAM makes no copy of its projects, threads and settings.');
     expect(screen.queryByRole('button', { name: 'Make backup' })).toBeNull();
     await user.click(button('Turn on in Features'));
     const features = await openPage('Features');
@@ -246,18 +247,22 @@ describe('Settings → Backups', () => {
     expect(keys.id).toBe('backup-keys');
     expect(screen.getByRole('checkbox', { name: /Include the detailed usage database/ }).id).toBe('backup-usage');
     await user.click(keys);
-    expect(screen.getByText('At least 12 characters. UAM cannot recover it.')).toBeTruthy();
-    expect(screen.getByLabelText('Passphrase').getAttribute('autocomplete')).toBe('new-password');
+    // What is lost stays in view; the rule for the length is behind the mark of the field.
+    expect(screen.getByText('UAM cannot recover it.')).toBeTruthy();
+    expect(await about(user, 'Passphrase')).toBe('At least 12 characters.');
+    expect(screen.getByLabelText('Passphrase', { selector: 'input' }).getAttribute('autocomplete')).toBe(
+      'new-password',
+    );
     expect(off(make)).toBe(true);
-    await fill(user, screen.getByLabelText('Passphrase'), 'long enough phrase');
+    await fill(user, screen.getByLabelText('Passphrase', { selector: 'input' }), 'long enough phrase');
     await fill(user, screen.getByLabelText('Confirm passphrase'), 'long enough phrase!');
     expect(await screen.findByText('The passphrases do not match.')).toBeTruthy();
     expect(off(make)).toBe(true);
     await user.click(keys);
     await user.click(keys);
-    expect(screen.getByLabelText<HTMLInputElement>('Passphrase').value).toBe('');
+    expect(screen.getByLabelText<HTMLInputElement>('Passphrase', { selector: 'input' }).value).toBe('');
     expect(screen.getByLabelText<HTMLInputElement>('Confirm passphrase').value).toBe('');
-    await fill(user, screen.getByLabelText('Passphrase'), 'long enough phrase');
+    await fill(user, screen.getByLabelText('Passphrase', { selector: 'input' }), 'long enough phrase');
     await fill(user, screen.getByLabelText('Confirm passphrase'), 'long enough phrase');
     expect(off(make)).toBe(false);
     const requests = capture();
@@ -267,7 +272,7 @@ describe('Settings → Backups', () => {
       usage_detail: false,
       passphrase: 'long enough phrase',
     });
-    expect(screen.getByLabelText<HTMLInputElement>('Passphrase').value).toBe('');
+    expect(screen.getByLabelText<HTMLInputElement>('Passphrase', { selector: 'input' }).value).toBe('');
   });
 
   test('the import preview, then Replace: the restore runs as the server job, and after the restart the banner says what came in', async () => {
@@ -462,21 +467,21 @@ describe('Settings → Backups', () => {
     await user.click(page.getByRole('button', { name: 'Skip old-tool' }));
     expect(page.getByText('5 tries left.')).toBeTruthy();
     expect(page.getByText('Unlock the keys and tokens, or import without them.')).toBeTruthy();
-    const field = page.getByLabelText<HTMLInputElement>('Passphrase');
+    const field = page.getByLabelText<HTMLInputElement>('Passphrase', { selector: 'input' });
     expect(field.getAttribute('autocomplete')).toBe('new-password');
     expect(field.getAttribute('spellcheck')).toBe('false');
     await fill(user, field, 'not the one');
     await user.click(page.getByRole('button', { name: 'Unlock' }));
     expect((await page.findByRole('alert')).textContent?.trim()).toBe('Wrong passphrase. 4 tries left.');
-    expect(page.getByLabelText<HTMLInputElement>('Passphrase').value).toBe('');
+    expect(page.getByLabelText<HTMLInputElement>('Passphrase', { selector: 'input' }).value).toBe('');
 
-    await fill(user, page.getByLabelText('Passphrase'), 'typed then dropped');
+    await fill(user, page.getByLabelText('Passphrase', { selector: 'input' }), 'typed then dropped');
     await user.click(page.getByRole('checkbox', { name: 'Import without keys and tokens' }));
-    expect(page.getByLabelText<HTMLInputElement>('Passphrase').value).toBe('');
+    expect(page.getByLabelText<HTMLInputElement>('Passphrase', { selector: 'input' }).value).toBe('');
     expect(off(page.getByRole('button', { name: 'Replace UAM data…' }))).toBe(false);
     await user.click(page.getByRole('checkbox', { name: 'Import without keys and tokens' }));
 
-    await fill(user, page.getByLabelText('Passphrase'), MOCK_PASSPHRASE);
+    await fill(user, page.getByLabelText('Passphrase', { selector: 'input' }), MOCK_PASSPHRASE);
     await user.click(page.getByRole('button', { name: 'Unlock' }));
     expect(await page.findByText(/^Unlocked\./)).toBeTruthy();
     // The whole MCP config comes only to a machine without one.
@@ -510,7 +515,7 @@ describe('Settings → Backups', () => {
     const page = await openPreview(user, KEYS);
     await user.click(page.getByRole('button', { name: 'Skip notes-site' }));
     await user.click(page.getByRole('button', { name: 'Skip old-tool' }));
-    await fill(user, page.getByLabelText('Passphrase'), MOCK_PASSPHRASE);
+    await fill(user, page.getByLabelText('Passphrase', { selector: 'input' }), MOCK_PASSPHRASE);
     await user.click(page.getByRole('button', { name: 'Unlock' }));
     await page.findByText(/^Unlocked\./);
     answer(/\/restore$/, () => jsonResponse(422, { error: 'wrong passphrase', tries_left: 0 }));
@@ -518,7 +523,7 @@ describe('Settings → Backups', () => {
     expect((await page.findByRole('alert')).textContent?.trim()).toBe(
       'Wrong passphrase. No tries left; import without keys and tokens.',
     );
-    expect(page.queryByLabelText('Passphrase')).toBeNull();
+    expect(page.queryByLabelText('Passphrase', { selector: 'input' })).toBeNull();
     expect(off(page.getByRole('button', { name: 'Replace UAM data…' }))).toBe(true);
   });
 
@@ -527,7 +532,7 @@ describe('Settings → Backups', () => {
     const page = await openPreview(user, KEYS);
     await user.click(page.getByRole('button', { name: 'Skip notes-site' }));
     await user.click(page.getByRole('button', { name: 'Skip old-tool' }));
-    await fill(user, page.getByLabelText('Passphrase'), MOCK_PASSPHRASE);
+    await fill(user, page.getByLabelText('Passphrase', { selector: 'input' }), MOCK_PASSPHRASE);
     await user.click(page.getByRole('button', { name: 'Unlock' }));
     await page.findByText(/^Unlocked\./);
     answer(/\/restore$/, () => jsonResponse(409, { error: 'a newer UAM made this backup' }));
@@ -602,7 +607,7 @@ describe('Settings → Backups', () => {
   test('passphrase tries belong to the sealed keys: a second upload of the same backup shares them', async () => {
     const { user } = await openBackups('on');
     let page = await openPreview(user, KEYS);
-    await fill(user, page.getByLabelText('Passphrase'), 'not the one');
+    await fill(user, page.getByLabelText('Passphrase', { selector: 'input' }), 'not the one');
     await user.click(page.getByRole('button', { name: 'Unlock' }));
     expect((await page.findByRole('alert')).textContent?.trim()).toBe('Wrong passphrase. 4 tries left.');
     await user.click(page.getByRole('button', { name: 'Backups' }));
@@ -617,12 +622,12 @@ describe('Settings → Backups', () => {
     const { user } = await openBackups('on');
     const page = await openPreview(user, KEYS);
     answer(/\/preview$/, () => jsonResponse(500, { error: 'scrypt ran out of memory' }));
-    await fill(user, page.getByLabelText('Passphrase'), 'anything at all');
+    await fill(user, page.getByLabelText('Passphrase', { selector: 'input' }), 'anything at all');
     await user.click(page.getByRole('button', { name: 'Unlock' }));
     expect((await page.findByRole('alert')).textContent?.trim()).toBe(
       'Could not check the passphrase: scrypt ran out of memory',
     );
-    expect(page.getByLabelText<HTMLInputElement>('Passphrase').value).toBe('');
+    expect(page.getByLabelText<HTMLInputElement>('Passphrase', { selector: 'input' }).value).toBe('');
   });
 
   test('Upload backup sends the raw file and opens its preview; Backups goes back to its row', async () => {

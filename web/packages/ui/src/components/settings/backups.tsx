@@ -21,7 +21,7 @@ export function BackupsPage({ open }: Readonly<{ open: Open }>) {
       ) : (
         <SettingGroup
           title="This feature is off"
-          detail="UAM makes no copy of its projects, threads and settings."
+          info="UAM makes no copy of its projects, threads and settings."
           aside={
             <Button size="sm" variant="secondary" onClick={() => open('features', 'backups')}>
               Turn on in Features

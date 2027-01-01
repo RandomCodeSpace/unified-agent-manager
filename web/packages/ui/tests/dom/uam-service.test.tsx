@@ -2,6 +2,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { api, ApiError, type ServiceStatus } from '../../src/api';
 import { restartWaitCaption } from '../../src/lib/restart';
+import { about } from './about';
 import { pageRow } from './settings-page';
 import { withUam, renderApp } from './render';
 
@@ -35,7 +36,8 @@ describe('UAM version and restart', () => {
     const { user } = renderApp('#settings');
     const group = await card();
     expect(await group.findByRole('heading', { name: 'UAM dev-mock is running' })).toBeTruthy();
-    expect(group.getByText('A restart keeps the flags and the environment.')).toBeTruthy();
+    expect(group.queryByText(/A restart keeps/)).toBeNull();
+    expect(await about(user, 'UAM dev-mock is running')).toBe('A restart keeps the flags and the environment.');
     expect(screen.queryByRole('button', { name: 'Settings', description: NOTICE })).toBeNull();
     expect(within(await pageRow('Health')).queryByTitle('Restart available')).toBeNull();
 
@@ -364,7 +366,8 @@ describe('UAM version and restart', () => {
     sessionStorage.setItem('uam.restart', '{not json');
     renderApp('#settings');
     const group = await card();
-    expect(await group.findByText('A restart keeps the flags and the environment.')).toBeTruthy();
+    expect(await group.findByRole('heading', { name: 'UAM dev-mock is running' })).toBeTruthy();
+    expect(group.getByRole('status').textContent).toBe('');
     expect(group.queryByText(withUam(/UAM restarted on/))).toBeNull();
   });
 

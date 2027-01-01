@@ -1,5 +1,5 @@
 // The prices of the models, in USD for 1M tokens: UAM estimates the cost of the tokens with them.
-import { Field, InlineForm, Link, List, ListCell, ListItem } from '@nodaic/ui';
+import { Field, InfoTip, InlineForm, Link, List, ListCell, ListItem } from '@nodaic/ui';
 import { useCallback, useContext, useEffect, useState } from 'react';
 import { useApi } from '../../ApiContext';
 import { describeError, type Model, type TokenPrice, type TokenPriceCatalog } from '../../api';
@@ -88,8 +88,14 @@ export function PriceButton({
 
 const SOURCE = {
   manual: 'These prices are yours.',
-  bundled: 'From LiteLLM. Prices that you save take their place.',
-  unpriced: 'No price yet. Input and output are necessary for an estimate.',
+  bundled: 'From LiteLLM.',
+  unpriced: 'No price yet.',
+};
+/** What the prices are for, behind the info icon after where they come from. */
+const ABOUT = {
+  manual: 'For the estimates in Usage only.',
+  bundled: 'For the estimates in Usage only. Prices that you save take their place.',
+  unpriced: 'For the estimates in Usage only. Input and output are necessary for an estimate.',
 };
 
 /** The form of one model's prices, while it is open. */
@@ -157,8 +163,10 @@ export function PriceForm({
         }
         note="USD for 1M tokens"
       >
-        <p className="text-caption text-muted">
-          {SOURCE[source]} For the estimates in Usage only.{billed && ` Copilot bills: ${billed}.`}
+        <p className="flex flex-wrap items-center gap-x-1 text-caption text-muted">
+          {SOURCE[source]}
+          <InfoTip label="these prices">{ABOUT[source]}</InfoTip>
+          {billed && `Copilot bills: ${billed}.`}
         </p>
         <div className="grid grid-cols-2 items-start gap-3 sm:grid-cols-4">
           {FIELDS.map(({ key: field, label, required }) => (

@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api, ApiError, type SessionSummary } from '../../src/api';
 import { ARRIVAL_GUARD_MS } from '../../src/lib/arrivalGuard';
 import * as data from '../../src/mock/data';
+import { about } from './about';
 import { onScreen, rowWeight, weightOf } from './look';
 import {
   newThreadIn,
@@ -363,7 +364,9 @@ describe('Home', () => {
     const { user } = renderApp();
     // Nothing can need you before the first Thread: the page says what to do instead.
     expect(await screen.findByRole('heading', { level: 1, name: 'Start your first thread' })).toBeTruthy();
-    expect(await screen.findByText('An agent works in the project that you choose.')).toBeTruthy();
+    // The rows say where an agent can work: no sentence stands above or below them.
+    expect(await screen.findByText('Another folder')).toBeTruthy();
+    expect(screen.queryByText(/An agent works|Choose a folder/)).toBeNull();
     expect(screen.queryByRole('list', { name: 'Unsettled threads' })).toBeNull();
     const start = screen.getByRole('button', { name: 'New thread in notes-site' });
     expect(off(start)).toBe(true);
@@ -383,6 +386,7 @@ describe('Home', () => {
     const { user } = renderApp();
     expect(await screen.findByRole('heading', { name: 'Start your first thread' })).toBeTruthy();
     expect(screen.getByText('Work in a project')).toBeTruthy();
+    expect(await about(user, 'Work in a project')).toBe('An agent works in a folder on this host.');
     expect(screen.queryByRole('button', { name: 'Start' })).toBeNull();
     // Nothing to filter, and nothing that can have a routine.
     expect(screen.queryByRole('button', { name: /^Projects: / })).toBeNull();
@@ -411,6 +415,7 @@ describe('Home', () => {
     expect(await screen.findByRole('heading', { name: 'Start your first thread' })).toBeTruthy();
     expect(screen.getByText('Work in a project')).toBeTruthy();
     expect(screen.getByText('Work without a project')).toBeTruthy();
+    expect(await about(user, 'Work without a project')).toBe('UAM makes an empty folder.');
     // Where No Project keeps its folders is UAM's own: no view names it.
     expect(document.body.textContent).not.toContain('/home/user/.config/uam/scratch');
     const start = screen.getByRole('button', { name: 'Start' });

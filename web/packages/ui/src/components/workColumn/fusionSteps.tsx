@@ -1,7 +1,7 @@
 // The steps of the Fusion turns on the page Agents: the model, what it did or found, and its time. A press opens the step
 // in its place.
 
-import { Row, RowList, StateIcon, Text } from '@nodaic/ui';
+import { InfoTip, Row, RowList, StateIcon, Text } from '@nodaic/ui';
 import { Diamond } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { useApi } from '../../ApiContext';
@@ -148,11 +148,6 @@ function StepContent({ f, p, turn }: Readonly<{ f: Fusion; p: FusionPhase; turn:
   ].filter(Boolean);
   return (
     <RowContent>
-      {p.status !== 'planned' && !reviews(p) && (
-        <Text as="p" size="s">
-          Its thinking, messages and steps are the conversation's.
-        </Text>
-      )}
       {reviews(p) && p.note && <Markdown text={p.note} />}
       {p.defect && (
         <Text as="p" size="s">
@@ -160,8 +155,11 @@ function StepContent({ f, p, turn }: Readonly<{ f: Fusion; p: FusionPhase; turn:
           {p.defect}
         </Text>
       )}
-      <Text as="p" size="xs" tone="neutral">
+      <Text as="p" size="xs" tone="neutral" className="flex items-center gap-1">
         {facts.join(', ')}
+        {p.status !== 'planned' && !reviews(p) && (
+          <InfoTip label="this step">Its thinking, messages and steps are in the conversation.</InfoTip>
+        )}
       </Text>
       {f.hint && (
         <Text as="p" size="xs" tone="neutral">

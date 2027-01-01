@@ -1,7 +1,7 @@
 // Settings → Models: which models the menus offer, token prices, and a refused save.
 import { type Page } from '@playwright/test';
 import { closeModels, modelButton, modelMenu, modelOption, openModels, pickModel, works } from './composer-helpers';
-import { switchTarget, conversation, expect, newThread, openHome, send, test, threadState } from './harness';
+import { switchTarget, conversation, expect, explained, newThread, openHome, send, test, threadState } from './harness';
 import {
   addMockModels,
   closeSettings,
@@ -208,7 +208,10 @@ test('Prices: a model without a price has no cost in Usage, and Models says that
         `mock/${id}`
       ];
     await price('No price').click();
-    await expect(form.getByText('No price yet. Input and output are necessary for an estimate.')).toBeVisible();
+    await expect(form.getByText('No price yet.')).toBeVisible();
+    expect(await explained(page, 'these prices', form)).toBe(
+      'For the estimates in Usage only. Input and output are necessary for an estimate.',
+    );
     const save = form.getByRole('button', { name: 'Save prices' });
     await expect(save).toBeDisabled();
     await input.fill('1000');

@@ -26,7 +26,7 @@ describe('Trusted domains settings', () => {
     expect(await explains(user, 'trusted-domains')).toMatch(
       /^Published pages and opened HTML files can load files from these domains, and can send data to them\./,
     );
-    expect(section.getByText('No domains. The pages load only their own files.')).toBeTruthy();
+    expect(section.getByText('No domains.')).toBeTruthy();
 
     const add = section.getByRole('button', { name: 'Add domain' });
     await user.click(add);
@@ -41,7 +41,7 @@ describe('Trusted domains settings', () => {
     await user.click(section.getByRole('button', { name: 'Cancel' }));
     expect(section.queryByRole('textbox', { name: 'Domain' })).toBeNull();
     // Settings stays open, and nothing was added.
-    expect(section.getByText('No domains. The pages load only their own files.')).toBeTruthy();
+    expect(section.getByText('No domains.')).toBeTruthy();
   });
 
   test('adds domains, shows why one is refused in its form, and takes a removed one back with Undo', async () => {

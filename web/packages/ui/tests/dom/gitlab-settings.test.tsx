@@ -5,6 +5,7 @@ import { ApiContext } from '../../src/ApiContext';
 import { AppProvider } from '../../src/components/common';
 import { AccountsPage } from '../../src/components/settings/accounts';
 import { SettingsRows } from '../../src/components/settings/save';
+import { about } from './about';
 import { offered, pickOption, renderApp } from './render';
 import { appValue, openSettings, pageRow, savedSettings, setting, toPage } from './settings-page';
 
@@ -169,7 +170,7 @@ test('a new host takes a sign-in source and a masked token; Save host sends the 
     'glab CLI',
   ]);
   await pickOption(user, source, 'Personal access token');
-  const token = form.getByLabelText('Personal access token');
+  const token = form.getByLabelText('Personal access token', { selector: 'input' });
   expect(token.getAttribute('type')).toBe('password');
   await user.type(token, 'glpat-secret');
   await user.click(form.getByRole('button', { name: 'Save host' }));
@@ -190,10 +191,14 @@ test('Edit never shows the saved token; an empty field keeps it and a new one re
   expect(row().getByText('Personal access token, token saved')).toBeTruthy();
   await user.click(row().getByRole('button', { name: `Edit ${saved.host}` }));
   const form = within(await screen.findByRole('form', { name: `Edit ${saved.host}` }));
-  const token = form.getByLabelText('Personal access token') as HTMLInputElement;
+  const token = form.getByLabelText('Personal access token', { selector: 'input' }) as HTMLInputElement;
   expect(token.value).toBe('');
   expect(form.getByText('Empty keeps the saved token.')).toBeTruthy();
+  expect(await about(user, 'Personal access token')).toBe('UAM keeps it on the server and never shows it again.');
   await user.type(token, 'glpat-new');
+  // A typed token is only in this page: the line says so while it is there.
+  expect(form.queryByText('Empty keeps the saved token.')).toBeNull();
+  expect(form.getByText('Another page forgets it before you save.')).toBeTruthy();
   await user.click(form.getByRole('button', { name: 'Save host' }));
   await waitFor(() =>
     expect(lastHosts(save)).toEqual([
@@ -210,7 +215,7 @@ test('Delete the saved token goes with Save host, and a new token takes that bac
   const form = within(await screen.findByRole('form', { name: `Edit ${saved.host}` }));
   const drop = () => form.queryByRole('checkbox', { name: 'Delete the saved token' }) as HTMLInputElement | null;
   await user.click(drop()!);
-  const token = form.getByLabelText<HTMLInputElement>('Personal access token');
+  const token = form.getByLabelText<HTMLInputElement>('Personal access token', { selector: 'input' });
   await user.type(token, 'x');
   expect(drop()).toBeNull();
   await user.clear(token);
@@ -236,9 +241,9 @@ test('what is typed for a host stays on another page, but its token does not', a
   const { user } = await accounts();
   await user.click(group().getByRole('button', { name: 'Add host' }));
   await user.type(screen.getByRole('textbox', { name: 'Host' }), 'gitlab.new.test');
-  await user.type(screen.getByLabelText('Personal access token'), 'glpat-secret');
+  await user.type(screen.getByLabelText('Personal access token', { selector: 'input' }), 'glpat-secret');
   await toPage(user, 'Access');
   await toPage(user, 'Accounts');
   expect((await screen.findByRole<HTMLInputElement>('textbox', { name: 'Host' })).value).toBe('gitlab.new.test');
-  expect(screen.getByLabelText<HTMLInputElement>('Personal access token').value).toBe('');
+  expect(screen.getByLabelText<HTMLInputElement>('Personal access token', { selector: 'input' }).value).toBe('');
 });

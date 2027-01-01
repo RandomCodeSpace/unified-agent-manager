@@ -129,7 +129,7 @@ function Tabs({ session, project, active, inline, evidence, control: c, onAdd }:
 /** The tab Work of a Thread that has nothing for it. */
 export const NoWork = () => (
   <div className="px-3 py-2">
-    <Text tone="neutral">Nothing yet. The todos, agents and commands of this thread show here.</Text>
+    <Text tone="neutral">No todos, agents or commands yet.</Text>
   </div>
 );
 

@@ -182,7 +182,8 @@ export function UamService() {
   const doneText =
     done &&
     `UAM restarted on ${done.version}.${done.interrupted?.length ? ` Interrupted: ${listed(done.interrupted, done.interrupted_more)}.` : ''}`;
-  let text = 'A restart keeps the flags and the environment.';
+  // What a restart keeps is behind the info icon of the heading: here stand only the facts of now.
+  let text = '';
   if (status.error) text = `Could not read the installed UAM: ${status.error}`;
   else if (restarting) text = `Restarting UAM ${target}…`;
   else if (pending)
@@ -210,7 +211,7 @@ export function UamService() {
           </Text>
         }
         title={
-          <Heading level={2} size="s">
+          <Heading level={2} size="s" info="A restart keeps the flags and the environment.">
             UAM {status.running} is running
           </Heading>
         }

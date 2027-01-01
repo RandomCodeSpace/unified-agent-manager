@@ -107,13 +107,8 @@ export function AddProject({
       fixed
       label="Add a project"
       leading={leading}
-      small={
-        <>
-          <Folder aria-hidden="true" className="size-3.5 shrink-0" />
-          <span className="min-w-0 truncate">Threads run in the folder that you choose</span>
-        </>
-      }
       title="Add a project"
+      info="Threads run in the folder that you choose."
       onClose={onClose}
       columnLabel="New project"
       column={
@@ -138,8 +133,13 @@ export function AddProject({
                 onChange={(e) => setName(e.target.value)}
               />
             </Field>
-            <Checkbox checked={suggestIcon} disabled={busy} onCheckedChange={setSuggestIcon}>
-              Let AI choose an icon from the name if the folder has none
+            <Checkbox
+              checked={suggestIcon}
+              disabled={busy}
+              info="From the name of the project, if the folder has no icon file."
+              onCheckedChange={setSuggestIcon}
+            >
+              Let AI choose an icon
             </Checkbox>
             <div className="flex flex-wrap items-center gap-2">
               <Button type="submit" variant="primary" loading={busy} disabled={!target}>

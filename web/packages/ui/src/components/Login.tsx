@@ -60,23 +60,18 @@ export function Login({ onLoggedIn, logoutError }: Readonly<{ onLoggedIn: () => 
   }
 
   return (
-    <PlainPage
-      title={`Sign in to ${name ?? 'UAM'}`}
-      text={name ? 'UAM needs the access token of this computer.' : 'UAM needs its access token.'}
-    >
+    <PlainPage title={`Sign in to ${name ?? 'UAM'}`}>
       <form className="mt-4 flex flex-col items-start gap-2" onSubmit={submit} noValidate>
         {logoutError && <NoticeLine line={{ tone: 'danger', text: logoutError }} />}
         <Translation words={WORDS}>
           <Field
             label="Access token"
-            className="w-full"
-            // The error takes the place of the help, and both have the room of two lines: the button stays where it is.
-            hint={
-              error ? undefined : (
-                <>
-                  To see it, run {command} on {computer}. It prints the token, also when UAM runs already.
-                </>
-              )
+            // The room of an error of two lines is always there: the button stays where it is.
+            className={error ? 'w-full' : 'w-full pb-12'}
+            info={
+              <>
+                To see it, run {command} on {computer}. It prints the token, also when UAM runs already.
+              </>
             }
             error={error}
           >

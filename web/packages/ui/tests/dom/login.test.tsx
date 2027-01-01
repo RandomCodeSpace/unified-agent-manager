@@ -6,6 +6,7 @@ import { afterEach, expect, test, vi } from 'vitest';
 import { ApiContext } from '../../src/ApiContext';
 import { api, ApiError } from '../../src/api';
 import { computerName, Login } from '../../src/components/Login';
+import { about } from './about';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -25,7 +26,7 @@ test.each([
       <Login onLoggedIn={signedIn} />
     </ApiContext.Provider>,
   );
-  await userEvent.type(screen.getByLabelText('Access token'), 'some-token');
+  await userEvent.type(screen.getByLabelText('Access token', { selector: 'input' }), 'some-token');
   await userEvent.click(screen.getByRole('button', { name: 'Sign in' }));
   expect((await screen.findByRole('alert')).textContent).toBe(shown);
   expect(signedIn).not.toHaveBeenCalled();
@@ -36,7 +37,7 @@ test('says where to sign in, and the button works before anything is typed', asy
   const signedIn = vi.fn();
   render(<Login onLoggedIn={signedIn} />);
   expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Sign in to UAM');
-  const field = screen.getByLabelText('Access token');
+  const field = screen.getByLabelText('Access token', { selector: 'input' });
   expect(document.activeElement).toBe(field);
   const button = screen.getByRole('button', { name: 'Sign in' });
   await userEvent.click(button);
@@ -50,11 +51,16 @@ test('says where to sign in, and the button works before anything is typed', asy
   await userEvent.click(button);
   expect(login).toHaveBeenCalledWith('some-token');
   expect(signedIn).toHaveBeenCalledTimes(1);
+  // How to get the token is behind the mark at the name of the field, and no line on the page.
+  expect(screen.getByText(/It prints the token/).closest('[hidden]')).toBeTruthy();
+  expect(await about(userEvent.setup(), 'Access token')).toBe(
+    'To see it, run uam web on the computer of UAM. It prints the token, also when UAM runs already.',
+  );
 });
 
 test('the eye in the field shows the token', async () => {
   render(<Login onLoggedIn={vi.fn()} />);
-  const field = screen.getByLabelText<HTMLInputElement>('Access token');
+  const field = screen.getByLabelText<HTMLInputElement>('Access token', { selector: 'input' });
   expect(field.type).toBe('password');
   await userEvent.click(screen.getByRole('button', { name: 'Show the token' }));
   expect(field.type).toBe('text');

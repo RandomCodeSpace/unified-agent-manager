@@ -1,4 +1,4 @@
-import { type RowsControl } from '@nodaic/ui';
+import { InfoTip, type RowsControl } from '@nodaic/ui';
 import { FolderPlus } from 'lucide-react';
 import { memo, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { type CustomModel } from '../api';
@@ -64,7 +64,10 @@ export const Sidebar = memo(function Sidebar({
   } else if (!projects.length) {
     body = (
       <div className="flex flex-col items-start gap-3 px-4 pt-6">
-        <p className="text-ui text-muted">No projects yet. A project is a directory on this host.</p>
+        <p className="flex items-center gap-1 text-ui text-muted">
+          No projects yet.
+          <InfoTip label="projects">A project is a folder on this host.</InfoTip>
+        </p>
         <Button variant="secondary" size="sm" onClick={actions.onAddProject}>
           <FolderPlus />
           Add project

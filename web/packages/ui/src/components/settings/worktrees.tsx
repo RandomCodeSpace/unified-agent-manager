@@ -4,6 +4,7 @@ import {
   AlertIcon,
   DescriptionList,
   GitBranchIcon,
+  InfoTip,
   Dot,
   Link,
   List,
@@ -306,7 +307,7 @@ function Lists({
             {worktreeRows.map(row)}
           </List>
         ) : (
-          <Said>No worktrees. A thread that starts in a new worktree is listed here.</Said>
+          <Said>No worktrees.</Said>
         )}
       </SettingGroup>
       {branchRows.length > 0 && (
@@ -788,11 +789,14 @@ function SetupCommands() {
       title="Setup command of each project"
       holds={`${rows.filter((p) => p.setup_command).length} of ${rows.length} set`}
     >
-      <Note>
-        It runs once in each new worktree, before the first message goes to the agent. The files that{' '}
-        <Code plain>.worktreeinclude</Code> names are copied first. <Code plain>$UAM_PORT_BASE</Code> is the first of
-        ten ports that the worktree has to itself.
-      </Note>
+      <div className="flex items-center gap-1">
+        <Note>Before the first message</Note>
+        <InfoTip label="the setup command">
+          It runs once in each new worktree, before the first message goes to the agent. The files that{' '}
+          <Code plain>.worktreeinclude</Code> names are copied first. <Code plain>$UAM_PORT_BASE</Code> is the first of
+          ten ports that the worktree has to itself.
+        </InfoTip>
+      </div>
       <List dense aria-label="Setup commands">
         {rows.map((p) => (
           <CommandRow

@@ -126,7 +126,7 @@ export function HealthPage({
       {report && (
         <SettingGroup
           title="Report"
-          detail="This is the whole file, as it is saved."
+          info="This is the whole file, as it is saved."
           aside={
             <>
               <Button size="sm" onClick={() => setReport(null)}>

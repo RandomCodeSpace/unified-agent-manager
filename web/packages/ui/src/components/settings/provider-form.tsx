@@ -237,7 +237,7 @@ export function ProviderForm({
               label="Name of the variable"
               className="@3xl:col-span-2"
               error={envMissing ? 'It is not set where the service starts. Set it there, then restart UAM.' : undefined}
-              hint="Set it where the service starts, then restart UAM."
+              info="Set it where the service starts, then restart UAM."
             >
               {text('api_key_env', 'UAM_BYOM_MY_PROVIDER', true)}
             </Field>
@@ -245,10 +245,10 @@ export function ProviderForm({
             <Field
               label="API key"
               className="@3xl:col-span-2"
+              info="UAM keeps it on the server and never shows it again."
+              // Only while there is something to lose, or something that stays.
               hint={
-                keepsKey
-                  ? 'Empty keeps the saved key.'
-                  : 'UAM keeps it on the server and never shows it again. Another page forgets it before you save.'
+                key ? 'Another page forgets it before you save.' : keepsKey ? 'Empty keeps the saved key.' : undefined
               }
             >
               <Input
@@ -304,7 +304,11 @@ function Models({
     });
   }
   return (
-    <Fieldset legend="Models" disabled={busy}>
+    <Fieldset
+      legend="Models"
+      info="Load the models or save this provider before you test a Decision model. Choose the active Decision model in Background AI."
+      disabled={busy}
+    >
       <div className="flex flex-wrap items-center gap-2">
         <Button size="sm" variant="secondary" loading={load.on} disabled={!load.can} onClick={load.run}>
           Load models
@@ -358,12 +362,7 @@ function Models({
           ))}
         </div>
       )}
-      {d.selected.some((id) => d.roles.has(id)) && (
-        <Note>
-          Load models or save this provider before a test. Test sends one sample decision and may use credits. Choose
-          the active Decision model in Background AI.
-        </Note>
-      )}
+      {d.selected.some((id) => d.roles.has(id)) && <Note>A test sends one sample decision and may use credits.</Note>}
       <div className="flex flex-wrap items-end gap-2">
         <Field label="An ID that the endpoint does not list">
           <Input

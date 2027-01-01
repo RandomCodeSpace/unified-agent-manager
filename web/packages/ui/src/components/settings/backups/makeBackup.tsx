@@ -78,7 +78,7 @@ export function MakeBackup({ data, refresh }: Readonly<{ data: Backups; refresh:
         </Checkbox>
         {keys && (
           <div className="grid w-full max-w-2xl grid-cols-1 items-start gap-3 pl-7 sm:grid-cols-2">
-            <Field label="Passphrase" hint={`At least ${PASSPHRASE_MIN} characters. UAM cannot recover it.`}>
+            <Field label="Passphrase" info={`At least ${PASSPHRASE_MIN} characters.`} hint="UAM cannot recover it.">
               <Input
                 type="password"
                 autoComplete="new-password"

@@ -336,7 +336,7 @@ function Rules({
           <RowAnswer id={RULES} />
         </InlineForm>
       )}
-      {!rows.length && draft === null && <Said>None. UAM asks you before each command.</Said>}
+      {!rows.length && draft === null && <Said>None.</Said>}
       {rows.length > 0 && (
         <List columns dense aria-label="Commands that run without a question">
           {rows.map((key) => {

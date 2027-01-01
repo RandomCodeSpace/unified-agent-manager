@@ -18,7 +18,11 @@ describe('model token prices', () => {
       others.getByRole('button', { name: 'Price of claude-sonnet-5: 3.00 in, 15.00 out', hidden: true }),
     );
     const form = within(others.getByRole('form', { name: 'Prices of claude-sonnet-5', hidden: true }));
-    expect(form.getByText(/^From LiteLLM\./)).toBeTruthy();
+    expect(form.getByText(/^From LiteLLM\./).textContent).not.toContain('take their place');
+    await user.click(form.getByRole('button', { name: 'About these prices', hidden: true }));
+    expect(screen.getByRole('tooltip').textContent).toBe(
+      'For the estimates in Usage only. Prices that you save take their place.',
+    );
     expect(field(form, 'Input').value).toBe('3');
   });
 

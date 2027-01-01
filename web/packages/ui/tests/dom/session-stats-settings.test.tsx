@@ -6,6 +6,7 @@ import { ApiContext } from '../../src/ApiContext';
 import { api, type SessionStats } from '../../src/api';
 import { AppProvider } from '../../src/components/common';
 import { SessionStatsPage } from '../../src/components/settings/session-stats';
+import { about } from './about';
 import { off, renderApp } from './render';
 import { appValue, openSettings, pageRow } from './settings-page';
 
@@ -33,6 +34,13 @@ describe('Settings → Session stats', () => {
       name: 'Session stats as QR codes',
       description: /no text of a thread\.$/,
     });
+    // What the codes hold is no line on the page: the mark at the title of the page has it.
+    expect(
+      within(part)
+        .queryByText(/Take one picture/)
+        ?.closest('[hidden]'),
+    ).toBeTruthy();
+    expect(await about(user, 'QR codes')).toMatch(/^Take one picture with all four codes\./);
     // One drawing on one white ground; its name counts the codes in it.
     expect(await within(part).findByRole('img', { name: '4 QR codes with the counts' })).toBeTruthy();
     expect(within(part).getAllByRole('img')).toHaveLength(1);
@@ -106,6 +114,13 @@ describe('Settings → Session stats', () => {
     expect(cache.getByTitle(/^user: [\d.]+M input, \d+% cached$/)).toBeTruthy();
     expect(cache.getByText('read from cache')).toBeTruthy();
     expect(cache.getByText('fresh')).toBeTruthy();
+    // How to read them is behind the mark of each title, and not a line on the page.
+    expect(await about(user, 'AI credits, by who started the call')).toMatch(
+      /^As Copilot reports them\..*“other” is calls/,
+    );
+    expect(await about(user, 'Input tokens, cached or fresh')).toBe('Bar length is input tokens.');
+    expect(credits.getByText(/^Per call: user /)).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/Bar length|As Copilot reports|no initiator/);
   });
 
   test('Every counter lists every count under its group with the file it was written to', async () => {

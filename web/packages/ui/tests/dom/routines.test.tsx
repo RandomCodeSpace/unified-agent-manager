@@ -668,7 +668,8 @@ describe('routines', () => {
     await screen.findByText('No routine has a next run.');
     await user.click(screen.getByRole('button', { name: 'Next routines' }));
     expect(await screen.findByRole('heading', { name: 'No routines yet' })).toBeTruthy();
-    expect(screen.getByText(/Start a thread on a schedule/)).toBeTruthy();
+    expect(screen.queryByText(/starts a thread on a schedule/)).toBeNull();
+    expect(await about(user, 'Routines')).toMatch(/^A routine starts a thread on a schedule or on an event/);
     await user.click(screen.getByRole('button', { name: 'New routine' }));
     const dialog = within(await screen.findByRole('region', { name: 'New routine' }));
     expect(dialog.getByRole('button', { name: /^Project: / })).toBeTruthy();

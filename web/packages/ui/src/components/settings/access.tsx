@@ -238,7 +238,7 @@ function TrustedDomains() {
           </List>
         </>
       ) : (
-        <Said>No domains. The pages load only their own files.</Said>
+        <Said>No domains.</Said>
       )}
     </SettingGroup>
   );
