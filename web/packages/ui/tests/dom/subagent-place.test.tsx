@@ -1,5 +1,7 @@
 // A subagent's view comes back where the reader left it, for each Thread and subagent, while the page lives.
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { createTexts } from '@nodaic/ui';
+import { GrowingTexts } from '../../src/lib/growing';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { ApiContext } from '../../src/ApiContext';
 import type { ApiClient, HistoryPage, Item, SessionDetail, Subagent } from '../../src/api';
@@ -104,7 +106,12 @@ class Stream {
 }
 
 /** Shows a compact subagent: its newest page comes on the stream, the pages before it from `history`. */
-async function showCompact(thread: string, history: (before: string) => Promise<HistoryPage>, from = 20) {
+async function showCompact(
+  thread: string,
+  history: (before: string) => Promise<HistoryPage>,
+  from = 20,
+  items = messages(from, 40),
+) {
   vi.stubGlobal('EventSource', Stream);
   const opened = Stream.last;
   const api = {
@@ -121,12 +128,11 @@ async function showCompact(thread: string, history: (before: string) => Promise<
         versions={{}}
         onAuthLost={() => {}}
       >
-        {transcript({ thread, status: 'running' })}
+        <GrowingTexts value={createTexts()}>{transcript({ thread, status: 'running' })}</GrowingTexts>
       </DetailsProvider>
     </ApiContext.Provider>,
   );
   await waitFor(() => expect(Stream.last).not.toBe(opened));
-  const items = messages(from, 40);
   const frame = (name: string, data: object = {}) =>
     Stream.last.listeners.get(name)!({
       data: JSON.stringify({ session_id: thread, epoch: 'e1', agent_id: 'counter', seq: 5, ...data }),
@@ -172,6 +178,13 @@ test('a place that is gone, or whose page cannot be read, gives way to the end o
   expect(seen()).toEqual(['m30', 0]);
   // The failure stands above the messages.
   await scrollTo(0);
-  expect(screen.getByText('offline')).toBeTruthy();
+  expect(within(viewOf()).getByText('offline')).toBeTruthy();
   vi.unstubAllGlobals();
+});
+
+test('a partial reply on the compact detail stream is visible before it ends', async () => {
+  const ask = messages(0, 1)[0];
+  const reply: Item = { ...ask, id: 'a1', kind: 'assistant', text: 'Streaming words here', partial: true };
+  await showCompact('partial', pending, 0, [ask, reply]);
+  await waitFor(() => expect(viewOf().textContent).toContain('Streaming words here'));
 });

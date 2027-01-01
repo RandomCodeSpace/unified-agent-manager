@@ -1,7 +1,8 @@
 import { Card, CopyButton } from '@nodaic/ui';
 import { CornerUpLeft } from 'lucide-react';
-import { useLayoutEffect, useRef, type ReactNode } from 'react';
+import { use, useLayoutEffect, useRef, type ReactNode } from 'react';
 import type { Interaction, Item, Subagent } from '../../api';
+import { GrowingTexts } from '../../lib/growing';
 import type { AgentTranscript } from '../../state';
 import { BodyNotice } from '../Details';
 import { Markdown, Note, Skeleton } from '../common';
@@ -82,6 +83,8 @@ export function AgentTranscriptView({
     parent,
     seek,
   });
+  // A compact transcript gets its words from the detail stream. Only the older stream fills the page's text sources.
+  const texts = use(GrowingTexts);
   const root = useRef<HTMLDivElement>(null);
   // The row that opened it is under the view now: the transcript takes the focus, so the keys scroll it at once.
   const isHere = useRef(false);
@@ -118,7 +121,7 @@ export function AgentTranscriptView({
     </div>
   );
   const ended = clock(subagent.ended_at);
-  const pageError = detail.agent?.pageError;
+  const pageError = older?.state === 'failed' || newer?.state === 'failed' ? undefined : detail.agent?.pageError;
   const start =
     pageError || lost || prompt ? (
       <div className="-mb-3 flex flex-col gap-4">
@@ -177,27 +180,29 @@ export function AgentTranscriptView({
   return (
     <div ref={root} className="grid min-h-0" {...handlers}>
       <SaysLive now={ready ? step : null} />
-      <Transcript
-        key={ready ? 'here' : 'wait'}
-        control={conversation}
-        scroller={scroller}
-        label={`Transcript of ${name}`}
-        memory={ready ? memory : undefined}
-        sessionId={sessionId}
-        agentId={subagent.id}
-        workdir={workdir}
-        items={ready ? work : NO_ITEMS}
-        identityItems={detail.agent?.index}
-        interactions={visibleInteractions}
-        subagents={NO_SUBAGENTS}
-        live={live && !detail.agent?.after}
-        working={live && !detail.agent?.after}
-        older={ready ? older : undefined}
-        newer={ready ? newer : undefined}
-        start={ready ? start : <div className="flex flex-col gap-4">{wait}</div>}
-        end={ready ? end : undefined}
-        onLatest={detail.agent?.after ? latest : undefined}
-      />
+      <GrowingTexts value={detail.compact ? null : texts}>
+        <Transcript
+          key={ready ? 'here' : 'wait'}
+          control={conversation}
+          scroller={scroller}
+          label={`Transcript of ${name}`}
+          memory={ready ? memory : undefined}
+          sessionId={sessionId}
+          agentId={subagent.id}
+          workdir={workdir}
+          items={ready ? work : NO_ITEMS}
+          identityItems={detail.agent?.index}
+          interactions={visibleInteractions}
+          subagents={NO_SUBAGENTS}
+          live={live && !detail.agent?.after}
+          working={live && !detail.agent?.after}
+          older={ready ? older : undefined}
+          newer={ready ? newer : undefined}
+          start={ready ? start : <div className="flex flex-col gap-4">{wait}</div>}
+          end={ready ? end : undefined}
+          onLatest={detail.agent?.after ? latest : undefined}
+        />
+      </GrowingTexts>
     </div>
   );
 }
