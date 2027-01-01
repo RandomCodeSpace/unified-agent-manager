@@ -373,9 +373,9 @@ describe('attachments', () => {
     expect(sent[0].body.attachments).toHaveLength(1);
     // Chips only: no text, and no Copy for text it does not have.
     // A screen reader is told who wrote it by the message's name.
-    const file = await log().findByRole('button', { name: 'build.log 17 B' });
+    const file = await log().findByRole('link', { name: 'build.log 17 B' });
     const bubble = file.closest<HTMLElement>('[aria-label="Your message"]')!;
-    expect(bubble.textContent).toBe('build.log 17 B');
+    expect(bubble.textContent?.trim()).toBe('build.log 17 B');
     // Its menu still has Edit, the only way to send it again changed. It waits for the end of the turn, as every Edit does.
     const menu = await actionsOf(bubble);
     expect(menu.getByRole('menuitem', { name: /^Edit message/ })).toBeTruthy();
@@ -396,7 +396,7 @@ describe('attachments', () => {
     expect(sent).toHaveLength(1);
     expect(sent[0].body).toMatchObject({ text: '', mode: 'steer' });
     expect(sent[0].body.attachments).toHaveLength(1);
-    expect(await log().findByRole('button', { name: 'build.log 17 B' })).toBeTruthy();
+    expect(await log().findByRole('link', { name: 'build.log 17 B' })).toBeTruthy();
   });
 
   test('an attachment alone queues with its name as the label', async () => {
@@ -466,7 +466,7 @@ describe('attachments', () => {
     const sent = mock.received.filter((r) => r.route === 'prompt')[0];
     expect(sent.body.text).toBe('short note');
     expect(sent.body.attachments).toHaveLength(1);
-    expect(await log().findByRole('button', { name: /^pasted-text\.txt / })).toBeTruthy();
+    expect(await log().findByRole('link', { name: /^pasted-text\.txt / })).toBeTruthy();
   });
 
   test('Keep as text puts a long paste back in the message', async () => {

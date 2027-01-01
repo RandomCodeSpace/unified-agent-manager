@@ -2,6 +2,12 @@ import { render, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, test, vi } from 'vitest';
 import { CodeView } from '../../src/components/CodeView';
+import * as highlighter from '../../src/lib/highlight';
+
+vi.mock('../../src/lib/highlight', async (load) => {
+  const real = await load<typeof import('../../src/lib/highlight')>();
+  return { ...real, highlight: vi.fn(real.highlight) };
+});
 
 // That it goes to a cited line far from the start is in e2e/file-links.spec.ts: here nothing has a size.
 test('a long file is there at once, and each part of it gets its colours a slice per frame', async () => {

@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { ApiContext } from '../../src/ApiContext';
@@ -15,7 +15,8 @@ import {
   type TurnTiming,
   type TurnTodos,
 } from '../../src/api';
-import { composerLive } from '../../src/components/composer/live';
+import { useLiveHead } from '../../src/components/composer/live';
+import { useLiveDock } from '../../src/components/transcript/liveLine';
 import { Markdown } from '../../src/components/common';
 import { TextRules } from '../../src/components/common/rules';
 import { wakeNews } from '../../src/lib/transcript/notes';
@@ -1728,13 +1729,20 @@ describe('activity', () => {
       since,
       tone: 'activity',
     } as const;
-    expect(composerLive(now)).toMatchObject({
+    const session = { id: 't' } as SessionDetail;
+    const { result } = renderHook(() => {
+      const dock = useLiveDock();
+      return { dock, head: useLiveHead({ dock, session }) };
+    });
+    act(() => result.current.dock.say(now));
+    expect(result.current.head).toMatchObject({
       state: 'Running tests',
       text: 'go test ./internal/attach',
       code: true,
       since,
     });
-    expect(composerLive({ verb: 'Thinking', since, tone: 'activity' })).toMatchObject({ state: 'Thinking', since });
+    act(() => result.current.dock.say({ verb: 'Thinking', since, tone: 'activity' }));
+    expect(result.current.head).toMatchObject({ state: 'Thinking', since });
   });
 
   test('the menu of a step copies its command, not the JSON around it, and an open step stays open in its turn', async () => {
