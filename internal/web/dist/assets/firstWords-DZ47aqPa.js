@@ -1,0 +1,2 @@
+import{Gi as e}from"./home-CYfw7upr.js";function t(t){return t.replace(/^\s*(```|~~~)[\s\S]*?(\n\s*\1|$)/gm,` `).replace(/!\[([^\]\n]*)\]\([^()\n]*\)/g,`$1`).split(`
+`).map(t=>e(t.replace(/^\s*(?:#{1,6}\s+|>\s?|[-*+]\s+|\d+[.)]\s+)/,``).trim())).filter(e=>e&&!/^[-|:=*_\s]+$/.test(e)).join(` `).slice(0,300)}export{t as firstWords};
