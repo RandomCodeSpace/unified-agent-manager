@@ -1,11 +1,9 @@
 import { MessagesSquare } from 'lucide-react';
-import { cloneElement, memo, useContext, useMemo, useState, type PointerEvent } from 'react';
+import { cloneElement, memo, useContext, useState, type PointerEvent } from 'react';
 import { usePage } from '../../lib/page';
 import { PaneContext } from '../../lib/shownPane';
-import { filteredProject, groupTasks, sidebarTasks, threadActivity, threadTree } from '../../lib/tasks';
-import { TaskList } from '../taskActions';
+import { filteredProject } from '../../lib/tasks';
 import { Button } from '../ui/button';
-import { SearchInput } from '../ui/input';
 import { useWindows } from '../ui/late';
 import { UsageButton } from '../UsageButton';
 import { ConnectionMark } from './connection';
@@ -17,42 +15,18 @@ import {
   SettingsButton,
   type WorkspaceActions,
 } from './controls';
-import { NO_DOING, ThreadRows, useThreadSections } from './threadRows';
 import { SidebarToggle } from './toggle';
 import { WorkingButton } from './working';
 
-/** Use the same rows as the sidebar. Only build the list while the popover is open. */
+/** All threads: the button, and the list beside it. */
 function RailThreads() {
-  const { projects, sessions, openTask } = useContext(TaskList);
-  // In Routines, Usage and on the page of a project the rail marks no thread.
-  const { openPage } = useContext(PaneContext);
-  const marks = !openPage || openPage === 'settings';
-  const selectedId = usePage((s) => (marks ? s.selectedId : null)) ?? undefined;
   const [open, setOpen] = useState(false);
-  const [query, setQuery] = useState('');
   // The popover opens under the pointer, so its code has to be there when the pointer comes.
   const [near, setNear] = useState(false);
   const windows = useWindows(near || open, () => {
     setNear(false);
     setOpen(false);
   });
-  const { projectOf, working } = useMemo(() => threadActivity(projects, sessions), [projects, sessions]);
-  const doing = usePage((s) => (open ? s.doing : NO_DOING));
-  const customModels = usePage((s) => s.settings.custom_models);
-  const [closed, setClosed] = useState<Record<string, boolean>>({});
-  // This list keeps the settled Threads as rows, and a settled child stands alone.
-  const cards = useMemo(() => (query ? undefined : { closed: (id: string) => !!closed[id] }), [query, closed]);
-  const tree = useMemo(() => {
-    if (!open) return { pinned: [], others: [] };
-    const { active, settled, archived } = groupTasks(sidebarTasks(projects, sessions, null, query));
-    const running = new Set(working);
-    active.sort((a, b) => Number(running.has(b)) - Number(running.has(a)));
-    return threadTree(
-      [...active, ...settled, ...archived],
-      query ? sessions.filter((s) => projectOf.has(s.project_id)) : undefined,
-    );
-  }, [open, projects, sessions, query, working, projectOf]);
-  const sections = useThreadSections({ sections: tree, projectOf, doing, customModels, current: selectedId, cards });
   const button = (
     <Button size="icon" aria-label="All threads" tone="neutral">
       <MessagesSquare />
@@ -65,48 +39,7 @@ function RailThreads() {
       onPointerEnter: (e: PointerEvent) => e.pointerType === 'mouse' && setNear(true),
       onClick: () => setOpen(true),
     });
-  return (
-    <windows.Popover
-      open={open}
-      onOpenChange={(next) => {
-        setOpen(next);
-        if (!next) setQuery('');
-      }}
-      openOnHover
-      openDelay={180}
-      closeDelay={220}
-      side="right"
-      title="All threads"
-      className="w-88"
-      trigger={button}
-    >
-      <div className="flex flex-col gap-2">
-        <SearchInput
-          label="Filter threads"
-          placeholder="Filter by thread or project"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          className="shrink-0"
-        />
-        <ThreadRows
-          label="All threads"
-          fits
-          className="-mx-2 max-h-[min(60dvh,36rem)]"
-          sections={sections}
-          projectOf={projectOf}
-          customModels={customModels}
-          current={selectedId}
-          empty={query ? 'No matching threads.' : 'No threads yet.'}
-          onFold={(id, next) => setClosed((old) => ({ ...old, [id]: !next }))}
-          onOpen={(id) => {
-            setOpen(false);
-            setQuery('');
-            openTask(id);
-          }}
-        />
-      </div>
-    </windows.Popover>
-  );
+  return <windows.RailList open={open} onOpenChange={setOpen} button={button} />;
 }
 
 /** Desktop navigation when the sidebar is collapsed. */

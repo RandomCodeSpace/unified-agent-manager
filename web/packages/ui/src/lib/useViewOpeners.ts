@@ -72,7 +72,10 @@ export function useViewOpeners({
   /** Settings at Models, where the menus' models are shown or hidden. */
   const openModels = useCallback(() => openSettings({ page: 'models' }), [openSettings]);
   /** Settings on `page`, at `setting` when it is given. */
-  const openSettingsPage = (page: string, setting?: string) => openSettings({ page, setting });
+  const openSettingsPage = useCallback(
+    (page: string, setting?: string) => openSettings({ page, setting }),
+    [openSettings],
+  );
   /** Another page of the open Settings. A step from the list of a phone to a page (`step`) is one that Back takes back. */
   const turnSettings = useCallback(
     (page: string, step = false) => {

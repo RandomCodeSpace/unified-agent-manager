@@ -44,6 +44,15 @@ test('Home loads without the code of a Thread, of a menu and of Markdown', async
     '/src/components/Transcript.tsx',
     '/src/components/common.tsx',
     '/src/lib/markdown.ts',
+    // What runs only after a press or an event, and is there when the page is idle.
+    '/src/components/app/RareLines.tsx',
+    '/src/components/app/ThreadDialogs.tsx',
+    '/src/components/sidebar/RailList.tsx',
+    '/src/components/sidebar/logoMenu.tsx',
+    '/src/lib/createThread.ts',
+    '/src/lib/failureWords.ts',
+    '/src/lib/notifyPush.ts',
+    '/src/lib/notifyShow.ts',
     // A dialog takes the menu's context, 256 bytes, to know a menu inside it; the menu itself is `root`.
     '/@base-ui/react/menu/root/',
     // The windows that Home opens load late (components/ui/windows.ts).
