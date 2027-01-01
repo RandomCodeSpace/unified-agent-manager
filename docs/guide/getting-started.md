@@ -177,8 +177,8 @@ A Project is one folder on the Linux machine.
 2. Select the folder of your repository.
 3. Check the name. Choose **Add project**.
 
-To try UAM without a repository, choose **Start without a project**. UAM then
-gives the Thread an empty folder of its own.
+To try UAM without a repository, choose **Start** beside **Work without a project**. UAM
+then gives the Thread an empty folder of its own.
 
 ## 8. Start the first Thread
 

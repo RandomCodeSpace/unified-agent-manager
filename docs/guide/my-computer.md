@@ -123,7 +123,7 @@ Large and small letters count.
   `http://localhost*` also allows `http://localhost.example.com`.
 - A rule says which command can run, not what the program does. Do not allow a program that
   runs other commands, such as `powershell *`, `cmd /c **` or `ssh **`.
-- A rule with **only this text** has a `*` that is a character of the command.
+- A rule with **Only this text** has a `*` that is a character of the command.
 
 ## History
 

@@ -84,7 +84,7 @@ model that you hid later. Copilot then takes the first visible one in the alphab
 These uses stay:
 
 - A Thread keeps a hidden model and can still spend with it, also in its subagents. Its
-  model menu then says **You hid this model**. **Manage** there opens this page.
+  model menu then says **You hid this model in Settings.**. **Manage** at the foot of the menu opens this page.
 - A Thread on Fusion has no limit: Copilot chooses the models itself, also for the
   subagents.
 - In **Assisted**, GPT-6 Luna reviews the approvals. If you hide it, a Thread in Assisted
@@ -193,10 +193,11 @@ request. When a test, build or lint command prints more than 8 KiB, the
 agent also gets its exit code, counts and first failures. Copilot's built-in
 GitHub server starts off. Turn it on for one Thread as described below.
 
-For one Thread, press **…** below its message box. While a question waits, choose
-**Agent and MCP servers** in the menu **…** beside **Decline**. What failed and what needs
-you stands first. The servers of a closed conversation show after a press, because that
-opens the conversation.
+For one Thread, press **…** below its message box (or open **Agent and MCP servers** at
+the foot of **Work** on a phone). While a question waits, choose **Agent and MCP servers**
+in the **…** menu at the left of the row. What failed and what needs you stands first. The
+servers of a closed conversation show after you choose **Open the conversation and show
+them**, because that opens the conversation.
 
 - The switch of a server turns it on or off for this Thread, until the
   configuration loads again or the conversation closes.

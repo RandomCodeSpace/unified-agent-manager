@@ -20,8 +20,7 @@ covers:
 Part of [[guide/index]].
 
 A backup is one file with the data of UAM. Use it to move UAM to another machine or to
-go back to earlier data. UAM exports the data in the same portable format it used
-before SQLite. You can still import an earlier backup.
+go back to earlier data.
 
 ## Make a backup
 
@@ -68,8 +67,9 @@ backup of the current data. It keeps the five newest automatic backups.
    comes back with its Threads archived.
 4. If the backup has keys and tokens, enter the passphrase and choose **Unlock**. Or
    choose **Import without keys and tokens**, and enter the keys again later.
-5. Choose **Replace UAM data**. UAM refuses messages during the restore, then restarts
-   with the restored data. If you cancel this restart, you also cancel the restore.
+5. Choose **Replace UAM data…**, then confirm **Replace UAM data**. UAM refuses messages
+   during the restore, then restarts with the restored data. If you cancel this restart,
+   you also cancel the restore.
 6. Sign in again where the preview tells you to, first to Copilot.
 
 After five wrong passphrases, you can import this backup only without its keys and
