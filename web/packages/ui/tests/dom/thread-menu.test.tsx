@@ -6,6 +6,7 @@ import { Menu } from '@nodaic/ui';
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import { InlineName } from '../../src/components/common';
 import { SettleChip } from '../../src/components/task/SettleChip';
+import { threadTip } from '../../src/components/sidebar/tip';
 import { TaskActionsContext, type TaskActions } from '../../src/components/taskActions';
 import { ActionItems, type ActionItem } from '../../src/components/ui/actions';
 import { Button } from '../../src/components/ui/button';
@@ -315,4 +316,16 @@ test.each<[string, Partial<SessionSummary>, boolean]>([
   // A thread at work says it only in the name of the bar: the live line shows it.
   expect(bar.getByRole('group', { name: new RegExp(`^State: ${word}`) })).toBeTruthy();
   expect(!!bar.queryByRole('button', { name: new RegExp(word) })).toBe(button);
+});
+
+test('archived Delete stands in its own danger section, and hover tips name failed child threads', async () => {
+  wide();
+  seed('t3', { stage: 'archived' });
+  const { user } = await openTask('t3').catch(() => ({ user: userEvent.setup() }));
+  const menu = await openMenu(user, 'Thread actions');
+  const del = menu.getByRole('menuitem', { name: 'Delete' });
+  expect(del.previousElementSibling?.getAttribute('role')).toBe('separator');
+  const active = { ...data.seed().tasks.find((t) => t.id === 't3')!, stage: 'active' as const };
+  const tip = render(<div>{threadTip(active, undefined, undefined, 'ed')}</div>);
+  expect(tip.getByText('2 threads: 1 failed, 1 done')).toBeTruthy();
 });

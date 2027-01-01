@@ -38,7 +38,8 @@ const renamedBack = (f: ChangeFile) => !!f.committed && f.status === 'renamed' &
 
 const count = (h: DiffHunk, sign: string) => h.lines.filter((line) => line[0] === sign).length;
 
-export function useReverts(session: SessionSummary, refresh: () => void) {
+/** `listed`: the changed files that are there now. */
+export function useReverts(session: SessionSummary, refresh: () => void, listed: readonly ChangeFile[]) {
   const api = useApi();
   const { id } = session;
   const started = useApp().meta?.started;
@@ -55,6 +56,8 @@ export function useReverts(session: SessionSummary, refresh: () => void) {
   const [error, setError] = useState<string | null>(null);
   /** The revert that runs, or whose new diff is not here yet. */
   const [running, setRunning] = useState<{ path: string; part?: Part } | null>(null);
+  // With its last part the file went. The same change can come back, by Undo or by the agent, and the same diff with it.
+  if (running?.part && !listed.some((f) => f.path === running.path)) setRunning(null);
   const editable = !readOnly(session);
   const revertible = (f: ChangeFile) => editable && !f.session_tracked && !f.no_revert;
 
@@ -99,6 +102,7 @@ export function useReverts(session: SessionSummary, refresh: () => void) {
     try {
       await api.undoRevert(id, r.id);
       drop(r);
+      setRunning((now) => (now?.path === r.path ? null : now));
       refresh();
     } catch (e) {
       // Nothing can undo it any more. Another reason can go away, so its Undo stays.

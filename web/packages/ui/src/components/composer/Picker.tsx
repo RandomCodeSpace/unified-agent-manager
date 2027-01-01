@@ -13,7 +13,7 @@ export function CommandRow({ c, off = false }: Readonly<{ c: Command; off?: bool
   const quiet = off ? undefined : 'text-muted';
   return (
     <>
-      <span className="shrink-0 text-caption font-medium">/{c.name}</span>{' '}
+      <span className="min-w-24 shrink-0 text-caption font-medium">/{c.name}</span>{' '}
       {c.aliases?.length ? (
         <span className={cn('truncate text-caption', quiet)} title={c.aliases.map((name) => `/${name}`).join(', ')}>
           {c.aliases.map((name) => `/${name}`).join(', ')}

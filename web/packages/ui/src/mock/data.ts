@@ -2964,7 +2964,7 @@ The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the 
       // On a branch of its own: it can ship.
       branch: 'uam/replay',
       ship_base: 'main',
-      git_pending: { uncommitted: 0, unpushed: 2 },
+      git_pending: { uncommitted: 1, unpushed: 2 },
       model: 'gpt-5-mini',
       last_model: 'gpt-5-mini',
       name: 'Replay focus events on re-attach',

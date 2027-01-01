@@ -80,7 +80,7 @@ function RewindFiles({ result }: Readonly<{ result: RewindResult }>) {
 
 /** The complete path when there is no `folder`. */
 const FilePath = ({ path, name = path, folder }: Readonly<{ path: string; name?: string; folder?: string }>) => (
-  <span translate="no" title={path} className="font-mono text-ui">
+  <span translate="no" title={path} className="font-mono text-ui [overflow-wrap:anywhere]">
     {name}
     {folder && <span className="ms-2 font-sans text-muted">{folder}</span>}
   </span>

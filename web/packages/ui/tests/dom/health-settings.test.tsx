@@ -115,7 +115,9 @@ describe('Settings → Health', () => {
     await page.findByText('Signed out.');
     await user.click(page.getByRole('button', { name: 'Download a report' }));
     const report = within(await page.findByRole('group', { name: 'Report' }));
-    expect(report.getByText(/v1\.2\.3 is running\./).closest('pre')!.textContent).toBe(text);
+    const pre = report.getByText(/v1\.2\.3 is running\./).closest('pre')!;
+    expect(pre.textContent).toBe(text);
+    expect(pre.closest('figure')?.getAttribute('data-wrap')).toBe('anywhere');
     expect(save).not.toHaveBeenCalled();
     await user.click(report.getByRole('button', { name: 'Download' }));
     expect(save).toHaveBeenCalledExactlyOnceWith(blob, 'uam-report-2026-12-23.txt');

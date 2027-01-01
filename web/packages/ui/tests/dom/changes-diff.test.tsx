@@ -255,6 +255,27 @@ test('Revert takes one part back at once, and Undo at its place brings it back',
   expect(onRefresh).toHaveBeenCalledTimes(2);
 });
 
+test('the same change can be reverted again after Undo, and after the agent made it again', async () => {
+  const { user, client, again } = renderChanges([undoable('a.txt')], diffs, thread('again'));
+  const press = async (undo: string) => {
+    client.revertChange.mockResolvedValueOnce({ ok: true, undo });
+    await user.click((await bar(/unchanged lines/)).getByRole('button', { name: 'Revert' }));
+  };
+  await press('u1');
+  // The file had no other change, so it leaves the list.
+  await screen.findByText(/^You reverted/);
+  again({ changes: listing([undoable('b.txt')]) });
+  await user.click(await screen.findByRole('button', { name: 'Undo' }));
+  again({ changes: listing([undoable('a.txt')]) });
+  await press('u2');
+  expect(client.revertChange).toHaveBeenCalledTimes(2);
+  await screen.findByText(/^You reverted/);
+  again({ changes: listing([undoable('b.txt')]) });
+  again({ changes: listing([undoable('a.txt')]) });
+  await press('u3');
+  expect(client.revertChange).toHaveBeenCalledTimes(3);
+});
+
 test('a file that is reverted keeps its place and its Undo, also as the panel opens again', async () => {
   const files = [undoable('a.txt'), undoable('b.txt', { additions: 4, deletions: 2 }), undoable('c.txt')];
   const { user, client, again, reopen } = renderChanges(files, diffs, thread('file'));

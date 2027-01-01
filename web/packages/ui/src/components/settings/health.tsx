@@ -146,7 +146,7 @@ export function HealthPage({
             </>
           }
         >
-          <CodeBlock code={report.text} label="Report text" height="large" />
+          <CodeBlock code={report.text} label="Report text" height="large" wrap="anywhere" />
         </SettingGroup>
       )}
       {error && (

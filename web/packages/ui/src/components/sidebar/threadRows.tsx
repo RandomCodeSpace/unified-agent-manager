@@ -106,8 +106,14 @@ function useThreadPress(
         else pressOf(items(id), action)?.();
       },
       tipOf: (id: string) => {
-        const s = find(id);
-        return s && !isLost(s) ? <ThreadTip of={[s, projectOf.get(s.project_id), customModels]} /> : undefined;
+        const { sessions } = store.shown();
+        const s = sessions.find((row) => row.id === id);
+        if (!s || isLost(s)) return undefined;
+        const kids = sessions.filter((row) => row.spawned_by === s.id);
+        const settledKids = kids.filter((row) => row.stage === 'settled').length;
+        const activeKids = kids.filter((row) => (row.stage ?? 'active') === 'active');
+        const parts = activeKids.length || settledKids ? childParts(activeKids, settledKids) : undefined;
+        return <ThreadTip of={[s, projectOf.get(s.project_id), customModels, parts]} />;
       },
       rename: {
         label: 'Thread name',

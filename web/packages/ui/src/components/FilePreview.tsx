@@ -160,10 +160,14 @@ export function FilePreview({
     return next < 0 ? all.length - 1 : next;
   };
   const at = lens?.changes.length ? Math.min(since.focus ?? nearest(lens.changes), lens.changes.length - 1) : -1;
-  const reverts = useReverts(session, () => {
-    reload();
-    onReverted?.();
-  });
+  const reverts = useReverts(
+    session,
+    () => {
+      reload();
+      onReverted?.();
+    },
+    own ? [own] : [],
+  );
   /** The change in view as a part of the diff, for Revert. */
   const part = (): Part => {
     const { hunk, run } = lens!.changes[at];

@@ -156,7 +156,7 @@ export function SecretBody({
 }
 
 /** A link of a server, for the owner to open; only an https one, as the service sends it. */
-export function LinkBody({ url }: Readonly<{ url?: string }>) {
+export function LinkBody({ url, doneLabel = 'Done' }: Readonly<{ url?: string; doneLabel?: string }>) {
   if (!url?.startsWith('https://')) return null;
   return (
     <>
@@ -164,7 +164,7 @@ export function LinkBody({ url }: Readonly<{ url?: string }>) {
         {url}
       </Link>
       <Text size="s" tone="neutral">
-        UAM does not open this link. Open it yourself, then choose Done.
+        UAM does not open this link. Open it yourself, then choose {doneLabel}.
       </Text>
     </>
   );

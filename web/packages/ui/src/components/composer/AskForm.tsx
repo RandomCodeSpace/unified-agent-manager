@@ -192,7 +192,7 @@ function AskQuestion({
           <CodeBlock translate="no" variant="quiet" copy="none" wrap label="Command" code={interaction.detail ?? ''} />
         );
       case 'link':
-        return <LinkBody url={interaction.elicitation?.url} />;
+        return <LinkBody url={interaction.elicitation?.url} doneLabel={interaction.options?.[0]?.label} />;
       case 'fields':
         return (
           <FieldsBody
@@ -301,7 +301,7 @@ const Said = ({ text }: Readonly<{ text: string }>) => {
 
 /** A long text scrolls by itself, so that the options below it stay near. */
 const Low = ({ children }: Readonly<{ children: ReactNode }>) => (
-  <ScrollArea label="Full text" fade more className="max-h-[min(6rem,15dvh)]">
+  <ScrollArea label="Full text" fade more className="max-h-[min(12rem,28dvh)]">
     {children}
   </ScrollArea>
 );

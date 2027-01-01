@@ -200,7 +200,12 @@ function itemOf(s: SessionSummary, facts: RowFacts): RowItem {
     ...((columns || (fits !== undefined && (needsYouNow(s) || settles))) && {
       wide: rowWide(s, reason, {
         parts,
-        asked: settles && s.settle_suggestion ? settleLines(s, parts) : asked?.(s, fits!)?.lines,
+        asked:
+          s.stage === 'settled' || s.stage === 'archived'
+            ? undefined
+            : settles && s.settle_suggestion
+              ? settleLines(s, parts)
+              : asked?.(s, fits!)?.lines,
       }),
     }),
     ...(children && { rows: children, open: !closed }),

@@ -172,4 +172,13 @@ describe('an elicitation link', () => {
     expect(ask().queryByRole('link')).toBeNull();
     expect(ask().getByRole('button', { name: 'Decline' })).toBeTruthy();
   });
+
+  test('the instruction names the submit button when the server gives its own label', async () => {
+    await openAsk({
+      ...link('https://example.com/sign-in'),
+      options: [{ id: 'done', label: 'I signed in' }],
+    });
+    expect(ask().getByText('UAM does not open this link. Open it yourself, then choose I signed in.')).toBeTruthy();
+    expect(ask().getByRole('button', { name: 'I signed in' })).toBeTruthy();
+  });
 });

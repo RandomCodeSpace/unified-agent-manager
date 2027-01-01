@@ -160,6 +160,7 @@ function BranchMenu({
       ),
       ...rowState,
     });
+  const showSearch = !data || listed || options.length > 0;
   return (
     <Popover
       anchor={anchor}
@@ -172,7 +173,7 @@ function BranchMenu({
       aria-label="Switch the branch"
       side="top"
       align="start"
-      initialFocus={input}
+      initialFocus={showSearch ? input : undefined}
       className="w-80"
       onKeyDown={(e) => {
         // Find a branch is the menu's only stop: Tab closes the menu and focus goes back to the Branch button, as with Esc.
@@ -182,13 +183,15 @@ function BranchMenu({
         anchor.current?.focus();
       }}
     >
-      <SearchInput
-        ref={input}
-        label="Find a branch"
-        placeholder="Find a branch"
-        value={query}
-        onChange={(e) => setQuery(e.target.value)}
-      />
+      {showSearch && (
+        <SearchInput
+          ref={input}
+          label="Find a branch"
+          placeholder="Find a branch"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+        />
+      )}
       {!!data && !listed && (
         <p className={cn(LINE, 'font-medium text-ink')}>
           <GitBranch aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-muted" />

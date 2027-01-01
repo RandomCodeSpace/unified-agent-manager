@@ -1,4 +1,4 @@
-import { Heading as NdHeading, RowGround } from '@nodaic/ui';
+import { Heading as NdHeading, Note as NdNote, RowGround } from '@nodaic/ui';
 import { useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useApi } from '../ApiContext';
 import {
@@ -457,12 +457,16 @@ export function OpenIssuesList({ control }: Readonly<{ control: Control }>) {
         />
       )}
       {error && (
-        <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-ui text-muted">
-          <span className="min-w-0 [overflow-wrap:anywhere]">{error}</span>
-          <Button size="sm" variant="secondary" onClick={control.retry}>
-            Try again
-          </Button>
-        </p>
+        <NdNote
+          tone="warning"
+          action={
+            <Button size="sm" variant="secondary" onClick={control.retry}>
+              Try again
+            </Button>
+          }
+        >
+          {error}
+        </NdNote>
       )}
       {refused && <Note role="status">{refused}</Note>}
       {!loading && !error && !refused && !rows.length && <Note>{emptyText(control)}</Note>}

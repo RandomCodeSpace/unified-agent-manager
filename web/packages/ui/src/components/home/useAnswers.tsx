@@ -98,7 +98,7 @@ export function useAnswers({
 
   const buttonsOf = (id: string): RowButtons => {
     const s = sessionOf.get(id);
-    if (!s) return undefined;
+    if (!s || s.stage === 'settled' || s.stage === 'archived') return undefined;
     const done = given[id];
     // Another request of the same thread has its own buttons.
     if (done && (!s.ask?.id || s.ask.id === done.ask)) {

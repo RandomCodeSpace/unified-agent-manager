@@ -272,17 +272,26 @@ export function taskMenuItems(
       disabled,
       onSelect: () => unarchive(s.id),
     });
-  end.push(
-    stage === 'archived'
-      ? { key: 'delete', label: 'Delete', icon: <Trash2 />, disabled, onSelect: () => a.remove(s.id) }
-      : {
-          key: 'archive',
-          label: 'Archive',
-          icon: <Archive />,
-          disabled: disabled || !!blocked,
-          title: blocked,
-          onSelect: () => a.archive(s.id),
-        },
-  );
-  return [name, work, end].flatMap((group, at) => group.map((item, i) => ({ ...item, separator: at > 0 && i === 0 })));
+  const danger: ActionItem[] = [];
+  if (stage === 'archived')
+    danger.push({
+      key: 'delete',
+      label: 'Delete',
+      icon: <Trash2 />,
+      danger: true,
+      disabled,
+      onSelect: () => a.remove(s.id),
+    });
+  else
+    end.push({
+      key: 'archive',
+      label: 'Archive',
+      icon: <Archive />,
+      disabled: disabled || !!blocked,
+      title: blocked,
+      onSelect: () => a.archive(s.id),
+    });
+  return [name, work, end, danger]
+    .filter((group) => group.length > 0)
+    .flatMap((group, at) => group.map((item, i) => ({ ...item, separator: at > 0 && i === 0 })));
 }
