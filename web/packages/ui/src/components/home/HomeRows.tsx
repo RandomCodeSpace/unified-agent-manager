@@ -117,7 +117,7 @@ export function HomeRows({
           control={found}
           current={marked}
           marks={query.split(/\s+/)}
-          buttonsOf={(id) => search?.buttonsOf(id) ?? answers.buttonsOf(id)}
+          buttonsOf={(id) => search?.buttonsOf(id, answers.buttonsOf(id))}
           onButton={(value, id) => search?.onButton(value, id, actions) || answers.onButton(value, id)}
         />
       </div>

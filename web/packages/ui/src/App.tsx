@@ -260,7 +260,7 @@ function Views() {
                   shown={shown}
                   catalog={catalog}
                   actions={actions}
-                  views={code.views}
+                  code={code}
                   question={unsaved.rowGuard}
                   rail={!sidebar.open && !phone}
                   phone={phone}

@@ -1,6 +1,6 @@
 // The code that comes after the page: that of a thread and of the dialogs. A dialog pressed before it is here opens when
 // it comes; Esc or a move to another view drops it, and a load that fails is told or tried again.
-import { useCallback } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import type { useThreadDialogs } from '../components/app/ThreadDialogs';
 import { usePage } from './page';
 import { hashNewTask } from './useHashRoute';
@@ -22,7 +22,9 @@ export function usePageCode({
   const loaded = usePage((s) => s.loaded);
   const connected = usePage((s) => codeHere() || s.connection === 'connected');
   const dialogWaits = question.taskDialogOpen || !!tryModel || unsaved.asks || shipConfirm.open;
-  const viewWaits = selectedId ?? (newTask ? `new ${newTask.tick}` : hashNewTask());
+  // A search lies over the thread, and each new one is a reason to ask again.
+  const [searchWaits, onSearchWaits] = useState(false);
+  const viewWaits = searchWaits ? 'search' : (selectedId ?? (newTask ? `new ${newTask.tick}` : hashNewTask()));
   // A dialog that waits for the code closes unseen, so that the next press asks for it again.
   const onViewsLost = useCallback(() => {
     dropThreadDialogs();
@@ -45,7 +47,10 @@ export function usePageCode({
     place: `${selectedId ?? newTask?.projectId ?? hashNewTask()} ${agentOf({ agentView }, selectedId)} ${settingsOpen} ${routinesFor} ${projectPage}`,
     drop: dropThreadDialogs,
   });
-  return { views, viewsFailed, retryViews, dropDialogs: dropThreadDialogs };
+  return useMemo(
+    () => ({ views, viewsFailed, retryViews, onSearchWaits, dropDialogs: dropThreadDialogs }),
+    [views, viewsFailed, retryViews, dropThreadDialogs],
+  );
 }
 
 export type PageCode = ReturnType<typeof usePageCode>;

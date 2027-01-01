@@ -147,6 +147,9 @@ function rowOr(s: SessionSummary, make: () => RowItem): RowItem {
   return { id: s.id, title: taskName(s) || 'New thread', detail: 'Its state is not readable' };
 }
 
+/** The rows in the order they stand, each before those of its card. */
+export const rowsIn = (rows: readonly RowItem[]): RowItem[] => rows.flatMap((row) => [row, ...rowsIn(row.rows ?? [])]);
+
 /** A thread as a row. */
 export const threadItem = (s: SessionSummary, facts: RowFacts = {}) => rowOr(s, () => itemOf(s, facts));
 

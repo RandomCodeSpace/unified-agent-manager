@@ -14,7 +14,7 @@ export function useLiveThreads({
   api,
   signIn: { auth, setAuth },
   memory: { recentTasks, sweptMembershipRef },
-  view: { viewShown },
+  view: { covered },
   checkVersion,
   onGone,
   setFilter,
@@ -30,7 +30,7 @@ export function useLiveThreads({
 }) {
   const store = useStore();
   const { dispatch } = store;
-  const markLooked = useMarkLooked(viewShown);
+  const markLooked = useMarkLooked(covered);
   const setStreamKey = useEventStream({
     api,
     auth,

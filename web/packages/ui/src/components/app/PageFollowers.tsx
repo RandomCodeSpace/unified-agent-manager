@@ -1,6 +1,6 @@
 // What goes along with the page and shows nothing on it: its address, the title of the tab, the notifications, and the
 // marks of when the owner last looked at a thread.
-import { useMemo } from 'react';
+import { useLayoutEffect, useMemo } from 'react';
 import type { Auth } from '../../state';
 import { usePage } from '../../lib/page';
 import { needsYouCount, threadActivity } from '../../lib/tasks';
@@ -26,9 +26,14 @@ export function PageFollowers({
   } & Parameters<typeof useViewHistory>[0]
 >) {
   const { view } = history;
+  const { covered: coveredRef } = view;
   const selectedId = usePage((s) => s.selectedId);
-  useLookedMarks({ selectedId, viewOpen: view.viewOpen, markLooked });
-  useNotifications(auth, selectedId, view.viewOpen || searchOpen || !!mismatched);
+  const covered = view.viewOpen || searchOpen || !!mismatched;
+  useLayoutEffect(() => {
+    coveredRef.current = covered;
+  });
+  useLookedMarks({ selectedId, viewOpen: covered, markLooked });
+  useNotifications(auth, selectedId, covered);
   useViewHistory(history);
   const projects = usePage((s) => s.projects);
   const sessions = usePage((s) => s.sessions);

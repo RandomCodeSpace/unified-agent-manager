@@ -102,6 +102,27 @@ describe('nothing to lose', () => {
     await noUndo();
   });
 
+  test('Undo in a row leaves the line of another thread, whose own Undo still works', async () => {
+    seeded('t21', { git_pending: undefined });
+    const { user } = renderApp('#task=t10');
+    await sidebar();
+    const stage = vi.spyOn(api, 'stage');
+    await user.click(await screen.findByRole('button', { name: 'Thread actions' }));
+    await user.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name: 'Settle' }));
+    await line();
+    await user.click(await rowAction(user, 't21', 'Settle'));
+    await user.click(await inRow('Sign the release archives'));
+    await waitFor(() => expect(undos()).toHaveLength(1));
+    await user.click(await line());
+    await noUndo();
+    expect(stage.mock.calls).toEqual([
+      ['t10', 'settle'],
+      ['t21', 'settle'],
+      ['t21', 'reopen'],
+      ['t10', 'reopen'],
+    ]);
+  });
+
   test('the line goes by itself, and with a thread that moved on', async () => {
     const { user } = renderApp('#task=t10');
     await sidebar();

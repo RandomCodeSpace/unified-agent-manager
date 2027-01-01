@@ -95,10 +95,16 @@ export const CanSettleButton = memo(function CanSettleButton({ actions }: Readon
   );
 });
 
-/** Opens Home with only these threads. */
-export function showOnHome({ onOnly, onHome }: WorkspaceActions, only: Only) {
+/** Shows only these threads. Their count has those of all projects, so the list has them too. */
+export function showOnly({ onOnly, onFilter }: WorkspaceActions, only: Only) {
+  onFilter(null);
   onOnly(only);
-  onHome();
+}
+
+/** Opens Home with only these threads. */
+export function showOnHome(actions: WorkspaceActions, only: Only) {
+  showOnly(actions, only);
+  actions.onHome();
 }
 
 export function SearchButton({
