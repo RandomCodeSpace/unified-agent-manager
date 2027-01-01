@@ -182,6 +182,8 @@ function TrustedDomains() {
         <InlineForm
           aria-label="Add a trusted domain"
           noValidate
+          // What the step permits, while the form is open.
+          note="Pages can send data to this domain."
           onCancel={() => !draft.trim() && close()}
           onSubmit={(e) => {
             e.preventDefault();

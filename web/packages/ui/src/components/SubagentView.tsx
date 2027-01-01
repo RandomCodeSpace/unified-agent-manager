@@ -1,4 +1,4 @@
-import { Menu } from '@nodaic/ui';
+import { Menu, Text } from '@nodaic/ui';
 import { ArrowLeft, ChevronRight, Ellipsis, Square, Workflow } from 'lucide-react';
 import { useCallback, useRef, type ReactNode } from 'react';
 import { taskName, type Badge, type SessionDetail, type Subagent } from '../api';
@@ -56,13 +56,30 @@ function useBack(s: Subagent, onBack: () => void): () => void {
  * "Thread › spawners › subagent" at left, each crumb a way there; "type · time" and Stop (while it runs) at right.
  * The fill follows the subagent's state. On a phone the levels above it fold into a "…" menu and Stop is a glyph.
  */
-export function SubagentBar({
-  session,
-  subagent: s,
-  badge,
-  leading,
-  onBack,
-}: Readonly<{ session: SessionDetail; subagent: Subagent; badge?: Badge; leading?: ReactNode; onBack: () => void }>) {
+export function SubagentBar(props: Readonly<BarProps>) {
+  const stopError = useScope((d) => d.stops[props.subagent.id]?.error);
+  return (
+    <>
+      <Bar {...props} />
+      {/* Why Stop did not work, in the view: the tip of the button says it only to a pointer. */}
+      {stopError && (
+        <Text as="p" size="xs" tone="danger" role="alert" className="shrink-0 px-4 pb-1.5 sm:px-6">
+          Could not stop it: {stopError}
+        </Text>
+      )}
+    </>
+  );
+}
+
+interface BarProps {
+  session: SessionDetail;
+  subagent: Subagent;
+  badge?: Badge;
+  leading?: ReactNode;
+  onBack: () => void;
+}
+
+function Bar({ session, subagent: s, badge, leading, onBack }: Readonly<BarProps>) {
   const actions = useActions();
   const subagents = useScope((d) => d.subagents) ?? [];
   const task = useScope((d) => d.task);

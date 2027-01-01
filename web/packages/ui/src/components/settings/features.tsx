@@ -18,6 +18,7 @@ import { useEffect, useState } from 'react';
 import { useApi } from '../../ApiContext';
 import type { Settings } from '../../api';
 import { INSTALL_SPECIFY } from '../../lib/specKit';
+import { counted } from '../../lib/worktrees';
 import { Note, useSettings } from '../common';
 import { Button } from '../ui/button';
 import { Textarea } from '../ui/textarea';
@@ -102,26 +103,64 @@ function SpecKit() {
   );
 }
 
-/** Agents cannot use the owner's browser yet, because the server has no `playwright-cli` that works. */
-function useNoPlaywright(on: boolean) {
+const NO_BROWSER = { missing: false, threads: 0 };
+
+/**
+ * The owner's browser while its switch is on: agents cannot use it yet, because the server has no `playwright-cli` that
+ * works, and how many threads use it now, which a press on the switch would disconnect.
+ */
+function useBrowserNow(on: boolean) {
   const api = useApi();
-  const [missing, setMissing] = useState(false);
+  const [now, setNow] = useState(NO_BROWSER);
+  // What was read before the switch changed is of another time.
+  const [was, setWas] = useState(on);
+  if (was !== on) {
+    setWas(on);
+    setNow(NO_BROWSER);
+  }
   useEffect(() => {
     if (!on) return;
     const controller = new AbortController();
     api.browserStatus(controller.signal).then(
-      (s) => setMissing(s.cli.state !== 'ready'),
+      (s) => setNow({ missing: s.cli.state !== 'ready', threads: s.owner?.threads ?? 0 }),
       () => {},
     );
     return () => controller.abort();
   }, [api, on]);
-  return on && missing;
+  return on ? now : NO_BROWSER;
 }
+
+/** How many commands run on the owner's computer now, while its switch is on: a press on the switch would end them. */
+function useCommandsNow(on: boolean) {
+  const api = useApi();
+  const [running, setRunning] = useState(0);
+  const [was, setWas] = useState(on);
+  if (was !== on) {
+    setWas(on);
+    setRunning(0);
+  }
+  useEffect(() => {
+    if (!on) return;
+    const controller = new AbortController();
+    api.computerHistory('', controller.signal).then(
+      ({ commands }) =>
+        setRunning(commands.filter((c) => (c.decided === 'rule' || c.decided === 'once') && !c.ended).length),
+      () => {},
+    );
+    return () => controller.abort();
+  }, [api, on]);
+  return on ? running : 0;
+}
+
+/** What a press on a switch that is on would end now: "2 threads use it now. Off disconnects them." */
+const ends = (n: number, one: string, [does, doMany]: [string, string], off: string) =>
+  n > 0 && `${counted(n, one)} ${n === 1 ? does : doMany} now. Off ${off} ${n === 1 ? 'it' : 'them'}. `;
 
 /** The switch of each major feature. Those that can do harm stand together, and one that is on has the ground of a warning. */
 export function FeaturesPage({ open }: Readonly<{ open: (page: string, setting?: string) => void }>) {
   const settings = useSettings();
-  const noPlaywright = useNoPlaywright(!!settings.my_browser);
+  const browser = useBrowserNow(!!settings.my_browser);
+  const commands = useCommandsNow(!!settings.my_computer);
   /** The way to the settings of a feature that is on. */
   const way = (on: boolean | undefined, words: string, page: string, setting?: string) =>
     on && (
@@ -228,9 +267,10 @@ export function FeaturesPage({ open }: Readonly<{ open: (page: string, setting?:
           title="My browser"
           help="Agents use the Edge or Chrome on your own computer, with everything it is signed in to."
           fact={
-            (noPlaywright || settings.my_browser) && (
+            settings.my_browser && (
               <>
-                {noPlaywright && 'It does not work yet: the server has no playwright-cli that UAM can use. '}
+                {browser.missing && 'It does not work yet: the server has no playwright-cli that UAM can use. '}
+                {ends(browser.threads, 'thread', ['uses it', 'use it'], 'disconnects')}
                 {way(settings.my_browser, 'Connect the browser', 'computer', 'my-browser-state')}
               </>
             )
@@ -245,7 +285,14 @@ export function FeaturesPage({ open }: Readonly<{ open: (page: string, setting?:
           icon={<LaptopIcon />}
           title="My computer"
           help="Agents run PowerShell commands on your Windows computer, with your rights."
-          fact={way(settings.my_computer, 'Connect the computer', 'computer', 'my-computer-state')}
+          fact={
+            settings.my_computer && (
+              <>
+                {ends(commands, 'command', ['runs', 'run'], 'ends')}
+                {way(settings.my_computer, 'Connect the computer', 'computer', 'my-computer-state')}
+              </>
+            )
+          }
           more="UAM asks you before each command that is not on your list, in all permission modes. Turning this off ends the commands at once. A conversation that is open now gets this when it opens again. Off by default."
           on={!!settings.my_computer}
           patch={(my_computer) => ({ my_computer })}

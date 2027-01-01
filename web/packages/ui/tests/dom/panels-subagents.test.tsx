@@ -241,7 +241,7 @@ describe('subagents', () => {
     wide();
     const { user } = await openTask('t8');
     const index = await open(user, /^Check contrast of the theme tokens .*, running$/);
-    const transcript = within(await view('Check contrast of the theme tokens'));
+    let transcript = within(await view('Check contrast of the theme tokens'));
     expect(await transcript.findByText(/is 2\.85:1, below AA/)).toBeTruthy();
     const refused = vi.spyOn(api, 'cancelSubagent').mockRejectedValueOnce(new Error('the provider did not answer'));
     await user.click(within(bar()).getByRole('button', { name: 'Stop subagent Check contrast of the theme tokens' }));
@@ -249,8 +249,17 @@ describe('subagents', () => {
       name: 'Stop subagent “Check contrast of the theme tokens”?',
     });
     await user.click(within(confirm).getByRole('button', { name: 'Stop subagent' }));
-    // The failure stands below the subagent's row.
+    // The failure stands in the view, under its bar, and not only in the tip of the button. The row of the
+    // subagent beside it does not say it a second time.
+    const failure = await screen.findByRole('alert');
+    expect(failure.textContent).toBe('Could not stop it: the provider did not answer');
+    expect(bar().closest('header')!.nextElementSibling).toBe(failure);
+    expect(index.queryByRole('alert')).toBeNull();
+    // Back in the thread there is no view that says it: then the row does.
+    await user.click(within(bar()).getByRole('button', { name: /^Back to / }));
     expect((await index.findByRole('alert')).textContent).toBe('Could not stop it: the provider did not answer');
+    await asConversation(user);
+    transcript = within(await view('Check contrast of the theme tokens'));
     refused.mockRestore();
     await user.click(within(bar()).getByRole('button', { name: 'Stop subagent Check contrast of the theme tokens' }));
     await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Stop subagent' }));

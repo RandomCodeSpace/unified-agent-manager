@@ -29,10 +29,15 @@ describe('Trusted domains settings', () => {
     expect(section.getByText('No domains.')).toBeTruthy();
 
     const add = section.getByRole('button', { name: 'Add domain' });
+    // What a domain permits is said only while the form is open.
+    const permits = 'Pages can send data to this domain.';
+    expect(section.queryByText(permits)).toBeNull();
     await user.click(add);
     expect(document.activeElement).toBe(section.getByRole('textbox', { name: 'Domain' }));
+    expect(section.getByText(permits)).toBeTruthy();
     await user.keyboard('{Escape}');
     expect(section.queryByRole('textbox', { name: 'Domain' })).toBeNull();
+    expect(section.queryByText(permits)).toBeNull();
 
     await user.click(add);
     await user.type(section.getByRole('textbox', { name: 'Domain' }), 'draft.example.com');

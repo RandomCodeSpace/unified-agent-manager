@@ -209,7 +209,15 @@ function Address({ alerts, change }: Readonly<{ alerts: Alerts; change: (url: st
       id="alerts-address"
       title="Address"
       help="It must start with https://. After you save it, UAM shows only its host."
-      fact={alerts.error && <Note tone="error">{alerts.error}</Note>}
+      // What leaves UAM with an alert, only while an address is typed.
+      fact={
+        (alerts.error || draft !== null) && (
+          <>
+            {alerts.error && <Note tone="error">{alerts.error}</Note>}
+            {draft !== null && 'An alert has the title of the thread.'}
+          </>
+        )
+      }
       more="http:// works only for this server (localhost)."
       question={
         asked

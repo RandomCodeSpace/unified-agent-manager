@@ -33,8 +33,14 @@ describe('Settings → Alerts', () => {
     expect(disabled(await toggle())).toBe(true);
     expect(disabled(page.getByRole('button', { name: 'Send a test' }))).toBe(true);
     expect(disabled(page.getByRole('button', { name: 'Save' }))).toBe(true);
-    await user.type(page.getByRole('textbox', { name: 'Address' }), 'https://ntfy.example.com/my-secret-topic{Enter}');
+    // What goes to the address is said only while one is typed.
+    const leaves = 'An alert has the title of the thread.';
+    expect(page.queryByText(leaves)).toBeNull();
+    await user.type(page.getByRole('textbox', { name: 'Address' }), 'https://ntfy.example.com/my-secret-topic');
+    expect(page.getByText(leaves)).toBeTruthy();
+    await user.keyboard('{Enter}');
     expect(await page.findByText('ntfy.example.com')).toBeTruthy();
+    expect(page.queryByText(leaves)).toBeNull();
     expect(changeAlerts).toHaveBeenLastCalledWith({ url: 'https://ntfy.example.com/my-secret-topic' });
     expect(page.queryByRole('textbox')).toBeNull();
     expect(document.body.innerHTML).not.toContain('my-secret-topic');
@@ -46,7 +52,9 @@ describe('Settings → Alerts', () => {
     // Change starts empty and can be left; Remove asks first, as the address cannot come back.
     await user.click(page.getByRole('button', { name: 'Change' }));
     expect(page.getByRole<HTMLInputElement>('textbox', { name: 'Address' }).value).toBe('');
+    expect(page.getByText(leaves)).toBeTruthy();
     await user.click(page.getByRole('button', { name: 'Cancel' }));
+    expect(page.queryByText(leaves)).toBeNull();
     await user.click(page.getByRole('button', { name: 'Remove…' }));
     expect(changeAlerts).toHaveBeenCalledTimes(2);
     expect(page.getByText('The address will be lost, and alerts stop.')).toBeTruthy();

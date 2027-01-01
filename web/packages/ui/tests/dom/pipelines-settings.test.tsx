@@ -2,6 +2,7 @@ import { waitFor, within } from '@testing-library/react';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { api } from '../../src/api';
 import { gitState } from '../../src/components/settings/git';
+import * as data from '../../src/mock/data';
 import { checked } from './render';
 import { explains, lastPatch, openSettings, savedSettings, setting } from './settings-page';
 
@@ -11,7 +12,49 @@ const watch = () => {
   return fetch;
 };
 
+/** The threads that the page starts with, each with the Ship of `ships`, in their order. */
+function threadsThatShip(ships: (object | undefined)[]) {
+  const state = data.seed();
+  state.settings.ship = true;
+  ships.forEach((ship, i) => Object.assign(state.tasks[i]!, { ship }));
+  const seed = vi.spyOn(data, 'seed').mockReturnValue(state);
+  onTestFinished(() => seed.mockRestore());
+}
+
 describe('Git and pipelines', () => {
+  test.each([
+    [
+      [
+        { state: 'checks', base: 'main' },
+        { state: 'waiting', base: 'main' },
+      ],
+      '2 threads ship now. Off ends that.',
+    ],
+    // One that is merged does not ship any more.
+    [
+      [
+        { state: 'fixing', base: 'main' },
+        { state: 'merged', base: 'main' },
+      ],
+      '1 thread ships now. Off ends that.',
+    ],
+  ])('Ship says what turning it off ends now, and no more once it is off', async (ships, words) => {
+    threadsThatShip(ships);
+    const { user } = await openSettings('Git and pipelines');
+    const row = within(setting('ship'));
+    expect(await row.findByText(words)).toBeTruthy();
+    await user.click(row.getByRole('switch', { name: 'Ship' }));
+    await waitFor(() => expect(row.queryByText(/Off ends that/)).toBeNull());
+  });
+
+  test('Ship says nothing about turning it off while no thread ships', async () => {
+    threadsThatShip([{ state: 'merged', base: 'main' }]);
+    await openSettings('Git and pipelines');
+    const row = within(setting('ship'));
+    expect(checked(row.getByRole('switch', { name: 'Ship' }))).toBe('true');
+    expect(row.queryByText(/ship now|ships now|Off ends/)).toBeNull();
+  });
+
   test('Failed pipelines go back to the thread: off by default, saves on, and shows a stored on', async () => {
     const { user, page, unmount } = await openSettings('Git and pipelines');
     const toggle = page.getByRole('switch', { name: 'Failed pipelines' });

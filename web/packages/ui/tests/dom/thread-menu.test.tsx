@@ -76,6 +76,21 @@ test('the row of the sidebar has the same menu, without what only the open threa
   ]);
 });
 
+test.each([
+  ['t5', 'Its 2 files are not sent again.'],
+  ['t3', 'Its 3 files are not sent again.'],
+  ['t6', null],
+])('Run again with another model for %s says which files do not go along: %s', async (id, words) => {
+  wide();
+  const { user } = await openTask(id);
+  await openMenu(user, 'Thread actions');
+  await user.click((await openSubmenu(user, 'Run again')).getByRole('menuitem', { name: 'With another model…' }));
+  const dialog = within(await screen.findByRole('dialog', { name: 'Run again with another model' }));
+  expect(dialog.getByRole('button', { name: 'Start thread' })).toBeTruthy();
+  // Only a message with files has something that is lost: the line is there then, and not else.
+  expect(dialog.queryByText(/not sent again\.$/)?.textContent ?? null).toBe(words);
+});
+
 test('Run again and the pages on the web are submenus, for the arrow keys too', async () => {
   wide();
   const { user } = await openTask('t3');

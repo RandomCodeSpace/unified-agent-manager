@@ -43,7 +43,8 @@ export const AgentRow = memo(function AgentRow({
   onOpen: (id: string, open: boolean) => void;
 }>) {
   const words = useScope((d) => (s.status === 'running' && rowSummary(d.summaries, s, d.task.interactions)) || '');
-  const stopError = useScope((d) => d.stops[s.id]?.error);
+  // While its own view is open beside the list, the view says it: a reason stands at one place.
+  const stopError = useScope((d) => (d.shown === s.id ? undefined : d.stops[s.id]?.error));
   const failed = s.status === 'failed';
   const waits = !!words && needsYou(words);
   return (

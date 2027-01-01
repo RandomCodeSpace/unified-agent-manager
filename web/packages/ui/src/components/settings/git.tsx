@@ -1,8 +1,11 @@
 // Git and pipelines: what goes back to a thread, Ship, and the texts of commits and requests.
 import { InlineForm, SettingGroup, Code } from '@nodaic/ui';
-import { useId } from 'react';
+import { useContext, useId } from 'react';
 import { DEFAULT_COMMIT_PROMPT, DEFAULT_MR_PROMPT, type Settings } from '../../api';
+import { shipping } from '../../lib/ship';
+import { counted } from '../../lib/worktrees';
 import { useSettings } from '../common';
+import { TaskList } from '../taskActions';
 import { Button } from '../ui/button';
 import { Textarea } from '../ui/textarea';
 import { Page, SettingRow, SwitchRow, TextRow, onCount } from './parts';
@@ -14,6 +17,7 @@ export function GitPage() {
   const settings = useSettings();
   const { save } = useRows();
   const coauthor = settings.coauthor ?? { enabled: false, name: '' };
+  const ships = useContext(TaskList).sessions.filter(shipping).length;
   return (
     <Page>
       <SettingGroup
@@ -50,6 +54,12 @@ export function GitPage() {
           id="ship"
           title="Ship"
           help="One click in the menu of a thread or in Changes: the agent commits, pushes and opens the request. UAM follows it until it is merged. Turned off, it ends the ones that run."
+          // What a press would end now, only while a thread ships.
+          fact={
+            !!settings.ship &&
+            ships > 0 &&
+            `${counted(ships, 'thread')} ${ships === 1 ? 'ships' : 'ship'} now. Off ends that.`
+          }
           more="UAM follows the request for that thread alone, sends failed checks, review comments and conflicts back to the agent, and merges it into its base branch once its checks pass, or only opens it if you choose so."
           on={!!settings.ship}
           patch={(ship) => ({ ship })}
