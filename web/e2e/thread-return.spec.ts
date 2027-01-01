@@ -10,6 +10,7 @@ import {
   panel,
   request,
   send,
+  sidebar,
   startThread,
   stepCalled,
   openStep,
@@ -26,7 +27,7 @@ const box = (page: Page) => page.getByRole('textbox', { name: 'Message' });
 /** As Back and Forward do: a press on a row would close a menu by itself. */
 async function go(page: Page, id: string) {
   await page.evaluate((to) => (location.hash = `#task=${to}`), id);
-  await expect(page.locator(`button[data-key="${id}"]`)).toHaveAttribute('aria-current', 'true');
+  await expect(sidebar(page).locator(`button[data-key="${id}"]`)).toHaveAttribute('aria-current', 'true');
   await expect(page.locator('[data-stale]')).toHaveCount(0);
 }
 

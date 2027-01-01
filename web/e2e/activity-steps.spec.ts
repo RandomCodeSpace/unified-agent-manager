@@ -48,7 +48,8 @@ test('a command runs as the live line, which opens its output, then shows as a f
   await live.click();
   await expect(live).toHaveAttribute('aria-expanded', 'true');
   // The newest output arrives while the command still runs.
-  await expect(stepCalled(page, /^Running/)).toContainText(/line[2-6]/);
+  await expect(stepCalled(page, /^Running/)).toContainText(COUNT);
+  await expect(liveLine(page).locator('.nd-talk-below')).toContainText(/line[2-6]/);
   await expect(live).toBeVisible();
   // They stand over the message field, and not a second time in the conversation.
   await expect(liveLine(page).getByRole('list', { name: 'Steps' })).toBeVisible();

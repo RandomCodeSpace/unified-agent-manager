@@ -54,8 +54,7 @@ export const stepCalled = (words: string, root?: ParentNode) =>
 export const contentOf = (of: Element) =>
   [...document.querySelectorAll<HTMLElement>('.nd-talk-detail')].find(
     (one) => one.dataset.id === (of as HTMLElement).dataset.id,
-  ) ??
-  null;
+  ) ?? null;
 
 /** The words at the head of the steps: how many they are and how many of them failed. */
 export const countsOf = (root: ParentNode = document.body) => root.querySelector('.nd-lane-text')!.textContent;

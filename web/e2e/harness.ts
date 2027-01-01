@@ -834,8 +834,7 @@ export const contentOf = async (step: Locator) =>
     .getByRole('main')
     .locator(`.nd-talk-detail[data-id="${await step.getAttribute('data-id')}"]`);
 /** The button of a step, or of the end line of a turn, that opens it. */
-export const openerOf = (step: Locator) =>
-  step.locator('.nd-talk-open').or(step.locator('.nd-talk-title')).first();
+export const openerOf = (step: Locator) => step.locator('.nd-talk-open').or(step.locator('.nd-talk-title')).first();
 
 export const openStep = (step: Locator) => openerOf(step).click();
 /** Takes an action from the menu of a message, a step or a turn: it comes with the pointer. */

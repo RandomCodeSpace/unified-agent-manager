@@ -47,7 +47,13 @@ test('an entry that must stay is over the limit, and a sign-out clears all', () 
 
 test('the last Markdown links of a folder stay with it only', () => {
   const links = boundedMap<string>(2);
-  for (const file of ['a.ts', 'b.ts', 'c.ts']) links.set(file, '/repo/'+file);
+  for (const file of ['a.ts', 'b.ts', 'c.ts']) links.set(file, '/repo/' + file);
   clearKept();
-  assert.deepEqual([...links], [['b.ts','/repo/b.ts'],['c.ts','/repo/c.ts']]);
+  assert.deepEqual(
+    [...links],
+    [
+      ['b.ts', '/repo/b.ts'],
+      ['c.ts', '/repo/c.ts'],
+    ],
+  );
 });
