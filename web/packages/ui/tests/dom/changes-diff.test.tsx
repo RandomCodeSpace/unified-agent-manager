@@ -183,7 +183,7 @@ test('Send now sends the one that is being written, and what comes in while it g
   expect(screen.getByRole('button', { name: 'Send 1 comment' })).toBeTruthy();
 });
 
-test('Discard throws the words away; a field with none only closes', async () => {
+test('Discard throws the words away, Escape keeps them; a field with none only closes', async () => {
   const { user } = renderChanges([changed('a.txt')], diffs, thread('discard'));
   const open = async () => user.click(await screen.findByRole('button', { name: 'Comment on line 1' }));
   await open();
@@ -191,6 +191,9 @@ test('Discard throws the words away; a field with none only closes', async () =>
   expect(screen.queryByRole('textbox')).toBeNull();
   await open();
   await user.type(screen.getByRole('textbox'), 'Not this');
+  await user.keyboard('{Escape}');
+  if (!screen.queryByRole('textbox')) await open();
+  expect(screen.getByRole<HTMLTextAreaElement>('textbox').value).toBe('Not this');
   await user.click(screen.getByRole('button', { name: 'Discard' }));
   expect(screen.queryByRole('textbox')).toBeNull();
   expect(localStorage.getItem('uam.review.discard')).toBeNull();
