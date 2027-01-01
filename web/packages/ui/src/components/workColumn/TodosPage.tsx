@@ -1,8 +1,8 @@
 // The page Todos: every todo that the turns kept, below the message that added it, with its history.
 
-import { Row, RowArea, RowList, Text } from '@nodaic/ui';
-import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { Todo, TodoStatus, TodoView, TurnTiming } from '../../api';
+import { TaskList, Text } from '@nodaic/ui';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { TodoStatus, TodoView, TurnTiming } from '../../api';
 import {
   changedTurns,
   firstLine,
@@ -16,8 +16,7 @@ import { clockTime, Skeleton } from '../common';
 import { useScope } from '../Subagents';
 import { ColumnPage, type PageFrame } from './ColumnPage';
 import { MessageGroup } from './MessageGroup';
-import { ROW, RIGHT, useOpened } from './parts';
-import { againText, stateNow, TodoContent, TodoMark } from './todoRow';
+import { againText, stateNow, taskOf, TodoContent } from './todoRow';
 import { useTodoRecords } from './useTodos';
 
 /** What the page takes of the thread. */
@@ -50,7 +49,7 @@ export function TodosPage({
   const { kept } = useTodoRecords(sessionId, String(turns.length));
   const messages = useScope((d) => d.messages);
   const [filter, setFilter] = useState<Filter | null>(null);
-  const [opened, onOpen] = useOpened();
+  const [opened, setOpened] = useState<string | null>(null);
   const history = useMemo(
     () => kept && { turns: kept.data?.turns ?? [], live: view ?? kept.data?.live ?? null },
     [kept, view],
@@ -65,7 +64,7 @@ export function TodosPage({
     const at = (timings ?? []).findIndex((t) => t.id === turn);
     const changed = rows.find((r) => r.turn === at + 1)?.todo.id;
     const seek = (name: string, id?: string) => id && list.current?.querySelector(`[data-${name}="${CSS.escape(id)}"]`);
-    (seek('message', timings?.[at]?.user_item_id) || seek('todo', changed) || undefined)?.scrollIntoView?.({
+    (seek('message', timings?.[at]?.user_item_id) || seek('nd-stop', changed) || undefined)?.scrollIntoView?.({
       block: 'start',
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- Another ask is another page.
@@ -76,30 +75,30 @@ export function TodosPage({
   const sections = origin ? turnSections(shown, origin) : [];
   const openTodo = (id: string) => {
     setFilter(null);
-    onOpen(id, true);
+    setOpened(id);
   };
-  const row = (r: LedgerRow) => {
-    const open = r.todo.id === opened;
+  const task = (r: LedgerRow) => {
     const { todo } = r;
+    if (r.removed) return taskOf({ ...todo, status: 'pending' }, working, 'Taken off the list');
+    const waits =
+      kind(r) === 'blocked' &&
+      all.filter((t) => t.id !== todo.id && t.status !== 'done' && todo.depends_on?.includes(t.id));
+    const why = waits && (waits.length ? `Waits for: ${waits.map((t) => t.title).join(', ')}` : todo.note);
+    return taskOf(todo, working, todo.id === opened ? undefined : why || againText(todo.reopened));
+  };
+  const content = (id: string) => {
+    const todo = all.find((t) => t.id === id);
     return (
-      <TodoRow
-        key={todo.id}
-        todo={todo}
-        state={kind(r)}
-        all={all}
-        open={open}
-        onOpen={(next) => onOpen(todo.id, next)}
-        content={() => (
-          <TodoContent
-            todo={todo}
-            detail={todoDetail(todo, all, history)}
-            working={working}
-            agent={todo.agent ?? names.get(todo.agent_id ?? '')}
-            message={origin?.(todo.id).timing?.user_item_id}
-            onTodo={openTodo}
-          />
-        )}
-      />
+      todo && (
+        <TodoContent
+          todo={todo}
+          detail={todoDetail(todo, all, history)}
+          working={working}
+          agent={todo.agent ?? names.get(todo.agent_id ?? '')}
+          message={origin?.(id).timing?.user_item_id}
+          onTodo={openTodo}
+        />
+      )
     );
   };
   const left = !working && turns.at(-1)?.ended_at;
@@ -121,7 +120,7 @@ export function TodosPage({
           Could not read the lists of the earlier turns: {kept.error}
         </Text>
       )}
-      <RowArea ref={list}>
+      <div ref={list}>
         {sections.map((s) => {
           const user = s.timing?.user_item_id;
           const omitted = s.record?.counts.omitted ?? 0;
@@ -132,7 +131,16 @@ export function TodosPage({
               text={firstLine(messages?.find((m) => m.id === user)?.text) ?? firstLine(s.record?.prompt) ?? ''}
               time={s.timing?.started_at ?? s.record?.ended_at}
             >
-              <RowList label="Todos">{[...s.rows].sort((a, b) => RANK[kind(a)] - RANK[kind(b)]).map(row)}</RowList>
+              <TaskList
+                label="Todos"
+                order="given"
+                className="-mx-1.5"
+                tasks={[...s.rows].sort((a, b) => RANK[kind(a)] - RANK[kind(b)]).map(task)}
+                most={s.rows.length}
+                opened={opened}
+                onOpenedChange={setOpened}
+                contentOf={content}
+              />
               {omitted > 0 && !filter && (
                 <Text as="p" size="xs" tone="neutral" className="py-0.5">
                   {omitted} more not kept
@@ -141,7 +149,7 @@ export function TodosPage({
             </MessageGroup>
           );
         })}
-      </RowArea>
+      </div>
       {history && (
         <Text as="p" size="xs" tone="neutral" className="pt-3">
           {rows.length === 0 && 'No todos yet. '}
@@ -151,50 +159,5 @@ export function TodosPage({
         </Text>
       )}
     </ColumnPage>
-  );
-}
-
-function TodoRow({
-  todo,
-  state,
-  all,
-  open,
-  onOpen,
-  content,
-}: Readonly<{
-  todo: Todo;
-  state: Filter;
-  all: readonly Todo[];
-  open: boolean;
-  onOpen: (open: boolean) => void;
-  content: () => ReactNode;
-}>) {
-  const waits =
-    state === 'blocked' &&
-    all.filter((t) => t.id !== todo.id && t.status !== 'done' && todo.depends_on?.includes(t.id));
-  const why = waits && (waits.length ? `Waits for: ${waits.map((t) => t.title).join(', ')}` : todo.note);
-  const over = state === 'done' || state === 'removed';
-  return (
-    <Row
-      size="small"
-      wrap="all"
-      look={state === 'in_progress' ? 'strong' : over ? 'quiet' : undefined}
-      className={ROW}
-      data-todo={todo.id}
-      mark={<TodoMark status={state === 'removed' ? 'pending' : state} />}
-      detail={open ? undefined : state === 'removed' ? 'Taken off the list' : why || againText(todo.reopened)}
-      end={
-        <>
-          {state === 'done' && todo.changed_at && <span className={RIGHT}>{clockTime(todo.changed_at)}</span>}
-          <span className="sr-only">, {COUNTS.find((c) => c.value === state)!.label}</span>
-        </>
-      }
-      foldPlace="none"
-      expanded={open}
-      onExpandedChange={onOpen}
-      contentOf={content}
-    >
-      {todo.title}{' '}
-    </Row>
   );
 }

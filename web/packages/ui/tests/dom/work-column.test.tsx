@@ -129,16 +129,18 @@ function TodosOf({ session, turn }: Readonly<{ session: SessionDetail; turn?: st
 const drawPage = (session: SessionDetail, todoHistory: Read, turn?: string) =>
   inThread(session, todoHistory, <TodosOf session={session} turn={turn} />);
 /** The groups of the page, each with its rows. */
+const taskWords = (row: HTMLElement) =>
+  [within(row).queryByRole('img')?.getAttribute('aria-label'), said(row)].filter(Boolean).join(': ');
 const groups = () =>
   within(screen.getByRole('region', { name: 'Todos' }))
     .getAllByRole('region')
-    .map((g) => [g.getAttribute('aria-label'), ...within(g).getAllByRole('listitem').map(said)]);
+    .map((g) => [g.getAttribute('aria-label'), ...within(g).getAllByRole('listitem').map(taskWords)]);
 const head = () => screen.getByRole('heading', { level: 3 });
 /** The rows of the list in their order, as a screen reader says them. */
 const rowNames = () =>
   within(screen.getByRole('list', { name: 'Todos' }))
     .getAllByRole('listitem')
-    .map((row) => [within(row).queryByRole('img')?.getAttribute('aria-label'), said(row)].filter(Boolean).join(': '));
+    .map(taskWords);
 
 // happy-dom reports the `finished` promise of a cancelled animation as unhandled; a browser does not.
 const cancel = Animation.prototype.cancel;
@@ -195,7 +197,7 @@ test('a row opens in its place: the words of the agent, what it waits for by nam
   // The reason is in the open row, said once.
   expect(screen.getAllByText('No token on this machine')).toHaveLength(1);
   const waits = within(screen.getByRole('list', { name: 'Waits for' }));
-  await user.click(waits.getByRole('button', { name: /^Build the index page ?, in progress$/ }));
+  await user.click(waits.getByRole('button', { name: /^Running Build the index page$/ }));
   // One row is open at a time.
   expect(row.getAttribute('aria-expanded')).toBe('false');
   const index = screen.getByRole('button', { name: /^Running Build the index page/ });
@@ -204,8 +206,8 @@ test('a row opens in its place: the words of the agent, what it waits for by nam
   expect(
     within(screen.getByRole('list', { name: 'Then comes' }))
       .getAllByRole('listitem')
-      .map(said),
-  ).toEqual(['Sign in to the registry, blocked']);
+      .map(taskWords),
+  ).toEqual(['Waiting: Sign in to the registry']);
   expect(screen.getByRole('button', { name: 'Open its agent Index page writer' })).toBeTruthy();
   await user.click(index);
   await user.click(index);
@@ -321,17 +323,17 @@ test('a closed Thread shows the last list uam kept; the page has every todo of t
     expect(groups()).toEqual([
       [
         'An earlier message',
-        'Sign in to the registry No token on this machine, waits',
-        `Write the README Taken off the list, taken off`,
+        'Waiting: Sign in to the registry No token on this machine',
+        `Not started: Write the README Taken off the list`,
       ],
-      ['An earlier message', 'Build the index page, to do', `Plan the pages ${clock(at(55))}, done`],
+      ['An earlier message', 'Not started: Build the index page', `Done: Plan the pages ${clock(at(55))}`],
     ]),
   );
   const counts = within(screen.getByRole('group', { name: 'Show only' }));
   expect(counts.getAllByRole('button').map(said)).toEqual(['1 waits', '1 to do', '1 done', '1 taken off']);
   await user.click(counts.getByRole('button', { name: '1 taken off' }));
-  expect(groups()).toEqual([['An earlier message', 'Write the README Taken off the list, taken off']]);
-  await user.click(screen.getByRole('button', { name: /^Write the README/ }));
+  expect(groups()).toEqual([['An earlier message', 'Not started: Write the README Taken off the list']]);
+  await user.click(screen.getByRole('button', { name: /^Not started Write the README/ }));
   expect(screen.getByText(`Done ${clock(at(34))}`)).toBeTruthy();
 });
 
@@ -383,17 +385,17 @@ describe('the page Todos', () => {
     render(drawPage(idle(), async () => history));
     await waitFor(() =>
       expect(groups()).toEqual([
-        ['“Finish the index”', 'Build the about page, to do'],
+        ['“Finish the index”', 'Not started: Build the about page'],
         [
           '“Make the site”',
-          'Build the index page Opened again once, to do',
-          'Sign in to the registry No token on this machine, waits',
-          'Plan the pages, done',
+          'Not started: Build the index page Opened again once',
+          'Waiting: Sign in to the registry No token on this machine',
+          'Done: Plan the pages',
         ],
       ]),
     );
     expect(screen.getByText('2 more not kept')).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: /^Build the index page/ }));
+    await user.click(screen.getByRole('button', { name: /^Not started Build the index page/ }));
     expect(
       screen.getByText(`Opened again once. Done ${clock(at(35))}, in progress since ${clock(at(25))}`),
     ).toBeTruthy();
@@ -403,7 +405,7 @@ describe('the page Todos', () => {
   test('comes into view at the turn that a press asked for: its own group, else the first todo that it changed', async () => {
     const seen: (string | null)[] = [];
     Element.prototype.scrollIntoView = function (this: Element) {
-      seen.push(this.getAttribute('data-message') ?? this.getAttribute('data-todo'));
+      seen.push(this.getAttribute('data-message') ?? this.getAttribute('data-nd-stop'));
     };
     onTestFinished(() => void Reflect.deleteProperty(Element.prototype, 'scrollIntoView'));
     const first = render(drawPage(idle(), async () => history, 'turn-1'));
@@ -597,7 +599,11 @@ test('on a narrow window a todo and the page stay in the sheet; what leads into 
   const sheet = await screen.findByRole('dialog', { name: 'Work' });
   await user.click(work.getByRole('button', { name: /^Waiting Run the accessibility linter/ }));
   // What it waits for opens in its own row.
-  await user.click(work.getByRole('button', { name: /^Install axe-core.*, to do$/ }));
+  await user.click(
+    within(work.getByRole('list', { name: 'Waits for' })).getByRole('button', {
+      name: /^Not started Install axe-core/,
+    }),
+  );
   expect(work.getByRole('button', { name: /^Not started Install axe-core/ }).getAttribute('aria-expanded')).toBe(
     'true',
   );

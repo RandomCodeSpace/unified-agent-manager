@@ -1,4 +1,4 @@
-import { Row, TaskList, type TaskItem } from '@nodaic/ui';
+import { Row, TaskList } from '@nodaic/ui';
 import { ChevronRight } from 'lucide-react';
 import { memo, useMemo, useState } from 'react';
 import type { Todo, TodoView, TurnTiming } from '../../api';
@@ -7,23 +7,12 @@ import { plural } from '../../lib/plural';
 import { sameData, sameProps } from '../../lib/sameProps';
 import { changedTurns, firstLine, todoDetail, todoOrigins, todoTurns } from '../../lib/todos';
 import { LOW } from '../../lib/usePageSize';
-import { clockTime, useMedia } from '../common';
+import { useMedia } from '../common';
 import { useDisclosure } from '../Details';
 import { useActions, useScope } from '../Subagents';
 import { GLYPH, Head, RIGHT, ROW, SECTION } from './parts';
-import { TodoContent } from './todoRow';
+import { taskOf, TodoContent } from './todoRow';
 import type { TodoRecords } from './useTodos';
-
-const STATE = { in_progress: 'running', pending: 'open', blocked: 'waiting', done: 'done' } as const;
-
-/** A todo as a row. It runs only while the thread works: one that a turn left in progress is open again. */
-const taskOf = ({ id, title, status, changed_at }: Todo, working: boolean, detail?: string): TaskItem => ({
-  id,
-  title,
-  state: status === 'in_progress' && !working ? 'open' : STATE[status],
-  detail,
-  end: status === 'done' && changed_at ? clockTime(changed_at) : undefined,
-});
 
 /** A low window shows so many open rows, so that the changed files stay in sight; a button shows the others. */
 const MOST_LOW = 3;
