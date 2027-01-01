@@ -359,12 +359,12 @@ export function PlaceChoice({
   const folder = canTree ? 'Project folder' : 'Branches';
   add(folder, { mode: 'current' }, from, {
     mark: <Folder aria-hidden="true" />,
-    content: folderRow('As it is, on', from),
+    words: 'As it is, on',
   });
   if (canNew && !guard.busy)
     add(folder, { mode: 'branch' }, from, {
       mark: <GitBranchPlus aria-hidden="true" />,
-      content: folderRow('New branch, from', from),
+      words: 'New branch, from',
     });
   if (canSwitch && !guard.busy && !data?.uncommitted && (!inTree || q))
     for (const b of branches('switch'))
@@ -429,14 +429,15 @@ export function PlaceChoice({
           label="Places"
           className="max-h-[min(26rem,calc(100dvh-16rem))]"
           field={input}
-          options={rows.map(({ take, group, branch, more }) => ({
+          options={rows.map(({ take, group, branch, more: { words, ...more } }) => ({
             value: placeKey(take),
-            label: [group, branch, typeof more.end === 'string' ? more.end : ''].filter(Boolean).join(' '),
+            label: [group, words, branch, typeof more.end === 'string' ? more.end : ''].filter(Boolean).join(' '),
             group,
             mark: <GitBranch aria-hidden="true" />,
             content: (
               <span title={branch} className="block truncate">
-                {branch}
+                {words && `${words} `}
+                {words ? <span className="font-medium">{branch}</span> : branch}
               </span>
             ),
             ...more,
@@ -465,7 +466,8 @@ interface PlaceRow {
   take: ThreadPlace;
   group: string;
   branch: string;
-  more: Partial<Pick<Choice, 'mark' | 'content' | 'end'>>;
+  /** `words` stand before the branch, and say what happens to the folder. */
+  more: Partial<Pick<Choice, 'mark' | 'end'>> & { words?: string };
 }
 
 const existing = (mode: 'worktree' | 'switch', b: Branch): ThreadPlace => ({
@@ -474,11 +476,6 @@ const existing = (mode: 'worktree' | 'switch', b: Branch): ThreadPlace => ({
   ...(b.remote ? { remote: true } : {}),
 });
 const ageOf = (b: Branch) => (b.updated_at ? timeAgo(b.updated_at) : undefined);
-const folderRow = (words: string, branch: string) => (
-  <span title={branch} className="block truncate">
-    {words} <span className="font-medium">{branch}</span>
-  </span>
-);
 const placeKey = ({ mode, branch = '', remote }: ThreadPlace) => `${mode} ${remote ? 'origin' : ''} ${branch}`;
 /** One row stands for both: a kept worktree can have an older base, which the button names. */
 const samePlace = (a: ThreadPlace, b: ThreadPlace) => placeKey(a) === placeKey(b);

@@ -153,7 +153,7 @@ test('Conversation only shortens the conversation and leaves every file as it is
   const form = ownForm(page, 'Rewind');
   const files = form.getByRole('list', { name: '2 files' });
   await expect(files.getByRole('listitem').filter({ hasText: 'kept.txt' })).toContainText('is new and goes away');
-  await form.getByRole('radio', { name: 'Conversation only' }).click();
+  await pressForm(form, 'Conversation only', 'radio');
   await expect(form.getByRole('radio', { name: 'Conversation only' })).toBeChecked();
   await expect(files.getByRole('listitem').filter({ hasText: 'kept.txt' })).toContainText('stays as it is');
   await pressForm(form, 'Rewind 2 messages');
@@ -245,9 +245,10 @@ test('Rewind is offered only while the Thread is idle: not while it works, waits
   const commands = page.getByRole('region', { name: 'Commands' });
   await expect(commands.getByRole('button', { name: /^Sleeper .*background command, running/ })).toBeVisible();
   await offered(false);
+  // Stop is in the open row.
+  await commands.getByRole('button', { name: /^Sleeper .*background command, running/ }).click();
   await commands.getByRole('button', { name: 'Stop background command: Sleeper' }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: 'Stop command' }).click();
-  await commands.getByRole('button', { name: /^\d+ stopped$/ }).click();
   await expect(commands.getByRole('button', { name: /^Sleeper .*background command, stopped/ })).toBeVisible();
   await offered(true);
 });

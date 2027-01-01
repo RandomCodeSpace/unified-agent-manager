@@ -24,10 +24,7 @@ const box = (page: Page) => page.getByRole('textbox', { name: 'Message' });
 /** As Back and Forward do: a press on a row would close a menu by itself. Home stays below a thread, with the same rows. */
 async function go(page: Page, id: string) {
   await page.evaluate((to) => (location.hash = `#task=${to}`), id);
-  await expect(page.locator(`button[data-key="${id}"]`).filter({ visible: true })).toHaveAttribute(
-    'aria-current',
-    'true',
-  );
+  await expect(page.locator(`button[data-key="${id}"][aria-current="true"]`)).toBeAttached();
   await expect(page.locator('[data-stale]')).toHaveCount(0);
 }
 
@@ -66,8 +63,7 @@ test('the details that were open are open, and another turn goes on under them',
   await expect(conversation(page).getByText('It went on.')).toBeVisible();
 });
 
-// The next version of Nodaic closes it.
-test.fixme('a menu that was open is closed', async ({ page, project, model }) => {
+test('a menu that was open is closed', async ({ page, project, model }) => {
   model.reply('open thread A', 'Reply in A.');
   await startThread(page, project, 'open thread A');
   await expect(threadState(page, 'Finished')).toBeVisible();

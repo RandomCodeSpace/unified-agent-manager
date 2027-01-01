@@ -6,6 +6,7 @@ import {
   expect,
   newThread,
   openHome,
+  placeButton,
   send,
   test,
   threadState,
@@ -14,10 +15,11 @@ import {
 import { openSettings } from './settings-helpers';
 import { git } from './workspace-helpers';
 
-/** Picks `option` in a draft's branch menu, which opens from the button named `Branch <current>`. */
+/** Picks `option` in the menu of the place of a draft, whose button says that the thread runs in the Project folder on `current`. */
 async function pickBranch(page: Page, current: string, option: RegExp) {
-  await page.getByRole('button', { name: `Branch ${current}`, exact: true }).click();
-  const menu = page.getByRole('dialog', { name: 'Switch the branch' });
+  await expect(placeButton(page)).toHaveAccessibleName(`Place: Project folder on ${current}`);
+  await placeButton(page).click();
+  const menu = page.getByRole('dialog', { name: 'Where the thread runs' });
   await menu.getByRole('option', { name: option }).click();
   await expect(menu).toBeHidden();
 }
@@ -40,8 +42,8 @@ test('New branch makes a uam/ branch in the Project folder, and Switch checks ou
   git(workdir, 'branch', 'feature/x');
   await openHome(page);
   await newThread(page, project);
-  await pickBranch(page, 'main', /^New branch from main/);
-  await expect(page.getByRole('button', { name: 'Branch New branch', exact: true })).toBeVisible();
+  await pickBranch(page, 'main', /New branch, from main$/);
+  await expect(placeButton(page)).toHaveAccessibleName('Place: New branch in the folder, from main');
   await sendAndFinish(page, model, 'start on a new branch');
   const made = git(workdir, 'branch', '--show-current');
   // Named from the first message's key words.
@@ -49,8 +51,8 @@ test('New branch makes a uam/ branch in the Project folder, and Switch checks ou
   await expect(page.getByRole('button', { name: `Branch ${made}`, exact: true })).toBeVisible();
 
   await newThread(page, project);
-  await pickBranch(page, made, /^feature\/x/);
-  await expect(page.getByRole('button', { name: 'Branch feature/x', exact: true })).toBeVisible();
+  await pickBranch(page, made, /^Switch the folder to feature\/x/);
+  await expect(placeButton(page)).toHaveAccessibleName('Place: Project folder, switched to feature/x');
   await sendAndFinish(page, model, 'switch to feature x');
   expect(git(workdir, 'branch', '--show-current')).toBe('feature/x');
   // A switch makes no branch.

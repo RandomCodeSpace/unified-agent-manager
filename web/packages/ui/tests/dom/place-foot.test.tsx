@@ -97,9 +97,11 @@ describe('a draft Thread', () => {
     expect(rows(menu)).toEqual([
       'New worktree with a new branch, from origin/main the newest commit there',
       `New worktree with a new branch, from ${FOLDER} as the folder has it`,
-      `Project folder ${FOLDER}`,
+      `Project folder As it is, on ${FOLDER}`,
     ]);
     expect(menu.getByRole('option', { selected: true }).textContent).toBe(`As it is, on ${FOLDER}`);
+    // The name says it too: the branch alone is the same for both.
+    expect(menu.getByRole('option', { name: `Project folder As it is, on ${FOLDER}` })).toBeTruthy();
   });
 
   test('every control of the field has an accessible name and a visible name or tooltip; Tab reaches the place and shows its tooltip', async () => {
@@ -158,8 +160,8 @@ describe('a draft Thread', () => {
     expect(menu.getByText('4 files not committed. Commit them to switch to another branch.')).toBeTruthy();
     // Only a new branch takes the changes along, so it is the only other row of the folder.
     expect(rows(menu).filter((row) => !row.startsWith('New worktree'))).toEqual([
-      `Project folder ${FOLDER}`,
-      `Project folder ${FOLDER}`,
+      `Project folder As it is, on ${FOLDER}`,
+      `Project folder New branch, from ${FOLDER}`,
     ]);
     const fresh = menu.getAllByRole('option').at(-1)!;
     expect(fresh.textContent).toBe(`New branch, from ${FOLDER}`);
