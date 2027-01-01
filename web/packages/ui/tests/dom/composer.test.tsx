@@ -439,8 +439,11 @@ describe('sending', () => {
     await user.click(within(all).getByRole('button', { name: 'Clear all' }));
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
     expect(screen.getByRole('button', { name: '2 waiting' })).toBeTruthy();
+    const said = 'The queue changed, so nothing was cleared. Look again.';
+    expect(screen.getByText(said).getAttribute('role')).toBe('alert');
     await user.click(screen.getByRole('button', { name: 'Clear' }));
     expect(await screen.findByRole('alertdialog', { name: 'Clear 2 waiting messages?' })).toBeTruthy();
+    expect(screen.queryByText(said)).toBeNull();
   });
 
   test('clearing the queue and cancelling one prompt are confirmed first', async () => {
