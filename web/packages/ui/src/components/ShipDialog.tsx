@@ -5,6 +5,7 @@ import type { SessionSummary, Uncommitted } from '../api';
 import { plural } from '../lib/plural';
 import { shipping } from '../lib/ship';
 import type { useShipConfirm } from '../lib/useShipConfirm';
+import { unreadWords } from '../lib/useUnsavedGuard';
 import { shipActions, useTaskActions } from './taskActions';
 import { Button } from './ui/button';
 
@@ -32,11 +33,27 @@ function accepted(session: SessionSummary, merge: boolean) {
 }
 
 /** What the agent commits: the files that are in no commit, and the commits that are on no remote. */
-function commitWords(left: Uncommitted | null, unpushed: number) {
+function CommitWords({
+  left,
+  unpushed,
+  onAgain,
+}: Readonly<{ left: Uncommitted | 'failed' | null; unpushed: number; onAgain: () => void }>) {
   if (!left) return '…';
   const commits = unpushed ? plural(unpushed, 'commit') : '';
-  if (!left.total) return commits ? `Nothing new, ${commits} to push` : 'Nothing new';
-  return plural(left.total, 'file') + (commits && `, on top of ${commits}`);
+  const total = left === 'failed' ? 0 : left.total;
+  const files = total ? plural(total, 'file') + (commits && `, on top of ${commits}`) : '';
+  if (left !== 'failed' && !left.incomplete)
+    return files || (commits ? `Nothing new, ${commits} to push` : 'Nothing new');
+  return (
+    <>
+      {files ? `At least ${files}. ` : ''}
+      {unreadWords(total > 0)}
+      {!files && commits && ` ${commits} to push.`}{' '}
+      <Button size="xs" variant="secondary" onClick={onAgain}>
+        Try again
+      </Button>
+    </>
+  );
 }
 
 /**
@@ -47,7 +64,8 @@ function useShipQuestion(session: SessionSummary | undefined, open: boolean, onU
   const api = useApi();
   const { shipNow } = useTaskActions();
   const [merge, setMerge] = useState(true);
-  const [left, setLeft] = useState<Uncommitted | null>(null);
+  const [left, setLeft] = useState<Uncommitted | 'failed' | null>(null);
+  const [tries, setTries] = useState(0);
   const id = open ? session?.id : undefined;
   useEffect(() => {
     if (!id) return;
@@ -58,15 +76,15 @@ function useShipQuestion(session: SessionSummary | undefined, open: boolean, onU
         setLeft(now);
         onUncommitted?.(now.total);
       },
-      () => {},
+      () => over || setLeft('failed'),
     );
     return () => {
       over = true;
       setLeft(null);
-      setMerge(true);
     };
-    // oxlint-disable-next-line react-hooks/exhaustive-deps -- only re-read when the question opens
-  }, [api, id]);
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- only re-read when the question opens, and at a press
+  }, [api, id, tries]);
+  useEffect(() => (id ? () => setMerge(true) : undefined), [id]);
   if (!session) return null;
   const { review, words } = accepted(session, merge);
   return {
@@ -80,7 +98,17 @@ function useShipQuestion(session: SessionSummary | undefined, open: boolean, onU
         <DescriptionList
           compact
           items={[
-            { key: 'commit', label: 'Commit', value: commitWords(left, session.git_pending?.unpushed ?? 0) },
+            {
+              key: 'commit',
+              label: 'Commit',
+              value: (
+                <CommitWords
+                  left={left}
+                  unpushed={session.git_pending?.unpushed ?? 0}
+                  onAgain={() => setTries((n) => n + 1)}
+                />
+              ),
+            },
             { key: 'push', label: 'Push', value: <code>{session.branch}</code> },
             {
               key: 'request',

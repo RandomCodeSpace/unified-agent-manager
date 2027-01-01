@@ -31,6 +31,9 @@ export const SETTLE_WORDS = {
   archive: { verb: 'Archive', back: 'Unarchive' },
 } as const;
 
+/** What the questions say when Git could not read all files that are in no commit. `some`: it read a part of them. */
+export const unreadWords = (some: boolean) => `UAM could not read ${some ? 'all that' : 'what'} is not committed here.`;
+
 /** Marks a list whose rows open the question in their own place (components/Home.tsx). */
 export const ASKS_IN_ROW = 'data-asks-in-row';
 

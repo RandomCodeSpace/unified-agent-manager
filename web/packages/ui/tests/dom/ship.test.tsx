@@ -3,14 +3,14 @@
 import { render, screen, waitFor, within, fireEvent } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { ApiContext } from '../../src/ApiContext';
-import { api, type GitLabPipelineState, type SessionSummary, type Ship } from '../../src/api';
+import { api, type GitLabPipelineState, type SessionSummary, type Ship, type Uncommitted } from '../../src/api';
 import { GitLabItemsContext } from '../../src/components/GitLabStrip';
 import { ShipDialog } from '../../src/components/ShipDialog';
 import { TaskActionsContext } from '../../src/components/taskActions';
 import { LinksSection } from '../../src/components/workColumn/links';
 import { CICaption } from '../../src/components/transcript/captions';
 import * as data from '../../src/mock/data';
-import { openMenu, openTask, sidebar, type User, wide, withUam } from './render';
+import { checked, openMenu, openTask, sidebar, type User, wide, withUam } from './render';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -46,6 +46,45 @@ test('the menu ships a Thread after one question, and stops it', async () => {
   await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
   await user.click((await openMenu(user, 'Thread actions')).getByRole('menuitem', stopItem));
   expect((await openMenu(user, 'Thread actions')).getByRole('menuitem', { name: 'Ship…' })).toBeTruthy();
+});
+
+describe('files that Git could not read', () => {
+  const ask = async (...answers: (Uncommitted | Error)[]) => {
+    seed({ ship_base: 'main' });
+    const read = vi.spyOn(api, 'uncommitted');
+    for (const answer of answers)
+      if (answer instanceof Error) read.mockRejectedValueOnce(answer);
+      else read.mockResolvedValueOnce(answer);
+    const { user } = await openTask(TASK);
+    await user.click((await openMenu(user, 'Thread actions')).getByRole('menuitem', { name: 'Ship…' }));
+    return { user, read, question: await confirmation() };
+  };
+  const all = { total: 4, files: [] };
+  const again = (question: HTMLElement) => within(question).findByRole('button', { name: 'Try again' });
+
+  test.each<[string, Uncommitted | Error, string]>([
+    [
+      'none',
+      { total: 0, files: [], incomplete: true },
+      'UAM could not read what is not committed here. 1 commit to push.',
+    ],
+    [
+      'a part',
+      { total: 3, files: [], incomplete: true },
+      'At least 3 files, on top of 1 commit. UAM could not read all that is not committed here.',
+    ],
+    ['a failed request', new Error('offline'), 'UAM could not read what is not committed here. 1 commit to push.'],
+  ])('%s: the question says so, and reads them again', async (_, answer, words) => {
+    const { user, read, question } = await ask(answer, all);
+    const button = await again(question);
+    expect(lines(question)[0]).toBe(`Commit: ${words} Try again`);
+    await noMerge(user, question);
+    await user.click(button);
+    await waitFor(() => expect(lines(question)[0]).toBe('Commit: 4 files, on top of 1 commit'));
+    expect(read).toHaveBeenCalledTimes(2);
+    // What was chosen stays.
+    expect(checked(within(question).getByRole('checkbox', { name: 'Merge when the checks pass' }))).toBe('false');
+  });
 });
 
 test('Changes offers Ship in its foot, and without the check mark it opens the request only', async () => {
