@@ -34,7 +34,7 @@ export function useSuggestion(session: SessionDetail, hidden: boolean): string {
         // Replies the service did not keep (Background AI paused or off) are asked for again on the next look.
         if (controller.signal.aborted || !r.item_id) return;
         suggested.set(session.id, { key, replies: r.replies });
-        arrive(() => setFetched((n) => n + 1));
+        arrive(() => controller.signal.aborted || setFetched((n) => n + 1));
       },
       () => {},
     );

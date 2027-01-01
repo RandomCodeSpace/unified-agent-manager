@@ -70,10 +70,12 @@ function useDiffs(sessionId: string, files: ChangesData['files'], isRead: boolea
   );
   const [read, setRead] = useState(reader.read);
   useEffect(() => {
-    const show = () => arrive(() => setRead(reader.read));
+    let gone = false;
+    const show = () => arrive(() => gone || setRead(reader.read));
     show();
     const end = reader.subscribe(show);
     return () => {
+      gone = true;
       end();
       reader.stop();
       // One that failed is read again.
