@@ -131,24 +131,26 @@ function Beside({ children }: Readonly<{ children: ReactNode }>) {
 const NO_WHOLE: ReadonlyMap<string, Whole> = new Map<string, Whole>();
 const NOT_READ = 'The full message could not be read.';
 
-// A hundred folded calls can take only one line. Stop filling a short view before it loses its newest message.
-// Conversation asks again when the reader moves or presses the button at that end.
+// Many folded calls can take only one line. Do not keep filling a short view at the expense of the newest message.
+// When a read ends without moving that edge (for example on Cancel), wait for a new request from the reader.
 function usePages(
   { older, newer, items }: Pick<Props, 'older' | 'newer' | 'items'>,
   wrapper: RefObject<HTMLElement | null>,
 ) {
-  const stopped = useRef<{ older?: string; newer?: string }>({});
+  const fill = useRef(new Map<string, { edge?: string; read: boolean }>());
   const [away] = useState(!!newer);
   function side<T extends NonNullable<Drawn['newer']>>(end: 'older' | 'newer', page?: T) {
-    if (!page || page.state !== 'more' || !(away || (end === 'older' && items.length >= 100))) return page;
+    if (!page || page.state !== 'more') return page;
     const edge = (end === 'older' ? items[0] : items.at(-1))?.id;
     return {
       ...page,
       onLoad() {
         const box = wrapper.current?.querySelector('section');
-        if (box && box.scrollHeight <= box.clientHeight && stopped.current[end] !== edge) {
-          stopped.current[end] = edge;
-          return;
+        if (box && box.scrollHeight <= box.clientHeight) {
+          const last = fill.current.get(end);
+          const read = last && last.edge === edge ? !last.read : !away && (end === 'newer' || items.length < 100);
+          fill.current.set(end, { edge, read });
+          if (!read) return;
         }
         page.onLoad();
       },
