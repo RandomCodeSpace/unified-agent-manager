@@ -71,11 +71,13 @@ export interface IssueFailure {
   name: string;
   reason: string;
   started?: boolean;
+  /** The message could not be kept in the composer of that Thread. */
+  notKept?: boolean;
 }
 
-export function issueFailureText({ name, reason, started }: IssueFailure): string {
+export function issueFailureText({ name, reason, started, notKept }: IssueFailure): string {
   const why = reason.replace(/\.$/, '');
   return started
-    ? `${name} started, but its first message was not sent: ${why}. It is in the composer there.`
+    ? `${name} started, but its first message was not sent: ${why}. ${notKept ? 'This browser could not keep it there. Your text stays here.' : 'It is in the composer there.'}`
     : `${name} did not start: ${why}.`;
 }

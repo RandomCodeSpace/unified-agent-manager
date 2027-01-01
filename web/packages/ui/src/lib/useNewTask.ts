@@ -10,6 +10,7 @@ import {
 import type { FirstMessage } from '../components/Composer';
 import type { StartIssue } from '../components/OpenIssues';
 import { usePage, useStore } from './page';
+import type { Creating } from './createThread';
 import type { useCatalog } from './useMeta';
 import type { useNoticeLine } from './useNoticeLine';
 import type { PageCode } from './usePageCode';
@@ -66,8 +67,8 @@ export function useNewTask({
     },
     [meta],
   );
-  // One create per project at a time; the request ID survives a failure so a retry is idempotent.
-  const creating = useRef(new Map<string, { id: string; busy: boolean }>());
+  // One create per project at a time.
+  const creating = useRef<Creating>(new Map());
   /** New task: a draft for the Project on the Task defaults of Settings, with its composer focused; no request until its first Send. */
   const startTask = useCallback(
     (projectId: string) => {
@@ -119,10 +120,20 @@ export function useNewTask({
   const createTask = useCallback(
     (...of: [projectId: string, first: FirstMessage, issue?: Parameters<StartIssue>[1]]): Promise<string> =>
       views!.createThread(
-        { api, meta, refreshMeta, dispatch, select, setNotice, setFirstSendNotice, creating: creating.current },
+        {
+          api,
+          meta,
+          refreshMeta,
+          dispatch,
+          select,
+          setNotice,
+          setFirstSendNotice,
+          creating: creating.current,
+          folder: store.now().projects.find((p) => p.id === of[0])?.branch,
+        },
         ...of,
       ),
-    [views, select, meta, api, refreshMeta, dispatch, setNotice, setFirstSendNotice],
+    [views, select, meta, api, refreshMeta, dispatch, setNotice, setFirstSendNotice, store],
   );
   return { startTask, latestStartTask, createTask };
 }
