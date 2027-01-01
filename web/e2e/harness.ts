@@ -818,10 +818,10 @@ export async function openTurnMenu(line: Locator) {
 }
 
 /** The steps in the open details of the turns, and in the list over the message field. */
-export const stepsIn = (page: Page) => page.getByRole('main').locator('.nd-talk-step, li.nd-work');
+export const stepsIn = (page: Page) => page.getByRole('main').locator('.nd-talk-step');
 /** The step whose line says what was done, and with what. */
 export const stepCalled = (page: Page, title: RegExp) =>
-  stepsIn(page).filter({ has: page.locator('.nd-talk-title, .nd-work-title', { hasText: title }) });
+  stepsIn(page).filter({ has: page.locator('.nd-talk-title', { hasText: title }) });
 /** The steps that say what came from another Thread or from a subagent, by the name that each starts with. */
 export const arrivals = (page: Page, name = '') =>
   stepCalled(page, new RegExp(`^${name}.*\\b(asked|answered|finished|stopped|did not answer)\\b`));
@@ -835,7 +835,7 @@ export const contentOf = async (step: Locator) =>
     .locator(`.nd-talk-detail[data-id="${await step.getAttribute('data-id')}"]`);
 /** The button of a step, or of the end line of a turn, that opens it. */
 export const openerOf = (step: Locator) =>
-  step.locator('.nd-talk-open, .nd-work-line').or(step.locator('.nd-talk-title')).first();
+  step.locator('.nd-talk-open').or(step.locator('.nd-talk-title')).first();
 
 export const openStep = (step: Locator) => openerOf(step).click();
 /** Takes an action from the menu of a message, a step or a turn: it comes with the pointer. */

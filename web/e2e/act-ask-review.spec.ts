@@ -146,7 +146,8 @@ test('an answered question shows the text of each choice, not the key the agent 
   // The agent gets its own keys, and the opened question marks the choice.
   expect(toolResult(model, 'call_one')).toContain('A');
   await openStep(line('Which rule?'));
-  await expect(conversation(page).getByRole('listitem').filter({ hasText: 'Ten percent' })).toContainText('(chosen)');
+  const choices = await contentOf(line('Which rule?'));
+  await expect(choices.getByRole('listitem').filter({ hasText: 'Ten percent' })).toContainText('(chosen)');
 });
 
 test('an answered question that names code with slashes stays on one line, and its marks are small when it opens', async ({

@@ -2,7 +2,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { expect } from 'vitest';
 
 /** A step in the conversation, or in the list over the message field. */
-const STEP = '.nd-talk-step, li.nd-work';
+const STEP = '.nd-talk-step';
 /** The button that opens what the entry `of` holds; the one with the dots opens its menu. */
 export const openerOf = (of: Element) =>
   of.querySelector<HTMLElement>(
@@ -39,8 +39,6 @@ export const firstLine = () => document.querySelector<HTMLElement>('.nd-talk-tur
 
 /** The words of a step's line: what it tells, without its clock, state, result and time. */
 export function titleOf(step: Element) {
-  const title = step.querySelector('.nd-work-title');
-  if (title) return title.textContent;
   const words = step.querySelector('.nd-talk-title')!.cloneNode(true) as Element;
   for (const hidden of words.querySelectorAll('.nd-hidden')) hidden.remove();
   const beside = step.querySelector(':scope > :is(.nd-talk-path, .nd-talk-target)');
@@ -54,7 +52,6 @@ export const stepCalled = (words: string, root?: ParentNode) =>
   stepsIn(root).find((step) => titleOf(step).trim() === words) ?? null;
 /** What an open entry or step holds. */
 export const contentOf = (of: Element) =>
-  of.querySelector<HTMLElement>('.nd-work-detail') ??
   [...document.querySelectorAll<HTMLElement>('.nd-talk-detail')].find(
     (one) => one.dataset.id === (of as HTMLElement).dataset.id,
   ) ??

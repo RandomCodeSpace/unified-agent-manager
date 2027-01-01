@@ -118,7 +118,8 @@ test.describe('with a touch pointer', () => {
     await page.goto(parent);
     await expect(conv.getByText('Child finished.')).toBeVisible();
     const line = arrivals(page);
-    await expect(line).toHaveCount(0);
+    await expect(line).toHaveCount(1);
+    await expect(line).toHaveAttribute('data-id', /^part:/);
     await expect(conv.locator('.nd-talk-turn')).toHaveCount(1);
     await expect(turnLine(page)).toContainText('Port helper finished');
     // The details were open when the owner left, so they are open again.
@@ -137,7 +138,11 @@ test.describe('with a touch pointer', () => {
     await expect(conv.getByText(/got the owner's answer|waits for the owner|ended its turn/)).toHaveCount(0);
     await expect(line.locator('.nd-talk-title')).toHaveText(/^Port helper\s*finished: Port noted\.$/);
     await expect(conv.getByText(WAKE, { exact: false })).toHaveCount(0);
-    await expect(conv.getByRole('button', { name: 'Edit message' })).toHaveCount(1);
+    const own = conv.getByRole('article', { name: 'Your message' });
+    await expect(own).toHaveCount(1);
+    await own.getByRole('button', { name: 'Message actions' }).tap();
+    await expect(page.getByRole('menuitem', { name: 'Edit message' })).toBeEnabled();
+    await page.keyboard.press('Escape');
     // Closed, all of the conversation is in view, and nothing offers a way to its end.
     await toggleDetails(turnDetails(page));
     await expect(card).toHaveCount(0);
