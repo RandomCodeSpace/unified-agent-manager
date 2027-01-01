@@ -4,6 +4,8 @@ import type { RowItem, RowsControl } from '@nodaic/ui';
 import {
   memo,
   startTransition,
+  useCallback,
+  useContext,
   useEffect,
   useEffectEvent,
   useLayoutEffect,
@@ -17,7 +19,7 @@ import { inReach } from '../lib/behind';
 import { cn } from '../lib/cn';
 import { usePage } from '../lib/page';
 import { plural } from '../lib/plural';
-import { usePane } from '../lib/shownPane';
+import { PaneContext, usePane } from '../lib/shownPane';
 import { openAtTurn } from '../lib/turnTarget';
 import { ALL_ROUTINES } from '../lib/useHashRoute';
 import type { Only } from '../lib/useListView';
@@ -165,7 +167,8 @@ export const Home = memo(function Home({
   onNotice: (notice: string) => void;
 }>) {
   const { select } = useTaskActions();
-  const { only, filter, onFilter, searchOpen, onSearchChange } = actions;
+  const { only, filter, onFilter, onSearchChange } = actions;
+  const { searchOpen } = useContext(PaneContext);
   const loaded = usePage((s) => s.loaded);
   const atHome = usePane((pane) => pane.home);
   const page = useRef<HTMLElement>(null);
@@ -224,8 +227,10 @@ export const Home = memo(function Home({
   const leave = () => {
     type('');
     if (!searchOpen) return;
-    // First: whoever asks where the focus is, in a part that just went behind, makes the browser lay out all of it.
+    // First: whoever asks where the focus or the selection is, in a part that just went behind, makes the browser lay out
+    // all of it.
     field.current?.blur();
+    getSelection()?.removeAllRanges();
     onSearchChange(false);
     requestAnimationFrame(() => inReach(rail ? 'search-rail' : 'search-threads')?.focus());
   };
@@ -266,7 +271,7 @@ export const Home = memo(function Home({
   const nothing = search && !search.count && !search.waits;
   const [title, count] = titleOf({ loaded, starts, only, query, search, list });
 
-  const allRoutines = () => onRoutines(chosen?.id ?? ALL_ROUTINES);
+  const allRoutines = useCallback(() => onRoutines(chosen?.id ?? ALL_ROUTINES), [onRoutines, chosen]);
   const foot = (
     <ListFoot
       actions={actions}
@@ -367,6 +372,7 @@ export const Home = memo(function Home({
             <HomeFoot
               views={views}
               list={list}
+              side={side}
               searches={!!search}
               failed={search?.waits ? '' : search?.note}
               works={only === 'work'}

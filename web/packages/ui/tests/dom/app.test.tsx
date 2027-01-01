@@ -44,7 +44,7 @@ function seen(match: (el: Element) => boolean) {
 /** The list of threads where it can be used: a closed sidebar keeps it, inert. */
 const shownThreads = () => {
   const list = screen.queryByRole('navigation', { name: 'Threads' });
-  return list?.closest('[inert], [data-behind]') ? null : list;
+  return list?.closest('[inert], [data-behind], [data-below]') ? null : list;
 };
 
 describe('app shell', () => {
@@ -432,17 +432,20 @@ describe('collapsed sidebar rail', () => {
   async function rail() {
     localStorage.setItem('uam.sidebar', 'false');
     const rendered = renderApp();
-    const nav = within(await screen.findByRole('navigation', { name: 'Sidebar' }));
-    await nav.findByRole('button', { name: 'New thread' });
-    return { ...rendered, nav };
+    await within(await screen.findByRole('navigation', { name: 'Sidebar' })).findByRole('button', {
+      name: 'New thread',
+    });
+    return { ...rendered, nav: railOnScreen };
   }
+  /** Home and the other views have a rail each, at the same place: this is the one that shows. */
+  const railOnScreen = () => within(screen.getByRole('navigation', { name: 'Sidebar' }));
 
   test('its mark shows the sidebar, Home is a button of its own with the number, and focus follows the toggle', async () => {
     const { user, nav } = await rail();
     // Home has the list itself, whether the sidebar is closed or not.
     expect(shownThreads()).not.toBeNull();
-    expect(nav.getByRole('button', { name: 'Home, 9 need you' }).getAttribute('aria-current')).toBe('page');
-    await user.click(nav.getByRole('button', { name: 'Show sidebar' }));
+    expect(nav().getByRole('button', { name: 'Home, 9 need you' }).getAttribute('aria-current')).toBe('page');
+    await user.click(nav().getByRole('button', { name: 'Show sidebar' }));
     const side = await sidebar();
     await waitFor(() => expect(document.activeElement?.id).toBe('sidebar-hide'));
     await user.click(side.getByRole('button', { name: 'Hide sidebar' }));
@@ -453,14 +456,15 @@ describe('collapsed sidebar rail', () => {
   test('Home on the collapsed rail opens the list without expanding the sidebar', async () => {
     localStorage.setItem('uam.sidebar', 'false');
     const { user } = renderApp('#task=t3');
-    const nav = within(await screen.findByRole('navigation', { name: 'Sidebar' }));
+    await screen.findByRole('navigation', { name: 'Sidebar' });
+    const nav = railOnScreen;
     await waitFor(() => expect(header().textContent).toBe('Doctor: add terminal line'));
     expect(shownThreads()).toBeNull();
-    await user.click(nav.getByRole('button', { name: 'Home, 9 need you' }));
+    await user.click(nav().getByRole('button', { name: 'Home, 9 need you' }));
     await waitFor(() => expect(header().textContent).toBe('All threads 20'));
     expect(window.location.hash).toBe('');
     expect(screen.getByRole('navigation', { name: 'Sidebar' })).toBeTruthy();
-    expect(nav.getByRole('button', { name: 'Home, 9 need you' }).getAttribute('aria-current')).toBe('page');
+    expect(nav().getByRole('button', { name: 'Home, 9 need you' }).getAttribute('aria-current')).toBe('page');
     // The list says it too, and the rail has what stands around it: once each.
     expect(screen.getAllByRole('button', { name: 'Settings' })).toHaveLength(1);
     expect(screen.queryByRole('button', { name: 'Hide sidebar' })).toBeNull();
@@ -469,8 +473,9 @@ describe('collapsed sidebar rail', () => {
   test('the ring opens the list with only the threads that work, and one of them without expanding the sidebar', async () => {
     localStorage.setItem('uam.sidebar', 'false');
     const { user } = renderApp('#task=t10');
-    const nav = within(await screen.findByRole('navigation', { name: 'Sidebar' }));
-    const ring = await nav.findByRole('button', { name: '4 working' });
+    await screen.findByRole('navigation', { name: 'Sidebar' });
+    const nav = railOnScreen;
+    const ring = await nav().findByRole('button', { name: '4 working' });
     // The number stands in the ring; the word is in its tip and its name.
     expect(ring.textContent).toBe('4');
     await user.click(ring);
@@ -484,24 +489,24 @@ describe('collapsed sidebar rail', () => {
 
   test('All threads opens a thread without expanding the sidebar', async () => {
     const { user, nav } = await rail();
-    const threads = nav.getByRole('button', { name: 'All threads' });
+    const threads = nav().getByRole('button', { name: 'All threads' });
     expect(threads.textContent).toBe('');
     await user.hover(threads);
     // The code of the popover came with the pointer; a browser tells the button again that the pointer is on it.
     await waitFor(() => expect(threads.isConnected).toBe(false));
-    await user.hover(nav.getByRole('button', { name: 'All threads' }));
+    await user.hover(nav().getByRole('button', { name: 'All threads' }));
     const filter = await screen.findByRole('searchbox', { name: 'Filter threads' });
     await user.type(filter, 'Doctor');
     const popup = within(screen.getByRole('dialog', { name: 'All threads' }));
     await user.click(await popup.findByRole('button', { name: /Doctor: add terminal line/ }));
     await waitFor(() => expect(header().textContent).toBe('Doctor: add terminal line'));
     expect(shownThreads()).toBeNull();
-    expect(nav.getByRole('button', { name: 'All threads' }).textContent).toBe('');
+    expect(nav().getByRole('button', { name: 'All threads' }).textContent).toBe('');
   });
 
   test('New thread opens its page, where another project is one press away', async () => {
     const { user, nav } = await rail();
-    await user.click(nav.getByRole('button', { name: 'New thread' }));
+    await user.click(nav().getByRole('button', { name: 'New thread' }));
     await user.click(await projectRow(/notes-site/));
     await findNewThread('notes-site');
     expect(newThreadIn()).toBe('notes-site');
@@ -510,8 +515,9 @@ describe('collapsed sidebar rail', () => {
   test('Search keeps the chosen project across sidebar widths', async () => {
     localStorage.setItem('uam.sidebar', 'false');
     const { user } = renderApp('#task=t10');
-    const nav = within(await screen.findByRole('navigation', { name: 'Sidebar' }));
-    const button = await nav.findByRole('button', { name: 'Search threads' });
+    await screen.findByRole('navigation', { name: 'Sidebar' });
+    const nav = railOnScreen;
+    const button = await nav().findByRole('button', { name: 'Search threads' });
     await user.click(button);
     await fill(user, await screen.findByRole('searchbox', { name: 'Search threads' }), 'notes-site');
     await waitFor(() => expect(sectionRows('Projects')).toHaveLength(1));
@@ -522,7 +528,7 @@ describe('collapsed sidebar rail', () => {
     await user.keyboard('{Escape}');
     await waitFor(() => expect(button.getAttribute('aria-description')).toBe('Search in notes-site'));
     expect(localStorage.getItem('uam.projectFilter')).toBe('"p3"');
-    await user.click(nav.getByRole('button', { name: /^Show sidebar/ }));
+    await user.click(nav().getByRole('button', { name: /^Show sidebar/ }));
     expect((await screen.findByRole('button', { name: 'Search threads in notes-site' })).textContent).toBe(
       'notes-site',
     );
@@ -530,8 +536,12 @@ describe('collapsed sidebar rail', () => {
 
   test('the eight rail controls include Search, which opens a thread without expanding', async () => {
     const { user, nav } = await rail();
-    const search = nav.getByRole('button', { name: 'Search threads' });
-    expect(nav.getAllByRole('button').map((b) => b.getAttribute('aria-label') ?? b.textContent)).toEqual([
+    const search = nav().getByRole('button', { name: 'Search threads' });
+    expect(
+      nav()
+        .getAllByRole('button')
+        .map((b) => b.getAttribute('aria-label') ?? b.textContent),
+    ).toEqual([
       'Show sidebar',
       'New thread',
       'Search threads',
@@ -552,19 +562,19 @@ describe('collapsed sidebar rail', () => {
 
   test('Add project opens its page', async () => {
     const { user, nav } = await rail();
-    await user.click(nav.getByRole('button', { name: 'New thread' }));
+    await user.click(nav().getByRole('button', { name: 'New thread' }));
     await user.click(await projectRow(/^Add a project/));
     expect(await screen.findByRole('region', { name: 'Add a project' })).toBeTruthy();
   });
 
   test('Settings and the connection sit at its foot', async () => {
     const { user, nav } = await rail();
-    expect(nav.getByRole('status').textContent).toContain('Connected');
-    const gear = nav.getByRole('button', { name: 'Settings' });
+    expect(nav().getByRole('status').textContent).toContain('Connected');
+    const gear = nav().getByRole('button', { name: 'Settings' });
     await user.click(gear);
     await waitFor(() => expect(header().textContent).toBe('Features'));
     expect(gear.getAttribute('aria-current')).toBe('page');
-    expect(isBehind(screen.getByRole('navigation', { name: 'Sidebar', hidden: true }))).toBe(false);
+    expect(isBehind(screen.getByRole('navigation', { name: 'Sidebar' }))).toBe(false);
   });
 });
 

@@ -4,6 +4,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { api } from '../../src/api';
 import * as data from '../../src/mock/data';
+import { openSettings } from './settings-page';
 import { checked, composer, fill, findNewThread, newThreadIn, off, pickInSubmenu, renderApp, sidebar } from './render';
 
 afterEach(() => vi.restoreAllMocks());
@@ -342,9 +343,7 @@ describe('starting Threads', () => {
 });
 
 test('Settings has the switch with the new threads, off by default', async () => {
-  const { user } = renderApp('#settings');
-  await user.click(await screen.findByRole('button', { name: 'New threads', exact: true }));
-  const section = within(await screen.findByRole('region', { name: 'New threads' }));
+  const { user, page: section } = await openSettings('New threads');
   const toggle = section.getByRole('switch', { name: 'Open issues on the new thread page' });
   expect(checked(toggle)).toBe('false');
   await user.click(toggle);

@@ -1,6 +1,6 @@
 // The head of Home: the projects that the list has, its title, and what can be done with the list as a whole.
 import { ChevronDown, Layers, SquarePen } from 'lucide-react';
-import { useMemo, useState, type ReactNode } from 'react';
+import { memo, useCallback, useMemo, useState, type ReactNode } from 'react';
 import { useApi } from '../../ApiContext';
 import { describeError, type SessionSummary } from '../../api';
 import { endedUnread, needsYouNow } from '../../lib/tasks';
@@ -15,13 +15,15 @@ import { ButtonPopover, useWindows } from '../ui/late';
 export function useMarkRead(active: readonly SessionSummary[], onNotice: (notice: string) => void) {
   const api = useApi();
   const ids = useMemo(() => active.filter(endedUnread).map((s) => s.id), [active]);
-  const markRead = () =>
-    void api.markRead(ids).catch((e: unknown) => onNotice(`Could not mark as read: ${describeError(e)}`));
-  return { ended: ids.length, markRead };
+  const markRead = useCallback(
+    () => void api.markRead(ids).catch((e: unknown) => onNotice(`Could not mark as read: ${describeError(e)}`)),
+    [api, ids, onNotice],
+  );
+  return useMemo(() => ({ ended: ids.length, markRead }), [ids, markRead]);
 }
 
 /** The projects: a press filters the list, and beside each stand its routines, its page on the web and its settings. */
-export function ProjectMenu({
+export const ProjectMenu = memo(function ProjectMenu({
   list: { projects, sessions, chosen, bare },
   actions: { onFilter, onEditProject, onRoutines },
   narrow,
@@ -89,7 +91,7 @@ export function ProjectMenu({
       )}
     </ButtonPopover>
   );
-}
+});
 
 /** The line of the projects, the title and the buttons, as the head of a thread has them. */
 export function HomeHead({
@@ -133,7 +135,7 @@ export function NarrowHead({ title, count }: Readonly<{ title: string; count?: n
 }
 
 /** Beside the title: what waits in other projects, Mark as read and New thread. */
-export function HomeTools({
+export const HomeTools = memo(function HomeTools({
   actions: { only, onOnly, onFilter, onNewTask },
   list: { sessions, chosen, projectOf },
   read: { ended, markRead },
@@ -174,4 +176,4 @@ export function HomeTools({
       )}
     </>
   );
-}
+});

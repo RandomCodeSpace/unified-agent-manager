@@ -276,13 +276,13 @@ function useBreakdown(session: SessionDetail, asked: number) {
   return { shown, status: shown ? '' : 'This conversation has not reported its context yet.' };
 }
 
-/** What grows is first: the first part of the bar is the dark one. */
+/** From light to dark: what grows is the last one, beside the free part. */
 const PARTS = [
-  ['Messages', 'messages'],
-  ['System tools', 'system_tools'],
-  ['MCP tools', 'mcp_tools'],
-  ['System prompt', 'system_prompt'],
-  ['Custom instructions', 'custom_instructions'],
+  ['System prompt', 'system_prompt', 5],
+  ['Custom instructions', 'custom_instructions', 4],
+  ['System tools', 'system_tools', 3],
+  ['MCP tools', 'mcp_tools', 2],
+  ['Messages', 'messages', 1],
 ] as const;
 
 export function ContextPart({
@@ -330,18 +330,19 @@ export function ContextPart({
           tone="neutral"
           parts={[
             ...(shown
-              ? PARTS.map(([label, key]) => ({ label, value: shown.categories[key] }))
+              ? PARTS.map(([label, key, shade]) => ({ label, value: shown.categories[key], shade }))
               : [{ label: 'Used', value: used }]),
             { label: 'Free', value: Math.max(0, limit - used), free: true as const },
           ]}
           limit={compactAt}
+          limitTone="attention"
         />
       )}
       {shown && (
         <Facts
-          rows={PARTS.map(([label, key], i) => ({
+          rows={PARTS.map(([label, key, shade]) => ({
             label,
-            mark: <MeterColor part={(i + 1) as 1 | 2 | 3 | 4 | 5} tone="neutral" />,
+            mark: <MeterColor shade={shade} tone="neutral" />,
             value: <Num value={shown.categories[key]} />,
           }))}
         />

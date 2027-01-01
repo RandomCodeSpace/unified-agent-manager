@@ -200,31 +200,51 @@ const FORMER_PLACES: Record<string, string> = {
   notify: 'appearance & this browser',
 };
 
-/** A page name can qualify a setting, but words from unrelated controls must never combine into a hit. */
-export function settingSearch(query: string) {
-  const words = query
-    .toLowerCase()
-    .split(/[\s/]+/)
-    .filter(Boolean);
-  const results: SettingResult[] = [];
+/** What can be found of a setting. */
+interface SettingEntry extends Omit<SettingResult, 'option'> {
+  aliases: string;
+  options: readonly string[];
+  /** All of it in small letters, and where it stands. */
+  text: string;
+  place: string;
+}
+
+/** Collects the settings that a search can find. */
+export function settingEntries() {
+  const entries: SettingEntry[] = [];
   function add(
     page: SettingsPage,
     id: string,
     label: string,
     aliases = '',
     current?: string | boolean,
-    options: string[] = [],
+    options: readonly string[] = [],
   ) {
     const path = SETTINGS_PAGES.find((p) => p.id === page)!.label;
     const value = typeof current === 'boolean' ? (current ? 'On' : 'Off') : current;
     const text = [label, aliases, value, ...options].join(' ').toLowerCase();
     const place = `${path} ${FORMER_PLACES[id] ?? ''}`.toLowerCase();
-    if (!words.some((w) => text.includes(w)) || !words.every((w) => text.includes(w) || place.includes(w))) return;
-    const terms = words.filter((w) => ![place, label, aliases].join(' ').toLowerCase().includes(w));
-    const option = terms.length ? options.find((o) => terms.every((w) => o.toLowerCase().includes(w))) : undefined;
-    results.push({ page, path, id, label, option, current: value });
+    entries.push({ page, path, id, label, aliases, current: value, options, text, place });
   }
-  return { add, results };
+  return { add, entries };
+}
+
+/** A page name can qualify a setting, but words from unrelated controls must never combine into a hit. */
+export function matchSettings(entries: readonly SettingEntry[], query: string): SettingResult[] {
+  const words = query
+    .toLowerCase()
+    .split(/[\s/]+/)
+    .filter(Boolean);
+  return entries
+    .filter(
+      ({ text, place }) =>
+        words.some((w) => text.includes(w)) && words.every((w) => text.includes(w) || place.includes(w)),
+    )
+    .map(({ page, path, id, label, aliases, current, options, place }) => {
+      const terms = words.filter((w) => ![place, label, aliases].join(' ').toLowerCase().includes(w));
+      const option = terms.length ? options.find((o) => terms.every((w) => o.toLowerCase().includes(w))) : undefined;
+      return { page, path, id, label, option, current };
+    });
 }
 
 /** What a page says at the end of its row: that it needs the owner, or that its feature is off. */

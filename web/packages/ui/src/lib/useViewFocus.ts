@@ -10,10 +10,10 @@ import {
 import { inReach, isBehind } from './behind';
 import { editing, keysTaken } from './overlays';
 
-/** Where focus lands when the view it came from is gone: the open Task's conversation, else the main pane (also while a view covers the Thread). */
+/** Where focus lands when the view it came from is gone: the open Task's conversation, else the main pane (also while a view covers the Thread), or Home. */
 export const conversation = () => {
   const section = document.querySelector<HTMLElement>('main section[aria-label="Conversation"]');
-  return section && !isBehind(section) ? section : document.getElementById('main');
+  return section && !isBehind(section) ? section : (inReach('main') ?? document.getElementById('home-view'));
 };
 
 /**

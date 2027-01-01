@@ -111,6 +111,8 @@ export function shownPane(
     projectShown,
     /** Routines, Usage or the page of a Project. */
     pageShown: under && !settingsOpen,
+    /** Settings or another page lies over the pane. */
+    under,
     covered,
     home,
     /** The list of threads has the full width of the page: on Home, and for a search. */

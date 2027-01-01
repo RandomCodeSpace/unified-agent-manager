@@ -2,7 +2,7 @@
 // the same places, so that nothing moves when one takes the place of the other.
 import { Dot as Point, Note, Row, Separator } from '@nodaic/ui';
 import { CheckCheck, House } from 'lucide-react';
-import { memo, useContext, useEffect, type ReactNode } from 'react';
+import { memo, useCallback, useContext, useEffect, type ReactNode } from 'react';
 import { readOnly, type Project, type SessionSummary } from '../../api';
 import { cn } from '../../lib/cn';
 import { usePage } from '../../lib/page';
@@ -32,10 +32,10 @@ export function ListHead({
   /** The rail beside it has the other buttons. */
   rail?: boolean;
 }>) {
-  const showAll = () => {
+  const showAll = useCallback(() => {
     actions.onOnly(null);
     actions.onHome();
-  };
+  }, [actions]);
   return (
     // Flat on the rail, in the same 44px row and 36px box as the Thread header's bar (common BAR_ROW), so the two top rows line up.
     <header className={cn(BAR_ROW, '@container max-sm:h-auto max-sm:py-1')}>

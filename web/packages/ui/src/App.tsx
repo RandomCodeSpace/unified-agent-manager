@@ -1,5 +1,5 @@
 import { createTexts } from '@nodaic/ui';
-import { Suspense, useCallback, useMemo, useRef, useState, type ComponentProps } from 'react';
+import { Suspense, useCallback, useMemo, useRef, useState } from 'react';
 import { useApi } from './ApiContext';
 import { MainPane } from './components/app/MainPane';
 import { FootNotices, PageNoticesProvider, useProviderBars } from './components/app/PageNotices';
@@ -10,8 +10,6 @@ import { RoutinesOver, SettingsOver } from './components/app/SettingsAndRoutines
 import { PageFrame, useLeading } from './components/app/PageFrame';
 import { ThreadDialogs, useThreadDialogs } from './components/app/ThreadDialogs';
 import { Home } from './components/Home';
-import { sideWidth } from './components/home/useListRoom';
-import { Resting } from './components/app/Resting';
 import { LoadingVeil, PaneView } from './components/Panes';
 import type { Offer } from './components/NotifyOffer';
 import type { WorkspaceActions } from './components/sidebar/controls';
@@ -20,7 +18,6 @@ import { TooltipProvider } from './components/ui/tooltip';
 import { UamMark } from './components/ui/uam';
 import { GrowingTexts } from './lib/growing';
 import { Page, usePage, useStore } from './lib/page';
-import { usePane } from './lib/shownPane';
 import { lazyAgain } from './lib/lazyAgain';
 import { hashSelection, restoreLastView } from './lib/useHashRoute';
 import { useLiveThreads } from './lib/useLiveThreads';
@@ -198,8 +195,6 @@ function Views() {
     [listActions, projectActions, filterActions, toggleActions, viewActions, openNewTask, goHome, api, setNotice],
   );
   const leading = useLeading(phone, goHome);
-  /** Home takes the place of the list beside the page too: what is behind keeps its width, so it is not laid out again. */
-  const beside = sidebar.open && !size.over && !phone ? sideWidth() : 0;
 
   const followers = (
     <PageFollowers
@@ -254,12 +249,32 @@ function Views() {
             onAccount={view.settingsOpen ? undefined : openAccount}
             onSettingsPage={openSettingsPage}
           >
-            <PageFrame phone={phone} sidebar={sidebar} actions={actions} catalog={catalog}>
+            <PageFrame
+              phone={phone}
+              sidebar={sidebar}
+              over={size.over}
+              actions={actions}
+              catalog={catalog}
+              list={(shown) => (
+                <Home
+                  shown={shown}
+                  catalog={catalog}
+                  actions={actions}
+                  views={code.views}
+                  question={unsaved.rowGuard}
+                  rail={!sidebar.open && !phone}
+                  phone={phone}
+                  takeFocusRef={homeFocus}
+                  onStart={startTask}
+                  onRoutines={showRoutines}
+                  onNotice={setNotice}
+                />
+              )}
+            >
               <div id="main" tabIndex={-1} className="relative flex min-h-0 min-w-0 flex-1 flex-col outline-hidden">
                 {/* A container, so that what is in it can take a part of the height that the lines at the foot leave (cqh). */}
                 <div className="relative flex min-h-0 flex-1 flex-col [container-type:size]">
                   <MainPane
-                    beside={beside}
                     code={code}
                     leading={leading}
                     focusTask={focusTask}
@@ -285,29 +300,14 @@ function Views() {
                       )
                     }
                   />
-                  <div className="contents" inert={searchOpen}>
-                    <SettingsOver view={view} onPage={turnSettings} onClose={closeView} onLogout={logout} />
-                    <RoutinesOver view={view} leading={leading} onOpenTask={openTask} onClose={closeView} />
-                    <ProjectPages
-                      view={view}
-                      openers={openers}
-                      memory={memory}
-                      actions={actions}
-                      leading={leading}
-                      onNotice={setNotice}
-                    />
-                  </div>
-                  <ListPage
-                    beside={beside}
-                    catalog={catalog}
+                  <SettingsOver view={view} onPage={turnSettings} onClose={closeView} onLogout={logout} />
+                  <RoutinesOver view={view} leading={leading} onOpenTask={openTask} onClose={closeView} />
+                  <ProjectPages
+                    view={view}
+                    openers={openers}
+                    memory={memory}
                     actions={actions}
-                    views={code.views}
-                    question={unsaved.rowGuard}
-                    rail={!sidebar.open && !phone}
-                    phone={phone}
-                    takeFocusRef={homeFocus}
-                    onStart={startTask}
-                    onRoutines={showRoutines}
+                    leading={leading}
                     onNotice={setNotice}
                   />
                   <LoadingVeil />
@@ -326,21 +326,6 @@ function Views() {
         />
       </PageContexts>
     </>
-  );
-}
-
-/** The list of threads in the full width: on Home, and over another view while something is searched. */
-function ListPage({ beside, ...props }: Omit<ComponentProps<typeof Home>, 'shown'> & { beside: number }) {
-  const shown = usePane((pane) => pane.listShown);
-  return (
-    <Resting
-      rests={!shown}
-      what="Home"
-      className="absolute inset-0"
-      style={{ insetInlineStart: shown ? undefined : -beside }}
-    >
-      <Home {...props} shown={shown} />
-    </Resting>
   );
 }
 

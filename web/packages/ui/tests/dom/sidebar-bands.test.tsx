@@ -37,11 +37,11 @@ const side = () => document.querySelector('.nd-workspace-side')!;
 const place = () => side().getAttribute('data-place');
 const opened = () => side().hasAttribute('data-open');
 /** The sidebar itself, open or not. */
-const bar = () => screen.getByRole('region', { name: 'Threads' });
+const bar = () => document.querySelector<HTMLElement>('.nd-workspace-sidebar[aria-label="Threads"]')!;
 const rail = () => screen.queryByRole('navigation', { name: 'Sidebar' });
 const showButton = () => screen.getByRole('button', { name: /^Show sidebar/ });
-/** The list of threads can be used: it is there and nothing around it is inert. */
-const listInReach = () => !bar().querySelector('nav[aria-label="Threads"]')!.closest('[inert]');
+/** The list of threads can be used: it is there and nothing around it is out of reach. */
+const listInReach = () => !bar().querySelector('nav[aria-label="Threads"]')!.closest('[inert], [aria-hidden="true"]');
 
 describe('sidebar from 760 to 959px', () => {
   test('starts collapsed to the rail without touching the saved state, and opens into a column like on desktop', async () => {

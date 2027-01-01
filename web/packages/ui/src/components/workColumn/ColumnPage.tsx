@@ -3,10 +3,8 @@
 
 import { CountFilter, IconButton, PanePage, SearchInput, Separator, Text, type CountOption } from '@nodaic/ui';
 import { Search } from 'lucide-react';
-import { useEffect, useEffectEvent, useRef, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
+import { useRef, type ReactNode, type RefObject } from 'react';
 import { flushSync } from 'react-dom';
-import { keysTaken } from '../../lib/overlays';
-import { focusLost } from '../ui/side-panel';
 
 /** What the column gives to each page. */
 export interface PageFrame {
@@ -14,14 +12,6 @@ export interface PageFrame {
   /** What opened the page: it gets the focus back. */
   opener: RefObject<HTMLElement | null>;
 }
-
-/** Runs `close` for Escape, once: a part inside that is open takes the key first, and what is around stays. */
-const closes = (e: KeyboardEvent, close: () => void) => {
-  // React also gives the keys of a window that opened from here.
-  if (e.key !== 'Escape' || e.defaultPrevented || !e.currentTarget.contains(e.target as Node)) return;
-  e.preventDefault();
-  close();
-};
 
 export function ColumnPage<Filter extends string = string>({
   title,
@@ -43,19 +33,6 @@ export function ColumnPage<Filter extends string = string>({
     children: ReactNode;
   }
 >) {
-  const page = useRef<HTMLElement>(null);
-  const goBack = useEffectEvent(onBack);
-  // A control that went away, or a press on plain text, leaves the focus nowhere: Escape still goes back from the page.
-  useEffect(() => {
-    const onKey = (e: globalThis.KeyboardEvent) => {
-      if (e.key !== 'Escape' || e.defaultPrevented || keysTaken()) return;
-      if (e.target !== document.body || focusLost(page.current)) return;
-      e.preventDefault();
-      goBack();
-    };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, []);
   const field = useRef<HTMLInputElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const seek = (open: boolean) => {
@@ -65,11 +42,9 @@ export function ColumnPage<Filter extends string = string>({
   const searching = !!search && search.query !== null;
   return (
     <PanePage
-      ref={page}
       title={title}
       onBack={onBack}
       opener={opener}
-      onKeyDown={(e) => closes(e, onBack)}
       tools={
         search ? (
           <IconButton
@@ -95,19 +70,17 @@ export function ColumnPage<Filter extends string = string>({
             placeholder={search.label}
             value={search.query!}
             onChange={(e) => search.onQuery(e.target.value)}
-            onKeyDown={(e) => closes(e, () => seek(false))}
+            onKeyDown={(e) => {
+              if (e.key !== 'Escape' || e.nativeEvent.isComposing) return;
+              // Only the search closes: the page would take the key for the way back.
+              e.preventDefault();
+              seek(false);
+            }}
           />
         </div>
       )}
       {counts && counts.options.length > 0 && (
-        <CountFilter
-          label="Show only"
-          options={counts.options}
-          value={counts.value}
-          onValueChange={counts.onValue}
-          // The head takes the first 4px that a finger needs of them.
-          className="pointer-coarse:mt-1"
-        />
+        <CountFilter label="Show only" options={counts.options} value={counts.value} onValueChange={counts.onValue} />
       )}
       {(searching || !!counts?.options.length) && <PageLine className="mt-2" />}
       <div className="flex flex-col px-4.5 pb-4">{children}</div>

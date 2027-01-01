@@ -237,8 +237,10 @@ describe('changes', () => {
       await user.keyboard('{Escape}');
       await waitFor(() => expect(screen.queryByRole('navigation', { name: 'Settings pages' })).toBeNull());
       expect(front()).toMatch(label);
-      // Focus came back to the sidebar's Settings; a panel takes Esc from the page, not from another region.
-      (document.activeElement as HTMLElement).blur();
+      // Focus came back to the sidebar's Settings; a panel takes Esc only from a person who is in it.
+      await user.keyboard('{Escape}');
+      expect(front()).toMatch(label);
+      await user.click(screen.getByRole('tab', { selected: true }));
       await user.keyboard('{Escape}');
       await waitFor(() => expect(document.querySelector('[data-panels]')).toBeNull());
     };

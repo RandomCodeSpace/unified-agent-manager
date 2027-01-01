@@ -46,7 +46,9 @@ test('draws nothing at rest and is out of reach, and comes back with what is new
   choose('t1');
   const part = screen.getByText('t1, visit 1');
   rest(true);
-  expect(part.closest('[data-behind][aria-hidden="true"]')).not.toBeNull();
+  const box = part.closest('[data-behind][aria-hidden="true"]')!;
+  // It can lie over the view in front, whose presses it must not take.
+  expect(box.className).toContain('data-behind:[clip-path:inset(50%)]');
   const before = drawn;
   choose('t2');
   choose('t3');

@@ -16,7 +16,7 @@ import type { Settings, SettingsPatch } from '../../api';
 import type { Motion } from '../../lib/motion';
 import type { Theme } from '../../lib/theme';
 import { Note, Skeleton, useApp } from '../common';
-import type { settingSearch } from '../SettingsNav';
+import type { settingEntries } from '../SettingsNav';
 import { PageHead } from '../common/PageHead';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
@@ -385,4 +385,4 @@ export interface SearchSources {
   /** This browser can log out: the service asks for an access token. */
   access: boolean;
 }
-export type AddSetting = ReturnType<typeof settingSearch>['add'];
+export type AddSetting = ReturnType<typeof settingEntries>['add'];

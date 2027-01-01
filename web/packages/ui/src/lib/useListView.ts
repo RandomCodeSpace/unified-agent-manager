@@ -18,13 +18,12 @@ export function useListView() {
     () => ({
       only,
       onOnly,
-      searchOpen,
       onSearchChange: (open: boolean) => {
         searchOpener.current = open ? document.activeElement : null;
         setSearchOpen(open);
       },
     }),
-    [only, searchOpen],
+    [only],
   );
   return { searchOpen, listActions, closeSearch, searchOpener };
 }

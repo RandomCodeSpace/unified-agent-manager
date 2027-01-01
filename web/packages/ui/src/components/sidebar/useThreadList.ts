@@ -78,23 +78,42 @@ export function useThreadList({
     settles: only === 'settle',
     cards,
   });
-  return {
-    projects,
-    sessions,
-    /** The first start: neither a project nor a thread. */
-    bare: !sessions.length && projects.every((p) => p.scratch),
-    projectOf,
-    chosen,
-    active,
-    listed,
-    settled,
-    tree,
-    sections,
-    scope,
-    cards,
-    foldCard,
-    doing,
-  };
+  /** The first start: neither a project nor a thread. */
+  const bare = !sessions.length && projects.every((p) => p.scratch);
+  return useMemo(
+    () => ({
+      projects,
+      sessions,
+      bare,
+      projectOf,
+      chosen,
+      active,
+      listed,
+      settled,
+      tree,
+      sections,
+      scope,
+      cards,
+      foldCard,
+      doing,
+    }),
+    [
+      projects,
+      sessions,
+      bare,
+      projectOf,
+      chosen,
+      active,
+      listed,
+      settled,
+      tree,
+      sections,
+      scope,
+      cards,
+      foldCard,
+      doing,
+    ],
+  );
 }
 
 export type ThreadList = ReturnType<typeof useThreadList>;

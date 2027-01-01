@@ -1,6 +1,6 @@
 import { ContextMenu, MenuGroup, MenuSeparator, Tag, say } from '@nodaic/ui';
 import { CheckCheck, RotateCw, X } from 'lucide-react';
-import { useEffect, useEffectEvent, useRef, useState } from 'react';
+import { memo, useEffect, useEffectEvent, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useApi } from '../../ApiContext';
 import { describeError, type ServiceStatus } from '../../api';
@@ -30,7 +30,7 @@ import { ActionItems } from '../ui/actions';
  * The sidebar toggle (Ctrl/Cmd+B). In the sidebar header it hides the sidebar; at the start
  * of the rail, once hidden, it brings it back.
  */
-export function SidebarToggle({
+export const SidebarToggle = memo(function SidebarToggle({
   id,
   open,
   onToggle,
@@ -297,4 +297,4 @@ export function SidebarToggle({
       {status && side === 'right' ? createPortal(status, document.body) : status}
     </span>
   );
-}
+});

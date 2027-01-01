@@ -5,7 +5,6 @@ import {
   useLayoutEffect,
   useMemo,
   useRef,
-  type CSSProperties,
   type ReactNode,
   type RefObject,
 } from 'react';
@@ -68,15 +67,16 @@ export function WorkspacePane({
   stale,
   own = false,
   covered,
+  below = false,
   className,
-  style,
   children,
 }: Readonly<{
   stale: boolean;
   own?: boolean;
   covered: boolean;
+  /** Covered only for a short time: its picture stays (lib/behind.ts). */
+  below?: boolean;
   className?: string;
-  style?: CSSProperties;
   children: ReactNode;
 }>) {
   const pane = useRef<HTMLDivElement>(null);
@@ -117,8 +117,7 @@ export function WorkspacePane({
     <div
       ref={pane}
       className={cn(className, BEHIND)}
-      style={style}
-      {...behind(covered)}
+      {...behind(covered && !below)}
       aria-busy={stale || undefined}
       data-stale={stale ? (own ? 'own' : 'left') : undefined}
       onPointerDownCapture={

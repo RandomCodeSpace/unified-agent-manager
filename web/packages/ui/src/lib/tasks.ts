@@ -474,15 +474,26 @@ export function byLastUse(projects: readonly Project[], sessions: readonly Sessi
   return [...projects].sort((a, b) => (last(a) < last(b) ? 1 : last(a) > last(b) ? -1 : 0));
 }
 
+/** What a search looks through in a thread, as long as neither it nor its project changes. */
+const searched = new WeakMap<SessionSummary, { project: Project; text: string }>();
+
+function searchText(task: SessionSummary, project: Project): string {
+  const known = searched.get(task);
+  if (known?.project === project) return known.text;
+  const text = [task.name, task.title, project.name, project.dir, project.branch, task.branch]
+    .filter(Boolean)
+    .join(' ')
+    .toLocaleLowerCase();
+  searched.set(task, { project, text });
+  return text;
+}
+
 /** Local sidebar search. Every word may match the title, project, directory, the Project's branch or the Thread's own. */
 export function matchesTask(task: SessionSummary, project: Project, query: string): boolean {
   const words = query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
   // No query matches everything: the list recomputes on every streamed update, so skip building the text.
   if (!words.length) return true;
-  const text = [task.name, task.title, project.name, project.dir, project.branch, task.branch]
-    .filter(Boolean)
-    .join(' ')
-    .toLocaleLowerCase();
+  const text = searchText(task, project);
   return words.every((word) => text.includes(word));
 }
 

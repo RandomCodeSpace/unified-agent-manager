@@ -188,7 +188,6 @@ function ServerRow({
   return (
     <>
       <ListItem
-        className="flex-nowrap"
         mark={<Dot tone={state.tone} />}
         title={<span className="break-all">{s.name}</span>}
         actions={

@@ -509,7 +509,7 @@ describe('Home', () => {
   test('the next routines stand at the foot: a press opens those of the project, and the words before them all', async () => {
     const { user } = renderApp();
     await sidebar();
-    const next = within(screen.getByRole('list', { name: 'Next routines' }));
+    const next = within(screen.getByRole('region', { name: 'Next routines' }));
     expect(next.getAllByRole('listitem')).toHaveLength(2);
     await user.click(next.getByRole('button', { name: /^Broken link check/ }));
     await waitFor(() => expect(window.location.hash).toBe('#routines=p3'));

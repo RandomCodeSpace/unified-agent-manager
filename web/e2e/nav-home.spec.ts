@@ -299,7 +299,7 @@ test('a Thread that finished with no page on it is unread in the row on every de
     model.reply('work through the night', 'Worked through the night.', { latency: 20_000, chunkSize: 100_000 });
     const long = await run('Long job', 'work through the night');
     // The open page is told, without a reload.
-    const routines = desktop.getByRole('list', { name: 'Next routines' }).getByRole('listitem');
+    const routines = desktop.getByRole('region', { name: 'Next routines' }).getByRole('listitem');
     await expect(routines).toHaveText([/Morning report/]);
     for (const page of [desktop, mobile]) {
       await tally(page, 'working').click();

@@ -605,7 +605,9 @@ export async function newThread(page: Page, project: Project) {
 export async function send(page: Page, text: string) {
   const box = page.getByRole('textbox', { name: 'Message' });
   // A switched-to Thread shows its cached copy ("Refreshing thread…") until its detail arrives; typing there is dropped.
-  await expect.poll(() => box.evaluate((el) => !el.closest('[inert], [data-behind], [data-stale]'))).toBe(true);
+  await expect
+    .poll(() => box.evaluate((el) => !el.closest('[inert], [data-behind], [data-below], [data-stale]')))
+    .toBe(true);
   await box.fill(text);
   await page.getByRole('button', { name: 'Send', exact: true }).click();
 }

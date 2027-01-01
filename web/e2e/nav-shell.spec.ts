@@ -129,6 +129,8 @@ test('Ctrl+B folds the sidebar to the rail, kept per browser, with the same Thre
   await page.keyboard.press('Escape');
   await expect(threads(page).getByRole('searchbox', { name: 'Search threads' })).toHaveCount(0);
   await expect(rail.getByRole('button', { name: 'Search threads', exact: true })).toBeFocused();
+  // The search stays ready over the thread, and takes none of its presses.
+  await title.click({ trial: true });
   await rail.getByRole('button', { name: 'Settings', exact: true }).click();
   await expect(settingsPages(page)).toBeVisible();
   await page.keyboard.press('Escape');

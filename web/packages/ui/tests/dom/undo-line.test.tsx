@@ -7,7 +7,7 @@ import { useLastPutAway } from '../../src/lib/undo';
 import * as data from '../../src/mock/data';
 import { pass, stopClock } from './clock';
 import { pageOf } from './page';
-import { renderApp, rowAction, sidebar, type User } from './render';
+import { openHome, renderApp, rowAction, sidebar, type User } from './render';
 import { onScreen } from './look';
 
 // The way back stands for 8 seconds.
@@ -22,17 +22,8 @@ const undos = () => screen.queryAllByRole('button', { name: /^Undo: / });
 const noUndo = () => waitFor(() => expect(undos()).toEqual([]));
 const row = (id: string) => document.querySelector<HTMLElement>(`nav [data-key="${id}"]`);
 const active = (id: string) => document.querySelector(`ul[aria-label="Unsettled threads"] [data-key="${id}"]`);
-/** A thread that came back at the start of the list: while a person uses the list, and 10 seconds more, it keeps its place. */
-const isBack = async (id: string) => {
-  await pass(11_000);
-  await waitFor(() => {
-    // Without a layout, the list looks what is in view only when it scrolls.
-    const list = document.querySelector('nav .nd-items')!;
-    list.scrollTop = list.scrollTop ? 0 : 1;
-    fireEvent.scroll(list);
-    expect(active(id)).not.toBeNull();
-  });
-};
+/** A thread that came back stands at the start of the list, which goes there. */
+const isBack = (id: string) => waitFor(() => expect(active(id)).not.toBeNull());
 
 /** Starts the app with some Threads as `change` leaves them. */
 function seeded(id: string, change: Partial<SessionSummary>) {
@@ -287,6 +278,8 @@ describe('something to lose keeps its question', () => {
     expect((await screen.findByRole('alert')).textContent).toBe(
       'The thread is back and active. It was not settled again: UAM is stopping',
     );
+    // The list beside the thread keeps its place, as nobody pressed in it: Home starts at the top.
+    await openHome(user);
     await isBack('t10');
   });
 });

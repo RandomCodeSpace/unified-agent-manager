@@ -268,7 +268,7 @@ export const PageNotices = memo(function PageNotices({
 });
 
 /** The quiet line in the head of Home, and the disk. */
-export function HomeNotices() {
+export const HomeNotices = memo(function HomeNotices() {
   const { lines } = useContext(NoticesContext);
   return lines.filter(inHead).map(({ id, tone, title, text, short, action }) => (
     <div
@@ -287,17 +287,15 @@ export function HomeNotices() {
       {action}
     </div>
   ));
-}
+});
 
-/** At the foot of what has no message field: Home, a page over the thread, and a view that waits or says why there is none. */
-export function FootNotices() {
-  const covered = usePane((pane) => pane.covered);
-  const kind = usePane((pane) => pane.kind);
-  const listShown = usePane((pane) => pane.listShown);
-  if (!covered && (kind === 'thread' || kind === 'new')) return null;
+/** At the foot of what has no message field: Home (`home`), a page over the thread, and a view that waits or says why there is none. */
+export function FootNotices({ home }: Readonly<{ home?: boolean }>) {
+  const none = usePane((pane) => pane.home || (!pane.under && (pane.kind === 'thread' || pane.kind === 'new')));
+  if (none && !home) return null;
   return (
     <PageNotices
-      home={listShown}
+      home={home}
       className="flex shrink-0 flex-col gap-1.5 px-3 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:px-6"
     />
   );

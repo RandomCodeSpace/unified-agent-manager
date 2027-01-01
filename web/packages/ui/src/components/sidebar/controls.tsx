@@ -24,8 +24,7 @@ export interface WorkspaceActions {
   /** Which threads the list shows. */
   only: Only;
   onOnly: (only: Only) => void;
-  /** The search is open over another view than Home, whose field is always there. */
-  searchOpen: boolean;
+  /** Opens or closes the search over another view than Home, whose field is always there. */
   onSearchChange: (open: boolean) => void;
   /** Opens the New palette for threads, projects and routines. */
   onNewTask: () => void;
@@ -51,7 +50,7 @@ export interface WorkspaceActions {
 
 export type TipSide = 'top' | 'right';
 
-export function NewTaskButton({
+export const NewTaskButton = memo(function NewTaskButton({
   actions,
   id,
   side,
@@ -78,7 +77,7 @@ export function NewTaskButton({
       </Button>
     </Tip>
   );
-}
+});
 
 /** How many finished Threads can settle, on the rail; it opens Home with only these. */
 export const CanSettleButton = memo(function CanSettleButton({ actions }: Readonly<{ actions: WorkspaceActions }>) {
