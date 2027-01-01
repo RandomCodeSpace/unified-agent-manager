@@ -11,6 +11,7 @@ import {
 import { useContext, useEffect, useMemo, type ReactNode } from 'react';
 import { useApi } from '../../ApiContext';
 import type { ApiClient } from '../../api';
+import { boundedMap } from '../../lib/kept';
 import type { FileAnswer, FileReferences } from '../../lib/fileReferences';
 import {
   codeFile,
@@ -167,7 +168,7 @@ function ownWords(words: string, href: string, path: string): string | undefined
 
 /** The links of a Thread to its files. A source stays the same object, so a text that comes back is drawn as it was. */
 function fileLinks({ api, sessionId, files, now }: Facts) {
-  const sources = new Map<string, LinkSource>();
+  const sources = boundedMap<LinkSource>(512);
   const open = (path: string, hash: string, project?: { id: string; name: string }) => {
     const url = api.viewFileUrl(sessionId, path, { project: project?.id }) + hash;
     const target = {
@@ -479,7 +480,7 @@ function rulesOf(facts: Omit<Facts, 'now'>) {
   const { api, sessionId, workdir, base, tempRoots, origin, files } = facts;
   const of = files ?? api;
   let held = made.get(of);
-  if (!held) made.set(of, (held = new Map()));
+  if (!held) made.set(of, (held = boundedMap(64)));
   const key = JSON.stringify([sessionId, workdir, base, tempRoots, origin]);
   let one = held.get(key);
   if (!one) {
