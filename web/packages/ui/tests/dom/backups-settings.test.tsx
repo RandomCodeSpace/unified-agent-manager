@@ -119,15 +119,15 @@ describe('Settings → Backups', () => {
     await user.click(await features.findByRole('button', { name: 'Manage backups' }));
     expect(await screen.findByRole('button', { name: 'Make backup' })).toBeTruthy();
     expect(await screen.findByText(OLD)).toBeTruthy();
-    expect(screen.getByText('14 projects, 398 threads, 6 routines, settings and daily usage totals.')).toBeTruthy();
+    expect(
+      screen.getByText(
+        '14 projects, 398 threads, 6 routines, settings and daily usage totals. Conversations can hold secrets, and they are not encrypted.',
+      ),
+    ).toBeTruthy();
     expect(
       screen.getByText('Custom provider keys, GitLab tokens, the alert address and MCP server settings.'),
     ).toBeTruthy();
-    expect(
-      screen.getByText(
-        /^The folders of the conversations can hold secrets\. The passphrase protects only keys and tokens\./,
-      ),
-    ).toBeTruthy();
+    expect(screen.getByText(/^The passphrase protects only keys and tokens\./)).toBeTruthy();
   });
 
   test('the page says when UAM last copied its own state, and what those copies leave out', async () => {

@@ -40,8 +40,8 @@ export function MakeBackup({ data, refresh }: Readonly<{ data: Backups; refresh:
   return (
     <SettingGroup
       title="Make a backup"
-      info="The folders of the conversations can hold secrets. The passphrase protects only keys and tokens. The Copilot sign-in never leaves this machine."
-      detail={`${countsText(e, ', ')}, settings and daily usage totals.`}
+      info="The passphrase protects only keys and tokens. The Copilot sign-in never leaves this machine."
+      detail={`${countsText(e, ', ')}, settings and daily usage totals. Conversations can hold secrets, and they are not encrypted.`}
       aside={
         <Button
           size="sm"

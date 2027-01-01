@@ -99,7 +99,7 @@ export function ProjectFolders({
           disabled={busy || !loaded || !typed || shared.includes(dir.trim())}
           onClick={() => void allow(dir.trim())}
         >
-          Allow
+          Allow for all threads
         </Button>
       </div>
       {browse && (

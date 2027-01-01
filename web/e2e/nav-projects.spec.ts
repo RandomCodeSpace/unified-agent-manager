@@ -146,7 +146,7 @@ test('all of Edit project is in view at 1280x600, and a thread comes back as it 
   await expect(message).toBeHidden();
   if (!phone) {
     await expect(edit.getByText(/^First archive|not archived/)).toBeInViewport({ ratio: 1 });
-    for (const name of ['Close', 'Icon and color', 'Browse', 'Allow'])
+    for (const name of ['Close', 'Icon and color', 'Browse', 'Allow for all threads'])
       await expect(edit.getByRole('button', { name, exact: true })).toBeInViewport({ ratio: 1 });
     const over = await edit.evaluate((el) =>
       [...el.querySelectorAll('*')].some(
@@ -184,7 +184,7 @@ test('Browse in Edit project gives a folder to the access of the Project, and Es
   await folders.getByRole('option', { name: 'shared' }).click();
   await edit.getByRole('button', { name: 'Use this folder' }).click();
   await expect(dir).toHaveValue(shared);
-  await edit.getByRole('button', { name: 'Allow' }).click();
+  await edit.getByRole('button', { name: 'Allow for all threads' }).click();
   await expect(edit.getByRole('button', { name: `Revoke access to ${shared}` })).toBeVisible();
   await expect(dir).toHaveValue('');
   const access = (await uam.api('GET', `/api/projects/${project.id}/directories`)) as { directories: string[] };
@@ -223,7 +223,7 @@ test('Edit project renames it everywhere, kept after a reload; Remove waits unti
   await expect(row).toHaveAccessibleName(rowName({ project: renamed }));
 
   edit = await editProject(page, renamed);
-  const remove = edit.getByRole('button', { name: 'Remove project' });
+  const remove = edit.getByRole('button', { name: 'Remove project', exact: true });
   await expect(edit.getByText(/First archive its threads: 1 of 1 is not archived\./)).toBeVisible();
   await expect(remove).toHaveCount(0);
 
