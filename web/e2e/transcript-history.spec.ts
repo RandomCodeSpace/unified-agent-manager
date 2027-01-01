@@ -38,7 +38,7 @@ import {
 const TURNS = 12;
 const ask = (n: number) => `history turn ${String(n).padStart(2, '0')}`;
 const answer = (n: number) => `Reply ${n} of the history`;
-const bulk = (n: number) => Array.from({ length: 160 }, (_, k) => `${n}.${k} ${'x'.repeat(96)}`).join('\n');
+const bulk = (n: number) => Array.from({ length: 10 }, (_, k) => `${n}.${k} ${'x'.repeat(1600)}`).join('\n');
 
 /** `turns` finished turns (twelve by default) in one Thread; returns its URL. */
 async function history(page: Page, project: Project, model: Model, turns = TURNS) {

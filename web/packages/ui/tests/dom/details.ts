@@ -5,7 +5,9 @@ import { expect } from 'vitest';
 const STEP = '.nd-talk-step, li.nd-work';
 /** The button that opens what the entry `of` holds; the one with the dots opens its menu. */
 export const openerOf = (of: Element) =>
-  of.querySelector<HTMLElement>(':scope > button[aria-expanded]:not(.nd-talk-more), .nd-work-line')!;
+  of.querySelector<HTMLElement>(
+    ':scope > button[aria-expanded]:not(.nd-talk-more), .nd-talk-asked > button[aria-expanded]',
+  )!;
 const openEach = (root: ParentNode, entries: string) => {
   const shut = [...root.querySelectorAll(entries)].filter(
     (one) => openerOf(one)?.getAttribute('aria-expanded') === 'false',
@@ -84,7 +86,10 @@ export async function actionNames(of: Element) {
 }
 
 /** What came of a step, at the end of its line. */
-export const resultOf = (step: Element) => step.querySelector('.nd-talk-result, .nd-work-result')?.textContent;
+export const resultOf = (step: Element) => {
+  const result = step.querySelector('.nd-talk-result');
+  return result ? shownText(result) : undefined;
+};
 
 /** All that the conversation says, in its order: the messages, the words of the agent, the lines and the ends of the turns. */
 export const talked = (root: ParentNode = document.body) =>
@@ -93,7 +98,7 @@ export const talked = (root: ParentNode = document.body) =>
   );
 /** What the line of a turn says: how it ended and how long it took, then its other parts. */
 export const endWords = (line: Element) =>
-  [...line.querySelectorAll('.nd-talk-open, .nd-talk-part')].map((part) => part.textContent).join(' · ');
+  [...line.querySelectorAll('.nd-talk-open, .nd-talk-part')].map(shownText).join(' · ');
 
 /** The steps under the one that stands for the turn `key`, in the open line of several turns. */
 export function turnPart(key: string) {

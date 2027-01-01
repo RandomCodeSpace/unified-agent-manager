@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { api, type HistoryPage, type Item } from '../../src/api';
+import { clearKept } from '../../src/lib/kept';
 import { ACTIVE_BYTES, ACTIVE_ITEMS } from '../../src/lib/historyWindow';
 import { openAtTurn } from '../../src/lib/turnTarget';
 import { stepCalled } from './details';
@@ -21,6 +22,7 @@ const pages = (...all: (HistoryPage | Promise<HistoryPage>)[]) => {
 /** What a jump lit up, in the order that it did. */
 const lit: string[] = [];
 beforeEach(() => {
+  clearKept();
   layOut(10 * PIECE);
   lit.length = 0;
   const watch = new MutationObserver((changes) => {

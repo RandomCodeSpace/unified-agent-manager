@@ -38,8 +38,7 @@ test('a place older than the page a Thread opens with is reached before anything
   page.resolve({ seq: 1, items: messages(0, 20), before: '' });
   await waitFor(() => expect(seeking()).toBe(false));
   await rest();
-  // The message is on screen again, near the start of the view.
-  expect(['m03', 'm04', 'm05']).toContain(seen()[0]);
+  expect(seen()).toEqual(['m05', 0]);
 });
 
 test('a place the history no longer holds, or cannot read, opens the Thread at its end', async () => {

@@ -137,7 +137,7 @@ test('an answered question shows the text of each choice, not the key the agent 
   await expect(line('Which systems?')).toContainText('Linux, Windows');
   await page.getByRole('radio', { name: 'Yes' }).click();
   await answer.click();
-  await expect(line('Ship it?').locator('.nd-talk-result')).toHaveText('Yes');
+  await expect(line('Ship it?').locator('.nd-talk-result')).toHaveText('Answer: Yes');
   await page.getByRole('radio', { name: 'Flat list' }).click();
   await answer.click();
   await expect(conversation(page).getByText('All settled.')).toBeVisible();

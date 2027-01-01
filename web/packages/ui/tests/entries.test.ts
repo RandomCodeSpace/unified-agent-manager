@@ -438,7 +438,7 @@ test('the line of a turn says how it ended', () => {
   assert.equal(short.tone, 'danger');
   const sentence = 'The provider did not answer for a long time, and the connection was closed.';
   const long = line({ ending: { word: 'Failed', sentence } });
-  assert.deepEqual(long.before, { kind: 'line', id: 'cause:c', text: `Failed: ${sentence}`, tone: 'danger' });
+  assert.deepEqual(long.before, { kind: 'line', id: 'cause:c', text: `Failed: ${sentence}`, tone: 'danger', alert: true });
   assert.equal(long.said.state, undefined, 'the cause is said once');
 });
 
@@ -521,9 +521,13 @@ test('a message says what became of it', () => {
   assert.deepEqual([failed.note, failed.fix], ['It could not be read.', { value: 'whole', label: 'Retry' }]);
   assert.deepEqual(one({}, { asides: new Map([['u', 2]]) }).fix, { value: 'asides', label: '2 side questions' });
   assert.deepEqual(one({ text: '' }), { text: 'No text' });
+  const file = { id: 'log', name: 'run.txt', mime: 'text/plain' };
+  assert.deepEqual(one({ attachments: [file] }, { fileUrl: (id) => `/files/${id}` }).files, [
+    { id: 'log', name: 'run.txt', detail: undefined, href: '/files/log', opens: true, picture: undefined },
+  ]);
   const picture = { id: 'f1', name: 'shot.png', mime: 'image/png', size: 2048 };
   assert.deepEqual(one({ attachments: [picture] }, { fileUrl: (id) => `/files/${id}` }).files, [
-    { id: 'f1', name: 'shot.png', detail: '2 KB', picture: '/files/f1' },
+    { id: 'f1', name: 'shot.png', detail: '2 KB', picture: '/files/f1', opens: true },
   ]);
 });
 

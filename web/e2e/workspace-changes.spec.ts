@@ -1,7 +1,7 @@
 // What Changes attributes to a Thread, and a turn's own changes (docs/guide/git-and-gitlab.md, "Changes").
 import fs from 'node:fs';
 import path from 'node:path';
-import { turnMenus, conversation, expect, send, startThread, test, threadState, closePanel, panel } from './harness';
+import { turnsWithActions, openTurnMenu, conversation, expect, send, startThread, test, threadState, closePanel, panel } from './harness';
 import {
   allowEach,
   bash,
@@ -63,7 +63,7 @@ test("a turn's changes stay as that turn left them after a later turn", async ({
   await expect(files.nth(1)).toHaveAccessibleName(/^two\.txt/);
   expect(fs.readFileSync(one, 'utf8')).toBe('uno\n');
 
-  await turnMenus(page).first().click();
+  await openTurnMenu(turnsWithActions(page).first());
   await expect(page.getByRole('menuitem', { name: "This turn's changes", exact: true })).toBeVisible();
 });
 

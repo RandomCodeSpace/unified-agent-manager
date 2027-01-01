@@ -123,6 +123,8 @@ test.describe('with a touch pointer', () => {
     await expect(turnLine(page)).toContainText('Port helper finished');
     // The details were open when the owner left, so they are open again.
     await expect(turnDetails(page)).toHaveAttribute('aria-expanded', 'true');
+    // The first turn is now one of two, each with a line of its own. Opening it restores the open card.
+    await openStep(conv.locator('.nd-talk-step[data-id^="part:"]').first());
     await expect(card.getByText('Completed', { exact: true })).toBeVisible();
     await expect(card.getByText('1 question answered')).toBeVisible();
     await expect(card.getByRole('button', { name: /^Answer/ })).toHaveCount(0);

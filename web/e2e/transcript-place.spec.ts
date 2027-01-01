@@ -106,16 +106,8 @@ test('a Thread comes back where it was left, also in its older history, and at i
   model.reply('meanwhile', reply(91));
   await uam.api('POST', `/api/sessions/${id}/prompt`, { text: 'meanwhile', request_id: crypto.randomUUID() });
   await expect.poll(() => model.served().some((s) => s.fixture === 'reply meanwhile')).toBe(true);
-  // It comes back to the line that the reader was at, or, when the page of the place loads again, to the start of the
-  // message with this line.
   await show(page, url, far.text);
-  const isBack = async () => {
-    const line = await offsetOf(page, far.text);
-    if (line !== null && Math.abs(line - far.offset) <= 2) return true;
-    const start = await offsetOf(page, far.text.replace(/line \d+/, 'line 01'));
-    return start !== null && start >= 0 && start < 80;
-  };
-  await expect.poll(isBack).toBe(true);
+  await expectAt(page, far);
   expect(await gap(page)).toBeGreaterThan(1000);
 
   // What arrived meanwhile is one press away, and left at the end the Thread comes back at its end.

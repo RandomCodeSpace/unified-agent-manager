@@ -8,7 +8,10 @@ export const PIECE = 40;
 export const piecesOf = (list: Element) =>
   [...list.children].flatMap((message) =>
     message.hasAttribute('data-talk-message')
-      ? [...message.children].flatMap((part) => (part.hasAttribute('data-talk-box') ? [...part.children] : [part]))
+      ? [...message.children].flatMap((part) => {
+          const box = part.hasAttribute('data-talk-answer') ? part.firstElementChild! : part;
+          return box.hasAttribute('data-talk-box') ? [...box.children] : [box];
+        })
       : [message],
   );
 const margin = (list: Element, side: 'start' | 'end') =>

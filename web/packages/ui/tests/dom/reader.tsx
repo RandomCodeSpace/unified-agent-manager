@@ -98,7 +98,6 @@ export function Reader({
         onLatest={session.history_after ? history.scrollToBottom : undefined}
         seeking={history.seeking ? 'Loading earlier messages…' : undefined}
       />
-      <p>{state.historyRequest?.error}</p>
       <p>{history.locateError}</p>
     </div>
   );

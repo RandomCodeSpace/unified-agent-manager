@@ -76,7 +76,7 @@ test('a new background call does not restart a cut-off call, including in the st
     />,
   );
   const line = view.container.querySelector('.nd-talk-turn')!;
-  expect(endWords(line)).toMatch(/^Stopped · 11s/);
+  expect(endWords(line)).toMatch(/^Stopped 11s/);
   fireEvent.click(openerOf(line));
   expect(stepsIn().length).toBeGreaterThan(0);
   expect(stepCalled('Running new build')).toBeNull();
@@ -166,7 +166,7 @@ test('test failures stay in the steps while work continues, and the end line is 
   expect(results()).toEqual([expect.stringMatching(/^3 failed/)]);
   // A new attempt starts: the failed run stays a step.
   view.rerender(draw([user, failure, run('retry', 4, 'go test ./...')]));
-  expect(results()).toEqual([expect.stringMatching(/^3 failed/), '']);
+  expect(results()).toEqual([expect.stringMatching(/^3 failed/), undefined]);
   expect(view.queryByRole('button', { name: /3 failed\. Show the command/ })).toBeNull();
 });
 

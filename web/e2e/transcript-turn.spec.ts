@@ -3,7 +3,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { openOutput } from './activity-helpers';
 import {
-  turnMenus,
   fileLink,
   turnLine,
   turnDetails,
@@ -50,7 +49,7 @@ test('the turn ends in a live line with a clock, then in one end line after the 
   await expect(threadState(page, 'Finished')).toBeVisible();
   await expect(working).toHaveCount(0);
   // The time alone, without "Took"; the line opens the turn's details.
-  const took = conv.locator('.nd-talk-turn').getByRole('button', { name: /^\d+s$/ });
+  const took = conv.locator('.nd-talk-turn').getByRole('button', { name: /^\d+s\s*, details of this turn$/ });
   await expect(took).toHaveCount(1);
   // The end line is the turn's last row, under the reply's last words, on screen and in the DOM.
   const last = conv.getByText('end line 20', { exact: true });
@@ -68,7 +67,7 @@ test('the turn ends in a live line with a clock, then in one end line after the 
 
   await line.hover();
   await expect(conv.getByRole('button', { name: 'Copy message' }).last()).toBeVisible();
-  await expect(turnMenus(page)).toBeVisible();
+  await expect(line.getByRole('button', { name: 'More actions' })).toBeVisible();
   await took.click();
   await expect(took).toHaveAttribute('aria-expanded', 'true');
   await expect(conv.getByLabel("This turn's waybill")).toBeVisible();

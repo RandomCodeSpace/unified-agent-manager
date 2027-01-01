@@ -808,9 +808,14 @@ export const turnLine = (page: Page) => conversation(page).locator('.nd-talk-tur
 /** The head over the open steps of a turn: how many they are and how many of them failed. */
 export const countsOf = (page: Page) => conversation(page).locator('.nd-lane-text').last();
 
-/** The menu of each finished turn, in its end line. */
-export const turnMenus = (page: Page) =>
-  conversation(page).locator('.nd-talk-turn').getByRole('button', { name: 'Actions for this turn' });
+/** A turn with actions has a menu on its line by touch, or a toolbar when the pointer is over it. */
+export const turnsWithActions = (page: Page) => conversation(page).locator('.nd-talk-turn[data-nd-area]');
+export async function openTurnMenu(line: Locator) {
+  const menu = line.getByRole('button', { name: 'Actions for this turn' });
+  if (await menu.count()) return menu.click();
+  await line.hover();
+  await line.getByRole('button', { name: 'More actions' }).click();
+}
 
 /** The steps in the open details of the turns, and in the list over the message field. */
 export const stepsIn = (page: Page) => page.getByRole('main').locator('.nd-talk-step, li.nd-work');

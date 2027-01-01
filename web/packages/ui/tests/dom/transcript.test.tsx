@@ -370,7 +370,7 @@ describe('messages', () => {
     expect(view.getByText('Autopilot stopped: the agent said it is done')).toBeTruthy();
     expect(view.getAllByText('Fixed the parser.')).toHaveLength(1);
     // The line has no summary to open.
-    expect(view.queryByRole('button', { name: /Autopilot stopped/ })).toBeNull();
+    expect(view.queryByRole('button', { name: /^Autopilot stopped/ })).toBeNull();
   });
 
   test('an empty autopilot continuation is a note, not an empty message of the owner', () => {
@@ -455,11 +455,11 @@ describe('messages', () => {
     const picture = view.getByRole('button', { name: 'dumb-terminal.png' });
     const file = view.getByText('doctor-output.txt');
     expect(view.getByText('earlier-run.png')).toBeTruthy();
-    // The pictures come first, then the other files, then the words.
+    // The words come first, then the pictures and the other files.
     const after = (first: Element, next: Element) =>
       expect(first.compareDocumentPosition(next) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     after(picture, file);
-    after(file, view.getByText('the log is attached too', { exact: false }));
+    after(view.getByText('the log is attached too', { exact: false }), picture);
   });
 
   test('a message can be copied; its time stands in the steps of its answer', async () => {
@@ -1852,7 +1852,7 @@ describe('activity', () => {
       true,
     );
     expect(step.dataset.state).toBe('waiting');
-    expect(within(step).getByText('Waiting')).toBeTruthy();
+    expect(within(step).getByText('Waiting', { selector: ':not(.nd-hidden)' })).toBeTruthy();
     expect(step.querySelector('.nd-spinner')).toBeNull();
     expect(conversation().textContent).not.toContain('ls');
   });
@@ -1896,7 +1896,7 @@ describe('activity', () => {
     // A stopped turn's end line says it stopped, then its time, and keeps its outcome.
     const ended = async () => {
       const line = lineOf(view.getByText('Counting.'))!;
-      expect(shownText(line)).toMatch(/^Stopped · 5s/);
+      expect(shownText(line)).toMatch(/^Stopped 5s/);
       expect(await actionNames(line)).toEqual(['Copy message']);
     };
     await ended();
@@ -2251,13 +2251,13 @@ describe('turn card', () => {
         onOpenAllChanges={vi.fn()}
       />,
     );
-    const head = lineOf(view.getByText('Fixed both.'))!;
+    const head = lineOf(within(view.container).getByText('Fixed both.'))!;
     const files = within(head).getAllByRole('button', { name: /^\d+ files?\b/ });
-    expect(files.map(shownText)).toEqual(['2 files+52−3']);
+    expect(files.map(shownText)).toEqual(['2 files +52−3']);
     // The time leads, without "Took"; the rest of the line opens the details.
     const time = within(head).getByText('8s');
     expect(time.compareDocumentPosition(files[0]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(within(head).getByRole('button', { name: '8s' })).toBe(openerOf(head));
+    expect(within(head).getByRole('button', { name: /^8s\s*, details of this turn$/ })).toBe(openerOf(head));
     expect(head.textContent).not.toContain('Took');
     expect(await actionNames(head)).toEqual(['Copy message', "This turn's changes", 'Show these files in Changes']);
     // No file's name anywhere on the line, not even in a tooltip; no separate changed-files line or GitLab label.
@@ -2284,8 +2284,10 @@ describe('turn card', () => {
       />,
     );
     expect(view.container.textContent).not.toMatch(/Changes unavailable|Changed|\d files/);
-    expect(within(lineOf(view.getByText('Fixed both.'))!).queryByRole('button', { name: /^\d+ files?\b/ })).toBeNull();
-    expect(lineOf(view.getByText('Fixed both.'))!.textContent).toMatch(/^8s/);
+    expect(
+      within(lineOf(within(view.container).getByText('Fixed both.'))!).queryByRole('button', { name: /^\d+ files?\b/ }),
+    ).toBeNull();
+    expect(lineOf(within(view.container).getByText('Fixed both.'))!.textContent).toMatch(/^8s/);
   });
 
   test("without captured counts the chip counts the files the turn's calls named and opens Changes on them", async () => {
@@ -2305,7 +2307,9 @@ describe('turn card', () => {
         liveCard
       />,
     );
-    const chip = within(lineOf(view.getByText('Fixed both.'))!).getByRole('button', { name: '2 files' });
+    const chip = within(lineOf(within(view.container).getByText('Fixed both.'))!).getByRole('button', {
+      name: '2 files',
+    });
     expect(chip.textContent).toBe('2 files');
     await user.click(chip);
     expect(open).toHaveBeenCalledWith({ files: ['/w/internal/secret-a.go', '/w/internal/secret-b.go'], latest: true });
@@ -2336,12 +2340,16 @@ describe('turn card', () => {
       />
     );
     const view = render(draw([items[0], patched(items[1], 12, 3), patched(items[2], 40, 0), items[3]]));
-    const chip = within(lineOf(view.getByText('Fixed both.'))!).getByRole('button', { name: /^2 files/ });
+    const chip = within(lineOf(within(view.container).getByText('Fixed both.'))!).getByRole('button', {
+      name: /^2 files/,
+    });
     expect(within(chip).getByText('+52')).toBeTruthy();
     expect(within(chip).getByText('−3')).toBeTruthy();
     // One call without recorded counts: the files alone, no guessed lines.
     view.rerender(draw([items[0], patched(items[1], 12, 3), items[2], items[3]]));
-    expect(within(lineOf(view.getByText('Fixed both.'))!).getByRole('button', { name: '2 files' })).toBeTruthy();
+    expect(
+      within(lineOf(within(view.container).getByText('Fixed both.'))!).getByRole('button', { name: '2 files' }),
+    ).toBeTruthy();
   });
 
   test('a turn that runs has no line of its own; an ended turn without changes has its time and copy alone', async () => {
@@ -2376,7 +2384,7 @@ describe('turn card', () => {
         liveCard
       />,
     );
-    const line = lineOf(view.getByText('Fixed both.'))!;
+    const line = lineOf(within(view.container).getByText('Fixed both.'))!;
     expect(shownText(line)).toBe('8s');
     expect(await actionNames(line)).toEqual(['Copy message']);
   });
@@ -2505,11 +2513,11 @@ describe('turn card', () => {
     });
     onTestFinished(() => read.mockRestore());
     const view = render(draw(ended, false));
-    const head = lineOf(view.getByText(/Fixed both/))!;
+    const head = lineOf(within(view.container).getByText(/Fixed both/))!;
     // `make build` exited 2: the line says a claim is contradicted, in the error tone, and nothing of the failed command.
     expect((await within(head).findByText('1 claim contradicted')).dataset.tone).toBe('danger');
     expect(head.textContent).not.toMatch(/make build|failed|no record/);
-    const details = openTurn(view.getByText(/Fixed both/));
+    const details = openTurn(within(view.container).getByText(/Fixed both/));
     // Its red stamp is in the details, not under the reply nor on the line.
     const stamps = within(details).getByRole('list', { name: 'Receipts' });
     expect(stamps.textContent).toContain('make build');
@@ -2525,7 +2533,7 @@ describe('turn card', () => {
     view.rerender(draw({ id: 't1', user_item_id: 'u1', started_at: at(0), state: 'working' }, true));
     expect(view.queryByRole('button', { name: /no record in this turn/ })).toBeNull();
     expect(view.queryByText(/contradicted/)).toBeNull();
-    expect(lineOf(view.getByText(/Fixed both/))).toBeNull();
+    expect(lineOf(within(view.container).getByText(/Fixed both/))).toBeNull();
   });
 
   test.each([
@@ -2594,7 +2602,7 @@ describe('turn card', () => {
       expect(view.getByText('secret-a.go').tagName).toBe('CODE');
       expect(view.getByRole('link', { name: 'the guide' }).getAttribute('href')).toBe('https://example.com/guide');
       expect(view.getByText('Two things are left:')).toBeTruthy();
-      expect(view.getByText('Fixed both.').closest('details')).toBeNull();
+      expect(within(view.container).getByText('Fixed both.').closest('details')).toBeNull();
       const [line] = turnLines();
       expect(line.dataset.open).toBe('false');
       fireEvent.click(openerOf(line));
@@ -2648,13 +2656,13 @@ describe('turn card', () => {
         workdir="/w"
       />,
     );
-    const head = lineOf(view.getByText('Fixed both.'))!;
+    const head = lineOf(within(view.container).getByText('Fixed both.'))!;
     // The line has the time alone, the wait left out: two one-second edits, less the second the turn waited.
     expect(head.textContent).not.toMatch(/waited|Took/);
     // Nothing opens the files here, so they are words of the line.
     expect(within(head).queryByRole('button', { name: /files/ })).toBeNull();
-    expect(shownText(head)).toBe('8s2 files');
-    const details = openTurn(view.getByText('Fixed both.'));
+    expect(shownText(head)).toBe('8s 2 files');
+    const details = openTurn(within(view.container).getByText('Fixed both.'));
     expect(details.textContent).toMatch(/Model 4s · local 1s · waiting on you 1s · ended /);
     // What it changed is in its steps.
     expect(stepCalled('Edited 2 files secret-a.go, secret-b.go')).toBeTruthy();
@@ -2724,7 +2732,7 @@ describe('turn card', () => {
       />,
     );
     const [line] = turnLines();
-    expect(shownText(line)).toBe('2sNo reply');
+    expect(shownText(line)).toBe('2s No reply');
     expect(line.textContent).not.toMatch(/failed|boom/);
     openDetails(view.container);
     expect(countsOf()).toBe('1 step, 1 failed');

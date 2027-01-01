@@ -13,6 +13,7 @@ import {
   openDetails,
   openerOf,
   resultOf,
+  shownText,
   stepsIn,
   talked,
   titleOf,
@@ -76,7 +77,7 @@ const show = (...given: Parameters<typeof page>) => {
 /** The lines of the conversation: one for each message of the owner. */
 const lines = () => [...document.querySelectorAll('.nd-talk-turn')].map(endWords);
 /** What the agent says in the conversation. */
-const texts = () => [...document.querySelectorAll('.nd-talk-words')].map((el) => el.textContent);
+const texts = () => [...document.querySelectorAll('.nd-talk-words')].map(shownText);
 /** What a line opens stands before its steps: the sum of several turns, before each of them. */
 const waybills = () => screen.getAllByLabelText("This turn's waybill");
 
@@ -379,9 +380,9 @@ test('a question of another thread and its answer are only in the details, and c
   const timing = turn('q', 100, 118, peer('t-docs', 'Write the preview docs'));
   const { redraw } = show(asked, [timing]);
   expect(texts()).toEqual([]);
-  expect(lines()).toEqual(['Answered Write the preview docs · 18s']);
+  expect(lines()).toEqual(['Answered Write the preview docs 18s']);
   // The button's name has all of it.
-  expect(screen.getByRole('button', { name: 'Answered Write the preview docs · 18s' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Answered Write the preview docs 18s' })).toBeTruthy();
   // Beside an answer for the owner it is one of the threads.
   redraw(
     [user('u', 0), said('a', 5), ...asked, user('w', 200), said('b', 205)],
@@ -451,10 +452,10 @@ test("the files of a turn on another page, and of a turn without an answer, are 
     turn('x', 200, 210, { ...finished('t1', 'Notes'), ...changes(1, 1) }),
   ];
   const { redraw } = show(items, timings);
-  expect(lines()).toEqual(['30s · Notes finished · 4 files+13']);
+  expect(lines()).toEqual(['30s · Notes finished · 4 files +13']);
   // Of the turns on another page only the record is here.
   redraw(items.slice(5), timings);
-  expect(lines()).toEqual(['30s · Notes finished · 4 files+13']);
+  expect(lines()).toEqual(['30s · Notes finished · 4 files +13']);
 });
 
 test('a prompt of UAM is no message of the owner while its note is still to come', () => {
@@ -736,7 +737,7 @@ test.each(['t4', 't5', 't14', 't20'])('each word of the end of a turn is there o
 test('the line of an ended turn is a button that opens its steps and closes them', () => {
   const items = [user('u', 0), call('c', 1), said('a', 9)];
   show(items, [turn('u', 0, 10)]);
-  const line = screen.getByRole('button', { name: '10s' });
+  const line = screen.getByRole('button', { name: /^10s\s*, details of this turn$/ });
   expect(stepsIn()).toHaveLength(0);
   fireEvent.click(line);
   expect(line.getAttribute('aria-expanded')).toBe('true');
