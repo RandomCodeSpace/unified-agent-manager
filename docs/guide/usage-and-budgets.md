@@ -231,7 +231,8 @@ stays open, and else once a day. The page shows the last totals at once, and
 minutes, because your Threads go first.
 
 **The cost is an estimate, not a bill.** It uses the prices of today, also for the
-past. Models without a price are missing from it. Set them in **Settings →
+past. A model without a price shows a dash, and the total says **partial**. Without any
+price, the page shows no costs. Set the prices in **Settings →
 Models**, with the price at the end of a model's row, in USD for one million tokens. An empty cache price
 means the input price. Enter 0 if it is free. The bill of your provider is what
 counts.

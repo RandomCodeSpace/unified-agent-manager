@@ -194,7 +194,7 @@ describe('Usage page', () => {
     await user.click(button);
     const page = within(await screen.findByRole('region', { name: 'Usage' }));
     const list = within(await table());
-    expect(summary().getByText('$1.87')).toBeTruthy();
+    expect(summary().getByText('$1.87 (partial)')).toBeTruthy();
     expect(await screen.findByText(/cache saved about \$2.51/)).toBeTruthy();
     for (const label of ['Input', 'Output', 'Cache read', 'Cache written'])
       expect(list.getByRole('columnheader', { name: label })).toBeTruthy();
@@ -202,7 +202,9 @@ describe('Usage page', () => {
     const model = row(/sonnet/i);
     for (const count of ['90K', '42K', '980K', '180K']) expect(model.getByText(count)).toBeTruthy();
     expect(model.getByTitle('980,000 tokens')).toBeTruthy();
-    expect(list.getByText(/No price/)).toBeTruthy();
+    // A model without a price says so with a dash, and the page asks for none.
+    expect(row(/luna/).getAllByRole('cell').at(-1)!.textContent).toBe('—');
+    expect(page.queryByText(/No price|no complete price|unavailable/)).toBeNull();
     expect(list.queryByText('copilot', { exact: true })).toBeNull();
     for (const period of ['7 days', '30 days', 'Lifetime']) {
       await user.click(page.getByRole('radio', { name: period, exact: true }));
@@ -232,7 +234,7 @@ describe('Usage page', () => {
     await user.click(nav.getByRole('button', { name: /^Usage/ }));
     const page = within(await screen.findByRole('region', { name: 'Usage' }));
     await page.findByRole('table', { name: 'Model usage' });
-    expect(summary().getByText('$1.87')).toBeTruthy();
+    expect(summary().getByText('$1.87 (partial)')).toBeTruthy();
   });
 
   test('shows loading, failure with retry, and an honest empty period', async () => {
@@ -273,9 +275,7 @@ describe('Usage page', () => {
     const nav = await sidebar();
     await user.click(nav.getByRole('button', { name: /^Usage/ }));
     const page = within(await screen.findByRole('region', { name: 'Usage' }));
-    const notice = await page.findByText(/1 model has no complete price/);
-    expect(notice.closest('.sr-only')).toBeNull();
-    const addPrices = page.getByRole('link', { name: 'Token prices' });
+    const addPrices = await page.findByRole('link', { name: 'Token prices' });
     expect(addPrices.getAttribute('href')).toBe('#settings/models');
     await user.click(addPrices);
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Usage' })).toBeNull());
@@ -314,10 +314,10 @@ describe('Usage page', () => {
     await user.click(screen.getByRole('button', { name: /^Usage/ }));
     await table();
     const text = await explanation(user);
-    for (const words of ['time of the server', 'reads only', 'no records without prices', 'Your bill can differ'])
+    for (const words of ['time of the server', 'reads only', 'leaves out what has no price', 'Your bill can differ'])
       expect(text).toContain(words);
     const facts = screen.getByText(/The cache saved about/);
-    expect(facts.textContent).toMatch(/^1 model has no complete price\./);
+    expect(facts.textContent).toMatch(/^The cache saved about/);
     expect(within(facts).getByRole('link', { name: 'Token prices' })).toBeTruthy();
   });
 
@@ -338,9 +338,10 @@ describe('Usage page', () => {
     const list = within(await table());
     expect(list.queryByText('crush', { exact: true })).toBeNull();
     expect(list.getByText('Unspecified model')).toBeTruthy();
-    expect(list.getByText(/\$2.50 \(partial\)/)).toBeTruthy();
-    expect(screen.getByText(/Cache saving unavailable/)).toBeTruthy();
-    expect(summary().getByText('$2.50')).toBeTruthy();
+    // The row and the total say that a part is missing.
+    expect(list.getAllByText('$2.50 (partial)')).toHaveLength(2);
+    expect(screen.queryByText(/[Cc]ache saving|cache saved/)).toBeNull();
+    expect(summary().getByText('$2.50 (partial)')).toBeTruthy();
     expect(screen.queryByText('No models recorded for this period.')).toBeNull();
     expect(screen.getByRole('status').textContent).toBe(`Updated ${timeAgo(report.collection.updated_at!)}`);
     const text = await explanation(user);
@@ -350,7 +351,6 @@ describe('Usage page', () => {
   });
 
   test.each([
-    [null, '—'],
     [0, '$0.00'],
     [0.001, '<$0.01'],
     [0.01, '$0.01'],
@@ -375,11 +375,26 @@ describe('Usage page', () => {
       const costCell = row(/claude-sonnet-5/)
         .getAllByRole('cell')
         .at(-1)!;
-      expect(costCell.textContent).toContain(cost === null ? 'No price' : expected + ' (partial)');
-      expect(summary().getByText(expected)).toBeTruthy();
-      expect(screen.getByText(/no complete price/)).toBeTruthy();
+      expect(costCell.textContent).toBe(expected + ' (partial)');
+      expect(summary().getByText(expected + ' (partial)')).toBeTruthy();
     },
   );
+
+  test('says nothing of costs when no model has a price', async () => {
+    const report = tokenUsageFixture();
+    const model = { ...report.periods.today.models[0], cost_usd: null, cost_partial: true };
+    report.periods.today = { models: [model], total: model, cost_usd: null, unpriced_models: 1 };
+    vi.spyOn(api, 'tokenUsage').mockResolvedValue(report);
+    const user = withMouse(userEvent.setup());
+    render(<UsageView />);
+    await user.click(screen.getByRole('button', { name: /^Usage/ }));
+    const list = within(await table());
+    expect(row(/claude-sonnet-5/).getByText('90K')).toBeTruthy();
+    expect(list.queryByRole('columnheader', { name: 'Estimated cost' })).toBeNull();
+    expect(screen.queryByText(/\$|[Cc]ost|[Cc]ache sav|price(?!s)/)).toBeNull();
+    // The prices are one press away.
+    expect(screen.getByRole('link', { name: 'Token prices' })).toBeTruthy();
+  });
 
   test('uses compact counts throughout billion-scale model rows, including the source discrepancy', async () => {
     const report = tokenUsageFixture();
@@ -529,8 +544,8 @@ describe('Usage page', () => {
     render(<UsageView />);
     await user.click(screen.getByRole('button', { name: /^Usage/ }));
     await table();
-    expect(await screen.findByText(/Cache saving unavailable. Prices could not be read/)).toBeTruthy();
-    expect(summary().getByText('$1.87')).toBeTruthy();
+    expect(await screen.findByText(/^Prices could not be read/)).toBeTruthy();
+    expect(summary().getByText('$1.87 (partial)')).toBeTruthy();
     expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.getByRole('button', { name: 'Retry prices' })).toBeTruthy();
   });
@@ -553,11 +568,11 @@ describe('Usage page', () => {
     render(<UsageView />);
     await user.click(screen.getByRole('button', { name: /^Usage/ }));
     await table();
-    expect(screen.getByText(/Reading prices/)).toBeTruthy();
+    expect(screen.queryByText(/cache saved/)).toBeNull();
     refresh();
     await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(summary().getByText('9.2M')).toBeTruthy());
-    expect(summary().getByText('$13.08')).toBeTruthy();
+    expect(summary().getByText(/^\$13\.08/)).toBeTruthy();
     expect(api.tokenPrices).toHaveBeenCalledTimes(1);
   });
 

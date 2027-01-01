@@ -3,7 +3,6 @@ import type { Meta, TokenCounts } from '../api';
 import { formatCount, fullNumber } from '../lib/cost';
 import { aggregateUsageModels, cacheHitRate, splitTokens, type UsageModel } from '../lib/token-usage';
 import { ModelIcon } from './ModelIcon';
-import { Button } from './ui/button';
 
 const PARTS = [
   { key: 'input', label: 'Input' },
@@ -34,6 +33,10 @@ export function costText(value: number | null): string {
   return value > 0 && value < 0.01 ? '<$0.01' : value.toLocaleString('en-US', { style: 'currency', currency: 'USD' });
 }
 
+/** How many models lack a price for some or all of their tokens. */
+const withoutPrice = (models: readonly UsageModel[]) =>
+  models.filter((model) => model.cost_usd === null || model.cost_partial).length;
+
 function Count({ value }: Readonly<{ value: number }>) {
   return <span title={`${fullNumber(value)} tokens`}>{formatCount(value)}</span>;
 }
@@ -44,13 +47,11 @@ export function ModelRows({
   names,
   total,
   price,
-  onAddPrices,
 }: Readonly<{
   models: UsageModel[];
   names?: Names;
   total?: TokenCounts;
   price?: number | null;
-  onAddPrices?: () => void;
 }>) {
   const combined = aggregateUsageModels(models, 'All models');
   const all = { ...combined, ...total, cost_usd: price === undefined ? combined.cost_usd : price };
@@ -70,6 +71,16 @@ export function ModelRows({
     cell: (m) => <Count value={value(m)} />,
     sum: <Count value={value(all)} />,
   });
+  const partly = (value: number | null, part?: boolean) =>
+    costText(value) + (part && value !== null ? ' (partial)' : '');
+  /** Only when a model has a price: a custom one can have none, and then there is nothing to say about costs. */
+  const cost: Column<UsageModel> = {
+    key: 'cost',
+    header: 'Estimated cost',
+    numeric: true,
+    cell: (m) => partly(m.cost_usd, m.cost_partial),
+    sum: partly(all.cost_usd, withoutPrice(models) > 0),
+  };
   return (
     <Table
       plain
@@ -132,31 +143,7 @@ export function ModelRows({
         count('Cache read', 'read', (m) => m.cache_read, 3),
         count('Cache written', 'write', (m) => m.cache_write, 3),
         { key: 'hit', header: 'From cache', numeric: true, cell: cacheHitText, sum: cacheHitText(all) },
-        {
-          key: 'cost',
-          header: 'Estimated cost',
-          numeric: true,
-          cell: (m) => (
-            <>
-              {m.cost_usd === null ? 'No price' : costText(m.cost_usd)}
-              {m.cost_partial && m.cost_usd !== null && ' (partial)'}
-              {(m.cost_usd === null || m.cost_partial) && onAddPrices && (
-                <>
-                  {' '}
-                  <Button
-                    size="xs"
-                    variant="link"
-                    aria-label={`Add prices for ${modelName(m, names)}`}
-                    onClick={onAddPrices}
-                  >
-                    Add
-                  </Button>
-                </>
-              )}
-            </>
-          ),
-          sum: costText(all.cost_usd),
-        },
+        ...(all.cost_usd === null ? [] : [cost]),
       ]}
       empty="No models recorded for this period."
     />

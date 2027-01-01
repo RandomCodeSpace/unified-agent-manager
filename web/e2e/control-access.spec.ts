@@ -256,14 +256,14 @@ test.describe('to a finger', () => {
           name: id,
           prompt: 'count another model',
         });
-      // No price for the mock's model, so the page and its row offer to add one.
+      // No price for the mock's model, so the page says nothing of costs, and only leads to the prices.
       await list.getByRole('button', { name: /^Usage/ }).tap();
       const usage = page.getByRole('region', { name: 'Usage' });
       await expect(usage.getByRole('link', { name: 'token prices' })).toBeVisible();
       for (const id of pair) {
         await expect(usage.getByRole('img', { name: new RegExp(`^${id} token split: `) })).toBeVisible();
-        await expect(usage.getByRole('button', { name: new RegExp(`^Add prices for .*${id}`) })).toBeVisible();
       }
+      await expect(usage.getByRole('columnheader', { name: 'Estimated cost' })).toHaveCount(0);
       await accessible(page, usage);
     } finally {
       await restore();

@@ -42,10 +42,6 @@ interface Reading {
 }
 const UNREAD: Reading = { report: null, error: null, prices: null, priceError: false };
 
-/** How many models lack a price for some or all of their tokens. */
-const withoutPrice = (models: ReturnType<typeof groupUsageModels>) =>
-  models.filter((model) => model.cost_usd === null || model.cost_partial).length;
-
 /** Reads the recorded usage and prices while the page is open, every 15 seconds. */
 function UsageReader({
   client,
@@ -121,7 +117,6 @@ export function UsagePanel({
   const shown = report?.periods[period];
   const models = groupUsageModels(shown?.models ?? []);
   const saved = estimateCacheSaving(shown?.models ?? [], prices);
-  const unpriced = Math.max(withoutPrice(models), shown?.unpriced_models ?? 0);
   const since = report && new Date(report.since).toLocaleDateString(undefined, { dateStyle: 'long' });
   const collection = report?.collection;
   const when =
@@ -170,9 +165,9 @@ export function UsagePanel({
               <h2 className="text-title">Tokens {(!error || report) && when}</h2>
               {shown && (
                 <InfoTip label="tokens and costs">
-                  Costs use the token prices of Settings, Models, or amounts that the tools reported. Your bill can
-                  differ. The cache rate counts reads only. The total has no records without prices, counts or a cost.
-                  UAM has counted since {since}, in the time of the server.
+                  Costs use the token prices of Settings, Models, or amounts that the tools reported, and show only when
+                  there is one. Your bill can differ. A partial cost leaves out what has no price. The cache rate counts
+                  reads only. UAM has counted since {since}, in the time of the server.
                   {collection && ` Copilot outside of UAM: since ${dateTime(collection.copilot_since)}.`}
                 </InfoTip>
               )}
@@ -202,25 +197,14 @@ export function UsagePanel({
           {!shown && !error && <p role="status">Loading usage…</p>}
           {shown && (
             <>
-              <ModelRows
-                models={models}
-                names={modelNames(meta)}
-                total={shown.total}
-                price={shown.cost_usd}
-                onAddPrices={onAddPrices}
-              />
+              <ModelRows models={models} names={modelNames(meta)} total={shown.total} price={shown.cost_usd} />
               <p className="mt-4 text-caption text-muted [overflow-wrap:anywhere]">
-                {unpriced > 0 && `${unpriced} ${unpriced === 1 ? 'model has' : 'models have'} no complete price. `}
-                {shown.cost_usd === null && 'Cost unavailable. '}
                 {priceError
-                  ? 'Cache saving unavailable. Prices could not be read. '
-                  : !prices
-                    ? 'Reading prices… '
-                    : saved.saving === null
-                      ? 'Cache saving unavailable. '
-                      : saved.saving < 0
-                        ? `The cache cost about ${costText(-saved.saving)} extra. `
-                        : `The cache saved about ${costText(saved.saving)}. `}
+                  ? 'Prices could not be read. '
+                  : !!saved.saving &&
+                    (saved.saving < 0
+                      ? `The cache cost about ${costText(-saved.saving)} extra. `
+                      : `The cache saved about ${costText(saved.saving)}. `)}
                 {collection && COLLECTION_STATUS[collection.status] && `${COLLECTION_STATUS[collection.status]} `}
                 {collection?.updated_at && (
                   <>
