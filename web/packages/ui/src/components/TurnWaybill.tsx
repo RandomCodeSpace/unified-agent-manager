@@ -25,7 +25,7 @@ function lines(timing: TurnTiming, meta: Meta | null): { label: string; value: R
         {formatCredits(credits)} AI credits
         {premium > 0 && (
           // Copilot counts premium requests per prompt, not per call, so this sum is not that count.
-          <span title="Each model call's premium multiplier, added up. Tools > Usage shows the premium request count.">
+          <span title="Each model call's premium multiplier, added up. Context and usage shows the premium request cost.">
             {' '}
             · premium multiplier sum {formatCount(premium)}
           </span>

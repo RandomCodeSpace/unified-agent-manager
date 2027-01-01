@@ -132,8 +132,8 @@ test("a page heading of its own is `title` in a view's bar and `heading` in the 
     if (/<header className="[^"]*h-header/.test(text)) headers.push(file);
   }
   assert.deepEqual(sizes, []);
-  // `ViewBar` is the shared bar (Nodaic's `EdgeBar` with a header in it).
-  assert.deepEqual(headers, ['components/ui/viewBar.tsx']);
+  // The bar is Nodaic's: no file draws one of its own.
+  assert.deepEqual(headers, []);
 });
 
 /** The hue of `#rrggbb` in degrees. */
@@ -164,9 +164,8 @@ const over = (fill, ground) => {
   return [r, g, b].map((v, i) => v * a + rgba(ground)[i] * (1 - a));
 };
 
-/** The words of UAM, and the tones that a project's name has on a thread row. */
+/** The words of UAM. */
 const WORDS = ['ink', 'muted', 'accent', 'activity', 'attention', 'success', 'warning', 'error'];
-const badges = Object.keys(light).filter((k) => k.startsWith('badge-'));
 /** The surfaces of Nodaic that hold them. The colours of its own parts are tested there. */
 const SURFACES = ['rail', 'canvas', 'panel', 'raised', 'float', 'well', 'bubble', 'highlight', 'row-selected'];
 
@@ -176,11 +175,7 @@ for (const { name, look, scheme, tokens } of palettes) {
     const low = [];
     for (const surface of SURFACES) {
       const ground = over(nodaic[`nd-${surface}`], nodaic['nd-canvas']);
-      const pairs = [
-        ...[...WORDS, ...(surface === 'well' ? [] : badges)].map((word) => [word, 4.5]),
-        ['faint', 3],
-        ['focus', 3],
-      ];
+      const pairs = [...WORDS.map((word) => [word, 4.5]), ['faint', 3], ['focus', 3]];
       for (const [word, min] of pairs) {
         const ratio = contrast(tokens[word], ground);
         if (ratio < min) low.push(`${word} on ${surface}: ${ratio.toFixed(2)} < ${min}`);
@@ -191,8 +186,9 @@ for (const { name, look, scheme, tokens } of palettes) {
 }
 
 test('Paper is warm paper in light and warm charcoal in dark, and running work has a colour of its own in each look', () => {
-  assert.deepEqual([light.canvas, light.float, light.rail], ['#f3f1ec', '#fcfbf8', '#eae7e0']);
-  assert.deepEqual([dark.canvas, dark.float, dark.rail], ['#1c1a17', '#2b2822', '#151411']);
+  const float = (night) => tokensOf('paper', night)['nd-float'];
+  assert.deepEqual([light.canvas, float(false), light.rail], ['#f3f1ec', '#fcfbf8', '#eae7e0']);
+  assert.deepEqual([dark.canvas, float(true), dark.rail], ['#1c1a17', '#2b2822', '#151411']);
   // Teal is only for running work, blue for links and actions, orange for what waits on the owner (owner, 2026-12-31).
   for (const { name, tokens } of palettes) {
     const apart = Math.abs(hue(tokens.activity) - hue(tokens.accent));

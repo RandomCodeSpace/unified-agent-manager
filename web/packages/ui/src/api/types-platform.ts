@@ -47,12 +47,10 @@ export interface Capabilities {
   decision_model?: string;
   /** Why the decision API cannot run; absent while unknown, available, or from an older service. */
   decision_unavailable?: string;
-  /** The decision models the account offers, the default marked; absent while unknown or unavailable. */
-  decision_models?: { id: string; name: string; default?: boolean }[];
+  /** The decision models the account offers; absent while unknown or unavailable. */
+  decision_models?: { id: string; name: string }[];
   /** A chosen model can title the provider's new Tasks (#183). */
   titles: boolean;
-  /** The provider can run Utility AI jobs with host tools. */
-  host_tools?: boolean;
   import: boolean;
   /** The provider's runtime sign-in is shown and changed in Settings (`api.account`). */
   account?: boolean;
@@ -70,7 +68,6 @@ export interface Capabilities {
 export interface Media {
   images: boolean;
   pdf: boolean;
-  types?: string[];
 }
 
 export type CostTier = 'low' | 'medium' | 'high' | 'very_high';
@@ -80,7 +77,6 @@ export interface TierPrices {
   input?: number;
   output?: number;
   cache_read?: number;
-  cache_write?: number;
   /** The tier's prompt budget; the long-context prices apply past it. */
   max_prompt_tokens?: number;
 }
@@ -124,8 +120,6 @@ export interface ContextUsage {
   limit: number;
   prompt?: number;
   cached?: number;
-  /** When the prompt cache the latest main-agent call left expires; absent when that is not known. */
-  cache_expires_at?: string;
 }
 
 /** Native occupied counts and capacity; buffer overlaps the output and compaction reservations. */
@@ -136,17 +130,12 @@ export interface ContextInfo {
   prompt_token_limit: number;
   compaction_threshold: number;
   buffer_tokens: number;
-  system_tokens: number;
-  conversation_tokens: number;
-  tool_definition_tokens: number;
-  mcp_tools_tokens: number;
 }
 
 export interface ContextAttribution extends Pick<
   ContextInfo,
   'model' | 'total_tokens' | 'limit' | 'prompt_token_limit' | 'compaction_threshold' | 'buffer_tokens'
 > {
-  model_source: string;
   compactions: number;
   categories: {
     system_prompt: number;
@@ -155,7 +144,6 @@ export interface ContextAttribution extends Pick<
     mcp_tools: number;
     messages: number;
     free_space: number;
-    buffer: number;
   };
   /** A parent's count includes its children; entries are not additive totals. */
   entries: { id: string; kind: string; label: string; parent_id?: string; tokens: number }[];
@@ -164,7 +152,6 @@ export interface ContextAttribution extends Pick<
 
 /** The largest messages in context, most expensive first; ids are stable only within one read. */
 export interface ContextHeaviest {
-  total_tokens: number;
   messages: { id: string; role: string; label: string; tokens: number }[];
 }
 
@@ -236,7 +223,6 @@ export interface Aside {
 export type TokenPeriodKey = 'today' | '7d' | '30d' | 'lifetime';
 /** Transient native snapshot: model and agent projections overlap and are never added. */
 export interface TaskUsageMetrics {
-  started_at: string;
   current_model?: string;
   user_requests: number;
   premium_request_cost: number;
@@ -297,7 +283,6 @@ export interface UsageMetricAgent {
 
 export interface TokenUsageReport {
   since: string;
-  today: string;
   collection?: {
     status: 'starting' | 'ready' | 'partial' | 'unavailable';
     updated_at?: string;
@@ -331,7 +316,6 @@ export interface AccountUsage {
   quotas: Quota[];
   /** The latest read failed; the quotas are the previous ones. */
   stale: boolean;
-  updated_at?: string;
 }
 
 /** A command the Task can run from the composer (`/name`). */
@@ -349,7 +333,7 @@ export interface Command {
 
 export type CommandResult =
   | { kind: 'text'; text: string; markdown?: boolean; prefill_input?: string }
-  | { kind: 'select'; title: string; command: string; options: { name: string; description: string; group?: string }[] }
+  | { kind: 'select'; title: string; command: string; options: { name: string; description: string }[] }
   | { kind: 'action'; action: 'model' | 'permissions' | 'context' | 'usage' | 'rename' }
   | { kind: 'completed'; text?: string };
 
@@ -359,7 +343,6 @@ export interface ExecutionState {
   /** Client only: `known` is false because this page lost its connection, not because the service lost the mode. */
   disconnected?: boolean;
   objective?: {
-    id: number;
     objective: string;
     status: 'active' | 'paused' | 'completed';
     turn_count: number;
@@ -462,7 +445,7 @@ export interface ProviderAccount {
   /** GitHub's reason for refusing the sign-in the runtime still reports (revoked or expired); absent while accepted. */
   rejected?: string;
   /** The one account this server is linked to; absent until the first sign-in links one. */
-  linked?: { login: string; host?: string; linked_at: string };
+  linked?: { login: string; host?: string };
 }
 
 /**
@@ -659,7 +642,6 @@ export interface RemovedWorktree {
   /** The branch was removed too: its work was merged into the default branch. */
   branch_removed?: boolean;
   project_id?: string;
-  task_id?: string;
   thread?: string;
   size_bytes?: number;
   at: string;
@@ -673,7 +655,6 @@ export interface BackupItem {
   size: number;
   made_at: string;
   secrets: 'none' | 'encrypted';
-  usage_detail: boolean;
 }
 
 /**
@@ -722,16 +703,8 @@ export interface BackupProject {
 
 /** POST /api/backups/{id}/preview: what an import of the backup would do. */
 export interface BackupPreview {
-  /** An `automatic` backup takes no remap; its `projects` is empty. */
-  kind: 'export' | 'automatic';
   manifest: {
     made_at: string;
-    uam_version: string;
-    copilot_cli_version: string;
-    machine: { home: string; config_dir: string };
-    secrets: 'none' | 'encrypted';
-    usage_detail: boolean;
-    size: number;
   };
   counts: { projects: number; threads: number; routines: number };
   versions: {
@@ -851,7 +824,6 @@ export interface ComputerChange {
 export interface ComputerCommand {
   id: string;
   at: string;
-  thread_id: string;
   /** The thread's name at that time. */
   thread: string;
   computer: string;
@@ -934,7 +906,6 @@ export interface FileGrant {
   name: string;
   mime: string;
   size: number;
-  expires_at: string;
 }
 
 /** A Task's permission policy. Routines stay Safe or Yolo. */
@@ -1158,7 +1129,6 @@ export interface UtilityCall {
   /** The server's local date, YYYY-MM-DD. */
   day: string;
   purpose: string;
-  provider?: string;
   model?: string;
   /** A title older versions made with the Task's own model after the cheapest model failed. */
   session_model?: boolean;
@@ -1172,12 +1142,6 @@ export interface UtilityCall {
   credits?: number;
   duration_ms: number;
   outcome: 'ok' | 'error' | 'skipped';
-  answer?: string;
-  valid?: boolean;
-  retry?: boolean;
-  fallback?: boolean;
-  /** A historical call exempt from the daily limit. */
-  uncounted?: boolean;
   /** Why it was skipped (`daily_limit`, `invalid_streak`, `off`) or failed. */
   reason?: string;
 }

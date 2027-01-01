@@ -24,6 +24,18 @@ describe('sending', () => {
     await waitFor(() => expect(localStorage.getItem('uam.draft.t3')).toBeNull());
   });
 
+  test('the Enter that accepts a word in an input method keeps the message in the field', async () => {
+    const { user } = await openTask('t3');
+    await fill(user, composer(), '次の文');
+    const send = vi.spyOn(api, 'prompt');
+    onTestFinished(() => send.mockRestore());
+    fireEvent.keyDown(composer(), { key: 'Enter', keyCode: 229, isComposing: false });
+    expect(send).not.toHaveBeenCalled();
+    expect(composer().value).toBe('次の文');
+    await user.keyboard('{Enter}');
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
   test('Shift+Enter adds a line instead of sending', async () => {
     const { user } = await openTask('t3');
     await user.type(composer(), 'one{Shift>}{Enter}{/Shift}two');
@@ -402,6 +414,36 @@ describe('sending', () => {
     expect(screen.getByRole('button', { name: '1 waiting', expanded: false })).toBeTruthy();
   });
 
+  test('one waiting message stays in edit until Save or Cancel edit', async () => {
+    const { user } = await openTask('t1');
+    await act(() => api.prompt('t1', 'Second', 'queued-second', 'queue'));
+    await user.click(await screen.findByRole('button', { name: '2 waiting' }));
+    await user.click(await screen.findByRole('button', { name: /^Edit waiting message: Then describe/ }));
+    const edited = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Edit waiting message' });
+    await user.type(edited, ' Briefly.');
+    const other = screen.getByRole('button', { name: 'Edit waiting message: Second' });
+    await user.click(other);
+    expect(screen.getByRole('textbox', { name: 'Edit waiting message' })).toBe(edited);
+    expect(edited.value).toMatch(/Briefly\.$/);
+    await user.click(screen.getByRole('button', { name: 'Cancel edit' }));
+    await user.click(other);
+    expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Edit waiting message' }).value).toBe('Second');
+  });
+
+  test('Clear asks again when a waiting message arrives from another window', async () => {
+    const { user } = await openTask('t1');
+    await user.click(screen.getByRole('button', { name: '1 waiting' }));
+    await user.click(await screen.findByRole('button', { name: 'Clear' }));
+    const all = await screen.findByRole('alertdialog', { name: 'Clear the waiting message?' });
+    await act(() => api.prompt('t1', 'Keep this one', 'queued-later', 'queue'));
+    await waitFor(() => expect(document.body.textContent).toContain('2 waiting'));
+    await user.click(within(all).getByRole('button', { name: 'Clear all' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(screen.getByRole('button', { name: '2 waiting' })).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Clear' }));
+    expect(await screen.findByRole('alertdialog', { name: 'Clear 2 waiting messages?' })).toBeTruthy();
+  });
+
   test('clearing the queue and cancelling one prompt are confirmed first', async () => {
     const { user } = await openTask('t1');
     await user.click(screen.getByRole('button', { name: '1 waiting' }));
@@ -591,7 +633,7 @@ describe('pickers', () => {
       const region = await screen.findByRole('group', { name: 'Output of /context' });
       expect(region.closest('aside')?.getAttribute('aria-label')).toBe('Terminal');
       expect(document.activeElement).toBe(composer());
-      expect(screen.getByText('Output of /context is in the side panel.')).toBeTruthy();
+      expect(screen.getByText('Output of /context is in Terminal.')).toBeTruthy();
       await user.keyboard('{Escape}');
       expect(screen.getByRole('group', { name: 'Output of /context' })).toBe(region);
       expect(document.activeElement).toBe(composer());

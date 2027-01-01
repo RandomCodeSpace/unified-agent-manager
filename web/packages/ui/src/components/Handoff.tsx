@@ -12,10 +12,7 @@ const FACTS_HEAD = /^## Facts\s*\n+(?:_[^\n]*_\s*\n+)?/;
  * The first message of a new Thread that continues from a handoff: a line naming the Thread it
  * comes from, the agent's handoff reply when it is loaded, then uam's facts.
  */
-export function handoffPrompt(
-  session: Pick<SessionSummary, 'name' | 'title' | 'handoff'>,
-  items: readonly Item[],
-): string {
+function handoffPrompt(session: Pick<SessionSummary, 'name' | 'title' | 'handoff'>, items: readonly Item[]): string {
   const h = session.handoff;
   if (!h) return '';
   const reply = h.reply_id ? items.find((i) => i.id === h.reply_id)?.text?.trim() : undefined;
@@ -60,7 +57,7 @@ export function HandoffCard({
             {onContinue
               ? 'Opens a draft in this Project with the handoff as its message; nothing is sent until you send it. '
               : ''}
-            To go on here, raise the budget in Tools → Usage.
+            To go on here, raise the budget in Context and usage.
           </p>
         </div>
       </Card>

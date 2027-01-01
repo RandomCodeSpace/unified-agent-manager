@@ -28,7 +28,7 @@ function seedRoutines(): Routine[] {
     at: ago(minAgo),
     trigger: 'schedule',
     outcome,
-    ended_at: outcome === 'running' ? undefined : ago(minAgo - 4),
+
     ...extra,
   });
   return [
@@ -49,7 +49,6 @@ function seedRoutines(): Routine[] {
       my_browser: false,
       max_runs_per_day: 2,
       max_minutes: 30,
-      created_at: ago(60 * 24 * 9),
       next_run: ahead(60 * 15 + 12),
       runs: [
         run('rr4', 60 * 3, 'finished', { task_id: 't4' }),
@@ -78,7 +77,6 @@ function seedRoutines(): Routine[] {
       my_browser: false,
       max_runs_per_day: 4,
       max_minutes: 20,
-      created_at: ago(60 * 24 * 2),
       runs: [],
     },
     {
@@ -97,7 +95,6 @@ function seedRoutines(): Routine[] {
       my_browser: false,
       max_runs_per_day: 1,
       max_minutes: 15,
-      created_at: ago(60 * 24),
       next_run: ahead(60 * 24 * 3),
       runs: [],
     },
@@ -126,7 +123,6 @@ export function routinesMock(projectExists: (id: string) => boolean) {
           id: nextId('r-new-'),
           project_id: project,
           provider: 'copilot',
-          created_at: new Date().toISOString(),
           next_run: input.enabled ? ahead(60) : undefined,
           runs: [],
         };
@@ -146,14 +142,12 @@ export function routinesMock(projectExists: (id: string) => boolean) {
               trigger: 'manual',
               outcome: 'skipped',
               reason: 'still running',
-              ended_at: new Date().toISOString(),
             }
           : { id: nextId('rr-'), at: new Date().toISOString(), trigger: 'manual', outcome: 'running' };
         routine.runs = [run, ...routine.runs];
         if (!running) {
           setTimeout(() => {
             run.outcome = 'finished';
-            run.ended_at = new Date().toISOString();
           }, 8000);
         }
         return json(202, routine);

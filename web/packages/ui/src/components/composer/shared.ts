@@ -1,5 +1,5 @@
 import { ArrowUp, ListEnd } from 'lucide-react';
-import { type ReactNode } from 'react';
+import { type ReactNode, type Ref } from 'react';
 import { useApi } from '../../ApiContext';
 import {
   describeError,
@@ -23,6 +23,7 @@ import {
   type ThreadPlace,
 } from '../../api';
 import { type Kind } from '../../lib/attachments';
+import type { copyDraft } from '../../lib/drafts';
 import type { OwnQuestion } from '../../lib/ownQuestion';
 import { isConstitution, splitSpecKit } from '../../lib/specKit';
 import { peerText } from '../../lib/transcript';
@@ -152,21 +153,9 @@ export const storedUpload = (
   ...(a.kind === 'image' ? { preview: api.attachmentUrl(sessionId, a.id) } : {}),
 });
 
-export interface Choice {
-  value: string;
-  label: ReactNode;
-  icon?: ReactNode;
-  description?: ReactNode;
-  /** Its values in the picker's columns (a model's prices); null for one that is not known. */
-  cells?: [string | null, string | null];
-  disabled?: boolean;
-  /** Choices with a group are listed after the others under its label, e.g. a custom model's provider. */
-  group?: string;
-}
-
 /** A new Task's first message with the settings chosen for it; attachments are the files themselves, uploaded once the Task exists. */
 export interface FirstMessage {
-  /** `budget` and `autopilot` are the draft's Tools > Usage budget and Execution mode, set at the launch. */
+  /** `budget` and `autopilot` are the draft's budget and Execution mode, set at the launch. */
   settings: TaskSettings & {
     agent?: string;
     output_style?: string;
@@ -190,6 +179,7 @@ export interface FirstMessage {
 /** A composer for a Task that does not exist yet: `send` creates it and delivers the message, and throws while nothing was created. */
 export interface NewTask {
   projectId: string;
+  moveDraft?: Ref<(to: string) => ReturnType<typeof copyDraft>>;
   /** The branch the `@` picker lists files from: a new worktree's base, whose files the Thread will hold. */
   filesBase?: string;
   /** No Project: there is no file for `@` to add. */
@@ -215,7 +205,7 @@ interface Asked {
   onAnswered: (i: Interaction) => void;
 }
 /** One whose answer has the message field to itself, or its own fields in the field's place: the draft waits meanwhile. */
-export type Answering = Asked & ({ kind: 'question'; questions: Question[] } | { kind: 'plan'; plan: PlanReview });
+type Answering = Asked & ({ kind: 'question'; questions: Question[] } | { kind: 'plan'; plan: PlanReview });
 /** A permission is answered with a button: the message field keeps the message, which can guide the turn. */
 export type Asking = Answering | (Asked & { kind: 'permission' });
 

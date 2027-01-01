@@ -15,7 +15,7 @@ import { Button } from '../ui/button';
 import { Tip } from '../ui/tooltip';
 import { UsageButton } from '../UsageButton';
 import { CONNECTION_TEXT, CONNECTION_TONE, ConnectionWords } from './connection';
-import { NewTaskButton, SettingsButton, VersionMeta, type WorkspaceActions } from './controls';
+import { NewTaskButton, SettingsButton, showOnly, VersionMeta, type WorkspaceActions } from './controls';
 import { Shelf } from './shelf';
 import { SidebarToggle } from './toggle';
 
@@ -68,7 +68,7 @@ const SHOWS = { you: 'need you', work: 'work', settle: 'can settle' } as const;
  * shows only these.
  */
 export const Tally = memo(function Tally({
-  actions: { only, onOnly, onHome },
+  actions,
   home = false,
   stays = false,
   children,
@@ -81,6 +81,7 @@ export const Tally = memo(function Tally({
   /** Something at the end of the line. */
   children?: ReactNode;
 }>) {
+  const { only, onOnly, onHome } = actions;
   const you = usePage((s) => needsYouCount(s.sessions));
   const work = usePage((s) => s.sessions.filter((one) => !readOnly(one) && isWorkingThread(one)).length);
   const settle = usePage((s) => s.sessions.filter(canSettle).length);
@@ -97,7 +98,7 @@ export const Tally = memo(function Tally({
           size="xs"
           tone="neutral"
           aria-pressed={only === which}
-          onClick={() => onOnly(only === which ? null : which)}
+          onClick={() => (only === which ? onOnly(null) : showOnly(actions, which))}
         >
           <Point tone={which === 'you' ? 'attention' : 'work'} />
           <span>
@@ -176,7 +177,7 @@ export const ListFoot = memo(function ListFoot({
             mark={<CheckCheck aria-hidden="true" className="size-3.5" />}
             chosen={only === 'settle' && 'quiet'}
             chosenAs="pressed"
-            onClick={() => onOnly(only === 'settle' ? null : 'settle')}
+            onClick={() => (only === 'settle' ? onOnly(null) : showOnly(actions, 'settle'))}
           >
             <span className="text-caption">{ready} can settle</span>
           </Row>

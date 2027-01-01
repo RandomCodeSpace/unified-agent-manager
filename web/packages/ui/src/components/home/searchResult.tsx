@@ -1,17 +1,54 @@
 // What the search of Home found, as rows: first the projects and the names of threads, then the conversations, from the
 // index of the Copilot CLI, and the settings.
-import type { RowItem, RowSection } from '@nodaic/ui';
+import type { RowButtons, RowItem, RowSection } from '@nodaic/ui';
 import { Clock, Settings as SettingsIcon } from 'lucide-react';
-import type { Meta, SearchResults, SessionSummary, Settings } from '../../api';
+import {
+  describeError,
+  type ApiClient,
+  type Meta,
+  type SearchResults,
+  type SessionSummary,
+  type Settings,
+} from '../../api';
 import { plural } from '../../lib/plural';
+import { ANSWER, OPEN } from '../../lib/rowWide';
 import { searchProjects, taskStatus } from '../../lib/tasks';
+import { openAtTurn } from '../../lib/turnTarget';
 import { projectTile } from '../common/status';
 import type { WorkspaceActions } from '../sidebar/controls';
-import { threadItem } from '../sidebar/items';
+import { rowsIn, threadItem } from '../sidebar/items';
 import type { ThreadList } from '../sidebar/useThreadList';
 import type { settingHits } from './settingHits';
 
 const PROJECT = 'project:';
+
+/** What the search of the conversations brought, or why it did not. */
+export interface Conversations {
+  data?: SearchResults;
+  error?: string;
+  waits?: boolean;
+}
+
+/** Reads the conversations that hold the words, once typing pauses. What it gives back ends it, for the next words. */
+export function readConversations(
+  api: ApiClient,
+  query: string,
+  onRead: (result: Conversations & { query: string }) => void,
+) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => {
+    api.search(query, controller.signal).then(
+      (data) => onRead({ query, data }),
+      (err: unknown) => {
+        if (!controller.signal.aborted) onRead({ query, error: describeError(err) });
+      },
+    );
+  }, 250);
+  return () => {
+    clearTimeout(timer);
+    controller.abort();
+  };
+}
 
 /** A thread whose conversation has the words: with its project and state, and the words where they stand. */
 function conversationRow(
@@ -35,6 +72,8 @@ const PROJECT_BUTTONS = [
   { value: 'routines', label: 'Routines', icon: <Clock /> },
   { value: 'settings', label: 'Settings', icon: <SettingsIcon /> },
 ] as const;
+/** In place of the buttons that answer a request, beside a row that shows other words than the request. */
+const REVIEW: RowButtons = [{ value: OPEN, label: 'Review' }];
 
 export function searchResult({
   query,
@@ -52,7 +91,7 @@ export function searchResult({
   /** The threads whose names match, and the rows of the first of them. */
   named: readonly SessionSummary[];
   threads: readonly RowSection[];
-  conversations: { data?: SearchResults; error?: string; waits?: boolean } | null;
+  conversations: Conversations | null;
   hits: typeof settingHits | undefined;
   settings: Settings;
   meta: Meta | null;
@@ -79,7 +118,8 @@ export function searchResult({
     sections.push(
       ...threads.map((section) => (section.id === 'threads' ? { ...section, count: String(named.length) } : section)),
     );
-  const listed = new Set(named.map((s) => s.id));
+  // The rows above have a parent for its child too, and not each name that matches.
+  const listed = new Set(threads.flatMap(({ rows }) => rowsIn(rows).map(({ id }) => id)));
   const byId = new Map(sessions.map((s) => [s.id, s]));
   const inScope = conversations?.data?.hits.filter((hit) => {
     const s = byId.get(hit.thread_id);
@@ -101,6 +141,8 @@ export function searchResult({
       count: String(inSettings.length),
       rows: inSettings.map(({ row }) => (columns ? row : { ...row, wide: undefined })),
     });
+  const names = new Set(named.map((s) => s.id));
+  const hitOf = (id: string) => found.find((hit) => hit.thread_id === id);
   const place = (id: string) => places.find((p) => PROJECT + p.id === id);
   let note = '';
   if (conversations?.waits) note = 'Searching conversations…';
@@ -108,14 +150,28 @@ export function searchResult({
   else if (conversations?.data && !conversations.data.available) note = conversations.data.reason ?? '';
   return {
     sections,
-    count: places.length + named.length + found.length + inSettings.length,
+    count: places.length + named.length + found.filter((hit) => !names.has(hit.thread_id)).length + inSettings.length,
     note,
-    failed: !!conversations?.error,
+    /** What it looked at. */
+    looked: `Searched: the names of ${plural(sessions.length, 'thread')}, also settled and archived ones, their conversations, ${plural(projects.length, 'project')} and the settings.`,
     waits: !!conversations?.waits,
-    hitOf: (id: string) => found.find((hit) => hit.thread_id === id),
-    settingOf: (id: string) => inSettings.find(({ row }) => row.id === id),
+    /** Asks again for what did not load. */
+    again: undefined,
     projectOf: place,
-    buttonsOf: (id: string) => place(id) && PROJECT_BUTTONS,
+    /** Whether the press was for a setting, which it then opens. A thread that it opens stands at the turn with the words. */
+    onOpen: (id: string, { onSettings }: WorkspaceActions) => {
+      const setting = inSettings.find(({ row }) => row.id === id);
+      if (setting) onSettings({ page: setting.page, setting: setting.id });
+      const hit = hitOf(id);
+      if (hit?.turn) openAtTurn(id, hit.turn, hit.snippet);
+      return !!setting;
+    },
+    /** `own`: the buttons that the row of the thread has in the list. */
+    buttonsOf: (id: string, own: RowButtons): RowButtons => {
+      if (place(id)) return PROJECT_BUTTONS;
+      const answers = Array.isArray(own) && own.some(({ value }) => value.startsWith(ANSWER));
+      return answers && hitOf(id) ? REVIEW : own;
+    },
     /** Whether the press was for a project, which it then does. */
     onButton: (value: string, id: string, { onRoutines, onEditProject }: WorkspaceActions) => {
       const project = place(id);

@@ -15,7 +15,7 @@ import { clearKept } from '../../src/lib/kept';
 import * as data from '../../src/mock/data';
 import { install } from '../../src/mock/install';
 // The app loads a Thread's code on need; read here once, it is there within a tick, as it is on an idle page.
-import { isBehind, onScreen } from './look';
+import { onScreen } from './look';
 import '../../src/components/Task';
 
 /** Draws a text as in a Thread: with the rules for its links, tables and blocks around it. */
@@ -200,13 +200,6 @@ export async function sidebar() {
     return aside;
   });
 }
-
-/** The one that is not behind a window. */
-export const inFront = (role: string, name: string | RegExp) => {
-  const [found, ...more] = screen.getAllByRole(role, { name }).filter((el) => !isBehind(el));
-  if (!found || more.length) throw new Error(`${more.length + (found ? 1 : 0)} of ${role} ${name} in front`);
-  return found;
-};
 
 /** Opens Home from the line above the list, and returns the page. */
 export async function openHome(user: User) {
@@ -449,14 +442,6 @@ export async function editProject(user: User, name: string) {
 /** The page that adds a Project. */
 export const addPage = async () => within(await screen.findByRole('region', { name: 'Add a project' }));
 
-/** Picks a radio item in a menu (radio items keep the menu open), then closes the menu with Escape. */
-export async function choose(user: User, trigger: string | RegExp, item: string | RegExp) {
-  const menu = await openMenu(user, trigger);
-  await user.click(await menu.findByRole('menuitemradio', { name: item }));
-  await user.keyboard('{Escape}');
-  await waitFor(() => expect(document.querySelector('[role="menu"]')).toBeNull());
-}
-
 /**
  * The composer's one button for the model, its effort and the permissions, as soon as it says `name`. Without a style
  * sheet each of its parts is a word of its own, so the comma would stand apart.
@@ -483,11 +468,6 @@ export async function chooseModel(user: User, name: string | RegExp) {
   await user.click(await (await openModels(user)).findByRole('option', { name }));
   await closeModels(user);
 }
-export async function choosePermission(user: User, name: string) {
-  await user.click((await openModels(user)).getByRole('radio', { name }));
-  await closeModels(user);
-}
-
 /** Focuses a field and pastes plain text into it when individual keystrokes are not under test. */
 export async function fill(user: User, el: HTMLElement, text: string) {
   await user.click(el);

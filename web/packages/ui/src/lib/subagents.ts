@@ -102,7 +102,7 @@ export function mergeOutline(
 }
 
 /** One reply: from a user message (steers stay in it) to the next. */
-export interface Reply {
+interface Reply {
   /** The user message's id; "start" before the first one. */
   key: string;
   /** When that message was sent. */

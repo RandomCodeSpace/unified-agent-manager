@@ -13,9 +13,7 @@ import {
   Workflow,
   CircleCheck,
   Clock,
-  CornerDownLeft,
   ExternalLink,
-  Eye,
   Hourglass,
   MessageCircleQuestion,
   Pause,
@@ -27,13 +25,12 @@ import {
   type LucideProps,
 } from 'lucide-react';
 import { Suspense, useEffect, useState, type ComponentType, type ReactElement, type ReactNode } from 'react';
-import { taskName, type Badge, type BadgeColor, type Project, type SessionSummary } from '../../api';
+import { taskName, type Badge, type BadgeColor, type SessionSummary } from '../../api';
 import { cn } from '../../lib/cn';
 import { COMPACT_FROM, formatCount, fullNumber } from '../../lib/cost';
 import { lazyAgain } from '../../lib/lazyAgain';
 import type { ShownState } from '../../lib/tasks';
 import { VisualBoundary } from '../VisualBoundary';
-import type { BlockTone } from '../ui/blocks';
 import { useSettings, useStreamLost } from './primitives';
 import { uamText } from '../ui/uam';
 
@@ -53,7 +50,7 @@ export const STATE_LABELS: Record<ShownState, string> = {
 
 export type Tone = 'accent' | 'attention' | 'success' | 'error' | 'warning' | 'muted' | 'faint';
 
-export const TONE_TEXT: Record<Tone, string> = {
+const TONE_TEXT: Record<Tone, string> = {
   accent: 'text-activity',
   attention: 'text-attention',
   success: 'text-success',
@@ -65,7 +62,7 @@ export const TONE_TEXT: Record<Tone, string> = {
 };
 
 /** The names of Nodaic for UAM's tones. */
-export const NODAIC_TONE: Record<Tone, NodaicTone> = {
+const NODAIC_TONE: Record<Tone, NodaicTone> = {
   accent: 'work',
   attention: 'attention',
   success: 'success',
@@ -130,24 +127,18 @@ export function StateGlyph({ status }: Readonly<{ status: StatusWord }>) {
   return <Icon aria-hidden="true" className={cn('size-3.5 shrink-0', GLYPH_TONE[tone])} />;
 }
 
-/** The state label of a Thread row and of the Thread header. An unread Finished keeps the word and takes its own glyph and `ink`. */
+/** The state label of a Thread row and of the Thread header. */
 export function StateLabel({
   status,
-  unread = false,
   bare = false,
   text = status,
-  plain = false,
-  short,
   icon,
   title,
   tint,
   className,
 }: Readonly<{
   status: StatusWord;
-  unread?: boolean;
   /** The glyph alone, the word for screen readers (the phone's Thread header). */ bare?: boolean;
-  /** Coloured text without the tag's fill (the Thread row). */ plain?: boolean;
-  /** A shorter word to show; `text` is what a screen reader says. */ short?: string;
   /** The word in place of the state's ("Stopped: credit limit"). */ text?: string;
   /** The glyph in place of the state's; false for none. */ icon?: ReactNode;
   title?: string;
@@ -155,22 +146,14 @@ export function StateLabel({
   className?: string;
 }>) {
   const { icon: Icon, tone, rung } = STATUS_MARKS[status];
-  const fresh = unread && status === 'Finished';
-  const glyph =
-    icon ??
-    (fresh ? (
-      <Eye aria-hidden="true" className="size-3.5 shrink-0 text-badge-teal" />
-    ) : (
-      <Icon aria-hidden="true" className={cn('size-3.5 shrink-0', GLYPH_TONE[tone])} />
-    ));
+  const glyph = icon ?? <Icon aria-hidden="true" className={cn('size-3.5 shrink-0', GLYPH_TONE[tone])} />;
   const words = (
     <>
       {glyph && <span className="flex shrink-0">{glyph}</span>}
-      {short && !bare && <span aria-hidden="true">{short}</span>}
-      {bare || short ? <span className="sr-only">{text}</span> : text}
+      {bare ? <span className="sr-only">{text}</span> : text}
     </>
   );
-  if (rung === 'now' && !bare && !plain) {
+  if (rung === 'now' && !bare) {
     // -my-0.5: the tag takes a text line's room.
     return (
       <Tag tone="attention" title={title} data-rung={rung} className={cn('-my-0.5', className)}>
@@ -182,8 +165,7 @@ export function StateLabel({
     <Text
       as="span"
       size="s"
-      tone={fresh ? undefined : (tint ?? NODAIC_TONE[tone])}
-      strong={fresh || (plain && 'medium')}
+      tone={tint ?? NODAIC_TONE[tone]}
       title={title}
       data-rung={rung}
       className={cn('flex shrink-0 items-center gap-1 whitespace-nowrap', className)}
@@ -194,7 +176,7 @@ export function StateLabel({
 }
 
 /** The data colour of Nodaic for each colour of a badge. */
-export const BADGE_SERIES = {
+const BADGE_SERIES = {
   red: 8,
   orange: 2,
   amber: 4,
@@ -206,20 +188,6 @@ export const BADGE_SERIES = {
   violet: 1,
   pink: 6,
 } as const satisfies Record<BadgeColor, TileProps['series']>;
-
-/** A badge tone as text: a Project's name on its Thread row, a subagent's name in its identity tone. */
-export const BADGE_TEXT: Record<BadgeColor, string> = {
-  red: 'text-badge-red',
-  orange: 'text-badge-orange',
-  amber: 'text-badge-amber',
-  lime: 'text-badge-lime',
-  green: 'text-badge-green',
-  teal: 'text-badge-teal',
-  cyan: 'text-badge-cyan',
-  blue: 'text-badge-blue',
-  violet: 'text-badge-blue',
-  pink: 'text-badge-pink',
-};
 
 type ProjectGlyph = ComponentType<Pick<LucideProps, 'strokeWidth'>>;
 
@@ -344,38 +312,9 @@ export function projectTile(badge: Badge): Pick<TileProps, 'src' | 'series'> & {
   };
 }
 
-/** What a Project's badge draws (ProjectBadge): its picture, else its symbol, chosen or not, in its colour. */
-function badgeLook(badge: Badge): string {
-  if (badge.image && !badge.pinned) return badge.image.url;
-  return `${projectIcon(badge)[0]} ${BADGE_SERIES[badge.color]}`;
-}
-
-/** The Projects a badge alone does not name: those whose badge looks the same as another's in `projects`. */
-export function unclearBadges(projects: Iterable<Project>): ReadonlySet<string> {
-  const byLook = new Map<string, Set<string>>();
-  for (const { id, badge } of projects) {
-    const look = badgeLook(badge);
-    byLook.set(look, (byLook.get(look) ?? new Set<string>()).add(id));
-  }
-  return new Set([...byLook.values()].flatMap((ids) => (ids.size > 1 ? [...ids] : [])));
-}
-
-export const DOT_TONE: Record<BlockTone, Tone> = {
-  success: 'success',
-  accent: 'accent',
-  warning: 'warning',
-  error: 'error',
-  attention: 'attention',
-  none: 'muted',
-};
-
 /** A tiny dot in a tone; used for connection status and unread marks. */
 export function Dot({ tone, className }: Readonly<{ tone: Tone; className?: string }>) {
   return <NodaicDot tone={NODAIC_TONE[tone]} className={className} />;
-}
-
-export function SubagentIdleIcon({ className }: Readonly<{ className?: string }>) {
-  return <CornerDownLeft aria-hidden="true" className={cn('size-3.5', className)} />;
 }
 
 /** Display name: name, else title, else a placeholder that says whether the server is making a title. */
@@ -386,17 +325,6 @@ export function TaskTitle({ session, className }: Readonly<{ session: SessionSum
     <span className={cn('text-muted', className)}>{session.title_pending ? 'Waiting for a title…' : 'New thread'}</span>
   );
 }
-
-/** Visually hidden separator so adjacent labels do not run together in accessible names. */
-export function Sep() {
-  return <span className="sr-only">, </span>;
-}
-
-/**
- * Parts two words of a control's name that a margin parts on screen: a plain space would move the second one. Between
- * flex items a plain space draws nothing.
- */
-export const WordGap = () => <span className="sr-only"> </span>;
 
 /** A token, credit or other count in the one format (`formatCount`, or `format`); once compacted, its exact value is the title. */
 export function Num({ value, format = formatCount }: Readonly<{ value: number; format?: (n: number) => string }>) {
@@ -428,7 +356,7 @@ export function GitLabMark({ className }: Readonly<{ className?: string }>) {
 }
 
 /** GitHub's mark (Tabler `brand-github`, MIT), drawn like GitLabMark. */
-export function GitHubMark({ className }: Readonly<{ className?: string }>) {
+function GitHubMark({ className }: Readonly<{ className?: string }>) {
   return (
     <svg
       aria-hidden="true"

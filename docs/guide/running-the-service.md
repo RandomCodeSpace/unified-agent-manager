@@ -144,9 +144,9 @@ Work continues when you close the browser or the SSH tunnel. Open the same addre
 again to continue. The page shows the Thread that this browser showed last, and
 sends nothing by itself.
 
-When the connection is lost, a line at the top says so, and the page connects again
-by itself. If the page stays behind, look for a proxy that holds back the data. See
-[[#Same-host HTTPS reverse proxy]].
+When the connection is lost, a line above the message field (or at the foot of the page)
+says so, and the page connects again by itself. If the page stays behind, look for a proxy
+that holds back the data. See [[#Same-host HTTPS reverse proxy]].
 
 One sign-in can have about 30 pages open. Over plain HTTP, a proxy that blocks
 WebSockets can make this number much smaller.
@@ -158,7 +158,7 @@ minutes.
 
 | Free space | What happens |
 |---|---|
-| Less than 10% and less than 10 GB | A line above the message field, and at the top of the start page, tells how much is left and what needs it. **Remove old worktrees** opens **Settings → Projects and worktrees**. |
+| Less than 10% and less than 10 GB | A line above the message field, and at the foot of Home, tells how much is left and what needs it. **Remove old worktrees** opens **Settings → Projects and worktrees**, and **Open Health** opens **Settings → Health**. |
 | Less than 100 MB | The line is red. You get one [[#Notifications|notification]], if no page of UAM is open on a screen of yours. The [[#Alerts to a web address|web address for alerts]] gets one also while a page is open. |
 
 There is no second notice until the disk has space again. UAM does not stop anything by
@@ -279,9 +279,6 @@ in **Settings → Conversation → Resume interrupted turns** for which Threads:
 | **Never** | None |
 | **In Allow all** | Threads in Allow all. This is the default. |
 | **Always** | Threads in each mode |
-
-An earlier version had a switch here. On is now **Always**. Off is now **In Allow
-all**, so choose **Never** if you do not want this.
 
 What happens to a Thread that continues:
 
@@ -519,8 +516,7 @@ jq -c 'select(.thread == "ID")' ~/.cache/uam/uam.log
 ```
 
 `by` tells who did it and `reason` tells why. The log has no words of your messages,
-of the replies or of the commands. Lines from earlier versions have the ID in
-`session`.
+of the replies or of the commands.
 
 ## Log request headers
 

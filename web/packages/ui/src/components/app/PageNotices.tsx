@@ -66,7 +66,7 @@ export interface Undo {
   /** The thread that was just settled or archived, and that no row says. */
   last: PutAway | null;
   undo: (away: PutAway) => void;
-  end: () => void;
+  end: (away: PutAway) => void;
 }
 
 interface Notices {

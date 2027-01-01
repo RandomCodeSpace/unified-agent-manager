@@ -41,6 +41,7 @@ export function useLastPutAway(api: ApiClient) {
   const [last, setLast] = useState<PutAway | null>(null);
   const stage = usePage((s) => last && s.sessions.find((thread) => thread.id === last.was.id)?.stage);
   if (last && (last.api !== api || stage !== STAGE[last.kind])) setLast(null);
-  const end = useCallback(() => setLast(null), []);
+  /** Another thread that was put away since then keeps its line. */
+  const end = useCallback((away: PutAway) => setLast((now) => (now === away ? null : now)), []);
   return { last, show: setLast, end };
 }

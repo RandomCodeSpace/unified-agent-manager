@@ -12,8 +12,8 @@ import (
 )
 
 // The undo of a revert (docs/guide/git-and-gitlab.md#Changes). What a revert
-// takes away can be in no commit, so it is kept in memory, with the Thread. An
-// undo writes it back only where each file is still as the revert left it: so it
+// takes away can be in no commit, so it is kept in memory, with the Thread, until
+// the service ends. An undo writes it back only where each file is still as the revert left it: so it
 // never takes away what came after.
 
 const (
@@ -135,7 +135,7 @@ func (m *Manager) UndoRevert(ctx context.Context, id, undo string) error {
 	case err != nil:
 		return err
 	case u == nil:
-		return &Error{Status: http.StatusGone, Code: codeUndoGone, Message: "This revert is undone already, or it is too old to undo."}
+		return &Error{Status: http.StatusGone, Code: codeUndoGone, Message: "This revert is undone already, it is too old to undo, or UAM started again after it."}
 	case later != "":
 		return undoRefused(later, "Undo the later revert of "+later+" first.")
 	}

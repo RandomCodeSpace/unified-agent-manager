@@ -82,29 +82,36 @@ function Page({
 }
 
 /** The page that is open, and behind it each one with something written that is not saved: it comes back with that. */
-export function ProjectPages({ view: { projectPage, set }, ...ways }: Readonly<Ways & { view: ViewState }>) {
-  const shown = usePane((pane) => pane.projectShown && pane.covered);
-  const lost = usePane((pane) => pane.projectLost);
-  const { setProjectPage } = set;
+export function ProjectPages({ view: { page, set }, ...ways }: Readonly<Ways & { view: ViewState }>) {
+  const shown = usePane((pane) => pane.pageShown);
+  // Also the routines of a Project that is gone.
+  const lost = usePane((pane) => pane.pageLost);
+  const { dropPage } = set;
   useLayoutEffect(() => {
-    if (lost) setProjectPage(null);
-  }, [lost, setProjectPage]);
+    if (lost) dropPage(page);
+  }, [lost, page, dropPage]);
   const [typed, setTyped] = useState<readonly string[]>([]);
   const onTyped = useCallback(
     (id: string, on: boolean) =>
       setTyped((all) => (all.includes(id) === on ? all : on ? [...all, id] : all.filter((one) => one !== id))),
     [],
   );
-  const open = shown ? projectPage : null;
-  return (open && !typed.includes(open) ? [...typed, open] : typed).map((id) => (
-    <Activity key={id} mode={id === open ? 'visible' : 'hidden'}>
-      <div data-view="" className="absolute inset-0 flex flex-col bg-canvas">
-        <Contained what="This view" of={id}>
-          <Suspense fallback={<ViewLoading leading={ways.leading} />}>
-            <Page id={id} onTyped={onTyped} {...ways} />
-          </Suspense>
-        </Contained>
-      </div>
-    </Activity>
-  ));
+  const open = shown && page?.kind === 'project' ? page.project : null;
+  return (
+    <>
+      {/* An update of the page waits for it, as in Settings. */}
+      {typed.length > 0 && <span hidden data-draft="" />}
+      {(open && !typed.includes(open) ? [...typed, open] : typed).map((id) => (
+        <Activity key={id} mode={id === open ? 'visible' : 'hidden'}>
+          <div data-view="" className="absolute inset-0 flex flex-col bg-canvas">
+            <Contained what="This view" of={id}>
+              <Suspense fallback={<ViewLoading leading={ways.leading} />}>
+                <Page id={id} onTyped={onTyped} {...ways} />
+              </Suspense>
+            </Contained>
+          </div>
+        </Activity>
+      ))}
+    </>
+  );
 }

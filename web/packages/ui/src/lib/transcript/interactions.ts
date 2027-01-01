@@ -236,18 +236,6 @@ export function sessionGrants(interactions: readonly Interaction[], clearedAt?: 
 export const awaitsUser = (ix: Interaction) => ix.state === 'pending' && !ix.auto;
 
 /**
- * A request the Thread shows where it is answered (its card, or the composer for one question) waits: the header's
- * state label and the live line's words leave the asking to it. A plan review is the composer's "Plan ready" instead.
- */
-export const askShown = (interactions: readonly Interaction[]) =>
-  interactions.some((ix) => awaitsUser(ix) && ix.kind !== 'plan_review');
-
-/** An agent's `sql` call on its own todo list (the session's `todos` and `todo_deps` tables): the todo card reports it. */
-export const todoSql = (item: Item) =>
-  item.tool?.name.toLowerCase() === 'sql' &&
-  /\btodo(?:s|_deps)\b/i.test(item.tool.input || item.tool.display_arg || '');
-
-/**
  * Work between two messages: thinking, tool calls, decided requests and questions that no longer wait. Prose, the user's
  * bubbles and notices bound it. Even a routine todo update keeps its original result in Activity.
  */

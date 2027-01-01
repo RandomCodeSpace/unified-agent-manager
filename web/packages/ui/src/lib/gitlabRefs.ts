@@ -8,7 +8,7 @@ import { readableInput, toolKind } from './transcript.ts';
 // `git push` announces, and the pipeline of the Thread's own commit. Text in,
 // references out; the service reads their state.
 
-export type GitLabKind = 'mr' | 'issue' | 'epic' | 'pipeline' | 'job';
+type GitLabKind = 'mr' | 'issue' | 'epic' | 'pipeline' | 'job';
 /** `group` is an epic's group when it is not the project's parent group, `project` the item's project when it is not the Thread's. */
 export interface GitLabRef {
   kind: GitLabKind;
@@ -29,7 +29,7 @@ export interface GitLabOwnPipeline {
 }
 
 /** The most items one turn lists. */
-export const MAX_TURN_REFS = 20;
+const MAX_TURN_REFS = 20;
 /** How much of one call's output is searched. */
 const OUTPUT_LIMIT = 64 << 10;
 

@@ -6,7 +6,7 @@ import type { UtilityCall, UtilityDay, UtilityLog } from '../api';
 const pad = (n: number) => String(n).padStart(2, '0');
 
 /** The browser's local date, standing in for the server's. */
-export const localDay = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const localDay = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 
 /** A timestamp with the local offset, as the service writes it. */
 function localStamp(d: Date): string {
@@ -35,7 +35,6 @@ export function seedUtility(limit: number): UtilityCall[] {
         at: localStamp(at),
         day: localDay(at),
         purpose,
-        provider: 'copilot',
         model: 'gpt-6-luna',
         ...(purpose === 'branch-name' ? { project_id: 'p1' } : { task_id: tasks[i % tasks.length], project_id: 'p1' }),
         prompt_chars: prompt,

@@ -3,7 +3,7 @@ import type { TokenCounts, TokenPriceCatalog, TokenUsageReport } from '../api';
 type UsageRow = TokenUsageReport['periods']['today']['models'][number];
 type CostedCounts = TokenCounts & { cost_usd: number | null; cost_partial?: boolean };
 
-export type UsageTool = TokenCounts & { provider: string; cost_usd: number | null; cost_partial: boolean };
+type UsageTool = TokenCounts & { provider: string; cost_usd: number | null; cost_partial: boolean };
 export type UsageModel = TokenCounts & {
   model: string;
   cost_usd: number | null;

@@ -182,7 +182,7 @@ function TrustedDomains() {
         <InlineForm
           aria-label="Add a trusted domain"
           noValidate
-          onCancel={close}
+          onCancel={() => !draft.trim() && close()}
           onSubmit={(e) => {
             e.preventDefault();
             if (!busy && draft.trim()) add(draft.trim());

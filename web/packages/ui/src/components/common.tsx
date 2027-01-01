@@ -1,30 +1,22 @@
 export { clockTime, dateTime } from '../lib/clock';
 export { Spinner } from './ui/spinner';
 export {
-  BADGE_TEXT,
   BAR_BOX,
   BAR_ROW,
-  DOT_TONE,
   Dot,
-  GitHubMark,
   GitLabMark,
   HostMark,
   LineCounts,
   Num,
   ProjectBadge,
   STATE_LABELS,
-  Sep,
   StateGlyph,
   StateLabel,
-  SubagentIdleIcon,
-  TONE_TEXT,
   TaskTitle,
-  WordGap,
   WorkingMark,
   interruptedText,
   type StatusWord,
   type Tone,
-  unclearBadges,
 } from './common/status';
 export {
   AppProvider,
@@ -38,7 +30,6 @@ export {
   useApp,
   useSettings,
   useUsage,
-  useLate,
   useMedia,
   useMinuteTick,
   useSecond,

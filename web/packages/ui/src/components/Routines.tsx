@@ -87,7 +87,7 @@ function order(a: Routine, b: Routine) {
 }
 
 type Unsaved = Map<string, Partial<RoutineDraft>>;
-type Removal = { routine: Routine; undo: () => void; finish: () => void };
+type Removal = { routine: Routine; undo: () => void; finish: () => void; leave: () => void };
 
 export function RoutinesView({
   leading,
@@ -118,7 +118,9 @@ export function RoutinesView({
   const [changes] = useState(() => unsaved ?? new Map<string, Partial<RoutineDraft>>());
   const [memory] = useState(() => drafts ?? new Map<string, Draft>());
   const [routines, setRoutines] = useState<Routine[] | null>(null);
-  const [deleteError, setDeleteError] = useState('');
+  /** Why a routine was not deleted, for its row. */
+  const [refused, setRefused] = useState<Readonly<Record<string, string>>>({});
+  const refuse = (id: string, text: string) => setRefused((all) => ({ ...all, [id]: text }));
   const [loadError, setLoadError] = useState('');
   const [removed, setRemoved] = useState<Removal[]>([]);
   const [open, setOpen] = useState('');
@@ -169,40 +171,54 @@ export function RoutinesView({
   // Delete has no inverse on the server. Stop launches immediately. Only discard the record
   // when Undo goes away, so Undo keeps the ID, run history and daily counters.
   function remove(r: Routine) {
-    setDeleteError('');
+    refuse(r.id, '');
     revision.current++;
     let done = false;
     const clear = () => setRemoved((all) => all.filter((x) => x.routine.id !== r.id));
-    const fail = (e: unknown) => {
-      done = true;
+    /** Its row comes back, on if it was, with the reason. */
+    async function back(reason = '') {
+      let text = reason;
+      try {
+        if (r.enabled) put(await api.updateRoutine(r.id, { enabled: true }));
+      } catch (e) {
+        text = `${(reason || describeError(e)).replace(/\.$/, '')}. It stays paused.`;
+        load();
+      }
       clear();
-      setDeleteError(describeError(e));
-      load();
-    };
+      refuse(r.id, text);
+    }
+    const stay = (e: unknown) => back(`Not deleted: ${describeError(e)}`);
     // Mount the Undo row before the pause returns. Leaving the page also ends its timer.
     const stopped = r.enabled ? api.updateRoutine(r.id, { enabled: false }) : Promise.resolve(r);
-    void stopped.catch(fail);
-    function end(undo: boolean) {
+    stopped.catch((e: unknown) => {
       if (done) return;
       done = true;
-      void stopped
-        .then(
-          async () => {
-            if (undo) {
-              if (r.enabled) put(await api.updateRoutine(r.id, { enabled: true }));
-            } else {
-              await api.deleteRoutine(r.id);
-              changes.delete(r.id);
-              revision.current++;
-              setRoutines((list) => list?.filter((x) => x.id !== r.id) ?? null);
-            }
+      void stay(e);
+    });
+    function end(undo: boolean, after: Promise<unknown> = stopped) {
+      if (done) return;
+      done = true;
+      if (undo) void after.catch(() => {}).then(() => back());
+      else
+        void after
+          .then(() => api.deleteRoutine(r.id))
+          .then(() => {
+            changes.delete(r.id);
+            revision.current++;
+            setRoutines((list) => list?.filter((x) => x.id !== r.id) ?? null);
             clear();
-          },
-          () => {},
-        )
-        .catch(fail);
+          }, stay);
     }
-    setRemoved((all) => [...all, { routine: r, undo: () => end(true), finish: () => end(false) }]);
+    setRemoved((all) => [
+      ...all,
+      {
+        routine: r,
+        undo: () => end(true),
+        finish: () => end(false),
+        // The browser sends only what starts before the page is gone.
+        leave: () => end(false, Promise.resolve()),
+      },
+    ]);
     if (open === r.id) setOpen('');
   }
 
@@ -268,11 +284,6 @@ export function RoutinesView({
         )}
       </PageHead>
       <div className="@container min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 py-2 text-ui sm:px-3">
-        {deleteError && (
-          <Note tone="error" role="alert">
-            {deleteError}
-          </Note>
-        )}
         {loadError && (
           <Note role="alert" tone="error" className="mx-3 my-2">
             <strong>{routines ? 'Could not refresh the routines' : 'The routines cannot be read'}</strong>
@@ -305,11 +316,15 @@ export function RoutinesView({
                   ) : (
                     <RoutineRow
                       r={r}
+                      refused={refused[r.id]}
                       changes={changes}
                       project={byProject.get(r.project_id)!}
                       open={open === r.id}
                       onOpen={(next) => setOpen(next ? r.id : '')}
-                      onChange={put}
+                      onChange={(next) => {
+                        refuse(r.id, '');
+                        put(next);
+                      }}
                       onDelete={remove}
                       sessions={sessions}
                       onOpenTask={onOpenTask}
@@ -343,6 +358,10 @@ function Deleted({ item }: Readonly<{ item: Removal }>) {
       if (!list?.isConnected) item.finish();
     };
   }, [item]);
+  useEffect(() => {
+    window.addEventListener('pagehide', item.leave);
+    return () => window.removeEventListener('pagehide', item.leave);
+  }, [item]);
   return (
     <List ref={row} compact className="max-w-md">
       <ListItem
@@ -362,6 +381,7 @@ type HistoryProps = { sessions: SessionSummary[]; onOpenTask: (id: string) => vo
 
 function RoutineRow({
   r,
+  refused,
   changes,
   project,
   open,
@@ -373,6 +393,8 @@ function RoutineRow({
 }: Readonly<
   HistoryProps & {
     r: Routine;
+    /** Why it was not deleted. */
+    refused?: string;
     changes: Unsaved;
     project: Project;
     open: boolean;
@@ -704,9 +726,9 @@ function RoutineRow({
           </Button>
         </div>
       )}
-      {error && (
+      {(error || refused) && (
         <Note tone="error" role="alert">
-          {error}
+          {error || refused}
         </Note>
       )}
     </section>

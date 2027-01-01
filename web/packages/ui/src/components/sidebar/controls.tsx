@@ -95,10 +95,16 @@ export const CanSettleButton = memo(function CanSettleButton({ actions }: Readon
   );
 });
 
-/** Opens Home with only these threads. */
-export function showOnHome({ onOnly, onHome }: WorkspaceActions, only: Only) {
+/** Shows only these threads. Their count has those of all projects, so the list has them too. */
+export function showOnly({ onOnly, onFilter }: WorkspaceActions, only: Only) {
+  onFilter(null);
   onOnly(only);
-  onHome();
+}
+
+/** Opens Home with only these threads. */
+export function showOnHome(actions: WorkspaceActions, only: Only) {
+  showOnly(actions, only);
+  actions.onHome();
 }
 
 export function SearchButton({
@@ -130,7 +136,7 @@ export function SearchButton({
 }
 
 /** The number of the threads that need the owner. */
-export const useNeedsYou = () => usePage((s) => needsYouCount(s.sessions));
+const useNeedsYou = () => usePage((s) => needsYouCount(s.sessions));
 
 /** Home, on the rail or at the start of a phone's header, with the number of the threads that need the owner. */
 export function HomeButton({

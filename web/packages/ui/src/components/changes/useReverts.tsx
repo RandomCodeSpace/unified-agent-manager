@@ -1,19 +1,22 @@
 // Revert in Changes: it acts at once and leaves a line with Undo at its place (`reverted` of Nodaic's CodeFiles). Where it
 // cannot be undone, it asks first. Work can be lost here.
 import { ConfirmDialog, type CodeReverted } from '@nodaic/ui';
-import { useCallback, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useApi } from '../../ApiContext';
 import { describeError, errorCode, readOnly, type ChangeFile, type FileDiff, type SessionSummary } from '../../api';
 import { keptMap } from '../../lib/kept';
 import { hunkText } from '../../lib/lens';
+import { useApp } from '../common/primitives';
 import { useConfirm } from '../ui/confirm';
 import type { DiffHunk } from './patch';
 
-/** They are there again when the Thread is; the service keeps what they need for longer. */
-const kept = keptMap<readonly CodeReverted[]>(32);
+/** With the start of the service that it was made in: the next one cannot undo it. */
+type Kept = CodeReverted & { started?: string };
+/** They are there again when the Thread is; the service keeps what they need for longer, until it ends. */
+const kept = keptMap<readonly Kept[]>(32);
 /** Changes and an open file both show them. */
 const readers = new Set<() => void>();
-const NONE: readonly CodeReverted[] = [];
+const NONE: readonly Kept[] = [];
 const subscribe = (read: () => void) => {
   readers.add(read);
   return () => void readers.delete(read);
@@ -38,11 +41,13 @@ const count = (h: DiffHunk, sign: string) => h.lines.filter((line) => line[0] ==
 export function useReverts(session: SessionSummary, refresh: () => void) {
   const api = useApi();
   const { id } = session;
-  const list = useSyncExternalStore(
+  const started = useApp().meta?.started;
+  const all = useSyncExternalStore(
     subscribe,
     useCallback(() => kept.get(id) ?? NONE, [id]),
   );
-  const change = (next: (was: readonly CodeReverted[]) => readonly CodeReverted[]) => {
+  const list = useMemo(() => all.filter((r) => !r.started || !started || r.started === started), [all, started]);
+  const change = (next: (was: readonly Kept[]) => readonly Kept[]) => {
     kept.set(id, next(kept.get(id) ?? NONE));
     for (const read of readers) read();
   };
@@ -70,7 +75,7 @@ export function useReverts(session: SessionSummary, refresh: () => void) {
       if (name) {
         const [added, removed] = part ? [count(part.hunk, '+'), count(part.hunk, '-')] : [f.additions, f.deletions];
         // All of a file stands at its start.
-        change((was) => [...was, { id: name, path: f.path, line: part?.hunk.oldStart ?? 0, added, removed }]);
+        change((was) => [...was, { id: name, path: f.path, line: part?.hunk.oldStart ?? 0, added, removed, started }]);
       }
       if (!part) setRunning(null);
       refresh();

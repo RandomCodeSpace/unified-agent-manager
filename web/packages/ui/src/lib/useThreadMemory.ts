@@ -4,8 +4,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Auth } from '../state';
 import { clearArchive, forgetArchive } from './historyArchive';
 import { forgetFiles } from './filesAway';
+import { callBodies, gitLabSignIn } from './gitlabMemory';
 import { clearKept } from './kept';
-import { useStore } from './page';
+import { usePage, useStore } from './page';
 import { RecentTasks } from './recentTasks';
 import type { SweptMembership } from './useEventStream';
 
@@ -26,6 +27,8 @@ export function useThreadMemory(auth: Auth) {
       forgetFiles();
     }
   }, [auth]);
+  const signIn = usePage((s) => gitLabSignIn(s.settings));
+  useEffect(() => callBodies.clear(), [signIn]);
   /** The page leaves its thread for `next`: it keeps the thread to its last word, also one that React did not draw yet. */
   const keepLeft = useCallback(
     (next: string | null) => {

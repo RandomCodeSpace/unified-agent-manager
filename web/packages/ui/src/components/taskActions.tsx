@@ -120,7 +120,7 @@ const the = (n: number, noun: string) => (n === 1 ? `the ${noun}` : `the ${n} ${
  * What the owner has to do before the lifecycle rules let a Thread settle or be archived (a busy or compacting one, or
  * work that outlived its turn), in one sentence with only what is true now; '' when nothing stops it.
  */
-export function stageReason(s: SessionSummary): string {
+function stageReason(s: SessionSummary): string {
   const queued = s.queued ?? 0;
   const commands = s.background_tasks_running ?? 0;
   const first = [
@@ -187,7 +187,7 @@ const NOTHING: OpenThreadItems = { work: [], web: [], phone: [] };
  * Settle and Archive, or what brings it back. The order is the same in every state, so a hand finds a row without
  * reading; what cannot be done now is dimmed or left out, never moved. What a thread is asked seldom has its place
  * elsewhere: a new title in the name's field (InlineName), the settle check on the header's state (task/SettleChip), MCP
- * servers and Close conversation in the composer's Tools, the project's settings in Search.
+ * servers and Close conversation on the page Agent and MCP servers.
  */
 export function taskMenuItems(
   s: SessionSummary,

@@ -1,14 +1,16 @@
 // The search of Home: the list of threads with only what holds the words.
+import type { RowButtons } from '@nodaic/ui';
 import { useEffect, useMemo, useState } from 'react';
 import { useApi } from '../../ApiContext';
-import { describeError, type SearchResults } from '../../api';
 import { sidebarTasks, threadTree } from '../../lib/tasks';
 import { useLateCode } from '../../lib/useLateCode';
 import { useApp, useCodeLost } from '../common/primitives';
+import type { PageCode } from '../../lib/usePageCode';
 import type { ThreadViews } from '../../lib/useThreadViews';
 import type { WideList } from '../sidebar/items';
 import { useThreadSections } from '../sidebar/threadRows';
 import type { ThreadList } from '../sidebar/useThreadList';
+import type { Conversations } from './searchResult';
 
 /** Without the pages of Settings the search goes on. */
 const loadHits = () => import('./settingHits');
@@ -20,27 +22,12 @@ const CONVERSATION_QUERY = 3;
 /** And words shorter than this name nearly every setting. */
 const SETTINGS_QUERY = 2;
 
-/** The conversations that hold the words, read once typing pauses; the previous read is cancelled. Null while there is nothing to read. */
-function useConversations(query: string): { data?: SearchResults; error?: string; waits?: boolean } | null {
+/** The conversations that hold the words. Null while there is nothing to read. */
+function useConversations(query: string, read: ThreadViews['readConversations'] | undefined): Conversations | null {
   const api = useApi();
-  const [result, setResult] = useState<{ query: string; data?: SearchResults; error?: string } | null>(null);
+  const [result, setResult] = useState<(Conversations & { query: string }) | null>(null);
   const wanted = query.length >= CONVERSATION_QUERY;
-  useEffect(() => {
-    if (!wanted) return;
-    const controller = new AbortController();
-    const timer = setTimeout(() => {
-      api.search(query, controller.signal).then(
-        (data) => setResult({ query, data }),
-        (err: unknown) => {
-          if (!controller.signal.aborted) setResult({ query, error: describeError(err) });
-        },
-      );
-    }, 250);
-    return () => {
-      clearTimeout(timer);
-      controller.abort();
-    };
-  }, [api, query, wanted]);
+  useEffect(() => (wanted && read ? read(api, query, setResult) : undefined), [api, query, wanted, read]);
   if (!wanted) return null;
   return result?.query === query ? result : { waits: true };
 }
@@ -50,12 +37,12 @@ const nothing = () => undefined;
 const SOON = {
   count: 0,
   note: '',
-  failed: false,
+  looked: '',
   waits: true,
-  hitOf: nothing,
-  settingOf: nothing,
+  again: undefined,
   projectOf: nothing,
-  buttonsOf: nothing,
+  onOpen: nothing,
+  buttonsOf: (_: string, own: RowButtons) => own,
   onButton: nothing,
 };
 
@@ -63,14 +50,14 @@ export function useSearch({
   query,
   list,
   wide,
-  views,
+  code: { views, viewsFailed, retryViews, onSearchWaits },
 }: {
   /** Without spaces at its ends; '' when nothing is searched. */
   query: string;
   list: ThreadList;
   wide: WideList;
-  /** Makes the rows, once its code is here. */
-  views: ThreadViews | null;
+  /** Makes the rows, once it is here. */
+  code: PageCode;
 }) {
   const { projects, sessions, projectOf, chosen, doing } = list;
   const { settings, meta } = useApp();
@@ -88,10 +75,20 @@ export function useSearch({
     [named, sessions, projectOf],
   );
   const threads = useThreadSections({ sections: tree, projectOf, doing, wide, title: 'Threads' });
-  const conversations = useConversations(query);
+  const conversations = useConversations(query, views?.readConversations);
+  const waits = !!query && !views;
+  useEffect(() => {
+    if (!waits) return;
+    onSearchWaits(true);
+    return () => onSearchWaits(false);
+  }, [waits, onSearchWaits]);
 
   if (!query) return null;
-  if (!views) return { ...SOON, sections: threads };
+  if (!views) {
+    const soon = { ...SOON, sections: threads };
+    if (!viewsFailed) return soon;
+    return { ...soon, waits: false, count: named.length, note: 'The search did not load in full.', again: retryViews };
+  }
   return views.searchResult({
     query,
     list,

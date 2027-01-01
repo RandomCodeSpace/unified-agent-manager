@@ -5,6 +5,7 @@ import { useApi } from '../../ApiContext';
 import { LIVE, modelName, type Meta, type QueuedPrompt, type SessionDetail } from '../../api';
 import { isConstitution, splitSpecKit } from '../../lib/specKit';
 import { effortLabel } from '../../lib/composer';
+import { sameData } from '../../lib/sameProps';
 import { waitingWhy } from '../../lib/tasks';
 import { peerText } from '../../lib/transcript';
 import { QueuedExtras } from '../Attachments';
@@ -148,12 +149,13 @@ function ComposerQueueView({
   const { openAccount } = useApp();
   // Cancelling a queued prompt or clearing the queue loses its text, so each is confirmed first (DESIGN.md Confirmations).
   const discard = useConfirm<
-    { kind: 'one'; id: string; text: string; label: string } | { kind: 'all'; count: number }
+    { kind: 'one'; id: string; text: string; label: string } | { kind: 'all'; messages: QueuedPrompt[] }
   >();
   function confirmDiscard() {
     const d = discard.target;
     if (!d) return;
     discard.close();
+    if (d.kind === 'all' && !sameData(d.messages, queue)) return;
     void action('queue', () =>
       d.kind === 'one' ? api.cancelQueued(session.id, d.id) : api.queueAction(session.id, 'clear'),
     );
@@ -172,9 +174,9 @@ function ComposerQueueView({
   /** The confirmation for a discard: the one prompt, or the whole queue. */
   function describeDiscard(): string {
     if (discard.target?.kind !== 'all') return 'Cancel this waiting message?';
-    return discard.target.count === 1
+    return discard.target.messages.length === 1
       ? 'Clear the waiting message?'
-      : `Clear ${discard.target.count} waiting messages?`;
+      : `Clear ${discard.target.messages.length} waiting messages?`;
   }
   /** What cancelling loses: the text, or for a prompt of only attachments or files, just its sending. */
   function describeDiscardLoss(): string {
@@ -265,7 +267,7 @@ function ComposerQueueView({
                   variant="subtle"
 
                   disabled={!!busy || locked}
-                  onClick={() => discard.ask({ kind: 'all', count: shownQueue.length })}
+                  onClick={() => discard.ask({ kind: 'all', messages: shownQueue })}
                 >
                   Clear
                 </Button>
@@ -336,7 +338,7 @@ function ComposerQueueView({
                         variant="subtle"
                         tone="neutral"
                         aria-label={`Edit waiting message: ${queuedLabel(q)}`}
-                        disabled={!!busy || locked}
+                        disabled={!!busy || locked || !!queueEdit}
                         onClick={() => setQueueEdit({ id: q.request_id, text: queuedWords(q) })}
                       >
                         <Pencil />

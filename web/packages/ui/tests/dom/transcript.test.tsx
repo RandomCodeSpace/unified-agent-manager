@@ -103,12 +103,12 @@ const threadsOf = (...ids: string[]) => ({
   openTask: () => {},
 });
 
-  function fileNote(title: string, path: string, after: string) {
-    const line = stepCalled(title)!;
-    expect(line.querySelector('[data-do="subject"]')?.textContent).toBe(path);
-    expect(resultOf(line)).toBe(after);
-    return line;
-  }
+function fileNote(title: string, path: string, after: string) {
+  const line = stepCalled(title)!;
+  expect(line.querySelector('[data-do="subject"]')?.textContent).toBe(path);
+  expect(resultOf(line)).toBe(after);
+  return line;
+}
 
 describe('messages', () => {
   const notes =

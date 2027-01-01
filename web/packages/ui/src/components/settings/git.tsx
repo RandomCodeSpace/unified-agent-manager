@@ -170,7 +170,7 @@ function Instructions({
       {open && (
         <InlineForm
           aria-label={title}
-          onCancel={close}
+          onCancel={() => draft.trim() === saved && close()}
           onSubmit={(e) => {
             e.preventDefault();
             if (!busy && draft.trim() !== saved) void onSave(draft.trim()).then((ok) => ok && close());

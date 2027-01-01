@@ -3,7 +3,7 @@ import { boundItems, itemCursor, mergeItems, TAIL_ITEMS } from './historyWindow.
 import { indexPage, liveEdge } from './historyState.ts';
 
 export const bodyKey = (ref: BodyReference) => JSON.stringify([ref.agentId, ref.itemId]);
-export type BodyStatus = 'unloaded' | 'loading' | 'loaded' | 'refreshing' | 'unavailable' | 'error';
+type BodyStatus = 'unloaded' | 'loading' | 'loaded' | 'refreshing' | 'unavailable' | 'error';
 export interface BodyState {
   status: BodyStatus;
   seq: number;
@@ -11,7 +11,7 @@ export interface BodyState {
   item?: Item;
   error?: string;
 }
-export interface DetailAgent {
+interface DetailAgent {
   id: string;
   items: Item[];
   seq: number;

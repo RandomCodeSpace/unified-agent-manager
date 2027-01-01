@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { useApi } from '../../ApiContext';
 import { describeError, newRequestId, type PromptSettings, type SpecKitChoice } from '../../api';
 import { askedAside } from '../../lib/aside';
@@ -10,6 +10,7 @@ import { asideWith } from '../../lib/quote';
 import { ASIDE_COMMAND } from '../AskAside';
 import {
   NO_DRAFT,
+  copyDraft,
   hasFile,
   joinDrafts,
   keepDraft,
@@ -63,7 +64,7 @@ const questionIn = (text: string) => (askedAside(text)?.trim() ? text : '');
  * starts as that prompt. So does asking aside about a part of a reply; its buffer is done when it is empty.
  */
 export function useKeptDraft({
-  task: { session },
+  task: { session, newTask },
   box,
   attachments: { uploads, setUploads, restoreUploads, held },
   picks: { answeringId, keptText },
@@ -175,6 +176,16 @@ export function useKeptDraft({
   });
   const latestDraft = useRef(draftNow);
   const latestChips = useRef(kept.uploads);
+  useImperativeHandle(
+    newTask?.moveDraft,
+    () => (to: string) => {
+      const result = copyDraft(to, draftNow);
+      // Closing the field clears this window's old draft only after the copy succeeded.
+      if (result === 'copied') latestDraft.current = NO_DRAFT;
+      return result;
+    },
+    [draftNow],
+  );
   useEffect(() => {
     latestDraft.current = draftNow;
     latestChips.current = kept.uploads;
@@ -254,14 +265,17 @@ export function useKeptDraft({
     writeDraft(storageKey, latestDraft.current);
   }
 
-  /**
-   * Queues the draft a question parked, as it is (its text, `@` files and finished uploads, with the composer's
-   * settings): it goes when the turn ends, and the composer comes back empty once the question resolves.
-   */
+  const queueOff = kept.uploads.some((u) => u.status === 'uploading')
+    ? 'Wait for the upload to finish'
+    : kept.uploads.some((u) => u.status !== 'done' || !u.id)
+      ? 'Check the attachment after you answer'
+      : '';
+
+  /** A question can take the field before an upload finishes. Queue the files as they are now. */
   async function queueParked() {
-    if (!parked || parked.id.startsWith('edit:') || busy) return;
+    if (!parked || parked.id.startsWith('edit:') || busy || queueOff) return;
     const t = parked.text.trim();
-    const attachments = parked.uploads.flatMap((u) => (u.status === 'done' && u.id ? [u.id] : []));
+    const attachments = kept.uploads.map((u) => u.id!);
     if (!t && !parked.files.length && !attachments.length) return;
     setBusy('queue');
     setError(null);
@@ -291,6 +305,7 @@ export function useKeptDraft({
     /** What a Send takes: the box, not the draft that waits for it. */
     sending: (as: SentMessage) => draftOf(buffer, promptSettings, specKit, as),
     clearLatest,
+    queueOff,
     queueParked,
     askAside,
     asideAsked,

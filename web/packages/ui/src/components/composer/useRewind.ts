@@ -117,5 +117,3 @@ export function useRewind({
   }
   return { receipt, dismiss: () => setReceipt(null), confirm };
 }
-
-export type ComposerRewind = ReturnType<typeof useRewind>;

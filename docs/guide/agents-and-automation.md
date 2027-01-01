@@ -179,8 +179,6 @@ What to know:
 - **Each Thread pays for its own work.** UAM does not limit how many messages two Threads
   send each other, also in Allow all: if the agents go on, only a
   [[guide/usage-and-budgets#Budget|budget]] or **Stop** ends it.
-- **Pairs that you declined** in an earlier version stay refused. This ends when you
-  settle, archive or delete one of the two Threads.
 
 The turn's line in the conversation names the other Thread, or gives the number of
 Threads. In the details, a message and an answer are one line each: the name of the other
@@ -217,7 +215,8 @@ Commands can run on after the turn, for example a server. **Commands** in the wo
 column lists them. Select one to see its output. Copilot does not keep the output for ever, so
 save what you need.
 
-The square stops a command. **Stop requested** means that it still runs. If
+Open a command and choose **Stop** (or **Stop…** in **Terminal**) to end it.
+**Requested** or **Stop requested** means that it still runs. If
 Copilot refuses to stop it, **it may still be running even after UAM stops
 counting it**. End it on the machine.
 
@@ -238,9 +237,6 @@ the place of the message box and shows all its fields. **Answer** sends all fiel
 **Decline** tells the agent that you do not answer. **Cancel** in **⋯** closes the form
 of a server without an answer. Do not type passwords in a form. UAM removes the form
 when you stop the turn or UAM restarts.
-
-Agents cannot draw cards with buttons since 24 December 2026. In an older Thread, such
-a card is a line in the details of its turn. Your press of a button stays readable.
 
 ## Published pages
 
@@ -280,7 +276,7 @@ it.** A link in it can send data to any host.
 
 A routine starts a Thread with the same message at set times.
 
-1. Choose **New thread**. Below the message box, open **Start** and choose **On a
+1. Choose **New thread**. Below the message box, open **Start now** and choose **On a
    schedule: new routine…**.
 2. Enter the message. If you leave **Name** empty, UAM uses the first words.
 3. Check the Project and folder. Open the model menu for the model, permissions
@@ -318,16 +314,16 @@ answer still uses the run's time allowance.
 more. A routine can use it also when Autopilot is off in Settings.
 
 **Subagents** lets a run start [[#Subagents|subagents]] when the message asks for them.
-It is off in a new routine, because each subagent costs more while nobody watches. A
-routine from before this switch keeps its subagents. The switch counts until the run ends,
-also for what you write during the run. You can change it while a run works. After the run,
-its agent can use subagents when you ask for them, as in any other Thread.
+It is off in a new routine, because each subagent costs more while nobody watches.
+The switch counts until the run ends, also for what you write during the run. You can
+change it while a run works. After the run, its agent can use subagents when you ask
+for them, as in any other Thread.
 
 **My computer** and **My browser** let a run use [[guide/my-computer|your own computer]] and
 [[guide/my-browser|the browser on it]]. **High risk:** a run works while nobody watches, and
 a command on your list runs without a question, also in Safe. Both are off in each routine
-until you turn them on, also in a routine from before these switches. The form shows a switch
-only while its feature is on in **Settings → Features**. Agents cannot turn them on.
+until you turn them on. The form shows a switch only while its feature is on in
+**Settings → Features**. Agents cannot turn them on.
 
 These two also count until the run ends. If you turn one off during a run, UAM ends the
 command or the connection at once. If you turn one on, the next run has it. After the run,
@@ -336,8 +332,9 @@ its Thread is like any other when its conversation opens again. The
 
 Choose the folder beside the model.
 
-- **The Project folder** has the branch and the local changes that are there.
-- **A new worktree** gives each run its own branch, from the default branch of origin, and
+- **Project folder** has the branch and the local changes that are there.
+- **New worktree from …** gives each run its own branch, from the default branch of origin
+  or from the Project folder's branch, and
   [[guide/git-and-gitlab#Worktree setup|prepares it]]. You cannot select another
   branch. When ten earlier
   worktrees are still there, UAM skips the run. Settle old Threads to free them.
@@ -345,9 +342,9 @@ Choose the folder beside the model.
 
 | Limit | Default |
 |---|---|
-| **Daily run limit** | 24 |
-| **Stop a run after** | 30 minutes, with the time that a run waits for you |
-| **Budget for each run** | None |
+| **Runs a day** | 24 |
+| **Minutes for a run** | 30 minutes, with the time that a run waits for you |
+| **AI credits for a run** | None |
 
 UAM skips a run while the Thread of the last run still works. Each try to start a
 Thread counts for the daily limit, also **Run now** and a try that fails. Skipped runs
@@ -385,7 +382,7 @@ UAM can give a failed pipeline back to the Thread that pushed the branch.
 
 Turn on **Settings → Git and pipelines → Failed pipelines**. It is off by default. UAM then sends the failed jobs to the Thread. This starts
 a turn that costs credits, and the agent can edit files, commit and push. It stops if its
-branch did not cause the failure. **Show log** shows what UAM sent.
+branch did not cause the failure. Select the step in the conversation to read the log that UAM sent.
 
 The Thread of an automatic investigation never has [[guide/my-computer|your computer]] or
 [[guide/my-browser|your browser]].
@@ -406,7 +403,7 @@ reached its budget. **Stop** ends a round and holds the next ones until you writ
 
 **Settings → Git and pipelines → Review comments** asks the agent to address new
 unresolved feedback, push justified changes and explain disagreements.
-Use **Show comments** to check what it received. It considers reviewers
+Select the step in the conversation to read the comments that UAM sent. It considers reviewers
 with write access, including requests for changes, and skips the signed-in
 account's own comments. Large reviews can take multiple rounds.
 

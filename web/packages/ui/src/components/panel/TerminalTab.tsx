@@ -20,7 +20,7 @@ import { OwnTerminal, RunningTime, useTerminal } from './OwnTerminal';
 const OWN = 'own';
 
 /** The folder that the next command runs in, from the name of the first one on. */
-export function shownFolder(first: string, now = first): string {
+function shownFolder(first: string, now = first): string {
   const name = first.split('/').filter(Boolean).pop() ?? first;
   if (now === first) return name;
   return now.startsWith(`${first}/`) ? `${name}${now.slice(first.length)}` : now;

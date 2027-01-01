@@ -11,7 +11,7 @@ import {
   useBackButton,
   type CodeFilesControl,
 } from '@nodaic/ui';
-import { ChevronDown, ChevronsDownUp, ChevronsUpDown, ChevronUp, Ellipsis, RefreshCw, Search } from 'lucide-react';
+import { ChevronDown, ChevronsDownUp, ChevronsUpDown, ChevronUp, Ellipsis, RefreshCw } from 'lucide-react';
 import {
   useContext,
   useEffect,
@@ -156,9 +156,6 @@ function ChangesMenu({
         Old and new side by side
       </MenuCheckboxItem>
       <MenuSeparator />
-      <MenuItem icon={<Search />} onClick={() => lines.current?.openFind()}>
-        Find in the lines
-      </MenuItem>
       <MenuItem icon={<ChevronsDownUp />} onClick={() => lines.current?.foldAll()}>
         Fold all files
       </MenuItem>

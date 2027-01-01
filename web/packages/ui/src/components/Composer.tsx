@@ -59,7 +59,6 @@ import { RewindDone } from './Rewind';
 import { BuildRow, SpecKitRow } from './SpecKit';
 
 export {
-  MODE_TEXT,
   contextReason,
   effortReason,
   type Asking,

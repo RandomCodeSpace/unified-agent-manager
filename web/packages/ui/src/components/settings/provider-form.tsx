@@ -5,6 +5,7 @@ import { useApi } from '../../ApiContext';
 import { describeError, type CustomModel } from '../../api';
 import {
   customEfforts,
+  customProviders,
   matchingIds,
   withProvider,
   type CustomProvider,
@@ -58,6 +59,20 @@ export const draftOf = (p?: CustomProvider): ProviderDraft => ({
   query: '',
   manual: '',
 });
+
+/** What a person wrote or chose. A saved variable that gives way to a key is no loss. */
+const wordsOf = (d: ProviderDraft, env: string) =>
+  JSON.stringify([
+    d.name,
+    d.base_url,
+    d.api_key_env || env,
+    d.wire_api,
+    d.selected,
+    d.vision,
+    [...d.efforts],
+    [...d.roles],
+    d.manual,
+  ]);
 
 type Change = (next: Partial<ProviderDraft>) => void;
 /** The test of a model as Decision model. */
@@ -129,6 +144,8 @@ export function ProviderForm({
     }
   }
   const next = () => withProvider(models, d.original, connection, d.selected, d.vision, d.roles, d.efforts);
+  const saved = draftOf(customProviders(models).find((p) => p.name === d.original));
+  const written = !!key || wordsOf(d, saved.api_key_env) !== wordsOf(saved, saved.api_key_env);
   const send = () => void save(ID, { custom_models: next() }, true).then((ok) => ok && setDraft(null));
   function submit(e: SubmitEvent) {
     e.preventDefault();
@@ -154,7 +171,7 @@ export function ProviderForm({
   return (
     <InlineForm
       aria-label={d.original ? `Edit ${d.original}` : 'Add a provider'}
-      onCancel={() => !busy && setDraft(null)}
+      onCancel={() => !busy && !written && setDraft(null)}
       onSubmit={submit}
       actions={
         <Question

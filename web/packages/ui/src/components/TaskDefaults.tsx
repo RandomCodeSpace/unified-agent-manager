@@ -14,8 +14,6 @@ export function Field({
   id: string;
   label: string;
   hint?: string;
-  /** Has no effect: a hint is always in sight. The dialogs of a project still give it. */
-  hintVisible?: boolean;
   children: ReactNode;
 }>) {
   return (

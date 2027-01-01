@@ -5,8 +5,8 @@ import { isFileDeclaration } from './transcript.ts';
 /** Room for each file a long conversation names, as an answer that is dropped would turn its link back into code. */
 export const FILE_CACHE_ENTRIES = 4096;
 export const FILE_CACHE_BYTES = 1024 * 1024;
-export const FILE_BATCH_PATHS = 64;
-export const FILE_BODY_BYTES = 512 * 1024;
+const FILE_BATCH_PATHS = 64;
+const FILE_BODY_BYTES = 512 * 1024;
 const encoder = new TextEncoder();
 const localTools = new Set(['view', 'create', 'edit', 'apply_patch', 'uam_show_file']);
 const changingTools = new Set(['create', 'edit', 'apply_patch']);

@@ -21,10 +21,10 @@ import { Fault, Refusal, Said, SettingRow } from './parts';
 import { useCopilotAccount, type CopilotSignIn } from './useCopilotAccount';
 
 /** GitHub's page for a new fine-grained personal access token. */
-export const TOKEN_PAGE = 'https://github.com/settings/personal-access-tokens/new';
+const TOKEN_PAGE = 'https://github.com/settings/personal-access-tokens/new';
 
 /** How a signed-in Copilot gets its credential, in words after "Signed in as octocat, "; never the credential. */
-export function sourceText(a: ProviderAccount): ReactNode {
+function sourceText(a: ProviderAccount): ReactNode {
   switch (a.source) {
     case 'stored':
       return 'through a sign-in that Copilot stored on this server.';

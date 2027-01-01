@@ -1,6 +1,27 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { MAX_OUTPUT, MAX_RUNS, capRuns, commandHistory, formatDuration, streamSse } from '../src/lib/commandRunner.ts';
+import {
+  MAX_OUTPUT,
+  MAX_RUNS,
+  appendOutput,
+  capRuns,
+  commandHistory,
+  formatDuration,
+  streamSse,
+  type Logged,
+} from '../src/lib/commandRunner.ts';
+
+test('standard error stays with its part of the retained output', () => {
+  let run: Logged = { output: '' };
+  run = appendOutput(run, 'stderr', 'first\n');
+  run = appendOutput(run, 'stdout', 'x'.repeat(MAX_OUTPUT) + '\n');
+  run = appendOutput(run, 'stderr', 'sec');
+  run = appendOutput(run, 'stderr', 'ond\n');
+  run = appendOutput(run, 'stdout', 'done');
+  const [kept] = capRuns([run]);
+  assert.equal(kept.output, 'second\ndone');
+  assert.deepEqual(kept.stderr, [{ start: 0, end: 7 }]);
+});
 
 /** The events `streamSse` reads from `text`, sent as byte chunks of `size`. */
 async function events(text, size) {

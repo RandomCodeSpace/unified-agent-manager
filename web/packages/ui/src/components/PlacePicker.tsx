@@ -262,7 +262,7 @@ interface PlaceFace {
 }
 
 /** What `place` says on its button: where `count` new Threads will run. */
-export function placeFace(project: Project, place: ThreadPlace, count = 1): PlaceFace {
+function placeFace(project: Project, place: ThreadPlace, count = 1): PlaceFace {
   const from = project.branch ?? 'HEAD';
   const { mode, branch = '', base, remote } = place;
   if (mode === 'branch') return { words: 'New branch in the folder, from', what: from };

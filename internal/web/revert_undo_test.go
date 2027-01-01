@@ -342,7 +342,7 @@ func TestUndoFromTwoWindows(t *testing.T) {
 	sum, err := ts.m.Create(CreateRequest{Provider: ts.prov.Name(), ProjectID: addProject(t, ts.m, dir)})
 	noErr(t, err)
 	setEdits(ts.m, sum.ID, true, "tracked.txt")
-	call := func(code int, route, body string) (out struct{ Undo, Code string }) {
+	call := func(code int, route, body string) (out struct{ Undo, Code, Error string }) {
 		t.Helper()
 		w := ts.want(t, code, http.MethodPost, "/api/sessions/"+sum.ID+"/changes/"+route, body, withCookie(ts))
 		if w.Body.Len() > 0 {
@@ -362,7 +362,10 @@ func TestUndoFromTwoWindows(t *testing.T) {
 	if out := call(http.StatusConflict, "undo", `{"undo":"`+b.Undo+`"}`); out.Code != codeUndoChanged {
 		t.Fatalf("the other window's undo = %+v", out)
 	}
-	call(http.StatusGone, "undo", `{"undo":"x"}`)
+	// A page can have the line of a revert from before the service started.
+	if out := call(http.StatusGone, "undo", `{"undo":"x"}`); !strings.Contains(out.Error, "UAM started again") {
+		t.Fatalf("an unknown undo = %+v", out)
+	}
 	other, _ := createSession(t, ts.m, ts.prov)
 	w := ts.do(http.MethodPost, "/api/sessions/"+other.ID+"/changes/undo", `{"undo":"`+b.Undo+`"}`, withCookie(ts))
 	if w.Code == http.StatusNoContent {

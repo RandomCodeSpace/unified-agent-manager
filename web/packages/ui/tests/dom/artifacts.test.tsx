@@ -315,6 +315,18 @@ const index = (opened: PreviewTarget[] = [], revision = 1) => (
   />
 );
 
+test('Files keeps one row per page when two pages share a version number and one advances', async () => {
+  artifacts.push({ ...artifacts[0], id: '1234567890abcdef', title: 'Second page' });
+  const { rerender } = render(index());
+  const pages = within(await screen.findByRole('region', { name: 'Published pages' }));
+  expect(pages.getAllByRole('listitem')).toHaveLength(2);
+  artifacts[0] = { ...artifacts[0], versions: [...artifacts[0].versions, version(3, 'call-3')] };
+  rerender(index([], 2));
+  await pages.findByRole('button', { name: '3 versions of Demo site' });
+  expect(pages.getAllByRole('listitem')).toHaveLength(2);
+  expect(pages.getByRole('button', { name: '2 versions of Second page' })).toBeTruthy();
+});
+
 test('Files lists the pages with their newest version, the older ones below, and deletes one after a question at its place', async () => {
   const user = userEvent.setup();
   const opened: PreviewTarget[] = [];

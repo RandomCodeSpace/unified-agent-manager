@@ -49,8 +49,6 @@ import { createPageStore } from './state/pageStore';
 /** Only a page without a session needs it. */
 const Login = lazyAgain(() => import('./components/Login').then((m) => ({ default: m.Login })));
 
-export { keysTaken, popupOpen, sessionsUpdate } from './lib/overlays';
-
 /** Opened at the start address, the app comes back to the view last shown; every view below reads the fragment. */
 const atLastView = (): State => {
   restoreLastView();
@@ -246,7 +244,7 @@ function Views() {
             updated={catalog.updated}
             offer={offer}
             undo={undoLine}
-            onAccount={view.settingsOpen ? undefined : openAccount}
+            onAccount={view.page?.kind === 'settings' ? undefined : openAccount}
             onSettingsPage={openSettingsPage}
           >
             <PageFrame
@@ -260,7 +258,7 @@ function Views() {
                   shown={shown}
                   catalog={catalog}
                   actions={actions}
-                  views={code.views}
+                  code={code}
                   question={unsaved.rowGuard}
                   rail={!sidebar.open && !phone}
                   phone={phone}

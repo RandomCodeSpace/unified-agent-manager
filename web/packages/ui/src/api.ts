@@ -35,7 +35,6 @@ export {
   isStatus,
   newRequestId,
   onUnauthorized,
-  routeMissing,
   subscribeAuthLoss,
   uncommittedRefusal,
   unsavedRefusal,
@@ -58,12 +57,8 @@ export function taskName({ name, title }: Pick<SessionSummary, 'name' | 'title'>
   return typeof shown === 'string' ? shown : 'Name not readable';
 }
 
-export function pendingCount(s: SessionSummary): number {
-  return s.pending;
-}
-
 export function needsYou(s: SessionSummary): boolean {
-  return ATTENTION.includes(s.state) || pendingCount(s) > 0;
+  return ATTENTION.includes(s.state) || s.pending > 0;
 }
 
 export function provider(meta: Meta | null, name: string): ProviderInfo | undefined {

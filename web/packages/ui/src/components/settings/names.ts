@@ -139,10 +139,10 @@ export const RESUME_TURNS = [
   { value: 'always', label: 'Always' },
 ];
 
-export const labelOf = (items: { value: string; label: string }[], value: string) =>
+const labelOf = (items: { value: string; label: string }[], value: string) =>
   items.find((item) => item.value === value)?.label;
 
-export const labels = (items: { label: string }[]) => items.map((item) => item.label);
+const labels = (items: { label: string }[]) => items.map((item) => item.label);
 
 export function searchConversation(add: AddSetting, { settings: s }: SearchSources) {
   const send = labelOf(SEND, s.send_default);
@@ -266,7 +266,7 @@ export function decisionItems(providers: ProviderInfo[], settings: Settings) {
 }
 
 /** The Utility model's name for a provider's choice: None, a model by ID (its name when the catalog lists it), or Cheapest. */
-export function utilityModelName(utility: ProviderInfo, choice: string): string {
+function utilityModelName(utility: ProviderInfo, choice: string): string {
   if (choice === UTILITY_NONE) return 'None';
   if (choice) return utility.models.find((m) => m.id === choice)?.name ?? choice;
   return cheapestLabel(utility);
@@ -322,7 +322,7 @@ export function searchAccounts(add: AddSetting, { meta }: SearchSources) {
   add('accounts', 'gitlab', 'GitLab', 'host token glab pat sign in authentication connection access check');
 }
 
-export function searchBrowsers(add: AddSetting, { settings }: SearchSources) {
+function searchBrowsers(add: AddSetting, { settings }: SearchSources) {
   add('computer', 'my-browser-state', 'My browser', 'edge chrome setup connect forwarding ssh remote debugging');
   if (settings.my_browser)
     add('computer', 'browser-port', 'Port of My browser', 'browser forwarding ssh remote debugging 9222');
@@ -330,7 +330,7 @@ export function searchBrowsers(add: AddSetting, { settings }: SearchSources) {
   add('computer', 'server-browser-state', 'Browser on the server', words);
 }
 
-export function searchMyComputer(add: AddSetting, { settings }: SearchSources) {
+function searchMyComputer(add: AddSetting, { settings }: SearchSources) {
   add('computer', 'my-computer-state', 'My computer', 'windows powershell script connect tunnel ssh');
   if (!settings.my_computer) return;
   add('computer', 'computer-key', 'Key of My computer', 'powershell script key secret');

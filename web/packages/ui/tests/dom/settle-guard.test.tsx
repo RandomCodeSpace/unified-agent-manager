@@ -52,7 +52,7 @@ describe('settling or archiving with unsaved git work', () => {
     const guard = within(dialog);
     expect(
       guard.getByText(
-        'Settling moves this thread out of Active (Reopen brings it back); this work is not saved anywhere else.',
+        'Settling moves this thread to Settled (Reopen brings it back); this work is not saved anywhere else.',
       ),
     ).toBeTruthy();
     // Counts are neutral blocks with the tone on the glyph and the word (ui/blocks), never a filled tag.

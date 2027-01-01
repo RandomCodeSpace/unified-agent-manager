@@ -1534,15 +1534,15 @@ var knownWebSettingsFields = knownKeys[WebSettings](
 	// The per-purpose Utility limits, the removed planner's switch (ADR 0007),
 	// the removed draw.io editor's setting, the removed subagent model
 	// allowlist, the settings of the removed first Spec Kit and OpenSpec
-	// integration, the tool settings that now have one fixed value, and the
-	// switches of what is always on now.
+	// integration and the tool settings that now have one fixed value. The
+	// switches of what is always on now are not here: they stay in the file as
+	// they are, for a version that reads them.
 	"utility_purpose_limits", "planner", "drawio", "subagent_models",
 	"spec_tools_off", "speckit_off", "openspec_off", "spec_auto_run", "sdd_step_agent_map",
 	"sdd_speckit_constitution", "sdd_speckit_catalogs", "sdd_openspec_config",
 	"sdd_speckit_first_existing", "sdd_speckit_first_new", "sdd_openspec_first_existing", "sdd_openspec_first_new",
 	"sdd_suggest_extensions", "sdd_step_agents", "sdd_gitlab_issues", "sdd_extension_steps", "sdd_specs_repo",
 	"tools_on_demand", "uam_tools_on_demand", "tool_programs", "repo_tool", "check_digest", "github_mcp",
-	"provider_icons", "server_browser", "terminal", "token_warning", "secret_input", "handoff_evidence", "keep_cache",
 )
 
 func (w WebSettings) MarshalJSON() ([]byte, error) {

@@ -5,13 +5,16 @@ import { readOnly, type Meta, type SessionDetail } from '../api';
 import type { Connection, State } from '../state';
 import { usePage } from './page';
 import { ADD_PROJECT, ALL_ROUTINES } from './useHashRoute';
-import type { ViewState } from './useViewState';
+import type { OpenPage, ViewState } from './useViewState';
 
-export type PaneKind = 'blocked' | 'new' | 'thread' | 'gone' | 'failed' | 'loading' | 'home';
+type PaneKind = 'blocked' | 'new' | 'thread' | 'gone' | 'failed' | 'loading' | 'home';
 
 /** What the pane shows besides the state of the page: what the owner opened, and the waits that last (Panes.tsx PaneView). */
-export interface PaneView extends Pick<ViewState, 'settingsOpen' | 'routinesFor' | 'projectPage' | 'newTask'> {
-  usageOpen?: boolean;
+export interface PaneView extends Pick<ViewState, 'newTask'> {
+  /** Which page is open. Its place in Settings is not here: a step there must not draw the parts that read the pane. */
+  openPage: OpenPage['kind'] | null;
+  /** The Project that it is of (useViewState.ts projectOf). */
+  openProject: string | null;
   /** The search has the page (components/Home.tsx). */
   searchOpen: boolean;
   /** The provider signed in as another account: every view but Settings gives way to that. */
@@ -28,9 +31,8 @@ export interface PaneView extends Pick<ViewState, 'settingsOpen' | 'routinesFor'
 }
 
 export const PaneContext = createContext<PaneView>({
-  settingsOpen: false,
-  routinesFor: null,
-  projectPage: null,
+  openPage: null,
+  openProject: null,
   newTask: null,
   searchOpen: false,
   mismatched: null,
@@ -41,44 +43,27 @@ export const PaneContext = createContext<PaneView>({
   connection: 'connected',
 });
 
-export function shownPane(
+function shownPane(
   state: State,
-  {
-    settingsOpen,
-    usageOpen,
-    routinesFor,
-    projectPage,
-    newTask,
-    searchOpen,
-    mismatched,
-    codeHere,
-    codeFailed,
-    lateLoad,
-  }: PaneView,
+  { openPage, openProject, newTask, searchOpen, mismatched, codeHere, codeFailed, lateLoad }: PaneView,
 ) {
   const selected = state.sessions.find((s) => s.id === state.selectedId) ?? null;
   // A cached selected task stays visible through a slow refresh. An unrelated previous task yields to the skeleton after the quiet period.
   let shown: SessionDetail | null = null;
   if (selected && state.detail) shown = state.detail;
   else if (selected && (state.previousCached || !lateLoad)) shown = state.previous ?? state.held;
-  const stale =
-    !settingsOpen &&
-    !usageOpen &&
-    !mismatched &&
-    !routinesFor &&
-    !projectPage &&
-    !newTask &&
-    !!shown &&
-    shown !== state.detail;
+  const stale = !openPage && !mismatched && !newTask && !!shown && shown !== state.detail;
   // A question that is not on screen yet may ask for a password: nothing typed before it shows is taken, or kept.
   const asks = selected?.state === 'awaiting_answer';
   const own = shown?.id === state.selectedId && (!asks || shown?.state === 'awaiting_answer');
   const draftProject = newTask ? state.projects.find((p) => p.id === newTask.projectId) : undefined;
+  const settings = openPage === 'settings';
+  const ofProject = openPage === 'routines' || openPage === 'project';
   // A removed Project, or a `#routines=` link to none, lands on the usual view.
-  const routinesKnown = routinesFor === ALL_ROUTINES || state.projects.some((p) => p.id === routinesFor);
-  const routinesShown = !!routinesFor && !settingsOpen && state.loaded && routinesKnown;
-  const projectKnown = projectPage === ADD_PROJECT || state.projects.some((p) => p.id === projectPage);
-  const projectShown = !!projectPage && !settingsOpen && !routinesFor && state.loaded && projectKnown;
+  const projectKnown =
+    openProject === (openPage === 'routines' ? ALL_ROUTINES : ADD_PROJECT) ||
+    state.projects.some((p) => p.id === openProject);
+  const pageReady = openPage === 'usage' || (ofProject && state.loaded && projectKnown);
 
   let kind: PaneKind = 'home';
   if (mismatched) kind = 'blocked';
@@ -89,7 +74,7 @@ export function shownPane(
   // The Task's detail, its code or the first snapshot is on its way: a skeleton, never the placeholder that says there is nothing.
   else if (state.selectedId || draftProject || !state.loaded) kind = 'loading';
   // Settings, or Routines, Usage or the page of a Project unless the block stands, lie over the pane.
-  const under = settingsOpen || ((routinesShown || !!usageOpen || projectShown) && !mismatched);
+  const under = settings || (pageReady && !mismatched);
   /** Home, also while the threads are on their way, and for a thread that is gone. */
   const home =
     !under && !draftProject && (kind === 'gone' || (!state.selectedId && (kind === 'home' || kind === 'loading')));
@@ -103,14 +88,10 @@ export function shownPane(
     stale,
     own,
     draftProject,
-    /** Routines of a Project that is gone. */
-    routinesLost: !!routinesFor && state.loaded && !routinesKnown,
-    routinesShown,
-    /** The page of a Project that is gone. */
-    projectLost: !!projectPage && state.loaded && !projectKnown,
-    projectShown,
-    /** Routines, Usage or the page of a Project. */
-    pageShown: under && !settingsOpen,
+    /** The Project of the open page is gone. */
+    pageLost: ofProject && state.loaded && !projectKnown,
+    /** Routines, Usage or the page of a Project lies over the pane. */
+    pageShown: under && !settings,
     /** Settings or another page lies over the pane. */
     under,
     covered,

@@ -34,7 +34,7 @@ export function costText(value: number | null): string {
   return value > 0 && value < 0.01 ? '<$0.01' : value.toLocaleString('en-US', { style: 'currency', currency: 'USD' });
 }
 
-export function Count({ value }: Readonly<{ value: number }>) {
+function Count({ value }: Readonly<{ value: number }>) {
   return <span title={`${fullNumber(value)} tokens`}>{formatCount(value)}</span>;
 }
 

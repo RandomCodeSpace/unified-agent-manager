@@ -70,6 +70,40 @@ describe('Settings → Alerts', () => {
     expect(notices?.toSorted()).toEqual(saved.notices.toSorted());
   });
 
+  test('a second tick before the answer of the first one goes on from it, and a refusal takes back both', async () => {
+    let now = saved;
+    const answers: (() => void)[] = [];
+    const changeAlerts = vi.fn(
+      (body: AlertsChange) =>
+        new Promise<Alerts>((resolve, reject) =>
+          answers.push(() =>
+            answers.length > 2 ? reject(new Error('the disk is full')) : resolve((now = { ...now, ...body } as Alerts)),
+          ),
+        ),
+    );
+    const { user, page } = await show({ alerts: async () => saved, changeAlerts });
+    const box = (name: string) => page.getByRole('checkbox', { name });
+    await waitFor(() => box('A thread finished'));
+    const before = saved.notices.length;
+    await user.click(box('A thread finished'));
+    await user.click(box('A thread failed'));
+    expect([box('A thread finished'), box('A thread failed')].map(checked)).toEqual(['false', 'false']);
+    // The focus stays where the person is.
+    expect(document.activeElement).toBe(box('A thread failed'));
+    // One after the other, so that the last one is the one that stays.
+    expect(changeAlerts).toHaveBeenCalledTimes(1);
+    answers[0]!();
+    await waitFor(() => expect(changeAlerts).toHaveBeenCalledTimes(2));
+    answers[1]!();
+    await waitFor(() => expect(now.notices).toHaveLength(before - 2));
+    expect([box('A thread finished'), box('A thread failed')].map(checked)).toEqual(['false', 'false']);
+    await user.click(box('A thread failed'));
+    await waitFor(() => expect(answers).toHaveLength(3));
+    answers[2]!();
+    expect(await page.findByText(/the disk is full/)).toBeTruthy();
+    expect(checked(box('A thread failed'))).toBe('false');
+  });
+
   test('a refused address says why at its row and stays to be corrected; one that cannot be used says so', async () => {
     const { user, page } = await show({
       alerts: async () => ({ ...off, error: 'the saved alert address cannot be used' }),

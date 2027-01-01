@@ -60,7 +60,7 @@ export function usePutAway({
   const undo = useCallback(
     (away: PutAway) => {
       const { id } = away.was;
-      endUndo();
+      endUndo(away);
       // Another window brought it back.
       if (threadNow(id)?.stage !== STAGE[away.kind]) return;
       let missed: string | undefined;

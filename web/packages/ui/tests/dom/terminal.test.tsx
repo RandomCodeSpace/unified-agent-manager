@@ -110,6 +110,21 @@ test('↑ and ↓ step through the commands run and back to what was being typed
   expect(log().map(({ command }) => command)).toEqual(['pwd', 'echo two']);
 });
 
+test('a Stop reply belongs to the command that was running when it was pressed', async () => {
+  const stop = Promise.withResolvers<void>();
+  vi.spyOn(api, 'cancelCommand').mockReturnValueOnce(stop.promise);
+  const commands = vi.spyOn(api, 'runCommand').mockImplementation(() => new Promise(() => {}));
+  const { user } = await openTerminal();
+  await run(user, 'first', 'Running');
+  await user.click(terminal().getByRole('button', { name: 'Stop command' }));
+  const [, first, event] = commands.mock.calls[0];
+  act(() => event({ type: 'done', run_id: first.runId, exit_code: 0, canceled: false, cwd: DIR, duration_ms: 10 }));
+  await run(user, 'second', 'Running');
+  await act(async () => stop.reject(new ApiError(500, 'No reply')));
+  expect(commands.mock.calls[1][3]?.aborted).toBe(false);
+  expect(said()).toBe('Running');
+});
+
 test('Stop and Ctrl+C cancel the running command; Ctrl+C with a selection is left to copy', async () => {
   const cancel = vi.spyOn(api, 'cancelCommand');
   const { user } = await openTerminal();
@@ -165,6 +180,29 @@ test('a refused command says why in the log, and the next starts from the first 
   await run(user, 'pwd', 'Exit 0');
   expect(printed()).toBe(DIR);
   expect(refuse.mock.calls.map(([, body]) => body.cwd)).toEqual([`${DIR}/docs`, undefined]);
+});
+
+test('threads in one project share what is typed in their terminal', async () => {
+  const { user } = await openTerminal();
+  await user.type(field(), 'first');
+  await goTo('t4', 'Bump GitHub Actions pins');
+  await user.click(toggle());
+  await waitFor(() => expect(field().value).toBe('first'));
+  await user.clear(field());
+  await user.type(field(), 'second');
+  await goTo('t3', 'Doctor: add terminal line');
+  expect(field().value).toBe('second');
+});
+
+test('the terminal names the standard error of a successful command for a screen reader', async () => {
+  const { user } = await openTerminal();
+  const command = 'echo start; echo warning >&2; echo end';
+  await run(user, command, 'Exit 0');
+  expect(printed()).toBe('start\nwarning\nend');
+  const errors = terminal().getByRole('note', { name: `Standard error from ${command}` });
+  expect(errors.textContent?.trim()).toBe('warning');
+  await user.click(terminal().getByRole('button', { name: 'Clear' }));
+  expect(errors.isConnected).toBe(false);
 });
 
 test('a running command goes on behind another tab, without the panel, in Settings and in another thread', async () => {
@@ -277,6 +315,11 @@ test('a sign-out ends the command, and the next sign-in finds an empty terminal'
   if (!screen.queryByRole('tablist')) await user.click(await screen.findByRole('button', { name: 'Terminal' }));
   await waitFor(() => expect(field()).toBeTruthy());
   expect(log()).toEqual([]);
+});
+
+test.each(['', '\n'])('Add to message keeps the tail of one long line ending in %j', (end) => {
+  const text = commandText({ command: 'read', output: 'x'.repeat(9000) + 'last' + end });
+  expect(text.split('\n')[3]).toBe('x'.repeat(7996 - end.length) + 'last');
 });
 
 test('the text for a message has a longer fence than the output, and only the end of a long one', () => {

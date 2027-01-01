@@ -51,7 +51,6 @@ import type {
   SubagentDetail,
   SubagentPage,
   TodoHistory,
-  TurnTodos,
 } from './types-session.ts';
 import type {
   Artifact,
@@ -382,8 +381,6 @@ export function sessionEndpoints({ call, slow, download, filePreview, uploadFile
     /** The latest turn's evidence; with `since`, also what changed between `since` and `until`. */
     turnChanges: (id: string, timingId: string, signal?: AbortSignal) =>
       call<TurnChanges>('GET', `/api/sessions/${enc(id)}/turns/${enc(timingId)}/changes`, undefined, false, signal),
-    turnTodos: (id: string, timingId: string, signal?: AbortSignal) =>
-      call<TurnTodos>('GET', `/api/sessions/${enc(id)}/turns/${enc(timingId)}/todos`, undefined, false, signal),
     todoHistory: (id: string, signal?: AbortSignal) =>
       call<TodoHistory>('GET', `/api/sessions/${enc(id)}/todos/history`, undefined, false, signal),
     /** The provider's estimate of one prompt's AI credits on a credit-budget Thread's model; no `credits` without one. */

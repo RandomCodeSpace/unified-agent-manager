@@ -29,7 +29,7 @@ export interface DraftAttachment {
 }
 
 /** A file that is not stored: the page had it alone, so after a reload only this tells of it (lib/draftFiles.ts). */
-export type NotStored = Omit<DraftAttachment, 'id'>;
+type NotStored = Omit<DraftAttachment, 'id'>;
 
 export interface Draft {
   text: string;
@@ -71,7 +71,7 @@ const asNew = ({ sentAs: _id, sentWith: _with, ...draft }: Draft): Draft => draf
 
 const KINDS: ReadonlySet<string> = new Set(['image', 'pdf', 'text', 'file']);
 
-export const draftEmpty = (d: Draft): boolean =>
+const draftEmpty = (d: Draft): boolean =>
   !d.text.trim() && d.files.length === 0 && d.attachments.length === 0 && !d.notStored?.length && !d.settings;
 
 /** The stored form, or null when there is nothing worth keeping (the key goes). */
@@ -208,18 +208,20 @@ function fromOther(key: string): Draft | null {
 }
 
 /** Stores the draft. What another window stored meanwhile stays instead: only `keepDraft` puts the two together. */
-export function writeDraft(key: string, draft: Draft): void {
-  if (draftForgotten(key) || fromOther(key)) return;
+export function writeDraft(key: string, draft: Draft): boolean {
+  if (draftForgotten(key) || fromOther(key)) return false;
   const raw = serializeDraft(draft);
   // A message on its way stays stored until its answer, or until something is typed: a reload brings it back.
-  if (!raw && sending.has(key)) return;
+  if (!raw && sending.has(key)) return false;
   try {
     if (raw) localStorage.setItem(key, raw);
     else localStorage.removeItem(key);
     seen.set(key, raw);
     note(key, holds(draft) && draft.text !== sending.get(key)?.text);
+    return true;
   } catch {
     /* The draft lives in state until the next write. */
+    return false;
   }
 }
 
@@ -264,17 +266,12 @@ export function keepDraft(key: string, draft: Draft): Draft | null {
 }
 
 /**
- * A new Thread's draft goes along to another Project, as one that was not sent. The files that it names with `@` are the
- * Project's own, so they stay as words. False: that Project has a draft itself, and each keeps its own.
+ * Copy the open field before it closes. The saved draft can belong to another window.
+ * The files named with `@` belong to the first Project, so they stay as words.
  */
-export function moveDraft(from: string, to: string): boolean {
-  const draft = stored(from);
-  if (!draft || holds(stored(to))) return false;
-  readDraft(to);
-  writeDraft(to, { ...asNew(draft), files: [] });
-  readDraft(from);
-  writeDraft(from, NO_DRAFT);
-  return true;
+export function copyDraft(to: string, draft: Draft): 'stay' | 'copied' | 'failed' {
+  if (draftEmpty(draft) || holds(readDraft(to))) return 'stay';
+  return writeDraft(to, { ...asNew(draft), files: [] }) ? 'copied' : 'failed';
 }
 
 /**

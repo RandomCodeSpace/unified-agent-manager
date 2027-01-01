@@ -50,9 +50,10 @@ If UAM already has the folder, the list says **is a project**, and UAM shows the
 Threads of that Project. What you wrote stays there until you add the Project,
 also when you open another page.
 
-**Change a Project.** Open **Search** and choose **Edit project** beside the
-Project. On a phone, **Project settings…** in the menu of one of its Threads
-does the same. The page has the name, the icon, the branch link, the branch
+**Change a Project.** On Home, open **All projects** (or **Search**) and choose
+**Settings** beside the Project to open **Edit project**. On a phone, **Project
+settings…** in the menu of one of its Threads does the same. The page has the name, the
+icon, the branch link, the branch
 prefix, the output style, the skills and the folder access. Beside them are the
 routines, the previous sessions and **Remove project**. UAM saves each change at
 once. **Undo** below the field takes it back. If UAM cannot save a value, the
@@ -178,15 +179,15 @@ A strong title needs you or is unread. Point at a Thread to see the full title, 
 Project, the branch and the changed files.
 
 - **Home**, the first word above the list, opens [[#Home]]. Beside it, **9 need
-  you** and **4 working** count the Threads. Select one to see only these Threads,
-  also on Home, and select it again to see all. Alt+J and Alt+K go to the next and
-  the previous Thread that needs you.
+  you** and **4 working** count the Threads of all Projects. Select one to see only
+  these Threads, also on Home, and select it again to see all. This ends a Project
+  filter. Alt+J and Alt+K go to the next and the previous Thread that needs you.
 - **Keep the order.** The rows do not move while the pointer or the focus is in
   the list, and for 10 seconds after. Only their states change.
 - **Child Threads** are on one card with the Thread that started them, also when
   they are in another Project. The top of the card tells how many are done and
   how many need you. The bar has one part for each child: green is done, teal
-  works, orange needs you, red failed, and grey waits or was stopped. A Project
+  works, orange needs you, red failed, and grey waits or is stopped. A Project
   filter also limits these counts. Close the
   card with its chevron. When the parent is settled, archived or gone, an active
   child stands alone.
@@ -273,7 +274,7 @@ the menu at the end of the line above the list.
 
 A Thread is unread when its turn ends while no visible page shows it. Open it
 to mark it as read in every browser and on your phone. A hidden tab, or a tab
-that shows Settings, marks nothing.
+that shows Settings or the search, marks nothing.
 
 **Since you left** sums up what happened in a Thread while you were away from
 this browser. **Jump to where you stopped** goes to the first new item.
@@ -378,7 +379,7 @@ the suggestion.
   settling**. The automatic settlement above stays.
 - To check all finished Threads now, right-click or long-press the UAM logo and choose
   **Suggest auto settle**. For one Thread, also one that was checked, select its state
-  beside its name, such as **Finished**, **Can settle** or **Budget reached**, and
+  above its name, such as **Finished**, **Can settle** or **Budget reached**, and
   choose **Check now**. You see there what the last check said.
 - These calls count for the [[guide/usage-and-budgets#Background AI|daily limit]].
 

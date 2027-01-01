@@ -61,8 +61,8 @@ worktrees → New threads start in**.
 |---|---|
 | **New worktree with a new branch** | The Thread gets its own copy of the repository. Use this for work in parallel. |
 | **New worktree on a branch that exists** | The same, on a branch that you select. |
-| **Project folder, as it is** | The Thread works in the folder. All Threads there share files, local changes and the branch. |
-| **Project folder, new branch** | UAM makes a branch in the same folder. Your uncommitted work goes with it. |
+| **Project folder → As it is, on \<branch\>** | The Thread works in the folder. All Threads there share files, local changes and the branch. |
+| **Project folder → New branch, from \<branch\>** | UAM makes a branch in the same folder. Your uncommitted work goes with it. |
 | **Switch the folder to** | UAM switches the folder to a branch that you select. |
 
 **Find a branch** looks through all of them. If you change the branch of the shared
@@ -150,11 +150,10 @@ the branch or merge into it. In doubt it stays, and **Projects and worktrees** s
 for example when somebody pushed to it, when the server does not allow it, or when the
 remote pushes to another address or SSH port. **Clean up merged** makes UAM try again.
 
-Before the first one, a line at the top of the page tells you about it, and UAM waits at
-least 10 minutes. To keep all of them, set **Delete merged branches on the remote too**
-to off in **Projects and worktrees**. If you turn it on again, UAM uses the
-commit it recorded when it removed the local branch. It leaves a branch
-alone if it has only the name from an older version.
+Before the first one, a line above the message field (or at the foot of Home) tells you
+about it, and UAM waits at least 10 minutes. To keep all of them, set **Delete merged
+branches on the remote too** to off in **Projects and worktrees**. If you turn it on
+again, UAM uses the commit it recorded when it removed the local branch.
 
 **Branches that stay.** The lists in **Settings → Projects and worktrees** say for each one why it is still there:
 
@@ -171,7 +170,7 @@ alone if it has only the name from an older version.
 | A stash was made on it | Use or drop the stash. |
 | The default branch of origin is not known here | Run `git remote set-head origin --auto` in the Project folder. Until then, new Threads also start in that folder. |
 
-**Clean up merged** does the check of the hour now and says what it removed. To
+**Clean up merged…** does the check of the hour now and says what it removed. To
 delete one branch that is not merged, use **Delete** in its row. UAM first says
 how many commits you lose. A copy on origin stays.
 
@@ -230,15 +229,16 @@ them from its output before that.
 ## Changes
 
 **Changes** shows the files that this Thread changed, also those of its
-subagents and those it committed. Open it from the Thread's menu or the work
-column.
+subagents and those it committed. Open it from the **Changes** tab of the right
+column, the Thread's menu or the work column.
 
 All changed files stand in one page, one below the other. First come the files that
 are in no commit.
 
 1. Scroll, or go from change to change with the two arrows at the top. **N files**
-   opens the list of the files, with a filter and the commits. Select a file there to
-   go to it. When the panel fills the window, the list stands beside the lines.
+   opens the list of the files with a filter. Select a file there to go to it. The
+   commits stand under **Committed** in the changed lines. When the panel fills the
+   window, the list stands beside the lines.
 2. Select lines to comment on them, or **Comment** at a part.
    - **Add to the comments** keeps the comment at its line. **Send N comments** at the
      foot sends all of them as one message.
@@ -262,7 +262,7 @@ comment on a hidden line that you did not send, the whole diff shows.
 
 **The list can be incomplete, and a file can also have changes of other people
 or Threads.** Files marked **Session tracking** can come from shell commands and
-are read-only here. Look also at **Also changed in this folder** and at
+are read-only here. Look also at **Also changed here, not by this thread** and at
 `git status` before you trust the list.
 
 **Revert** at a part takes that part back, and **Revert file** in the menu of a file
@@ -386,7 +386,7 @@ confirmed:
   reply. So the agent can say why something is no fault, but the model decides.
 - **Still a fault after the rounds**: the Ship **needs you**. The Thread shows the full
   list. If you choose **Ship** again, the question says that you accept these faults, and
-  UAM merges that commit. **Open it, do not merge** accepts nothing.
+  UAM merges that commit. Unchecking **Merge when the checks pass** accepts nothing.
 - **A new commit, or another branch to merge into**: the model reads it. What you accepted
   before does not count for it.
 - **No review**: if the review fails or takes too long, UAM tries it again. If it still has
@@ -417,7 +417,7 @@ yourself at code from people that you do not trust.
 - A review counts in the daily limit of [[guide/usage-and-budgets#Background AI|Background
   AI]]. If Background AI is off, no model is there for the review, or it gets no file, UAM
   merges without it. The notice after the merge tells you why, and names the files that the
-  review did not see. After **Open it, do not merge**, a notice tells you when the request is
+  review did not see. When **Merge when the checks pass** is unchecked, a notice tells you when the request is
   ready to merge, also if the review failed. If a fault is known already, the Ship needs you
   instead.
 - If you turn the setting off, UAM stops a review that runs and starts no other. A fault
@@ -451,7 +451,7 @@ folder without a repository, **Set up git here** makes one. The
 merge request and its issue.
 
 - **Project** opens the repository. The same link is beside the Project in
-  **Search**.
+  **All projects** on Home.
 - **Branch fix-login** opens the branch, here `fix-login`. If the branch is not
   on origin, the entry says so and opens the default branch.
 
@@ -620,7 +620,7 @@ If `origin` is on GitLab, the page has two lists and one field:
   same GitLab as the Project. The issue does not have to be assigned to you.
 
 **The Thread always starts in the Project that is open**, also when the issue is from
-another project. A line above the message box tells it. To work in another repository,
+another project. A line below the message box tells it. To work in another repository,
 open a new Thread in that Project.
 
 The name of such a Thread, its first message and **Issue shop/warehouse#57** in its menu

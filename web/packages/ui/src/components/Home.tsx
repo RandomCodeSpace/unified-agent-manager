@@ -1,6 +1,6 @@
 // Home and Search: the list of threads in the full width of the page. It is the list that stands beside a thread, with
 // its rows continued to the right, so no row moves when a thread opens or Home comes back.
-import type { RowItem, RowsControl } from '@nodaic/ui';
+import type { RowsControl } from '@nodaic/ui';
 import {
   memo,
   startTransition,
@@ -20,14 +20,14 @@ import { cn } from '../lib/cn';
 import { usePage } from '../lib/page';
 import { plural } from '../lib/plural';
 import { PaneContext, usePane } from '../lib/shownPane';
-import { openAtTurn } from '../lib/turnTarget';
 import { ALL_ROUTINES } from '../lib/useHashRoute';
 import type { Only } from '../lib/useListView';
 import type { useCatalog } from '../lib/useMeta';
+import type { PageCode } from '../lib/usePageCode';
 import type { useUnsavedGuard } from '../lib/useUnsavedGuard';
 import type { ThreadViews } from '../lib/useThreadViews';
 import { useVisit } from '../lib/visit';
-import { HomeFoot, searchedWords } from './home/HomeFoot';
+import { HomeFoot } from './home/HomeFoot';
 import { HomeRows } from './home/HomeRows';
 import { HomeHead, HomeTools, NarrowHead, ProjectMenu, useMarkRead } from './home/HomeHead';
 import { NoList } from './home/NoList';
@@ -37,7 +37,7 @@ import { SearchField } from './home/SearchField';
 import { useSearch } from './home/useSearch';
 import type { WorkspaceActions } from './sidebar/controls';
 import { Button } from './ui/button';
-import type { WideList } from './sidebar/items';
+import { rowsIn, type WideList } from './sidebar/items';
 import { ListFoot, ListHead, Tally } from './sidebar/parts';
 import { useThreadSections } from './sidebar/threadRows';
 import { useThreadList, type ThreadList } from './sidebar/useThreadList';
@@ -104,7 +104,8 @@ function useMarked(order: readonly string[], searches: boolean, onType: (words: 
     onType(words);
     choose(undefined);
   };
-  return { marked: searches ? (chose && order.includes(chose) ? chose : order[0]) : undefined, choose, type };
+  const moved = searches && !!chose && order.includes(chose);
+  return { marked: searches ? (moved ? chose : order[0]) : undefined, moved, choose, type };
 }
 
 /** What another view ends, so that the next visit starts without it. Nobody sees it, so it waits for that view. */
@@ -129,7 +130,17 @@ function useRested(
   return useThreadSections({ sections, projectOf, doing, customModels, title: 'Settled', wide });
 }
 
-const idsOf = (rows: readonly RowItem[]): string[] => rows.flatMap((row) => [row.id, ...idsOf(row.rows ?? [])]);
+/** What a search could not read, and the way to ask for it again. */
+const SearchNote = ({ note, again }: Pick<NonNullable<ReturnType<typeof useSearch>>, 'note' | 'again'>) => (
+  <>
+    {note}
+    {again && (
+      <Button size="xs" className="ml-2" onClick={again}>
+        Try again
+      </Button>
+    )}
+  </>
+);
 /** The ground of the part that the list has beside a thread too, with the line of a sidebar at its end. */
 const SIDE = 'bg-rail shadow-[inset_-1px_0_var(--nd-line)]';
 const NO_BRANCHES = { pinned: [], others: [] };
@@ -138,7 +149,7 @@ export const Home = memo(function Home({
   shown,
   catalog: { meta, customModels },
   actions,
-  views,
+  code,
   question,
   rail,
   phone,
@@ -152,7 +163,7 @@ export const Home = memo(function Home({
   catalog: ReturnType<typeof useCatalog>;
   actions: WorkspaceActions;
   /** The code that comes after the page. */
-  views: ThreadViews | null;
+  code: PageCode;
   /** Asks in its row before Settle or Archive takes away work that is saved nowhere else. */
   question: ReturnType<typeof useUnsavedGuard>['rowGuard'];
   /** The rail is beside it: the sidebar is closed. */
@@ -176,6 +187,7 @@ export const Home = memo(function Home({
   const control = useRef<RowsControl>(null);
 
   const { side, columns, fits } = useListRoom(page, rail);
+  const { views } = code;
   const asked = views?.askedRow;
   const wide = useMemo<WideList>(() => ({ columns, asked, fits }), [columns, asked, fits]);
 
@@ -189,12 +201,12 @@ export const Home = memo(function Home({
   const quiet = !only && !active.length && settled.length > 0;
   const rested = useRested(list, quiet, wide, customModels);
 
-  const search = useSearch({ query, list, wide, views });
+  const search = useSearch({ query, list, wide, code });
   const rows = quiet ? rested : list.sections;
   const sections = search?.sections ?? rows;
-  const order = useMemo(() => sections.flatMap((section) => idsOf(section.rows)), [sections]);
+  const order = useMemo(() => sections.flatMap((section) => rowsIn(section.rows).map((row) => row.id)), [sections]);
 
-  const { marked, choose, type } = useMarked(order, !!search, setTyped);
+  const { marked, moved, choose, type } = useMarked(order, !!search, setTyped);
 
   const rowQuestion = useRowQuestion(question, shown ? order : null, views);
   const sessionOf = useMemo(() => new Map(sessions.map((s) => [s.id, s])), [sessions]);
@@ -236,17 +248,11 @@ export const Home = memo(function Home({
   };
   const open = (id: string) => {
     const project = search?.projectOf(id);
-    const setting = search?.settingOf(id);
     if (project) {
       onFilter(project.id);
       type('');
       field.current?.focus();
-    } else if (setting) actions.onSettings({ page: setting.page, setting: setting.id });
-    else {
-      const hit = search?.hitOf(id);
-      if (hit?.turn) openAtTurn(id, hit.turn, hit.snippet);
-      select(id);
-    }
+    } else if (!search?.onOpen(id, actions)) select(id);
   };
   const move = (step: 1 | -1) => {
     const next = order[Math.max(0, Math.min(order.indexOf(marked!) + step, order.length - 1))];
@@ -271,6 +277,7 @@ export const Home = memo(function Home({
   const nothing = search && !search.count && !search.waits;
   const [title, count] = titleOf({ loaded, starts, only, query, search, list });
 
+  const says = search?.note && <SearchNote {...search} />;
   const allRoutines = useCallback(() => onRoutines(chosen?.id ?? ALL_ROUTINES), [onRoutines, chosen]);
   const foot = (
     <ListFoot
@@ -354,7 +361,14 @@ export const Home = memo(function Home({
           <NoList
             side={columns ? SIDE : undefined}
             loads={!loaded}
-            searched={nothing ? `${columns ? '' : `${title}. `}${search.note || searchedWords(list)}` : undefined}
+            searched={
+              nothing ? (
+                <>
+                  {!columns && `${title}. `}
+                  {says || search.looked}
+                </>
+              ) : undefined
+            }
             projects={projects}
             ready={!!meta}
             onStart={onStart}
@@ -363,7 +377,7 @@ export const Home = memo(function Home({
         )}
       </HomeRows>
       <div className={cn('flex min-w-0 flex-col justify-end', columns && SIDE)}>
-        {!columns && !nothing && search?.note && <p className="px-4.5 py-2 text-caption text-muted">{search.note}</p>}
+        {!columns && !nothing && says && <p className="px-4.5 py-2 text-caption text-muted">{says}</p>}
         {foot}
       </div>
       {columns && (
@@ -373,8 +387,7 @@ export const Home = memo(function Home({
               views={views}
               list={list}
               side={side}
-              searches={!!search}
-              failed={search?.waits ? '' : search?.note}
+              searched={(!search?.waits && says) || search?.looked}
               works={only === 'work'}
               onRoutines={onRoutines}
               onAll={allRoutines}
@@ -383,6 +396,7 @@ export const Home = memo(function Home({
         </div>
       )}
       <output className="sr-only">{query ? [title, search?.note].filter(Boolean).join('. ') : ''}</output>
+      {views && <views.ChosenResult id={moved ? marked : undefined} sections={sections} />}
     </nav>
   );
 });

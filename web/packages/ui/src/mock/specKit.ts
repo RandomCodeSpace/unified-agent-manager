@@ -7,7 +7,7 @@ import type { MockTask } from './data';
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 
-export const ALL_STEPS =
+const ALL_STEPS =
   'Build this with the Spec Kit skills of this project: specify, clarify, plan, tasks, analyze, implement and converge, one after another in this turn. When one is done, go on with the next by yourself. Correct what analyze finds before you implement, and do the tasks that converge adds. Ask me with ask_user only when a decision is really mine. At the end, say in short what is built and what is open. Do not commit unless I ask.';
 export const PLAN_ONLY =
   'Build this with the Spec Kit skills of this project: specify, clarify, plan and tasks, one after another in this turn. When one is done, go on with the next by yourself. Ask me with ask_user only when a decision is really mine. Then stop and tell me in short what you plan. Do not commit unless I ask.';

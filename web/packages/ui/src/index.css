@@ -15,7 +15,6 @@
   --color-*: initial;
   --color-rail: var(--nd-rail);
   --color-canvas: var(--nd-canvas);
-  --color-float: var(--nd-float);
   --color-ink: var(--nd-ink);
   /* The softer ink of running text and labels; `ink` is for titles and strong words. */
   --color-body: var(--nd-text, var(--nd-ink));
@@ -31,18 +30,6 @@
   --color-warning: var(--nd-warning-text);
   --color-error: var(--nd-danger-text);
   --color-focus: var(--nd-focus);
-  --color-fill-strong: var(--nd-fill-hover);
-
-  /* The project's name on a thread row, in the colour of its badge (DESIGN.md Badges). */
-  --color-badge-red: var(--nd-series-8-text);
-  --color-badge-orange: var(--nd-series-2-text);
-  --color-badge-amber: var(--nd-series-4-text);
-  --color-badge-lime: var(--nd-series-7-text);
-  --color-badge-green: var(--nd-series-3-text);
-  --color-badge-teal: var(--nd-series-3-text);
-  --color-badge-cyan: var(--nd-series-5-text);
-  --color-badge-blue: var(--nd-series-1-text);
-  --color-badge-pink: var(--nd-series-6-text);
 
   --font-sans: var(--nd-font);
   --font-mono: var(--nd-font-mono);
@@ -79,7 +66,6 @@
   --breakpoint-sm: 481px;
   --breakpoint-md: 960px;
   --breakpoint-lg: 1280px;
-  --breakpoint-xl: 1800px;
 
   --spacing-rail-collapsed: 48px;
   --spacing-header: 44px;
@@ -87,7 +73,6 @@
   --spacing-phone: 390px;
   /* The folder picker's well: fixed so moving between folders never changes the dialog's height. */
   --spacing-picker: min(320px, 40dvh);
-  --spacing-picker-phone: 40dvh;
 }
 
 @layer base {

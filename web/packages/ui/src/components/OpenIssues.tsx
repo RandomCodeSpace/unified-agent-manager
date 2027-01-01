@@ -12,6 +12,7 @@ import {
   type ThreadPlace,
 } from '../api';
 import { cn } from '../lib/cn';
+import { gitLabSignIn } from '../lib/gitlabMemory';
 import { newWorktree } from '../lib/places';
 import {
   findIssues,
@@ -48,7 +49,7 @@ const NO_ISSUES: readonly OpenIssue[] = [];
 const TYPING_ENDS = 500;
 
 /** The issue that `ref` names, '' for none, read once the owner has stopped typing. */
-function useFoundIssue(projectId: string, ref: string) {
+function useFoundIssue(projectId: string, ref: string, signIn: string) {
   const api = useApi();
   const [found, setFound] = useState<{ ref: string; answer?: FoundIssue; error?: string }>();
   useEffect(() => {
@@ -66,7 +67,7 @@ function useFoundIssue(projectId: string, ref: string) {
       // The same text entered once more is read once more.
       setFound(undefined);
     };
-  }, [api, projectId, ref]);
+  }, [api, projectId, ref, signIn]);
   return ref && found?.ref === ref ? found : undefined;
 }
 
@@ -114,9 +115,20 @@ export function useOpenIssues({
   const host = (answer ?? reads.assigned?.answer ?? reads.project?.answer)?.host;
   const gitlab = host ? host === 'gitlab' : !!project.web_url && !project.web_url.startsWith('https://github.com/');
 
+  // What another sign-in to GitLab could read goes, and the list is read with the present one.
+  const signIn = gitLabSignIn(settings);
+  const [readWith, setReadWith] = useState(signIn);
+  if (readWith !== signIn) {
+    setReadWith(signIn);
+    if (gitlab) {
+      setReads({});
+      setRound((n) => n + 1);
+    }
+  }
+
   const [query, setQuery] = useState('');
   const ref = on && gitlab && namesIssue(query.trim()) ? query.trim() : '';
-  const found = useFoundIssue(project.id, ref);
+  const found = useFoundIssue(project.id, ref, signIn);
   const foundIssue = found?.answer?.issue;
   const issues = answer?.issues ?? NO_ISSUES;
   const known = useMemo(() => {

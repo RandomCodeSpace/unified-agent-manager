@@ -1,6 +1,6 @@
 // Alerts: notifications in this browser, and the same notices to one web address.
 import { CheckboxGroup, SendIcon, SettingGroup, Text } from '@nodaic/ui';
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { useApi } from '../../ApiContext';
 import { describeError, type AlertFormat, type Alerts, type AlertsChange } from '../../api';
 import { disableNotifications, enableNotifications, loadNotifyMode, notifySupport } from '../../lib/notify';
@@ -72,6 +72,9 @@ function WebAddress() {
   const [error, setError] = useState<string | null>(null);
   const [test, setTest] = useState<{ ok: boolean; text: string } | null>(null);
   const [testing, setTesting] = useState(false);
+  /** The ticks that are on their way: the next one goes on from them. */
+  const [kinds, setKinds] = useState<Alerts['notices'] | null>(null);
+  const turn = useRef<Promise<unknown>>(Promise.resolve());
   const read = useCallback(
     () =>
       api.alerts().then(
@@ -106,7 +109,11 @@ function WebAddress() {
 
   const change = (id: string, next: AlertsChange, back?: AlertsChange) => {
     setTest(null);
-    const send = (patch: AlertsChange) => api.changeAlerts(patch).then(setAlerts);
+    const send = (patch: AlertsChange) => {
+      const sent = turn.current.then(() => api.changeAlerts(patch));
+      turn.current = sent.catch(() => {});
+      return sent.then(setAlerts);
+    };
     return run(id, () => send(next), { undo: back && (() => void run(id, () => send(back), { done: false })) });
   };
   async function sendTest() {
@@ -154,8 +161,11 @@ function WebAddress() {
           className="py-2"
           aria-label="Send when"
           options={KINDS}
-          value={alerts.notices}
-          onValueChange={(notices) => void change('alerts-kinds', { notices })}
+          value={kinds ?? alerts.notices}
+          onValueChange={(notices) => {
+            setKinds(notices);
+            void change('alerts-kinds', { notices }).then(() => setKinds((now) => (now === notices ? null : now)));
+          }}
         />
         <RowAnswer id="alerts-kinds" />
         <div className="flex flex-wrap items-center gap-3 py-2">

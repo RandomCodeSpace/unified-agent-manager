@@ -1,11 +1,19 @@
 // The search also finds words in the Threads' conversations (mock /api/search; the service asks the Copilot CLI's index).
 import { screen, waitFor } from '@testing-library/react';
-import { expect, test } from 'vitest';
-import { openSearch, renderApp, sectionRows, wide } from './render';
+import { afterEach, describe, expect, test, vi } from 'vitest';
+import { api, type Project, type SessionSummary } from '../../src/api';
+import { searchResult } from '../../src/components/home/searchResult';
+import type { ThreadList } from '../../src/components/sidebar/useThreadList';
+import * as data from '../../src/mock/data';
+import { onScreen } from './look';
+import { openSearch, renderApp, sectionRows, taskRow, wide } from './render';
 
 const AUDIT = 'Accessibility pass on the post template';
 const hits = () => sectionRows('In conversations').map((row) => row.textContent);
 const named = () => sectionRows('Threads').map((row) => row.textContent);
+/** The buttons beside a row, by the words that everyone sees. */
+const buttonsOf = (row: Element | null) =>
+  [...row!.closest('li')!.querySelectorAll('.nd-items-slot button')].map((button) => button.textContent);
 
 test('a word only a conversation holds lists its Thread under In conversations, marked, with its project and state, and opens it', async () => {
   wide();
@@ -57,4 +65,100 @@ test('short words search names only', async () => {
   await user.type(box, 'co');
   await waitFor(() => expect(named()).not.toEqual([]));
   expect(hits()).toEqual([]);
+});
+
+describe('what the conversations hold beside the names', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  /** The conversations of these threads hold "walrus". */
+  const found = (...threads: string[]) =>
+    vi.spyOn(api, 'search').mockResolvedValue({
+      available: true,
+      hits: threads.map((thread_id) => ({
+        thread_id,
+        snippet: [{ text: 'an old word of the ' }, { text: 'walrus', match: true }],
+      })),
+    });
+  const keys = (section: string) => sectionRows(section).map((row) => row.dataset.key);
+
+  test('a thread that waits for a permission has only Review there, which opens it at the request', async () => {
+    wide();
+    found('t6', 't14');
+    const respond = vi.spyOn(api, 'respond');
+    const { user } = renderApp();
+    await waitFor(() => expect(buttonsOf(taskRow('t6'))).toEqual(['Deny', 'Allow once']));
+    const { box } = await openSearch(user);
+    await user.type(box, 'walrus');
+    await waitFor(() => expect(keys('In conversations')).toEqual(['t6', 't14']));
+    for (const row of sectionRows('In conversations')) {
+      expect(row.closest('li')!.textContent).toContain('an old word of the walrus');
+      expect(buttonsOf(row)).toEqual(['Review']);
+    }
+    await user.click(screen.getByRole('button', { name: 'Review: Tidy zsh startup' }));
+    await waitFor(() => expect(window.location.hash).toBe('#task=t6'));
+    expect(respond).not.toHaveBeenCalled();
+  });
+
+  test('a thread that stands there for the one it started has no second row, and the arrow keys come to the last row', async () => {
+    wide();
+    found('t3', 't4', 't10');
+    const { user } = renderApp();
+    const { box } = await openSearch(user);
+    // The name of t4, which t3 started.
+    await user.type(box, 'Actions pins');
+    await waitFor(() => expect(keys('In conversations')).toEqual(['t10']));
+    const rows = onScreen('ul[aria-label="Results"] [data-key]').map((row) => row.dataset.key);
+    expect(rows).toEqual(['t3', 't4', 't10']);
+    await user.keyboard('{ArrowDown}{ArrowDown}{ArrowDown}{Enter}');
+    await waitFor(() => expect(window.location.hash).toBe('#task=t10'));
+  });
+
+  test('a screen reader hears which result the arrow keys chose, while the focus stays in the field', async () => {
+    wide();
+    found();
+    const { user } = renderApp();
+    const { box } = await openSearch(user);
+    await user.type(box, 'Actions pins');
+    const nav = box.closest('nav')!;
+    const said = () => [...nav.querySelectorAll('output')].map((output) => output.textContent);
+    await waitFor(() => expect(said()).toContain('1 result for “Actions pins”'));
+    expect(said().join()).not.toMatch(/ of 2/);
+    await user.keyboard('{ArrowDown}');
+    expect(said()).toContain('Bump GitHub Actions pins, 2 of 2');
+    await user.keyboard('{ArrowUp}');
+    expect(said().join()).toMatch(/, 1 of 2$/);
+    expect(document.activeElement).toBe(box);
+    await user.clear(box);
+    expect(said().join()).not.toMatch(/ of 2|result/);
+  });
+
+  test('a name that matches but is not shown still has its row under In conversations, and counts one time', () => {
+    const project = { id: 'p', name: 'Project', dir: '/p', badge: { text: 'P', color: 'blue' } } as Project;
+    const thread = data.seed().tasks.find((t) => t.id === 't10')! as SessionSummary;
+    const named = ['shown', 'left out'].map((id) => ({ ...thread, id, project_id: 'p', name: `walrus ${id}` }));
+    const { sections, count } = searchResult({
+      query: 'walrus',
+      list: {
+        projects: [],
+        sessions: named,
+        chosen: null,
+        projectOf: new Map([['p', project]]),
+        doing: {},
+      } as unknown as ThreadList,
+      named,
+      threads: [{ id: 'threads', title: 'Threads', rows: [{ id: 'shown', title: 'walrus shown' }] }],
+      conversations: {
+        data: { available: true, hits: named.map(({ id }) => ({ thread_id: id, snippet: [{ text: 'walrus' }] })) },
+      },
+      hits: undefined,
+      settings: data.seed().settings,
+      meta: null,
+      columns: true,
+    });
+    expect(sections.map(({ id, rows }) => [id, rows.map((row) => row.id)])).toEqual([
+      ['threads', ['shown']],
+      ['conversations', ['left out']],
+    ]);
+    expect(count).toBe(2);
+  });
 });

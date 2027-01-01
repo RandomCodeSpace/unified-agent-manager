@@ -79,7 +79,7 @@ export function waitingWhy({ reason, limit = 1, title, ended }: WaitingToStart):
   return ended ? `Waits for ${name}, which ${ENDED[ended]}` : `Starts after ${name}`;
 }
 
-/** Something waits in the Task: a positive count, or a bare flag (`pendingCount` in api.ts). */
+/** Something waits in the Task: a positive count, or a bare flag. */
 function hasPending(s: Pick<SessionSummary, 'pending'>): boolean {
   if (typeof s.pending === 'number') return s.pending > 0;
   return !!s.pending;
@@ -163,8 +163,6 @@ export function threadActivity(projects: readonly Project[], sessions: readonly 
   return { projectOf, working };
 }
 
-export type ThreadActivity = ReturnType<typeof threadActivity>;
-
 /** Alt+J / Alt+K: the next (or previous) Task in `ids` after the open one, wrapping; the first (or last) when the open one is not among them. */
 export function cycleTask(ids: readonly string[], current: string | null, step: 1 | -1): string | null {
   if (!ids.length) return null;
@@ -192,7 +190,7 @@ function span(ms: number): string {
 }
 
 /** Quiet this long and a Working row says so. */
-export const QUIET_MS = 3 * 60_000;
+const QUIET_MS = 3 * 60_000;
 
 /**
  * The failure a finished turn's outcome line reports, "tests fail"; '' when none. The service appends it from the
@@ -593,7 +591,7 @@ export function settledChildren(sessions: readonly SessionSummary[]): ReadonlyMa
 }
 
 /** Latest activity first (`updated_at` moves on durable state, item and queue changes, not on viewing), then newest first. */
-export const byActivity = (a: SessionSummary, b: SessionSummary): number =>
+const byActivity = (a: SessionSummary, b: SessionSummary): number =>
   latest(a.updated_at, b.updated_at) || latest(a.created_at, b.created_at);
 
 /** The Thread where the owner did something last first, so that no row moves by itself while agents work. */

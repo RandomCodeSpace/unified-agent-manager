@@ -183,6 +183,37 @@ describe('new task', () => {
     expect((await projectRow(/dotfiles/)).getAttribute('aria-pressed')).toBe('true');
   });
 
+  test('a project change keeps the field and its text when the new draft cannot be stored', async () => {
+    const { user } = renderApp('#new=p3');
+    await findNewThread('notes-site');
+    const box = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Message' });
+    await fill(user, box, 'Add a sitemap');
+    await waitFor(() => expect(localStorage.getItem('uam.draft.new.p3')).toContain('Add a sitemap'));
+    const write = localStorage.setItem.bind(localStorage);
+    const spy = vi.spyOn(localStorage, 'setItem').mockImplementation((key, value) => {
+      if (key === 'uam.draft.new.p2') throw new DOMException('Storage full', 'QuotaExceededError');
+      write(key, value);
+    });
+    onTestFinished(() => spy.mockRestore());
+    await user.click(await projectRow(/dotfiles/));
+    expect(spy).toHaveBeenCalledWith('uam.draft.new.p2', expect.stringContaining('Add a sitemap'));
+    expect(newThreadIn()).toBe('notes-site');
+    expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Message' }).value).toBe('Add a sitemap');
+    expect(localStorage.getItem('uam.draft.new.p3')).toContain('Add a sitemap');
+    expect(screen.getByText(/Could not save the draft/)).toBeTruthy();
+  });
+
+  test('changing project with an empty field leaves the draft of another window in its project', async () => {
+    const { user } = renderApp('#new=p3');
+    await findNewThread('notes-site');
+    const other = JSON.stringify({ text: 'Change the blog', files: [], attachments: [] });
+    localStorage.setItem('uam.draft.new.p3', other);
+    await user.click(await projectRow(/dotfiles/));
+    await findNewThread('dotfiles');
+    expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Message' }).value).toBe('');
+    expect(localStorage.getItem('uam.draft.new.p3')).toBe(other);
+  });
+
   test('another project takes the text and the files along, and one with a draft of its own keeps that', async () => {
     const { user } = renderApp('#new=p3');
     const box = () => screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Message' });

@@ -14,7 +14,7 @@ export const askForm = () => document.getElementById(COMPOSER_FORM)!;
 export const ask = () => within(askForm());
 
 /** The Thread t18 as it is while these requests wait, or whatever else `change` makes of it. The next page shows it. */
-export function seedAsk(requests: Interaction | Interaction[], change?: (thread: MockThread) => void) {
+function seedAsk(requests: Interaction | Interaction[], change?: (thread: MockThread) => void) {
   const state = data.seed();
   const thread = state.tasks.find((t) => t.id === 't18')!;
   thread.interactions = [requests].flat();
