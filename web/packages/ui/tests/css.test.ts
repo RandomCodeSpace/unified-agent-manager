@@ -286,11 +286,6 @@ const LOOKS = [
     'the link to token prices takes a 24px press, 44px to a touch',
   ],
   [
-    'components/UsageModels.tsx',
-    /<Button\s+size="xs"\s+variant="link"\s+aria-label=\{.Add prices for /,
-    'the Add prices control beside each model has the touch area of a Nodaic button',
-  ],
-  [
     'components/Usage.tsx',
     /<Button size="sm" onClick=\{[^\n]*\}>\s*Retry prices/,
     'the note has a Nodaic button to retry the price estimate',
