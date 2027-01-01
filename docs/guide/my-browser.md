@@ -61,9 +61,8 @@ You need Edge or Chrome and an SSH connection from your computer to the server.
    | Version | All | 144 or later |
 
    For a start option, add the two options at the end of the **Target** of a shortcut of
-   Edge or Chrome. Windows puts your folder in the place of `%LOCALAPPDATA%` there.
-   `C:\agent-browser`, which this guide gave before, still works. A folder in your own
-   profile is private to you. To move to it, close that browser and move the folder.
+   Edge or Chrome. Windows puts your folder in the place of `%LOCALAPPDATA%` there. A
+   folder in your own profile is private to you.
 
    The browser opens its own page only when you paste the address in the address bar. If
    the box is not there, your company does not permit it.
@@ -130,7 +129,7 @@ failed pipeline can never use it. This does not apply to the [[#Browser on the s
 
 ## Stop it
 
-- **Disconnect** in **Settings → Browser and computer** takes the browser from all threads.
+- **Disconnect…** in **Settings → Browser and computer** takes the browser from all threads.
   They get it again only after **Check again**, or after a new start of UAM. To keep it
   away, turn off the feature.
 - Settle, archive or delete the thread, or turn off the feature.
@@ -182,7 +181,7 @@ agent uses this one, and yours only for a page that needs your sign-in.
   storage in it. The profile is empty at each start.
 - The tabs of a thread close when you settle, archive or delete it, and after 10 minutes
   without a command. Chrome ends with the last of them.
-- **Settings → Browser and computer** shows how many threads use it. **Close Chrome**
+- **Settings → Browser and computer** shows how many threads use it. **Close Chrome…**
   ends Chrome for all threads. The next use starts it again.
 
 | UAM says | What to do |
