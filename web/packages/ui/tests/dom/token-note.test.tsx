@@ -86,8 +86,10 @@ describe('a thread', () => {
     seed();
     const insert = vi.fn((_command: string, _ui?: boolean, words?: string) => {
       const el = composer();
-      el.setRangeText(words!, el.selectionStart, el.selectionEnd, 'end');
-      fireEvent.input(el);
+      const [start, end] = [el.selectionStart, el.selectionEnd];
+      // Past the `value` that React watches, as a browser writes: by it, React would take the text for its own.
+      fireEvent.input(el, { target: { value: el.value.slice(0, start) + words + el.value.slice(end) } });
+      el.setSelectionRange(start + words!.length, start + words!.length);
       return true;
     });
     Object.assign(document, { execCommand: insert });
@@ -100,6 +102,8 @@ describe('a thread', () => {
     expect(insert.mock.calls).toEqual([['insertText', false, '[GitLab token] two [npm token]']]);
     expect(composer().value).toBe('One [GitLab token] two [npm token] three');
     expect(composer().value.slice(0, composer().selectionStart)).toBe('One [GitLab token] two');
+    // The message that would go has none either, not only the field.
+    expect(note()).toBeNull();
   });
 
   test('Send anyway sends this text once; the next token is held again', async () => {
