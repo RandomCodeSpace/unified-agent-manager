@@ -1,7 +1,18 @@
 // What Changes attributes to a Thread, and a turn's own changes (docs/guide/git-and-gitlab.md, "Changes").
 import fs from 'node:fs';
 import path from 'node:path';
-import { turnsWithActions, openTurnMenu, conversation, expect, send, startThread, test, threadState, closePanel, panel } from './harness';
+import {
+  turnsWithActions,
+  openTurnMenu,
+  conversation,
+  expect,
+  send,
+  startThread,
+  test,
+  threadState,
+  closePanel,
+  panel,
+} from './harness';
 import {
   allowEach,
   bash,

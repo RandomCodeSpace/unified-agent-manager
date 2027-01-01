@@ -2,7 +2,18 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { ownForm, pressForm, rewindResult } from './composer-helpers';
-import { turnsWithActions, openTurnMenu, askArgs, conversation, expect, send, startThread, test, threadState, liveLine } from './harness';
+import {
+  turnsWithActions,
+  openTurnMenu,
+  askArgs,
+  conversation,
+  expect,
+  send,
+  startThread,
+  test,
+  threadState,
+  liveLine,
+} from './harness';
 import { allowEach, capturedTurn, startYoloThread } from './workspace-helpers';
 
 test('rewinding the last turn with its files restores the disk and shortens the conversation', async ({

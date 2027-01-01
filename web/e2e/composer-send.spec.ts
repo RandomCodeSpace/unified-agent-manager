@@ -2,7 +2,17 @@ import { refuseThreadWrites } from './state';
 // Sending while idle and while a turn runs: Enter, Shift+Enter, After this turn, Send now and Stop.
 import path from 'node:path';
 import { ownForm, pressForm, sendBy, sidebarRow } from './composer-helpers';
-import { turnsWithActions, openTurnMenu, conversation, expect, lastUserText, send, startThread, test, threadState } from './harness';
+import {
+  turnsWithActions,
+  openTurnMenu,
+  conversation,
+  expect,
+  lastUserText,
+  send,
+  startThread,
+  test,
+  threadState,
+} from './harness';
 import { ownService } from './shell-helpers';
 import { capturedTurn } from './workspace-helpers';
 

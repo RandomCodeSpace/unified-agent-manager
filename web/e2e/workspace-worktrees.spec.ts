@@ -3,7 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { type Page } from '@playwright/test';
 import {
-  turnsWithActions, openTurnMenu,
+  turnsWithActions,
+  openTurnMenu,
   conversation,
   expect,
   freshPointer,
