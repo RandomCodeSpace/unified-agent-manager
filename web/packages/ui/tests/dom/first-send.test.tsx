@@ -51,6 +51,7 @@ function fullStorage() {
     write(key, value);
   });
   onTestFinished(() => spy.mockRestore());
+  return () => spy.mockRestore();
 }
 
 describe('a second try after a lost answer', () => {
@@ -261,7 +262,7 @@ describe('the answer of the service and what was asked', () => {
     ['the worktree from the remote', [tree()], tree(true), inTree, may('in another place')],
     ['the worktree from the folder', [tree(true)], tree(), inTree, may('in another place')],
     ['a worktree, which the first try cannot have made', [{}], tree(), inTree, ''],
-    ['another effort', [{ settings: { effort: 'low' } }], {}, { effort: 'low' }, other('with another effort')],
+    ['another effort', [{ settings: { effort: 'low' } }], {}, { effort: 'low' }, may('with another effort')],
     ['another context size', [{}], { settings: { context_size: 'long' } }, {}, other('with another context size')],
     ['another agent', [{ settings: { agent: 'a' } }], {}, { agent: 'a' }, other('with another agent')],
     [
@@ -269,7 +270,7 @@ describe('the answer of the service and what was asked', () => {
       [{ settings: { output_style: 'Short' } }],
       {},
       { output_style: 'Short' },
-      other('with another output style'),
+      may('with another output style'),
     ],
     [
       'the output style of the project, which this try took',
@@ -281,6 +282,27 @@ describe('the answer of the service and what was asked', () => {
     ['other skills', [{}], { settings: { skills: ['b', 'a'] } }, { skills: ['a'] }, other('with other skills')],
     ['other skills, which this try gave', [{}], { settings: { skills: ['b', 'a'] } }, { skills: ['a', 'b'] }, ''],
     ['what the second of two tries had', [auto, {}], auto, {}, may('without Autopilot')],
+    [
+      'the output style left open again, which this try took',
+      [{ settings: { output_style: 'Short' } }],
+      { settings: { output_style: '' } },
+      { output_style: 'Copilot' },
+      '',
+    ],
+    [
+      'all of a first try that the answer shows cannot have made it',
+      [{ startAfter: 'x', settings: { ...budget(5), autopilot: true } }],
+      {},
+      {},
+      '',
+    ],
+    [
+      'all of a first try that can have made it',
+      [{ startAfter: 'x', settings: { autopilot: true } }],
+      {},
+      {},
+      may('with Autopilot and with another start'),
+    ],
   ])('chosen since an unanswered try: %s', async (_, tried, asked, answer, why) =>
     expect(await send(asked, answer, after(...tried))).toBe(why),
   );
@@ -296,7 +318,7 @@ describe('a first message that was not sent, with a full storage', () => {
     await user.upload(input, new File(['hello\n'], 'build.log', { type: 'text/plain' }));
     await fill(user, composer(), 'Look at this');
     await waitFor(() => expect(screen.getByRole('button', { name: 'Send' }).getAttribute('aria-disabled')).toBeNull());
-    fullStorage();
+    const room = fullStorage();
     await press(user);
     expect(await alert()).toContain('This browser could not keep it there');
     const again = async () => {
@@ -304,7 +326,7 @@ describe('a first message that was not sent, with a full storage', () => {
       await opened();
       return prompt.mock.calls;
     };
-    return { user, mock, upload, again };
+    return { user, mock, upload, again, room };
   }
 
   test('with a file, it goes again as the same message, and the file is not sent a second time', async () => {
@@ -324,6 +346,61 @@ describe('a first message that was not sent, with a full storage', () => {
     expect(second![4]!.attachments).toEqual([...first![4]!.attachments!, expect.any(String)]);
     expect(second![2]).not.toBe(first![2]);
     expect(upload).toHaveBeenCalledTimes(2);
+  });
+
+  const pick = (user: User, name: string) =>
+    user.upload(
+      document.querySelector<HTMLInputElement>('form input[type="file"]')!,
+      new File(['x'], name, { type: 'text/plain' }),
+    );
+  /** One more file, which does not go up, so nothing is sent. */
+  async function oneMoreFails(user: User, upload: Awaited<ReturnType<typeof withFile>>['upload']) {
+    await pick(user, 'more.log');
+    await screen.findByRole('button', { name: 'Remove more.log' });
+    upload.mockImplementationOnce(() => ({ done: Promise.reject(new ApiError(507, 'disk full')), abort: () => {} }));
+    await press(user);
+  }
+
+  test('with one more file that does not go up, and is taken out again, it goes as the same message', async () => {
+    const { user, upload, again } = await withFile(new Error('the connection was lost'));
+    await oneMoreFails(user, upload);
+    await waitFor(async () => expect(await alert()).toContain('more.log did not upload'));
+    await user.click(screen.getByRole('button', { name: 'Remove more.log' }));
+    const [first, second] = await again();
+    expect(second).toEqual(first);
+  });
+
+  test('with one more file that does not go up, it is the same message in the composer of its thread too', async () => {
+    const { user, upload, again, room } = await withFile(new Error('the connection was lost'));
+    room();
+    await oneMoreFails(user, upload);
+    await opened();
+    await waitFor(() => expect(composer()?.value).toBe('Look at this'));
+    const [first, second] = await again();
+    expect(second!.slice(0, 3)).toEqual(first!.slice(0, 3));
+    expect(second![4]!.attachments).toEqual(first![4]!.attachments);
+  });
+
+  test('another effort of the thread, from another window, makes it no other message', async () => {
+    const { mock, again } = await withFile(new Error('the connection was lost'));
+    const [id] = vi.mocked(api.prompt).mock.calls[0]!;
+    await act(async () => void (await api.settings(id, { effort: 'high' })));
+    const [first, second] = await again();
+    expect(second).toEqual(first);
+    expect(sent(mock)).toHaveLength(1);
+  });
+
+  test('chosen otherwise since, it can be in the first thread: the page says that before it goes to a new one', async () => {
+    const { user } = await withFile(new Error('the connection was lost'));
+    await user.click((await openModels(user)).getByRole('radio', { name: 'Safe' }));
+    await closeModels(user);
+    await press(user);
+    await waitFor(async () =>
+      expect(await alert()).toBe(
+        'The thread was created, and can have your message: UAM started it with Allow all, not as you chose. Send again to start a new one.',
+      ),
+    );
+    expect(composer().value).toBe('Look at this');
   });
 
   test('refused by the service, its file is sent again', async () => {
