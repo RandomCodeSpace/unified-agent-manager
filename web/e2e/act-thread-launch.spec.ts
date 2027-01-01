@@ -172,7 +172,7 @@ test('Allow all registers and edits a project outside home without starting a th
     'Project ready.',
   ]);
   await send(page, 'add a project and write its readme');
-  await expect(conversation(page).getByText('Project ready.')).toBeVisible();
+  await expect(conversation(page).getByText('Project ready.', { exact: true })).toBeVisible();
   const { projects } = (await uam.api('GET', '/api/projects')) as { projects: Project[] };
   const added = projects.find((p) => p.dir === dir);
   expect(added?.name).toBe('External');

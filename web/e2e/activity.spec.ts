@@ -231,7 +231,7 @@ test('a rate limit ends the turn, says when UAM tries again, and the next prompt
   // UAM goes on by itself, so nothing reads as an error: not the head, the row, the turn's line or the composer.
   await expect(threadState(page, 'Retrying')).toBeVisible({ timeout: 45_000 });
   const cause = conversation(page).getByText(/^Rate limit reached\./);
-  await expect(cause).toHaveText(/^Rate limit reached\. Retrying at \d+:\d\d [AP]M \(1 of 3\)\.$/);
+  await expect(cause).toHaveText(/^Rate limit reached\. Retrying in \d+s \(1 of 3\)\.$/);
   await expect(conversation(page).getByRole('alert')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Resend last prompt' })).toHaveCount(0);
   const row = page

@@ -245,8 +245,12 @@ export function useEntryActions({
         if (action === 'changes' && changed) onTurnChanges(changed, target);
         if (action === 'edits') openEdits();
         if (action === 'copy' && lastReply) void copyOf(lastReply, (item) => item.text);
-        if (action === 'branch' && end) onBranch?.(end.userItemId, target);
-        if (action === 'rewind' && end) onRewind?.(end.userItemId, target);
+        if (end && (action === 'branch' || action === 'rewind')) {
+          // The menu goes away. The button of its turn is still there when the person cancels.
+          const button = elementOf(id)?.querySelector('button') ?? target;
+          const ask = action === 'branch' ? onBranch : onRewind;
+          ask?.(end.userItemId, button);
+        }
         if (of.kind === 'part' && of.head?.kind === 'words') openOf(of.head, action);
         return;
       }

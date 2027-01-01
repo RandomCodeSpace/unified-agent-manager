@@ -2,6 +2,7 @@
 // opens in its row, and the ways to its message and its agent.
 import { screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
+import { landedAt } from './details';
 import { openPage, openTask, wide } from './render';
 
 afterEach(() => vi.restoreAllMocks());
@@ -79,7 +80,5 @@ test('the line of a message leads to it', async () => {
   localStorage.setItem('uam.motion', 'on');
   const { user, page } = await openTodos();
   await user.click(await page.findByRole('button', { name: /^“Audit templates\/post.html.*Go to the message$/ }));
-  await waitFor(() =>
-    expect(document.querySelector('[data-reply="i1"] [data-nd-flash], [data-reply="i1"][data-nd-flash]')).toBeTruthy(),
-  );
+  await waitFor(() => expect(landedAt()).toBe('i1'));
 });
