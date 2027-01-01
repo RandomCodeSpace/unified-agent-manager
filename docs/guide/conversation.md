@@ -89,7 +89,7 @@ subject.
 | **…** | Open the page **Agent and MCP servers**: the agent, the style, the skills and folders, the MCP servers and **Close conversation…**. |
 
 On a phone the ring has the place of **…**. **Agent and MCP servers** is then the last
-line of **Work**.
+line of **Work**, and it is in the menu **…** at the top of the Thread.
 
 At the right are the branch, **Stop** while a turn runs, and Send.
 

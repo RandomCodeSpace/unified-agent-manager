@@ -75,13 +75,7 @@ test('a long question shows its options on a low laptop screen and on a phone he
   await expect(answer).toBeInViewport({ ratio: 1 });
 });
 
-// There is room for it only with the text line of the question beside its buttons. Nodaic cannot do that: `inline` of its
-// Composer does nothing with `ask`.
-test.fixme('two more bars leave a part of the conversation on a phone held sideways', async ({
-  page,
-  project,
-  model,
-}) => {
+test('two more bars leave a part of the conversation on a phone held sideways', async ({ page, project, model }) => {
   model.on({ userMessage: 'ask shorter' }, ask('call_short', 'ask_user', askArgs(`${part} ${ASK}`, CHOICES)));
   await startThread(page, project, 'ask shorter');
   await page.setViewportSize({ width: 844, height: 390 });

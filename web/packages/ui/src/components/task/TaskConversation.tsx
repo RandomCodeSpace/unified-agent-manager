@@ -119,7 +119,7 @@ export function TaskConversation(props: Readonly<TaskConversationProps>) {
     canQuote && !readOnly(session) && !!session.capabilities.aside && session.open && !answering && !question.own;
   return (
     // 8px below the bar before the conversation clips, so scrolled content never runs into the header.
-    <div className="relative mt-2 flex min-h-0 flex-1 flex-col">
+    <div className="relative mt-2 flex min-h-0 flex-1 flex-col [@container_(height<20rem)]:mt-0">
       <Messages {...props} />
       <QuoteBar
         view={scrollerRef}

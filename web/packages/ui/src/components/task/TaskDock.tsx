@@ -57,9 +57,9 @@ export function TaskDock({
   const asks = !viewed && session.interactions.some(awaitsUser);
   return (
     // A press here leaves the side panels open: the next message or command about them is typed here.
-    <div onInput={onWork}>
+    <div onInput={onWork} className="[@container_(height<20rem)]:-mb-2">
       {/* Without a line of counts, the way to the next thread stands over the foot of the conversation, which does not move. */}
-      <div className="relative flex min-h-3 items-center gap-2 not-has-data-count-line:[&>[data-next-thread]]:absolute max-sm:flex-wrap max-sm:has-data-next-thread:[&_[data-counts]]:hidden max-sm:has-data-status:[&_[data-next-thread]]:max-w-1/2">
+      <div className="relative flex min-h-3 items-center gap-2 [@container_(height<20rem)]:min-h-0 not-has-data-count-line:[&>[data-next-thread]]:absolute max-sm:flex-wrap max-sm:has-data-next-thread:[&_[data-counts]]:hidden max-sm:has-data-status:[&_[data-next-thread]]:max-w-1/2">
         <CountLine
           line={line}
           session={session}

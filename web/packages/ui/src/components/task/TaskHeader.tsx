@@ -433,7 +433,8 @@ export const TaskHeader = memo(
           className={cn('flex min-w-0 flex-1 items-center gap-1.5 pl-1.5 sm:pr-1', !leading && 'sm:pl-4')}
         >
           {leading}
-          <div className="group/title flex min-w-28 flex-1 flex-col">
+          {/* In a low pane, such as a phone held sideways, both lines are one: the title, then the project and the state. */}
+          <div className="group/title flex min-w-28 flex-1 flex-col [@container_(height<20rem)]:flex-row-reverse [@container_(height<20rem)]:items-center [@container_(height<20rem)]:justify-end [@container_(height<20rem)]:gap-3">
             {/* Where it belongs and how it is, small; then its name. */}
             <div className="flex h-5 min-w-0 items-center gap-1.5 text-meta text-muted">
               {session.spawned_by && (

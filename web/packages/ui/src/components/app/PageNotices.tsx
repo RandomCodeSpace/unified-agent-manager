@@ -212,8 +212,16 @@ export const PageNotices = memo(function PageNotices({
   const { last } = undo;
   const shown = home ? lines.filter((line) => !inHead(line)) : lines;
   if (!shown.length && !last) return null;
+  /** So that no empty space is left either. */
+  const allWait = !last && shown.every(canWait);
   return (
-    <div data-notices="" className={className ?? 'flex flex-col gap-1.5 pb-1.5'}>
+    <div
+      data-notices=""
+      className={cn(
+        className ?? 'flex flex-col gap-1.5 pb-1.5',
+        asks && allWait && '[@container_(height<20rem)]:hidden',
+      )}
+    >
       {shown.map((line) => (
         <div key={line.id} className={cn(asks && canWait(line) && '[@container_(height<20rem)]:hidden')}>
           <NoticeLine line={line} />
