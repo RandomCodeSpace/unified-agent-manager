@@ -235,7 +235,7 @@ function CompactNow({
         <Button
           size="sm"
           variant="secondary"
-          className="self-start"
+          className="justify-self-start"
           disabled={turn || running}
           onClick={() => void run()}
         >

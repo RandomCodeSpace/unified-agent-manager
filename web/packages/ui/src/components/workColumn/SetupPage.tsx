@@ -72,7 +72,7 @@ export function SetupPage({ session, ...frame }: Readonly<PageFrame & { session:
         ) : (
           <Group size="pane" level={3} role="region" title="MCP servers">
             <Quiet>They connect while the conversation is open.</Quiet>
-            <Button size="sm" variant="secondary" className="self-start" onClick={() => setAsked(true)}>
+            <Button size="sm" variant="secondary" className="justify-self-start" onClick={() => setAsked(true)}>
               Open the conversation and show them
             </Button>
           </Group>
@@ -87,7 +87,7 @@ export function SetupPage({ session, ...frame }: Readonly<PageFrame & { session:
           <Button
             size="sm"
             variant="secondary"
-            className="self-start"
+            className="justify-self-start"
             aria-disabled={still || undefined}
             onClick={still ? undefined : () => actions.close(id)}
           >
