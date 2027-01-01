@@ -3,20 +3,17 @@ import { Field, InlineForm, List, ListCell, ListItem, PlusIcon, SettingGroup } f
 import { useState } from 'react';
 import {
   DEFAULT_COMPACT_THRESHOLD,
+  PROVIDER_LABEL,
   PROVIDER_STYLE,
   assistedUnavailable,
-  modelCatalog,
-  provider as providerOf,
-  resolveTaskDefaults,
   type OutputStyle,
   type PermissionMode,
   type Settings,
   type TaskDefaults,
 } from '../../api';
-import { formatCount } from '../../lib/cost';
 import { effortLabel, modelChoices } from '../../lib/models';
-import { contextReason, effortReason, sizeLabel } from '../Composer';
-import { PROVIDER_LABEL, firstLine } from '../OutputStyles';
+import { contextReason, effortReason } from '../Composer';
+import { firstLine } from '../OutputStyles';
 import { choiceLabel } from '../TaskDefaults';
 import { useApp } from '../common';
 import { Button } from '../ui/button';
@@ -24,53 +21,15 @@ import { Input } from '../ui/input';
 import { Segmented } from '../ui/segmented';
 import { Select } from '../ui/select';
 import { Textarea } from '../ui/textarea';
-import {
-  CatalogError,
-  Fault,
-  Page,
-  RowAnswer,
-  SettingRow,
-  SwitchRow,
-  type AddSetting,
-  type Catalog,
-  type SearchSources,
-} from './parts';
+import { CatalogError, Fault, Page, RowAnswer, SettingRow, SwitchRow, type Catalog } from './parts';
 import { useKept, useLeft, useRows } from './save';
+import { COMPACT_THRESHOLDS, newThreadDefaults } from './names';
 
-/** The compaction thresholds that a person can choose, in percent. */
-const COMPACT_THRESHOLDS = [50, 55, 60, 65, 70, 75, 80, 85, 90];
 /** The limits of the service (output_style.go). */
 const MAX_TEXT = 2000;
 const MAX_NAME = 40;
 const MAX_STYLES = 20;
 
-/** What a new thread uses today: the setting checked against the live catalog, or the provider's own defaults until it is set. */
-function newThreadDefaults(meta: Catalog, settings: Settings) {
-  const value = resolveTaskDefaults(meta, settings.task_defaults, settings.hidden_models);
-  if (!value) return null;
-  const chosen = providerOf(meta, value.provider);
-  const catalog = modelCatalog(meta, value.provider);
-  const model = catalog.find((m) => m.id === value.model);
-  const modes = [
-    { value: 'safe', label: 'Safe' },
-    ...(value.mode === 'assisted' || (chosen?.capabilities.assisted_permissions && !assistedUnavailable(chosen))
-      ? [{ value: 'assisted', label: 'Assisted' }]
-      : []),
-    { value: 'yolo', label: 'Allow all' },
-  ];
-  const sizes = [
-    ...(model?.context_sizes?.some((s) => s.id === 'default') ? [] : [{ value: 'default', label: 'Default' }]),
-    ...(model?.context_sizes ?? []).map((s) => ({
-      value: s.id as string,
-      label: `${sizeLabel(s.id)}, ${formatCount(s.tokens)}`,
-    })),
-  ];
-  const efforts = [
-    { value: '', label: 'Default' },
-    ...(model?.efforts ?? []).map((e) => ({ value: e, label: effortLabel(e) })),
-  ];
-  return { value, chosen, catalog, model, modes, sizes, efforts };
-}
 const labelOf = (items: { value: string; label: string }[], value: string) =>
   items.find((item) => item.value === value)?.label;
 
@@ -82,49 +41,6 @@ export function newThreadsState(meta: Catalog, settings: Settings): string | und
   return [model?.name ?? 'Provider default', effortLabel(value.effort), labelOf(modes, value.mode)]
     .filter(Boolean)
     .join(', ');
-}
-
-export function searchNewThreads(add: AddSetting, { settings, meta }: SearchSources) {
-  const now = newThreadDefaults(meta, settings);
-  const labels = (items: { label: string }[]) => items.map((item) => item.label);
-  if (now) {
-    const { value, chosen, catalog, model, modes, sizes, efforts } = now;
-    const mode = 'default permissions prompts ask yolo';
-    add('new-threads', 'new-threads-mode', 'Approval mode', mode, labelOf(modes, value.mode), labels(modes));
-    if (catalog.length)
-      add(
-        'new-threads',
-        'new-threads-model',
-        'Model',
-        'default provider',
-        model?.name,
-        modelChoices(catalog, settings.hidden_models?.[chosen?.name ?? ''], value.model)
-          .filter((m) => !m.note)
-          .map((m) => m.model.name),
-      );
-    const effort = 'default reasoning thinking';
-    add('new-threads', 'new-threads-effort', 'Effort', effort, labelOf(efforts, value.effort), labels(efforts));
-    const size = value.context_size || 'default';
-    add('new-threads', 'new-threads-context', 'Context size', 'window tokens', labelOf(sizes, size), labels(sizes));
-  }
-  add(
-    'new-threads',
-    'compact-threshold',
-    'Compact the conversation when its context reaches',
-    'compaction threshold',
-    `${settings.compact_threshold ?? DEFAULT_COMPACT_THRESHOLD}%`,
-    COMPACT_THRESHOLDS.map((n) => `${n}%`),
-  );
-  const issues = 'github gitlab gh glab issue list story assigned to me link start several threads';
-  add('new-threads', 'open-issues', 'Open issues on the new thread page', issues, !!settings.open_issues);
-  add(
-    'new-threads',
-    'output-styles',
-    'Output styles',
-    'default style tone formatting library add',
-    settings.output_style || PROVIDER_LABEL,
-    [PROVIDER_LABEL, ...[...(meta?.output_styles ?? []), ...(settings.output_styles ?? [])].map((s) => s.name)],
-  );
 }
 
 export function NewThreadsPage() {

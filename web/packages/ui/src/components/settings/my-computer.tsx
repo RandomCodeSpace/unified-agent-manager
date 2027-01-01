@@ -30,17 +30,7 @@ import { CopyRow } from '../CopyRow';
 import { clockTime, dateTime, Skeleton, useSettings } from '../common';
 import { Button } from '../ui/button';
 import { Input, SearchInput } from '../ui/input';
-import {
-  Fault,
-  NumberRow,
-  Refusal,
-  RowAnswer,
-  Said,
-  SettingRow,
-  type AddSetting,
-  type SearchSources,
-  ifRefused,
-} from './parts';
+import { Fault, NumberRow, Refusal, RowAnswer, Said, SettingRow, ifRefused } from './parts';
 import { useKept, useLeft, useRows } from './save';
 
 const DEFAULT_PORT = 9223;
@@ -49,16 +39,6 @@ const SEARCH_MS = 250;
 /** While a command runs, the page reads again. */
 const RUNS_MS = 5000;
 const GUIDE = 'https://github.com/RandomCodeSpace/unified-agent-manager/blob/main/docs/guide/my-computer.md';
-
-export function searchMyComputer(add: AddSetting, { settings }: SearchSources) {
-  add('computer', 'my-computer-state', 'My computer', 'windows powershell script connect tunnel ssh');
-  if (!settings.my_computer) return;
-  add('computer', 'computer-key', 'Key of My computer', 'powershell script key secret');
-  add('computer', 'computer-port', 'Port of My computer', 'computer powershell forwarding ssh 9223');
-  const rules = 'allowed commands computer powershell list rule allow always';
-  add('computer', 'computer-rules', 'Commands that run without a question', rules);
-  add('computer', 'computer-history', 'What ran', 'history computer powershell commands log audit download');
-}
 
 /** 5.1 is the one that comes with Windows. */
 const powershell = (version: string) =>

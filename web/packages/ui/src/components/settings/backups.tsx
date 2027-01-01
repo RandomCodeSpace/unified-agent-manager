@@ -8,13 +8,7 @@ import { ImportPreview } from './backups/importPreview';
 import { BackupList } from './backups/list';
 import { MakeBackup } from './backups/makeBackup';
 import { useBackups } from './backups/useBackups';
-import { Page, Refusal, type AddSetting, type SearchSources } from './parts';
-
-export function searchBackups(add: AddSetting, { settings }: SearchSources) {
-  if (!settings.backups) return;
-  add('backups', 'backup-usage', 'Include the detailed usage database', 'make backup export');
-  add('backups', 'backup-keys', 'Include keys and tokens', 'make backup export secrets passphrase');
-}
+import { Page, Refusal } from './parts';
 
 type Open = (page: string, setting?: string) => void;
 

@@ -163,3 +163,9 @@ export function threadBrands({ models_used, last_model, model }: SessionSummary)
   const brand = modelBrand(chosen);
   return brand && { shown: [{ brand, model: chosen, ai_units: 0, requests: 0 }], more: [], used: false };
 }
+
+export function sizeLabel(id: string): string {
+  if (id === 'long_context') return 'Long context';
+  if (id === 'default') return 'Default';
+  return id;
+}

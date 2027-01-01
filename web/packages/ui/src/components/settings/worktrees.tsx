@@ -45,8 +45,6 @@ import {
   SettingRow,
   SwitchRow,
   TextRow,
-  type AddSetting,
-  type SearchSources,
   ClosedLine,
   type RowQuestion,
 } from './parts';
@@ -58,32 +56,6 @@ const RULE =
 const MEASURING_POLL_MS = 3000;
 /** Below it, the largest worktree has no line over the complete width. */
 const MIN_BAR_BYTES = 10 * 1024 ** 2;
-
-export function searchWorktrees(add: AddSetting, { settings }: SearchSources) {
-  add('worktrees', 'default-project-dir', 'Default project location', 'folder directory home path');
-  add(
-    'worktrees',
-    'threads-in-folder',
-    'New threads start in',
-    'place folder worktree branch origin default checkout',
-    settings.threads_in_folder ? 'Project folder' : 'New worktree',
-    ['New worktree', 'Project folder'],
-  );
-  add('worktrees', 'branch-prefix', 'Branch prefix', 'branch name');
-  add('worktrees', 'worktree-folder', 'Folder for new worktrees', 'worktreePathTemplate path location');
-  const remote = 'clean up origin github gitlab push';
-  add(
-    'worktrees',
-    'delete-remote-branches',
-    'Delete merged branches on the remote too',
-    remote,
-    !settings.keep_remote_branches,
-  );
-  const setup = 'worktree setup install dependencies ports .worktreeinclude';
-  add('worktrees', 'setup-commands', 'Setup command of each project', setup);
-  if (settings.check_gate)
-    add('worktrees', 'check-commands', 'Check command of each project', 'check gate commands tests');
-}
 
 type Entry = WorktreeEntry | KeptBranch;
 const isWorktree = (entry: Entry): entry is WorktreeEntry => 'path' in entry;

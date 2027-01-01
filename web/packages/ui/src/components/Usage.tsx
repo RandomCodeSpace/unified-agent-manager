@@ -148,7 +148,7 @@ export function UsagePanel({
         closeRef={close}
         onClose={onClose}
       />
-      <div className="min-h-0 flex-1 space-y-7 overflow-y-auto overscroll-contain px-4 py-4 sm:px-6">
+      <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] content-start gap-7 overflow-y-auto overscroll-contain px-4 py-4 sm:px-6">
         {!quotas.length && (
           <section aria-label="Allowance">
             <Note>Account usage not reported yet.</Note>
@@ -281,7 +281,7 @@ function Allowance({
   const count = (share: number) => number(share * q.entitlement);
   const plan = [provider, planName(q.plan)].filter(Boolean).join(' ');
   return (
-    <section aria-label="Allowance" title={plan} className="space-y-3 tabular-nums">
+    <section aria-label="Allowance" title={plan} className="grid grid-cols-[minmax(0,1fr)] gap-3 tabular-nums">
       {multiple && <h2 className="text-title">{plan}</h2>}
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <p>
@@ -317,7 +317,7 @@ function Allowance({
         </p>
       </div>
       {burn ? (
-        <figure className="space-y-1.5">
+        <figure className="grid grid-cols-[minmax(0,1fr)] gap-1.5">
           <ForecastMeter
             label={`${number(q.used)} used, ${count(burn.elapsed)} expected by today, ${count(burn.projected)} projected`}
             valueText=""

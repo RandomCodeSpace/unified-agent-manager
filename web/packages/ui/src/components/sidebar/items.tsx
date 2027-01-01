@@ -5,7 +5,7 @@ import type { RowItem, RowSign } from '@nodaic/ui';
 import { Pencil, Repeat } from 'lucide-react';
 import { taskName, type CustomModel, type Doing, type Project, type SessionSummary } from '../../api';
 import type { askedRow } from '../../lib/askWords';
-import { MARKS } from '../../lib/modelMarks';
+import { BRANDS } from '../../lib/modelMarks';
 import { threadBrands, type BrandUse } from '../../lib/models';
 import { rowReason, type RowReason } from '../../lib/rowReason';
 import { rowWide, settleLines } from '../../lib/rowWide';
@@ -60,7 +60,7 @@ const CHILD_STATES = [
 const DRAFT: RowSign = { icon: <Pencil />, label: 'Draft' };
 
 /** A model's brand, or its ID when no brand is known. */
-export const brandName = (use: BrandUse) => (use.brand ? MARKS[use.brand].name : use.model);
+export const brandName = (use: BrandUse) => (use.brand ? BRANDS[use.brand] : use.model);
 
 /** The logos of the models a thread used, then "+2" for the others. */
 function modelSigns(s: SessionSummary): RowSign[] {

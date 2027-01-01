@@ -6,7 +6,8 @@ import { effortLabel } from '../../lib/composer';
 import { useApp } from '../common';
 import { ModelButton } from './ModelButton';
 import { permissionFace } from './permissionFace';
-import { SPAWNED, sizeLabel, type ComposerTask } from './shared';
+import { sizeLabel } from '../../lib/models';
+import { SPAWNED, type ComposerTask } from './shared';
 import type { NextSettings } from './useNextSettings';
 
 /** A setting that cannot change here, as its name and value. */

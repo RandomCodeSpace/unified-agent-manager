@@ -6,21 +6,8 @@ import { Button } from '../ui/button';
 import { CopilotAccount } from './copilot-account';
 import { CopilotCli } from './copilot-cli';
 import { GitLab } from './gitlab';
-import { CatalogError, Page, type AddSetting, type Catalog, type SearchSources } from './parts';
-
-/** The providers that sign in to an account. */
-export const accountProviders = (meta: Catalog) => (meta?.providers ?? []).filter((p) => p.capabilities.account);
-
-export function searchAccounts(add: AddSetting, { meta }: SearchSources) {
-  for (const p of accountProviders(meta)) {
-    const words = 'copilot account sign in out token change github device code';
-    add('accounts', `account-${p.name}`, p.display_name, words);
-    add('accounts', 'copilot-token', p.signed_out ? 'Sign in with a token' : 'Use another token', 'copilot github pat');
-    if (p.capabilities.cli_update)
-      add('accounts', 'copilot-cli', 'Copilot CLI', 'version update restart runtime connections stalled');
-  }
-  add('accounts', 'gitlab', 'GitLab', 'host token glab pat sign in authentication connection access check');
-}
+import { CatalogError, Page } from './parts';
+import { accountProviders } from './names';
 
 export function AccountsPage() {
   const { meta, metaError } = useApp();

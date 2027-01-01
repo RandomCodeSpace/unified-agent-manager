@@ -9,6 +9,7 @@ import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 import { ClosedLine, PageFrameContext, Refusal, RowAnswer } from './parts';
 import { useKept, useRows } from './save';
+import { PRICES } from './names';
 
 const FIELDS = [
   { key: 'input', label: 'Input', required: true },
@@ -18,9 +19,6 @@ const FIELDS = [
 ] as const;
 type Draft = Record<keyof TokenPrice, string>;
 type Priced = TokenPriceCatalog['models'][number];
-/** The place of the prices in the page, for the search and for "Add prices" of Usage. */
-export const PRICES = 'token-prices';
-
 const usd = (n: number) => n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 6 });
 const priceText = (rates: TokenPrice | null | undefined) =>
   rates ? `${usd(rates.input)} in, ${usd(rates.output)} out` : 'No price';

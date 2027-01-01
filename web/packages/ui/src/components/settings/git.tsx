@@ -5,26 +5,10 @@ import { DEFAULT_COMMIT_PROMPT, DEFAULT_MR_PROMPT, type Settings } from '../../a
 import { useSettings } from '../common';
 import { Button } from '../ui/button';
 import { Textarea } from '../ui/textarea';
-import { Page, SettingRow, SwitchRow, TextRow, onCount, type AddSetting, type SearchSources } from './parts';
+import { Page, SettingRow, SwitchRow, TextRow, onCount } from './parts';
 import { useKept, useRows } from './save';
 
 export const gitState = (s: Settings) => onCount([s.ci_fix_loop, s.review_feedback, s.gitlab_auto_investigate, s.ship]);
-
-export function searchGit(add: AddSetting, { settings: s }: SearchSources) {
-  const fix = 'send failed pipelines back to the thread ci actions fix loop';
-  add('git', 'ci-fix-loop', 'Failed pipelines', fix, !!s.ci_fix_loop);
-  const review = 'send review comments back to the thread pr pull request feedback';
-  add('git', 'review-feedback', 'Review comments', review, !!s.review_feedback);
-  const investigate = 'automatic investigation ci utility';
-  add('git', 'gitlab-auto', 'Investigate failed GitLab pipelines', investigate, !!s.gitlab_auto_investigate);
-  add('git', 'ship', 'Ship', 'commit push open merge pull request one click', !!s.ship);
-  const second = 'ship second opinion reviewer check';
-  if (s.ship) add('git', 'ship-review', 'Review by a second model', second, !!s.ship_review);
-  add('git', 'git-commit-prompt', 'Commit messages', 'git conventional prompt');
-  add('git', 'git-mr-prompt', 'Pull and merge requests', 'git pr mr description prompt');
-  const trailer = 'coauthor co-authored-by attribution trailer';
-  add('git', 'git-coauthor', 'Co-author', trailer, !!s.coauthor?.enabled);
-}
 
 export function GitPage() {
   const settings = useSettings();

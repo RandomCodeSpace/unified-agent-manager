@@ -2,51 +2,15 @@
 import { CheckboxGroup, SendIcon, SettingGroup, Text } from '@nodaic/ui';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { useApi } from '../../ApiContext';
-import { describeError, type AlertFormat, type AlertKind, type Alerts, type AlertsChange } from '../../api';
+import { describeError, type AlertFormat, type Alerts, type AlertsChange } from '../../api';
 import { disableNotifications, enableNotifications, loadNotifyMode, notifySupport } from '../../lib/notify';
 import { Note, Skeleton } from '../common';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 import { Segmented } from '../ui/segmented';
-import { Fault, Page, RowAnswer, SettingRow, SwitchRow, type AddSetting } from './parts';
+import { Fault, Page, RowAnswer, SettingRow, SwitchRow } from './parts';
 import { useRows } from './save';
-
-const FORMATS: { value: AlertFormat; label: string }[] = [
-  { value: 'json', label: 'Plain JSON' },
-  { value: 'text', label: 'Slack/Teams text' },
-  { value: 'ntfy', label: 'ntfy' },
-];
-
-const KINDS: { value: AlertKind; label: string }[] = [
-  { value: 'question', label: 'A thread needs an answer' },
-  { value: 'permission', label: 'A thread needs a permission' },
-  { value: 'failed', label: 'A thread failed' },
-  { value: 'finished', label: 'A thread finished' },
-  { value: 'ship', label: 'The Ship of a thread is stuck' },
-  { value: 'disk', label: 'A disk is nearly full' },
-];
-
-export function searchAlerts(add: AddSetting) {
-  add('alerts', 'notify', 'Notify me when a thread needs me or finishes', 'notifications push alerts browser');
-  // What the address has is read only when the page opens.
-  add('alerts', 'alerts-on', 'Send alerts to a web address', 'webhook url address', undefined, []);
-  add(
-    'alerts',
-    'alerts-format',
-    'Format',
-    'alert webhook',
-    undefined,
-    FORMATS.map((f) => f.label),
-  );
-  add(
-    'alerts',
-    'alerts-kinds',
-    'Send when',
-    'alert notices',
-    undefined,
-    KINDS.map((k) => k.label),
-  );
-}
+import { FORMATS, KINDS } from './names';
 
 export function AlertsPage() {
   return (

@@ -62,7 +62,6 @@ export {
   MODE_TEXT,
   contextReason,
   effortReason,
-  sizeLabel,
   type Asking,
   type Fill,
   type FirstMessage,

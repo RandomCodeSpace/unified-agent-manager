@@ -3,14 +3,9 @@ import { RefreshIcon, SettingGroup } from '@nodaic/ui';
 import { useState } from 'react';
 import { useSettings } from '../common';
 import { Button } from '../ui/button';
-import { MyBrowser, ServerBrowser, searchBrowsers, useBrowsers } from './my-browser';
-import { MyComputer, searchMyComputer } from './my-computer';
-import { Page, Refusal, type AddSetting, type SearchSources } from './parts';
-
-export function searchComputer(add: AddSetting, sources: SearchSources) {
-  searchBrowsers(add, sources);
-  searchMyComputer(add, sources);
-}
+import { MyBrowser, ServerBrowser, useBrowsers } from './my-browser';
+import { MyComputer } from './my-computer';
+import { Page, Refusal } from './parts';
 
 export function ComputerPage({ open }: Readonly<{ open: (page: string, setting: string) => void }>) {
   const { my_browser, my_computer } = useSettings();

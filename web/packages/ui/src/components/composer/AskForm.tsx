@@ -135,7 +135,7 @@ function AskQuestion({
     <div
       ref={part}
       data-request=""
-      className={cn('flex flex-col gap-2 [&>*]:min-w-0', alone && copyClass(ask.head, false))}
+      className={cn('flex flex-col gap-2', alone && copyClass(ask.head, false))}
       onKeyDownCapture={onKeyDownCapture}
     >
       <Title ask={ask} labelId={labelId} several={others.length > 0} />
@@ -370,7 +370,7 @@ export function askOf(
 
 /** A place takes one button. More of them stand beside each other in it. */
 const inPlace = (buttons: readonly ReactElement[]) =>
-  buttons.length > 1 ? <span className="flex flex-wrap gap-2 [&>*]:grow">{buttons}</span> : buttons[0];
+  buttons.length > 1 ? <span className="flex flex-wrap gap-2 [&>button]:grow">{buttons}</span> : buttons[0];
 
 function AskButton({
   button,

@@ -529,6 +529,7 @@ export interface OutputStyle {
 
 /** The name a Thread or Project picks for the provider's own style; absent (or '') inherits instead. */
 export const PROVIDER_STYLE = 'Copilot';
+export const PROVIDER_LABEL = "Copilot's own";
 
 /** One busy Thread that holds back a service restart until idle, or that a forced restart stops. */
 export interface BusyThread {

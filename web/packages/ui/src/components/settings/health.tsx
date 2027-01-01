@@ -6,7 +6,7 @@ import { saveBlob } from '../../lib/assist';
 import { Skeleton, dateTime, timeAgo, useApp } from '../common';
 import { SETTINGS_PAGES, settingsPage } from '../SettingsNav';
 import { Button } from '../ui/button';
-import { Fault, Page, type AddSetting } from './parts';
+import { Fault, Page } from './parts';
 import { UamService } from './uam-service';
 
 type Open = (page: string, setting?: string) => void;
@@ -37,10 +37,6 @@ function Finding({ check, open }: Readonly<{ check: HealthCheck; open: Open }>) 
       {check.fix && <p>{check.fix}</p>}
     </Fault>
   );
-}
-
-export function searchHealth(add: AddSetting) {
-  add('health', 'uam-restart', 'Restart UAM', 'version update service binary');
 }
 
 /**

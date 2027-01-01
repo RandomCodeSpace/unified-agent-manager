@@ -21,7 +21,7 @@ import { INSTALL_SPECIFY } from '../../lib/specKit';
 import { Note, useSettings } from '../common';
 import { Button } from '../ui/button';
 import { Textarea } from '../ui/textarea';
-import { Page, SettingRow, SwitchRow, TextRow, onCount, type AddSetting, type SearchSources, Said } from './parts';
+import { Page, SettingRow, SwitchRow, TextRow, onCount, Said } from './parts';
 import { useKept, useRows } from './save';
 
 const plain = (s: Settings) => [s.spec_kit, s.check_gate, s.thread_messages, s.routine_events, s.backups];
@@ -30,31 +30,6 @@ const risky = (s: Settings) => [s.allow_all_launch, s.autopilot, s.merge_when_gr
 
 export const featuresState = (settings: Settings) =>
   `${onCount(plain(settings))}, high risk: ${onCount(risky(settings))}`;
-
-/** Every feature's switch is found in Features, on or off. */
-export function searchFeatures(add: AddSetting, { settings: s }: SearchSources) {
-  const words = 'specification plan tasks specify speckit company constitution extensions';
-  add('features', 'spec-kit', 'Spec Kit', words, !!s.spec_kit);
-  if (s.spec_kit) {
-    add('features', 'spec-kit-constitution', 'Company constitution', 'spec kit rules principles path address');
-    add('features', 'spec-kit-extensions', 'Extensions to install', 'spec kit extension names');
-  }
-  add('features', 'check-gate', 'Check gate', 'check command tests', !!s.check_gate);
-  const peer = 'threads can message each other messaging peer link uam_send';
-  add('features', 'thread-messages', 'Thread messaging', peer, !!s.thread_messages);
-  const events = 'issue label pipeline pull merge request';
-  add('features', 'routine-events', 'Event triggers for routines', events, !!s.routine_events);
-  add('features', 'backups', 'Backups', 'backup export import restore', !!s.backups);
-  const launch = 'launch card create thread other projects high risk mode allow all';
-  add('features', 'allow-all-launch', 'Start threads without confirmation', launch, !!s.allow_all_launch);
-  add('features', 'autopilot', 'Autopilot', 'unattended execution high risk mode', !!s.autopilot);
-  const merge = 'auto merge automerge squash pull request checks ci high risk';
-  add('features', 'merge-when-green', 'Merge when green', merge, !!s.merge_when_green);
-  const browser = 'edge chrome computer sign-in web page uam_browser high risk';
-  add('features', 'my-browser', 'My browser', browser, !!s.my_browser);
-  const computer = 'windows powershell command script uam_powershell high risk';
-  add('features', 'my-computer', 'My computer', computer, !!s.my_computer);
-}
 
 /** What the company adds to a new setup of Spec Kit, and whether the server has its program. */
 function SpecKit() {

@@ -32,6 +32,7 @@ import type { LiveDock } from '../transcript/liveLine';
 import { sameOutsideTranscript } from '../../state/same';
 import { type Pending } from '../Attachments';
 import { type CommandOutput } from '../../lib/commandOutput';
+import { sizeLabel } from '../../lib/models';
 
 /** Why the send button and the execution mode wait while the Thread starts. */
 export const WAIT_START = 'Wait for this thread to start.';
@@ -84,12 +85,6 @@ export const MODE_TEXT = {
   assisted: 'A small model approves; the rest ask you',
   yolo: 'Approves by itself, within spending limits; in threads you start, the agent can also work in other projects and start threads',
 } as const;
-
-export function sizeLabel(id: string): string {
-  if (id === 'long_context') return 'Long context';
-  if (id === 'default') return 'Default';
-  return id;
-}
 
 /** A context size in a sentence: "Long context" as it is, "Default context" and a raw id with "context" after it. */
 export function sizeWords(id: string): string {

@@ -210,7 +210,9 @@ describe('Usage page', () => {
     await user.click(page.getByRole('button', { name: 'Close usage' }));
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Usage' })).toBeNull());
     location.hash = '#task=t3';
-    const rail = within(await screen.findByRole('navigation', { name: 'Sidebar' }));
+    // Home has a rail of its own: this is the one beside the thread.
+    await screen.findByRole('heading', { level: 1, name: 'Doctor: add terminal line' });
+    const rail = within(screen.getByRole('navigation', { name: 'Sidebar' }));
     // The rail stacks the share left, without its sign, over the work in flight.
     expect(rail.getByRole('button', { name: /^Usage/ }).textContent).toMatch(/^Usage96%/);
     await user.click(rail.getByRole('button', { name: /^Usage/ }));

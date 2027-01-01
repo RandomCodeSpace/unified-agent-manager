@@ -146,7 +146,7 @@ function executionFacts(
   if (objective)
     facts.push({
       text: (
-        <span className="block space-y-1">
+        <span className="grid gap-1">
           <span className="block">
             {current ? 'Objective: ' : 'Last reported objective: '}
             {objective.status}

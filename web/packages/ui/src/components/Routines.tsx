@@ -637,7 +637,7 @@ function RoutineRow({
         <Card padding="none" className="my-1">
           {head}
           <div className="grid min-w-0 gap-5 px-3 pb-5 @4xl:grid-cols-[minmax(0,1fr)_minmax(16rem,32%)] @4xl:pl-12">
-            <div className="@container min-w-0 space-y-2">
+            <div className="@container flex min-w-0 flex-col gap-2">
               <RoutinePrompt fields={fields} />
               <div className="grid items-center gap-2 @md:grid-cols-[4.5rem_minmax(0,1fr)]">
                 <span className="text-caption text-muted">When</span>

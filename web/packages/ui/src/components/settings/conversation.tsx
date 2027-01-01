@@ -6,78 +6,14 @@ import { MODIFIED_KEY } from '../composer/shared';
 import { Button } from '../ui/button';
 import { Segmented } from '../ui/segmented';
 import { Select } from '../ui/select';
-import { Fault, Page, SettingRow, SwitchRow, type AddSetting, type SearchSources } from './parts';
+import { Fault, Page, SettingRow, SwitchRow } from './parts';
 import { useRows } from './save';
 import { repliesPaused } from './summary';
+import { DEFAULT_SETTLE_CHECK_MINUTES, RESUME_TURNS, SEND, SETTLE_CHECK_MINUTES } from './names';
 
-/** How often finished Threads are checked for the settle suggestion, in minutes (store.SettleCheckMinutes). */
-const SETTLE_CHECK_MINUTES = [5, 15, 30, 60];
-const DEFAULT_SETTLE_CHECK_MINUTES = 15;
 /** How many Threads may work at the same time (store.MaxThreadLimit), and the number a limit starts with. */
 const THREAD_LIMITS = Array.from({ length: 20 }, (_, i) => ({ value: String(i + 1), label: String(i + 1) }));
 const FIRST_THREAD_LIMIT = 4;
-const SEND = [
-  { value: 'steer', label: 'Send now' },
-  { value: 'queue', label: 'After this turn' },
-];
-/** The choices of Resume interrupted turns; In Allow all is the default. */
-const RESUME_TURNS = [
-  { value: 'never', label: 'Never' },
-  { value: 'allow_all', label: 'In Allow all' },
-  { value: 'always', label: 'Always' },
-];
-const labelOf = (items: { value: string; label: string }[], value: string) =>
-  items.find((item) => item.value === value)?.label;
-const labels = (items: { label: string }[]) => items.map((item) => item.label);
-
-export function searchConversation(add: AddSetting, { settings: s }: SearchSources) {
-  const send = labelOf(SEND, s.send_default);
-  add(
-    'conversation',
-    'send-default',
-    'Enter while a thread is running',
-    'keyboard steer queue composer',
-    send,
-    labels(SEND),
-  );
-  add('conversation', 'suggest-replies', 'Suggest replies', 'suggested reply', s.suggest_replies !== false);
-  add('conversation', 'suggest-settle', 'Suggest settling', 'settle finished', s.suggest_settle !== false);
-  if (s.suggest_settle !== false)
-    add(
-      'conversation',
-      'settle-check-minutes',
-      'Check finished threads every',
-      'settle interval minutes',
-      `${s.settle_check_minutes ?? DEFAULT_SETTLE_CHECK_MINUTES} min`,
-      SETTLE_CHECK_MINUTES.map((n) => `${n} min`),
-    );
-  const limit = 'limit parallel concurrent waiting line start memory rate limit';
-  add(
-    'conversation',
-    'thread-limit',
-    'Limit the threads that work at the same time',
-    limit,
-    s.thread_limit ? String(s.thread_limit) : 'No limit',
-  );
-  add('conversation', 'failure-retry', 'Retry failed turns', 'rate limit context full', s.failure_retry !== false);
-  const fusion = 'rate limit auto mode recovery fallback';
-  add(
-    'conversation',
-    'auto-mode-recovery',
-    'Offer Fusion when a model is rate-limited',
-    fusion,
-    !!s.auto_mode_recovery,
-  );
-  add(
-    'conversation',
-    'resume-interrupted',
-    'Resume interrupted turns',
-    'restart reboot crash never always allow all',
-    labelOf(RESUME_TURNS, s.resume_turns ?? 'allow_all'),
-    labels(RESUME_TURNS),
-  );
-}
-
 export function ConversationPage({
   today,
   open,

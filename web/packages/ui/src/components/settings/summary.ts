@@ -7,7 +7,7 @@ import type { Theme } from '../../lib/theme';
 import { purposeLabel } from '../../lib/utility';
 import { diskLowText, sizeText } from '../../lib/worktrees';
 import type { PageWord, SettingsPage } from '../SettingsNav';
-import { accountProviders } from './accounts';
+import { accountProviders } from './names';
 import { featuresState } from './features';
 import { gitState } from './git';
 import { modelGroups } from './models';

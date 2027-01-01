@@ -7,7 +7,7 @@ import { counted } from '../../lib/worktrees';
 import { CopyRow, inspectAddresses } from '../CopyRow';
 import { Skeleton, useSettings } from '../common';
 import { Button } from '../ui/button';
-import { Fault, NumberRow, Said, SettingRow, SwitchRow, type AddSetting, type SearchSources } from './parts';
+import { Fault, NumberRow, Said, SettingRow, SwitchRow } from './parts';
 import { useRows } from './save';
 
 const DEFAULT_PORT = 9222;
@@ -16,14 +16,6 @@ const INSTALL_CLI = 'npm install -g @playwright/cli@latest';
 /** How often the page looks while the owner starts the forwarding, or an agent works. */
 const LOOK_MS = 2000;
 const GUIDE = 'https://github.com/RandomCodeSpace/unified-agent-manager/blob/main/docs/guide/my-browser.md';
-
-export function searchBrowsers(add: AddSetting, { settings }: SearchSources) {
-  add('computer', 'my-browser-state', 'My browser', 'edge chrome setup connect forwarding ssh remote debugging');
-  if (settings.my_browser)
-    add('computer', 'browser-port', 'Port of My browser', 'browser forwarding ssh remote debugging 9222');
-  const words = 'chrome chromium headless web page playwright playwright-cli uam_browser sandbox';
-  add('computer', 'server-browser-state', 'Browser on the server', words);
-}
 
 /** What a button of the page does; the page shows the state after it. */
 type Action = 'check' | 'disconnect' | 'close';

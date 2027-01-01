@@ -5,19 +5,11 @@ import { saveLook } from '../../lib/look';
 import { saveMotion, type Motion } from '../../lib/motion';
 import { currentLook, saveTheme, type Look, type Theme } from '../../lib/theme';
 import { Segmented } from '../ui/segmented';
-import { Page, SettingRow, type AddSetting, type SearchSources } from './parts';
+import { Page, SettingRow } from './parts';
 import { useRows } from './save';
+import { looks, motions, themes } from './names';
 
-const looks: Record<Look, string> = { paper: 'Paper', transit: 'Transit' };
-const themes: Record<Theme, string> = { light: 'Light', dark: 'Dark', system: 'Match system' };
-const motions: Record<Motion, string> = { system: 'Match system', on: 'On', off: 'Off' };
 const items = (labels: Record<string, string>) => Object.entries(labels).map(([value, label]) => ({ value, label }));
-
-export function searchLook(add: AddSetting, { theme, motion }: SearchSources) {
-  add('look', 'look', 'Look', 'appearance design font colours', looks[currentLook()], Object.values(looks));
-  add('look', 'theme', 'Theme', 'appearance', themes[theme], Object.values(themes));
-  add('look', 'motion', 'Motion', 'animation reduced', motions[motion], Object.values(motions));
-}
 
 /** Settings keeps the theme and the motion, which its list and its search name too. */
 export function LookPage({

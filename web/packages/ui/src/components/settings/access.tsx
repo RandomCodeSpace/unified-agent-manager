@@ -4,23 +4,11 @@ import { useState } from 'react';
 import { useApi } from '../../ApiContext';
 import { describeError, errorCode } from '../../api';
 import { pushEndpoint } from '../../lib/notify';
-import { counted } from '../../lib/worktrees';
 import { Note, useSettings } from '../common';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
-import { Page, Said, SettingRow, type AddSetting, type SearchSources, ifRefused } from './parts';
+import { Page, Said, SettingRow, ifRefused } from './parts';
 import { useKept, useLeft, useRows } from './save';
-
-export function searchAccess(add: AddSetting, { settings, access }: SearchSources) {
-  if (access) {
-    add('access', 'logout', 'This browser', 'log out sign out');
-    add('access', 'logout-others', 'Sign out all other browsers', 'log out lost device phone session revoke');
-    add('access', 'access-token', 'Make a new access token', 'rotate replace leaked sign in');
-  }
-  const trusted = settings.trusted_domains?.length;
-  const words = 'domain trusted allow list csp intranet';
-  add('access', 'trusted-domains', 'Trusted domains', words, trusted ? counted(trusted, 'domain') : 'None');
-}
 
 export function AccessPage({ onLogout }: Readonly<{ onLogout?: () => void }>) {
   return (

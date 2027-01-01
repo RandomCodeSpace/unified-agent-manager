@@ -3,7 +3,8 @@ import { History } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { describeError, providerLabel, type Meta, type PreviousSession, type Project } from '../../api';
 import { useApi } from '../../ApiContext';
-import { MARKS } from '../../lib/modelMarks';
+import type { Mark } from '../../lib/modelMarks';
+import { MORE_MARKS } from '../../lib/moreModelMarks';
 import { dateTime, Note, Skeleton, useApp } from '../common';
 import { useTaskActions } from '../taskActions';
 import { Button } from '../ui/button';
@@ -195,7 +196,7 @@ export function PreviousSessions({ project }: Readonly<{ project: Project }>) {
 
 /** The mark of the program that recorded a conversation. */
 function ProviderMark({ provider, label }: Readonly<{ provider: string; label: string }>) {
-  const mark = provider === 'copilot' ? MARKS.copilot : null;
+  const mark: Mark | null = provider === 'copilot' ? MORE_MARKS.copilot : null;
   if (!mark) return <History aria-label={label} />;
   return (
     <svg viewBox="0 0 24 24" role="img" aria-label={label} fill={mark.fill} fillRule={mark.fillRule} className="size-4">

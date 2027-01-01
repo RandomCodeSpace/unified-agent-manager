@@ -120,7 +120,7 @@ export function ownAsk({
       question: <BranchBody branch={branch} busy={!!busy} />,
       note: 'Both threads use the same project and files',
       no: branch.left ? (
-        <span className="flex flex-wrap gap-2 [&>*]:grow">
+        <span className="flex flex-wrap gap-2 [&>button]:grow">
           <Button size="md" variant="secondary" loading={busy === 'dismiss'} disabled={!!busy} onClick={branch.dismiss}>
             Dismiss
           </Button>
@@ -235,7 +235,7 @@ export function LeftAside({ kept: { left, putLeftBack, dropLeft } }: Readonly<{ 
 }
 
 const OwnBody = ({ children }: Readonly<{ children: ReactNode }>) => (
-  <div data-request="" className="flex flex-col gap-2 [&>*]:min-w-0">
+  <div data-request="" className="flex flex-col gap-2">
     {children}
   </div>
 );

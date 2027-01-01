@@ -32,20 +32,9 @@ import { choiceLabel } from '../TaskDefaults';
 import { TaskList } from '../taskActions';
 import { Button } from '../ui/button';
 import { Select } from '../ui/select';
-import {
-  CatalogError,
-  Fault,
-  NumberRow,
-  Page,
-  Refusal,
-  SettingRow,
-  SwitchRow,
-  type AddSetting,
-  type Catalog,
-  type SearchSources,
-  ClosedLine,
-} from './parts';
+import { CatalogError, Fault, NumberRow, Page, Refusal, SettingRow, SwitchRow, ClosedLine } from './parts';
 import { useRows } from './save';
+import { decisionItems, titledProviders } from './names';
 
 /** How often the open section reads today's count and the newest calls again. */
 const REFRESH_MS = 15000;
@@ -292,79 +281,10 @@ function UtilityRow({ provider: p, only }: Readonly<{ provider: ProviderInfo; on
   );
 }
 
-/** The Decision model's choices: the account's own, each provider's, and the custom models with that role. */
-function decisionItems(providers: ProviderInfo[], settings: Settings) {
-  const active = settings.decision_model ?? '';
-  const first = providers.find((p) => p.available && p.capabilities.decision_model);
-  const items = [
-    { value: '', label: first ? `Account default, ${first.capabilities.decision_model}` : 'Account default' },
-    ...providers.flatMap((p) =>
-      (p.capabilities.decision_models ?? []).map((m) => ({
-        value: `${p.name}/${m.id}`,
-        label: `${p.display_name}, ${m.name}`,
-        disabled: !p.available,
-      })),
-    ),
-    ...(settings.custom_models ?? [])
-      .filter((m) => m.role)
-      .map((m) => ({
-        value: `custom:${m.name}/${m.model_id}`,
-        label: `${m.name}, ${m.display_name || m.model_id}`,
-        disabled: m.key_present === false,
-      })),
-  ];
-  if (!items.some((item) => item.value === active))
-    items.push({ value: active, label: `${active} (unavailable)`, disabled: true });
-  return items;
-}
-
 /** Why no Decision model answers while the account's default is chosen; undefined while one does. */
 function decisionProblem(providers: ProviderInfo[], settings: Settings): string | undefined {
   if (settings.decision_model || providers.some((p) => p.available && p.capabilities.decision_model)) return undefined;
   return providers.find((p) => p.capabilities.decision_unavailable)?.capabilities.decision_unavailable;
-}
-
-/** The Utility model's name for a provider's choice: None, a model by ID (its name when the catalog lists it), or Cheapest. */
-function utilityModelName(utility: ProviderInfo, choice: string): string {
-  if (choice === UTILITY_NONE) return 'None';
-  if (choice) return utility.models.find((m) => m.id === choice)?.name ?? choice;
-  return cheapestLabel(utility);
-}
-
-/** The providers whose models can be the Utility model. */
-const titledProviders = (meta: Catalog) => (meta?.providers ?? []).filter((p) => p.capabilities.titles);
-
-export function searchBackgroundAI(add: AddSetting, { settings, meta }: SearchSources) {
-  const titled = titledProviders(meta);
-  for (const p of titled) {
-    const choice = settings.title_model?.[p.name] ?? '';
-    add(
-      'background',
-      `utility-model-${p.name}`,
-      titled.length === 1 ? 'Utility model' : `Utility model of ${p.display_name}`,
-      'titles drafts',
-      utilityModelName(p, choice),
-      [
-        cheapestLabel(p),
-        'None (no utility AI)',
-        ...modelChoices(p.models, settings.hidden_models?.[p.name], choice)
-          .filter((m) => !m.note)
-          .map((m) => m.model.name),
-      ],
-    );
-  }
-  const decisions = decisionItems(meta?.providers ?? [], settings);
-  add(
-    'background',
-    'decision-model',
-    'Decision model',
-    'settle checks title ci failure classification project icon',
-    decisions.find((d) => d.value === (settings.decision_model ?? ''))?.label,
-    decisions.map((d) => d.label),
-  );
-  add('background', 'utility-limit', 'Daily limit', 'calls budget credits no unlimited');
-  const retitle = 'title rename decision';
-  add('background', 'retitle-threads', 'Retitle threads as they change', retitle, !!settings.retitle_threads);
 }
 
 export function BackgroundAIPage({ onToday }: Readonly<{ onToday: (today: UtilityLog['today']) => void }>) {

@@ -1,9 +1,7 @@
 import { RadioGroup } from '@nodaic/ui';
-import { PROVIDER_STYLE, type OutputStyle, type Settings } from '../api';
+import { PROVIDER_LABEL, PROVIDER_STYLE, type OutputStyle, type Settings } from '../api';
 import { cn } from '../lib/cn';
 import type { SelectOption } from './ui/select';
-
-export const PROVIDER_LABEL = "Copilot's own";
 
 export const firstLine = (text: string) => text.split('\n', 1)[0];
 

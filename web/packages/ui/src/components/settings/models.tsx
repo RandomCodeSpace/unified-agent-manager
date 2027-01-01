@@ -10,8 +10,9 @@ import { ModelIcon } from '../ModelIcon';
 import { Button } from '../ui/button';
 import { SearchInput } from '../ui/input';
 import { Switch } from '../ui/switch';
-import { CatalogError, Fault, Page, RowAnswer, Said, type AddSetting, type Catalog, type RowQuestion } from './parts';
-import { OtherPrices, PriceButton, PriceForm, usePrices, type Prices, PRICES } from './prices';
+import { CatalogError, Fault, Page, RowAnswer, Said, type Catalog, type RowQuestion } from './parts';
+import { OtherPrices, PriceButton, PriceForm, usePrices, type Prices } from './prices';
+import { PRICES } from './names';
 import { ProviderForm, draftOf, useProviderDraft } from './provider-form';
 import { useRows } from './save';
 
@@ -61,11 +62,6 @@ export function modelGroups(meta: Catalog, settings: Settings): ModelGroup[] {
         }),
     })),
   ];
-}
-
-export function searchModels(add: AddSetting) {
-  add('models', PRICES, 'Token costs', 'prices pricing usd dollars model input output cache read write litellm');
-  add('models', 'providers', 'Add provider', 'custom byom endpoint openai compatible api key base url decision');
 }
 
 export function ModelsPage() {

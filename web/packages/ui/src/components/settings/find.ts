@@ -1,20 +1,22 @@
 // What the settings answer to a search: Find a setting in Settings, and the search of the sidebar.
 import { matchSettings, settingEntries, type SettingResult } from '../SettingsNav';
-import { searchAccess } from './access';
-import { searchAccounts } from './accounts';
-import { searchAlerts } from './alerts';
-import { searchBackgroundAI } from './background-ai';
-import { searchBackups } from './backups';
-import { searchComputer } from './computer';
-import { searchConversation } from './conversation';
-import { searchFeatures } from './features';
-import { searchGit } from './git';
-import { searchHealth } from './health';
-import { searchLook } from './look';
-import { searchModels } from './models';
-import { searchNewThreads } from './new-threads';
+import {
+  searchAccess,
+  searchAccounts,
+  searchAlerts,
+  searchBackgroundAI,
+  searchBackups,
+  searchComputer,
+  searchConversation,
+  searchFeatures,
+  searchGit,
+  searchHealth,
+  searchLook,
+  searchModels,
+  searchNewThreads,
+  searchWorktrees,
+} from './names';
 import type { SearchSources } from './parts';
-import { searchWorktrees } from './worktrees';
 
 /** What a search looks through, in the order it lists the settings. Each page names its own. */
 const SEARCHES = [
