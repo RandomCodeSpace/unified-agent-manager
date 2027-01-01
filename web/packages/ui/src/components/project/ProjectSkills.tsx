@@ -13,7 +13,7 @@ export function ProjectSkills({
   const { skills, error } = useSkillOptions(project.id);
   const { value } = choice;
   const names = skills?.map((s) => s.name) ?? [];
-  const put = (next: string[] | undefined) => choice.put({ value: next, back: { value } });
+  const put = (next: string[] | undefined) => choice.put({ value: next, back: {} });
   const said = value
     ? `${value.filter((name) => names.includes(name)).length} of ${names.length} offered`
     : names.length

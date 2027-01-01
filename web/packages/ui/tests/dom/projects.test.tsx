@@ -515,6 +515,45 @@ describe('edit project', () => {
     expect(await page.findByText('Saved')).toBeTruthy();
   });
 
+  test('Undo of a name that waited for the one before brings that one back', async () => {
+    const { user } = renderApp();
+    const page = await editProject(user, 'notes-site');
+    const real = api.updateProject.bind(api);
+    let answer = () => {};
+    const save = vi
+      .spyOn(api, 'updateProject')
+      .mockImplementationOnce((...sent) => new Promise((resolve) => (answer = () => resolve(real(...sent)))));
+    onTestFinished(() => save.mockRestore());
+    const name = page.getByRole<HTMLInputElement>('textbox', { name: 'Name' });
+    await user.clear(name);
+    await user.type(name, 'Two{Enter}');
+    await user.clear(name);
+    await user.type(name, 'Three{Enter}');
+    answer();
+    await user.click(await page.findByRole('button', { name: 'Undo' }));
+    expect(await page.findByText('Undone')).toBeTruthy();
+    expect((await savedProject()).name).toBe('Two');
+    expect(name.value).toBe('Two');
+  });
+
+  test('a slow save that fails after the old name is back says nothing', async () => {
+    const { user } = renderApp();
+    const page = await editProject(user, 'notes-site');
+    let fail: (e: Error) => void = () => {};
+    const save = vi
+      .spyOn(api, 'updateProject')
+      .mockImplementationOnce(() => new Promise((_, reject) => (fail = reject)));
+    onTestFinished(() => save.mockRestore());
+    const name = page.getByRole<HTMLInputElement>('textbox', { name: 'Name' });
+    await user.type(name, ' two{Enter}');
+    fireEvent.change(name, { target: { value: 'notes-site' } });
+    await act(() => new Promise<void>((resolve) => setTimeout(resolve, 700)));
+    await act(async () => fail(new Error('the disk is full')));
+    await user.tab();
+    expect(page.queryByText(/^Saving/)).toBeNull();
+    expect(save).toHaveBeenCalledTimes(1);
+  });
+
   test('a name that is written again while another one waits is the last one saved', async () => {
     const { user } = renderApp();
     const page = await editProject(user, 'notes-site');

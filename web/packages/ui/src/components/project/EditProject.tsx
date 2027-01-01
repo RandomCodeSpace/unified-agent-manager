@@ -120,8 +120,7 @@ export function EditProject({
   }, [api, id]);
   const fillLink = () =>
     detect().then(
-      (found) =>
-        link.put({ value: found.branch_link, back: { value: link.value }, said: `Saved. ${detectedFrom(found)}` }),
+      (found) => link.put({ value: found.branch_link, back: {}, said: `Saved. ${detectedFrom(found)}` }),
       (e: unknown) => link.refuse(describeError(e), () => void fillLink()),
     );
 
@@ -234,7 +233,7 @@ export function EditProject({
               wide
               value={style.value}
               items={styleItems(settings, style.value, builtin)}
-              onValueChange={(next) => style.put({ value: next, back: { value: style.value } })}
+              onValueChange={(next) => style.put({ value: next, back: {} })}
             />
           </Field>
         )}

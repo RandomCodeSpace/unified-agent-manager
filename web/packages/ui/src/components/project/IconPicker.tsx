@@ -49,7 +49,7 @@ export function IconPicker({
   const image = badge.pinned ? undefined : badge.image;
   const [icon] = projectIcon(badge);
   const put = (next: Partial<BadgeChoice>, said?: string) =>
-    choice.put({ value: { ...choice.value, ...next }, back: { value: from ?? choice.value }, said });
+    choice.put({ value: { ...choice.value, ...next }, back: from ? { value: from } : {}, said });
   /** The icon file of the folder first; without one, a model picks from the name of the project. */
   async function pick() {
     setPicking(true);
