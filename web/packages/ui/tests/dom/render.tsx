@@ -204,7 +204,7 @@ export async function sidebar() {
 /** Opens Home from the line above the list, and returns the page. */
 export async function openHome(user: User) {
   await user.click((await sidebar()).getByRole('button', { name: 'Home' }));
-  await waitFor(() => expect(onScreen('nav[data-view][aria-label="Threads"]')).toHaveLength(1));
+  await waitFor(() => expect(onScreen('[data-view] > nav[aria-label="Threads"]')).toHaveLength(1));
   return sidebar();
 }
 
@@ -218,7 +218,7 @@ export async function openSearch(user: User) {
 
 /** The rows of one section of the list on Home, for example "In conversations" of a search. */
 export function sectionRows(name: string) {
-  const items = onScreen('nav[data-view][aria-label="Threads"] .nd-items-list > li');
+  const items = onScreen('[data-view] > nav[aria-label="Threads"] .nd-items-list > li');
   const from = items.findIndex(
     (li) => li.matches('.nd-items-head') && li.querySelector('.nd-items-title')?.firstChild?.textContent === name,
   );
@@ -246,7 +246,7 @@ export async function openTask(id: string) {
 
 /**
  * A desktop wide enough for the work column beside the conversation (and side panels in its place); the default
- * 1024px window shows the count line and opens the column as a sheet. setup.ts restores the default after each test.
+ * 1024px window opens the column over the page. setup.ts restores the default after each test.
  */
 export function wide(width = 1440, height = 900) {
   // happy-dom keeps a width a test once set on `window` over its viewport's, so both are set.
@@ -259,7 +259,7 @@ export function wide(width = 1440, height = 900) {
   });
 }
 
-/** The work column beside the conversation (`wide`), or its sheet once the count line opened it. */
+/** The work column beside the conversation (`wide`), or over the page once the header's button opened it. */
 export const workColumn = () =>
   within(
     document.querySelector<HTMLElement>('[data-work-column]') ??
@@ -268,28 +268,16 @@ export const workColumn = () =>
       })(),
   );
 
-/** What the button of each section says in the count line: how many, of what, then what the press does. The live head has the todos while a turn runs. */
-export const COUNT = {
-  todos: /^(Todos: \d+ of \d+|\d+ of \d+ todos\. Show them)$/,
-  agents: /^\d+ agents?\b.*\. Show them$/,
-  threads: /^\d+ threads?\b.*\. Show them$/,
-  commands: /^\d+ commands?\b.*\. Show them$/,
-  changes: /^\d+ files?\b.*\. Show them$/,
-  links: /^Links\. Show them$/,
-};
-const anyCount = (label: string) => Object.values(COUNT).some((count) => count.test(label));
+/** In the default 1024px window the header's button opens the work column over the page; a wide one has it on screen. */
+async function showWork(user: User) {
+  if (window.innerWidth >= 1280 || document.querySelector('[data-work-column]')?.checkVisibility()) return;
+  await user.click(await screen.findByRole('button', { name: 'Work column' }));
+}
 
-/**
- * Opens Changes from the work column's head (`name`): the column beside the conversation when `wide`, else the
- * column's sheet that the count line opens.
- */
+/** Opens Changes from the head of its section (`name`) in the work column. */
 export async function openChanges(user: User, name: RegExp = /^Changes .*Show them$/) {
-  const first = await screen.findByRole('button', {
-    name: (label) => name.test(label) || COUNT.changes.test(label),
-  });
-  await user.click(first);
-  // The count line's opened the column's sheet: its head is there now.
-  if (first.id === 'changes-link') await user.click(await screen.findByRole('button', { name }));
+  await showWork(user);
+  await user.click(await screen.findByRole('button', { name }));
 }
 
 /** Picks `item` in the Thread's actions menu, which also reaches Changes, and the pages that no work column holds. */
@@ -298,9 +286,9 @@ export async function openFromMenu(user: User, item: string | RegExp) {
   await user.click(await (await openMenu(user, 'Thread actions')).findByRole('menuitem', { name: item }));
 }
 
-/** Opens the work column's sheet from the count line at `section` (the default 1024px window cannot show it beside the conversation). */
-export async function openWork(user: User, section?: keyof typeof COUNT) {
-  await user.click((await screen.findAllByRole('button', { name: section ? COUNT[section] : anyCount }))[0]);
+/** Opens the work column over the page (the default 1024px window cannot show it beside the conversation). */
+export async function openWork(user: User) {
+  await showWork(user);
   return within(await waitFor(() => document.querySelector<HTMLElement>('[data-work-column]')!));
 }
 
@@ -353,11 +341,10 @@ const PAGE_HEAD = {
   Todos: /^(Todos|Plan) .*Show every todo$/,
 };
 
-/** Opens a page of the work column from the head of its section and returns it. In a narrow window the count line opens the column first. */
+/** Opens a page of the work column from the head of its section and returns it. In a narrow window the header's button opens the column first. */
 export async function openPage(user: User, name: keyof typeof PAGE_HEAD) {
-  const [head, counted] = [PAGE_HEAD[name], COUNT[name.toLowerCase() as keyof typeof COUNT]];
-  await screen.findAllByRole('button', { name: (label) => head.test(label) || counted.test(label) });
-  if (!screen.queryByRole('button', { name: head })) await user.click(screen.getByRole('button', { name: counted }));
+  const head = PAGE_HEAD[name];
+  await showWork(user);
   await user.click(await screen.findByRole('button', { name: head }));
   // The code of the pages comes with the first one.
   return waitFor(() => {

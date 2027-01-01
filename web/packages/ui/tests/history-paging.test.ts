@@ -61,11 +61,11 @@ test('updates to unfetched items stay out of the tail; new items still append', 
   );
 });
 
-test('itemSeq follows frames that change main transcript items, even ones not held', () => {
+test('missedSeq follows frames about main transcript items that no window holds', () => {
   let state = loaded();
-  assert.equal(state.itemSeq, -1);
+  assert.equal(state.missedSeq, -1);
   state = frame(state, { name: 'delta', seq: 11, item_id: 'older', kind: 'assistant', text: 'dropped' });
-  assert.equal(state.itemSeq, 11);
+  assert.equal(state.missedSeq, 11);
   state = frame(state, {
     name: 'delta',
     seq: 12,
@@ -74,10 +74,13 @@ test('itemSeq follows frames that change main transcript items, even ones not he
     kind: 'assistant',
     text: 'subagent',
   });
-  assert.equal(state.itemSeq, 11);
+  assert.equal(state.missedSeq, 11);
+  // The answer that grows at the end changes no older page, so a page read ahead stays good while the agent works.
+  state = frame(state, { name: 'delta', seq: 12, item_id: 'recent', kind: 'assistant', text: 'more' });
+  assert.equal(state.missedSeq, 11);
   state = frame(state, { name: 'items_trimmed', seq: 13, items: [{ id: 'recent' }] });
-  assert.equal(state.itemSeq, 13);
-  assert.equal(reducer(state, { type: 'select', id: 'other' }).itemSeq, -1);
+  assert.equal(state.missedSeq, 13);
+  assert.equal(reducer(state, { type: 'select', id: 'other' }).missedSeq, -1);
 });
 
 test('an eviction during a page fetch cannot resurrect old items', () => {

@@ -479,7 +479,7 @@ export const homeButton = (page: Page) => page.locator('#home');
 
 /** The list of threads in the full width: Home, and a search over another view. Behind a thread it stays in the page. */
 export const threadList = (page: Page) =>
-  page.locator('nav[aria-label="Threads"][data-view]').filter({ visible: true });
+  page.locator('[data-view] > nav[aria-label="Threads"]').filter({ visible: true });
 
 /** Opens the page of a new Thread, in the Project last in use, and returns its list of Projects. */
 export async function openNewThread(page: Page) {
@@ -546,7 +546,7 @@ export async function openRoutines(page: Page, project?: Pick<Project, 'name'>) 
     return;
   }
   await openHome(page);
-  await threadList(page).getByRole('button', { name: 'Next routines', exact: true }).click();
+  await page.getByRole('button', { name: 'All routines', exact: true }).click();
 }
 
 /** Opens the search: the list in the full width, with the focus in its field. */
@@ -631,7 +631,8 @@ export async function openHome(page: Page) {
   });
   await page.goto('/');
   await expect(threadList(page)).toBeVisible();
-  await expect(threadList(page)).not.toHaveAttribute('aria-busy');
+  // Before the threads and the projects are here, a press on New thread does nothing.
+  await expect(page.locator('[data-view][aria-busy]')).toHaveCount(0);
 }
 
 /** The counts above the list of Threads, "2 need you" and "1 working": a press shows only these Threads. */

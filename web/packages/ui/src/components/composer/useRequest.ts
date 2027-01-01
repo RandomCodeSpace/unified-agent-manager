@@ -65,7 +65,9 @@ export function useRequest(form: RefObject<HTMLFormElement | null>) {
     // Where the owner went meanwhile keeps it: another field, or a menu. An opening menu closes when its button, which
     // has the focus until the menu takes it, loses it.
     const active = document.activeElement;
-    if (active && active !== document.body && active !== startedAt.current && !active.matches(':disabled')) return;
+    // Nodaic gives the whole form the focus of a button that went with its request.
+    const left = active === document.body || active === form.current || active === startedAt.current;
+    if (active && !left && !active.matches(':disabled')) return;
     focusField(form.current);
   }, [busy, form]);
 

@@ -82,10 +82,28 @@ export interface SecretRequest {
   program?: string;
   /** The environment variable UAM gives `command` the value in. */
   name?: string;
+  /** Which credential it is (`npm @acme`): one variable can take several. */
+  credential?: string;
   command: string;
   cwd?: string;
+  /** `command` or `cwd` is not the exact text, so it cannot run later without a question. */
+  inexact?: boolean;
+  /** The agent says that the saved value is not the right one. */
+  another?: boolean;
+  /** UAM remembers a value for it, which the browser never gets. `used_at`: this command last got it then. */
+  saved?: { id: string; until: string; used_at?: string };
   /** `secret` is masked, `text` is visible (a user name), `confirm` is a yes or no whose answer is `yes`. */
   input: 'secret' | 'text' | 'confirm';
+}
+
+/** A password or a token that UAM remembers, as Settings list it. */
+export interface RememberedSecret {
+  id: string;
+  name: string;
+  project_id: string;
+  until: string;
+  /** Until then a command runs with it without a question. */
+  quiet_until?: string;
 }
 
 export interface Interaction {
@@ -159,6 +177,10 @@ export interface Answer {
   plan?: { action?: PlanAction; feedback?: string };
   /** Dismisses an elicitation without declining it. */
   cancel?: boolean;
+  /** Answers a secret request with the value that UAM remembers. */
+  saved?: boolean;
+  /** UAM remembers the value for 24 hours; the same command gets it without a question for `quiet_minutes`. */
+  keep?: { quiet_minutes?: number };
   /** Upload IDs of images that go with a question's answer, when the question takes images. */
   attachments?: string[];
 }

@@ -89,7 +89,7 @@ export function snapshotArrived(state: State, { data }: ActionOf<'snapshot'>): S
     ...newRecord(state),
     historyRequest: null,
     historyItemSeq: {},
-    itemSeq: -1,
+    missedSeq: -1,
     connection: pending ? 'connecting' : 'connected',
     agents: {},
     agentSteps: {},

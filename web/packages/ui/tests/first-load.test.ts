@@ -45,7 +45,11 @@ test('Home loads without the code of a Thread, of a menu and of Markdown', async
     '/src/components/common.tsx',
     '/src/lib/markdown.ts',
     // What runs only after a press or an event, and is there when the page is idle.
+    '/src/components/app/CoverPages.tsx',
+    '/src/components/app/RoutinesOver.tsx',
+    '/src/components/app/ProjectPages.tsx',
     '/src/components/app/RareLines.tsx',
+    '/src/components/app/SettingsWindow.tsx',
     '/src/components/app/ThreadDialogs.tsx',
     '/src/components/sidebar/RailList.tsx',
     '/src/components/sidebar/logoMenu.tsx',

@@ -23,11 +23,9 @@ import { startYoloThread } from './workspace-helpers';
 async function selectProject(page: Page, editor: Locator, name: string) {
   const project = editor.getByRole('button', { name: /^Project: / });
   if ((await project.getAttribute('aria-label')) !== `Project: ${name}`) {
-    const row = page
-      .getByRole('dialog', { name: 'Project', exact: true })
-      .getByRole('button')
-      .filter({ hasText: name })
-      .first();
+    const list = page.getByRole('dialog', { name: 'Project', exact: true });
+    // From ten projects on they are the options of a search field.
+    const row = list.getByRole('button').or(list.getByRole('option')).filter({ hasText: name }).first();
     // After a reload the page can still change under the list, which closes it.
     await expect(async () => {
       if (!(await row.isVisible())) await project.click({ timeout: 2_000 });
@@ -372,12 +370,11 @@ test("an agent in Allow all makes a routine of its Project without a card; in Sa
 
     await newThread(page, project);
     await send(page, 'and check it safely');
-    const card = page.getByRole('radiogroup', { name: /^Create the routine "Asked / });
+    const card = page.getByRole('group', { name: /^Create the routine "Asked / });
     await expect(card).toHaveAccessibleName(
       `Create the routine "Asked ${suffix}" in this Project? It runs every day at 02:00, in Safe mode, on Mock, at most 24 times a day. Its first message: check deps`,
     );
-    await card.getByRole('radio', { name: 'Create routine' }).check();
-    await page.getByRole('button', { name: 'Answer', exact: true }).click();
+    await card.getByRole('button', { name: 'Create routine' }).click();
     await expect(conversation(page).getByText('It runs every night too.')).toBeVisible();
 
     await openRoutines(page);

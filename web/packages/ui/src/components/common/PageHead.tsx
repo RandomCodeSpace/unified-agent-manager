@@ -1,6 +1,6 @@
 import { InfoTip } from '@nodaic/ui';
 import { X } from 'lucide-react';
-import type { ReactNode, Ref } from 'react';
+import type { ReactElement, ReactNode, Ref } from 'react';
 import { cn } from '../../lib/cn';
 import { Button } from '../ui/button';
 import { Tip } from '../ui/tooltip';
@@ -29,10 +29,10 @@ export function PageHead({
   /** What the page is about, behind an info icon after its name. */
   info?: ReactNode;
   count?: number;
-  /** What the button says that closes the page. */
-  close?: string;
+  /** What the button says that closes the page, or the button of the window around it. */
+  close?: string | ReactElement;
   closeRef?: Ref<HTMLButtonElement>;
-  onClose: () => void;
+  onClose?: () => void;
   className?: string;
   children?: ReactNode;
 }>) {
@@ -57,11 +57,15 @@ export function PageHead({
         </div>
       </div>
       {children}
-      <Tip label={close}>
-        <Button size="icon-md" tone="neutral" ref={closeRef} aria-label={close} onClick={onClose}>
-          <X />
-        </Button>
-      </Tip>
+      {typeof close === 'string' ? (
+        <Tip label={close}>
+          <Button size="icon-md" tone="neutral" ref={closeRef} aria-label={close} onClick={onClose}>
+            <X />
+          </Button>
+        </Tip>
+      ) : (
+        close
+      )}
     </header>
   );
 }

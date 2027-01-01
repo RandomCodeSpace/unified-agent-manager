@@ -8,14 +8,13 @@ import {
   groupTasks,
   isWorkingThread,
   needsYouNow,
-  settledChildren,
   sidebarTasks,
-  threadTree,
+  threadGroups,
 } from '../../lib/tasks';
 import type { Only } from '../../lib/useListView';
 import { flipShelf, useShelves } from '../../lib/useShelves';
 import type { WideList } from './items';
-import { NO_DOING, useThreadSections } from './threadRows';
+import { NO_DOING, useThreadSections, type ThreadRowsData } from './threadRows';
 
 const SHOWS = { you: needsYouNow, work: isWorkingThread, settle: canSettle };
 const NONE: ReadonlySet<string> = new Set();
@@ -51,8 +50,6 @@ export function useThreadList({
     [projects, sessions, filter],
   );
   const context = useMemo(() => sessions.filter((s) => projectOf.has(s.project_id)), [sessions, projectOf]);
-  // Of the Threads this Project filter lists, as the cards' other children are.
-  const settledKids = useMemo(() => settledChildren(settled), [settled]);
   /** The threads that `only` asks for. */
   const listed = useMemo(() => (only ? active.filter(SHOWS[only]) : active), [active, only]);
   // One that can settle stands with its children: they say what else is open.
@@ -61,13 +58,12 @@ export function useThreadList({
     const child = (s: SessionSummary) => only === 'settle' && !!s.spawned_by && ids.has(s.spawned_by);
     return only ? active.filter((s) => ids.has(s.id) || stays.has(s.id) || child(s)) : active;
   }, [active, listed, only, stays]);
-  const tree = useMemo(() => threadTree(rows, chosen || only ? context : undefined), [rows, chosen, context, only]);
-  const scope = chosen ? chosen.id : 'all';
-  const cards = useMemo(
-    () => ({ closed: (id: string) => !!shelves[`${scope}:closed:${id}`], settled: settledKids }),
-    [shelves, scope, settledKids],
-  );
+  const tree = useMemo(() => threadGroups(rows, context), [rows, context]);
+  const scope = (chosen?.id ?? 'all') + (only ? ':' + only : '');
+  const cards = useMemo(() => ({ closed: (id: string) => !!shelves[`${scope}:closed:${id}`] }), [shelves, scope]);
   const foldCard = useCallback((id: string) => flipShelf(`${scope}:closed:${id}`), [scope]);
+  /** A filter asks for threads only. */
+  const fresh: ThreadRowsData['fresh'] = only ? undefined : (chosen?.id ?? true);
   const sections = useThreadSections({
     sections: tree,
     projectOf,
@@ -77,6 +73,7 @@ export function useThreadList({
     wide,
     settles: only === 'settle',
     cards,
+    fresh,
   });
   /** The first start: neither a project nor a thread. */
   const bare = !sessions.length && projects.every((p) => p.scratch);
@@ -94,6 +91,7 @@ export function useThreadList({
       sections,
       scope,
       cards,
+      fresh,
       foldCard,
       doing,
     }),
@@ -110,6 +108,7 @@ export function useThreadList({
       sections,
       scope,
       cards,
+      fresh,
       foldCard,
       doing,
     ],

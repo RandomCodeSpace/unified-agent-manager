@@ -563,3 +563,68 @@ test('a phone table gives paths the width, and the conversation marks only keybo
     .evaluateAll((ths) => ths.slice(1).map((th) => th.getBoundingClientRect().width));
   expect(added + removed).toBeLessThan(200);
 });
+
+test('a long message of the owner shows two lines, until Show more, and again after Show less', async ({
+  page,
+  project,
+  model,
+}) => {
+  const long = Array.from({ length: 12 }, (_, i) => `Point ${i + 1} of the list tells what the page must do.`).join(
+    '\n\n',
+  );
+  model.reply('Point 1 of', 'Read.');
+  await startThread(page, project, long);
+  await expect(conversation(page).getByText('Read.')).toBeVisible();
+  const message = conversation(page).getByRole('article', { name: 'Your message' });
+  const last = message.getByText('Point 12 of the list');
+  const lines = () =>
+    message.getByText('Point 1 of the list').evaluate((first) => {
+      const box = first.parentElement!;
+      return Math.round(box.getBoundingClientRect().height / Number.parseFloat(getComputedStyle(box).lineHeight));
+    });
+  await expect(message.getByRole('button', { name: 'Show more' })).toHaveAttribute('aria-expanded', 'false');
+  expect(await lines()).toBe(2);
+  await expect(last).not.toBeInViewport();
+  await message.getByRole('button', { name: 'Show more' }).click();
+  await expect(last).toBeInViewport();
+  // The choice is still there after a visit to another page.
+  const url = page.url();
+  await page.evaluate(() => (location.hash = ''));
+  await page.evaluate((to) => (location.href = to), url);
+  await expect(last).toBeVisible();
+  await message.getByRole('button', { name: 'Show less' }).click();
+  await expect.poll(lines).toBe(2);
+});
+
+test('one long paragraph keeps its two lines: it does not open and close by itself', async ({
+  page,
+  project,
+  model,
+}) => {
+  await page.setViewportSize({ width: 1000, height: 700 });
+  const long = Array.from({ length: 8 }, (_, i) => `Sentence ${i + 1} says what the page must do for a reader.`);
+  model.reply('Sentence 1 says', 'Read.');
+  await startThread(page, project, long.join(' '));
+  await expect(conversation(page).getByText('Read.')).toBeVisible();
+  const message = conversation(page).getByRole('article', { name: 'Your message' });
+  /** Each height that the message has in half a second. */
+  const heights = () =>
+    message.evaluate(async (element) => {
+      const seen = new Set<number>();
+      const end = performance.now() + 500;
+      while (performance.now() < end) {
+        seen.add(Math.round(element.getBoundingClientRect().height));
+        await new Promise(requestAnimationFrame);
+      }
+      return seen.size;
+    });
+  await expect(message.getByRole('button', { name: 'Show more' })).toBeVisible();
+  expect(await heights()).toBe(1);
+  await message.getByRole('button', { name: 'Show more' }).click();
+  await expect(message.getByRole('button', { name: 'Show less' })).toBeVisible();
+  expect(await heights()).toBe(1);
+  await message.getByRole('button', { name: 'Show less' }).click();
+  await page.setViewportSize({ width: 900, height: 700 });
+  await expect(message.getByRole('button', { name: 'Show more' })).toBeVisible();
+  expect(await heights()).toBe(1);
+});

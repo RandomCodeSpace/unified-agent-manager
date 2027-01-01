@@ -17,17 +17,22 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-const table = () => screen.findByRole('table', { name: 'Model usage' });
-const summary = () => within(screen.getByText('All models').closest('tr')!);
-/** What the mark beside the title says. */
-const explanation = async (user: ReturnType<typeof withMouse>) => {
-  await user.click(screen.getByRole('button', { name: 'About tokens and costs' }));
-  return screen.getByRole('tooltip').textContent;
+const table = () => screen.findByRole('list', { name: 'Model usage' });
+/** A number of the period under its name: "Total tokens", "Estimated cost", "Cache saving". */
+const stat = (label: string) =>
+  [...document.querySelectorAll('dl')]
+    .find((dl) => dl.querySelector('dt')!.textContent.startsWith(label))
+    ?.querySelector('dd')?.textContent;
+const totals = () => within(screen.getByRole('list', { name: 'Total token split' }));
+/** What the mark beside a name says. */
+const explanation = async (user: ReturnType<typeof withMouse>, about: string) => {
+  await user.click(screen.getByRole('button', { name: `About ${about}` }));
+  return (await screen.findByRole('tooltip')).textContent;
 };
-const row = (name: RegExp) => within(screen.getByRole('row', { name }));
+const row = (name: string | RegExp) => screen.getByText(name, { selector: 'li [title]' }).closest('li')!;
 
-describe('Usage page', () => {
-  test.each([false, true])('/usage opens the account page with collapsed sidebar %s', async (collapsed) => {
+describe('Usage window', () => {
+  test.each([false, true])('/usage opens the account window with collapsed sidebar %s', async (collapsed) => {
     vi.spyOn(api, 'commands').mockResolvedValue([
       { name: 'usage', description: 'Show usage', kind: 'command', input_hint: '' },
     ]);
@@ -44,10 +49,10 @@ describe('Usage page', () => {
     await within(await screen.findByRole('listbox', { name: 'Commands' })).findByRole('option', { name: /^\/usage/ });
     await user.keyboard('{Enter}{Enter}');
     expect(await screen.findByRole('region', { name: 'Allowance' })).toBeTruthy();
-    const nav = within(screen.getByRole('navigation', { name: collapsed ? 'Sidebar' : 'Threads' }));
-    expect(nav.getByRole('button', { name: /^Usage/ })).toBeTruthy();
-    expect(window.location.hash).toBe('#usage');
-    expect(screen.getByRole('heading', { name: 'Usage' })).toBeTruthy();
+    const nav = within(screen.getByRole('navigation', { name: collapsed ? 'Sidebar' : 'Threads', hidden: true }));
+    expect(nav.getByRole('button', { name: /^Usage/, hidden: true }).getAttribute('aria-expanded')).toBe('true');
+    // The view behind it stays, with its address.
+    expect(window.location.hash).toBe('#task=t3');
     expect(document.getElementById('composer-usage')).toBeNull();
   });
 
@@ -66,9 +71,11 @@ describe('Usage page', () => {
     expect(button.querySelector('.lucide-gauge')).not.toBeNull();
     await user.click(button);
     const allowance = within(await screen.findByRole('region', { name: 'Allowance' }));
+    // The head says what is left; the section, what is used of the whole, the reset and where the pace lands.
+    expect(within(screen.getByRole('dialog', { name: 'Usage' })).getByText('96% left')).toBeTruthy();
     expect(allowance.getByText('280')).toBeTruthy();
-    expect(allowance.getByText(/of 7,000 AI credits used/)).toBeTruthy();
-    expect(allowance.getByText(/^Resets on/)).toBeTruthy();
+    expect(allowance.getByText(/\/ 7,000 used/)).toBeTruthy();
+    expect(allowance.getByText(/· Resets \w+ \d+$/)).toBeTruthy();
     expect(allowance.getByText(/^(At this pace about [\d,]+|Runs out around .+)/)).toBeTruthy();
   });
 
@@ -126,7 +133,8 @@ describe('Usage page', () => {
     await withMouse(userEvent.setup()).click(screen.getByRole('button', { name: /^Usage/ }));
     const allowance = within(await screen.findByRole('region', { name: 'Allowance' }));
     expect(allowance.getByText('157')).toBeTruthy();
-    expect(allowance.getByText(/of 1,500 premium requests used/)).toBeTruthy();
+    expect(allowance.getByText(/\/ 1,500 used/)).toBeTruthy();
+    expect(allowance.getByText('Used 157')).toBeTruthy();
     expect(allowance.getByRole('img').getAttribute('aria-label')).toMatch(/^157 used,/);
   });
 
@@ -176,7 +184,7 @@ describe('Usage page', () => {
         expect(document.querySelector('[data-account-usage]')).toBe(trigger);
         expect(document.querySelector('[role="tooltip"]')).toBeNull();
         await user.keyboard('{Escape}');
-        await waitFor(() => expect(screen.queryByRole('region', { name: 'Usage' })).toBeNull());
+        await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Usage' })).toBeNull());
         expect(document.activeElement).toBe(trigger);
         expect(window.location.hash).toBe('#task=t3');
       }
@@ -192,20 +200,18 @@ describe('Usage page', () => {
     expect(read).not.toHaveBeenCalled();
     expect(api.tokenPrices).not.toHaveBeenCalled();
     await user.click(button);
-    const page = within(await screen.findByRole('region', { name: 'Usage' }));
+    const page = within(await screen.findByRole('dialog', { name: 'Usage' }));
     const list = within(await table());
-    expect(summary().getByText('$1.87 (partial)')).toBeTruthy();
-    // One model has no price, so the saving is of a part, as the cost in the table.
-    expect(await screen.findByText(/^The cache saved about \$2\.51 \(partial\)\./)).toBeTruthy();
-    for (const label of ['Input', 'Output', 'Cache read', 'Cache written'])
-      expect(list.getByRole('columnheader', { name: label })).toBeTruthy();
-    for (const count of ['102.5K', '45.2K', '992K', '180K']) expect(summary().getByText(count)).toBeTruthy();
-    const model = row(/sonnet/i);
-    for (const count of ['90K', '42K', '980K', '180K']) expect(model.getByText(count)).toBeTruthy();
-    expect(model.getByTitle('980,000 tokens')).toBeTruthy();
-    // A model without a price says so with a dash, and the page asks for none.
-    expect(row(/luna/).getAllByRole('cell').at(-1)!.textContent).toBe('—');
-    expect(page.queryByText(/No price|no complete price|unavailable/)).toBeNull();
+    expect(stat('Total tokens')).toBe('1.3M');
+    expect(stat('Estimated cost')).toBe('$1.87');
+    await waitFor(() => expect(stat('Cache saving')).toBe('$2.51'));
+    for (const part of [/^Input 102.5K$/, /^Output 45.2K$/, /^Cache 1.2M$/])
+      expect(totals().getByText((_, el) => el?.tagName === 'LI' && part.test(el.textContent))).toBeTruthy();
+    // Each model has its logo, its name and one line of numbers.
+    const model = row(/sonnet/);
+    expect(model.textContent).toContain('$1.87 · 1.3M · 78.4% cached');
+    expect(model.querySelector('svg')).not.toBeNull();
+    expect(row(/luna/).textContent).toContain('— · 27.7K · 49% cached');
     expect(list.queryByText('copilot', { exact: true })).toBeNull();
     for (const period of ['7 days', '30 days', 'Lifetime']) {
       await user.click(page.getByRole('radio', { name: period, exact: true }));
@@ -213,10 +219,9 @@ describe('Usage page', () => {
       // The chosen fill replaces the ghost tint instead of losing to it (css.test.ts).
     }
     expect(page.getAllByText('1.6B').length).toBeGreaterThan(0);
-    // It is a page, so the list stands beside it.
+    await user.click(page.getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Usage' })).toBeNull());
     await user.click((await sidebar()).getByRole('button', { name: /^Hide sidebar/ }));
-    await user.click(page.getByRole('button', { name: 'Close usage' }));
-    await waitFor(() => expect(screen.queryByRole('region', { name: 'Usage' })).toBeNull());
     location.hash = '#task=t3';
     // Home has a rail of its own: this is the one beside the thread.
     await screen.findByRole('heading', { level: 1, name: 'Doctor: add terminal line' });
@@ -224,18 +229,18 @@ describe('Usage page', () => {
     // The rail stacks the share left, without its sign, over the work in flight.
     expect(rail.getByRole('button', { name: /^Usage/ }).textContent).toMatch(/^Usage96%/);
     await user.click(rail.getByRole('button', { name: /^Usage/ }));
-    await screen.findByRole('region', { name: 'Usage' });
+    await screen.findByRole('dialog', { name: 'Usage' });
     await user.keyboard('{Escape}');
-    await waitFor(() => expect(screen.queryByRole('region', { name: 'Usage' })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Usage' })).toBeNull());
   });
 
   test('shows the server’s tokens', async () => {
     const { user } = renderApp();
     const nav = await sidebar();
     await user.click(nav.getByRole('button', { name: /^Usage/ }));
-    const page = within(await screen.findByRole('region', { name: 'Usage' }));
-    await page.findByRole('table', { name: 'Model usage' });
-    expect(summary().getByText('$1.87 (partial)')).toBeTruthy();
+    const page = within(await screen.findByRole('dialog', { name: 'Usage' }));
+    await page.findByRole('list', { name: 'Model usage' });
+    expect(stat('Estimated cost')).toBe('$1.87');
   });
 
   test('shows loading, failure with retry, and an honest empty period', async () => {
@@ -265,11 +270,10 @@ describe('Usage page', () => {
     await user.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByText('No models recorded for this period.')).toBeTruthy();
     expect(screen.queryByRole('alert')).toBeNull();
-    // Without a model there is no cost to estimate: the table has no column for it, and no cost of zero.
-    const list = within(await table());
-    expect(list.getByRole('columnheader', { name: 'Input' })).toBeTruthy();
-    expect(list.queryByRole('columnheader', { name: 'Estimated cost' })).toBeNull();
-    expect(list.queryByText(/\$/)).toBeNull();
+    // Without a model there is no cost to estimate, and no cost of zero.
+    expect(stat('Total tokens')).toBe('0');
+    expect(stat('Estimated cost')).toBeUndefined();
+    expect(screen.queryByText(/\$/)).toBeNull();
   });
 
   test.each([false, true])('opens Token costs from Usage after a prior Settings visit: %s', async (visited) => {
@@ -280,11 +284,12 @@ describe('Usage page', () => {
     }
     const nav = await sidebar();
     await user.click(nav.getByRole('button', { name: /^Usage/ }));
-    const page = within(await screen.findByRole('region', { name: 'Usage' }));
-    const addPrices = await page.findByRole('link', { name: 'Token prices' });
+    const page = within(await screen.findByRole('dialog', { name: 'Usage' }));
+    expect(await page.findByText(/1 model without a price/)).toBeTruthy();
+    const addPrices = page.getByRole('link', { name: 'Add prices' });
     expect(addPrices.getAttribute('href')).toBe('#settings/models');
     await user.click(addPrices);
-    await waitFor(() => expect(screen.queryByRole('region', { name: 'Usage' })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Usage' })).toBeNull());
     // The model without a price is not in the list, so its line opens.
     const models = await openPage('Models');
     const others = await models.findByRole('list', { name: 'Prices of other models' });
@@ -313,21 +318,25 @@ describe('Usage page', () => {
     expect(screen.getByRole('img', { name: /claude-sonnet-5 token split/ })).toBeTruthy();
   });
 
-  test('explains prices, server time and cache limits behind one mark, and keeps what changes in view', async () => {
+  test('explains the time, the cost and the saving behind a mark at each, and keeps what to do in view', async () => {
     vi.spyOn(api, 'tokenUsage').mockResolvedValue(tokenUsageFixture());
     const user = withMouse(userEvent.setup());
     render(<UsageView />);
     await user.click(screen.getByRole('button', { name: /^Usage/ }));
     await table();
-    const text = await explanation(user);
-    for (const words of ['time of the server', 'reads only', 'leaves out what has no price', 'Your bill can differ'])
-      expect(text).toContain(words);
-    const facts = screen.getByText(/The cache saved about/);
-    expect(facts.textContent).toMatch(/^The cache saved about/);
-    expect(within(facts).getByRole('link', { name: 'Token prices' })).toBeTruthy();
+    expect(screen.queryByText(/time of the server|Your bill can differ/)).toBeNull();
+    expect(await explanation(user, 'Usage')).toContain('time of the server');
+    const cost = await explanation(user, 'Estimated cost');
+    // One model has no price, so both numbers are of a part.
+    for (const words of ['Your bill can differ', 'What has no price is left out']) expect(cost).toContain(words);
+    await waitFor(() => expect(stat('Cache saving')).toBe('$2.51'));
+    expect(await explanation(user, 'Cache saving')).toContain('What has no price is left out');
+    // Escape takes the explanation first, and Usage stays.
+    await user.keyboard('{Escape}');
+    expect(screen.getByRole('dialog', { name: 'Usage' })).toBeTruthy();
   });
 
-  test('a cache saving of all models has no mark of a part', async () => {
+  test('numbers of all models have no mark of a part', async () => {
     const report = tokenUsageFixture();
     const priced = report.periods.today.models.filter((m) => m.cost_usd !== null);
     expect(priced).toHaveLength(1);
@@ -337,7 +346,10 @@ describe('Usage page', () => {
     render(<UsageView />);
     await user.click(screen.getByRole('button', { name: /^Usage/ }));
     await table();
-    expect((await screen.findByText(/^The cache saved about \$\d+\.\d\d\./)).textContent).not.toContain('partial');
+    await waitFor(() => expect(stat('Cache saving')).toMatch(/^\$\d+\.\d\d$/));
+    for (const name of ['Estimated cost', 'Cache saving'])
+      expect(await explanation(user, name)).not.toContain('no price');
+    expect(screen.queryByText(/without a price/)).toBeNull();
   });
 
   test('keeps cost-only harness records, marks partial costs, and explains history limits', async () => {
@@ -357,16 +369,17 @@ describe('Usage page', () => {
     const list = within(await table());
     expect(list.queryByText('crush', { exact: true })).toBeNull();
     expect(list.getByText('Unspecified model')).toBeTruthy();
-    // The row and the total say that a part is missing.
-    expect(list.getAllByText('$2.50 (partial)')).toHaveLength(2);
-    expect(screen.queryByText(/[Cc]ache saving|cache saved/)).toBeNull();
-    expect(summary().getByText('$2.50 (partial)')).toBeTruthy();
+    expect(row('Unspecified model').textContent).toContain('$2.50 · 0 · — cached');
+    expect(stat('Estimated cost')).toBe('$2.50');
+    expect(stat('Cache saving')).toBeUndefined();
     expect(screen.queryByText('No models recorded for this period.')).toBeNull();
     expect(screen.getByRole('status').textContent).toBe(`Updated ${timeAgo(report.collection.updated_at!)}`);
-    const text = await explanation(user);
-    expect(text).toMatch(/since .*, in the time of the server/);
-    expect(text).toContain(`Copilot outside of UAM: since ${dateTime(report.collection.copilot_since)}.`);
-    expect(text).toContain('amounts that the tools reported');
+    const since = await explanation(user, 'Usage');
+    expect(since).toMatch(/since .*, in the time of the server/);
+    expect(since).toContain(`Copilot outside of UAM: since ${dateTime(report.collection.copilot_since)}.`);
+    expect(await explanation(user, 'Estimated cost')).toContain('amounts that the tools reported');
+    // The model and the total say that a part is missing.
+    expect(await explanation(user, 'Unspecified model')).toContain('The cost leaves out what has no price.');
   });
 
   test.each([
@@ -381,7 +394,7 @@ describe('Usage page', () => {
     [1000000000, '$1B'],
     [1234567890, '$1.23B'],
   ] as const)(
-    'keeps pricing caveats in the table and formats model and total costs consistently for %s',
+    'keeps pricing caveats behind the marks and formats model and total costs consistently for %s',
     async (cost, expected) => {
       const report = tokenUsageFixture();
       const model = { ...report.periods.today.models[0], cost_usd: cost, cost_partial: true };
@@ -391,11 +404,9 @@ describe('Usage page', () => {
       render(<UsageView />);
       await user.click(screen.getByRole('button', { name: /^Usage/ }));
       await table();
-      const costCell = row(/claude-sonnet-5/)
-        .getAllByRole('cell')
-        .at(-1)!;
-      expect(costCell.textContent).toBe(expected + ' (partial)');
-      expect(summary().getByText(expected + ' (partial)')).toBeTruthy();
+      expect(row('claude-sonnet-5').textContent).toContain(`${expected} · `);
+      expect(stat('Estimated cost')).toBe(expected);
+      expect(await explanation(user, 'claude-sonnet-5')).toContain('The cost leaves out what has no price.');
     },
   );
 
@@ -407,12 +418,11 @@ describe('Usage page', () => {
     const user = withMouse(userEvent.setup());
     render(<UsageView />);
     await user.click(screen.getByRole('button', { name: /^Usage/ }));
-    const list = within(await table());
-    expect(row(/claude-sonnet-5/).getByText('90K')).toBeTruthy();
-    expect(list.queryByRole('columnheader', { name: 'Estimated cost' })).toBeNull();
-    expect(screen.queryByText(/\$|[Cc]ost|[Cc]ache sav|price(?!s)/)).toBeNull();
+    await table();
+    expect(row('claude-sonnet-5').textContent).toMatch(/1.3M · 78.4% cached/);
+    expect(screen.queryByText(/\$|[Cc]ost|[Cc]ache sav/)).toBeNull();
     // The prices are one press away.
-    expect(screen.getByRole('link', { name: 'Token prices' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Add prices' })).toBeTruthy();
   });
 
   test('uses compact counts throughout billion-scale model rows, including the source discrepancy', async () => {
@@ -431,11 +441,11 @@ describe('Usage page', () => {
     render(<UsageView />);
     await user.click(screen.getByRole('button', { name: /^Usage/ }));
     await table();
-    const modelRow = row(/claude-sonnet-5/);
-    for (const count of ['200M', '34.5M', '1.8B', '300M', '2.6B']) expect(modelRow.getByText(count)).toBeTruthy();
-    expect(modelRow.getByTitle('Of 2.3B input tokens, 2.1B used the cache.')).toBeTruthy();
-    expect(modelRow.getByText(/split covers .* of 2.6B reported tokens/)).toBeTruthy();
-    expect(modelRow.getByTitle('2,600,000,000 tokens')).toBeTruthy();
+    const tip = await explanation(user, 'claude-sonnet-5');
+    for (const count of ['200M', '34.5M', '2.1B', '1.8B read', '300M written']) expect(tip).toContain(count);
+    expect(tip).toMatch(/split covers .* of 2.6B reported tokens/);
+    expect(tip).not.toMatch(/\d,\d{3}/);
+    expect(within(row('claude-sonnet-5')).getByTitle('2,600,000,000 tokens').textContent).toBe('2.6B');
   });
 
   test('shows cache hit beside model cost and tokens and marks unknown input unavailable', async () => {
@@ -456,10 +466,9 @@ describe('Usage page', () => {
     render(<UsageView />);
     await user.click(screen.getByRole('button', { name: /^Usage/ }));
     await table();
-    const modelRow = row(/claude-sonnet-5/);
-    for (const value of ['$2.00', '1,500', '17.3%']) expect(modelRow.getByText(value)).toBeTruthy();
-    expect(row(/unknown-input/).getByText('—')).toBeTruthy();
-    expect(await explanation(user)).toMatch(/cache rate counts reads only/);
+    expect(row('claude-sonnet-5').textContent).toContain('$2.00 · 1,500 · 17.3% cached');
+    expect(row('unknown-input').textContent).toContain('— cached');
+    expect(await explanation(user, 'claude-sonnet-5')).toContain('Only what was read counts as cached.');
   });
 
   test('names models as the provider catalog does, keeping the ID findable', async () => {
@@ -498,7 +507,7 @@ describe('Usage page', () => {
     }
   });
 
-  test('combines the same model across tools, shows each model and all its tools in the same table', async () => {
+  test('combines the same model across tools, shows the top five, and the others with one press', async () => {
     const report = tokenUsageFixture();
     const sonnet = report.periods.today.models[0];
     const models = [
@@ -543,17 +552,30 @@ describe('Usage page', () => {
     const user = withMouse(userEvent.setup());
     render(<UsageView />);
     await user.click(screen.getByRole('button', { name: /^Usage/ }));
-    const list = within(await table());
-    expect(list.getAllByRole('img', { name: /claude-sonnet-5 token split/ })).toHaveLength(1);
-    expect(list.getAllByRole('img', { name: /token split/ })).toHaveLength(7);
-    const combined = row(/claude-sonnet-5/);
-    for (const value of ['190K', '50K', '1.5M', '$2.87', '1.3M', '208K'])
-      expect(combined.getByText(value)).toBeTruthy();
-    expect(combined.getByText(/copilot/i)).toBeTruthy();
-    expect(combined.getByText(/^claude$/i)).toBeTruthy();
-    expect(list.getByText('model-5')).toBeTruthy();
+    const rows = () =>
+      within(screen.getByRole('list', { name: 'Model usage' }))
+        .getAllByRole('listitem')
+        .map((li) => li.textContent);
+    await table();
+    expect(screen.getByRole('heading', { name: 'Top 5 models' })).toBeTruthy();
+    const top = rows();
+    expect(top).toHaveLength(6);
+    expect(top[0]).toContain('$2.87 · 1.5M');
+    expect(top[5]).toContain('2 other models');
+    await user.click(screen.getByRole('button', { name: 'All models · 7' }));
+    expect(screen.getByRole('heading', { name: 'Models' })).toBeTruthy();
+    const all = rows();
+    expect(all).toHaveLength(7);
+    // The same lines in the same order, which go on past the top five.
+    expect(all.slice(0, 5)).toEqual(top.slice(0, 5));
+    expect(all[6]).toContain('model-5');
+    // The explanation of the model has its parts and its tools.
+    const tip = await explanation(user, 'claude-sonnet-5');
+    for (const value of ['190K', '50K', '1.3M', '208K']) expect(tip).toContain(value);
+    expect(tip).toMatch(/copilot/);
+    expect(tip).toMatch(/claude\d/);
     expect(screen.queryByRole('textbox')).toBeNull();
-    expect(screen.getAllByRole('table')).toHaveLength(1);
+    expect(screen.queryByRole('table')).toBeNull();
   });
 
   test('keeps recorded usage available when the no-cache price lookup fails', async () => {
@@ -564,7 +586,8 @@ describe('Usage page', () => {
     await user.click(screen.getByRole('button', { name: /^Usage/ }));
     await table();
     expect(await screen.findByText(/^Prices could not be read/)).toBeTruthy();
-    expect(summary().getByText('$1.87 (partial)')).toBeTruthy();
+    expect(stat('Estimated cost')).toBe('$1.87');
+    expect(stat('Cache saving')).toBeUndefined();
     expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.getByRole('button', { name: 'Retry prices' })).toBeTruthy();
   });
@@ -587,11 +610,11 @@ describe('Usage page', () => {
     render(<UsageView />);
     await user.click(screen.getByRole('button', { name: /^Usage/ }));
     await table();
-    expect(screen.queryByText(/cache saved/)).toBeNull();
+    expect(stat('Cache saving')).toBeUndefined();
     refresh();
     await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
-    await waitFor(() => expect(summary().getByText('9.2M')).toBeTruthy());
-    expect(summary().getByText(/^\$13\.08/)).toBeTruthy();
+    await waitFor(() => expect(stat('Total tokens')).toBe('9.2M'));
+    expect(stat('Estimated cost')).toBe('$13.08');
     expect(api.tokenPrices).toHaveBeenCalledTimes(1);
   });
 

@@ -32,8 +32,8 @@ export function searchFeatures(add: AddSetting, { settings: s }: SearchSources) 
     add('features', 'spec-kit-extensions', 'Extensions to install', 'spec kit extension names');
   }
   add('features', 'check-gate', 'Check gate', 'check command tests', !!s.check_gate);
-  const peer = 'threads can message each other messaging peer link uam_send';
-  add('features', 'thread-messages', 'Thread messaging', peer, !!s.thread_messages);
+  const peer = 'threads can message each other messaging peer link projects uam_send';
+  add('features', 'thread-messages', 'Thread messaging', peer, s.thread_messages !== false);
   const events = 'issue label pipeline pull merge request';
   add('features', 'routine-events', 'Event triggers for routines', events, !!s.routine_events);
   add('features', 'backups', 'Backups', 'backup export import restore', !!s.backups);
@@ -355,6 +355,7 @@ export function searchAccess(add: AddSetting, { settings, access }: SearchSource
     add('access', 'logout-others', 'Sign out all other browsers', 'log out lost device phone session revoke');
     add('access', 'access-token', 'Make a new access token', 'rotate replace leaked sign in');
   }
+  add('access', 'saved-secrets', 'Saved passwords and tokens', 'password token secret credential remember forget');
   const trusted = settings.trusted_domains?.length;
   const words = 'domain trusted allow list csp intranet';
   add('access', 'trusted-domains', 'Trusted domains', words, trusted ? counted(trusted, 'domain') : 'None');

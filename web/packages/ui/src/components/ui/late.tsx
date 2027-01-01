@@ -26,7 +26,7 @@ export function useWindows(asked: boolean, waits: boolean, drop: () => void) {
   const { openPage, newTask } = useContext(PaneContext);
   const covered = useContext(CoveredContext);
   const selectedId = usePage((s) => s.selectedId);
-  const place = `${selectedId ?? newTask?.projectId} ${openPage} ${covered}`;
+  const place = `${selectedId ?? newTask?.place} ${openPage} ${covered}`;
   useDropWaiting({ waits, here: !!windows, place, drop });
   return windows;
 }

@@ -9,6 +9,9 @@ The main agent can read its own children in any mode.
 
 - Start with `sense` for your own Thread. Resolve ambiguous Project names
   by ID. Check the specific Thread before attributing a change.
+- `sense` reports `thread_messages` and `allow_all_launch`. The second means
+  an ordinary launch in an existing Project can proceed without a separate
+  confirmation. UAM checks the actual call. Do not ask for a second approval.
 - Search your own ID for decisions lost to compaction. Search results rank
   matches. History gives chronological context but can truncate entries.
   Follow remaining pages before claiming a complete result.
@@ -37,6 +40,25 @@ except `create` takes the `id` that `routines` lists.
 
 Outside Allow all UAM asks the owner once. Say in your reply what now
 runs and when.
+
+`usage` gives the real figures, so never estimate tokens or cost:
+
+- Without arguments: this Thread. With `id`: another Thread you can read, or one
+  that the owner tagged. You get the model, tokens by model, AI credits,
+  subagents and context. `live` is false when the figures come from the record
+  of its last close (`recorded_at`) or only the credits are known
+  (`tokens_unknown`).
+- With `period` (`today`, `7d`, `30d`, `lifetime`): the totals by model of all
+  Threads, with the other coding tools on this machine that UAM counts. Their
+  `cost_usd` is an estimate from token prices, not a bill.
+- `input` contains `cache_read` and `cache_write`. Name the cache part when you
+  report tokens, because it costs much less. `tasks` has the `credits` of each
+  Thread, to compare them.
+
+`stop` ends the work of a Thread you started and of the Threads below it, for
+example when its task is no longer needed or it goes in the wrong direction. No
+note wakes you for it. Your next `uam_send` starts it again. Do not stop a
+Thread only because it takes long: a `steer` message can correct it.
 
 Tighten a budget only within the owner's limits. Check messages that wait
 for an answer and unsaved work before you close a Thread you started.

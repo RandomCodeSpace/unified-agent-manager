@@ -17,7 +17,7 @@ import (
 // valueSettings are the settings with a value, one row each: the key, what
 // PATCH takes and the limits. The key also names the setting's fields in
 // SettingsPatch, Settings and store.WebSettings. They are checked in this
-// order. A setting that is only on or off is a switch (store.WebSwitches).
+// order. A boolean that defaults to off is a switch (store.WebSwitches).
 var valueSettings = []valueSetting{
 	value("default_project_dir", beText, cleanProjectDir),
 	valueAs("branch_prefix", beText, storedBranchPrefix, loadedStoredPrefix, func(_ *Manager, _, v string) (string, error) { return cleanBranchPrefix(v) }),
@@ -41,6 +41,7 @@ var valueSettings = []valueSetting{
 	// On by default: nil while on.
 	valueAs[bool]("suggest_replies", beTrueOrFalse, suggestSetting, loadedSuggestion, nil),
 	valueAs[bool]("suggest_settle", beTrueOrFalse, suggestSetting, loadedSuggestion, nil),
+	valueAs[bool]("thread_messages", beTrueOrFalse, suggestSetting, loadedSuggestion, nil),
 	valueAs[bool]("failure_retry", beTrueOrFalse, suggestSetting, loadedSuggestion, nil),
 }
 

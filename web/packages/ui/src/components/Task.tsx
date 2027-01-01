@@ -126,7 +126,6 @@ export const Task = memo(function Task({
   const [fault, setFault] = useState<Fault | null>(null);
   const history = useTaskHistory({
     session,
-    working,
     active,
     snapshotSeq,
     historyGeneration,
@@ -181,8 +180,8 @@ export const Task = memo(function Task({
   const work = useWorkContent({ session, live, changes, noGit, turnEvidence, gitlabState });
   const { evidence, workActions } = useEvidence(turnEvidence, liveItems, control);
   const column = useWorkColumn(columnOpen, work.any, sidePanelInline, control);
-  // The count line is away while the composer has a question of the owner's or shows a plan.
-  const countsHidden = !!question.own || requests.open?.kind === 'plan';
+  // The status line is away while the composer has a question of the owner's or shows a plan.
+  const lineHidden = !!question.own || requests.open?.kind === 'plan';
   const oneLine = expanded && sidePanelInline && !viewed;
   const { foot, draw } = useMessagePlace(oneLine);
   const backToThread = useCallback(() => onSubagent(null), [onSubagent]);
@@ -285,16 +284,12 @@ export const Task = memo(function Task({
                 session={session}
                 viewed={viewed}
                 line={line}
-                counts={work.counts}
-                showCounts={!column.columnShown}
-                countsHidden={countsHidden}
-                onOpenSection={column.openSection}
+                lineHidden={lineHidden}
                 history={history}
                 scroller={scroller}
                 replied={replied}
                 onWork={workOn}
                 onThread={backToThread}
-                liveDock={liveDock}
                 fault={fault}
               >
                 {draw(
@@ -314,7 +309,6 @@ export const Task = memo(function Task({
                     spec={work.spec}
                     waiting={!active}
                     liveDock={liveDock}
-                    counts={!column.columnShown && !countsHidden && !oneLine ? work.counts : undefined}
                     onOpenSection={column.openSection}
                     oneLine={oneLine}
                   />,

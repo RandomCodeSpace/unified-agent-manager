@@ -61,7 +61,6 @@ export function useViewOpeners({
     (page: OpenPage, opener?: Element | null) => show(() => putPage(page), opener),
     [show, putPage],
   );
-  const openUsage = useCallback(() => showPage({ kind: 'usage' }), [showPage]);
   const openSettings = useCallback((at: SettingsPlace) => showPage({ kind: 'settings', at }), [showPage]);
   /** Settings at the provider's account; `providers` is the provider with models of the owner whose key is missing. */
   const openAccount = useCallback(
@@ -76,6 +75,8 @@ export function useViewOpeners({
     (page: string, setting?: string) => openSettings({ page, setting }),
     [openSettings],
   );
+  /** Settings at the prices of the tokens. */
+  const openPrices = useCallback(() => openSettings({ page: 'models', setting: 'token-prices' }), [openSettings]);
   /** Another page of the open Settings. A step from the list of a phone to a page (`step`) is one that Back takes back. */
   const turnSettings = useCallback(
     (page: string, step = false) => {
@@ -115,11 +116,11 @@ export function useViewOpeners({
   return {
     closeView,
     showPage,
-    openUsage,
     turnSettings,
     openAccount,
     openModels,
     openSettingsPage,
+    openPrices,
     showRoutines,
     showProject,
     projectActions,

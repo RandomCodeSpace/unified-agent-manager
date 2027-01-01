@@ -14,6 +14,7 @@ import {
   hasFile,
   joinDrafts,
   keepDraft,
+  keepOpen,
   sentOf,
   sentWith,
   takeBack,
@@ -199,9 +200,17 @@ export function useKeptDraft({
     // A page that goes away, by a reload for example, does not wait for the pause.
     const write = () => void keepDraft(storageKey, latestDraft.current);
     window.addEventListener('pagehide', write);
+    // Another new Thread starts beside this one, so what is typed here has to be known.
+    const close = keepOpen(storageKey, () => {
+      const other = keepDraft(storageKey, latestDraft.current);
+      if (!other) return;
+      latestDraft.current = joinDrafts(other, latestDraft.current);
+      takeOther(other);
+    });
     return () => {
       window.removeEventListener('pagehide', write);
       write();
+      close();
       leaveFiles(storageKey, { chips: latestChips.current, held });
     };
   }, [storageKey, held]);
@@ -282,7 +291,7 @@ export function useKeptDraft({
     setNotice(null);
     const id = box.requestFor(t, sentWith(parked.files, attachments, selection));
     try {
-      const sub = await api.prompt(session.id, t, id, 'queue', {
+      const sub = await api.prompt(session.id, box.linked(t), id, 'queue', {
         ...(parked.files.length ? { files: parked.files } : {}),
         ...(attachments.length ? { attachments } : {}),
         settings: selection,

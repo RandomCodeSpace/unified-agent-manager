@@ -594,7 +594,7 @@ func TestThreadStoppedWhileOpeningStaysStopped(t *testing.T) {
 	c := m.sessions[child.ID]
 	c.origin.spawnedBy, c.origin.createRequest = root.ID, rid
 	// The owner stopped its creator while it was opening.
-	m.spawns = map[string]*pendingSpawn{child.ID: {creator: root.ID, stopped: true}}
+	m.spawns = map[string]*pendingSpawn{child.ID: {creator: root.ID, stoppedBy: stopOwner}}
 	m.mu.Unlock()
 	if sub := mustSubmit(t, m, child.ID, "go", rid, ModeSend, SubmissionRejected); !strings.Contains(sub.Error, "stopped by the owner") {
 		t.Fatalf("first prompt = %+v", sub)

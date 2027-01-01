@@ -44,7 +44,7 @@ export function usePageCode({
   useDropWaiting({
     waits: dialogWaits,
     here: !!views,
-    place: `${selectedId ?? newTask?.projectId ?? hashNewTask()} ${agentOf({ agentView }, selectedId)} ${page?.kind} ${page?.kind === 'settings' ? page.at.page : projectOf(page)}`,
+    place: `${selectedId ?? newTask?.place ?? hashNewTask()} ${agentOf({ agentView }, selectedId)} ${page?.kind} ${page?.kind === 'settings' ? page.at.page : projectOf(page)}`,
     drop: dropThreadDialogs,
   });
   return useMemo(

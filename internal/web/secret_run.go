@@ -17,6 +17,7 @@ import (
 	"syscall"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
@@ -33,11 +34,14 @@ import (
 // This hides the value from the agent; it does not contain the command. A
 // command can still send the value away, print it in a form uam does not know
 // or leave it in a file, so the owner approves each command by its exact text.
-// The value is never stored: it lives until the command ends.
+// The value is never on disk: it lives until the command ends, or in memory for
+// a day when the owner says so (saved_secrets.go).
 const (
 	maxSecretCommand = 4 << 10
 	maxSecretReason  = 600
-	maxSecretBytes   = 16 << 10
+	// maxCredentialName bounds the name of a credential, in characters.
+	maxCredentialName = 80
+	maxSecretBytes    = 16 << 10
 	// minSecretBytes is the shortest value uam can hide in the output without
 	// replacing unrelated text.
 	minSecretBytes = 4
@@ -53,20 +57,27 @@ var (
 
 var secretTool = agentapi.HostTool{
 	Name: "uam_run_with_secret", MainAgentOnly: true,
-	Description: "Run one shell command that needs a password, token or key you must not see, such as npm publish or docker login. The owner reads the exact command, types the value in uam, and uam runs the command once in this thread's folder with the value in an environment variable. You get the exit code and the output with the value hidden. " +
+	Description: "Run one shell command that needs a password, token or key you must not see, such as npm publish or docker login. The owner reads the exact command, gives the value in uam (uam can remember it for a day, and can run the same command again without a question if the owner allows that), and uam runs the command once in this thread's folder with the value in an environment variable. You get the exit code and the output with the value hidden. " +
 		"Never ask for a secret in a reply or with ask_user, and never print, encode or save it. Keep the command short and readable, with only the step that needs the secret. Prefer a program that reads the variable itself or takes the value on standard input: arguments are visible to other processes. " +
 		"For git, ssh and sudo run bash instead: they ask the owner for the password themselves (use sudo -A), but not from a subagent. If the owner declines, do not ask again.",
-	Parameters: toolSchema([]string{"command", "name", "reason"}, map[string]any{
-		"command": stringProp(fmt.Sprintf("The whole shell command, up to %d bytes. It gets no input and is stopped after %d minutes.", maxSecretCommand, int(secretRunTimeout.Minutes()))),
-		"name":    stringProp("The environment variable the command reads the value from, in capitals, such as NPM_TOKEN."),
-		"reason":  stringProp("One sentence for the owner: which secret this is, what access it needs and why the command needs it."),
+	Parameters: toolSchema([]string{"command", "name", "credential", "reason"}, map[string]any{
+		"command":    stringProp(fmt.Sprintf("The whole shell command, up to %d bytes. It gets no input and is stopped after %d minutes.", maxSecretCommand, int(secretRunTimeout.Minutes()))),
+		"name":       stringProp("The environment variable the command reads the value from, in capitals, such as NPM_TOKEN."),
+		"credential": stringProp("Which credential it is, in up to 80 characters: the service, and the account or scope, such as npm @acme or ghcr.io as build-bot. uam remembers the owner's value by this name in the project, so use the same words for the same credential and other words for another one, also when both go in the same variable. The uam tool's sense op lists the saved names."),
+		"another":    map[string]any{"type": "boolean", "description": "True when the saved value is wrong, has expired or lacks access, as the output of the last run shows: the owner then gives another one."},
+		"reason":     stringProp("One sentence for the owner: which secret this is, what access it needs and why the command needs it."),
 	}),
 }
 
 type secretArgs struct {
 	Command string `json:"command"`
 	Name    string `json:"name"`
-	Reason  string `json:"reason"`
+	// Credential says which one the command needs; without it, as from a
+	// conversation that has the older tool, the variable stands for it.
+	Credential string `json:"credential"`
+	Reason     string `json:"reason"`
+	// Another asks for a new value in the place of the one uam remembers.
+	Another bool `json:"another,omitempty"`
 }
 
 func (a *secretArgs) check() error {
@@ -74,6 +85,7 @@ func (a *secretArgs) check() error {
 		return r != '\n' && r != '\t' && unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || unicode.Is(unicode.Zl, r) || unicode.Is(unicode.Zp, r)
 	}
 	a.Command, a.Reason = strings.TrimSpace(a.Command), strings.TrimSpace(a.Reason)
+	a.Credential = cmp.Or(strings.Join(strings.Fields(a.Credential), " "), a.Name)
 	switch {
 	case a.Command == "" || len(a.Command) > maxSecretCommand:
 		return fmt.Errorf("command must have 1 to %d bytes, so the owner can read all of it", maxSecretCommand)
@@ -81,6 +93,8 @@ func (a *secretArgs) check() error {
 		return errors.New("command holds a character the owner cannot see")
 	case !secretEnvName.MatchString(a.Name):
 		return errors.New("name must be an environment variable in capitals, such as NPM_TOKEN")
+	case utf8.RuneCountInString(a.Credential) > maxCredentialName || strings.ContainsFunc(a.Credential, hidden):
+		return fmt.Errorf("name the credential in up to %d visible characters", maxCredentialName)
 	case a.Reason == "" || len(a.Reason) > maxSecretReason || strings.ContainsFunc(a.Reason, func(r rune) bool { return r == '\n' || hidden(r) }):
 		return fmt.Errorf("give one short reason, up to %d bytes on one line", maxSecretReason)
 	}
@@ -152,11 +166,37 @@ func (m *Manager) secretRun(ctx context.Context, id string, call agentapi.HostTo
 		return none, errors.New(deny)
 	}
 
-	answer, err := m.askIf(ctx, id, "uam-secret-", agentapi.Interaction{
+	ix := agentapi.Interaction{
 		ToolCallID: call.CallID, Title: "Secret for " + a.Name,
 		Questions: []agentapi.Question{{Text: a.Reason, Custom: true}},
-		Secret:    &agentapi.SecretRequest{Name: a.Name, Command: a.Command, Cwd: dir, Input: agentapi.SecretInputSecret},
-	}, func(current *webSession) error {
+		Secret:    &agentapi.SecretRequest{Name: a.Name, Credential: a.Credential, Command: a.Command, Cwd: dir, Input: agentapi.SecretInputSecret},
+	}
+	run := func(value string) (agentapi.HostToolResult, error) {
+		m.count("secret_runs")
+		call.ReportProgress("Running with " + a.Name)
+		res, err := runSecretCommand(ctx, dir, a, value)
+		if err != nil || res.Failed || valueRefused.MatchString(res.Text) {
+			m.mu.Lock()
+			if m.endQuietLocked(s, ix) {
+				res.Text += "\n\nuam remembers the value of " + a.Credential + ". If the output says that the value is wrong, has expired or lacks access, call again with another set to true: the owner then gives another one."
+			}
+			m.mu.Unlock()
+		}
+		return res, err
+	}
+	m.mu.Lock()
+	value, saved := "", false
+	if k, ok := m.secretKeyOf(s, ix); ok {
+		ix.Secret.Another = a.Another && m.savedLocked(k) != nil
+	}
+	if s.stop.seq == stop && s.stage == StageActive {
+		value, saved = m.quietSecretLocked(s, ix)
+	}
+	m.mu.Unlock()
+	if saved {
+		return run(value)
+	}
+	answer, err := m.askIf(ctx, id, "uam-secret-", ix, func(current *webSession) error {
 		if current != s || current.stop.seq != stop || current.stage != StageActive {
 			return errTurnStopped
 		}
@@ -178,9 +218,7 @@ func (m *Manager) secretRun(ctx context.Context, id string, call agentapi.HostTo
 	if err := context.Cause(ctx); err != nil {
 		return none, err
 	}
-	m.count("secret_runs")
-	call.ReportProgress("Running with " + a.Name)
-	return runSecretCommand(ctx, dir, a, answer.Answers[0][0])
+	return run(answer.Answers[0][0])
 }
 
 // validateSecretAnswer checks the one answer to a secret request. Its errors

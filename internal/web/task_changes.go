@@ -223,8 +223,12 @@ func (m *Manager) noteHistoryLocked(s *webSession, h agentapi.History, notes []i
 		s.files.editsKnown = s.files.editsKnown || !h.Truncated
 		s.files.editsCut = h.Truncated
 	}
-	if changed {
+	// A complete record can also show that none of the previous
+	// report's files remain.
+	if changed || whole && !h.Truncated && s.listCache.diff != nil {
 		m.kickDiffLocked(s)
+	}
+	if changed {
 		m.tellFilesLocked(s)
 	}
 }
@@ -237,7 +241,7 @@ func (m *Manager) kickDiffLocked(s *webSession) {
 	if m.closed || s.removed {
 		return
 	}
-	if len(s.files.edits) == 0 && len(s.files.nativePaths) == 0 && s.files.diff == nil {
+	if len(s.files.edits) == 0 && len(s.files.nativePaths) == 0 && s.files.diff == nil && (s.listCache.diff == nil || !s.files.editsKnown) {
 		return
 	}
 	if s.files.diffRunning {
@@ -288,8 +292,9 @@ func (m *Manager) setDiffLocked(s *webSession, d *DiffStat, unsaved int) {
 	if s.removed {
 		return
 	}
-	if (d == nil) != (s.files.diff == nil) || d != nil && *d != *s.files.diff || unsaved != s.files.diffUnsaved {
+	if s.listCache.diff != nil || (d == nil) != (s.files.diff == nil) || d != nil && *d != *s.files.diff || unsaved != s.files.diffUnsaved {
 		before := m.summaryLocked(s)
+		s.listCache.diff = nil
 		s.files.diff, s.files.diffUnsaved = d, unsaved
 		m.changedLocked(s, before)
 	}

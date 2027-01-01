@@ -69,12 +69,15 @@ func (m *Manager) uamWrite(ctx context.Context, id string, in uamRequest) (strin
 			return "", err
 		}
 		return m.uamThreadRow(id)
-	case "settle", "archive":
+	case "settle", "archive", "stop":
 		var args struct {
 			ID string `json:"id"`
 		}
 		if err := uamDecode(in.Args, &args); err != nil {
 			return "", err
+		}
+		if in.Op == "stop" {
+			return m.uamStop(id, args.ID)
 		}
 		return m.uamPutAway(ctx, id, in.Op, args.ID)
 	}
@@ -102,19 +105,41 @@ func budgetTightens(b store.Budget, spent, credits, quotaPercent float64) error 
 	return nil
 }
 
-// uamPutAway settles or archives a Thread the caller started, refused with
-// unsaved work of its own as the owner's route does. Only the owner can force
-// past that check.
-func (m *Manager) uamPutAway(ctx context.Context, id, op, target string) (string, error) {
+// uamStarted refuses op for a target that the Thread id did not start, and
+// returns the name of id.
+func (m *Manager) uamStarted(id, op, target string) (string, error) {
 	if target == "" {
 		return "", errors.New("id is required")
 	}
 	m.mu.Lock()
-	s := m.sessions[target]
-	mine := s != nil && !s.removed && s.origin.spawnedBy == id
-	m.mu.Unlock()
-	if !mine {
+	defer m.mu.Unlock()
+	caller, s := m.sessions[id], m.sessions[target]
+	if caller == nil || s == nil || s.removed || s.origin.spawnedBy != id {
 		return "", fmt.Errorf("you can %s only threads you started", op)
+	}
+	return peerName(caller), nil
+}
+
+// uamStop stops the work of a Thread the caller started, and of the Threads
+// below it. Unlike the owner's Stop it holds nothing: the caller's next message
+// starts the Thread again.
+func (m *Manager) uamStop(id, target string) (string, error) {
+	name, err := m.uamStarted(id, "stop", target)
+	if err != nil {
+		return "", err
+	}
+	if _, err := m.cancelBecause(target, stopThread, fmt.Sprintf("Stopped by the thread %q", name)); err != nil {
+		return "", err
+	}
+	return m.uamThreadRow(target)
+}
+
+// uamPutAway settles or archives a Thread the caller started, refused with
+// unsaved work of its own as the owner's route does. Only the owner can force
+// past that check.
+func (m *Manager) uamPutAway(ctx context.Context, id, op, target string) (string, error) {
+	if _, err := m.uamStarted(id, op, target); err != nil {
+		return "", err
 	}
 	if err := m.checkUnsaved(ctx, target); err != nil {
 		var refused *Error

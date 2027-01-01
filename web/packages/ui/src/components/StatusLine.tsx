@@ -1,27 +1,22 @@
-// The count line (DESIGN.md Count line): one quiet line over the composer. While the work column is closed or
-// cannot sit beside the conversation, and on a phone, it counts what the column holds ("Todos 3 of 6",
-// "Agents 3", "Commands 1", "Changes +96 −12"), each a plain text button that opens the column (or its
-// sheet) at that section. It also keeps what the owner must see whatever the column does: why a turn
-// stopped, a paused Autopilot, a retried model call, and background work that ended. The live step and the turn's clock are in the transcript.
+// The status line: one quiet line over the composer, only for what the owner must see: why a turn stopped, a paused
+// Autopilot, a retried model call, and background work that ended. The live step and the turn's clock are in the head of
+// the message field. What the work column holds is counted there alone; the header's button opens it in every window.
 // It stands below the conversation, so coming and going never moves the composer. It also hosts the agents sheet, which a reply's chip and the
 // column's Agents and Commands heads open.
 
-import { DiffCount } from '@nodaic/ui';
 import { Check, CircleStop, Minus, Pause, RotateCw, X } from 'lucide-react';
 import { memo, useEffect, useRef, useState, type ReactNode } from 'react';
 import { sameOutsideTranscript } from '../state/same';
-import { ATTENTION, LIVE, readOnly, type Interaction, type Retry, type SessionDetail, type SpecFeature } from '../api';
+import { ATTENTION, LIVE, readOnly, type Interaction, type Retry, type SessionDetail } from '../api';
 import { cn } from '../lib/cn';
-import { lineCountsText } from '../lib/cost';
 import { retryWords, stopWords } from '../lib/stop';
-import { backgroundCommands, commandRunning, subagentName, type WorkCount } from '../lib/subagents';
+import { backgroundCommands, commandRunning, subagentName } from '../lib/subagents';
 import { fusionStep, reviews } from '../lib/fusion';
 import { todoCue, type TodoCue } from '../lib/todos';
 import { READ_TOOLS, awaitsUser, doing, duration, isSubagentCall, uamToolWord } from '../lib/transcript';
 import { isRealUserTurn, openCall, turnState } from '../lib/turnState';
 import { STATE_LABELS } from './common';
 import { asked } from './WaitingLine';
-import { Button } from './ui/button';
 import { plural } from '../lib/plural';
 import { sameData } from '../lib/sameProps';
 
@@ -238,128 +233,22 @@ const Sep = ({ className }: Readonly<{ className?: string }>) => (
   <span className={cn('shrink-0 text-faint', className)}>·</span>
 );
 
-/** The work column's sections, in their order; the count line and the header's menu open the column at one. */
+/** The work column's sections, in their order; the live line opens the column at one. */
 export type WorkSection = 'todos' | 'agents' | 'threads' | 'commands' | 'schedules' | 'spec' | 'changes' | 'links';
 
-/** What the count line counts, each only when the column holds it: the current todo list, the agents, the threads this one started, the background commands, the changes, and that it has checks and links. */
-export interface WorkCounts {
-  todos?: { done: number; total: number };
-  agents?: WorkCount & { failed?: number };
-  threads?: WorkCount;
-  commands?: WorkCount;
-  schedules?: string;
-  /** The Spec Kit feature, with its tasks once they are written. */
-  spec?: SpecFeature;
-  changes?: { files: number; additions: number; deletions: number; known: boolean };
-  links?: boolean;
-}
-
-const NUM = 'font-medium tabular-nums text-ink';
-
-/** Whether there is something to count. */
-export const anyCount = ({ todos, agents, threads, commands, schedules, spec, changes, links }: WorkCounts) =>
-  !!(todos || agents || threads || commands || schedules || spec || changes || links);
-
-/** What the work column holds, each count a button that opens the column there. The live head of the message field has the todos itself. */
-export function Counts({
-  counts,
-  onOpen,
-}: Readonly<{ counts: WorkCounts; onOpen: (section: WorkSection, opener: HTMLElement) => void }>) {
-  const { todos, agents, threads, commands, schedules, spec, changes, links } = counts;
-  // Each count is its words on the screen, which are its name too, and the section it opens.
-  const parts: { section: WorkSection; words: string; shown: ReactNode }[] = [];
-  const add = (section: WorkSection, n: string | number, noun: string, more?: ReactNode, moreWords = '') =>
-    parts.push({
-      section,
-      words: `${n} ${noun}${moreWords}`,
-      shown: (
-        <>
-          <b className={NUM}>{n}</b> {noun}
-          {more}
-        </>
-      ),
-    });
-  if (todos) add('todos', `${todos.done} of ${todos.total}`, 'todos');
-  // "3 agents run, 1 failed": the count is of those at work, if one is.
-  const worked = ({ n, running }: WorkCount, one: string) =>
-    `${one}${n === 1 ? '' : 's'}${running ? (n === 1 ? ' runs' : ' run') : ''}`;
-  if (agents?.n) {
-    const { n, failed = 0 } = agents;
-    const more = failed > 0 && (
-      <>
-        , <span className="font-medium text-error">{failed} failed</span>
-      </>
-    );
-    add('agents', n, worked(agents, 'agent'), more, failed ? `, ${failed} failed` : '');
-  } else if (agents) parts.push({ section: 'agents', words: 'Fusion steps', shown: 'Fusion steps' });
-  if (threads) add('threads', threads.n, worked(threads, 'thread'));
-  if (commands) add('commands', commands.n, worked(commands, 'command'));
-  if (schedules) add('schedules', schedules, schedules === '1' ? 'schedule' : 'schedules');
-  if (spec) {
-    const { tasks, name } = spec;
-    if (tasks) add('spec', `${tasks.done} of ${tasks.total}`, 'spec tasks');
-    else parts.push({ section: 'spec', words: `Spec ${name}`, shown: 'Spec' });
-  }
-  if (changes) {
-    const { files, known, additions, deletions } = changes;
-    add(
-      'changes',
-      files,
-      files === 1 ? 'file' : 'files',
-      known && (
-        <>
-          {' '}
-          <DiffCount added={additions} removed={deletions} />
-        </>
-      ),
-      known ? `, ${lineCountsText(additions, deletions)}` : '',
-    );
-  }
-  if (links) parts.push({ section: 'links', words: 'Links', shown: 'Links' });
-  return (
-    // The end fades: over its own padding while all fit, over a count when more follow.
-    <div
-      data-counts=""
-      className="-ml-2 flex h-8 min-w-0 items-center gap-2 overflow-x-auto pointer-coarse:h-11 mask-r-from-[calc(100%-1.5rem)] pr-6 [scrollbar-width:none]"
-    >
-      {parts.map(({ section, words, shown }) => (
-        <Button
-          key={section}
-          id={section === 'changes' ? 'changes-link' : undefined}
-          variant="subtle"
-          tone="neutral"
-          size="sm"
-          className="shrink-0 px-2 tabular-nums"
-          aria-label={`${words}. Show them`}
-          onClick={(e) => onOpen(section, e.currentTarget)}
-        >
-          <span>{shown}</span>
-        </Button>
-      ))}
-    </div>
-  );
-}
-
 /**
- * The count line: the counts (`counts`, while `showCounts`: the column is not on screen), then what stopped
- * or paused the work, a retry, or the background work that just ended.
+ * The status line: what stopped or paused the work, a retry, or the background work that just ended.
  * `hidden` gives its place to another strip.
  */
-export const CountLine = memo(
-  function CountLine({
+export const StatusLine = memo(
+  function StatusLine({
     line: given,
     session,
-    counts,
-    showCounts,
     hidden,
-    onOpen,
   }: Readonly<{
     line: Line | null;
     session: SessionDetail;
-    counts: WorkCounts;
-    showCounts: boolean;
     hidden: boolean;
-    onOpen: (section: WorkSection, opener: HTMLElement) => void;
   }>) {
     const ended = useEnded(session);
     // Background work that ended is said while a turn runs too: a working line with nothing exceptional gives way to it.
@@ -369,31 +258,20 @@ export const CountLine = memo(
     // The live region says a turn started, asked or finished; the line itself draws only what is exceptional.
     const cue = useCue(hidden ? null : line, session, timing?.id ?? '');
     const shown = hidden ? null : exceptional(line);
-    const shownCounts = showCounts && !hidden ? counts : NO_COUNTS;
-    const any = anyCount(shownCounts);
     return (
       <>
         <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
           {cue}
         </div>
-        {(any || shown) && (
-          <div data-count-line="" className="flex min-w-0 flex-1 items-center gap-3">
-            {/* What the owner must see keeps its room; on a phone the counts beside it scroll. */}
-            {shown && (
-              <span
-                data-status=""
-                className={cn(
-                  'flex h-8 min-w-0 items-center gap-2 px-1.5 text-caption text-muted pointer-coarse:h-11',
-                  any && 'max-w-3/5 shrink-0',
-                )}
-              >
-                <span aria-hidden="true" className="flex min-w-0 items-center gap-2">
-                  {shown}
-                </span>
-                <span className="sr-only">{line && lineWords(line)}</span>
-              </span>
-            )}
-            {any && <Counts counts={shownCounts} onOpen={onOpen} />}
+        {shown && (
+          <div
+            data-status-line=""
+            className="flex h-8 min-w-0 flex-1 items-center gap-2 px-1.5 text-caption text-muted pointer-coarse:h-11"
+          >
+            <span aria-hidden="true" className="flex min-w-0 items-center gap-2">
+              {shown}
+            </span>
+            <span className="sr-only">{line && lineWords(line)}</span>
           </div>
         )}
       </>
@@ -403,13 +281,11 @@ export const CountLine = memo(
     (Object.keys(a) as (keyof typeof a)[]).every(
       (key) =>
         a[key] === b[key] ||
-        // The line, the counts and the Task are new objects on every streamed frame; the line reads none of their transcript rows.
+        // The line and the Task are new objects on every streamed frame; the line reads none of their transcript rows.
         (key === 'session' && sameOutsideTranscript(a.session, b.session)) ||
-        ((key === 'line' || key === 'counts') && sameData(a[key], b[key])),
+        (key === 'line' && sameData(a[key], b[key])),
     ),
 );
-
-const NO_COUNTS: WorkCounts = {};
 
 /** What the line draws for `line`: only what is exceptional (a stop, a pause, a retry, background compaction, ended work); null for plain work. */
 function exceptional(line: Line | null): ReactNode {

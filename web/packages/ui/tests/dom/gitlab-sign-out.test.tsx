@@ -80,7 +80,7 @@ test.each([
   await waitFor(() => expect(text()).not.toContain(ISSUE));
   expect(read).toHaveBeenCalledTimes(1);
   read.mockRejectedValue(new Error('Sign in to GitLab.'));
-  if (screen.queryByRole('button', { name: 'Close Settings' })) await closeSettings(user);
+  if (screen.queryByRole('dialog', { name: 'Settings' })) await closeSettings(user);
   expect(screen.getByRole('region', { name: 'Issues' })).toBeTruthy();
   expect(text()).not.toContain(ISSUE);
 });

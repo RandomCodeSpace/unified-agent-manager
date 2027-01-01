@@ -1,5 +1,5 @@
 // Where the work of a thread is and what opens it: in its column beside the conversation, or in the panel's tab Work,
-// which a narrow window shows over the page; the header's button; the move to one section from the count line; and the
+// which a narrow window shows over the page; the header's button; the move to one section from the live line; and the
 // pages that stand in the place of its sections (lib/workPages.ts).
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -29,7 +29,7 @@ export function useWorkColumn(
   const columnMounted = inline && (kept || held);
   const columnShown = columnMounted && !anyOpen;
   const inWork = panel.front === 'work';
-  // The count line and the header open the work at a section. Only without the panel do they change whether the owner
+  // The live line and the header open the work at a section. Only without the panel do they change whether the owner
   // keeps the column open. A column with nothing in it is not there: the tab says so.
   const openColumn = useCallback(() => {
     pages.set(null);
@@ -85,28 +85,31 @@ export function useWorkColumn(
   }, []);
   const toggleColumn = useCallback(() => {
     if (before) bring(before);
-    else if (inWork) leave();
-    else if (columnShown) {
+    else if (inWork) {
+      leave();
+      if (inline && kept) setColumnOpen(false);
+    } else if (columnShown) {
       pages.set(null);
       setHeld(false);
       if (kept) setColumnOpen(false);
-    } else if (anyOpen || !workShown) bring('work');
-    else setColumnOpen(true);
-  }, [pages, before, inWork, columnShown, kept, anyOpen, workShown, bring, leave, setColumnOpen]);
+    } else {
+      // The work can come a moment after the press, or with the first turn: then the column has it.
+      if (!anyOpen) setColumnOpen(true);
+      if (anyOpen || !workShown) bring('work');
+    }
+  }, [pages, inline, before, inWork, columnShown, kept, anyOpen, workShown, bring, leave, setColumnOpen]);
   const columnButton = useMemo(
-    () =>
-      inline
-        ? {
-            shown: columnShown || inWork,
-            label: before
-              ? `Back to ${TAB_NAME[before]}`
-              : columnShown || inWork
-                ? 'Close the work column'
-                : 'Open the work column',
-            onToggle: toggleColumn,
-          }
-        : null,
-    [inline, columnShown, inWork, before, toggleColumn],
+    () => ({
+      shown: columnShown || inWork,
+      label: before
+        ? `Back to ${TAB_NAME[before]}`
+        : columnShown || inWork
+          ? 'Close the work column'
+          : 'Open the work column',
+      // In a narrow window there is no place beside the conversation: the work opens over the page.
+      onToggle: inline || inWork ? toggleColumn : openColumn,
+    }),
+    [inline, columnShown, inWork, before, toggleColumn, openColumn],
   );
   return {
     columnMounted,

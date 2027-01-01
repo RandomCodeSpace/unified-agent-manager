@@ -24,7 +24,6 @@ import {
   type ReactNode,
   type Ref,
 } from 'react';
-import { createPortal } from 'react-dom';
 import { useApi } from '../ApiContext';
 import type { Item, TurnTiming } from '../api';
 import { cn } from '../lib/cn';
@@ -61,12 +60,9 @@ import { icons } from './transcript/icons';
 import { LivePlace } from './transcript/liveLine';
 import { LiveSteps } from './transcript/liveSteps';
 import { withCut } from './transcript/cutLine';
-import { PlanContext, ownContent } from './transcript/own';
+import { PlanContext, ownContent, useSender, useSenders } from './transcript/own';
 
 const TurnChangesReader = lazyAgain(() => import('./TurnChanges').then((m) => ({ default: m.TurnChangesReader })));
-
-/** What a person types shows with its line breaks. */
-const userFormat = markdownWith({ lineBreaks: true, forms: false });
 
 /** How the parts around a conversation go to a place in it. Each answers `false` when the conversation does not have it. */
 export interface TranscriptControl {
@@ -76,8 +72,8 @@ export interface TranscriptControl {
   show: (item: string, how?: { to?: 'start' | 'middle'; light?: boolean; open?: boolean }) => boolean;
   /** Goes to the start of the reply to a message. */
   showReply: (key: string) => boolean;
-  /** The item stands only in the steps of its turn. */
-  isStep: (item: string) => boolean;
+  /** Search goes directly to a step or incoming message, and to the start of a reply for the rest. */
+  searchAtItem: (item: string) => boolean;
   /** The message that the reader is at; none at the end of the conversation. */
   place: () => string | undefined;
 }
@@ -118,15 +114,8 @@ const Slotted = ({ of }: Readonly<{ of: Slot }>) => use(Slots)[of];
 const START = <Slotted of="start" />;
 const END = <Slotted of="end" />;
 
-/** Puts a part into the element around the conversation: Nodaic has no place for it. It stands beside the conversation. */
-function Beside({ children }: Readonly<{ children: ReactNode }>) {
-  const [root, setRoot] = useState<HTMLElement | null>(null);
-  if (root) return createPortal(children, root);
-  const find = (mark: HTMLElement | null) => {
-    if (mark) setRoot(mark.parentElement!.querySelector('section')!.parentElement);
-  };
-  return <span hidden ref={find} />;
-}
+/** What a person types shows with its line breaks. */
+const typed = markdownWith({ lineBreaks: true, forms: false });
 
 const NO_WHOLE: ReadonlyMap<string, Whole> = new Map<string, Whole>();
 const NOT_READ = 'The full message could not be read.';
@@ -312,9 +301,12 @@ export function Transcript({
     editBlocked,
     onTurnChanges: (timing, anchor) => setChanges({ timing, generation: readerGeneration, open: true, anchor }),
   });
+  const senderOf = useSender();
+  const shown = useSenders(cut ? withCut(all, cut, !!given.liveCard) : entries);
   const press = (action: string, entry: ConversationEntry | InnerEntry, { target }: ActionPlace) => {
     const { id } = entry;
     const of = source(id);
+    if (entry.kind === 'incoming' && action === 'sender') return senderOf(entry).open?.();
     if (action === SHOW_WHOLE || action === 'showAll') {
       // The loaded message can itself be long. The reader already asked to see it all.
       if (entry.kind === 'user') list.current?.open(id);
@@ -360,9 +352,11 @@ export function Transcript({
       const id = placeOfReply(all, key);
       return goTo(id ? { id } : undefined);
     },
-    isStep: (item) => {
+    searchAtItem: (item) => {
       const place = placeOfItem(all, item);
-      return !!place && (!!place.running || !entries.some(({ id }) => id === place.id));
+      if (!place) return false;
+      const entry = entries.find(({ id }) => id === place.id);
+      return !entry || entry.kind === 'incoming';
     },
     place: () => {
       const place = list.current?.place();
@@ -387,18 +381,18 @@ export function Transcript({
                 ref={wrapper}
                 className={cn(
                   'contents',
-                  seeking && 'invisible',
                   cut &&
                     "[&_[data-id='cut:here']]:sticky [&_[data-id='cut:here']]:top-0 [&_[data-id='cut:here']]:z-10 [&_[data-id='cut:here']]:bg-canvas [&_[data-id='cut:here']~*]:opacity-42",
                 )}
               >
                 <Conversation<ConversationEntry>
-                  entries={cut ? withCut(all, cut, !!given.liveCard) : entries}
+                  entries={shown}
                   filesAt="end"
                   rail={rail}
                   onLatest={onLatest}
                   format={markdown}
-                  userFormat={userFormat}
+                  userFormat={typed}
+                  messageLines={2}
                   own={ownContent}
                   detail={(entry) => <Detail id={entry.id} />}
                   actions={actions}
@@ -410,13 +404,13 @@ export function Transcript({
                   end={end ? END : undefined}
                   dock={
                     (dock || copyNotice) && (
-                      <div className="visible">
+                      <>
                         {copyNotice}
                         {dock}
-                      </div>
+                      </>
                     )
                   }
-                  over={over}
+                  over={seeking ? <Loading label={seeking} className="px-4 pt-1" /> : over}
                   width="full"
                   label={label}
                   control={list}
@@ -425,11 +419,6 @@ export function Transcript({
                     onAtEndChange?.(next);
                   }}
                 />
-                {seeking && (
-                  <Beside>
-                    <Loading label={seeking} className="visible absolute inset-x-0 top-0 px-4 pt-1" />
-                  </Beside>
-                )}
               </div>
               {running && live && (
                 <LiveSteps

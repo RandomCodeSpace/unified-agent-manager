@@ -1,12 +1,14 @@
 // Access: who can open UAM, and which domains the pages that agents make can reach.
 import { Card, CodeBlock, InlineForm, List, ListItem, PlusIcon, SettingGroup, Field, Code } from '@nodaic/ui';
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useApi } from '../../ApiContext';
-import { describeError, errorCode } from '../../api';
+import { describeError, errorCode, type RememberedSecret } from '../../api';
 import { pushEndpoint } from '../../lib/notifyPush';
+import { usePage } from '../../lib/page';
 import { Note, useSettings } from '../common';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
+import { Left } from '../ui/left';
 import { Page, Said, SettingRow, ifRefused } from './parts';
 import { useKept, useLeft, useRows } from './save';
 
@@ -14,6 +16,7 @@ export function AccessPage({ onLogout }: Readonly<{ onLogout?: () => void }>) {
   return (
     <Page>
       {onLogout && <SignIns onLogout={onLogout} />}
+      <SavedSecrets />
       <TrustedDomains />
     </Page>
   );
@@ -128,6 +131,66 @@ function SignIns({ onLogout }: Readonly<{ onLogout: () => void }>) {
             </Button>
           </div>
         </Card>
+      )}
+    </SettingGroup>
+  );
+}
+
+/** The passwords and tokens that UAM remembers for its commands, and the way to forget one. */
+function SavedSecrets() {
+  const api = useApi();
+  const { run, answerOf, waits } = useRows();
+  const projects = usePage((s) => s.projects);
+  const [secrets, setSecrets] = useState<RememberedSecret[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const load = useCallback(
+    () =>
+      api.savedSecrets().then(
+        (answer) => {
+          setSecrets(answer.secrets);
+          setFailed(false);
+        },
+        () => setFailed(true),
+      ),
+    [api],
+  );
+  useEffect(() => void load(), [load]);
+  return (
+    <SettingGroup
+      data-setting="saved-secrets"
+      title="Saved passwords and tokens"
+      info="What UAM remembers for commands that need it. The values are only in the memory of UAM: a restart or 24 hours ends them, and nothing shows them. The card of such a command saves one."
+    >
+      {failed && <Note tone="error">Could not read the list.</Note>}
+      {secrets?.length === 0 && <Said>None.</Said>}
+      {!!secrets?.length && (
+        <List dense aria-label="Saved passwords and tokens">
+          {secrets.map(({ id, name, project_id, until, quiet_until }) => (
+            <ListItem
+              key={id}
+              title={name}
+              answer={ifRefused(answerOf(`saved-secret ${id}`))}
+              actions={
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  aria-label={`Forget ${name}`}
+                  disabled={waits(`saved-secret ${id}`)}
+                  onClick={() => void run(`saved-secret ${id}`, () => api.forgetSecret(id).then(load, load))}
+                >
+                  Forget
+                </Button>
+              }
+            >
+              {projects.find((project) => project.id === project_id)?.name ?? 'No project'}, <Left until={until} />
+              {quiet_until && (
+                <>
+                  . A command runs without asking: <Left until={quiet_until} />
+                </>
+              )}
+            </ListItem>
+          ))}
+        </List>
       )}
     </SettingGroup>
   );

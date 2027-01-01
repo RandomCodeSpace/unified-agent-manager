@@ -2,7 +2,7 @@
 import { Field, NumberInput, Text } from '@nodaic/ui';
 import type { ReactElement } from 'react';
 import type { Question } from '../../api';
-import { fieldHint } from '../../lib/answer';
+import { fieldError, fieldHint } from '../../lib/answer';
 import { cn } from '../../lib/cn';
 import type { AnswerPicks } from '../composer/usePicks';
 import { Input } from '../ui/input';
@@ -72,7 +72,13 @@ export function FieldsBody({
               </>
             }
             hint={field?.help ?? more}
-            error={empty ? (custom ? 'Fill this in to continue.' : 'Choose an option to continue.') : undefined}
+            error={
+              empty
+                ? custom
+                  ? 'Fill this in to continue.'
+                  : 'Choose an option to continue.'
+                : fieldError(field, pick.typed ? [pick.typed.trim()] : pick.choices)
+            }
           >
             {control()}
           </Field>

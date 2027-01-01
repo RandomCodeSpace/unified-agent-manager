@@ -2,16 +2,17 @@ import {
   Archive,
   ArchiveRestore,
   CheckCheck,
-  CircleStop,
   Cpu,
   Download,
   Globe,
+  Group,
   Pencil,
   Pin,
   PinOff,
+  Plus,
   RotateCw,
-  Ship as ShipIcon,
   Trash2,
+  Ungroup,
 } from 'lucide-react';
 import { createContext, useContext } from 'react';
 import { ATTENTION, LIVE, needsYou, readOnly, type Project, type SessionSummary } from '../api';
@@ -40,6 +41,14 @@ export interface TaskActions {
   cancelRename: () => void;
   /** Saves the name (empty clears it so the provider's title shows again). */
   rename: (id: string, name: string) => Promise<void>;
+  /** Opens the window of a group, or of a new one that starts with the Thread `add`. */
+  editGroup?: (group: { id?: string; add?: string }) => void;
+  /** Puts a Thread into a group, or takes it out of the one that it is in. */
+  moveToGroup?: (id: string, group: string | null) => void;
+  /** Takes all Threads out of a group. */
+  dropGroup?: (group: string) => void;
+  /** The groups of the list as they are now. */
+  groups?: () => readonly { id: string; name: string }[];
   /** Asks the Utility model for a new title, replacing the name; absent where the instance cannot. */
   regenerateTitle?: (id: string) => void;
   /** Threads whose Regenerate title is still being made, by id: their Regenerate title waits. */
@@ -77,10 +86,13 @@ export interface TaskActions {
   /** Downloads the whole conversation as a Markdown file. */
   exportMarkdown?: (id: string) => void;
   /**
-   * Opens a new Thread draft in the Project with `text` as its message (a handoff), after any text the draft holds;
-   * nothing is sent.
+   * Opens a new Thread draft in the Project with `text` as its message (a handoff); nothing is sent.
    */
   continueFrom?: (projectId: string, text: string) => void;
+  /** Opens the draft of a new Thread that was left, by its place (lib/drafts.ts). */
+  openDraft?: (place: string) => void;
+  /** Takes such a draft away, with Undo in its row. */
+  discardDraft?: (place: string) => void;
 }
 
 export const TaskActionsContext = createContext<TaskActions>({
@@ -135,26 +147,8 @@ function stageReason(s: SessionSummary): string {
   return first.length ? `To settle or archive this thread, ${first.join(', and ')}.` : '';
 }
 
-/**
- * Ship, and Stop shipping while one runs, for the header's menu and Changes; none for a Thread that cannot ship. A stuck
- * Ship offers both: a new click starts it again.
- */
-export function shipActions(s: SessionSummary, a: TaskActions): ActionItem[] {
-  const { ship, stopShip } = a;
-  const disabled = !!a.busy[s.id];
-  const items: ActionItem[] = [];
-  if (ship && s.ship_base && !readOnly(s) && (!shipping(s) || s.ship?.state === 'needs_you'))
-    items.push({ key: 'ship', label: 'Ship…', icon: <ShipIcon />, disabled, onSelect: () => ship(s.id) });
-  if (stopShip && shipping(s))
-    items.push({
-      key: 'stop-ship',
-      label: 'Stop shipping',
-      icon: <CircleStop />,
-      disabled,
-      onSelect: () => stopShip(s.id),
-    });
-  return items;
-}
+/** Nothing stops a Thread from being settled. */
+export const mayPutAway = (s: SessionSummary) => (s.stage ?? 'active') === 'active' && !stageReason(s);
 
 /** True when a rename may start: not archived and no lifecycle request in flight. Every entry point (menu, double-click, F2, the header pencil) asks this. */
 export function canRename(s: SessionSummary, a: TaskActions): boolean {
@@ -169,6 +163,37 @@ function stageHint(s: SessionSummary): string | undefined {
   if (s.subagents_running > 0) return 'subagents work';
   if (s.background_tasks_running) return 'a command runs';
   return s.compacting ? 'after compaction' : undefined;
+}
+
+/** The group of a Thread: the window that edits it, the other groups, a new one, and the way out. */
+function groupItems(s: SessionSummary, a: TaskActions): ActionItem[] {
+  const { editGroup, moveToGroup, groups } = a;
+  if (!editGroup || !moveToGroup || readOnly(s)) return [];
+  const own = s.thread_group?.id;
+  const items: ActionItem[] = [];
+  if (own)
+    items.push(
+      { key: 'edit-group', label: 'Edit group…', icon: <Pencil />, onSelect: () => editGroup({ id: own }) },
+      { key: 'leave-group', label: 'Remove from group', icon: <Ungroup />, onSelect: () => moveToGroup(s.id, null) },
+    );
+  const others = (groups?.() ?? []).filter((group) => group.id !== own);
+  others.forEach(({ id, name }, at) =>
+    items.push({
+      key: `group:${id}`,
+      label: `Move to ${name}`,
+      separator: at === 0 && !!own,
+      onSelect: () => moveToGroup(s.id, id),
+    }),
+  );
+  items.push({
+    key: 'new-group',
+    label: 'New group…',
+    alone: 'Put in a new group…',
+    icon: <Plus />,
+    separator: items.length > 0,
+    onSelect: () => editGroup({ add: s.id }),
+  });
+  return items;
 }
 
 /** What only an open thread's header knows, for its place in the thread's menu. */
@@ -216,6 +241,8 @@ export function taskMenuItems(
     takesFocus: true,
     onSelect: () => a.startRename(s.id, place),
   });
+  const inGroup = groupItems(s, a);
+  if (inGroup.length) name.push({ key: 'group', label: 'Group', icon: <Group />, items: inGroup });
 
   const again: ActionItem[] = [];
   if (runAgain)

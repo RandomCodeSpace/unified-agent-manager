@@ -10,7 +10,7 @@ const WORKS = ['wheel', 'touchmove', 'pointerdown', 'keydown'] as const;
 
 /**
  * After a reply in the Thread `after`, the way to the next one that waits: "Next: Tidy zsh startup · 6 wait", in the
- * order of the list. It sits on the count line's row, or without one over the conversation's foot, so nothing
+ * order of the list. It sits on the status line's row, or without one over the conversation's foot, so nothing
  * moves as it comes and goes. It keeps the Thread it names while that one waits. `onWork`: the owner works on here, which ends it.
  */
 export function NextThread({

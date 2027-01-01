@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import { useApi } from '../ApiContext';
 import type { Health, UtilityLog } from '../api';
 import { loadMotion, markMotionNoticed, motionNoticeDue } from '../lib/motion';
@@ -49,18 +49,21 @@ function useToday() {
 }
 
 /**
- * Settings: a page beside the threads, with the list of its pages and the open one. A phone shows the list first, then a
+ * Settings: what its window shows, with the list of its pages and the open one. A phone shows the list first, then a
  * page. Each page is a file of `settings/`, and only the open one is there; what is typed in one is `kept` as data.
  */
 export function SettingsView({
   at,
   kept,
+  close,
   onPage,
   onClose,
   onLogout,
 }: Readonly<{
   at: SettingsPlace;
   kept: Map<string, unknown>;
+  /** The button of the window. */
+  close: ReactElement;
   /** Another page; `step` when Back takes that back. */
   onPage: (page: string, step?: boolean) => void;
   onClose: () => void;
@@ -187,7 +190,7 @@ export function SettingsView({
         )}
         {!page && (
           <div className="flex min-w-0 flex-1 flex-col">
-            <PageHead title="Settings" close="Close Settings" onClose={onClose} />
+            <PageHead title="Settings" close={close} />
             {list}
           </div>
         )}
@@ -197,7 +200,7 @@ export function SettingsView({
             value={{
               title: SETTINGS_PAGES.find((p) => p.id === page)!.label,
               onList: wide ? undefined : toList,
-              onClose,
+              close,
               at: jump,
             }}
           >

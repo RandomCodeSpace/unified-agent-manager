@@ -196,7 +196,7 @@ describe('a draft Thread', () => {
       await user.clear(composer());
       await user.type(composer(), '@redraw_');
     }
-    expect(screen.getByRole('listbox', { name: 'Files' })).toBeTruthy();
+    expect(screen.getByRole('listbox', { name: 'Threads and files' })).toBeTruthy();
     expect(screen.queryByRole('option', option)).toBeNull();
     expect(composer().hasAttribute('aria-activedescendant')).toBe(false);
   });

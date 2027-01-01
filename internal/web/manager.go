@@ -309,15 +309,15 @@ type Manager struct {
 	// secretRuns counts the uam_run_with_secret calls in progress; Shutdown
 	// stops them and waits, so no command keeps the value after the service.
 	secretRuns sync.WaitGroup
+	// savedSecrets are the values uam remembers for the owner, only here
+	// (saved_secrets.go). Guarded by mu.
+	savedSecrets map[secretKey]*savedSecret
 	// utilityWhy is each provider's last logged reason its Utility model is
 	// not the one the owner chose (utilityModelLocked). Guarded by mu.
 	utilityWhy map[string]string
-	// hostTools, when set, returns the host tools the conversation of a Task
-	// registers, spawned when uam_create_task or a routine's run created the
-	// Task, and the CallTool bound to that Task. It runs with mu held, so it
-	// takes no lock. NewManager sets it to uam_create_task, uam_chart and the others
-	// (host_calls.go).
-	hostTools func(taskID string, starts, automated bool, own ownerDevices) ([]agentapi.HostTool, func(context.Context, agentapi.HostToolCall) agentapi.HostToolResult)
+	// hostTools registers the tools of a conversation and binds its CallTool.
+	// NewManager sets it to taskToolsLocked. The caller holds mu.
+	hostTools func(s *webSession, own ownerDevices) ([]agentapi.HostTool, func(context.Context, agentapi.HostToolCall) agentapi.HostToolResult)
 	// skillDirs hold the built-in skills every Task's conversation loads
 	// (skills.go); Start installs them.
 	skillDirs []string

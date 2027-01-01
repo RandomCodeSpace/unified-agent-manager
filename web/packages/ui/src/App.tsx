@@ -1,16 +1,15 @@
 import { createTexts } from '@nodaic/ui';
 import { Suspense, useCallback, useMemo, useRef, useState } from 'react';
 import { useApi } from './ApiContext';
+import { Covers } from './components/app/Covers';
 import { MainPane } from './components/app/MainPane';
 import { FootNotices, NO_LINES, PageNoticesProvider, useProviderBars } from './components/app/PageNotices';
 import { PageContexts } from './components/app/PageContexts';
 import { PageFollowers } from './components/app/PageFollowers';
-import { ProjectPages } from './components/app/ProjectPages';
-import { RoutinesOver, SettingsOver } from './components/app/SettingsAndRoutines';
 import { PageFrame, useLeading } from './components/app/PageFrame';
 import { useThreadDialogs } from './components/app/useThreadDialogs';
 import { Home } from './components/Home';
-import { LoadingVeil, PaneView } from './components/Panes';
+import { PaneView } from './components/Panes';
 import type { WorkspaceActions } from './components/sidebar/controls';
 import type { Renaming, TaskActions } from './components/taskActions';
 import { TooltipProvider } from './components/ui/tooltip';
@@ -134,7 +133,6 @@ function Views() {
   const {
     closeView,
     turnSettings,
-    openUsage,
     openAccount,
     openModels,
     openSettingsPage,
@@ -146,7 +144,7 @@ function Views() {
   const providers = useProviderBars(meta);
   const { mismatched } = providers;
   const drafts = useNewTask({ api, catalog, view, select, noticeLine, code });
-  const { startTask, latestStartTask, createTask } = drafts;
+  const { startTask, openDraft, latestOpenDraft, createTask } = drafts;
   const openNewTask = useOpenNew({
     mismatched,
     select,
@@ -161,7 +159,7 @@ function Views() {
   const { busyTasks, runTask } = tasks;
   const requests = useThreadRequests({ api, runTask, select, markLooked: live.markLooked });
   const { putAwayActions, undoLine } = usePutAway({ api, runTask, select, setNotice, unsaved });
-  const { rerun, againActions } = useRunAgain({ api, runTask, select, latestStartTask });
+  const { rerun, againActions } = useRunAgain({ api, runTask, select, latestOpenDraft, catalog });
   const { titleSpoken, titleActions } = useThreadTitle({ api, runTask, renaming, setRenaming, setSaid });
   const [rareLines, setRareLines] = useState(NO_LINES);
   const taskActions: TaskActions = useMemo(
@@ -202,7 +200,7 @@ function Views() {
       openers={openers}
       pushView={pushView}
       select={select}
-      startTask={startTask}
+      openDraft={openDraft}
       meta={meta}
     />
   );
@@ -226,7 +224,6 @@ function Views() {
       <PageContexts
         catalog={catalog}
         narrow={narrow}
-        openUsage={openUsage}
         openAccount={openAccount}
         openModels={openModels}
         filter={filter}
@@ -280,7 +277,7 @@ function Views() {
                     onNotice={setNotice}
                     onAccount={openAccount}
                     onHome={goHome}
-                    onProject={startTask}
+                    onDraft={openDraft}
                     onAddProject={projectActions.onAddProject}
                     onRoutine={newRoutine}
                     thread={
@@ -298,23 +295,27 @@ function Views() {
                       )
                     }
                   />
-                  <SettingsOver view={view} onPage={turnSettings} onClose={closeView} onLogout={logout} />
-                  <RoutinesOver view={view} leading={leading} onOpenTask={openTask} onClose={closeView} />
-                  <ProjectPages
+                  <Covers
                     view={view}
                     openers={openers}
                     memory={memory}
                     actions={actions}
                     leading={leading}
                     onNotice={setNotice}
+                    onPage={turnSettings}
+                    onLogout={logout}
+                    onOpenTask={openTask}
+                    onClose={closeView}
+                    onLost={catalog.onCodeLost}
                   />
-                  <LoadingVeil />
+                  {code.views && <code.views.LoadingVeil />}
                 </div>
                 <FootNotices />
               </div>
             </PageFrame>
           </PageNoticesProvider>
         </PaneView>
+        {code.views && <code.views.UsageWindow onAddPrices={openers.openPrices} />}
         {code.views && (
           <code.views.ThreadDialogs
             dialogs={threadDialogs}

@@ -71,6 +71,45 @@ export function fieldHint(field: FormField | undefined): string {
   return [field.required && 'required', ...limits].filter(Boolean).join(', ');
 }
 
+/** The service checks the same field limits again before it delivers an answer. */
+export function fieldError(field: FormField | undefined, values: readonly string[]): string | undefined {
+  if (!field || !values.length) return;
+  const value = values[0];
+  if (values.some((v) => !v.trim())) return 'Enter an answer.';
+  if (field.type === 'array') {
+    if (field.min_items !== undefined && values.length < field.min_items) return 'Choose more options.';
+    if (field.max_items !== undefined && values.length > field.max_items) return 'Choose fewer options.';
+    return;
+  }
+  if (values.length > 1) return 'Choose one option.';
+  if (field.type === 'number' || field.type === 'integer') {
+    const number = Number(value);
+    if (!Number.isFinite(number) || /^[-+]?0[box]/i.test(value)) return 'Enter a number.';
+    if (field.type === 'integer' && !Number.isInteger(number)) return 'Enter a whole number.';
+    if (field.minimum !== undefined && number < field.minimum) return 'Enter a larger number.';
+    if (field.maximum !== undefined && number > field.maximum) return 'Enter a smaller number.';
+    return;
+  }
+  if (field.type !== 'string') return;
+  const length = Array.from(value).length;
+  if (field.min_length !== undefined && length < field.min_length) return 'Enter a longer answer.';
+  if (field.max_length !== undefined && length > field.max_length) return 'Enter a shorter answer.';
+  if (field.format === 'email' && !/^[^\s@]+@[^\s@]+$/.test(value)) return 'Enter an email address.';
+  if (field.format === 'uri' && !URL.canParse(value)) return 'Enter a full link.';
+  if (field.format === 'date' || field.format === 'date-time') {
+    const day = value.slice(0, 10);
+    const date = new Date(day);
+    if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== day)
+      return 'Enter a date as YYYY-MM-DD.';
+    if (field.format === 'date' && value !== day) return 'Enter the date only.';
+    if (
+      field.format === 'date-time' &&
+      (!/T\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)$/.test(value) || !Number.isFinite(Date.parse(value)))
+    )
+      return 'Include the time and time zone.';
+  }
+}
+
 /**
  * The answer for one question, or null when nothing can be sent: the typed text where the
  * question takes free text, else the staged options, else nothing for an optional form field.
@@ -81,15 +120,9 @@ export function answerFromComposer(
   staged: readonly string[],
 ): string[][] | null {
   const typed = text.trim();
-  if (question.custom && typed) return [[typed]];
-  if (staged.length) return [[...staged]];
-  return optional(question) ? [[]] : null;
-}
-
-/** The options a question starts with picked: the one the agent recommends, or with several answers every one it recommends. */
-export function recommendedChoices(question: Pick<Question, 'choices' | 'multiple'>): string[] {
-  const marked = (question.choices ?? []).filter((c) => choiceParts(c).recommended);
-  return question.multiple ? marked : marked.slice(0, 1);
+  const values = question.custom && typed ? [typed] : [...staged];
+  if (!values.length && !optional(question)) return null;
+  return fieldError(question.field, values) ? null : [values];
 }
 
 /** What one question of a form holds: its picked options and the text typed for it. */
@@ -115,6 +148,6 @@ export function formAnswers(
   return out;
 }
 
-/** Whether a question has an answer to send: a picked option, or typed text where it takes free text. */
-export const answered = (question: Pick<Question, 'custom'>, pick: QuestionPick | undefined): boolean =>
-  !!pick && (pick.choices.length > 0 || (!!question.custom && !!pick.typed.trim()));
+/** An optional field left empty is valid but does not count as answered. */
+export const answered = (question: Pick<Question, 'custom' | 'field'>, pick: QuestionPick | undefined): boolean =>
+  !!pick && !!answerFromComposer(question, pick.typed, pick.choices)?.[0].length;

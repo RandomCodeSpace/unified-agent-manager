@@ -75,15 +75,18 @@ func TestEachActionHasItsOwnName(t *testing.T) {
 func TestTheStatsShowEverySwitch(t *testing.T) {
 	t.Parallel()
 	m, _ := newStatsManager(t)
-	_, err := m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"thread_messages": true}})
+	_, err := m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"check_gate": true}})
 	noErr(t, err)
 	got, err := m.SessionStats(context.Background())
 	noErr(t, err)
 	stats := statsMap(got.Stats)
+	if stats["config.thread_messages"] != "on" {
+		t.Errorf("config.thread_messages = %q, want on", stats["config.thread_messages"])
+	}
 	for key := range (store.WebSwitches{}).All() {
 		want := "off"
 		switch key {
-		case "thread_messages":
+		case "check_gate":
 			want = "on"
 		}
 		if stats["config."+key] != want {

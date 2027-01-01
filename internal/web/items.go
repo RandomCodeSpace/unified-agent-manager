@@ -106,6 +106,16 @@ func checkItem(it agentapi.Item, now time.Time) agentapi.Item {
 		it.Completion = nil
 	}
 	it.Plan = clampPlanReview(it.Plan, false)
+	if from := it.SubagentMessage; from != nil {
+		report := it.Kind == agentapi.ItemNotice && it.AgentID == "" && !from.Thread && it.SubagentEnd == nil
+		direct := it.Kind == agentapi.ItemUser && it.AgentID != ""
+		if !validDetailID(from.ID, false) || !report && !direct {
+			it.SubagentMessage = nil
+		} else {
+			sender := *from
+			it.SubagentMessage = &sender
+		}
+	}
 	if e := it.SubagentEnd; e != nil {
 		if it.Kind != agentapi.ItemNotice || !validDetailID(e.ID, false) {
 			it.SubagentEnd = nil
@@ -187,6 +197,9 @@ func itemSize(it agentapi.Item) int {
 	}
 	if e := it.SubagentEnd; e != nil {
 		n += len(e.ID) + len(e.Name)
+	}
+	if from := it.SubagentMessage; from != nil {
+		n += len(from.ID)
 	}
 	if it.Plan != nil {
 		n += len(it.Plan.RequestID) + len(it.Plan.Summary) + len(it.Plan.Recommended)
@@ -364,6 +377,7 @@ func (m *Manager) upsertItemLocked(s *webSession, it agentapi.Item, publish bool
 	s.items.bytes += itemSize(it)
 	removed := s.items.trim()
 	if publish {
+		m.refusedValueLocked(s, it.Tool, it.Time)
 		defer m.publishItemsTrimmedLocked(s, removed)
 		if m.paceToolOutputLocked(s, previous, it) {
 			return

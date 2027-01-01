@@ -211,7 +211,7 @@ export async function createThread(
   first: FirstMessage,
   issue?: Parameters<StartIssue>[1],
 ): Promise<string> {
-  const key = issue ? `${projectId} ${issue.url}` : projectId;
+  const key = issue ? `${projectId} ${issue.url}` : (first.from ?? projectId);
   const entry: Parameters<Creating['set']>[1] = creating.get(key) ?? { id: newRequestId(), busy: false };
   if (entry.busy) throw new Error('This thread is already being created.');
   creating.set(key, { ...entry, busy: true });

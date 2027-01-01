@@ -91,7 +91,9 @@ test('a file that is not uploaded yet stays through a switch to another Thread, 
   await row(page, 'Slow upload').click();
   await expect(box).toHaveValue('read the notes');
   await expect(uploading).toBeVisible();
-  await newThread(page, project);
+  // Its draft came where the pointer pressed last, and takes no click for a moment while that one rests (lib/pressGuard).
+  await page.mouse.move(0, 0);
+  await row(page, 'read the paste').click();
   await expect(box).toHaveValue('read the paste');
   await expect(pasted).toBeVisible();
   // The upload ends while its Thread is not on screen.
@@ -163,4 +165,19 @@ test('attached files go with the message; the transcript shows the image and the
   } finally {
     await restore();
   }
+});
+
+test('Discard takes the draft of a new thread out of the list, and Undo brings it back', async ({ page, project }) => {
+  await page.goto('/');
+  await newThread(page, project);
+  const box = page.getByRole('textbox', { name: 'Message' });
+  await box.fill('write the notes of the release');
+  await page.getByRole('button', { name: 'Home', exact: true }).first().click();
+  const draft = row(page, 'write the notes of the release');
+  await expect(draft).toBeVisible();
+  await draft.hover();
+  await page.getByRole('button', { name: /^Discard draft/ }).click();
+  await page.getByRole('button', { name: /^Undo/ }).click();
+  await draft.click();
+  await expect(box).toHaveValue('write the notes of the release');
 });

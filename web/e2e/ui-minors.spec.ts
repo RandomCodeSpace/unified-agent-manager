@@ -31,14 +31,17 @@ test('Home has the whole question of a thread in its row, without the marks of M
   const row = threadList(page).getByRole('button', { name: /^(Release matrix|ask with markdown)/ });
   await expect(row).toContainText('Pick darwin if signing is not ready — see the docs.');
   await expect(row).not.toContainText(/\*\*|__|`|\]\(/);
-  await threadList(page)
-    .getByRole('button', { name: /^Answer: (Release matrix|ask with markdown)$/ })
+  await page
+    .getByRole('region', { name: 'Needs you' })
+    .getByRole('listitem')
+    .filter({ has: page.getByRole('button', { name: /^(Release matrix|ask with markdown)$/ }) })
+    .getByRole('button', { name: 'Answer', exact: true })
     .click();
-  await expect(page.getByRole('radio', { name: 'linux/amd64' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'linux/amd64' })).toBeVisible();
   await expect(threadState(page, 'Needs answer')).toBeVisible();
 });
 
-test('Settings stands beside the threads: the list stays in use, and the way back is the selected Thread', async ({
+test('Settings is a window over the thread, which stays in sight; Escape and a press beside it lead back to the thread', async ({
   page,
   uam,
   project,
@@ -62,16 +65,20 @@ test('Settings stands beside the threads: the list stays in use, and the way bac
   await expect(settingsPages(page)).toBeVisible();
   // The focus goes to the open page in the list.
   await expect(settingsPages(page).locator('[aria-current="page"]')).toBeFocused();
-  await expect(nav).toBeVisible();
-  await expect(page.getByRole('heading', { level: 1, name: 'Sidebar highlight check' })).toBeHidden();
+  const window = page.getByRole('dialog', { name: 'Settings', exact: true });
+  const size = page.viewportSize()!;
+  const box = (await window.boundingBox())!;
+  expect(Math.round(box.width)).toBe(Math.min(1040, size.width - 48));
+  expect(Math.round(box.height)).toBe(Math.min(768, size.height - 64));
+  await expect(page.locator('h1', { hasText: 'Sidebar highlight check' })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.getByRole('heading', { level: 1, name: 'Sidebar highlight check' })).toBeVisible();
   await expect(row).toHaveAttribute('aria-current', 'true');
 
-  // A press on the thread goes back to it too.
+  // A press beside the window goes back to it too.
   await nav.getByRole('button', { name: 'Settings', exact: true }).click();
   await expect(settingsPages(page)).toBeVisible();
-  await row.click();
+  await page.mouse.click(8, size.height / 2);
   await expect(settingsPages(page)).toHaveCount(0);
   await expect(page.getByRole('heading', { level: 1, name: 'Sidebar highlight check' })).toBeVisible();
 });

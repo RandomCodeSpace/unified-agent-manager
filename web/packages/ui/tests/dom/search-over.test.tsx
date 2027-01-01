@@ -42,8 +42,11 @@ test('opens and closes without a change in the list beside the thread', async ()
   await user.keyboard('{Escape}');
   await waitFor(() => expect(frame().hasAttribute('data-below')).toBe(false));
   watch.disconnect();
-  // Only the tip of the button that the pointer pressed.
-  expect(changes.filter(({ target }) => !(target as Element).closest?.('#search-threads')).map((c) => c.type)).toEqual(
-    [],
-  );
+  // Only the tip of the button that the pointer pressed, and the ages, which all change at each full minute.
+  const element = (node: Node) => (node instanceof Element ? node : node.parentElement);
+  expect(
+    changes
+      .filter(({ target }) => !element(target)?.closest('#search-threads, time'))
+      .map((c) => `${c.type}: ${c.target.textContent}`),
+  ).toEqual([]);
 });

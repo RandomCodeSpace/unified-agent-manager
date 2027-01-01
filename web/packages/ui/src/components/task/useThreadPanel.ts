@@ -81,10 +81,7 @@ export function useThreadPanel({
       const focus = () => {
         let back: HTMLElement | null = from instanceof HTMLElement && from.isConnected ? from : null;
         if (!back || back === document.body)
-          back =
-            tab === 'changes'
-              ? (document.getElementById('changes-link') ?? document.getElementById(THREAD_ACTIONS))
-              : scrollerRef.current;
+          back = tab === 'changes' ? document.getElementById(THREAD_ACTIONS) : scrollerRef.current;
         // The work column is hidden under the panel until the panel's place is given back.
         if (back?.closest('[hidden]')) requestAnimationFrame(() => back.focus({ preventScroll: true }));
         else back?.focus({ preventScroll: true });

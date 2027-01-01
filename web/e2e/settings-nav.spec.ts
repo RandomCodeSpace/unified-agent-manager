@@ -65,8 +65,7 @@ test('the list has all pages in one order, the address names the open one; Find 
   await openSettings(page, 'Conversation');
   await expect(page.getByRole('region', { name: 'Conversation' })).toBeVisible();
   await expect(name).toHaveCount(0);
-  await page.getByRole('button', { name: 'Close Settings' }).click();
-  await expect(settingsPages(page)).toHaveCount(0);
+  await closeSettings(page);
   await openSettings(page, 'Models');
   await expect(name).toHaveValue('kept-while-away');
 

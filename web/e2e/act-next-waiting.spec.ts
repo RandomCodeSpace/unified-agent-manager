@@ -75,10 +75,6 @@ for (const [what, size, touch] of [
         }));
       // The form can leave a moment after the header says Finished, and it takes its height with it.
       await expect(page.getByRole('button', { name: 'Allow once' })).toHaveCount(0);
-      // The file count arrives after Finished. Compare the same row before and after typing.
-      const counts = page.getByRole('button', { name: /^\d+ files?\b.*Show them$/ });
-      if (touch) await expect(page.locator('[data-counts]')).toBeAttached();
-      await expect(counts).toHaveCount(0);
       // Steady: two equal reads in a row.
       let before = { top: 0, height: 0, foot: 0 };
       await expect
@@ -91,7 +87,6 @@ for (const [what, size, touch] of [
       const message = page.getByRole('textbox', { name: 'Message' });
       await message.pressSequentially('a');
       await expect(next).toHaveCount(0);
-      if (touch) await expect(counts).toBeVisible();
       expect(await place()).toEqual(before);
       await message.fill('');
       expect(await place()).toEqual(before);
@@ -99,8 +94,7 @@ for (const [what, size, touch] of [
       // Another reply brings it back; the press opens the thread it names, whose own question comes first.
       await page.goto(asks);
       await expect(threadState(page, 'Needs answer')).toBeVisible();
-      await page.getByRole('radio', { name: '9090' }).click();
-      await page.getByRole('button', { name: 'Answer', exact: true }).click();
+      await page.getByRole('button', { name: '9090' }).click();
       const last = line(page);
       await expect(last).toHaveText(/^Next: The (first|second) question$/);
       const title = (await last.textContent())!.slice('Next: '.length);
@@ -110,8 +104,7 @@ for (const [what, size, touch] of [
       await expect(threadState(page, 'Needs answer')).toBeVisible();
       await expect(line(page)).toHaveCount(0);
       // It was the last one: its answer leads nowhere.
-      await page.getByRole('radio', { name: '8080' }).click();
-      await page.getByRole('button', { name: 'Answer', exact: true }).click();
+      await page.getByRole('button', { name: '8080' }).click();
       await expect(threadState(page, 'Finished')).toBeVisible();
       await expect(line(page)).toHaveCount(0);
     });

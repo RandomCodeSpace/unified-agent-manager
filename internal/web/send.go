@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"strings"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
@@ -154,7 +153,6 @@ type turnSend struct {
 type beforeTurn struct {
 	base, detail string
 	failKind     agentapi.ErrorKind
-	peerLed      bool
 	reasked      bool
 	resume       resumeMark
 	// cutOwed is set when a stop of uam cut the Thread's turn, and its creator
@@ -343,8 +341,8 @@ func (m *Manager) mayWorkLocked(t *turnSend) error {
 	}
 	// Stop may have reached a spawned Thread while its first conversation
 	// was opening.
-	if spawn := m.spawns[s.id]; spawn != nil && spawn.stopped && t.reqID == s.origin.createRequest {
-		m.keepStoppedLocked(s)
+	if spawn := m.spawns[s.id]; spawn != nil && spawn.stoppedBy != "" && t.reqID == s.origin.createRequest {
+		m.keepStoppedLocked(s, spawn.stoppedBy)
 		t.refused, t.refusal = errStoppedFirst, "stopped by the owner before sending"
 		return errStoppedFirst
 	}
@@ -380,16 +378,18 @@ func (m *Manager) mayWorkLocked(t *turnSend) error {
 	return nil
 }
 
-// keepStoppedLocked leaves s, which the owner stopped as it opened, stopped as a
+// keepStoppedLocked leaves s, which by stopped as it opened, stopped as a
 // Thread is that was stopped once it was open. The caller holds mu.
-func (m *Manager) keepStoppedLocked(s *webSession) {
+func (m *Manager) keepStoppedLocked(s *webSession, by string) {
 	before := m.summaryLocked(s)
 	if !busy(s.state()) {
 		s.setBase(StateCancelled, "")
-		s.stop.code = stopOwner
+		s.stop.code = by
 	}
 	s.stop.seq++
-	m.holdStopLocked(s)
+	if by == stopOwner {
+		m.holdStopLocked(s)
+	}
 	m.changedLocked(s, before)
 }
 
@@ -398,7 +398,7 @@ func (m *Manager) keepStoppedLocked(s *webSession) {
 func (m *Manager) startWorkingLocked(t *turnSend) {
 	s, in := t.s, t.in
 	before := m.summaryLocked(s)
-	t.was = beforeTurn{base: s.base, detail: s.detail, failKind: s.failKind, peerLed: s.peers.led, reasked: s.asks.reasked,
+	t.was = beforeTurn{base: s.base, detail: s.detail, failKind: s.failKind, reasked: s.asks.reasked,
 		resume: resumeMark{s.resume.state, s.resume.stoppedWork, s.resume.interrupted}, cutOwed: s.resume.goesOn() && s.family.turnRan, provCount: s.turn.provCount}
 	t.title = m.titlePlanLocked(s, in, t.uploads)
 	if t.title != nil && t.title.afterReply {
@@ -455,12 +455,6 @@ func (m *Manager) nameNextTurnLocked(t *turnSend, owner bool) {
 		s.nextTurn.origin = turnOwner
 	default:
 		s.nextTurn.origin = turnOther
-	}
-	switch {
-	case strings.HasPrefix(t.reqID, peerRequestPrefix), strings.HasPrefix(t.reqID, replyRequestPrefix), strings.HasPrefix(t.reqID, wakeRequestPrefix):
-		s.setPeerLed(m, true)
-	case s.nextTurn.origin == turnOwner && owner:
-		s.setPeerLed(m, false)
 	}
 	s.nextTurn.prompt = in.uamPrompt()
 	if s.nextTurn.prompt == "" && s.shipping() && t.reqID == s.ship.current.Prompt {
@@ -640,7 +634,6 @@ func (m *Manager) forgetNextTurnLocked(t *turnSend) {
 		s.nextTurn.ci = nil
 	}
 	s.nextTurn.origin, s.nextTurn.prompt = turnOther, ""
-	s.setPeerLed(m, t.was.peerLed)
 }
 
 // notTaken answers for a prompt that the agent did not take, for err: only an

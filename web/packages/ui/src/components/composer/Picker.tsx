@@ -33,6 +33,18 @@ export function CommandRow({ c, off = false }: Readonly<{ c: Command; off?: bool
   );
 }
 
+/** A Thread to name in the message, with its Project. */
+export function ThreadRow({ name, project }: Readonly<{ name: string; project?: string }>) {
+  return (
+    <>
+      <span className="min-w-0 truncate text-caption" title={name}>
+        {name}
+      </span>{' '}
+      {project && <span className="shrink-0 text-caption text-muted">{project}</span>}
+    </>
+  );
+}
+
 /** The path of a file; its folder gives up its room first. */
 export function FilePath({ f }: Readonly<{ f: FileEntry }>) {
   const cut = f.path.lastIndexOf('/');

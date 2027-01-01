@@ -196,9 +196,9 @@ describe('a thread that wrote its tasks', () => {
     await waitFor(() => expect(view).toHaveBeenCalledWith('t-spec', 'specs/004-csv-export/plan.md'));
   });
 
-  test('without the column, the count line leads to the block', async () => {
+  test('without the column, the button of the header leads to the block', async () => {
     const { user } = await open('#task=t-spec');
-    await user.click(await screen.findByRole('button', { name: '0 of 9 spec tasks. Show them' }));
+    await user.click(await screen.findByRole('button', { name: 'Work column' }));
     expect(await screen.findByRole('region', { name: 'Spec' })).toBeTruthy();
   });
 });

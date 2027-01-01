@@ -3,6 +3,9 @@
 import { useMemo } from 'react';
 import { describeError, type ApiClient } from '../api';
 import { saveBlob } from './assist';
+import { useStore } from './page';
+import { showPinned } from './rowLists';
+import { groupNames } from './tasks';
 import type { RunTask } from './useRunTask';
 
 export function useThreadRequests({
@@ -16,8 +19,17 @@ export function useThreadRequests({
   select: (id: string | null) => void;
   markLooked: (id: string) => void;
 }) {
+  const store = useStore();
   return useMemo(
     () => ({
+      groups: () => groupNames(store.now().sessions),
+      moveToGroup: (id: string, group: string | null) => {
+        const own = store.now().sessions.find((s) => s.id === id)?.thread_group?.id;
+        const edit = group === null ? { id: own, remove: [id] } : { id: group, add: [id] };
+        void runTask(id, () => api.editGroup(edit).then(() => {}), 'change the group').catch(() => {});
+      },
+      dropGroup: (group: string) =>
+        void runTask(group, () => api.dropGroup(group), 'ungroup the threads').catch(() => {}),
       checkSettle: (id: string) => void runTask(id, () => api.checkSettle(id), 'check the thread').catch(() => {}),
       settleSuggestions: (id: string, on: boolean) =>
         void runTask(
@@ -29,10 +41,12 @@ export function useThreadRequests({
       shipNow: (id: string, merge: boolean, accept?: string) =>
         runTask(id, () => api.ship(id, merge, accept), 'ship the thread'),
       stopShip: (id: string) => void runTask(id, () => api.stopShip(id), 'stop shipping').catch(() => {}),
-      pin: (id: string, pinned: boolean) =>
+      pin: (id: string, pinned: boolean) => {
+        if (pinned) showPinned(id);
         void runTask(id, () => api.stage(id, pinned ? 'pin' : 'unpin'), `${pinned ? 'pin' : 'unpin'} the thread`).catch(
-          () => {},
-        ),
+          () => showPinned(null),
+        );
+      },
       unarchive: (id: string) =>
         void runTask(
           id,
@@ -54,7 +68,7 @@ export function useThreadRequests({
           'export the thread',
         ).catch(() => {}),
     }),
-    [api, runTask, select, markLooked],
+    [api, store, runTask, select, markLooked],
   );
 }
 

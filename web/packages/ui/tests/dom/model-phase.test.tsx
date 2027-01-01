@@ -1,12 +1,12 @@
 // When the LLM is engaged and when work runs locally: the open Thread's phase as its live line (r13 A; the transcript
-// draws it), background work that ended on the count line, and
+// draws it), background work that ended on the status line, and
 // the counts of model calls in flight across the service (the sidebar's Usage and AI button shows them:
 // sidebar-foot.test.tsx). Mock: t1 runs a tool locally, t8 waits on the model with one subagent, t6 waits on you, t7
 // compacts, and t22's audits run on after its turn ended.
 import { render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import type { Item, Phase, SessionDetail, SnapshotData } from '../../src/api';
-import { CountLine, liveClock, liveLine, statusLine } from '../../src/components/StatusLine';
+import { StatusLine, liveClock, liveLine, statusLine } from '../../src/components/StatusLine';
 import { liveNow } from '../../src/components/transcript/liveLine';
 import { initialState, reducer } from '../../src/state';
 import { openTask } from './render';
@@ -28,8 +28,8 @@ const task = (phase: Phase | undefined, extra: Partial<SessionDetail> = {}) =>
 const tool = (id: string, name: string, status = 'running', extra: Partial<Item['tool']> = {}) =>
   ({ id, kind: 'tool', time: ago(3), tool: { name, status, ...extra } }) as unknown as Item;
 
-/** The count line's exceptional words as drawn, or null with none. */
-const shown = () => document.querySelector('[data-count-line] [aria-hidden="true"]')?.textContent ?? null;
+/** The status line's exceptional words as drawn, or null with none. */
+const shown = () => document.querySelector('[data-status-line] [aria-hidden="true"]')?.textContent ?? null;
 
 describe('the live line', () => {
   test('each phase in words, with one mark: model work breathes, local work turns, you and subagents are still', () => {
@@ -240,16 +240,7 @@ describe('background work once the turn ended', () => {
   };
   const commands = (...tasks: NonNullable<SessionDetail['background_tasks']>['tasks']) => ({ known: true, tasks });
   const drawn = (session: SessionDetail, left: boolean) => (
-    <CountLine
-      line={statusLine(session, left, false)}
-      session={session}
-      counts={{}}
-      showCounts
-      hidden={false}
-      jump={false}
-      onJump={() => {}}
-      onOpen={() => {}}
-    />
+    <StatusLine line={statusLine(session, left, false)} session={session} hidden={false} />
   );
 
   test('the live line names what the turn left running: nothing waits on it', () => {
@@ -271,10 +262,10 @@ describe('background work once the turn ended', () => {
     expect(liveLine(turn, false)?.phase).toBe('Waiting on 1 subagent');
   });
 
-  test('work that ends in the background is said on the count line, until the next message of the owner', () => {
+  test('work that ends in the background is said on the status line, until the next message of the owner', () => {
     const running = idle({ background_tasks: commands(watcher) });
     const view = render(drawn(running, true));
-    // While it runs the transcript says so: the count line says nothing.
+    // While it runs the transcript says so: the status line says nothing.
     expect(shown()).toBeNull();
     // The provider reports no exit code: a completed command "ended".
     const done = idle({ background_tasks: commands({ ...watcher, status: 'completed', ended_at: ago(0) }) });

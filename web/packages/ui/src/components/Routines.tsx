@@ -39,6 +39,7 @@ import {
 } from '../api';
 import { cn } from '../lib/cn';
 import { keysTaken } from '../lib/overlays';
+import { usePage } from '../lib/page';
 import {
   describeSchedule,
   doneRun,
@@ -830,4 +831,11 @@ function RunRow({
       </span>
     </li>
   );
+}
+
+/** The page of the app: with the projects and threads that it names. */
+export function RoutinesPage(shown: Readonly<Omit<Parameters<typeof RoutinesView>[0], 'projects' | 'sessions'>>) {
+  const projects = usePage((s) => s.projects);
+  const sessions = usePage((s) => s.sessions);
+  return <RoutinesView {...shown} projects={projects} sessions={sessions} />;
 }

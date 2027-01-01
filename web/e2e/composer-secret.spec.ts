@@ -16,7 +16,7 @@ test('the owner reads the command and types its token on the composer; the comma
   const call = (id: string, cmd: string) => ({
     id,
     name: 'uam_run_with_secret',
-    arguments: { command: cmd, name: 'NPM_TOKEN', reason: 'A publish token for the demo package.' },
+    arguments: { command: cmd, credential: 'npm', name: 'NPM_TOKEN', reason: 'A publish token for the demo package.' },
   });
   model.toolRound('publish it', [call('call_publish', command)], 'Published.');
   model.toolRound('publish again', [call('call_again', 'touch again.txt')], 'You declined.');

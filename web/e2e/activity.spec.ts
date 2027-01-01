@@ -89,9 +89,8 @@ test('a question is answered from the composer and the turn continues', async ({
     'Green it is.',
   );
   await startThread(page, project, 'ask me a colour');
-  const choices = page.getByRole('radiogroup', { name: 'Which colour?' });
-  // The recommended option arrives staged; typed text replaces it.
-  await expect(choices.getByRole('radio', { name: 'Blue Recommended' })).toBeChecked();
+  const choices = page.getByRole('group', { name: 'Which colour?' });
+  await expect(choices.getByRole('button', { name: 'Blue Recommended' })).toBeVisible();
   await expect(threadState(page, 'Needs answer')).toBeVisible();
 
   await page.getByRole('textbox', { name: 'Your answer' }).fill('Green');
@@ -138,8 +137,7 @@ test('the live line under an answered question keeps its words and its gap', asy
   const counts = liveLine(page);
   await expect(counts).toHaveText(/^Question/);
 
-  await page.getByRole('radio', { name: 'Spaces Recommended' }).click();
-  await page.getByRole('button', { name: 'Answer', exact: true }).click();
+  await page.getByRole('button', { name: 'Spaces Recommended' }).click();
   const question = askedLines(page);
   // The settled question is one quiet line: the question, then the answer.
   await expect(question).toContainText('Spaces (Recommended)');

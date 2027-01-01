@@ -144,8 +144,11 @@ export const viewOf = kept(
       noReply: !agentId && !turn.open && !lastReply && !final && !spawned.some((s) => s.status === 'running'),
       working,
       early: working ? undefined : earlyEnd(turn.timing, told.ending),
-      /** What of it stands in the conversation. */
-      stands: entries.filter((entry) => promoted(entry, steps, ownsProduct)),
+      /** Incoming messages stay in order with the replies. A peer's step also names the turn in its details. */
+      stands: entries.filter(
+        (entry) =>
+          (entry.item?.kind === 'user' && steps.peers?.has(entry.item.id)) || promoted(entry, steps, ownsProduct),
+      ),
     };
   },
 );

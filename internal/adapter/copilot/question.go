@@ -48,7 +48,7 @@ func (c *conversation) linkedLocked(in *interaction, now time.Time) {
 		return
 	}
 	if i := slices.IndexFunc(l.events, func(e requestEvent) bool { return e.requestID == in.requestID }); i >= 0 {
-		in.link(l.events[i])
+		c.linkRequestLocked(in, l.events[i])
 		l.events = slices.Delete(l.events, i, i+1)
 		return
 	}
@@ -70,7 +70,7 @@ func (c *conversation) requestedLocked(e requestEvent) {
 	if i := slices.IndexFunc(l.waiting, func(in *interaction) bool { return in.requestID == e.requestID }); i >= 0 {
 		in := l.waiting[i]
 		l.waiting = slices.Delete(l.waiting, i, i+1)
-		in.link(e)
+		c.linkRequestLocked(in, e)
 		c.emitInteractionLocked(in)
 		return
 	}
@@ -80,8 +80,11 @@ func (c *conversation) requestedLocked(e requestEvent) {
 	l.events = append(l.events, e)
 }
 
-func (in *interaction) link(e requestEvent) {
+func (c *conversation) linkRequestLocked(in *interaction, e requestEvent) {
 	in.ToolCallID, in.AgentID, in.Title = e.toolCallID, e.agentID, cmp.Or(e.title, in.Title)
+	if in.defaultRequired && c.tr != nil && c.tr.toolAgents[e.toolCallID] == e.agentID {
+		in.restoreRequired(c.tr.tools[e.toolCallID])
+	}
 }
 
 // settled forgets a callback that ended. Its event, if it comes later, links

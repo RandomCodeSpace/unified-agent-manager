@@ -1,6 +1,7 @@
 // A composer draft kept per Task in localStorage (`uam.draft.<id>`), so switching Tasks or
-// reloading keeps what was typed; a new Task's, which has no id until its first Send, per
-// Project (`uam.draft.new.<projectId>`). Rules, the storage calls, the Tasks deleted while this
+// reloading keeps what was typed; a new Task's, which has no id until its first Send, by its
+// place: the first of a Project (`uam.draft.new.<projectId>`) and the ones beside it
+// (`uam.new.<projectId>/2`, which an older page does not sweep away). Rules, the storage calls, the Tasks deleted while this
 // page is open and the messages on their way.
 
 import type { Model, PromptSettings, SessionSummary, SpecKitChoice, TaskSettings } from '../api';
@@ -8,11 +9,19 @@ import type { Kind } from './attachments';
 
 export const DRAFT_PREFIX = 'uam.draft.';
 const NEW_PREFIX = `${DRAFT_PREFIX}new.`;
+const MORE_PREFIX = 'uam.new.';
 /** What was chosen for a new Thread of a Project (lib/startChoices.ts). */
 export const START_PREFIX = 'uam.start.';
 
 export const draftKey = (taskId: string): string => `${DRAFT_PREFIX}${taskId}`;
-export const newTaskKey = (projectId: string): string => `${NEW_PREFIX}${projectId}`;
+/** `place`: the Project's id for its first draft, then `<project id>/2` and so on. */
+export const newTaskKey = (place: string): string => `${place.includes('/') ? MORE_PREFIX : NEW_PREFIX}${place}`;
+/** The place of a new Thread's draft by its key; none for the draft of a Thread. */
+const placeOf = (key: string): string | undefined => {
+  const prefix = [NEW_PREFIX, MORE_PREFIX].find((one) => key.startsWith(one));
+  return prefix && key.slice(prefix.length);
+};
+export const projectOfDraft = (place: string): string => place.split('/')[0];
 
 // A composer still open on a deleted Task, or on a new one of a removed Project, writes its draft
 // as it closes; that write must not bring the draft back.
@@ -173,39 +182,106 @@ export function readDraft(key: string): Draft | null {
   return draft;
 }
 
-/** Whether each key holds unsent text or files, for the sidebar's marks: read from the storage once, then kept, only while watched. */
-const unsent = new Map<string, boolean>();
+/** The first words that each key holds unsent, for the sidebar: read from the storage once, then kept, only while watched. */
+const unsent = new Map<string, string>();
 const watchers = new Set<() => void>();
-/** `hasDraft` as one value, which is a new one each time that it changed for a Thread, while somebody watches. */
-let drafts = { has: hasDraft, hasNew: hasNewDraft };
+/** `draftWords` and `newDrafts` as one value, which is a new one each time that they changed, while somebody watches. */
+let drafts = { words: draftWords, fresh: newDrafts };
 export const knownDrafts = () => drafts;
 const holds = (d: Draft | null): d is Draft => !!d && !draftEmpty({ ...d, settings: undefined });
-/** Tells the watchers when `key` starts or stops holding something, not on each write. */
-function note(key: string, has = holds(draftAt(key))) {
+/** As much of a draft as a row can show; the names of its files when it has no words; '' for no draft. */
+const wordsOf = (d: Draft | null) =>
+  holds(d)
+    ? d.text.trim().slice(0, 120).replace(/\s+/g, ' ') ||
+      [...d.files, ...[...d.attachments, ...(d.notStored ?? [])].map((a) => a.name)].join(', ')
+    : '';
+/** Tells the watchers when the first words of `key` change, not on each write. */
+function note(key: string) {
   // Without a watcher nobody hears of another tab's writes either.
-  if (!watchers.size || unsent.get(key) === has) return;
-  unsent.set(key, has);
-  drafts = { has: hasDraft, hasNew: hasNewDraft };
+  if (!watchers.size) return;
+  const words = wordsOf(draftAt(key));
+  if (unsent.get(key) === words) return;
+  unsent.set(key, words);
+  listed = null;
+  drafts = { words: draftWords, fresh: newDrafts };
   for (const changed of watchers) changed();
 }
 
-/** Whether the Thread has something typed that was not sent; a message on its way is no draft. */
-export function hasDraft(taskId: string): boolean {
-  return unsentAt(draftKey(taskId));
+/** What was typed in the Thread and not sent, in a few words, or ''; a message on its way is no draft. */
+export function draftWords(taskId: string): string {
+  return wordsAt(draftKey(taskId));
 }
-/** The same of a new Thread of a Project. */
-export function hasNewDraft(projectId: string): boolean {
-  return unsentAt(newTaskKey(projectId));
-}
-function unsentAt(key: string): boolean {
+/** Whether a new Thread's draft has something at `place`. */
+export const hasNewDraft = (place: string): boolean => !!wordsAt(newTaskKey(place));
+function wordsAt(key: string): string {
   const kept = unsent.get(key);
   if (kept !== undefined) return kept;
-  const has = holds(draftAt(key));
-  if (watchers.size) unsent.set(key, has);
-  return has;
+  const words = wordsOf(draftAt(key));
+  if (watchers.size) unsent.set(key, words);
+  return words;
 }
 
-/** Calls `changed` when a Thread's `hasDraft` does, also by another tab, until the returned call. */
+/** The draft of a new Thread, as a list shows it. */
+export interface NewDraft {
+  place: string;
+  words: string;
+  /** When it was written, in ms; 0 for one of an older version. */
+  saved: number;
+}
+
+/** The keys of all drafts of new Threads, or of those of one Project, also of an empty one that is open. */
+export function newDraftKeys(projectId?: string): string[] {
+  let stored: string[] = [];
+  try {
+    stored = Object.keys(localStorage);
+  } catch {
+    // Storage unavailable: only this page has some.
+  }
+  return [...new Set([...stored, ...unstored.keys(), ...open.keys()])].filter((key) => {
+    const place = placeOf(key);
+    return place !== undefined && (!projectId || projectOfDraft(place) === projectId);
+  });
+}
+
+let listed: NewDraft[] | null = null;
+/** The drafts of new Threads that were not sent, the newest first: read from the storage once, as `unsent` is. */
+export function newDrafts(): NewDraft[] {
+  if (listed && watchers.size) return listed;
+  listed = newDraftKeys()
+    .flatMap((key) => {
+      const words = wordsAt(key);
+      return words ? [{ place: placeOf(key)!, words, saved: savedAt(rawOf(key)) }] : [];
+    })
+    .sort((a, b) => b.saved - a.saved);
+  return listed;
+}
+/** `put` writes the time last. */
+const savedAt = (raw: string | null) => Number(/"saved":(\d+)}$/.exec(raw ?? '')?.[1] ?? 0);
+
+/** The composers on screen, by draft key: each writes its draft now, before the pause of typing. */
+const open = new Map<string, () => void>();
+export function keepOpen(key: string, write: () => void): () => void {
+  open.set(key, write);
+  return () => {
+    if (open.get(key) === write) open.delete(key);
+  };
+}
+
+/**
+ * The place for another new Thread of the Project: the first one that holds nothing and has no message on its way.
+ * `beside`: not the one on the screen either, as its message box would not show what comes there.
+ */
+export function freePlace(projectId: string, beside = false): string {
+  for (const write of open.values()) write();
+  for (let n = 1; ; n++) {
+    const place = n === 1 ? projectId : `${projectId}/${n}`;
+    const key = newTaskKey(place);
+    const taken = sending.has(key) || unstored.has(key) || holds(parseDraft(rawOf(key))) || (beside && open.has(key));
+    if (!taken) return place;
+  }
+}
+
+/** Calls `changed` when `knownDrafts` does, also by another tab, until the returned call. */
 export function watchDrafts(changed: () => void): () => void {
   if (!watchers.size) globalThis.addEventListener?.('storage', otherTab);
   watchers.add(changed);
@@ -214,13 +290,14 @@ export function watchDrafts(changed: () => void): () => void {
     if (watchers.size) return;
     globalThis.removeEventListener?.('storage', otherTab);
     unsent.clear();
+    listed = null;
   };
 }
 
 function otherTab({ key }: StorageEvent) {
   // No key: the other tab cleared the whole storage.
   if (key === null) for (const one of unsent.keys()) note(one);
-  else if (key.startsWith(DRAFT_PREFIX)) note(key);
+  else if (key.startsWith(DRAFT_PREFIX) || key.startsWith(MORE_PREFIX)) note(key);
 }
 
 /** What another window stored since this one last read or wrote the draft, if it holds text or files. */
@@ -232,7 +309,9 @@ function fromOther(key: string): Draft | null {
 
 /** Writes the draft over what the storage has; false when that does not take it. `shown`: what the composer has. */
 function put(key: string, draft: Draft, shown = form(draft)): boolean {
-  const raw = serializeDraft(draft);
+  const stored = serializeDraft(draft);
+  // A list of drafts says how old each is.
+  const raw = stored && placeOf(key) !== undefined ? JSON.stringify({ ...draft, saved: Date.now() }) : stored;
   try {
     if (raw) localStorage.setItem(key, raw);
     else localStorage.removeItem(key);
@@ -388,8 +467,8 @@ export function staleDraftKeys(
   const live = new Set(liveIds);
   const projects = new Set(liveProjects);
   return keys.filter((k) => {
-    const ofProject = [NEW_PREFIX, START_PREFIX].find((prefix) => k.startsWith(prefix));
-    if (ofProject) return !projects.has(k.slice(ofProject.length));
+    const place = k.startsWith(START_PREFIX) ? k.slice(START_PREFIX.length) : placeOf(k);
+    if (place !== undefined) return !projects.has(projectOfDraft(place));
     return k.startsWith(DRAFT_PREFIX) && !live.has(k.slice(DRAFT_PREFIX.length));
   });
 }

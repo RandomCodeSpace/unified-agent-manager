@@ -96,7 +96,8 @@ export function AgentTranscriptView({
   // Its live line names the step in the words its row in Agents shows.
   const summary = useScope((d) => rowSummary(d.summaries, subagent, d.task.interactions)) ?? '';
   const step = subagent.status === 'running' ? agentNow(summary) : null;
-  const waiting = useWaitingMessages({ subagent, items, spawner, active: live && !detail.agent?.after });
+  const agents = useScope((d) => d.subagents);
+  const waiting = useWaitingMessages({ sessionId, subagent, items, active: live && !detail.agent?.after });
 
   // Result: what went back, or how it ended without one; a failure's error is said here once, under Error.
   let outcome: ReactNode = null;
@@ -117,11 +118,11 @@ export function AgentTranscriptView({
   const ended = clock(subagent.ended_at);
   const pageError = older?.state === 'failed' || newer?.state === 'failed' ? undefined : detail.agent?.pageError;
   const start =
-    pageError || lost || prompt ? (
+    pageError || lost || (prompt && !prompt.subagent_message) ? (
       <div className="-mb-3 flex flex-col gap-4">
         {pageError && <Note tone="error">{pageError}</Note>}
         {lost && <Note role="status">That run is not in the retained transcript.</Note>}
-        {prompt && (
+        {prompt && !prompt.subagent_message && (
           <p className="self-end text-caption text-muted">
             Asked by {spawner}
             {clock(prompt.time) && ` · ${clock(prompt.time)}`}
@@ -187,7 +188,7 @@ export function AgentTranscriptView({
           items={ready ? work : NO_ITEMS}
           identityItems={detail.agent?.index}
           interactions={visibleInteractions}
-          subagents={NO_SUBAGENTS}
+          subagents={agents ?? NO_SUBAGENTS}
           live={live && !detail.agent?.after}
           working={live && !detail.agent?.after}
           older={ready ? older : undefined}

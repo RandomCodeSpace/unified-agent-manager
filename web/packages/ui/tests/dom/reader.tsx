@@ -43,7 +43,6 @@ export function Reader({
   const history = useTaskHistory({
     session,
     active,
-    working: false,
     snapshotSeq: 0,
     historyGeneration: 0,
     historyRequest: state.historyRequest,
@@ -52,7 +51,11 @@ export function Reader({
     onClearSince: vi.fn(),
   });
   return (
-    <div data-testid="reader" data-history-after={session.history_after ?? ''}>
+    <div
+      data-testid="reader"
+      data-history-after={session.history_after ?? ''}
+      data-history-before={session.history_before ?? ''}
+    >
       <output>{history.jump ? 'Away from the end' : 'At the end'}</output>
       <button type="button" onClick={history.scrollToBottom}>
         Jump to the end

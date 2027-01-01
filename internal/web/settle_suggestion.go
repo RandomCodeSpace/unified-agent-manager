@@ -456,6 +456,11 @@ func settleInput(items []agentapi.Item, todos TodoView, outcome string) (key, in
 // work (hasUnsavedWorkLocked). Settle's guard itself still runs on Settle.
 // The caller holds mu.
 func (m *Manager) settleSuggestionLocked(s *webSession) string {
+	// Keep the suggestion out of the list until the saved changes
+	// are known to be committed. Settle itself checks the live files.
+	if s.listCache.diff != nil && !s.listCache.committed {
+		return ""
+	}
 	v := s.settle.verdict
 	if v == nil || s.settle.off || v.Choice != settleDone || v.Score < settleFloor || !m.settings.suggestSettle() || !s.settleQuietLocked() || m.hasUnsavedWorkLocked(s) {
 		return ""

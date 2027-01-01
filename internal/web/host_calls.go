@@ -14,22 +14,18 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 )
 
-// taskToolsLocked is the Manager's hostTools: owner approvals, launch, add project and
-// uam_run_with_secret (secret_run.go) unless
-// spawned (that tool or a routine's run created the Task), uam_chart
-// (charts), uam_browser (browser), uam_powershell while its setting is on (computer), uam_publish (artifacts.go) and the uam read tool.
-// The owner's own browser and computer are there only when own allows them too;
-// their calls look again, as that can change. CallTool dispatches by tool name.
+// taskToolsLocked binds the offered tools to this conversation. The thread's
+// main agent and its subagents share the tool list. Each call checks the
+// caller's rights, including changes to device access since open.
 // The caller holds mu.
-func (m *Manager) taskToolsLocked(taskID string, starts, automated bool, own ownerDevices) ([]agentapi.HostTool, func(context.Context, agentapi.HostToolCall) agentapi.HostToolResult) {
+func (m *Manager) taskToolsLocked(s *webSession, own ownerDevices) ([]agentapi.HostTool, func(context.Context, agentapi.HostToolCall) agentapi.HostToolResult) {
+	taskID, gen := s.id, s.gen
+	automated := !s.mainAgent("")
 	var tools []agentapi.HostTool
-	if starts {
-		tools = append(tools, createTaskTool)
-	}
 	if !automated {
-		tools = append(tools, addProjectTool, approvalTool, secretTool)
+		tools = append(tools, createTaskTool, addProjectTool, approvalTool, secretTool)
 	}
-	if m.settings.ThreadMessages {
+	if m.settings.messagesEnabled() {
 		tools = append(tools, sendTool)
 	}
 	browsers := browser.Offer{Owner: m.settings.MyBrowser && own.browser}
@@ -37,9 +33,11 @@ func (m *Manager) taskToolsLocked(taskID string, starts, automated bool, own own
 	if m.settings.MyComputer && own.computer {
 		tools = append(tools, computer.Tool)
 	}
-	tools = append(tools, charts.Tool, publishTool, uamTool)
+	tools = append(tools, charts.Tool, publishTool, reportTool, uamTool)
 	return tools, func(ctx context.Context, call agentapi.HostToolCall) agentapi.HostToolResult {
 		switch {
+		case call.Name == reportToolName:
+			return m.reportCall(ctx, s, gen, call)
 		case call.Name == uamToolName:
 			return m.uamCall(ctx, taskID, call)
 		case call.Name == charts.ToolName:
@@ -52,7 +50,7 @@ func (m *Manager) taskToolsLocked(taskID string, starts, automated bool, own own
 			return m.runWithSecret(ctx, taskID, call)
 		case call.Name == addProjectToolName && !automated:
 			return m.addProjectCall(ctx, taskID, call)
-		case call.Name == createTaskToolName && starts:
+		case call.Name == createTaskToolName && !automated:
 			return m.createTask(ctx, taskID, call)
 		case call.Name == browser.ToolName:
 			return m.browserCall(ctx, browsers, taskID, call)

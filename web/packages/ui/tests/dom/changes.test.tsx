@@ -153,14 +153,14 @@ test.each([1024, 1440])(
     });
     window.innerWidth = width;
     const { user } = await openTask('t1');
-    // Wide, the work column's head opens Changes; at 1024px the count line's Changes opens the column's sheet first.
+    // Wide, the work column's head opens Changes; at 1024px the column opens over the page first.
     const conversation = screen.getByRole('region', { name: 'Conversation' });
     conversation.scrollTop = 91;
     await openChanges(user);
     const opener =
       width === 1440
         ? screen.getByRole('button', { name: /^Changes .*Show them$/, hidden: true })
-        : document.getElementById('changes-link')!;
+        : screen.getByRole('button', { name: 'Work column', hidden: true });
     const panel = await screen.findByRole(width === 1440 ? 'complementary' : 'dialog', { name: 'Changes' });
     const sheet = within(panel);
     const file = await changedFile('internal/vterm/redraw_test.go');

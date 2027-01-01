@@ -83,8 +83,7 @@ Threads can disappear from UAM within a minute, and UAM cannot restore it.
 
 **New thread** opens a page with the message box in the Project of the Thread that
 is open. The Projects are below the message box. Select another one, or press
-Alt+1 to Alt+9 for the first nine: your text goes with you. **Draft** marks a
-Project for which you have text that you did not send. With more than ten
+Alt+1 to Alt+9 for the first nine: your text goes with you. With more than ten
 Projects, the page shows the last eight that you used and a search field.
 
 Before you send, you can choose the model, the effort, the context size and the
@@ -94,7 +93,10 @@ repository, you can also choose [[guide/git-and-gitlab#Branches and worktrees|wh
 Threads in the same folder see each other's changes.
 
 Your first message creates the Thread. Until you send it, UAM keeps the text
-of the draft in this browser, but not the files. `@` finds files of the
+of the draft in this browser, but not the files. When you leave the page, the draft
+stands at the top of the list, with **Draft** below its first words. Press it to go on.
+The cross in its row discards it, and **Undo** brings it back. **New thread** always
+starts empty, so a Project can have more than one draft. `@` finds files of the
 Project. The menus of `/` and `$` open after the first message. As a first
 message, only `/plan` works: it starts the Thread with a plan. UAM refuses
 other commands that it knows and keeps your draft.
@@ -162,9 +164,13 @@ touch Threads that you renamed, pinned or settled.
 
 ## Sidebar
 
-The sidebar lists your active Threads, the latest activity first. Each Thread
-has two lines: its title and the time of its last activity, then why it is in its
-state.
+The sidebar and Home list active Threads in the order of your last action,
+newest first. The Thread has two lines. Its title and time are on the first
+line. The second line tells you what it is doing.
+
+After a restart, UAM can show the last known model, usage and change counts
+without opening each conversation. It keeps these details only for active
+Threads. A new report replaces the saved values.
 
 | On the second line you see | Meaning |
 |---|---|
@@ -184,16 +190,19 @@ Project, the branch and the changed files.
   filter. Alt+J and Alt+K go to the next and the previous Thread that needs you.
 - **Keep the order.** The rows do not move while the pointer or the focus is in
   the list, and for 10 seconds after. Only their states change.
-- **Child Threads** are on one card with the Thread that started them, also when
-  they are in another Project. The top of the card tells how many are done and
-  how many need you. The bar has one part for each child: green is done, teal
-  works, orange needs you, red failed, and grey waits or is stopped. A Project
-  filter also limits these counts. Close the
-  card with its chevron. When the parent is settled, archived or gone, an active
-  child stands alone.
-- **Pin.** Right-click or long-press a Thread for its menu. A pinned Thread
-  stays in the tray at the top and is not settled by itself. Settling or
-  archiving removes the pin.
+- **Groups.** A Thread, its forks and the Threads they start share a group,
+  even in different Projects. A message does not add its sender to a group.
+  A subagent stays in its Thread. Select the group heading to hide or show
+  its Threads. The counts follow the filter. Opening a member from search
+  shows the group again. A group is one card with a short row for each Thread. A
+  second line comes only when a Thread needs you or failed.
+- **Change a group.** **⋯** in the heading has **Edit group…** and **Ungroup**. The
+  window **Edit group** changes the name and adds or removes Threads. In the menu of a
+  Thread, **Group** moves it to another group, to a new one, or out of its group. This
+  never stops or deletes a Thread. UAM takes the topic of the original Thread as the
+  name. Clear the name to use the current topic again. This uses no AI credits.
+- **Pin.** Pin a Thread to bring it and its group to the top. UAM does not
+  settle a pinned Thread by itself. Settling or archiving removes the pin.
 - **3 can settle**, above **Settled**, counts the Threads that you can put away.
   Select it to see only these. See [[#Settle suggestion]].
 - **Settled** shows the settled Threads, the newest first.
@@ -219,19 +228,21 @@ another one, and Esc goes back.
 
 ## Home
 
-Home is the list of Threads in the full width of the window. A row stays at its place
-when you open its Thread and when you come back. On a phone the UAM logo at the top left
-of a Thread opens Home. Its number is how many Threads need you.
+Home has the list of Threads at the left, as beside a Thread, and the news at the right. On
+a phone it has only the list. The UAM logo at the top left of a Thread opens Home there.
+Its number is how many Threads need you.
 
-Beside its two lines, each row has more room for what counts now:
+From the top, the news has:
 
-- **What it asks:** the whole question or the command, with the answer in the row.
+- **What do you want to do?** starts a new Thread in the Project below it.
+- **Needs you:** the whole question or the command, with the answer beside it.
   **Allow once** is blue only when UAM found nothing risky in the command. A risky one
-  names the risk. **Review** and **Answer** open the Thread at a request that is too long
-  for the row, that needs an answer in words, or that a child Thread on a card asks.
-- **What it does:** the step and the bar of the todos.
-- **What came out:** a short result, failed tests, the changed files, the GitLab merge
-  request, and what the Thread spent of its [[guide/usage-and-budgets#Budget|budget]].
+  names the risk. **Review** and **Answer** open the Thread at a request that is too long,
+  that needs an answer in words, or that a child Thread on a card asks.
+- **Working:** the step and the bar of the todos.
+- **Finished since you left:** the start of the last reply, the changed lines and
+  **Settle**. **Mark 3 as read** moves them to **Before that**.
+- **Next routines:** the next three runs.
 
 A Thread that you answered stays in the list until you move the pointer away. A request
 that came a moment ago ignores the first press, so that you do not answer something you
@@ -241,8 +252,7 @@ When you answer in a Thread and more Threads wait, a line above the message box 
 next one, in the order of the list. Press it to open that Thread. The line goes away when
 you type or scroll.
 
-A strong title at rest is unread: its last turn ended while you did not look. **Mark 3 as
-read** clears these. Turns that you stopped or ended with **Deny** are not unread, and
+A strong title at rest is unread: its last turn ended while you did not look. Turns that you stopped or ended with **Deny** are not unread, and
 neither are child Threads whose parent still works or reported after them. A turn that a
 time or credit limit stopped is unread.
 
@@ -250,7 +260,7 @@ time or credit limit stopped is unread.
 you. Select one to see only its Threads. The sidebar and new Threads then use this
 Project too. Beside each Project are its routines, its page on the web and its settings.
 
-**Next routines** has the next two runs. Open a row to see the routine, or select **Next
+**Next routines** has the next three runs. Open a row to see the routine, or select **All
 routines** to see all of them.
 
 In a narrow window and on a phone, the Projects, **Mark as read** and **Routines** are in

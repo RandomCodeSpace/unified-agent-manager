@@ -127,6 +127,11 @@ func TestSettingsRoutes(t *testing.T) {
 	}
 	patch(`{"resume_turns":"allow_all"}`, http.StatusOK)
 	// Off is the choice that shows; on is the default.
+	patch(`{"thread_messages":false}`, http.StatusOK)
+	if got := get(); !strings.Contains(got, `"thread_messages":false`) {
+		t.Fatalf("thread messaging setting missing: %s", got)
+	}
+	patch(`{"thread_messages":true}`, http.StatusOK)
 	patch(`{"failure_retry":false}`, http.StatusOK)
 	if got := get(); !strings.Contains(got, `"failure_retry":false`) || strings.Contains(got, "resume_turns") {
 		t.Fatalf("retry setting missing, or the default resume shown: %s", got)

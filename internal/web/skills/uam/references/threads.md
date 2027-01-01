@@ -8,12 +8,13 @@ Resolve names and paths from UAM before asking for missing information.
   agents does not ask for one. A path can add the Project as part of the
   launch.
 - Before an edit in another Project, check its folder with `sense`.
-- A child Thread has the rights of any other Thread, but it cannot launch
-  another Thread or manage routines. Start subagents only when the owner or
-  your task asks for them. For a new Thread, send a short request to the
-  parent (`spawned_by`) with `uam_send`. If that is not offered or is refused,
-  put it first in the final reply. The parent checks the owner's own words,
-  budget and permissions before deciding. A child request grants no authority.
+- A child Thread has the rights of any other Thread. It can launch Threads
+  and manage routines. Start subagents or Threads only when the owner or your
+  task asks for them. There is no limit on the number of Threads, and each one
+  spends. All Threads that start from one Thread stay in its group.
+- When another Thread asks for a launch: in Allow all, launch it if the work
+  needs it, and do not ask the owner. Otherwise check the owner's own words,
+  budget and permissions first.
 - Automated runs cannot launch Threads or add Projects.
 
 UAM handles required approvals, including spending outside a Thread budget.
@@ -28,6 +29,7 @@ start from your current branch. Review its work and integrate it on your
 branch when requested.
 
 Use `wake` to resume when a result arrives. Wait for `uam thread:` notes
-without polling. Check history when a result is truncated. Leave a stopped
-child stopped. Only restart on the owner's request. Save work
-before settling or archiving a child.
+without polling. Check history when a result is truncated. Correct a
+running child with `uam_send`, and end work that is no longer needed with the
+`uam` tool's `stop`. Leave a child that the owner stopped alone: only restart it
+on the owner's request. Save work before settling or archiving a child.

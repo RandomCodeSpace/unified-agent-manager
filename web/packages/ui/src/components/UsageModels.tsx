@@ -1,5 +1,5 @@
-import { MeterColor, ShareMeter, Table, type Column } from '@nodaic/ui';
-import type { Meta, TokenCounts } from '../api';
+import { InfoTip, MeterKey, Row, RowList, ShareMeter } from '@nodaic/ui';
+import type { Meta } from '../api';
 import { formatCount, fullNumber } from '../lib/cost';
 import { aggregateUsageModels, cacheHitRate, splitTokens, type UsageModel } from '../lib/token-usage';
 import { ModelIcon } from './ModelIcon';
@@ -33,120 +33,131 @@ export function costText(value: number | null): string {
   return value > 0 && value < 0.01 ? '<$0.01' : value.toLocaleString('en-US', { style: 'currency', currency: 'USD' });
 }
 
-/** How many models lack a price for some or all of their tokens. */
-const withoutPrice = (models: readonly UsageModel[]) =>
-  models.filter((model) => model.cost_usd === null || model.cost_partial).length;
-
-function Count({ value }: Readonly<{ value: number }>) {
+export function Count({ value }: Readonly<{ value: number }>) {
   return <span title={`${fullNumber(value)} tokens`}>{formatCount(value)}</span>;
 }
 
-/** Input, output and cache are disjoint. Every bar uses the same denominator, including very small rows. */
+/** The tokens of all models by part, which is the key to the shades of their bars too. */
+export function TokenSplit({ value }: Readonly<{ value: UsageModel }>) {
+  const split = splitTokens(value);
+  return (
+    <MeterKey
+      tone="neutral"
+      aria-label="Total token split"
+      className="justify-between rounded-sm bg-rail px-3 py-1.5"
+      parts={PARTS.map(({ key, label }) => ({
+        label,
+        valueText: formatCount(split[key]),
+        title: `${fullNumber(split[key])} tokens`,
+      }))}
+    />
+  );
+}
+
+/** All of a model that its line has no room for. */
+function ModelTip({ model, name }: Readonly<{ model: UsageModel; name: string }>) {
+  const split = splitTokens(model);
+  const covered = split.input + split.output + split.cache;
+  return (
+    <InfoTip label={name}>
+      <span className="flex flex-col gap-1.5 tabular-nums">
+        {model.model && model.model !== name && <span className="[overflow-wrap:anywhere]">{model.model}</span>}
+        <span className="grid grid-cols-[1fr_auto] gap-x-4">
+          {PARTS.map(({ key, label }) => (
+            <span key={key} className="contents">
+              <span>{label}</span>
+              <span className="text-right">
+                {formatCount(split[key])} ({Math.round((split[key] / Math.max(1, covered)) * 100)}%)
+              </span>
+            </span>
+          ))}
+        </span>
+        <span>
+          Cache: {formatCount(model.cache_read)} read, {formatCount(model.cache_write)} written. Only what was read
+          counts as cached.
+        </span>
+        {model.total !== covered && (
+          <span>
+            The split covers {formatCount(covered)} of {formatCount(model.total)} reported tokens.
+          </span>
+        )}
+        {model.cost_partial && model.cost_usd !== null && <span>The cost leaves out what has no price.</span>}
+        {model.tools.length > 1 && (
+          <span className="grid grid-cols-[1fr_auto] gap-x-4">
+            {model.tools.map((tool) => (
+              <span key={tool.provider} className="contents">
+                <span>{tool.provider}</span>
+                <span className="text-right">{formatCount(tool.total)}</span>
+              </span>
+            ))}
+          </span>
+        )}
+      </span>
+    </InfoTip>
+  );
+}
+
+/**
+ * One line for each model: its logo and name, then the cost, the tokens and the part from the cache, over a bar of its
+ * tokens. With `limit`, the models after it are one line.
+ */
 export function ModelRows({
   models,
   names,
-  total,
-  price,
-}: Readonly<{
-  models: UsageModel[];
-  names?: Names;
-  total?: TokenCounts;
-  price?: number | null;
-}>) {
-  const combined = aggregateUsageModels(models, 'All models');
-  const all = { ...combined, ...total, cost_usd: price === undefined ? combined.cost_usd : price };
-  const count = (
-    label: string,
-    key: string,
-    value: (m: UsageModel) => number,
-    part?: 1 | 2 | 3,
-  ): Column<UsageModel> => ({
-    key,
-    header: (
-      <>
-        {part && <MeterColor part={part} tone="neutral" />} {label}
-      </>
-    ),
-    numeric: true,
-    cell: (m) => <Count value={value(m)} />,
-    sum: <Count value={value(all)} />,
-  });
-  const partly = (value: number | null, part?: boolean) =>
-    costText(value) + (part && value !== null ? ' (partial)' : '');
-  /** Only when a model has a price: a custom one can have none, and then there is nothing to say about costs. */
-  const cost: Column<UsageModel> = {
-    key: 'cost',
-    header: 'Estimated cost',
-    numeric: true,
-    cell: (m) => partly(m.cost_usd, m.cost_partial),
-    sum: partly(all.cost_usd, withoutPrice(models) > 0),
-  };
+  limit = models.length,
+}: Readonly<{ models: UsageModel[]; names?: Names; limit?: number }>) {
+  const rest = models.slice(limit);
+  const rows = rest.length
+    ? [
+        ...models.slice(0, limit),
+        aggregateUsageModels(rest, rest.length === 1 ? '1 other model' : `${rest.length} other models`),
+      ]
+    : models;
+  // A model of the owner can have no price: with none at all there is nothing to say about costs.
+  const priced = models.some((model) => model.cost_usd !== null);
   return (
-    <Table
-      plain
-      size="small"
-      caption="Model usage"
-      rows={models}
-      rowKey={(m) => m.model}
-      columns={[
-        {
-          key: 'model',
-          header: 'Model',
-          cell: (m) => {
-            const name = modelName(m, names);
-            const split = m.input + m.output;
-            return (
-              <div className="min-w-34 [overflow-wrap:anywhere]">
-                <span
-                  className="flex items-center gap-2"
-                  title={m.model && m.model !== name ? name + ' · ' + m.model : name}
-                >
-                  <ModelIcon model={m.model} className="size-4 shrink-0" />
-                  {name}
-                </span>
-                {m.tools.length > 1 &&
-                  m.tools.map((tool) => (
-                    <div key={tool.provider} className="text-caption text-muted">
-                      {tool.provider} <Count value={tool.total} />
-                    </div>
-                  ))}
-                {split !== m.total && (
-                  <div className="text-caption text-muted">
-                    The split covers {formatCount(split)} of {formatCount(m.total)} reported tokens.
-                  </div>
+    <RowList label="Model usage">
+      {rows.map((model) => {
+        const name = modelName(model, names);
+        const split = splitTokens(model);
+        return (
+          <Row
+            key={model.model}
+            size="tiny"
+            mark={<ModelIcon model={model.model} className="size-4" />}
+            end={
+              <span className="whitespace-nowrap tabular-nums">
+                {priced && (
+                  <>
+                    <span className="text-ink">{costText(model.cost_usd)}</span>
+                    {' · '}
+                  </>
                 )}
-              </div>
-            );
-          },
-          sum: 'All models',
-        },
-        {
-          key: 'share',
-          header: 'Share of all tokens',
-          meter: true,
-          cell: (m) => {
-            const split = splitTokens(m);
-            return (
+                <Count value={model.total} />
+                {` · ${cacheHitText(model)} cached`}
+              </span>
+            }
+            below={
               <ShareMeter
-                label={`${modelName(m, names)} token split`}
+                label={`${name} token split`}
                 tone="neutral"
-                title={`Of ${formatCount(m.input)} input tokens, ${formatCount(split.cache)} used the cache.`}
-                whole={all.total}
+                whole={Math.max(1, split.input + split.output + split.cache)}
                 parts={PARTS.map(({ key, label }) => ({ label, value: split[key], valueText: fullNumber(split[key]) }))}
               />
-            );
-          },
-        },
-        count('All', 'total', (m) => m.total),
-        count('Input', 'input', (m) => splitTokens(m).input, 1),
-        count('Output', 'output', (m) => m.output, 2),
-        count('Cache read', 'read', (m) => m.cache_read, 3),
-        count('Cache written', 'write', (m) => m.cache_write, 3),
-        { key: 'hit', header: 'From cache', numeric: true, cell: cacheHitText, sum: cacheHitText(all) },
-        // A period without a model has no cost to estimate, so no column for it.
-        ...(all.cost_usd === null || !models.length ? [] : [cost]),
-      ]}
-      empty="No models recorded for this period."
-    />
+            }
+          >
+            <span className="flex items-center gap-1" data-model-name="">
+              <span
+                className="truncate"
+                title={model.model && name !== model.model ? `${name} · ${model.model}` : name}
+              >
+                {name}
+              </span>
+              <ModelTip model={model} name={name} />
+            </span>
+          </Row>
+        );
+      })}
+    </RowList>
   );
 }

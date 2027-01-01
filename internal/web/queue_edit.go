@@ -229,6 +229,7 @@ func (m *Manager) setQueuedText(id, reqID, text string) (s *webSession, old, now
 	before := m.summaryLocked(s)
 	old = q.Text
 	q.Text = text
+	m.tagLocked(s, text)
 	s.queue.changed = true
 	m.changedLocked(s, before)
 	return s, old, text, nil

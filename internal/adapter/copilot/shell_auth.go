@@ -3,6 +3,7 @@ package copilot
 import (
 	"cmp"
 	"crypto/rand"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"strings"
@@ -25,12 +26,17 @@ import (
 func (c *conversation) shellAuth(req copilot.ShellAuthenticationRequest, inv copilot.ShellAuthenticationInvocation) (copilot.ShellAuthenticationResponse, error) {
 	cancelled := copilot.ShellAuthenticationResponse{Action: copilot.ShellAuthenticationActionCancel}
 	program := cmp.Or(clip(strings.TrimSpace(displaytext.Sanitize(visible(req.Program))), 64), "a program")
-	prompt := clip(strings.TrimSpace(displaytext.SanitizeText(visible(req.Prompt))), maxFormLabel)
+	prompt := strings.TrimSpace(displaytext.SanitizeText(visible(req.Prompt)))
+	if len(prompt) > maxFormLabel {
+		// The web service knows a saved password by its prompt: two long ones stay two.
+		prompt = fmt.Sprintf("%s… (cut, %x)", clip(prompt, maxFormLabel), sha256.Sum256([]byte(prompt)))
+	}
 	// Its line breaks stay: on one line, a comment could hide what follows it.
 	command := displaytext.SanitizeText(visible(req.Command))
 	if len(command) > maxToolText {
 		command = clip(command, maxToolText) + "\n… (the rest is not shown)"
 	}
+	cwd := clip(displaytext.Sanitize(req.Cwd), maxFormLabel)
 	input, title := agentapi.SecretInputSecret, "Password for "+program
 	switch req.InputKind {
 	case copilot.ShellAuthenticationInputKindText:
@@ -47,8 +53,9 @@ func (c *conversation) shellAuth(req copilot.ShellAuthenticationRequest, inv cop
 			Secret: &agentapi.SecretRequest{
 				Program: program,
 				Command: command,
-				Cwd:     clip(displaytext.Sanitize(req.Cwd), maxFormLabel),
+				Cwd:     cwd,
 				Input:   input,
+				Inexact: command != req.Command || cwd != req.Cwd,
 			},
 			State: agentapi.InteractionPending,
 			Time:  time.Now(),

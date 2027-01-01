@@ -3,5 +3,6 @@
 export { Dialog, Popover } from '@nodaic/ui';
 export { ProjectList } from '../ProjectPicker';
 export { LogoMenu, LogoRestart } from '../sidebar/logoMenu';
+export { GroupMenu } from '../sidebar/groupMenu';
 export { RailList } from '../sidebar/RailList';
 export { threadTip } from '../sidebar/tip';

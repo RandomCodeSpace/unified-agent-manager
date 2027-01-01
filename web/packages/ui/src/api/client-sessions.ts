@@ -13,6 +13,7 @@ import type { BodyData, BodyReference } from './types-events.ts';
 import type {
   Answer,
   Interaction,
+  RememberedSecret,
   PlanDraft,
   PlanReview,
   PromptExtras,
@@ -157,6 +158,20 @@ export function sessionEndpoints({ call, slow, download, filePreview, uploadFile
     }) => slow<SessionSummary>('/api/sessions', body),
 
     rename: (id: string, name: string) => call<SessionSummary>('PATCH', `/api/sessions/${enc(id)}`, { name }),
+    /** Changes a group: its name ('' is the automatic one) and its Threads. Without an `id` it makes a new group. */
+    editGroup: (edit: { id?: string; name?: string; add?: readonly string[]; remove?: readonly string[] }) =>
+      call<{ id: string; name?: string }>('POST', '/api/thread-groups', edit),
+    /** Takes all Threads out of a group. */
+    dropGroup: (id: string) => call<void>('DELETE', `/api/thread-groups/${enc(id)}`),
+    /** The passwords and tokens that UAM remembers, without the values. */
+    savedSecrets: () => call<{ secrets: RememberedSecret[] }>('GET', '/api/saved-secrets'),
+    forgetSecret: (id: string) => call<void>('DELETE', `/api/saved-secrets/${enc(id)}`),
+    /** The start of the last reply of each Thread that has one, at most 20 Threads. */
+    lastReplies: (ids: readonly string[]) =>
+      call<{ replies: Record<string, string> }>(
+        'GET',
+        `/api/last-replies?${ids.map((id) => `thread=${enc(id)}`).join('&')}`,
+      ),
     /** Asks the Utility model for a new title from the conversation; it replaces the name too. 409 while a title is being made. */
     regenerateTitle: (id: string) => call<SessionSummary>('POST', `/api/sessions/${enc(id)}/title`),
     /** Judges whether the Thread can settle now, also when its last turn was checked already; one decision call. 409 unless it is finished and waits for nothing. */

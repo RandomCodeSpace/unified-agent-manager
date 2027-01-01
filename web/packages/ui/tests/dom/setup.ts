@@ -4,6 +4,7 @@ import { act, cleanup, configure } from '@testing-library/react';
 import { forgetShelves } from '../../src/lib/useShelves';
 import { createElement, type ComponentProps } from 'react';
 import { afterEach, beforeEach, vi } from 'vitest';
+import { closeUsage } from '../../src/lib/usageWindow';
 import { PIECE, piecesOf, topOf } from './layout';
 
 // The conversation remembers what was open in a thread and where its reader was, as long as the page lives. Here each
@@ -212,6 +213,8 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  // Whether Usage is open lives as long as the page.
+  closeUsage();
   // A test that drew the wide desktop (render.tsx `wide`) leaves the default window to the next.
   if (window.innerWidth !== 1024) Object.assign(window, { innerWidth: 1024, innerHeight: 768 });
   Object.assign(window, saved);

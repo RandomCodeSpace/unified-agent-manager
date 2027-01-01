@@ -278,6 +278,7 @@ export function ThreadFrame({
     <Workspace
       storageKey="uam.thread"
       className="min-h-0 flex-1"
+      data-work={inWork || undefined}
       panel={{
         id: `${rowId}-panel`,
         label: name,

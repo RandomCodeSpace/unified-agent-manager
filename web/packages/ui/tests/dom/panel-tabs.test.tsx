@@ -22,7 +22,6 @@ import {
 } from '../../src/lib/threadPanel';
 import * as mockData from '../../src/mock/data';
 import {
-  COUNT,
   composer,
   menuWords,
   openChanges,
@@ -252,8 +251,7 @@ test('the button of the work column goes between Work and the tab before it, and
   expect(columnShown()).toBe(false);
   expect(shownName()).toBe(OUTPUT);
   expect(document.activeElement).toBe(button);
-  // The count line shows the work too.
-  await user.click(await screen.findByRole('button', { name: COUNT.changes }));
+  await user.click(button);
   expect(front()).toBe('Work');
   await user.click(workColumn().getByRole('button', { name: /^Changes 3 files\b.*Show them$/ }));
   expect(front()).toBe('Changes');
@@ -306,7 +304,7 @@ test('a closed column is in Work all the same, and stays closed after the panel'
   expect(columnShown()).toBe(true);
   await user.click(button);
   expect(front()).toBe('Files');
-  await user.click(await screen.findByRole('button', { name: COUNT.changes }));
+  await user.click(button);
   expect(front()).toBe('Work');
   await user.click(screen.getByRole('button', { name: 'Close the panel' }));
   await waitFor(() => expect(rows()).toBeNull());
@@ -614,7 +612,7 @@ test('closing the panel at a file that was opened in Changes leaves the focus on
   await waitFor(() => expect(front()).toBe('Changes'));
   await user.click(screen.getByRole('button', { name: 'Close the panel' }));
   await closed();
-  await waitFor(() => expect(document.activeElement?.id).toMatch(/^(changes-link|thread-actions)$/));
+  await waitFor(() => expect(document.activeElement?.id).toBe('thread-actions'));
 });
 
 test('an image of the temporary folder opens over the page, asked for by its click, and gives the focus back', async () => {

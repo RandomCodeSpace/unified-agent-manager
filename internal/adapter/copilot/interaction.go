@@ -25,6 +25,8 @@ type interaction struct {
 	auto      bool                                      // Auto fallback needs a person's explicit Yes
 	accepts   bool                                      // the runtime's policy takes an acceptance of its review as one
 	requestID string                                    // questions and elicitations: the CLI's request ID from the callback
+
+	defaultRequired bool // ask_user omitted the required list in the callback
 }
 
 // ending is how a request ended.

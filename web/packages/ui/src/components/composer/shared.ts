@@ -1,3 +1,4 @@
+import { threadName, type ThreadLookup } from '../../lib/transcript/news';
 import { ArrowUp, ListEnd } from 'lucide-react';
 import { type ReactNode, type Ref } from 'react';
 import { useApi } from '../../ApiContext';
@@ -27,8 +28,7 @@ import type { copyDraft } from '../../lib/drafts';
 import type { OwnQuestion } from '../../lib/ownQuestion';
 import { isConstitution, splitSpecKit } from '../../lib/specKit';
 import { peerText } from '../../lib/transcript';
-import { sameData } from '../../lib/sameProps';
-import type { WorkCounts, WorkSection } from '../StatusLine';
+import type { WorkSection } from '../StatusLine';
 import type { LiveDock } from '../transcript/liveLine';
 import { sameOutsideTranscript } from '../../state/same';
 import { type Pending } from '../Attachments';
@@ -111,12 +111,12 @@ export const ownQueued = (q: QueuedPrompt): boolean =>
 export const queuedWords = (q: QueuedPrompt): string => splitSpecKit(q.text)?.own ?? q.text;
 
 /** Another Thread's message or reply that waits: from whom it is. */
-export const queuedFrom = (from: NonNullable<QueuedPrompt['from']>): string =>
-  `${from.reply ? 'Reply' : 'Message'} from ${from.from_name || 'New thread'}`;
+export const queuedFrom = (from: NonNullable<QueuedPrompt['from']>, lookup: ThreadLookup): string =>
+  `${from.reply ? 'Reply' : 'Message'} from ${threadName(lookup, from.from, from.from_name)}`;
 
 /** A queued prompt's name: who another Thread's is from, then its text as its row shows it, or for one without text what it carries. */
-export const queuedLabel = (q: QueuedPrompt): string =>
-  (q.from ? `${queuedFrom(q.from)}: ${peerText(q.text)}` : queuedWords(q)) ||
+export const queuedLabel = (q: QueuedPrompt, lookup: ThreadLookup): string =>
+  (q.from ? `${queuedFrom(q.from, lookup)}: ${peerText(q.text)}` : queuedWords(q)) ||
   [...(q.attachments ?? []).map((a) => a.name), ...(q.files ?? [])].join(', ');
 
 export const MAX_FILE_REFS = 20;
@@ -172,6 +172,8 @@ export interface FirstMessage {
   place?: ThreadPlace;
   /** The Thread it starts after; absent to start now. */
   startAfter?: string;
+  /** The place of its draft: a second Send from there is the same Thread. */
+  from?: string;
   /** The service puts Spec Kit in the Thread's folder first, and adds what to do to the message. */
   specKit?: SpecKitChoice;
 }
@@ -179,6 +181,8 @@ export interface FirstMessage {
 /** A composer for a Task that does not exist yet: `send` creates it and delivers the message, and throws while nothing was created. */
 export interface NewTask {
   projectId: string;
+  /** Where its draft is kept (lib/drafts.ts `newTaskKey`): a Project can have more than one. */
+  place: string;
   moveDraft?: Ref<(to: string) => ReturnType<typeof copyDraft>>;
   /** The branch the `@` picker lists files from: a new worktree's base, whose files the Thread will hold. */
   filesBase?: string;
@@ -291,8 +295,6 @@ export interface ComposerProps {
   spec?: SpecFeature | null;
   /** What the turn does now, for the live head of the field; absent for a new Task. */
   liveDock?: LiveDock;
-  /** What the live head counts where the work column is not on screen. */
-  counts?: WorkCounts;
   /** Opens the work column, or its sheet, at a section. */
   onOpenSection?: (section: WorkSection) => void;
   /** The field with Stop and Send alone, in one line: at the foot of a panel that covers the conversation. */
@@ -328,8 +330,7 @@ export function sameComposerProps(a: ComposerProps, b: ComposerProps): boolean {
     a.waiting !== b.waiting ||
     a.liveDock !== b.liveDock ||
     a.onOpenSection !== b.onOpenSection ||
-    a.oneLine !== b.oneLine ||
-    !sameData(a.counts, b.counts)
+    a.oneLine !== b.oneLine
   )
     return false;
   if (a.session === b.session) return true;

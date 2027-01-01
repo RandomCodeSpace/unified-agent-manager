@@ -88,7 +88,7 @@ function mark(task: string): boolean {
  * is an archive cursor. A cached page gets the current `epoch` and seq -1: archive items never
  * change and no live frame names them, so the page claims no frames. The reducers then replay
  * every frame buffered during the read and keep any held item a frame touched
- * (`historyItemSeq`/`itemSeq` > -1), so it never discards live data. A newer-direction read and a
+ * (`historyItemSeq`/`missedSeq` > -1), so it never discards live data. A newer-direction read and a
  * read before a retained cursor pass through.
  */
 export async function historyPage(

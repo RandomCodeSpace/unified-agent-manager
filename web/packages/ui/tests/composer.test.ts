@@ -100,6 +100,7 @@ test('the active composer permits draft settings and retains settings in prompt 
       },
       session: { id: 'task' },
       t: input.t,
+      box: { linked: (text: string) => text },
       id: 'same-request',
       promptMode: 'queue',
       extras: { files: input.files, attachments: input.attachmentIds },

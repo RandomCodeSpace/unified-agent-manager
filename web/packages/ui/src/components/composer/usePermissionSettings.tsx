@@ -13,25 +13,17 @@ import { MODE_TEXT, UNKNOWN_RISK, type ComposerTask } from './shared';
 import type { ExecutionControl } from './useComposerPickers';
 import type { NextSettings, SettingsChoices } from './useNextSettings';
 
-const ICON = 'size-3.5';
-
 export function permissionOptions(assisted: boolean, disabled = false) {
   return [
-    { value: 'safe', label: 'Safe', icon: <Shield aria-hidden="true" className={ICON} /> },
+    { value: 'safe', label: 'Safe', icon: <Shield />, iconTone: 'success' as const },
     ...(assisted
-      ? [
-          {
-            value: 'assisted',
-            label: 'Assisted',
-            icon: <ShieldCheck aria-hidden="true" className={ICON} />,
-            disabled,
-          },
-        ]
+      ? [{ value: 'assisted', label: 'Assisted', icon: <ShieldCheck />, iconTone: 'info' as const, disabled }]
       : []),
     {
       value: 'yolo',
       label: 'Allow all',
-      icon: <ShieldAlert aria-hidden="true" className={ICON} />,
+      icon: <ShieldAlert />,
+      iconTone: 'attention' as const,
       tone: 'attention' as const,
     },
   ];
@@ -73,6 +65,9 @@ export function usePermissionSettings({
   return [
     {
       label: 'Permissions',
+      // The three say what they are.
+      hideLabel: true,
+      showIcons: true,
       // Without a mode that is known, none is chosen.
       value: unknown ? undefined : mode,
       onValueChange: (next: string) => {
@@ -97,11 +92,11 @@ export function usePermissionSettings({
         </>
       ),
     },
-    ...allowed,
     ...(executionChoice
       ? [
           {
             label: 'Autopilot',
+            beside: true,
             checked: autopilot,
             onCheckedChange: (on: boolean) => {
               if (on && mode === 'yolo') close();
@@ -113,6 +108,7 @@ export function usePermissionSettings({
             // It stands in the detail's place, so the menu keeps its height while the commands load.
             reason: reason || undefined,
           } satisfies ChoiceMenuSetting,
+          ...allowed,
           ...executionFacts(task),
           ...(error
             ? [
@@ -127,7 +123,7 @@ export function usePermissionSettings({
               ]
             : []),
         ]
-      : []),
+      : allowed),
   ];
 }
 

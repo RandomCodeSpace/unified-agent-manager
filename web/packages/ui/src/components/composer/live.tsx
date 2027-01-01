@@ -1,11 +1,11 @@
 // The live head of the message field, as data for Nodaic's `Composer`: what the turn does now, what it works on, since
-// when, and how far the todo list is. Where the work column is not on screen it counts what the column holds.
+// when, and how far the todo list is.
 
 import type { ComposerLive } from '@nodaic/chat';
 import { useMemo } from 'react';
 import type { SessionDetail, Subagent, TurnActivity } from '../../api';
 import { todoParts, TODO_STATES } from '../../lib/todoBar';
-import { anyCount, Counts, type WorkCounts, type WorkSection } from '../StatusLine';
+import type { WorkSection } from '../StatusLine';
 import { useDocked, type LiveDock, type LiveNow } from '../transcript/liveLine';
 
 /** For a composer without a thread: no turn runs. */
@@ -47,14 +47,12 @@ export function useLiveHead({
   dock = NO_DOCK,
   session,
   subagent,
-  counts,
   onOpenSection,
 }: Readonly<{
   dock?: LiveDock;
   session: SessionDetail;
   /** The subagent that fills the pane: the line is its own, and it has no todo list. */
   subagent?: Subagent;
-  counts?: WorkCounts;
   onOpenSection?: (section: WorkSection) => void;
 }>): ComposerLive | undefined {
   const { now, open } = useDocked(dock);
@@ -62,14 +60,12 @@ export function useLiveHead({
   return useMemo(() => {
     if (!now) return undefined;
     const live = composerLive(now, todos);
-    const { todos: _todos, ...others } = counts ?? {};
     const head = {
       ...live,
       progress: live.progress && { ...live.progress, onOpen: () => onOpenSection?.('todos') },
-      counts: onOpenSection && anyCount(others) ? <Counts counts={others} onOpen={onOpenSection} /> : undefined,
     };
     if (open === null) return head;
     // The turn draws its steps here itself (TurnHead).
     return { ...head, detail: <div ref={dock.setSheet} data-live-steps="" />, open, onOpenChange: dock.openSteps };
-  }, [now, open, todos, dock, counts, onOpenSection]);
+  }, [now, open, todos, dock, onOpenSection]);
 }

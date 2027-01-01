@@ -251,8 +251,6 @@ test('the live line has the count of the todos wherever the work column is; on a
   await startYoloThread(page, project, 'narrow strip');
   const column = page.getByRole('complementary', { name: 'Work' });
   const count = liveLine(page).getByRole('button', { name: /^Todos: 0 of 3/ });
-  // The other counts stand over the message field only where the column does not.
-  const files = page.getByRole('button', { name: /^1 file\b.*Show them$/ });
   // Wide, the column has the list, and the live line how far it is.
   await expect(
     column.getByRole('region', { name: 'Todos' }).getByRole('heading', { name: /^Todos 0 of 3\b/ }),
@@ -264,7 +262,6 @@ test('the live line has the count of the todos wherever the work column is; on a
   await expect(page.getByRole('complementary', { name: 'Changes' })).toBeVisible();
   await expect(count).toHaveText('0 of 3');
   await closePanel(page);
-  await expect(files).toHaveCount(0);
   // A phone has no room for the column: the count opens it as a sheet at the section.
   await page.setViewportSize({ width: 390, height: 844 });
   await count.click();

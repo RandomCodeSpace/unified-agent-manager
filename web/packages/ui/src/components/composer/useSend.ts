@@ -153,8 +153,8 @@ export function useSend(parts: {
     if (!kept.parked) storeDraft(box.storageKey, message);
     try {
       const sub = cmd
-        ? await api.command(session.id, cmd.name, cmd.args, id, extras)
-        : await api.prompt(session.id, t, id, promptMode, {
+        ? await api.command(session.id, cmd.name, box.linked(cmd.args), id, extras)
+        : await api.prompt(session.id, box.linked(t), id, promptMode, {
             ...extras,
             settings: selection,
             ...(compacts && { compact_first: true }),

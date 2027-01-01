@@ -85,6 +85,11 @@ func (m *Manager) changedLocked(s *webSession, before SessionSummary) {
 		case m.wake <- struct{}{}:
 		default:
 		}
+	} else if s.stage == StageActive && listMetadataChanged(before, after) {
+		// A row can change without any Task activity, for example after
+		// reading a provider report. Coalesce it with the next state save.
+		m.dirty[s.id] = struct{}{}
+		m.flushLaterLocked()
 	}
 	m.startWaitingLocked()
 }
@@ -275,11 +280,11 @@ func (m *Manager) flushParts() (err, ledgerErr error) {
 				Turn: key.turn, TurnTimings: timings, RequestID: key.reqID, RequestStatus: key.reqStatus, RequestError: key.reqError, CommandResult: commandResult, CommandSubmissions: json.RawMessage(key.commandLedger), UpdatedAt: s.updatedAt, OwnerAt: key.ownerAt, Detail: s.detail,
 				ProjectID: key.projectID, Model: key.model, Effort: key.effort, ContextSize: key.contextSize, Agent: key.agent, OutputStyle: key.style, Skills: keySkills(key.skills), Title: key.title,
 				Stage: key.stage, SettledAt: key.settledAt, SettledBy: key.settledBy, ArchivedAt: key.archivedAt, TerminalSession: s.origin.terminalID, Imported: s.origin.imported,
-				CreateRequest: s.origin.createRequest, SpawnedBy: s.origin.spawnedBy, ModeInherited: key.modeInherited, ExecutionMode: s.execution.lastMode, LeaveAutopilot: s.execution.leaveAutopilot, WakeCreator: s.family.wakeCreator, RoutineID: s.origin.routineID, AutoInvestigation: s.origin.autoInvestigation, Pinned: s.pinned, NoSettleSuggestion: s.settle.off, RerunOf: s.origin.rerunOf, Fork: s.origin.fork, Rewind: s.rewind.Clone(), Outcome: s.assist.outcome, Suggestions: s.assist.suggestions, SettleVerdict: s.settle.verdict, UnseenEnd: s.unseenEnd, InterruptedAt: s.resume.interruptedAt, ResumeTurn: s.savedResumeTurn(), RunningWork: savedWork(cmp.Or(key.work, s.resume.stoppedWork), s.updatedAt), Reasked: s.asks.reasked, PeerLed: s.peers.led,
+				CreateRequest: s.origin.createRequest, SpawnedBy: s.origin.spawnedBy, ThreadGroup: s.group, ModeInherited: key.modeInherited, ExecutionMode: s.execution.lastMode, LeaveAutopilot: s.execution.leaveAutopilot, WakeCreator: s.family.wakeCreator, RoutineID: s.origin.routineID, AutoInvestigation: s.origin.autoInvestigation, Pinned: s.pinned, NoSettleSuggestion: s.settle.off, RerunOf: s.origin.rerunOf, Fork: s.origin.fork, Rewind: s.rewind.Clone(), Outcome: s.assist.outcome, Suggestions: s.assist.suggestions, SettleVerdict: s.settle.verdict, UnseenEnd: s.unseenEnd, InterruptedAt: s.resume.interruptedAt, ResumeTurn: s.savedResumeTurn(), RunningWork: savedWork(cmp.Or(key.work, s.resume.stoppedWork), s.updatedAt), Reasked: s.asks.reasked, Tagged: slices.Clone(s.peers.tagged),
 				StopReason: key.stopReason, OwnerStop: &ownerStop, FailureKind: string(key.failKind), Retry: key.retry, NativeChanges: s.files.native, Place: s.folder.clonedPlace(), Budget: budgetRecord(key.budget), Handoff: handoffRecord(key.handoff), Context: (*store.WebContext)(s.usage.context),
 				ChildNotes: slices.Clone(s.family.childNotes), CILoop: cloneCILoop(s.loops.ci), GateRounds: s.loops.gateRounds, Retries: s.retry.count, Review: cloneReviewLoop(s.loops.review), Ship: cloneShip(s.ship.current), ShipReview: cloneShipReview(s.ship.review), ChildThreads: cloneChildThreads(s.family.childThreads), SteeredPeers: slices.Clone(s.peers.steeredItems),
 				MemoryNotes: slices.Clone(s.memory.notes), SubagentLabels: maps.Clone(s.subagents.labels), NativePaths: s.files.nativePathsRecord(), SentMessages: slices.Clone(s.peers.outbox), EndOwed: s.savedEndOwed(),
-				Issue: s.origin.issue, StartAfter: s.limit.startAfter,
+				Issue: s.origin.issue, StartAfter: s.limit.startAfter, ListCache: s.savedListCache(),
 			},
 		})
 		if s.ship.click != nil {

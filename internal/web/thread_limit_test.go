@@ -225,7 +225,7 @@ func TestThreadLimitLetsWaitedForWorkGoOn(t *testing.T) {
 	waitWorks(t, m, other)
 
 	m.mu.Lock()
-	m.enqueuePeerLocked(p, &store.TurnPeer{Message: mustUUID(t), From: other.ID}, "message", "message")
+	m.enqueuePeerLocked(p, &store.TurnPeer{Message: mustUUID(t), From: other.ID}, "message", "message", "")
 	wait := m.mayStartLocked(p, &p.queue.prompts[len(p.queue.prompts)-1])
 	reply := m.mayStartLocked(p, &QueuedPrompt{RequestID: replyRequestPrefix + "x"}) // above the limit
 	m.mu.Unlock()
@@ -566,13 +566,11 @@ func TestThreadLimitKeepsUAMsPromptsOverARestart(t *testing.T) {
 	noErr(t, err)
 	msg := store.WebPeerMessage{ID: mustUUID(t), To: quiet.ID, Status: peerQueued, At: m.now(), UpdatedAt: m.now()}
 	m.mu.Lock()
-	m.settings.ThreadMessages = true
 	m.sessions[busy.ID].peers.outbox = []store.WebPeerMessage{msg}
 	m.persistLocked(m.sessions[busy.ID])
-	m.enqueuePeerLocked(m.sessions[quiet.ID], m.peerFromLocked(msg.ID, m.sessions[busy.ID], false), "a message", "a message")
+	m.enqueuePeerLocked(m.sessions[quiet.ID], m.peerFromLocked(msg.ID, m.sessions[busy.ID], false), "a message", "a message", "")
 	m.mu.Unlock()
 	waitUntil(t, "the message to wait", func() bool { return mustSummary(t, m, quiet.ID).Waiting.Reason == "limit" })
-	noErr(t, st.Update(func(cfg *store.Config) error { cfg.WebSettings.ThreadMessages = true; return nil }))
 	noErr(t, m.Shutdown(context.Background()))
 	_ = prov
 	p := agenttest.NewProvider("fake", allCaps)

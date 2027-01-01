@@ -7,7 +7,7 @@ GOBIN ?= $(shell go env GOPATH)/bin
 VERSION ?= $(shell scripts/version 2>/dev/null || echo dev)
 LDFLAGS := -X $(MODULE)/internal/version.Override=$(VERSION)
 
-.PHONY: all build install source-bundle run test test-race test-e2e test-aimock test-ui cover cover-web fmt lint check-docs cpd tidy clean web check-web
+.PHONY: all build install source-bundle run dev test test-race test-e2e test-aimock test-ui cover cover-web fmt lint check-docs cpd tidy clean web check-web
 
 all: build
 
@@ -46,6 +46,10 @@ check-web:
 
 run: build
 	./bin/$(BINARY) web
+
+# Vite serves the UI. Rebuild only the private Go service on a Go edit.
+dev: web/node_modules/.modules.yaml
+	cd web && exec node --experimental-strip-types scripts/dev.ts
 
 test: web
 	CGO_ENABLED=0 scripts/go-test-split test

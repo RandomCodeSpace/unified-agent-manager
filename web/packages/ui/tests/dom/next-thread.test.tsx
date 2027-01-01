@@ -130,8 +130,8 @@ test("its order is the list's, the chosen project first", async () => {
   const listed = () =>
     [...document.querySelectorAll<HTMLElement>('nav [data-key]')]
       .map((row) => row.dataset.key!)
-      // The head of a card stands there for its child.
-      .filter((id) => id !== 't3');
+      // The heading of a group has a key too, with a space before it.
+      .filter((id) => !id.startsWith(' '));
   await waitFor(() => expect(listed()).toHaveLength(9));
   const sessions = (await (await fetch('/api/sessions')).json()) as SessionSummary[];
   const order = needsYouOrder(state.projects, sessions, null);

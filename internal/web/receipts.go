@@ -481,7 +481,7 @@ const lastReplyLead = " Its last reply:"
 // with the words of an agent: a subagent's last text, a plan or the summary of
 // a finished objective.
 func uamNotice(it agentapi.Item) bool {
-	return it.Kind == agentapi.ItemNotice && it.SubagentEnd == nil && it.Plan == nil && it.Completion == nil
+	return it.Kind == agentapi.ItemNotice && it.SubagentEnd == nil && it.SubagentMessage == nil && it.Plan == nil && it.Completion == nil
 }
 
 // childClaims are the claims of the last replies that the notes of started

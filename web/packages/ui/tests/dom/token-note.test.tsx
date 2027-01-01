@@ -6,7 +6,7 @@ import { api, type PlanReview } from '../../src/api';
 import { COMPOSER_FORM } from '../../src/components/composer/shared';
 import * as data from '../../src/mock/data';
 import { actionsOf } from './details';
-import { composer, fill, findNewThread, openTask, renderApp, type User } from './render';
+import { composer, fill, findNewThread, openTask, readIt, renderApp, type User } from './render';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -330,8 +330,8 @@ describe('a message that waits', () => {
     expect(queue.getAttribute('aria-label')).toBe('Queue it. GitLab token in the draft. Send it after your answer');
     await user.click(queue);
     expect(mock.received).toEqual([]);
-    await user.click(box().getByRole('radio', { name: 'yarn' }));
-    await user.click(button(/^Answer/));
+    await readIt();
+    await user.click(box().getByRole('button', { name: 'yarn' }));
     await waitFor(() => expect(composer().value).toBe(TEXT));
     expect(note()!.textContent).toMatch(/^GitLab token in your message\./);
     expect(mock.received.map((r) => r.route)).toEqual(['answer']);

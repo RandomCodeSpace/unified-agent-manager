@@ -306,7 +306,14 @@ describe('Settings → Backups', () => {
     // Copilot is signed in here: no sign-in step.
     expect(screen.queryByRole('button', { name: 'Sign in to Copilot' })).toBeNull();
     expect(list().getAllByRole('listitem')[0].textContent).toContain('Automatic, before the import');
-    await user.click(screen.getByRole('button', { name: /^(Close$|Dismiss)/ }));
+    // The one of the notice, and not the one of the window.
+    const panel = screen.getByRole('region', { name: 'Backups' });
+    const closes = within(panel).getAllByRole('button', { name: /^(Close$|Dismiss)/ });
+    await user.click(
+      closes.find(
+        (button) => button.compareDocumentPosition(screen.getByText(IMPORTED)) & Node.DOCUMENT_POSITION_PRECEDING,
+      )!,
+    );
     expect(screen.queryByText(IMPORTED)).toBeNull();
     expect(localStorage.getItem('uam.backups.seenImport')).toMatch(/^\d{4}-/);
   });

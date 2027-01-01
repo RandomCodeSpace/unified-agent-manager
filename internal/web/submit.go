@@ -198,6 +198,9 @@ func (m *Manager) route(p *incoming) (sub Submission, err error) {
 		}
 		defer m.settleAgain(s) // unless the prompt is taken
 	}
+	if p.in.owner || p.in.command != "" || p.in.launch && m.ownerStartedLocked(s) {
+		m.tagLocked(s, p.in.text)
+	}
 	if p.in.owner && (p.queues || p.steers || !p.occupied) {
 		// Here the request is new (s.op is held, and no outcome of it was
 		// found) and nothing of it has reached the provider. A message that

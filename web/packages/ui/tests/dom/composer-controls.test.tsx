@@ -588,7 +588,7 @@ describe("background commands (the work column's Commands section)", () => {
 
   test("in a narrow window the question opens over the work column's sheet, which stays", async () => {
     const { user } = await openTask('t1');
-    await openWork(user, 'commands');
+    await openWork(user);
     const commands = await section();
     await user.click(commands.getByRole('button', { name: ROW }));
     await user.click(commands.getByRole('button', { name: STOP }));

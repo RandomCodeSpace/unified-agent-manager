@@ -1,10 +1,14 @@
 import { Message } from '@nodaic/chat';
-import type { ReactNode } from 'react';
+import { Link } from '@nodaic/ui';
+import { use, type ReactNode } from 'react';
 import type { Item, Subagent } from '../../api';
 import { agentIdOf } from '../../lib/transcript';
-import { Markdown } from '../common';
+import { threadName } from '../../lib/transcript/news';
 import { useItemBody } from '../Details';
-import { clock, useScope } from '../Subagents';
+import { useScope } from '../Subagents';
+import { TaskList } from '../taskActions';
+import { Markdown, clockTime } from '../common';
+import { useSender } from '../transcript/own';
 
 /** What a `write_agent` call says to its subagent; '' while the call's input is not here or cannot be read. */
 function messageOf(call: Item | undefined): string {
@@ -16,9 +20,12 @@ function messageOf(call: Item | undefined): string {
   }
 }
 
-function Waiting({ call, items, spawner }: Readonly<{ call: Item; items: Item[]; spawner: string }>) {
+function Waiting({ call, items, sessionId }: Readonly<{ call: Item; items: Item[]; sessionId: string }>) {
   const { item, attach } = useItemBody(call, true);
   const text = messageOf(item);
+  const { sessions } = use(TaskList);
+  const { icon, open } = useSender()({ from: 'Thread', target: sessionId });
+  const sender = threadName((id) => sessions.find((s) => s.id === id), sessionId);
   // Its own transcript has the message from the step on that reads it.
   const read = items.some(
     (it) => it.kind === 'user' && Date.parse(it.time) >= Date.parse(call.time) && !!it.text?.includes(text),
@@ -26,14 +33,20 @@ function Waiting({ call, items, spawner }: Readonly<{ call: Item; items: Item[];
   return (
     <div ref={attach} className="flex flex-col">
       {text && !read && (
-        <>
-          <p className="mb-1 self-end text-caption text-muted">
-            {[`From ${spawner}`, clock(call.time), 'waits for its next step'].filter(Boolean).join(' · ')}
-          </p>
-          <Message from="user">
-            <Markdown size="reading" breaks text={text} />
-          </Message>
-        </>
+        <Message
+          from="other"
+          size="large"
+          lines={2}
+          author={
+            <Link onClick={() => open?.()}>
+              {icon}
+              {sender}
+            </Link>
+          }
+          time={`${clockTime(call.time)} · waits for its next step`}
+        >
+          <Markdown size="reading" breaks text={text} />
+        </Message>
       )}
     </div>
   );
@@ -44,17 +57,17 @@ function Waiting({ call, items, spawner }: Readonly<{ call: Item; items: Item[];
  * only at the subagent's next step, and only then is it in the subagent's own transcript.
  */
 export function useWaitingMessages({
+  sessionId,
   subagent,
   items,
-  spawner,
   active,
-}: Readonly<{ subagent: Subagent; items: Item[]; spawner: string; active: boolean }>): ReactNode {
+}: Readonly<{ sessionId: string; subagent: Subagent; items: Item[]; active: boolean }>): ReactNode {
   const sent = useScope((d) => d.sent);
   const since = Date.parse(subagent.runs?.at(-1)?.started_at ?? subagent.started_at ?? '') || 0;
   if (!active) return undefined;
   const all = sent
     ?.filter((call) => agentIdOf(call.tool) === subagent.id && Date.parse(call.time) >= since)
     .filter((call, i, all) => all.findIndex((c) => c.id === call.id) === i) // the window and the live tail can share one
-    .map((call) => <Waiting key={call.id} call={call} items={items} spawner={spawner} />);
+    .map((call) => <Waiting key={call.id} sessionId={sessionId} call={call} items={items} />);
   return all?.length ? all : undefined;
 }

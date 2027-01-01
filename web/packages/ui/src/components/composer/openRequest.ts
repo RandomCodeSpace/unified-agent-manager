@@ -61,6 +61,13 @@ export function useAsk(asking: Asking | null, { workdir, real_workdir, subagents
   );
 }
 
+/**
+ * A question of the agent waits only for its answer: the model, the permissions and the pages come back after it. A
+ * permission, a question of UAM about a command and a plan keep them, because there they change what happens next.
+ */
+export const onlyAnswers = ({ shape, asking: { interaction } }: Ask): boolean =>
+  ['choice', 'several', 'fields', 'secret', 'link'].includes(shape) && !interaction.id.startsWith('uam-approval-');
+
 const WAIT_STATES = [
   { value: 'open', label: 'open', tone: 'attention' },
   { value: 'waits', label: 'waiting', tone: 'neutral' },
@@ -85,6 +92,13 @@ export function useAskHead(
       tone: 'attention',
       since: interaction.time,
       time: undefined,
+      detail: undefined,
+      detailLabel: undefined,
+      defaultOpen: undefined,
+      onOpenChange: undefined,
+      onOpen: undefined,
+      open: undefined,
+      openLabel: undefined,
       progress:
         list.length > 1
           ? {

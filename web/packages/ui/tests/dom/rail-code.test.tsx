@@ -41,6 +41,9 @@ test('a press opens the list when its code comes, at the same button, which gets
   await user.keyboard('{Escape}');
   await waitFor(() => expect(list()).toBeNull());
   await waitFor(() => expect(document.activeElement).toBe(button));
+  // The pointer still rests on the button, and the list stays closed.
+  await act(() => new Promise((r) => setTimeout(r, 300)));
+  expect(list()).toBeNull();
   // From now on a press opens and closes it at once.
   await user.click(button);
   await waitFor(() => expect(list()).not.toBeNull());
@@ -72,7 +75,7 @@ async function projectsAsked() {
   const { renderApp: open } = (await import('./render')) as { renderApp: typeof renderApp };
   const { user } = open();
   const projects = await screen.findByRole('button', { name: /^Projects: / });
-  const start = screen.getAllByRole('button', { name: 'New thread' }).find((button) => button.textContent)!;
+  const start = await screen.findByRole('button', { name: /^Write a new thread/ });
   await waitFor(() => expect(start.matches(':disabled, [aria-disabled="true"]')).toBe(false));
   await user.click(projects);
   return { user, projects, start };

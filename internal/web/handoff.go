@@ -47,7 +47,7 @@ const (
 	maxHandoffStoredConflicts = 100
 	// maxHandoffOrder bounds how many ended children a suggested merge order
 	// names.
-	maxHandoffOrder = maxSpawns
+	maxHandoffOrder = 5
 	// maxHandoffLine bounds each line in a hand-off data block, in runes.
 	maxHandoffLine = 200
 	// maxHandoffOrderLine bounds the suggested merge order line, in runes.

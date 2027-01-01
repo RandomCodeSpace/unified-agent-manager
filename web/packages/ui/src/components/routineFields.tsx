@@ -185,6 +185,8 @@ function RoutineModel({ draft: d, change }: Readonly<Fields>) {
         {
           label: 'Permissions',
           value: mode,
+          hideLabel: true,
+          showIcons: true,
           options: permissionOptions(false),
           info: ROUTINE_MODES.map((m) => `${m.label}: ${m.hint}`).join(' '),
           onValueChange: (mode: string) => {
@@ -193,6 +195,7 @@ function RoutineModel({ draft: d, change }: Readonly<Fields>) {
         },
         {
           label: 'Autopilot',
+          beside: true,
           checked: autopilot,
           info: AUTOPILOT_HINT,
           onCheckedChange: (autopilot: boolean) => change('autopilot', { autopilot }, true),

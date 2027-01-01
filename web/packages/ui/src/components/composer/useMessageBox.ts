@@ -1,7 +1,9 @@
-import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { newRequestId, type SessionDetail } from '../../api';
 import { draftKey, newTaskKey, readDraft, sameMessage, sentOf, type SentMessage } from '../../lib/drafts';
 import type { Browsing } from '../../lib/history';
+import { usePage } from '../../lib/page';
+import { NO_TAGS, nameable, readTags, writeTags, type ThreadTags } from '../../lib/threadTags';
 import type { ComposerProps, Fill, NewTask } from './shared';
 
 /**
@@ -9,12 +11,19 @@ import type { ComposerProps, Fill, NewTask } from './shared';
  * left behind (useKeptDraft writes it), and it holds an answer or an edit while one of them has the box.
  */
 export function useMessageBox(session: SessionDetail, newTask: NewTask | undefined) {
-  const storageKey = newTask ? newTaskKey(newTask.projectId) : draftKey(session.id);
+  const storageKey = newTask ? newTaskKey(newTask.place) : draftKey(session.id);
   // Read once, on mount: its text, `@` files, finished uploads and settings.
   const [draft] = useState(() => readDraft(storageKey));
   const [text, setText] = useState(draft?.text ?? '');
   const [caret, setCaret] = useState(draft?.text.length ?? 0);
   const [files, setFiles] = useState<string[]>(draft?.files ?? []);
+  /** The Threads that `@Name` in the text means: those the owner picked go before one that only has the name. */
+  const threads = usePage((s) => nameable(s.sessions));
+  const [picked, setPicked] = useState(NO_TAGS);
+  const tags = useMemo<ThreadTags>(() => new Map([...threads.tags, ...picked]), [threads, picked]);
+  const tag = (...more: (readonly [name: string, id: string])[]) => {
+    if (more.length) setPicked((before) => new Map([...before, ...more]));
+  };
   /** Prompt history browsing (Up/Down/Escape); null until Up recalls an entry. */
   const [browsing, setBrowsing] = useState<Browsing | null>(null);
   const form = useRef<HTMLFormElement>(null);
@@ -43,9 +52,11 @@ export function useMessageBox(session: SessionDetail, newTask: NewTask | undefin
     setSent({ id, text: message, with: what });
     return id;
   }
-  /** Replaces the text, the caret at its end unless told. */
+  /** Replaces the text, the caret at its end unless told. A message that was sent shows the names of its Threads, not the links. */
   function put(next: string, at = next.length) {
-    setText(next);
+    const read = readTags(next);
+    tag(...read.tags);
+    setText(read.text);
     setCaret(at);
   }
   /** The text that is being put in was not typed: its caret goes to `at` in the box too. */
@@ -61,6 +72,11 @@ export function useMessageBox(session: SessionDetail, newTask: NewTask | undefin
     setCaret,
     files,
     setFiles,
+    threads,
+    tags,
+    tag,
+    /** The text as the message that goes: with a link for each Thread that it names. */
+    linked: (words: string) => writeTags(words, tags),
     browsing,
     setBrowsing,
     form,

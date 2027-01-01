@@ -20,6 +20,10 @@ import (
 // transcript maps session events to transcript items. It keeps running tool
 // calls by id so start, live output and final results upsert one item.
 type transcript struct {
+	// The CLI attributes messages from the main agent to its session ID.
+	sessionID string
+	// Reports wait for successful execution before reaching the main timeline.
+	reports     map[string]agentapi.Item
 	completions completionTrace
 	// planReviews is bounded review metadata, never the full plan bodies.
 	planReviews map[string]agentapi.PlanReview
@@ -169,6 +173,11 @@ func (t *transcript) items(ev copilot.SessionEvent) []agentapi.Item {
 			out = append(out, reply)
 		}
 		out = append(out, it)
+		if done, ok := ev.Data.(*rpc.ToolExecutionCompleteData); ok && len(t.reports) > 0 {
+			if msg, sent := t.finishReport(ev, done); sent {
+				out = append(out, msg)
+			}
+		}
 	}
 	return t.agentModelNotices(ev, out)
 }
@@ -330,8 +339,16 @@ func (t *transcript) item(ev copilot.SessionEvent) (agentapi.Item, bool) {
 	switch d := ev.Data.(type) {
 	case *rpc.ExitPlanModeRequestedData, *rpc.ExitPlanModeCompletedData, *rpc.HumanResponseRecordedData:
 		return t.planItem(ev)
+	case *rpc.SessionStartData:
+		t.sessionID = d.SessionID
+		return it, false
 	case *rpc.UserMessageData:
 		userItem(ev.ID, d, &it)
+		if it.AgentID != "" && it.Kind == agentapi.ItemUser && d.Source != nil {
+			if id, ok := strings.CutPrefix(*d.Source, "agent-"); ok && id != "" {
+				it.SubagentMessage = &agentapi.SubagentMessage{ID: id, Thread: id == t.sessionID}
+			}
+		}
 	case *rpc.AssistantMessageData:
 		if d.Content == "" { // tool-call-only message
 			return it, false
@@ -464,12 +481,16 @@ func (t *transcript) compactionNotice(id string, d *rpc.SessionCompactionComplet
 // toolStarted fills in the item of a tool call that starts and keeps the call
 // until its end; false for a skill's.
 func (t *transcript) toolStarted(d *rpc.ToolExecutionStartData, it *agentapi.Item) bool {
+	delete(t.reports, d.ToolCallID)
 	if d.ToolName == skillTool {
 		// Loading a skill is bookkeeping, not work: skillLoad reports it.
 		t.hidden[d.ToolCallID] = it.AgentID
 		return false
 	}
 	input, cut := t.clip(compactJSON(d.Arguments), maxToolText)
+	if d.ToolName == agentapi.SubagentReportTool && it.AgentID != "" && !cut {
+		t.startReport(d, it.AgentID, input)
+	}
 	tc := &agentapi.ToolCall{Name: d.ToolName, Status: agentapi.ToolRunning, Input: input}
 	t.tools[d.ToolCallID] = tc
 	t.toolAgents[d.ToolCallID] = it.AgentID

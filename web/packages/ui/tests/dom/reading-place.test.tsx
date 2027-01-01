@@ -34,9 +34,10 @@ test('a place older than the page a Thread opens with is reached before anything
   vi.spyOn(api, 'history').mockReturnValueOnce(page.promise);
   render(<Reader id="far" items={messages(20, 40)} before="older" />);
   expect(seeking()).toBe(true);
-  expect(viewOf().closest('.invisible')).toBeTruthy();
+  expect(viewOf().inert).toBe(true);
   page.resolve({ seq: 1, items: messages(0, 20), before: '' });
   await waitFor(() => expect(seeking()).toBe(false));
+  expect(viewOf().inert).toBe(false);
   await rest();
   expect(seen()).toEqual(['m05', 0]);
 });
@@ -100,8 +101,8 @@ test('a hit too far back is not read for ever: the Thread shows the nearest plac
   openAtTurn('old', { message: 'Another one', ended_at: new Date(1000).toISOString() });
   render(<Reader id="old" items={newest} before={before} />);
   await waitFor(() => expect(lit()).toBeTruthy(), { timeout: 4000 });
-  // The page after the last is read ahead, as after any.
-  expect(ways()).toEqual(Array(MAX_PAGES + 1).fill('older'));
+  // The two pages after the last are read ahead, as after any.
+  await waitFor(() => expect(ways()).toEqual(Array(MAX_PAGES + 4).fill('older')));
   expect(viewOf().querySelector('.nd-talk-words')!.contains(lit())).toBe(true);
   expect(seeking()).toBe(false);
   expect(turnTarget('old')).toBeUndefined();

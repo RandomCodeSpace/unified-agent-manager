@@ -220,6 +220,19 @@ describe('Default project location', () => {
   });
 });
 
+test('Thread messaging starts on and Undo restores it after a press', async () => {
+  const { user } = await openSettings('Features');
+  const row = within(setting('thread-messages'));
+  const toggle = row.getByRole('switch', { name: 'Thread messaging' });
+  expect(checked(toggle)).toBe('true');
+  await user.click(toggle);
+  await waitFor(async () => expect((await stored()).thread_messages).toBe(false));
+  expect(checked(toggle)).toBe('false');
+  await user.click(await row.findByRole('button', { name: /^Undo/ }));
+  await waitFor(async () => expect((await stored()).thread_messages).toBeUndefined());
+  expect(checked(toggle)).toBe('true');
+});
+
 describe('Branch prefix', () => {
   const field = () => screen.getByRole<HTMLInputElement>('textbox', { name: 'Branch prefix' });
   const row = () => within(setting('branch-prefix'));

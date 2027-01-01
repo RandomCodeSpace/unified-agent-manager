@@ -112,6 +112,7 @@ func (m *Manager) gitDenyLocked(s *webSession, use agentapi.ToolUse) func(contex
 func (m *Manager) localPreToolUseLocked(s *webSession, use agentapi.ToolUse, alone bool) agentapi.ToolVerdict {
 	out := agentapi.ToolVerdict{Context: m.trailContextLocked(s, use)}
 	if use.AgentID == "" {
+		out.QuietContext = m.takeNotesLocked(s, true)
 		// First, so the adapter records it as a notice (uam thread:).
 		out.Context = strings.TrimSpace(m.takeChildNotesLocked(s) + "\n" + s.memory.takePinLocked() + "\n" + out.Context)
 	}

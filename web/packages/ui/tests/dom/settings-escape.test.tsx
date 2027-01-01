@@ -84,3 +84,18 @@ test.each(FORMS)('$page, $form', async ({ page: name, open, form: title, field: 
   // Settings stay open under it.
   expect(screen.getByRole('navigation', { name: 'Settings pages' })).toBeTruthy();
 });
+
+test('a press beside the window closes Settings, but not while a secret is typed, which nothing keeps', async () => {
+  const { user } = await openSettings('Models');
+  const beside = () => user.click(document.querySelector('.nd-backdrop')!);
+  await user.click(await screen.findByRole('button', { name: 'Add provider' }));
+  const form = within(screen.getByRole('form', { name: 'Add a provider' }));
+  const key = form.getAllByLabelText<HTMLInputElement>(/^API key/).find((el) => el.type === 'password')!;
+  await user.type(key, 'typed-only');
+  await beside();
+  expect(screen.getByRole('dialog', { name: 'Settings' })).toBeTruthy();
+  expect(key.value).toBe('typed-only');
+  await user.clear(key);
+  await beside();
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Settings' })).toBeNull());
+});

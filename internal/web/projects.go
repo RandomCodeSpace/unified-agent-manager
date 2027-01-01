@@ -333,9 +333,13 @@ func (m *Manager) removeProject(id string) error {
 		return newError(http.StatusBadRequest, "No Project cannot be removed")
 	}
 	var tasks []*webSession
+	removed := map[string]string{}
 	for _, s := range m.sessions {
 		if s.projectID == id {
 			tasks = append(tasks, s)
+			if s.group.ID != "" && s.group.ID != s.id {
+				removed[s.id] = s.group.ID
+			}
 		}
 	}
 	m.mu.Unlock()
@@ -374,6 +378,9 @@ func (m *Manager) removeProject(id string) error {
 					delete(cfg.Sessions, key)
 				}
 			}
+			if len(removed) > 0 {
+				keepGroupRoots(cfg, removed)
+			}
 			for key, r := range cfg.WebRoutines {
 				if r.ProjectID == id {
 					delete(cfg.WebRoutines, key)
@@ -394,6 +401,7 @@ func (m *Manager) removeProject(id string) error {
 	}
 	delete(m.projects, id)
 	delete(m.branchAt, id)
+	m.forgetProjectSecretsLocked(id)
 	m.broadcastLocked("project_removed", "", func(seq uint64) any { return projectRemovedEvent{Seq: seq, ProjectID: id} })
 	m.mu.Unlock()
 	for _, conv := range convs {

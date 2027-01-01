@@ -45,7 +45,8 @@ describe('settling or archiving with unsaved git work', () => {
     const stage = vi.spyOn(api, 'stage');
     // Its name ends with the points: a press asks first.
     await user.click(await rowAction(user, 't15', 'Settle…'));
-    const dialog = await screen.findByRole('alertdialog', { name: 'Settle with unsaved work?' });
+    // The window's code comes with the first question, which takes its time on a busy machine.
+    const dialog = await screen.findByRole('alertdialog', { name: 'Settle with unsaved work?' }, { timeout: 5000 });
     // The worktree's work is all the Thread's own: it asks without a request the service would refuse, beside the row.
     expect(stage).not.toHaveBeenCalled();
     expectAnchoredTo(dialog, 't15');
@@ -180,8 +181,9 @@ describe('settling or archiving with unsaved git work', () => {
     expect(stage.mock.calls.map(([id, kind]) => [id, kind])).toEqual([['t10', 'settle']]);
   });
 
-  test('on Home the question opens in the row of its thread, with the files, and the next one waits for it', async () => {
-    wide();
+  test('on Home on a phone the question opens in the row of its thread, with the files, and the next one waits for it', async () => {
+    // Where the news stand beside the list, a row has no room for it: it is a window there.
+    wide(390);
     const { user } = renderApp();
     await sidebar();
     const stage = vi.spyOn(api, 'stage');

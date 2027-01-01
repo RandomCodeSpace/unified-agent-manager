@@ -29,8 +29,9 @@ test('Conversation, New threads, Background AI and Features settings are saved a
     await switchTarget(composer.getByRole('switch', { name: 'Suggest replies' })).click();
     await expect(composer.getByRole('switch', { name: 'Suggest replies' })).not.toBeChecked();
     await openSettings(page, 'Features');
-    await switchTarget(messaging).click();
     await expect(messaging).toBeChecked();
+    await switchTarget(messaging).click();
+    await expect(messaging).not.toBeChecked();
 
     await openSettings(page, 'New threads');
     await threshold.selectOption({ label: '60%' });
@@ -46,7 +47,7 @@ test('Conversation, New threads, Background AI and Features settings are saved a
       .toMatchObject({
         send_default: 'queue',
         suggest_replies: false,
-        thread_messages: true,
+        thread_messages: false,
         compact_threshold: 60,
         utility_daily_limit: 50,
       });
@@ -56,7 +57,7 @@ test('Conversation, New threads, Background AI and Features settings are saved a
     await expect(composer.getByRole('radio', { name: 'After this turn' })).toBeChecked();
     await expect(composer.getByRole('switch', { name: 'Suggest replies' })).not.toBeChecked();
     await openSettings(page, 'Features');
-    await expect(messaging).toBeChecked();
+    await expect(messaging).not.toBeChecked();
     await openSettings(page, 'New threads');
     await expect(threshold.locator('option:checked')).toHaveText('60%');
     await openSettings(page, 'Background AI');

@@ -192,7 +192,7 @@ test('scrolling up pages older history to the first message, holds still while a
   await live.context().close();
 });
 
-test('Jump to bottom while an older page loads: the next scroll up reads that page again', async ({
+test('Jump to bottom while an older page loads: the next scroll up waits for that page again, and shows it', async ({
   page,
   project,
   model,
@@ -207,19 +207,20 @@ test('Jump to bottom while an older page loads: the next scroll up reads that pa
   const conv = conversation(reader);
   await expect(conv.getByText(answer(turns), { exact: true })).toBeVisible();
   const loading = loadingPage(conv);
-  const readsPage = (n: number) =>
+  const readsPage = () =>
     expect(async () => {
       await wheelUp(reader, 1500);
-      expect(held).toHaveLength(n);
       await expect(loading).toBeVisible({ timeout: 1000 });
     }).toPass({ timeout: 20_000 });
-  await readsPage(1);
+  await readsPage();
   await reader.getByRole('button', { name: 'Go to the newest message' }).click();
   await expectPinned(reader);
   await expect(loading).toHaveCount(0);
 
-  await readsPage(2);
-  await held[1].continue();
+  // A read ahead of the reader goes on after the jump, and this scroll takes it; else it is read again.
+  await readsPage();
+  expect(held.length).toBeLessThanOrEqual(2);
+  await Promise.allSettled(held.map((route) => route.continue()));
   await expect(loading).toHaveCount(0);
   await bring(reader, conv.getByText(ask(1), { exact: true }));
   await expect(conv.getByText(ask(1), { exact: true })).toBeInViewport();

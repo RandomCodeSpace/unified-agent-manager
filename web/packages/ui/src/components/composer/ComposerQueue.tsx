@@ -5,6 +5,8 @@ import { useApi } from '../../ApiContext';
 import { LIVE, modelName, type Meta, type QueuedPrompt, type SessionDetail } from '../../api';
 import { isConstitution, splitSpecKit } from '../../lib/specKit';
 import { effortLabel } from '../../lib/composer';
+import { usePage } from '../../lib/page';
+import { readTags, writeTags } from '../../lib/threadTags';
 import { sameData } from '../../lib/sameProps';
 import { waitingWhy } from '../../lib/tasks';
 import { peerText } from '../../lib/transcript';
@@ -102,7 +104,7 @@ function QueuedEdit({
         autoFocus
         rows={2}
         aria-label="Edit waiting message"
-        data-draft={text === queuedWords(q) ? undefined : ''}
+        data-draft={text === readTags(queuedWords(q)).text ? undefined : ''}
         value={text}
         readOnly={!!busy}
         onChange={(e) => onText(e.target.value)}
@@ -167,6 +169,9 @@ function ComposerQueueView({
   const queueStrip = usePresence(queue.length > 0);
   const [shownQueue, setShownQueue] = useState(queue);
   if (queue.length > 0 && queue !== shownQueue) setShownQueue(queue);
+  const hasPeer = shownQueue.some((q) => q.from);
+  const sessions = usePage((s) => (hasPeer ? s.sessions : undefined));
+  const lookup = (id: string) => sessions?.find((s) => s.id === id);
   // The pause does not hold a message that waits to start before the rest of its queue.
   const waiting = session.waiting?.retry ? undefined : session.waiting;
   const paused = !!session.queue_paused && !waiting;
@@ -215,7 +220,7 @@ function ComposerQueueView({
         <Collapse open={queue.length > 0} onClosed={queueStrip.onClosed}>
           <QueueStrip
             count={shownQueue.length}
-            first={shownQueue[0] ? queuedLabel(shownQueue[0]) : ''}
+            first={shownQueue[0] ? queuedLabel(shownQueue[0], lookup) : ''}
             note={
               changed && sameData(changed, shownQueue) ? (
                 <span role="alert" className="text-warning">
@@ -292,7 +297,9 @@ function ComposerQueueView({
                   <span className="mt-0.5 w-4 shrink-0 text-right text-caption tabular-nums text-muted">{i + 1}</span>
                   <div className="flex min-w-0 flex-1 flex-col gap-1">
                     {q.from ? (
-                      <Disclosure summary={<span className="text-caption text-muted">{queuedFrom(q.from)}</span>}>
+                      <Disclosure
+                        summary={<span className="text-caption text-muted">{queuedFrom(q.from, lookup)}</span>}
+                      >
                         <div className="max-h-40 overflow-y-auto whitespace-pre-wrap [overflow-wrap:anywhere]">
                           {peerText(q.text)}
                         </div>
@@ -307,7 +314,8 @@ function ComposerQueueView({
                         onCancel={() => setQueueEdit(null)}
                         onSave={() =>
                           void action('queue-edit', async () => {
-                            await api.editQueued(session.id, q.request_id, queueEdit.text);
+                            const tags = new Map(readTags(queuedWords(q)).tags);
+                            await api.editQueued(session.id, q.request_id, writeTags(queueEdit.text, tags));
                             setQueueEdit(null);
                           })
                         }
@@ -336,7 +344,7 @@ function ComposerQueueView({
                       session.state !== 'starting' && (
                         <SendNow
                           off={sendNowOff(session, q)}
-                          name={queuedLabel(q)}
+                          name={queuedLabel(q, lookup)}
                           disabled={!!busy || locked}
                           onSend={() => void action('queue', () => api.steerQueued(session.id, q.request_id))}
                         />
@@ -346,9 +354,9 @@ function ComposerQueueView({
                         size="icon-sm"
                         variant="subtle"
                         tone="neutral"
-                        aria-label={`Edit waiting message: ${queuedLabel(q)}`}
+                        aria-label={`Edit waiting message: ${queuedLabel(q, lookup)}`}
                         disabled={!!busy || locked || !!queueEdit}
-                        onClick={() => setQueueEdit({ id: q.request_id, text: queuedWords(q) })}
+                        onClick={() => setQueueEdit({ id: q.request_id, text: readTags(queuedWords(q)).text })}
                       >
                         <Pencil />
                       </Button>
@@ -357,10 +365,10 @@ function ComposerQueueView({
                       size="icon-sm"
                       variant="subtle"
                       tone="neutral"
-                      aria-label={`Cancel waiting message: ${queuedLabel(q)}`}
+                      aria-label={`Cancel waiting message: ${queuedLabel(q, lookup)}`}
                       disabled={!!busy || locked}
                       onClick={() =>
-                        discard.ask({ kind: 'one', id: q.request_id, text: q.text, label: queuedLabel(q) })
+                        discard.ask({ kind: 'one', id: q.request_id, text: q.text, label: queuedLabel(q, lookup) })
                       }
                     >
                       <X />

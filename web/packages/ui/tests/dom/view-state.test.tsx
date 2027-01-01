@@ -12,7 +12,6 @@ afterEach(() => void vi.restoreAllMocks());
 const PAGES: [hash: string, page: OpenPage][] = [
   ['#settings', { kind: 'settings', at: { page: '' } }],
   ['#settings/git', { kind: 'settings', at: { page: 'git' } }],
-  ['#usage', { kind: 'usage' }],
   ['#routines', { kind: 'routines', project: ALL_ROUTINES, request: 0 }],
   ['#routines=all', { kind: 'routines', project: ALL_ROUTINES, request: 0 }],
   ['#routines=p%201', { kind: 'routines', project: 'p 1', request: 0 }],
@@ -22,7 +21,7 @@ const PAGES: [hash: string, page: OpenPage][] = [
 
 test.each(PAGES)('the address %s names its page', (hash, page) => expect(hashPage(hash)).toEqual(page));
 
-test.each(['', '#task=t1', '#task=t1&agent=a1', '#new=p1', '#project=', '#settingsx', '#usage&x=1'])(
+test.each(['', '#task=t1', '#task=t1&agent=a1', '#new=p1', '#project=', '#settingsx', '#usage'])(
   'the address "%s" names no page',
   (hash) => expect(hashPage(hash)).toBeNull(),
 );
@@ -85,9 +84,9 @@ test('each press for a new routine asks again, also with the page open, and anot
   expect(request()).toBeGreaterThan(first);
   act(() => set.putRoutines('p1', false));
   expect(request()).toBe(0);
-  act(() => set.putPage({ kind: 'usage' }));
+  act(() => set.putPage({ kind: 'project', project: 'p3' }));
   act(() => set.turnRoutines('p2'));
-  expect(result.current.page).toEqual({ kind: 'usage' });
+  expect(result.current.page).toEqual({ kind: 'project', project: 'p3' });
 });
 
 test('a page whose Project is gone closes, and not the one that opened meanwhile', () => {
@@ -96,10 +95,10 @@ test('a page whose Project is gone closes, and not the one that opened meanwhile
   act(() => set.putPage({ kind: 'project', project: 'gone' }));
   const gone = result.current.page;
   act(() => {
-    set.putPage({ kind: 'usage' });
+    set.putPage({ kind: 'project', project: 'p3' });
     set.dropPage(gone);
   });
-  expect(result.current.page).toEqual({ kind: 'usage' });
+  expect(result.current.page).toEqual({ kind: 'project', project: 'p3' });
   act(() => set.dropPage(result.current.page));
   expect(result.current.page).toBeNull();
 });

@@ -56,10 +56,14 @@ line. The panel button shows the command in **Terminal**, in the right column. T
 box still takes a message, which guides the turn and does not answer the request. A
 form takes no answer in the first moment, so a click for something else answers nothing.
 
-**A question.** Select an option or type your own answer, then choose **Answer**.
-**Decline** gives no answer. When the agent asks more than one question, all of them
-are below each other, and **Answer** sends all of them. You can add images if Copilot
-accepts them.
+**A question.** Press an option: it is sent at once. Or type your own answer and choose
+**Answer**. The green mark **Recommended** shows what the agent prefers. UAM selects
+nothing for you. **Decline** gives no answer. When the agent asks more than one question,
+or one with more than one answer, select your answers, and **Answer** sends all of them.
+You can add images if Copilot accepts them.
+
+Press the head of the request to fold it while you read the conversation. Press it again
+to open it. A long request scrolls in its box.
 
 **More than one request.** One is open, and each other one has a line below it. Press a
 line to open that request first. After an answer, the next one opens at the same
@@ -86,12 +90,33 @@ This works for Git, SSH and sudo, and for one command that the agent proposes,
 such as `npm publish`. Only the main agent of a Thread can ask, but not in the Thread of
 a routine or of an automatic investigation.
 
-UAM gives the value to that command only, hides it in the output and does not
-save it. **This does not make the command safe:**
+UAM gives the value to that command only, hides it in the output and does not write it to
+a file. **This does not make the command safe:**
 
 - The command can send the value away, save it, or print it in another form.
 - Programs of the same user can read the environment of a running command. An
   agent in Allow all can do this too.
+
+**Do not type it again.** Select **Remember for 24 hours** below the field. The next
+command that needs the same value has the field already filled: read the command and press
+Enter. Type another value to use that one instead.
+
+- The value is only in the memory of UAM. It is in no file, backup or log, and the browser
+  does not get it back. A restart, 24 hours, or the removal of the Project ends it. More
+  use does not make it longer.
+- It is for one credential in one Project. For Git, SSH and sudo, this is the server and the
+  user in the question. For another command, it is the name at the top of the card, such as
+  **npm @acme**, and not the variable. Two credentials for the same variable are thus two
+  values. The agent sees only these names.
+- **Ask each time** is the default. Beside it you can choose not to be asked for 1, 4 or 24
+  hours. Then the same command, in the same Thread and folder, gets the value without a
+  question. Each other command still asks. UAM also asks again after the command failed,
+  after its output says that the value was refused, and after **Stop** until your next
+  message. So a wrong password is not sent again and again.
+- **Settings → Access → Saved passwords and tokens** shows all of them. **Forget** ends one.
+
+**No question means less control:** the agent can change a script that the same command
+runs. Use it only for a command that you trust.
 
 Use a token that ends soon and has only the rights that the command needs. A
 command that the agent proposes stops after 30 minutes, and its value needs at
@@ -143,16 +168,14 @@ browser only if you [[guide/agents-and-automation#Routines|turn this on in the r
 
 ### Launch confirmations
 
-In Allow all, the main agent of a Thread that you started starts new Threads without a
-question: those that you ask for, and those that it finds necessary. It can have
-[[guide/agents-and-automation#Threads started by an agent|five active children]].
+In Allow all, the main agent starts new Threads without a question: those that you or
+another Thread ask for, and those that it finds necessary.
+[[guide/agents-and-automation#Threads started by an agent|Their number has no limit.]]
 **Stop** ends this at once, and so does another mode.
 
 UAM still asks you in these cases:
 
 - The Thread has a budget. The new Thread spends outside it.
-- Another Thread started or joined the turn, with a message or with its result. This
-  stays so until your next message starts a turn.
 - You turned off **Settings → Features → Start threads without confirmation**. It is on
   by default.
 

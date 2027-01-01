@@ -221,7 +221,7 @@ test("@ lists the repository's files and directories, untracked included and ign
   await expect(threadState(page, 'Finished')).toBeVisible();
 
   const box = messageBox(page);
-  const list = page.getByRole('listbox', { name: 'Files' });
+  const list = page.getByRole('listbox', { name: 'Threads and files' });
   const options = list.getByRole('option');
   await box.click();
   await page.keyboard.type('please read @');

@@ -95,6 +95,7 @@ const VALUE_SETTINGS: ReadonlySet<string> = new Set([
   'spec_kit_constitution',
   'spec_kit_extensions',
   'failure_retry',
+  'thread_messages',
   'resume_turns',
   'allow_all_launch',
   'gitlab_hosts',
@@ -1649,10 +1650,11 @@ export function install(): {
         st.settings = turns === 'allow_all' ? rest : { ...rest, resume_turns: turns };
         broadcast('settings', { settings: st.settings });
       }
-      if (body.failure_retry !== undefined) {
-        if (typeof body.failure_retry !== 'boolean') return fail(400, 'failure_retry must be true or false');
-        const { failure_retry: _, ...rest } = st.settings;
-        st.settings = body.failure_retry ? rest : { ...rest, failure_retry: false };
+      for (const key of ['failure_retry', 'thread_messages'] as const) {
+        if (body[key] === undefined) continue;
+        if (typeof body[key] !== 'boolean') return fail(400, `${key} must be true or false`);
+        const { [key]: _, ...rest } = st.settings;
+        st.settings = body[key] ? rest : { ...rest, [key]: false };
         broadcast('settings', { settings: st.settings });
       }
       if (Array.isArray(body.gitlab_hosts)) {
@@ -2267,6 +2269,50 @@ export function install(): {
         broadcast('session_removed', { session_id: t.id });
         return json(204);
       }
+    }
+
+    if (path === '/api/saved-secrets') return json(200, { secrets: st.secrets });
+    if ((r = m(/^\/api\/saved-secrets\/([^/]+)$/)) && method === 'DELETE') {
+      const gone = decodeURIComponent(r[1]);
+      if (!st.secrets.some((secret) => secret.id === gone)) return fail(404, 'this saved value is already gone');
+      st.secrets = st.secrets.filter((secret) => secret.id !== gone);
+      for (const t of st.tasks)
+        for (const i of t.interactions)
+          if (i.secret?.saved?.id === gone) {
+            i.secret = { ...i.secret, saved: undefined };
+            broadcast('interaction', { session_id: t.id, interaction: i });
+          }
+      return json(204);
+    }
+    if (path === '/api/last-replies') {
+      const replies: Record<string, string> = {};
+      for (const id of url.searchParams.getAll('thread')) {
+        const said = find(id)?.items.findLast((item) => item.kind === 'assistant' && !item.agent_id && item.text);
+        if (said) replies[id] = said.text!;
+      }
+      return json(200, { replies });
+    }
+    if (path === '/api/thread-groups' && method === 'POST') {
+      const edit = body as { id?: string; name?: string; add?: string[]; remove?: string[] };
+      const joins = (edit.add ?? []).map((id) => find(id));
+      if (joins.some((t) => !t)) return fail(404, 'session not found');
+      const members = st.tasks.filter((t) => edit.id && t.thread_group?.id === edit.id);
+      if (edit.id && !members.length) return fail(404, 'this group is gone');
+      const id = edit.id || `group-${Date.now()}`;
+      const name = edit.name === undefined ? members[0]?.thread_group?.name : edit.name.trim();
+      const group = name ? { id, name } : { id };
+      for (const t of members) t.thread_group = edit.remove?.includes(t.id) ? undefined : group;
+      for (const t of joins) t!.thread_group = group;
+      for (const t of new Set([...members, ...joins])) broadcast('session', { session: summary(t!) });
+      return json(200, group);
+    }
+    if ((r = m(/^\/api\/thread-groups\/([^/]+)$/)) && method === 'DELETE') {
+      const id = decodeURIComponent(r[1]);
+      for (const t of st.tasks.filter((one) => one.thread_group?.id === id)) {
+        t.thread_group = undefined;
+        broadcast('session', { session: summary(t) });
+      }
+      return json(204);
     }
 
     // Regenerate title: the Utility model's new title replaces the name a moment later. Asked again, it gives none and

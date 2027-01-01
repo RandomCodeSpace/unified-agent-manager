@@ -33,7 +33,7 @@ export function useTaskStatus({
   const failures = [outcomeFailures(session.outcome), contradicted ? 'a claim contradicted' : '']
     .filter(Boolean)
     .join(', ');
-  // Then the count line keeps its exceptional states too, for a background command still running.
+  // Then the status line keeps its exceptional states too, for a background command still running.
   const commandsLeft = live ? [] : backgroundCommands(session.background_tasks).filter(commandRunning);
   const labelled = working || state === 'working' || commandsLeft.length > 0;
   const line = statusLine(session, labelled, compacting, connected);

@@ -61,15 +61,13 @@ test("the agent's reason stays in the conversation, the question shows each opti
   // The agent's text before the question shows in the conversation, and the question does not repeat it.
   await expect(conversation(page).getByText('Nothing reads it any more.')).toBeVisible();
   await expect(form.getByText('Nothing reads it any more.')).toHaveCount(0);
-  const remove = form.getByRole('radio', { name: 'Yes, delete it Destructive. The 12 Dec snapshot is gone.' });
-  const keep = form.getByRole('radio', { name: 'No, keep it Recommended. The file stays.' });
-  // The recommended option arrives staged (owner, 2026-12-17).
-  await expect(remove).not.toBeChecked();
-  await expect(keep).toBeChecked();
-  // One line per option: its effect in muted words, Recommended and Destructive among them.
+  const remove = form.getByRole('button', { name: 'Yes, delete it Destructive. The 12 Dec snapshot is gone.' });
+  const keep = form.getByRole('button', { name: 'No, keep it Recommended The file stays.' });
+  // Each says its effect in muted words, and nothing is chosen before.
+  await expect(remove).toBeVisible();
   await expect(form.getByText('Destructive.', { exact: true })).toBeVisible();
-  await expect(form.getByText('Recommended. The file stays.', { exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Answer', exact: true })).not.toHaveAttribute('aria-disabled', 'true');
+  await expect(form.getByText('Recommended', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Answer', exact: true })).toHaveAttribute('aria-disabled', 'true');
   // The header keeps its pill while the question waits.
   await expect(threadState(page, 'Needs answer').getByText('Needs answer')).toBeVisible();
 
@@ -79,12 +77,45 @@ test("the agent's reason stays in the conversation, the question shows each opti
   await expect(form.getByText(/^Draft kept/)).toHaveCount(0);
 
   await keep.click();
-  await page.getByRole('button', { name: 'Answer', exact: true }).click();
   await expect(conversation(page).getByText('Kept the file.')).toBeVisible();
   expect(toolResult(model, 'call_keep')).toContain('No, keep it');
   // The queued draft goes once the turn ends.
   await expect(conversation(page).getByText('Listed them.')).toBeVisible();
   await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue('');
+});
+
+test('a batch without a required list waits for all the answers', async ({ page, project, model }) => {
+  script(model, { userMessage: 'choose the build' }, [
+    [
+      {
+        id: 'call_batch',
+        name: 'ask_user',
+        arguments: {
+          message: 'The build needs two settings.',
+          requestedSchema: {
+            properties: {
+              platform: { type: 'string', title: 'Platform', enum: ['Linux', 'Windows'] },
+              region: { type: 'string', title: 'Region', enum: ['East', 'West'] },
+            },
+          },
+        },
+      },
+    ],
+    'Build choices saved.',
+  ]);
+  await startThread(page, project, 'choose the build');
+  const answer = page.getByRole('button', { name: 'Answer', exact: true });
+  const linux = page.getByRole('radio', { name: 'Linux' });
+  await expect(linux).toBeVisible();
+  await expect(answer).toBeDisabled();
+  await linux.click();
+  await expect(answer).toBeDisabled();
+  await page.getByRole('radio', { name: 'West' }).click();
+  await expect(answer).toBeEnabled();
+  await answer.click();
+  await expect(conversation(page).getByText('Build choices saved.')).toBeVisible();
+  expect(toolResult(model, 'call_batch')).toContain('Linux');
+  expect(toolResult(model, 'call_batch')).toContain('West');
 });
 
 test('an answered question shows the text of each choice, not the key the agent gave it', async ({
@@ -94,10 +125,10 @@ test('an answered question shows the text of each choice, not the key the agent 
 }) => {
   const list = (choices: Record<string, string>) =>
     Object.entries(choices).map(([key, title]) => ({ const: key, title }));
-  const form = (id: string, properties: Record<string, unknown>) => ({
+  const form = (id: string, properties: Record<string, unknown>, required?: string[]) => ({
     id,
     name: 'ask_user',
-    arguments: { message: 'The plan leaves this open.', requestedSchema: { properties } },
+    arguments: { message: 'The plan leaves this open.', requestedSchema: { properties, required } },
   });
   script(model, { userMessage: 'plan the discount' }, [
     [
@@ -117,10 +148,14 @@ test('an answered question shows the text of each choice, not the key the agent 
     [form('call_yes', { ship: { type: 'boolean', title: 'Ship it?' } })],
     // Two fields, and an answer for one: Copilot hands on its value without the name of the field.
     [
-      form('call_part', {
-        a_shape: { type: 'string', title: 'Shape', oneOf: list({ s1: 'Flat list', s2: 'Tree' }) },
-        b_note: { type: 'string', title: 'Note' },
-      }),
+      form(
+        'call_part',
+        {
+          a_shape: { type: 'string', title: 'Shape', oneOf: list({ s1: 'Flat list', s2: 'Tree' }) },
+          b_note: { type: 'string', title: 'Note' },
+        },
+        ['a_shape'],
+      ),
     ],
     'All settled.',
   ]);
@@ -128,17 +163,18 @@ test('an answered question shows the text of each choice, not the key the agent 
   const answer = page.getByRole('button', { name: 'Answer', exact: true });
   const line = (question: string) => askedLines(page).filter({ hasText: question });
 
-  await page.getByRole('radio', { name: 'Ten percent' }).click();
-  await answer.click();
+  await page.getByRole('button', { name: 'Ten percent' }).click();
   await expect(line('Which rule?')).toContainText('Ten percent');
   await page.getByRole('checkbox', { name: 'Linux' }).click();
   await page.getByRole('checkbox', { name: 'Windows' }).click();
   await answer.click();
   await expect(line('Which systems?')).toContainText('Linux, Windows');
-  await page.getByRole('radio', { name: 'Yes' }).click();
-  await answer.click();
+  await page.getByRole('button', { name: 'Yes' }).click();
   await expect(line('Ship it?').locator('.nd-talk-result')).toHaveText('Answer: Yes');
+  await expect(page.getByRole('radio', { name: 'Flat list' })).toBeVisible();
+  await expect(answer).toBeDisabled();
   await page.getByRole('radio', { name: 'Flat list' }).click();
+  await expect(answer).toBeEnabled();
   await answer.click();
   await expect(conversation(page).getByText('All settled.')).toBeVisible();
   await expect(line('2 questions')).toContainText('Shape: Flat list');
@@ -163,8 +199,7 @@ test('an answered question that names code with slashes stays on one line, and i
     'The model is set.',
   );
   await startThread(page, project, 'set the model');
-  await page.getByRole('radio', { name: 'The second' }).click();
-  await page.getByRole('button', { name: 'Answer', exact: true }).click();
+  await page.getByRole('button', { name: 'The second' }).click();
   await expect(conversation(page).getByText('The model is set.')).toBeVisible();
   const line = askedLines(page);
   await expect(line).toContainText('The second');
@@ -194,16 +229,15 @@ test('a question that does not say why it asks goes back to the agent once, and 
   // Results first: the first fixture that matches answers, and the user message matches every later request too.
   model.on({ userMessage: 'set up payouts' }, { toolCalls: [ask('call_bare', 'Which export format?', formats)] });
   await startThread(page, project, 'set up payouts');
-  const question = page.getByRole('radiogroup', { name: 'Which export format should payouts use?' });
+  const question = page.getByRole('group', { name: 'Which export format should payouts use?' });
   await expect(question).toBeVisible();
   // uam answered the bare question itself with what to add; it never reached the owner.
   expect(toolResult(model, 'call_bare')).toContain('does not say why you ask');
-  await expect(page.getByRole('radiogroup', { name: 'Which export format?', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('group', { name: 'Which export format?', exact: true })).toHaveCount(0);
   // Nor does the conversation show it as a question the owner answered.
   await expect(conversation(page).getByText('You wrote')).toHaveCount(0);
   await expect(conversation(page).getByText(/question answered/)).toHaveCount(0);
-  await question.getByRole('radio', { name: 'CSV' }).click();
-  await page.getByRole('button', { name: 'Answer', exact: true }).click();
+  await question.getByRole('button', { name: 'CSV' }).click();
   await expect(conversation(page).getByText('Using CSV.')).toBeVisible();
   expect(toolResult(model, 'call_why')).toContain('CSV');
 });
@@ -229,8 +263,7 @@ test('on a phone Decline is a word, and Stop stays at the other end of the row',
     [page.getByRole('button', { name: 'Stop turn' }), decline].map(async (one) => (await one.boundingBox())!),
   );
   expect(no.x - (stop.x + stop.width)).toBeGreaterThan(24);
-  await page.getByRole('radio', { name: 'Small' }).click();
-  await page.getByRole('button', { name: 'Answer', exact: true }).click();
+  await page.getByRole('button', { name: 'Small' }).click();
   await expect(conversation(page).getByText('Size noted.')).toBeVisible();
 });
 

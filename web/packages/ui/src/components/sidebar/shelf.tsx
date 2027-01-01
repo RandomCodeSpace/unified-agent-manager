@@ -1,9 +1,11 @@
 import { Row, flash } from '@nodaic/ui';
-import { memo, useEffect, useMemo, useRef } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import type { Project, SessionSummary } from '../../api';
+import { usePage } from '../../lib/page';
+import { threadGroups } from '../../lib/tasks';
 import { useDrafts } from '../../lib/useDrafts';
 import { settledItem } from './items';
-import { ThreadRows } from './threadRows';
+import { groupSections, ThreadRows } from './threadRows';
 
 /**
  * Settled, under the list of Threads: a row that opens and closes it, and its own list, at most 15rem or a quarter of the
@@ -23,13 +25,16 @@ export const Shelf = memo(function Shelf({
   onToggle: () => void;
 }>) {
   const drafts = useDrafts();
-  const rows = useMemo(
-    () =>
-      threads
-        .filter((s) => open || s.id === current)
-        .map((s) => settledItem(s, projectOf.get(s.project_id), s.id !== current && drafts.has(s.id))),
-    [threads, open, current, projectOf, drafts],
-  );
+  const sessions = usePage((s) => (open ? s.sessions : undefined));
+  const [closed, setClosed] = useState<Record<string, boolean>>({});
+  const sections = useMemo(() => {
+    const visible = open ? threads : threads.filter((s) => s.id === current);
+    return groupSections(
+      threadGroups(visible, sessions),
+      (s) => settledItem(s, projectOf.get(s.project_id), s.id !== current && !!drafts.words(s.id)),
+      open ? (id) => !!closed[id] : undefined,
+    );
+  }, [threads, open, current, projectOf, drafts, sessions, closed]);
   // A Thread that settles goes into the closed shelf: its row says where.
   const head = useRef<HTMLDivElement>(null);
   const before = useRef(threads.length);
@@ -53,12 +58,13 @@ export const Shelf = memo(function Shelf({
           Settled
         </Row>
       </div>
-      {rows.length > 0 && (
+      {sections.length > 0 && (
         <ThreadRows
           label="Settled threads"
           fits
           className="-mx-2 max-h-[min(25dvh,15rem)]"
-          rows={rows}
+          sections={sections}
+          onFold={(id, next) => setClosed((old) => ({ ...old, [id]: !next }))}
           projectOf={projectOf}
           current={current}
         />

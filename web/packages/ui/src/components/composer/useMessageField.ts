@@ -5,15 +5,21 @@ import { answerPlaceholder } from '../../lib/answer';
 import { historyEntries, historyKey } from '../../lib/history';
 import { uamMentions } from '../../lib/markdown';
 import type { Editing } from '../../lib/ownQuestion';
+import { readTags, tagsIn, type ThreadTags } from '../../lib/threadTags';
 import { useSuggestion } from '../Assist';
 import type { ComposerTask } from './shared';
 import type { ComposerPickers } from './useComposerPickers';
 import type { MessageBoxState } from './useMessageBox';
 import type { SendRules } from './useSendRules';
 
-/** The names of UAM in the text, which the agent reads as a call for its skill. */
-export const uamMarks = (text: string): ComposerMark[] =>
-  uamMentions(text).map((name) => ({ from: name.index, to: name.index + name.text.length }));
+/** The Threads that the text names, and the names of UAM in it, which the agent reads as a call for its skill. */
+export function marksOf(text: string, tags: ThreadTags): ComposerMark[] {
+  const threads = tagsIn(text, tags).map(({ from, to }) => ({ from, to }));
+  const names = uamMentions(text)
+    .map((name) => ({ from: name.index, to: name.index + name.text.length }))
+    .filter((name) => !threads.some((tag) => name.from < tag.to && name.to > tag.from));
+  return [...threads, ...names].sort((a, b) => a.from - b.from);
+}
 
 /** The text field of the composer: its name, its placeholder or suggested reply, and what each key does in it. */
 export function useMessageField({
@@ -53,8 +59,16 @@ export function useMessageField({
     // An answer has none: Enter would send an old message to the question.
     const history = e.key === 'ArrowUp' || e.key === 'ArrowDown' || e.key === 'Escape';
     if (history && !answering && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) {
-      const step = historyKey(box.browsing, historyEntries(session.items, session.queue ?? []), text, caret, e.key);
+      const before = historyEntries(session.items, session.queue ?? []).map(readTags);
+      const step = historyKey(
+        box.browsing,
+        before.map((message) => message.text),
+        text,
+        caret,
+        e.key,
+      );
       if (step) {
+        if (step.browsing) box.tag(...before[step.browsing.index].tags);
         e.preventDefault();
         box.setBrowsing(step.browsing);
         box.placeCaret(step.text.length);
@@ -84,7 +98,7 @@ export function useMessageField({
     if (issues) return `Instruction for ${issues === 1 ? 'the' : 'each'} issue (optional)`;
     if (live && !settingUp && !atBudget) return 'Guide this turn…';
     // Said once, where a thread begins; No Project has no files to add.
-    return newTask && !newTask.noFiles ? 'Message… Type @ to add a file.' : 'Message…';
+    return newTask && !newTask.noFiles ? 'Message… Type @ to add a file or a thread.' : 'Message…';
   }
 
   const textArea: ComposerTextArea = {

@@ -478,7 +478,7 @@ const searched = new WeakMap<SessionSummary, { project: Project; text: string }>
 function searchText(task: SessionSummary, project: Project): string {
   const known = searched.get(task);
   if (known?.project === project) return known.text;
-  const text = [task.name, task.title, project.name, project.dir, project.branch, task.branch]
+  const text = [task.name, task.title, task.thread_group?.name, project.name, project.dir, project.branch, task.branch]
     .filter(Boolean)
     .join(' ')
     .toLocaleLowerCase();
@@ -513,38 +513,99 @@ export function sidebarTasks(
     .sort(byOwnerAction);
 }
 
-export interface ThreadBranch {
-  thread: SessionSummary;
-  children: SessionSummary[];
+/** One group in the thread list, or one thread on its own. */
+export interface ThreadGroup {
+  id?: string;
+  title?: string;
+  members: SessionSummary[];
 }
 
-/**
- * First activity in the existing order places the whole branch. A filter can
- * include a parent for context, but never adds siblings that didn't match.
- * Only the original creator counts. Messages and subagents are unrelated.
- */
-export function threadTree(threads: SessionSummary[], context: readonly SessionSummary[] = threads) {
-  const parents = new Map<string, SessionSummary>();
-  for (const t of context) {
-    if (!t.spawned_by && !readOnly(t)) parents.set(t.id, t);
-  }
-  const branches = new Map<string, ThreadBranch>();
-  for (const t of threads) {
-    const parent = t.spawned_by && !readOnly(t) ? parents.get(t.spawned_by) : undefined;
-    const thread = parent ?? t;
-    let branch = branches.get(thread.id);
-    if (!branch) {
-      branch = { thread, children: [] };
-      branches.set(thread.id, branch);
+/** Reuse the topic of the original thread, even when a more recent member comes first.
+ * Deleted originals fall back to the oldest member. This needs no model call. */
+export function threadGroupName(members: readonly SessionSummary[], automatic = false): string {
+  const group = members[0]?.thread_group;
+  if (group?.name && !automatic) return group.name;
+  let first: SessionSummary | undefined;
+  for (const member of members) {
+    if (member.id === group?.id) {
+      first = member;
+      break;
     }
-    if (parent) branch.children.push(t);
+    if (
+      !first ||
+      member.created_at < first.created_at ||
+      (member.created_at === first.created_at && member.id < first.id)
+    )
+      first = member;
   }
-  const pinned: ThreadBranch[] = [];
-  const others: ThreadBranch[] = [];
-  for (const branch of branches.values()) {
-    const pin = branch.thread.pinned && !readOnly(branch.thread);
-    if (pin || branch.children.some((c) => c.pinned)) pinned.push(branch);
-    else others.push(branch);
+  const name = first?.name || first?.title;
+  if (typeof name !== 'string' || !name.trim()) return 'Related threads';
+  const topic = name.trim().split(/:\s+|\s+[—–|]\s+|\n/, 1)[0];
+  return topic || name.trim();
+}
+
+/** The threads of a group that are not archived, the oldest first. */
+export const groupMembers = (sessions: readonly SessionSummary[], id: string) =>
+  id
+    ? sessions
+        .filter((s) => s.thread_group?.id === id && s.stage !== 'archived')
+        .sort((a, b) => a.created_at.localeCompare(b.created_at))
+    : [];
+
+/** The groups that the list can show, by name. */
+export function groupNames(sessions: readonly SessionSummary[]): { id: string; name: string }[] {
+  const groups = new Map<string, SessionSummary[]>();
+  for (const s of sessions) {
+    const id = s.thread_group?.id;
+    if (!id || readOnly(s)) continue;
+    const members = groups.get(id);
+    if (members) members.push(s);
+    else groups.set(id, [s]);
+  }
+  return [...groups]
+    .map(([id, members]) => ({ id, name: threadGroupName(members) }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** The first visible member places its group. A filter changes the rows, never the group's name.
+ * Pins lift the whole visible group. Messages, projects and subagents do not create groups. */
+export function threadGroups(threads: readonly SessionSummary[], context: readonly SessionSummary[] = threads) {
+  const groups = new Map<string, ThreadGroup>();
+  const ordered: ThreadGroup[] = [];
+  // The service can name a thread twice while it changes: it has one row.
+  const seen = new Set<string>();
+  for (const t of threads) {
+    if (seen.has(t.id)) continue;
+    seen.add(t.id);
+    const id = t.thread_group?.id;
+    if (!id) {
+      ordered.push({ members: [t] });
+      continue;
+    }
+    let group = groups.get(id);
+    if (!group) {
+      group = { id, members: [] };
+      groups.set(id, group);
+      ordered.push(group);
+    }
+    group.members.push(t);
+  }
+  const families = new Map<string, SessionSummary[]>();
+  if (groups.size) {
+    for (const t of context) {
+      const id = t.thread_group?.id;
+      if (!id || !groups.has(id)) continue;
+      const members = families.get(id);
+      if (members) members.push(t);
+      else families.set(id, [t]);
+    }
+  }
+  const pinned: ThreadGroup[] = [];
+  const others: ThreadGroup[] = [];
+  for (const group of ordered) {
+    if (group.id) group.title = threadGroupName(families.get(group.id) ?? group.members);
+    if (group.members.some((t) => t.pinned && !readOnly(t))) pinned.push(group);
+    else others.push(group);
   }
   return { pinned, others };
 }
@@ -580,14 +641,6 @@ export function childParts(children: readonly SessionSummary[], settled = 0): st
   };
   const parts = [...children.map(part), ...Array<string>(settled).fill('d')];
   return parts.sort((a, b) => PART_ORDER.indexOf(a) - PART_ORDER.indexOf(b)).join('');
-}
-
-/** How many settled Threads each Thread started. */
-export function settledChildren(sessions: readonly SessionSummary[]): ReadonlyMap<string, number> {
-  const count = new Map<string, number>();
-  for (const s of sessions)
-    if (s.spawned_by && s.stage === 'settled') count.set(s.spawned_by, (count.get(s.spawned_by) ?? 0) + 1);
-  return count;
 }
 
 /** Latest activity first (`updated_at` moves on durable state, item and queue changes, not on viewing), then newest first. */

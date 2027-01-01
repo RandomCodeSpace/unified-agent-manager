@@ -1,7 +1,7 @@
-import { ForecastMeter, Link, type Tone, InfoTip } from '@nodaic/ui';
+import { ForecastKey, ForecastMeter, InfoTip, Link, Reader, Stat, Tag, type Tone } from '@nodaic/ui';
 import { useApi } from '../ApiContext';
-import { Check, Gauge, TriangleAlert } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Check, TriangleAlert } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   describeError,
   type ApiClient,
@@ -10,14 +10,16 @@ import {
   type TokenPriceCatalog,
   type TokenUsageReport,
 } from '../api';
-import { fullNumber, planName, quotaBurn, quotaLabel, quotaPace } from '../lib/cost';
+import { accountQuota, fullNumber, planName, quotaBurn, quotaFace, quotaLabel, quotaPace } from '../lib/cost';
+import { isBehind } from '../lib/behind';
+import { closeUsage, useUsageOpen } from '../lib/usageWindow';
 import { dateTime, Note, timeAgo, useApp, useSecond, useUsage } from './common';
-import { estimateCacheSaving, groupUsageModels } from '../lib/token-usage';
-import { costText, modelNames, ModelRows } from './UsageModels';
+import { aggregateUsageModels, estimateCacheSaving, groupUsageModels } from '../lib/token-usage';
+import { costText, Count, modelNames, ModelRows, TokenSplit } from './UsageModels';
 import { Button } from './ui/button';
+import { PanelSection } from './ui/panel';
 import { Segmented } from './ui/segmented';
-import { PageHead } from './common/PageHead';
-import { daysText, QUOTA_TONES } from './UsageButton';
+import { allowanceName, daysText, QUOTA_TONES } from './UsageButton';
 
 const PERIODS: { key: TokenPeriodKey; label: string }[] = [
   { key: 'today', label: 'Today' },
@@ -33,6 +35,9 @@ const COLLECTION_STATUS = {
   unavailable: 'Local harness usage is unavailable. Showing available usage.',
 };
 
+/** How many models have a line of their own before the others are one. */
+const TOP = 5;
+
 /** The last reads: the recorded usage and the price catalog. */
 interface Reading {
   report: TokenUsageReport | null;
@@ -42,7 +47,7 @@ interface Reading {
 }
 const UNREAD: Reading = { report: null, error: null, prices: null, priceError: false };
 
-/** Reads the recorded usage and prices while the page is open, every 15 seconds. */
+/** Reads the recorded usage and prices while the window is open, every 15 seconds. */
 function UsageReader({
   client,
   retry,
@@ -91,96 +96,82 @@ function UsageReader({
   return null;
 }
 
-export function UsagePanel({
-  leading,
-  onClose,
-  onAddPrices,
-}: Readonly<{ leading?: ReactNode; onClose: () => void; onAddPrices: () => void }>) {
+/** The button in sight; none on a phone in a thread, where the window comes from the bottom. */
+const buttonInSight = () =>
+  [...document.querySelectorAll<HTMLElement>('[data-account-usage]')].find(
+    (button) => !isBehind(button) && button.checkVisibility({ visibilityProperty: true }),
+  ) ?? null;
+
+/** Usage at its button, on a phone from the bottom. It is in the page from its opening until it is out of view. */
+export function UsagePanel({ onClosed, onAddPrices }: Readonly<{ onClosed: () => void; onAddPrices: () => void }>) {
+  const open = useUsageOpen();
+  const [anchor] = useState(buttonInSight);
+  // Another view came under it: Back, or a link in a notification.
+  useEffect(() => {
+    window.addEventListener('popstate', closeUsage);
+    return () => window.removeEventListener('popstate', closeUsage);
+  }, []);
   const api = useApi();
   const usage = useUsage();
   const { meta } = useApp();
-  const close = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    // The page can load after the reader has moved to another sidebar control.
-    if (document.activeElement?.matches('[data-account-usage]')) close.current?.focus();
-  }, []);
   const [period, setPeriod] = useState<TokenPeriodKey>('today');
   const [reading, setReading] = useState(UNREAD);
   const [retry, setRetry] = useState(0);
   const onRead = useCallback((patch: Partial<Reading>) => setReading((was) => ({ ...was, ...patch })), []);
+  const [all, setAll] = useState(false);
   const now = useSecond(true, 60000);
   const quotas = (usage?.quotas ?? []).filter(
-    (q, _i, all) => !q.unlimited || !all.some((other) => other.provider === q.provider && !other.unlimited),
+    (q, _i, each) => !q.unlimited || !each.some((other) => other.provider === q.provider && !other.unlimited),
   );
-  const provider = (q: Quota) => meta?.providers.find((p) => p.name === q.provider)?.display_name ?? q.provider;
+  const account = accountQuota(quotas);
   const { report, error, prices, priceError } = reading;
   const shown = report?.periods[period];
   const models = groupUsageModels(shown?.models ?? []);
   const saved = estimateCacheSaving(shown?.models ?? [], prices);
-  const since = report && new Date(report.since).toLocaleDateString(undefined, { dateStyle: 'long' });
+  const unpriced = models.filter((model) => model.cost_usd === null || model.cost_partial).length;
   const collection = report?.collection;
-  const when =
-    period === 'today'
-      ? 'today'
-      : period === 'lifetime'
-        ? since
-          ? `since ${since}`
-          : 'over the lifetime'
-        : `in the last ${period === '7d' ? 7 : 30} days`;
   return (
-    <section aria-label="Usage" className="flex min-h-0 flex-1 flex-col text-ui">
-      <UsageReader client={api} retry={retry} onRead={onRead} />
-      <PageHead
-        leading={leading}
-        above={
+    <Reader
+      open={open}
+      anchor={anchor}
+      title="Usage"
+      info={
+        report && (
           <>
-            <Gauge className="size-4" />
-            <span className="truncate">{quotas.length === 1 ? provider(quotas[0]) : 'Account'}</span>
+            UAM has counted the tokens since{' '}
+            {new Date(report.since).toLocaleDateString(undefined, { dateStyle: 'long' })}, in the time of the server.
+            {collection && ` Copilot outside of UAM: since ${dateTime(collection.copilot_since)}.`}
           </>
-        }
-        title="Usage"
-        close="Close usage"
-        closeRef={close}
-        onClose={onClose}
-      />
-      <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] content-start gap-7 overflow-y-auto overscroll-contain px-4 py-4 sm:px-6">
+        )
+      }
+      aside={account && <span className="text-title text-ink tabular-nums">{quotaFace(account)}</span>}
+      onOpenChange={(next) => !next && closeUsage()}
+      onClosed={onClosed}
+    >
+      <UsageReader client={api} retry={retry} onRead={onRead} />
+      <div className="flex min-w-0 flex-col gap-4 text-ui">
         {!quotas.length && (
-          <section aria-label="Allowance">
+          <PanelSection label="Allowance">
             <Note>Account usage not reported yet.</Note>
-          </section>
+          </PanelSection>
         )}
         {quotas.map((q) => (
           <Allowance
             key={q.provider + ':' + q.type}
             quota={q}
             now={now}
-            provider={provider(q)}
-            multiple={quotas.length > 1}
+            provider={meta?.providers.find((p) => p.name === q.provider)?.display_name ?? q.provider}
             stale={usage?.stale}
           />
         ))}
-        <section aria-label="Tokens">
-          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-1">
-              <h2 className="text-title">Tokens {(!error || report) && when}</h2>
-              {shown && (
-                <InfoTip label="tokens and costs">
-                  Costs use the token prices of Settings, Models, or amounts that the tools reported, and show only when
-                  there is one. Your bill can differ. A partial cost leaves out what has no price. The cache rate counts
-                  reads only. UAM has counted since {since}, in the time of the server.
-                  {collection && ` Copilot outside of UAM: since ${dateTime(collection.copilot_since)}.`}
-                </InfoTip>
-              )}
-            </div>
-            {(!error || report) && (
-              <Segmented
-                aria-label="Usage period"
-                items={PERIODS.map(({ key, label }) => ({ value: key, label }))}
-                value={period}
-                onValueChange={(key) => setPeriod(key as TokenPeriodKey)}
-              />
-            )}
-          </div>
+        <PanelSection label="Tokens" meta="recorded by UAM" className="gap-3">
+          <Segmented
+            wide
+            aria-label="Usage period"
+            items={PERIODS.map(({ key, label }) => ({ value: key, label }))}
+            value={period}
+            onValueChange={(key) => setPeriod(key as TokenPeriodKey)}
+          />
           {error && (
             <Note role="alert" tone="error">
               <strong>
@@ -197,48 +188,129 @@ export function UsagePanel({
           {!shown && !error && <p role="status">Loading usage…</p>}
           {shown && (
             <>
-              <ModelRows models={models} names={modelNames(meta)} total={shown.total} price={shown.cost_usd} />
-              <p className="mt-4 text-caption text-muted [overflow-wrap:anywhere]">
-                {priceError
-                  ? 'Prices could not be read. '
-                  : !!saved.saving &&
-                    // An estimate that leaves out what has no price says so, as the costs in the table do.
-                    (saved.saving < 0
-                      ? `The cache cost about ${costText(-saved.saving)} extra${saved.partial ? ' (partial)' : ''}. `
-                      : `The cache saved about ${costText(saved.saving)}${saved.partial ? ' (partial)' : ''}. `)}
-                {collection && COLLECTION_STATUS[collection.status] && `${COLLECTION_STATUS[collection.status]} `}
-                {collection?.updated_at && (
+              <div className="grid grid-cols-3 gap-3 tabular-nums">
+                <Stat size="medium" label="Total tokens" value={<Count value={shown.total.total} />} />
+                {shown.cost_usd !== null && models.length > 0 && (
                   <>
-                    <span role="status">
-                      Updated{' '}
-                      <time title={dateTime(collection.updated_at)} dateTime={collection.updated_at}>
-                        {timeAgo(collection.updated_at, now)}
-                      </time>
-                    </span>
-                    .{' '}
+                    <Stat
+                      size="medium"
+                      label={
+                        <span className="whitespace-nowrap">
+                          Estimated cost{' '}
+                          <InfoTip label="Estimated cost">
+                            From the token prices of Settings, Models, or from amounts that the tools reported. Your
+                            bill can differ.
+                            {unpriced > 0 && ' What has no price is left out.'}
+                          </InfoTip>
+                        </span>
+                      }
+                      value={costText(shown.cost_usd)}
+                    />
+                    {!priceError && !!saved.saving && (
+                      <Stat
+                        size="medium"
+                        label={
+                          <span className="whitespace-nowrap">
+                            Cache saving{' '}
+                            <InfoTip label="Cache saving">
+                              The same tokens with each cached one at the price of input, less the estimated cost.
+                              {saved.partial && ' What has no price is left out.'}
+                            </InfoTip>
+                          </span>
+                        }
+                        value={saved.saving < 0 ? `−${costText(-saved.saving)}` : costText(saved.saving)}
+                      />
+                    )}
                   </>
                 )}
-                <Link
-                  className="inline-flex min-h-6 items-center pointer-coarse:min-h-11"
-                  href="#settings/models"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    onAddPrices();
-                  }}
-                >
-                  Token prices
-                </Link>
-              </p>
-              {priceError && (
-                <Button size="sm" onClick={() => setRetry((n) => n + 1)}>
-                  Retry prices
-                </Button>
+              </div>
+              {models.length === 0 ? (
+                <p className="text-caption text-muted">No models recorded for this period.</p>
+              ) : (
+                <>
+                  <TokenSplit value={{ ...aggregateUsageModels(models, 'All models'), ...shown.total }} />
+                  <div className="flex items-center gap-1">
+                    <h3 className="flex-1 font-medium text-ink">
+                      {all || models.length <= TOP ? 'Models' : `Top ${TOP} models`}
+                    </h3>
+                    {models.length > TOP && (
+                      <Button size="sm" aria-pressed={all} onClick={() => setAll(!all)}>
+                        All models · {models.length}
+                      </Button>
+                    )}
+                    <span className="text-meta text-muted">By token usage</span>
+                  </div>
+                  <ModelRows models={models} names={modelNames(meta)} limit={all ? undefined : TOP} />
+                </>
               )}
+              <Foot
+                collection={collection}
+                now={now}
+                unpriced={unpriced}
+                onAddPrices={onAddPrices}
+                onRetryPrices={priceError ? () => setRetry((n) => n + 1) : undefined}
+              />
             </>
           )}
-        </section>
+        </PanelSection>
       </div>
-    </section>
+    </Reader>
+  );
+}
+
+/** What is missing in the numbers, how old they are, and the way to the prices. */
+function Foot({
+  collection,
+  now,
+  unpriced,
+  onAddPrices,
+  onRetryPrices,
+}: Readonly<{
+  collection: TokenUsageReport['collection'];
+  now: number;
+  /** How many models have no price for some or all of their tokens. */
+  unpriced: number;
+  onAddPrices: () => void;
+  /** The prices could not be read. */
+  onRetryPrices?: () => void;
+}>) {
+  const missing = collection && COLLECTION_STATUS[collection.status];
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-caption text-muted empty:hidden">
+      {missing && <p className="w-full">{missing}</p>}
+      {collection?.updated_at && (
+        <p role="status">
+          Updated{' '}
+          <time title={dateTime(collection.updated_at)} dateTime={collection.updated_at}>
+            {timeAgo(collection.updated_at, now)}
+          </time>
+        </p>
+      )}
+      {onRetryPrices ? (
+        <p className="ml-auto flex items-center gap-2">
+          Prices could not be read.
+          <Button size="sm" onClick={onRetryPrices}>
+            Retry prices
+          </Button>
+        </p>
+      ) : (
+        unpriced > 0 && (
+          <p className="ml-auto">
+            {unpriced} {unpriced === 1 ? 'model' : 'models'} without a price ·{' '}
+            <Link
+              className="inline-flex min-h-6 items-center pointer-coarse:min-h-11"
+              href="#settings/models"
+              onClick={(e) => {
+                e.preventDefault();
+                onAddPrices();
+              }}
+            >
+              Add prices
+            </Link>
+          </p>
+        )
+      )}
+    </div>
   );
 }
 
@@ -249,60 +321,58 @@ const PACE_TONES: Record<keyof typeof QUOTA_TONES, Tone> = {
   muted: 'neutral',
 };
 const day = (at: number, timeZone?: string) =>
-  new Date(at).toLocaleDateString(undefined, { month: 'long', day: 'numeric', timeZone });
+  new Date(at).toLocaleDateString(undefined, { month: 'short', day: 'numeric', timeZone });
 const number = (n: number) => fullNumber(Math.round(n));
 
+/** One allowance: what is used of it with its pace, and the month as a bar where that is known. */
 function Allowance({
   quota: q,
   now,
   stale,
   provider,
-  multiple,
-}: Readonly<{ quota: Quota; now: number; stale?: boolean; provider: string; multiple: boolean }>) {
+}: Readonly<{ quota: Quota; now: number; stale?: boolean; provider: string }>) {
   const pace = quotaPace(q, now, stale);
   const burn = stale ? null : quotaBurn(q, now);
   const reset = pace.daysUntilReset !== null ? now + pace.daysUntilReset * 86400000 : null;
-  const unit = quotaLabel(q).replace(/^ai /, 'AI ');
   const count = (share: number) => number(share * q.entitlement);
-  const plan = [provider, planName(q.plan)].filter(Boolean).join(' ');
+  const tone = PACE_TONES[pace.tone];
   return (
-    <section aria-label="Allowance" title={plan} className="grid grid-cols-[minmax(0,1fr)] gap-3 tabular-nums">
-      {multiple && <h2 className="text-title">{plan}</h2>}
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <p>
+    <PanelSection
+      label="Allowance"
+      meta={`${[provider, planName(q.plan)].filter(Boolean).join(' ')} · ${allowanceName(q)}`}
+      className="tabular-nums"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+        <p className="text-muted">
           {q.unlimited ? (
-            `Unlimited ${unit}`
+            `Unlimited ${quotaLabel(q).replace(/^ai /, 'AI ')}`
           ) : (
             <>
-              <strong className="text-display-md">{number(q.used)}</strong> of {number(q.entitlement)} {unit} used
-              {burn ? ' this month' : ''}.
+              <strong className="text-display-md text-ink">{number(q.used)}</strong> / {number(q.entitlement)} used
             </>
           )}
-          {q.overage > 0 && <span className="text-error"> {number(q.overage)} over</span>}
-        </p>
-        <p className="flex flex-wrap items-center gap-1.5 text-muted">
-          {stale
-            ? 'Previous report. Refresh failed.'
-            : !q.unlimited &&
-              pace.tone !== 'muted' && (
-                <>
-                  {pace.tone === 'healthy' ? (
-                    <Check aria-hidden="true" className="size-4 text-success" />
-                  ) : (
-                    <TriangleAlert aria-hidden="true" className={QUOTA_TONES[pace.tone]} />
-                  )}
-                  {pace.tone === 'healthy' ? 'On course' : pace.label}.
-                </>
-              )}
+          {q.overage > 0 && <span className="text-error"> · {number(q.overage)} over</span>}
           {reset !== null && !q.unlimited && (
             <span title={`${dateTime(new Date(reset))} · ${daysText(pace.daysUntilReset!)}`}>
-              Resets on {day(reset, 'UTC')}.
+              {' '}
+              · Resets {day(reset, 'UTC')}
             </span>
           )}
         </p>
+        {stale ? (
+          <span className="text-caption text-muted">Previous report. Refresh failed.</span>
+        ) : (
+          !q.unlimited &&
+          pace.tone !== 'muted' && (
+            <Tag tone={tone}>
+              {pace.tone === 'healthy' ? <Check aria-hidden="true" /> : <TriangleAlert aria-hidden="true" />}
+              {pace.label}
+            </Tag>
+          )
+        )}
       </div>
       {burn ? (
-        <figure className="grid grid-cols-[minmax(0,1fr)] gap-1.5">
+        <figure className="flex min-w-0 flex-col gap-1.5">
           <ForecastMeter
             label={`${number(q.used)} used, ${count(burn.elapsed)} expected by today, ${count(burn.projected)} projected`}
             valueText=""
@@ -310,21 +380,23 @@ function Allowance({
             forecast={burn.projected}
             expected={burn.elapsed}
             max={1}
-            tone={PACE_TONES[pace.tone]}
+            tone={tone}
           />
-          <figcaption className="flex flex-wrap justify-between gap-x-4 text-caption text-muted">
-            <span>
-              {burn.runsOut
-                ? `Runs out around ${day(burn.runsOut)}`
-                : `At this pace about ${count(burn.projected)} on ${day(burn.reset, 'UTC')}`}
-            </span>
-            <span title="Where you would be today with the same use each day">Even pace: {count(burn.elapsed)}</span>
-            <span>{number(q.entitlement)}</span>
+          <figcaption className="flex items-start justify-between gap-3 text-caption text-muted">
+            <ForecastKey
+              tone={tone}
+              used={`Used ${number(q.used)}`}
+              expected={`Budget to date ${count(burn.elapsed)}`}
+              forecast={
+                burn.runsOut ? `Runs out around ${day(burn.runsOut)}` : `At this pace about ${count(burn.projected)}`
+              }
+            />
+            <span className="whitespace-nowrap">{number(q.entitlement)}</span>
           </figcaption>
         </figure>
       ) : (
         pace.daysAtPace !== null && <Note>At this pace about {daysText(pace.daysAtPace, 'working day')} left.</Note>
       )}
-    </section>
+    </PanelSection>
   );
 }

@@ -298,8 +298,8 @@ describe('evidence inside Changes', () => {
   test('Escape and the close button dismiss Changes and give focus back to what opened it', async () => {
     const { user } = await openTask('t20');
     await openChanges(user);
-    // From the column's sheet, which closed as Changes opened: focus goes back to the count line's Changes.
-    const trigger = document.getElementById('changes-link')!;
+    // From the column's sheet, which closed as Changes opened: focus goes back to the button that opened that.
+    const trigger = screen.getByRole('button', { name: 'Work column', hidden: true });
     const dialog = await screen.findByRole('dialog', { name: 'Changes' });
     await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true));
     // The sheet focuses Refresh, whose tooltip owns Escape. Move to Close first.
@@ -310,7 +310,7 @@ describe('evidence inside Changes', () => {
     await openChanges(user);
     await user.click(await screen.findByRole('button', { name: 'Close changes' }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Changes' })).toBeNull());
-    await waitFor(() => expect(document.activeElement).toBe(document.getElementById('changes-link')));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Work column' })));
   });
 
   test('Show output opens the check’s whole output', async () => {

@@ -252,6 +252,7 @@ func TestAnAgentsNoticeIsNoNoteOfUAM(t *testing.T) {
 	prompt, reply := agentapi.Item{ID: "u2", Kind: agentapi.ItemUser, Text: "[uam] go on"}, agentapi.Item{ID: "r2", Kind: agentapi.ItemAssistant, Text: "All 4 tests pass."}
 	for name, notice := range map[string]agentapi.Item{
 		"subagent":   {SubagentEnd: &agentapi.SubagentEnd{ID: "s1", Name: "Digits"}},
+		"report":     {SubagentMessage: &agentapi.SubagentMessage{ID: "s1"}},
 		"plan":       {Plan: &agentapi.PlanReview{}},
 		"completion": {Completion: &agentapi.TaskCompletion{}},
 		"":           {},

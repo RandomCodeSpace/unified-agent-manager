@@ -165,7 +165,7 @@ func sessionFromRecord(rec store.SessionRecord) *webSession {
 		s.origin.fork = web.Fork
 		s.rewind = loadedRewind(web.Rewind)
 		s.memory.rewound = rereadOwed(s.rewind)
-		s.unseenEnd, s.resume.interruptedAt, s.asks.reasked, s.peers.led = web.UnseenEnd, web.InterruptedAt, web.Reasked, web.PeerLed
+		s.unseenEnd, s.resume.interruptedAt, s.asks.reasked, s.peers.tagged = web.UnseenEnd, web.InterruptedAt, web.Reasked, web.Tagged
 		s.effort, s.contextSize = web.Effort, cmp.Or(web.ContextSize, "default")
 		if web.Context != nil && web.Context.Limit > 0 && web.Context.Used >= 0 {
 			usage := agentapi.Context(*web.Context)
@@ -199,6 +199,7 @@ func sessionFromRecord(rec store.SessionRecord) *webSession {
 			s.updatedAt = web.UpdatedAt
 		}
 		s.ownerAt = web.OwnerAt
+		s.loadListMetadata(web)
 		if s.stage == StageActive {
 			// Nothing is sent again without the owner seeing it: the queue
 			// waits, paused, until they resume or clear it. What waited to

@@ -159,7 +159,7 @@ test('a request that was answered in another window is gone, and the next one is
   await startThread(page, project, 'ask two times');
   const one = request(page, 'Question: Is it right?');
   const two = request(page, 'Question: Is that one right?');
-  await one.getByRole('radio', { name: 'No' }).check();
+  await one.getByRole('textbox').fill('Not yet');
   const first = threadId(page);
   const other = await another(page, project, model);
 
@@ -167,8 +167,10 @@ test('a request that was answered in another window is gone, and the next one is
   await second.goto(page.url());
   await go(second, first);
   const answer = async (form: (page: Page) => Locator) => {
-    await form(second).getByRole('radio', { name: 'Yes' }).check();
-    await form(second).getByRole('button', { name: 'Answer', exact: true }).click();
+    // A choice that came where the pointer pressed last takes no click for a moment (lib/pressGuard): the pointer moves
+    // away first, as the hand of a person who comes back to this window does.
+    await second.mouse.move(0, 0);
+    await form(second).getByRole('button', { name: 'Yes' }).click();
     await expect(form(second)).toHaveCount(0);
   };
   await answer((at) => request(at, 'Question: Is it right?'));
@@ -177,8 +179,8 @@ test('a request that was answered in another window is gone, and the next one is
   await go(page, first);
   await expect(two).toBeVisible();
   await expect(one).toHaveCount(0);
-  // Nothing is picked: what was picked was for the one before.
-  await expect(two.getByRole('radio', { checked: true })).toHaveCount(0);
+  // Its field is empty: what was typed was for the one before.
+  await expect(two.getByRole('textbox')).toHaveValue('');
   await expect(two.getByRole('textbox')).toBeFocused();
 
   await go(page, other);

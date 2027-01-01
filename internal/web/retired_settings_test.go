@@ -44,7 +44,7 @@ func TestToolSettingsWithoutAControlAreFixed(t *testing.T) {
 			onDemand = append(onDemand, tool.Name)
 		}
 	}
-	if !slices.Equal(onDemand, []string{createTaskToolName, addProjectToolName, secretTool.Name, browser.ToolName, charts.ToolName, publishToolName}) {
+	if !slices.Equal(onDemand, []string{createTaskToolName, addProjectToolName, secretTool.Name, sendToolName, browser.ToolName, charts.ToolName, publishToolName, reportToolName}) {
 		t.Fatalf("on demand %v of %v", onDemand, toolNames(conv.Request().Tools))
 	}
 	// The tools' own definitions are untouched for the next Thread.

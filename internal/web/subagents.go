@@ -156,7 +156,7 @@ func (m *Manager) cancelSubagent(s *webSession, agentID string, expected agentap
 	}
 }
 
-// subagentNoteKey starts the key of a note about a stopped subagent.
+// subagentNoteKey marks subagent reports and stops for removal on rewind.
 const subagentNoteKey = "subagent:"
 
 // tellSubagentStoppedLocked tells the main agent, with its next prompt or tool

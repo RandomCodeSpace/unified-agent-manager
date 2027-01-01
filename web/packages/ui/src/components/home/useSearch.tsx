@@ -3,7 +3,7 @@ import type { RowButtons, RowSection } from '@nodaic/ui';
 import { useEffect, useMemo, useState } from 'react';
 import type { SessionSummary } from '../../api';
 import { useApi } from '../../ApiContext';
-import { sidebarTasks, threadTree } from '../../lib/tasks';
+import { sidebarTasks, threadGroups } from '../../lib/tasks';
 import { useLateCode } from '../../lib/useLateCode';
 import { useApp, useCodeLost } from '../common/primitives';
 import type { PageCode } from '../../lib/usePageCode';
@@ -78,7 +78,7 @@ export function useSearch({
   );
   const tree = useMemo(
     () =>
-      threadTree(
+      threadGroups(
         named.slice(0, SPOTLIGHT_CAP),
         sessions.filter((s) => projectOf.has(s.project_id)),
       ),

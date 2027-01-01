@@ -197,10 +197,10 @@ const LOOKS = [
     'a Thread row is flat on the rail, unless its content is open in it: no shadow and no ring',
     false,
   ],
-  ['components/sidebar/threadRows.tsx', /<Rows cards\b/, 'a Thread and those it started are one card'],
+  ['components/sidebar/threadRows.tsx', /look: 'card',\s*folds: true/, 'the Threads of a named group lie in one card'],
   [
     'components/sidebar/threadRows.tsx',
-    /title: 'Pinned',[^}]*look: 'tray'/,
+    /\.\.\.\(pin && \{ icon: <Pin \/>, look: 'tray' \}\)/,
     'the pinned Threads lie in a tray of their own tone',
   ],
   [
@@ -255,9 +255,14 @@ const LOOKS = [
     'a small or tiny button takes a 44px press from a touch, each way',
   ],
   [
+    'index.css',
+    /@media \(width >= 481px\) \{\s+\[data-work\] [^{]*\[data-place='full'\] \{\s+& > \.nd-workspace-panel \{\s+inline-size: min\(440px, 100%\) !important;/,
+    'the work is a list: above a phone it never takes the whole window',
+  ],
+  [
     'components/UsageButton.tsx',
-    /<Button\s+onClick=\{openUsage\}\s+aria-current=\{usageOpen \? 'page' : undefined\}\s+size=\{rail \? 'sm' : 'xs'\}/,
-    'the Usage gauge marks the current page in the sidebar and rail',
+    /<Button\s+onClick=\{openUsage\}\s+aria-haspopup="dialog"\s+aria-expanded=\{open\}\s+size=\{rail \? 'sm' : 'xs'\}/,
+    'the Usage gauge opens its window from the sidebar and the rail',
   ],
   [
     'components/Sidebar.tsx',

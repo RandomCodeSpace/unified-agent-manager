@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { StrictMode } from 'react';
 import { beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { api, type HistoryPage, type Item } from '../../src/api';
 import { clearKept } from '../../src/lib/kept';
@@ -6,6 +7,9 @@ import { ACTIVE_BYTES, ACTIVE_ITEMS } from '../../src/lib/historyWindow';
 import { openAtTurn } from '../../src/lib/turnTarget';
 import { stepCalled } from './details';
 import { PIECE, layOut, rest, seen, viewOf } from './layout';
+import { Page } from '../../src/lib/page';
+import { initialState } from '../../src/state';
+import { createPageStore } from '../../src/state/pageStore';
 import { Reader, message } from './reader';
 import { composer, openTask } from './render';
 
@@ -104,7 +108,8 @@ test('a jump reads toward a newer message also after the reader scrolled back pa
   const more = { history_index: newest, outline: [...range(0, 1000), ...newest] };
   render(<Reader items={range(50, 100)} after="newer" more={more} />);
   await wheel('down');
-  await waitFor(() => expect(read).toHaveBeenCalledOnce());
+  // The page after it is read ahead.
+  await waitFor(() => expect(cursors(read)).toEqual(['newer', 'next']));
   press('Go to message');
   await waitFor(() => expect(lit).toEqual(['target']));
   expect(directions(read)).toEqual(['newer', 'newer']);
@@ -283,8 +288,13 @@ test('a failed forward read shows how to retry at the newer end even with no old
   expect(read.mock.calls[2][3]).toBe('newer');
 });
 
-/** Reads of older pages that wait for an answer, as over a slow network. */
+/** Reads of older pages that wait for an answer, as over a slow network. None is read ahead: that starts 300 ms after the opening, which a busy machine can reach inside a test that counts the reads. */
 function slowPages() {
+  const later = window.setTimeout.bind(window);
+  const timer = vi
+    .spyOn(window, 'setTimeout')
+    .mockImplementation((run, ms, ...rest) => (ms === 300 ? 0 : later(run, ms, ...rest)) as never);
+  onTestFinished(() => timer.mockRestore());
   const read = vi.spyOn(api, 'history').mockImplementation(() => new Promise(() => {}));
   onTestFinished(() => read.mockRestore());
   return read;
@@ -385,4 +395,126 @@ test('a prompt sent while scrolled up lands on the latest; a steer leaves the re
   await waitFor(() => expect(mock.received.filter((r) => r.route === 'prompt')).toHaveLength(2));
   expect(mock.received.filter((r) => r.route === 'prompt')[1].body.mode).toBe('steer');
   expect(seen()).toEqual(place);
+});
+
+/** The sign that an older page is on its way. */
+const waits = () => !!viewOf().querySelector('[data-side="older"] .nd-spinner');
+
+test('the page before the loaded ones is here before the reader goes up, and is not read again', async () => {
+  const read = pages(
+    { seq: 9, items: range(50, 100), before: 'second', after: '' },
+    { seq: 9, items: range(20, 50), before: 'third', after: '' },
+    { seq: 9, items: range(0, 20), before: '', after: '' },
+  );
+  render(<Reader items={filled(message('here'))} before="first" />);
+  await waitFor(() => expect(cursors(read)).toEqual(['first', 'second']));
+  await pause();
+  // It waits outside the conversation.
+  expect(viewOf().textContent).not.toContain('m99');
+  await wheel('up');
+  await waitFor(() => expect(cursors(read)).toEqual(['first', 'second', 'third']));
+  await pause();
+  expect(waits()).toBe(false);
+  expect(read).toHaveBeenCalledTimes(3);
+});
+
+test('a read that ends as the thread goes behind another view does not leave its loading sign for good', async () => {
+  const read = pages(new Promise<HistoryPage>(() => {}), { seq: 9, items: range(50, 100), before: '', after: '' });
+  const items = filled(message('here'));
+  const { rerender } = render(<Reader items={items} before="first" />);
+  await wheel('up');
+  await waitFor(() => expect(read).toHaveBeenCalledOnce());
+  expect(waits()).toBe(true);
+  rerender(<Reader items={items} before="first" active={false} />);
+  await waitFor(() => expect(read.mock.calls[0][2]?.aborted).toBe(true));
+  // The reader is still at the top: the page is read again, and this time it comes.
+  rerender(<Reader items={items} before="first" />);
+  await waitFor(() => expect(has('m99')).toBe(true));
+  expect(waits()).toBe(false);
+  expect(read).toHaveBeenCalledTimes(2);
+});
+
+test('pages that only add work to a folded line come along with the next one, so a scroll is never without an answer', async () => {
+  const step = (id: string): Item => ({ ...message(id), kind: 'tool', tool: { name: 'bash', status: 'completed' } });
+  const steps = (page: string) => Array.from({ length: 50 }, (_, i) => step(`${page}-${i}`));
+  const read = pages(
+    { seq: 9, items: steps('a'), before: 'second', after: '' },
+    { seq: 9, items: steps('b'), before: 'third', after: '' },
+    { seq: 9, items: range(50, 100), before: 'fourth', after: '' },
+  );
+  render(<Reader items={filled(message('here'))} before="first" />);
+  await wheel('up');
+  await waitFor(() => expect(has('m99')).toBe(true));
+  expect(cursors(read).slice(0, 3)).toEqual(['first', 'second', 'third']);
+  expect(screen.getByTestId('reader').dataset.historyBefore).toBe('fourth');
+});
+
+test('a short first page is filled also where React makes each effect two times, as in development', async () => {
+  const read = pages({ seq: 9, items: range(0, 100), before: '', after: '' });
+  read.mockResolvedValue({ seq: 9, items: range(0, 100), before: '', after: '' });
+  render(
+    <StrictMode>
+      <Reader items={[message('tail')]} before="first" />
+    </StrictMode>,
+  );
+  await waitFor(() => expect(has('m99')).toBe(true));
+  await pause();
+  expect(waits()).toBe(false);
+});
+
+test('a page that was read ahead is read again when an item outside the loaded ones changed after it', async () => {
+  const page: HistoryPage = { seq: 9, items: range(50, 100), before: '', after: '' };
+  const read = pages(page, { ...page, seq: 12 });
+  const store = createPageStore(initialState, { append: () => {}, set: () => {}, delete: () => {} });
+  render(
+    <Page value={{ ...store, now: () => ({ ...initialState, missedSeq: 11 }) }}>
+      <Reader items={filled(message('here'))} before="first" />
+    </Page>,
+  );
+  await waitFor(() => expect(read).toHaveBeenCalledOnce());
+  await pause();
+  await wheel('up');
+  await waitFor(() => expect(has('m99')).toBe(true));
+  expect(read).toHaveBeenCalledTimes(2);
+});
+
+test('no page is read a second time as the reader goes up', async () => {
+  const read = vi.spyOn(api, 'history').mockImplementation(async (_task, before) => {
+    const page = Number(before.slice(1));
+    return { seq: 9, items: range(page * 50, page * 50 + 50), before: page ? `p${page - 1}` : '', after: '' };
+  });
+  onTestFinished(() => read.mockRestore());
+  render(<Reader items={filled(message('here'))} before="p9" />);
+  for (let n = 0; n < 40 && !has('m0'); n++) {
+    await wheel('up');
+    await pause(60);
+  }
+  await waitFor(() => expect(has('m0')).toBe(true));
+  const all = read.mock.calls.map((call) => `${call[3]} ${call[1]}`);
+  expect(all).toEqual([...new Set(all)]);
+});
+
+test('a read ahead that takes too long is given up once, without another request', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  onTestFinished(() => void vi.useRealTimers());
+  const read = vi
+    .spyOn(api, 'history')
+    .mockImplementation(
+      (_task, _before, signal) =>
+        new Promise((_, reject) => signal?.addEventListener('abort', () => reject(new Error('aborted')))),
+    );
+  onTestFinished(() => read.mockRestore());
+  render(<Reader items={filled(message('here'))} before="first" />);
+  // It starts on its own, then the reader waits for it.
+  await act(() => vi.advanceTimersByTimeAsync(400));
+  expect(read).toHaveBeenCalledOnce();
+  fireEvent.wheel(viewOf(), { deltaY: -100 });
+  viewOf().scrollTop = 0;
+  fireEvent.scroll(viewOf());
+  await act(() => vi.advanceTimersByTimeAsync(300));
+  expect(waits()).toBe(true);
+  await act(() => vi.advanceTimersByTimeAsync(10_000));
+  expect(waits()).toBe(false);
+  expect(screen.getAllByText(/took too long/).length).toBeGreaterThan(0);
+  expect(read).toHaveBeenCalledOnce();
 });

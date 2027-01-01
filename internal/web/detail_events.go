@@ -75,6 +75,10 @@ type initialDetailFrame struct {
 }
 
 func cloneBody(it agentapi.Item) agentapi.Item {
+	if it.SubagentMessage != nil {
+		from := *it.SubagentMessage
+		it.SubagentMessage = &from
+	}
 	if it.Completion != nil {
 		c := *it.Completion
 		if c.Blocker != nil {
@@ -243,6 +247,9 @@ func compactItemBytes(it compactItem) int {
 	}
 	if e := it.SubagentEnd; e != nil {
 		size += field("subagent_end", 64+str("id", e.ID, false)+str("name", e.Name, true)+field("failed", 4))
+	}
+	if from := it.SubagentMessage; from != nil {
+		size += field("subagent_message", 64+str("id", from.ID, false)+field("thread", 4))
 	}
 	if c := it.Completion; c != nil {
 		completion := 64 + str("decision", string(c.Decision), false) + str("user_item_id", c.UserItemID, true) + str("summary", c.Summary, true) + str("reason", c.Reason, true)

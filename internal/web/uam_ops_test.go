@@ -91,6 +91,63 @@ func TestUAMReadProjectScope(t *testing.T) {
 	}
 }
 
+func TestUAMPeersAndLaunchPermissions(t *testing.T) {
+	t.Parallel()
+	m, prov, _ := newTestManager(t)
+	caller, conv := createSession(t, m, prov)
+	other, _ := createSession(t, m, prov)
+	tagAll(m)
+	setModeOf(m, other.ID, store.ModeSafe, false)
+	_, err := m.UpdateSettings(SettingsPatch{AllowAllLaunch: new(true)})
+	noErr(t, err)
+	check := func(wantPeer, launch bool) {
+		t.Helper()
+		var page uamTestPage
+		uamReadJSON(t, conv, `{"op":"peers"}`, &page)
+		if wantPeer {
+			if len(page.Rows) != 1 || page.Rows[0]["id"] != other.ID || page.Rows[0]["project"] != other.ProjectID {
+				t.Fatalf("peers = %+v", page)
+			}
+		} else if len(page.Rows) != 0 {
+			t.Fatalf("unexpected peers = %+v", page)
+		}
+		var sense map[string]any
+		uamReadJSON(t, conv, `{"op":"sense"}`, &sense)
+		if sense["thread_messages"] != true || sense["allow_all_launch"] != launch {
+			t.Fatalf("messaging = %v, launch = %v", sense["thread_messages"], sense["allow_all_launch"])
+		}
+	}
+	// The tag names the peers, whatever the permissions and the Projects are.
+	setModeOf(m, caller.ID, store.ModeSafe, false)
+	check(true, false)
+	setModeOf(m, other.ID, store.ModeYolo, false)
+	check(true, false)
+	setModeOf(m, caller.ID, store.ModeYolo, true)
+	check(true, false)
+	untag(m, caller.ID)
+	check(false, false)
+	tagAll(m)
+	setModeOf(m, caller.ID, store.ModeYolo, false)
+	check(true, true)
+	setSession(m, caller.ID, func(s *webSession) { s.origin.spawnedBy = "parent" })
+	check(true, true) // a started Thread too
+	setSession(m, caller.ID, func(s *webSession) { s.origin.spawnedBy = ""; s.budget.limit.Credits = 10 })
+	setSession(m, other.ID, func(s *webSession) { s.budget.limit.Reached = true })
+	check(false, false)
+	setSession(m, other.ID, func(s *webSession) { s.budget.limit.Reached = false; s.stage = StageSettled })
+	check(false, false)
+
+	call := agentapi.HostToolCall{TaskID: caller.ID, Name: uamToolName, AgentID: "sub", Arguments: json.RawMessage(`{"op":"peers"}`)}
+	if r := conv.Request().CallTool(t.Context(), call); !r.Failed || !strings.Contains(r.Text, "subagent") {
+		t.Fatalf("subagent peers = %+v", r)
+	}
+	_, err = m.UpdateSettings(SettingsPatch{ThreadMessages: new(false)})
+	noErr(t, err)
+	if r := uamReadCall(t, conv, `{"op":"peers"}`); !r.Failed || !strings.Contains(r.Text, whyMessagesOff) {
+		t.Fatalf("disabled peers = %+v", r)
+	}
+}
+
 func TestUAMOperationContract(t *testing.T) {
 	t.Parallel()
 	m, prov, _ := newTestManager(t)

@@ -5,6 +5,7 @@ import type {
   Command,
   Fusion,
   Interaction,
+  RememberedSecret,
   Item,
   Meta,
   PreviousSession,
@@ -47,6 +48,8 @@ export interface MockState {
   projects: Project[];
   settings: Settings;
   tasks: MockTask[];
+  /** The passwords and tokens that UAM remembers, without the values. */
+  secrets: RememberedSecret[];
   changes: Record<string, MockChange[]>;
   /** What every open Task lists for `/`. */
   commands: Command[];
@@ -241,11 +244,29 @@ export function secretTask(dir: string, kind: string): MockTask {
     token: {
       title: 'Secret for NPM_TOKEN',
       text: 'The publish step needs an npm token with write access to @acme/ui.',
-      secret: { name: 'NPM_TOKEN', command: 'npm publish --access public', cwd: dir, input: 'secret' },
+      secret: {
+        name: 'NPM_TOKEN',
+        credential: 'npm @acme',
+        command: 'npm publish --access public',
+        cwd: dir,
+        input: 'secret',
+      },
+    },
+    saved: {
+      title: 'Secret for NPM_TOKEN',
+      text: 'The publish step needs an npm token with write access to @acme/ui.',
+      secret: {
+        name: 'NPM_TOKEN',
+        credential: 'npm @acme',
+        command: 'npm publish --access public',
+        cwd: dir,
+        input: 'secret',
+        saved: { id: 'saved-1', until: ago(-21 * 60) },
+      },
     },
     git: {
       title: 'Password for git',
-      text: "Password for 'https://amit@git.example.org':",
+      text: "Password for 'https://dev@git.example.org':",
       secret: { program: 'git', command: 'git push origin fix/session-timeout', cwd: dir, input: 'secret' },
     },
     host: {
@@ -1683,6 +1704,7 @@ The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the 
     }),
     task({
       id: 't3',
+      thread_group: { id: 't3' },
       project_id: 'p1',
       workdir: p('p1'),
       model: 'auto',
@@ -1799,6 +1821,7 @@ The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the 
     }),
     task({
       id: 't4',
+      thread_group: { id: 't3' },
       project_id: 'p1',
       workdir: p('p1'),
       model: 'gpt-5-mini',
@@ -3630,6 +3653,15 @@ The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the 
     meta,
     projects,
     previous,
+    secrets: [
+      { id: 'saved-1', name: 'npm @acme', project_id: 'p1', until: ago(-21 * 60), quiet_until: ago(-40) },
+      {
+        id: 'saved-2',
+        name: "git: Password for 'https://dev@git.example.org'",
+        project_id: 'p2',
+        until: ago(-3 * 60),
+      },
+    ],
     settings: {
       send_default: 'steer',
       allow_all_launch: true,

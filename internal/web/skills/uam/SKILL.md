@@ -27,6 +27,8 @@ Read the relevant files relative to this skill with the file viewer.
 
 Call `uam_browser` before you use a browser. It names the browser to use and its command.
 
+Use `write_agent` to guide a subagent. Subagents can send their main agent an update with `uam_report`.
+
 A steer changes the current turn. Queued messages wait for the next one.
 When a paste or attachment arrives as a path, read the relevant parts.
 Use the skills the owner selected.

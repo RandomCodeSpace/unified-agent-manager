@@ -77,6 +77,49 @@ describe('an elicitation form', () => {
     await waitFor(() => expect(sent()).toEqual([{ cancel: true }]));
   });
 
+  test('a batch waits for every required answer, including after a double click, Enter and a cleared edit', async () => {
+    const { sent, user } = await openAsk({
+      ...form,
+      title: 'Question from Copilot',
+      elicitation: { mode: 'form' },
+      questions: [
+        {
+          text: 'Target',
+          custom: true,
+          choices: ['Test', 'Prod'],
+          field: { name: 'a_target', type: 'string', required: true },
+        },
+        { text: 'Count', custom: true, field: { name: 'b_count', type: 'integer', required: true, minimum: 1 } },
+        {
+          text: 'Region',
+          custom: true,
+          field: { name: 'c_region', type: 'string', required: true, default: ['west'] },
+        },
+        { text: 'Notes', custom: true, field: { name: 'd_notes', type: 'string' } },
+      ],
+    });
+    const count = ask().getByRole('textbox', { name: /^Count/ });
+    expect(answer().getAttribute('aria-disabled')).toBe('true');
+    expect(ask().getByText('1 of 4 answered')).toBeTruthy();
+    await user.dblClick(ask().getByRole('radio', { name: 'Test' }));
+    await user.type(count, '  {Enter}');
+    expect(answer().getAttribute('aria-disabled')).toBe('true');
+    await user.type(count, '0{Enter}');
+    expect(ask().getByText('2 of 4 answered')).toBeTruthy();
+    expect(count.getAttribute('aria-invalid')).toBe('true');
+    expect(answer().getAttribute('aria-disabled')).toBe('true');
+    await user.click(answer());
+    expect(sent()).toEqual([]);
+    await user.clear(count);
+    await user.type(count, '2');
+    expect(answer().getAttribute('aria-disabled')).toBeNull();
+    await user.clear(count);
+    expect(answer().getAttribute('aria-disabled')).toBe('true');
+    await user.type(count, '3');
+    await user.click(answer());
+    await waitFor(() => expect(sent()).toEqual([{ answers: [['Test'], ['3'], ['west'], []] }]));
+  });
+
   test('a required field gates Answer and is named by a press on it; an optional one goes empty', async () => {
     const { sent, user } = await openAsk(form);
     expect(ask().getAllByText('Name the release').length).toBeGreaterThan(0);

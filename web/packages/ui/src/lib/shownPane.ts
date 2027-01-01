@@ -57,13 +57,12 @@ function shownPane(
   const asks = selected?.state === 'awaiting_answer';
   const own = shown?.id === state.selectedId && (!asks || shown?.state === 'awaiting_answer');
   const draftProject = newTask ? state.projects.find((p) => p.id === newTask.projectId) : undefined;
-  const settings = openPage === 'settings';
   const ofProject = openPage === 'routines' || openPage === 'project';
   // A removed Project, or a `#routines=` link to none, lands on the usual view.
   const projectKnown =
     openProject === (openPage === 'routines' ? ALL_ROUTINES : ADD_PROJECT) ||
     state.projects.some((p) => p.id === openProject);
-  const pageReady = openPage === 'usage' || (ofProject && state.loaded && projectKnown);
+  const pageReady = ofProject && state.loaded && projectKnown;
 
   let kind: PaneKind = 'home';
   if (mismatched) kind = 'blocked';
@@ -73,15 +72,23 @@ function shownPane(
   else if (codeFailed && (state.selectedId || draftProject)) kind = 'failed';
   // The Task's detail, its code or the first snapshot is on its way: a skeleton, never the placeholder that says there is nothing.
   else if (state.selectedId || draftProject || !state.loaded) kind = 'loading';
-  // Settings, or Routines, Usage or the page of a Project unless the block stands, lie over the pane.
-  const under = settings || (pageReady && !mismatched);
+  // Routines or the page of a Project lies over the pane, unless the block stands. Settings is a window: what is behind it stays in sight.
+  const under = pageReady && !mismatched;
   /** Home, also while the threads are on their way, and for a thread that is gone. */
   const home =
     !under && !draftProject && (kind === 'gone' || (!state.selectedId && (kind === 'home' || kind === 'loading')));
   const covered = under || searchOpen;
   /** A Thread, with nothing over it. */
   const threadOpen = kind === 'thread' && !covered;
-  const early = selected && !covered && !newTask && !mismatched && !asks && !(threadOpen && own) && !readOnly(selected);
+  const early =
+    selected &&
+    !covered &&
+    openPage !== 'settings' &&
+    !newTask &&
+    !mismatched &&
+    !asks &&
+    !(threadOpen && own) &&
+    !readOnly(selected);
   return {
     kind,
     shown,
@@ -90,15 +97,13 @@ function shownPane(
     draftProject,
     /** The Project of the open page is gone. */
     pageLost: ofProject && state.loaded && !projectKnown,
-    /** Routines, Usage or the page of a Project lies over the pane. */
-    pageShown: under && !settings,
-    /** Settings or another page lies over the pane. */
+    /** Routines or the page of a Project lies over the pane. */
     under,
     covered,
     home,
     /** The list of threads has the full width of the page: on Home, and for a search. */
     listShown: home || searchOpen,
-    /** The pane waits on the stream. Settings, routines, the page of a Project and a new Task do not; Home has its own words for it. */
+    /** The pane waits on the stream. Routines, the page of a Project and a new Task do not; Home has its own words for it. */
     streamed: kind === 'thread' && !covered && !newTask,
     threadOpen,
     /** The selected Thread while it has no message box on the screen: what is typed for it goes to its draft. */

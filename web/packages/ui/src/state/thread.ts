@@ -45,7 +45,7 @@ export function threadSelected(state: State, action: ActionOf<'select'>): State 
     agentSteps: cached ? (kept?.agentSteps ?? NOTHING) : state.agentSteps,
     historyRequest: null,
     historyItemSeq: {},
-    itemSeq: -1,
+    missedSeq: -1,
   };
 }
 
@@ -76,7 +76,7 @@ export function threadArrived(state: State, action: ActionOf<'thread'>): State {
     ...(back ? {} : newRecord(state)),
     historyRequest: null,
     historyItemSeq: {},
-    itemSeq: -1,
+    missedSeq: -1,
     connection: 'connected',
     agents: NOTHING,
     agentSteps: back ? stillTrue(state, back) : NOTHING,
@@ -102,7 +102,7 @@ export function detailLoaded(state: State, action: ActionOf<'detail_loaded'>): S
     agentSteps: NOTHING,
     historyRequest: null,
     historyItemSeq: {},
-    itemSeq: -1,
+    missedSeq: -1,
   };
 }
 
@@ -129,7 +129,7 @@ export function historyFrame(state: State, detail: SessionDetail, d: Frame<'hist
     agentSteps: NOTHING,
     historyRequest: null,
     historyItemSeq: {},
-    itemSeq: -1,
+    missedSeq: -1,
   };
 }
 

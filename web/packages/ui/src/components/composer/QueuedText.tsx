@@ -1,9 +1,11 @@
 import { Fragment } from 'react';
 import { uamMentions } from '../../lib/markdown';
+import { readTags } from '../../lib/threadTags';
 import { Uam } from '../ui/uam';
 
 /** A queued draft is still Markdown source, including literal code and links. */
-export function QueuedText({ text }: Readonly<{ text: string }>) {
+export function QueuedText({ text: message }: Readonly<{ text: string }>) {
+  const { text } = readTags(message);
   const names = uamMentions(text);
   const ends = names.map((name) => name.index + name.text.length);
   return (

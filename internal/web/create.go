@@ -3,6 +3,7 @@ package web
 import (
 	"cmp"
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"net/http"
@@ -23,11 +24,10 @@ type threadOrigin struct {
 	// createRequest is the ID of the request that created it: the same
 	// request again finds this Thread.
 	createRequest string
-	// spawnedBy is the Task whose uam_create_task call created this one. Such
-	// a Task does not get the tool itself.
+	// spawnedBy is the Task whose uam_create_task call created this one.
 	spawnedBy string
 	// routineID is the routine whose run created this Task. Such a Task does
-	// not get uam_create_task either.
+	// not get uam_create_task.
 	routineID string
 	// autoInvestigation is set when uam started it for a failed pipeline
 	// without the owner (gitlab_monitor.go).
@@ -439,10 +439,6 @@ func (m *Manager) registerNewThread(n *newThread) error {
 		CreatedAt: s.createdAt, LastSeenAt: s.createdAt, Status: store.StatusActive, Surface: store.SurfaceWeb,
 		ProviderSessionID: n.conv.ID(), Web: &store.WebState{Turn: StateIdle, UpdatedAt: s.createdAt, ProjectID: req.ProjectID, Issue: n.issue, Model: req.Model, Effort: req.Effort, ContextSize: req.ContextSize, Agent: req.Agent, OutputStyle: s.style, Skills: s.skills.choice, CreateRequest: s.origin.createRequest, SpawnedBy: req.spawnedBy, ModeInherited: s.modeChange.inherited, WakeCreator: req.wakeCreator, RoutineID: req.routineID, AutoInvestigation: req.autoInvestigation, RerunOf: req.rerunOf, NativeChanges: s.files.native, Place: s.folder.clonedPlace(), Budget: budgetRecord(s.budget.limit), StartAfter: s.limit.startAfter},
 	}
-	check := req.gitlabRegister
-	if req.spawnedBy != "" {
-		check = func(cfg *store.Config) error { return spawnRoom(cfg, rec) }
-	}
 	// Once listed, the Thread can be stopped: the owner's Stop from here on
 	// is newer than this launch, and holds what it has yet to send.
 	n.stopMark = m.stopMarkOf(s)
@@ -451,8 +447,8 @@ func (m *Manager) registerNewThread(n *newThread) error {
 		if !slices.Equal(n.projectDirs, cfg.WebProjects[s.projectID].Directories) {
 			return newError(http.StatusConflict, "project directory access changed while starting the thread, try again")
 		}
-		if check != nil {
-			return check(cfg)
+		if req.gitlabRegister != nil {
+			return req.gitlabRegister(cfg)
 		}
 		return nil
 	})
@@ -489,6 +485,18 @@ func (m *Manager) register(s *webSession, conv agentapi.Conversation, rec store.
 	defer m.registerMu.Unlock()
 	m.mu.Lock()
 	projectGone := m.projects[s.projectID] == nil
+	source := groupSource(s.origin.spawnedBy, s.origin.fork)
+	if source != "" {
+		if parent := m.sessions[source]; parent != nil && parent.group.ID != "" {
+			rec.Web.ThreadGroup = parent.group
+		} else {
+			rec.Web.ThreadGroup = store.WebThreadGroup{ID: source, Name: groupTopic(parent)}
+			if len(m.groupLocked(source)) > 0 {
+				// The owner took the source out of the group that has its ID.
+				rec.Web.ThreadGroup.ID = rand.Text()
+			}
+		}
+	}
 	m.mu.Unlock()
 	if projectGone {
 		return newError(http.StatusConflict, "the project was removed")
@@ -518,6 +526,10 @@ func (m *Manager) register(s *webSession, conv agentapi.Conversation, rec store.
 	s.persisted = persistKey{turn: rec.Web.Turn, name: rec.Name, convID: rec.ProviderSessionID, projectID: s.projectID, model: s.model, effort: s.effort, contextSize: s.contextSize, agent: s.agent, style: s.style, skills: skillsKey(s.skills.choice), title: rec.Web.Title, mode: s.mode}
 	if rec.Web.Place != nil {
 		s.persisted.place = *rec.Web.Place
+	}
+	s.group = rec.Web.ThreadGroup
+	if parent := m.sessions[source]; parent != nil {
+		m.setGroupLocked(parent, s.group)
 	}
 	m.sessions[s.id] = s
 	if parent := m.sessions[s.origin.spawnedBy]; parent != nil {

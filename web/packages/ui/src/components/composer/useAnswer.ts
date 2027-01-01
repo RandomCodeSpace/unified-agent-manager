@@ -20,7 +20,7 @@ export function useAnswer({
   task: { session, asking, answering },
   picks: { askedNow, staged, ownText, formPicks },
   kept,
-  box: { form },
+  box: { form, text },
   attachments: { answerImages, attachmentIds },
   settings: { mode, autopilot },
   request: { busy, setBusy, setError, setNotice, giveFocusBack },
@@ -35,7 +35,7 @@ export function useAnswer({
   settings: NextSettings;
   request: ComposerRequest;
   confirmRisk: (run: () => void) => void;
-  clearBuffer: () => void;
+  clearBuffer: (left?: string) => void;
 }) {
   const api = useApi();
   const id = asking?.interaction.id ?? null;
@@ -76,12 +76,18 @@ export function useAnswer({
   const secretId = secret ? id! : '';
   const [typedSecret, setTypedSecret] = useState({ id: '', value: '' });
   if (typedSecret.id !== secretId) setTypedSecret({ id: secretId, value: '' });
+  /** What UAM does with the value after this command; each request starts without it. */
+  const [memory, setMemory] = useState({ id: '', keep: false, quiet: 0 });
+  const remember = memory.id === secretId ? memory : { id: secretId, keep: false, quiet: 0 };
+  /** The value that UAM remembers goes, as long as nothing else is typed. */
+  const saved = !!secret?.saved && !(typedSecret.id === secretId && typedSecret.value);
   // A thread that stays ready behind another keeps no password.
   useLeave(() => typedSecret.value && setTypedSecret({ id: '', value: '' }));
   const secretValue =
     !secret || typedSecret.id !== secretId ? '' : secret.input === 'confirm' ? 'yes' : typedSecret.value;
 
   const hasImages = !!answerImages && attachmentIds.length > 0;
+  const imagesOnly = hasImages && !ownText && !staged.length;
   const answers = answering?.kind === 'question' && !secret ? formAnswers(answering.questions, formPicks) : null;
   /** Nothing is picked or typed that would answer it. */
   const empty = !answering
@@ -89,8 +95,8 @@ export function useAnswer({
     : answering.kind === 'plan'
       ? !(ownText || (!answering.plan.truncated && answering.plan.actions?.some((a) => staged.includes(a))))
       : secret
-        ? !secretValue
-        : !answers && !hasImages;
+        ? !secretValue && !saved
+        : !answers && !imagesOnly;
   // A press on Answer while a field of a form is empty that must not be: each of them says so.
   const [tried, setTried] = useState<string | null>(null);
 
@@ -123,33 +129,53 @@ export function useAnswer({
       form.current?.querySelector<HTMLElement>(`[data-field="${missing}"] :is(input, textarea, select)`)?.focus();
       return;
     }
-    const given = answers ?? (hasImages ? [[]] : undefined);
+    const given = answers ?? (imagesOnly ? [[]] : undefined);
     const answer: Answer =
       answering.kind === 'plan'
         ? {
             plan: ownText ? { feedback: ownText } : { action: answering.plan.actions?.find((a) => staged.includes(a)) },
           }
         : secret
-          ? { answers: [[secretValue]] }
+          ? secretAnswer()
           : {
               answers: given,
               ...(interaction.options?.length && { decision: decision ?? interaction.options[0].id }),
               ...(hasImages && { attachments: attachmentIds }),
             };
-    if (!answer.plan && !answer.answers) return;
+    if (!answer.plan && !answer.answers && !answer.saved) return;
     // A plan approved into autopilot on an Allow all Thread lands on the riskiest pair: confirmed first, as every other way in.
     if (!confirmed && answer.plan?.action && autopilotAction(answer.plan.action) && mode === 'yolo' && !autopilot) {
       confirmRisk(() => void send(cannotSubmit, true));
       return;
     }
     giveFocusBack();
-    await respond('answer', answer, (answered) => {
-      if (!answer.plan && !secret) rememberFormAnswers(session.id, interaction, answer.answers);
-      // If the stream settled first, the disabled composer holds either the restored draft or the submitted answer.
-      const asked = askedNow();
-      if (asked === interaction.id || (asked === null && !kept.hasParkedDraft)) clearBuffer();
-      answering.onAnswered(answered);
-    });
+    await respond('answer', answer, taken(answer));
+  }
+
+  function secretAnswer(): Answer {
+    const quiet = remember.quiet ? { quiet_minutes: remember.quiet } : {};
+    if (saved) return { saved: true, ...(remember.quiet && { keep: quiet }) };
+    return { answers: [[secretValue]], ...(remember.keep && { keep: quiet }) };
+  }
+
+  /** What follows an answer that the service has. `left`: a text in the field that was not sent, which stays there. */
+  const taken = (answer: Answer, left?: string) => (answered: Interaction) => {
+    if (!answering) return;
+    const { interaction } = answering;
+    if (!answer.plan && !secret) rememberFormAnswers(session.id, interaction, answer.answers);
+    // If the stream settled first, the disabled composer holds either the restored draft or the submitted answer.
+    const asked = askedNow();
+    if (asked === interaction.id || (asked === null && !kept.hasParkedDraft)) clearBuffer(left);
+    answering.onAnswered(answered);
+  };
+
+  /** A press on a choice of the one question answers with it. */
+  async function choose(choice: string) {
+    if (!answering || busy || inFlight.current) return;
+    const answer: Answer = { answers: [[choice]], ...(hasImages && { attachments: attachmentIds }) };
+    // The pressed button goes with the question; a touch screen keeps its keyboard down.
+    giveFocusBack(!window.matchMedia(COARSE).matches);
+    await respond(`answer ${choice}`, answer, taken(answer, text));
   }
 
   /**
@@ -170,10 +196,13 @@ export function useAnswer({
     secret,
     typedSecret: typedSecret.value,
     setSecret: (value: string) => setTypedSecret({ id: secretId, value }),
+    remember,
+    setRemember: (next: Partial<{ keep: boolean; quiet: number }>) => setMemory({ ...remember, ...next }),
     empty,
     /** Each empty field that must have an answer says so. */
     tried: !!id && tried === id,
     send,
+    choose,
     press,
     decline: (how: 'decline' | 'cancel' = 'decline') =>
       press(how, how === 'cancel' ? { cancel: true } : { reject: true }),

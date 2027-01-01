@@ -52,6 +52,78 @@ const title = () => screen.getByRole('heading', { level: 1 }).textContent;
 const only = async (user: User, name: RegExp) =>
   user.click(within(screen.getByRole('group', { name: 'Show only' })).getByRole('button', { name }));
 
+/** The part right of the list: the threads of one of its parts. */
+const news = (part: string) => within(screen.getByRole('region', { name: part }));
+const newsNames = (part: string) =>
+  news(part)
+    .getAllByRole('listitem')
+    .map((item) => item.querySelector('button')!.textContent);
+
+describe('The news beside the list', () => {
+  test('say what needs you, what works and what ended, each once, with its words', async () => {
+    seedUnread();
+    const replies = vi.spyOn(api, 'lastReplies');
+    renderApp();
+    await sidebar();
+    await waitFor(() => expect(news('Needs you').getByRole('button', { name: 'Allow once' })).toBeTruthy());
+    expect(newsNames('Needs you')).toHaveLength(9);
+    expect(newsNames('Working')).toHaveLength(4);
+    expect(news('Working').getByText('3 of 8')).toBeTruthy();
+    const ended = newsNames('Finished since you left');
+    expect(ended).toContain('Sign the release archives');
+    // What a thread said last comes from the service, for these threads alone.
+    await waitFor(() => expect(replies).toHaveBeenCalled());
+    expect(replies.mock.calls[0][0].length).toBeLessThanOrEqual(20);
+    const all = [...newsNames('Needs you'), ...newsNames('Working'), ...ended, ...newsNames('Before that')];
+    expect(new Set(all).size).toBe(all.length);
+  });
+
+  test('an answer goes to the request, and its words stay until the pointer leaves', async () => {
+    const respond = vi.spyOn(api, 'respond');
+    const { user } = renderApp();
+    await sidebar();
+    await waitFor(() => expect(news('Needs you').getAllByRole('button', { name: 'Allow once' })).not.toHaveLength(0));
+    const allow = news('Needs you').getAllByRole('button', { name: 'Allow once' })[0];
+    const item = allow.closest('li')!;
+    await readIt();
+    await user.click(allow);
+    await waitFor(() => expect(item.textContent).toContain('Allowed once'));
+    expect(respond).toHaveBeenCalledTimes(1);
+    expect(item.isConnected).toBe(true);
+    fireEvent.pointerOut(item, { pointerType: 'mouse', relatedTarget: document.body });
+    await waitFor(() => expect(item.isConnected).toBe(false));
+    expect(window.location.hash).toBe('');
+  });
+
+  test('a press opens the thread, Settle puts it away, and the field opens a new thread', async () => {
+    const stage = vi.spyOn(api, 'stage');
+    const { user } = renderApp();
+    await sidebar();
+    // One of a clean Project: unsaved work would ask first.
+    const done = news('News')
+      .getAllByRole('button', { name: /^(Draft release notes|Bump dependencies)/ })[0]
+      .closest('li')!;
+    await user.click(within(done).getByRole('button', { name: 'Settle' }));
+    expect(stage.mock.calls[0][1]).toBe('settle');
+    const write = () => screen.getByRole('button', { name: /^Write a new thread/ });
+    await waitFor(() => expect(off(write())).toBe(false));
+    await user.click(write());
+    expect(await screen.findByRole('textbox', { name: 'Message' })).toBeTruthy();
+    expect(newThreadIn()).not.toBeNull();
+    await openHome(user);
+    await user.click(news('Working').getAllByRole('button')[0]);
+    await waitFor(() => expect(window.location.hash).toMatch(/^#task=/));
+  });
+
+  test('a search takes their place', async () => {
+    const { user } = renderApp();
+    await sidebar();
+    expect(screen.getByRole('region', { name: 'Needs you' })).toBeTruthy();
+    await user.type(screen.getByRole('searchbox', { name: 'Search threads' }), 'dot');
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Needs you' })).toBeNull());
+  });
+});
+
 describe('Home', () => {
   test('stays ready behind a thread, as the list beside it does behind Home: both have one place, and the search starts at its top', async () => {
     const { user } = renderApp('#task=t10');
@@ -99,6 +171,12 @@ describe('Home', () => {
     expect(window.location.hash).toBe('');
     expect(title()).toBe('All threads 20');
     expect(ids()).toEqual(beside);
+  });
+
+  test('on a phone each row has its reason and what can be done', async () => {
+    wide(390);
+    renderApp();
+    await sidebar();
     // What cannot be taken back is not one press away in a list.
     await waitFor(() => expect(buttons('t6')).toEqual(['Review']));
     // Permission: what it does, each risk of it, and the command.
@@ -112,29 +190,21 @@ describe('Home', () => {
       'pnpm (Recommended), npm, yarn',
     ]);
     expect(buttons('t17')).toEqual(['Answer']);
-    // Work: the step and the bar of the todos; the changes at the end.
-    expect(lines('t1')[0]).toMatch(/^Running tests go test/);
-    expect(row('t1').textContent).toContain('+17 −1');
+    // Work: the step and the bar of the todos.
+    expect(row('t1').textContent).toContain('Running tests go test');
     expect(inRow('t8').getAllByText('3 of 8')).not.toHaveLength(0);
     // Failed, and interrupted.
     expect(lines('t4')).toEqual(['Provider error Provider process exited (code 1)']);
     expect(buttons('t4')).toEqual(['Try again']);
     expect(buttons('t5')).toEqual(['Continue']);
-    // At rest: how it ended, without a button.
-    expect(lines('t21')[0]).toMatch(/^The release job signs every archive now/);
     expect(buttons('t21')).toEqual([]);
   });
 
-  test('a plan, a budget and a merge request say so in their rows', async () => {
+  test('on a phone a plan and a reached budget say so in their rows', async () => {
+    wide(390);
     seedWith((state) => {
       Object.assign(find(state, 't17'), {
         interactions: [{ ...find(state, 't17').interactions[0], id: 'plan', kind: 'plan_review', title: 'Plan ready' }],
-      });
-      Object.assign(find(state, 't21'), { outcome: undefined, budget: { credits: 25_000, spent: 12_345 } });
-      Object.assign(find(state, 't-chart'), {
-        outcome: 'Fixed the replay; 3 files changed; tests fail',
-        diff: { files: 4, additions: 42, deletions: 11 },
-        merge_request: { iid: 12, state: 'merged' },
       });
       Object.assign(find(state, 't10'), { state: 'completed', budget: { credits: 20, spent: 20.4, reached: true } });
     });
@@ -142,13 +212,12 @@ describe('Home', () => {
     await sidebar();
     await waitFor(() => expect(buttons('t17')).toEqual(['Review']));
     expect(lines('t17')[0]).toBe('Plan ready');
-    expect(lines('t21').at(-1)).toBe('Budget: 12.3K of 25K AI credits');
-    expect(lines('t-chart')).toEqual(['Fixed the replay; tests fail', '!12 merged']);
-    expect(row('t-chart').textContent).toContain('+42 −11 4 files');
-    expect(lines('t10')[0]).toMatch(/^Budget reached/);
+    expect(row('t10').textContent).toMatch(/budget reached/i);
+    expect(row('t-chart').textContent).toContain('unified-agent-manager');
   });
 
-  test('an answer goes to the request, its words stand in the place of the buttons, and the row stays until the pointer leaves', async () => {
+  test('on a phone an answer goes to the request, its words stand in the place of the buttons, and the row stays until the pointer leaves', async () => {
+    wide(390);
     const respond = vi.spyOn(api, 'respond');
     const { user } = renderApp();
     await sidebar();
@@ -171,7 +240,8 @@ describe('Home', () => {
     expect(window.location.hash).toBe('');
   });
 
-  test('after the last answer the other threads come back when the pointer leaves', async () => {
+  test('on a phone after the last answer the other threads come back when the pointer leaves', async () => {
+    wide(390);
     seedWith((state) => {
       state.tasks = state.tasks.filter((t) => ['t1', 't14'].includes(t.id));
     });
@@ -192,7 +262,8 @@ describe('Home', () => {
     expect(title()).toMatch(/^All threads/);
   });
 
-  test('an answer that was given elsewhere says so, and the buttons are gone with the request', async () => {
+  test('on a phone an answer that was given elsewhere says so, and the buttons are gone with the request', async () => {
+    wide(390);
     vi.spyOn(api, 'respond').mockRejectedValue(new ApiError(409, 'answered'));
     const { user } = renderApp();
     await sidebar();
@@ -201,7 +272,8 @@ describe('Home', () => {
     expect(buttons('t14')).toEqual(['Deny', 'Allow once']);
   });
 
-  test('a harmless request has a blue Allow once; one that the row cannot show whole has only Review, which opens it', async () => {
+  test('on a phone a harmless request has a blue Allow once; one that the row cannot show whole has only Review, which opens it', async () => {
+    wide(390);
     seedWith((state) => {
       const ask = (id: string, detail: string) =>
         Object.assign(
@@ -222,24 +294,24 @@ describe('Home', () => {
     await waitFor(() => expect(document.querySelector('[data-request]')).not.toBeNull());
   });
 
-  test.each([1440, 390])('a row in a card shows no command, so it has only Review, %i px wide', async (width) => {
-    wide(width);
+  test('on a phone a grouped thread keeps the command and its own actions', async () => {
+    wide(390);
     seedWith((state) => {
-      Object.assign(find(state, 't14'), { spawned_by: 't8' });
+      find(state, 't8').thread_group = { id: 't8' };
+      Object.assign(find(state, 't14'), { spawned_by: 't8', thread_group: { id: 't8' } });
       Object.assign(
         find(state, 't14').interactions.find((i) => i.state === 'pending')!,
         { detail: 'npm test' },
       );
     });
-    const { user } = renderApp();
+    renderApp();
     await sidebar();
-    expect(row('t14').hasAttribute('data-child')).toBe(true);
-    await waitFor(() => expect(buttons('t14')).toEqual(['Review']));
-    await user.click(inRow('t14').getByRole('button', { name: /^Review: / }));
-    await waitFor(() => expect(window.location.hash).toBe('#task=t14'));
+    expect(row('t14').hasAttribute('data-child')).toBe(false);
+    await waitFor(() => expect(buttons('t14')).toContain('Allow once'));
   });
 
-  test('a press on its way answers no request that just came', async () => {
+  test('on a phone a press on its way answers no request that just came', async () => {
+    wide(390);
     const respond = vi.spyOn(api, 'respond');
     const state = seedWith((state) => {
       find(state, 't14').interactions = [];
@@ -275,7 +347,8 @@ describe('Home', () => {
     expect(ARRIVAL_GUARD_MS).toBeGreaterThan(0);
   });
 
-  test('Answer opens the thread with the focus in the form of the question', async () => {
+  test('on a phone Answer opens the thread with the focus in the form of the question', async () => {
+    wide(390);
     const { user } = renderApp();
     await sidebar();
     await user.click(await inRow('t17').findByRole('button', { name: /^Answer: / }));
@@ -283,7 +356,8 @@ describe('Home', () => {
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Your answer' })));
   });
 
-  test('Try again and Continue send the thread a message and stay on Home', async () => {
+  test('on a phone Try again and Continue send the thread a message and stay on Home', async () => {
+    wide(390);
     const prompt = vi.spyOn(api, 'prompt').mockResolvedValue(undefined as never);
     const { user } = renderApp();
     await sidebar();
@@ -315,7 +389,7 @@ describe('Home', () => {
     await waitFor(() => expect(document.activeElement).toBe(home));
     await only(user, /working$/);
     expect(title()).toBe('4 threads work');
-    expect(screen.getByText(/^Background AI makes \d+ calls? now\.$/)).toBeTruthy();
+    expect(screen.getByText(/^Background AI makes \d+ calls? now$/)).toBeTruthy();
     await user.click(side.getByRole('button', { name: 'Home' }));
     expect(title()).toBe('All threads 20');
   });
@@ -324,8 +398,7 @@ describe('Home', () => {
     const create = vi.spyOn(api, 'createSession');
     const { user } = renderApp();
     await sidebar();
-    // The words stand in the head of the page; the list beside it has the sign alone.
-    const button = () => screen.getAllByRole('button', { name: 'New thread' }).find((el) => el.textContent)!;
+    const button = () => screen.getByRole('button', { name: /^Write a new thread/ });
     await waitFor(() => expect(off(button())).toBe(false));
     await user.click(button());
     await user.click(await projectRow(/notes-site/));
@@ -368,6 +441,8 @@ describe('Home', () => {
     expect(await screen.findByText('Another folder')).toBeTruthy();
     expect(screen.queryByText(/An agent works|Choose a folder/)).toBeNull();
     expect(screen.queryByRole('list', { name: 'Unsettled threads' })).toBeNull();
+    // A project can have a routine before it has a thread.
+    expect(await screen.findByRole('button', { name: 'All routines' })).toBeTruthy();
     const start = screen.getByRole('button', { name: 'New thread in notes-site' });
     expect(off(start)).toBe(true);
     await act(async () => loadMeta(state.meta));
@@ -390,7 +465,7 @@ describe('Home', () => {
     expect(screen.queryByRole('button', { name: 'Start' })).toBeNull();
     // Nothing to filter, and nothing that can have a routine.
     expect(screen.queryByRole('button', { name: /^Projects: / })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Next routines' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'All routines' })).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Open a project' }));
     const page = within(await screen.findByRole('region', { name: 'Add a project' }));
     expect(await page.findByRole('textbox', { name: 'Folder path' })).toBeTruthy();
@@ -465,7 +540,8 @@ describe('Home', () => {
     expect(rowWeight(taskRow('t5')!.parentElement!)).toBe('strong');
   });
 
-  test('what can settle is a filter with the reason of each and Settle; unsaved work asks in the row', async () => {
+  test('on a phone what can settle is a filter with the reason of each and Settle; unsaved work asks in the row', async () => {
+    wide(390);
     seedWith((state) => {
       Object.assign(find(state, 't10'), { settle_suggestion: 'The change is merged' });
       Object.assign(find(state, 't21'), {
@@ -498,7 +574,8 @@ describe('Home', () => {
     await waitFor(() => expect(title()).toBe('All threads 18'));
   });
 
-  test('a view that opens takes the question away, and the next one can ask', async () => {
+  test('on a phone a view that opens takes the question away, and the next one can ask', async () => {
+    wide(390);
     seedWith((state) => {
       for (const id of ['t21', 't10'])
         Object.assign(find(state, id), {
@@ -515,7 +592,7 @@ describe('Home', () => {
     await user.click(taskRow('t10')!);
     await waitFor(() => expect(window.location.hash).toBe('#task=t10'));
     // The filter is still there.
-    await user.click(screen.getByRole('button', { name: 'Home' }));
+    await user.click(await screen.findByRole('button', { name: /^Home/ }));
     await waitFor(() => expect(title()).toBe('2 can settle'));
     expect(document.querySelector('nav [role="group"][aria-label="Sign the release archives"]')).toBeNull();
     await user.click(await inRow('t10').findByRole('button', { name: /^Settle: / }));
@@ -547,7 +624,7 @@ describe('Home', () => {
     await user.click(next.getByRole('button', { name: /^Broken link check/ }));
     await waitFor(() => expect(window.location.hash).toBe('#routines=p3'));
     await openHome(user);
-    await user.click(screen.getByRole('button', { name: 'Next routines' }));
+    await user.click(screen.getByRole('button', { name: 'All routines' }));
     await waitFor(() => expect(window.location.hash).toBe('#routines'));
   });
 

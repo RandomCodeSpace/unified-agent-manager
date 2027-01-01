@@ -404,8 +404,6 @@ func TestWebAskUserFormTakesTypedChoices(t *testing.T) {
 	}
 }
 
-// The CLI drops required from ask_user's form, so its one question needs
-// an answer in UAM, as a legacy question did; several fields stay optional.
 func TestWebAskUserOneQuestionNeedsItsAnswer(t *testing.T) {
 	t.Parallel()
 	h := openWeb(t)
@@ -424,11 +422,90 @@ func TestWebAskUserOneQuestionNeedsItsAnswer(t *testing.T) {
 	if r := <-done; r.err != nil || r.res.Content["colour"] != "Red" {
 		t.Fatalf("handler got %+v %v", r.res, r.err)
 	}
-	two := &copilot.ElicitationSchema{Properties: map[string]any{"a": map[string]any{"type": "string"}, "b": map[string]any{"type": "string"}}}
-	elicitAsync(h.fs, copilot.ElicitationContext{RequestID: "r2", Message: "Release notes.", RequestedSchema: two})
-	waitFor(t, "two-field form", func() bool { q := h.sink.question(); return q != nil && q.ID != "" && len(q.Questions) == 2 })
-	if q := h.sink.question(); q.Questions[0].Field.Required || q.Questions[1].Field.Required {
-		t.Fatalf("several fields = %+v", q.Questions)
+}
+
+// A partial answer must leave the whole batch pending for a retry.
+func TestWebAskUserBatchNeedsEveryAnswerByDefault(t *testing.T) {
+	t.Parallel()
+	h := openWeb(t)
+	schema := &copilot.ElicitationSchema{Properties: map[string]any{
+		"a": map[string]any{"type": "string"},
+		"b": map[string]any{"type": "integer", "minimum": 1.0},
+	}}
+	done := elicitAsync(h.fs, copilot.ElicitationContext{RequestID: "r2", Message: "Release settings.", RequestedSchema: schema})
+	q := pendingElicitation(t, h)
+	if len(q.Questions) != 2 || !q.Questions[0].Field.Required || !q.Questions[1].Field.Required {
+		t.Fatalf("batch = %+v", q.Questions)
+	}
+	for _, answers := range [][][]string{{{}, {}}, {{"ship"}, {}}, {{}, {"2"}}, {{"   "}, {"2"}}, {{"ship"}, {"0"}}} {
+		if err := h.conv.Respond(context.Background(), q.ID, agentapi.Answer{Answers: answers}); err == nil {
+			t.Fatalf("accepted invalid batch %q", answers)
+		}
+	}
+	if err := h.conv.Respond(context.Background(), q.ID, agentapi.Answer{Answers: [][]string{{"ship"}, {"2"}}}); err != nil {
+		t.Fatal(err)
+	}
+	if r := <-done; r.err != nil || r.res.Content["a"] != "ship" || r.res.Content["b"] != 2.0 {
+		t.Fatalf("handler got %+v %v", r.res, r.err)
+	}
+}
+
+func TestAskUserBatchPreservesOptionalFields(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		source    *string
+		required  []string
+		wantFirst bool
+	}{
+		{nil, []string{"a"}, true},
+		{nil, []string{}, false},
+		{strp("github"), nil, false},
+	} {
+		schema := &copilot.ElicitationSchema{Properties: map[string]any{
+			"a": map[string]any{"type": "string"},
+			"b": map[string]any{"type": "string"},
+		}, Required: tc.required}
+		q, err := elicitationOf(copilot.ElicitationContext{RequestedSchema: schema, ElicitationSource: tc.source}, time.Now())
+		if err != nil || len(q.Questions) != 2 || q.Questions[0].Field.Required != tc.wantFirst || q.Questions[1].Field.Required {
+			t.Fatalf("source %q required %#v: %+v, %v", deref(tc.source), tc.required, q.Questions, err)
+		}
+	}
+}
+
+// The real ask_user CLI keeps required in the tool input but omits it from
+// the callback. The event that identifies the tool can also arrive late.
+func TestWebAskUserRequiredListFromLinkedCall(t *testing.T) {
+	t.Parallel()
+	for _, early := range []bool{true, false} {
+		h := openWeb(t)
+		schema := &copilot.ElicitationSchema{Properties: map[string]any{
+			"a": map[string]any{"type": "string"},
+			"b": map[string]any{"type": "string"},
+		}}
+		h.fs.onEvent(ev("start", &rpc.ToolExecutionStartData{
+			ToolName: "ask_user", ToolCallID: "batch",
+			Arguments: map[string]any{"requestedSchema": map[string]any{"properties": schema.Properties, "required": []string{"a"}}},
+		}))
+		link := ev("request", &rpc.ElicitationRequestedData{RequestID: "ask", ToolCallID: strp("batch")})
+		if early {
+			h.fs.onEvent(link)
+		}
+		done := elicitAsync(h.fs, copilot.ElicitationContext{RequestID: "ask", RequestedSchema: schema})
+		q := pendingElicitation(t, h)
+		if !early {
+			h.fs.onEvent(link)
+			if !q.Questions[1].Field.Required {
+				t.Fatal("link mutated a previous event")
+			}
+			q = h.sink.interaction(q.ID)
+		}
+		if !q.Questions[0].Field.Required || q.Questions[1].Field.Required {
+			t.Fatalf("early link %v: required fields = %+v", early, q.Questions)
+		}
+		mustOK(t, h.conv.Respond(context.Background(), q.ID, agentapi.Answer{Answers: [][]string{{"yes"}, {}}}))
+		if r := <-done; r.err != nil || len(r.res.Content) != 1 || r.res.Content["a"] != "yes" {
+			t.Fatalf("handler got %+v %v", r.res, r.err)
+		}
 	}
 }
 

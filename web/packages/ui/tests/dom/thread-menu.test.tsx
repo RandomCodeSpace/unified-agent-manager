@@ -11,10 +11,10 @@ import { TaskActionsContext, type TaskActions } from '../../src/components/taskA
 import { ActionItems, type ActionItem } from '../../src/components/ui/actions';
 import { Button } from '../../src/components/ui/button';
 import { PHONE } from '../../src/lib/phone';
-import type { SessionSummary } from '../../src/api';
+import { api, type SessionSummary } from '../../src/api';
 import * as data from '../../src/mock/data';
 import { joinedWords } from './look';
-import { COUNT, menuWords, openMenu, openSubmenu, openTask, sidebar, taskRow, wide, type User } from './render';
+import { fill, menuWords, off, openMenu, openSubmenu, openTask, sidebar, taskRow, wide, type User } from './render';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -42,12 +42,12 @@ const onPhone = () => {
 const MIDDLE = ['Changes', 'Files', 'Run again', 'Open on the web', 'Export as Markdown', 'Project settings…'];
 
 test.each<[string, Partial<SessionSummary>, string[]]>([
-  ['finished', {}, ['Pin', 'Rename', ...MIDDLE, 'Settle', 'Archive']],
-  ['pinned', { pinned: true }, ['Unpin', 'Rename', ...MIDDLE, 'Settle', 'Archive']],
+  ['finished', {}, ['Pin', 'Rename', 'Group', ...MIDDLE, 'Settle', 'Archive']],
+  ['pinned', { pinned: true }, ['Unpin', 'Rename', 'Group', ...MIDDLE, 'Settle', 'Archive']],
   [
     'with a subagent at work',
     { subagents_running: 1 },
-    ['Pin', 'Rename', ...MIDDLE, 'Settle subagents work', 'Archive'],
+    ['Pin', 'Rename', 'Group', ...MIDDLE, 'Settle subagents work', 'Archive'],
   ],
   ['settled', { stage: 'settled' }, ['Rename', ...MIDDLE, 'Reopen', 'Archive']],
   ['archived', { stage: 'archived' }, ['Rename', ...MIDDLE, 'Unarchive', 'Delete']],
@@ -69,11 +69,80 @@ test('the row of the sidebar has the same menu, without what only the open threa
   expect(rows(within(await screen.findByRole('menu')))).toEqual([
     'Pin',
     'Rename',
+    'Group',
     'Run again',
     'Export as Markdown',
     'Settle',
     'Archive',
   ]);
+});
+
+test('a thread on its own can start a group or join one; an archived one cannot', async () => {
+  wide();
+  const { user } = await openTask('t6');
+  await openMenu(user, 'Thread actions');
+  expect(rows(await openSubmenu(user, 'Group'))).toEqual(['Move to Doctor', 'New group…']);
+});
+
+/** The window that changes a group. */
+const groupWindow = async (name: string) => within(await screen.findByRole('dialog', { name }));
+
+test('Edit group changes the name and the threads at once; an empty name is the automatic one again', async () => {
+  wide();
+  const edit = vi.spyOn(api, 'editGroup');
+  const { user } = await openTask('t3');
+  const side = await sidebar();
+  const open = async () => {
+    await user.click(side.getByRole('button', { name: /^Group / }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Edit group…' }));
+    return groupWindow('Edit group');
+  };
+  const closed = () => waitFor(() => expect(screen.queryByRole('dialog', { name: 'Edit group' })).toBeNull());
+  const first = await open();
+  const field = first.getByRole('textbox', { name: 'Name' });
+  const save = first.getByRole('button', { name: 'Save' });
+  expect(field.getAttribute('placeholder')).toBe('Doctor');
+  expect(off(save)).toBe(true);
+  await fill(user, field, '😀'.repeat(120));
+  expect(off(save)).toBe(false);
+  await user.keyboard('x');
+  expect(off(save)).toBe(true);
+  await user.clear(field);
+  await fill(user, field, '  Terminal changes  ');
+  await user.click(first.getByRole('button', { name: /^Remove Bump GitHub Actions pins/ }));
+  await user.click(save);
+  await closed();
+  expect(edit).toHaveBeenCalledExactlyOnceWith({ id: 't3', name: 'Terminal changes', add: [], remove: ['t4'] });
+  await waitFor(() => expect(side.getByRole('list', { name: 'Terminal changes' })).toBeTruthy());
+  const list = side.getByRole('list', { name: 'Terminal changes' });
+  expect(taskRow('t3', list)).toBeTruthy();
+  expect(taskRow('t4', list)).toBeNull();
+
+  const second = await open();
+  const again = second.getByRole('textbox', { name: 'Name' });
+  expect(again).toHaveProperty('value', 'Terminal changes');
+  await user.clear(again);
+  await user.click(second.getByRole('button', { name: 'Save' }));
+  await closed();
+  await waitFor(() => expect(side.getByRole('list', { name: 'Doctor' })).toBeTruthy());
+});
+
+test('the menu of a thread moves it to a group and takes it out; Ungroup keeps the threads', async () => {
+  wide();
+  const { user } = await openTask('t6');
+  const side = await sidebar();
+  await openMenu(user, 'Thread actions');
+  await user.click((await openSubmenu(user, 'Group')).getByRole('menuitem', { name: 'Move to Doctor' }));
+  const group = () => side.getByRole('list', { name: 'Doctor' });
+  await waitFor(() => expect(taskRow('t6', group())).toBeTruthy());
+  await openMenu(user, 'Thread actions');
+  await user.click((await openSubmenu(user, 'Group')).getByRole('menuitem', { name: 'Remove from group' }));
+  await waitFor(() => expect(taskRow('t6', group())).toBeNull());
+  await user.click(side.getByRole('button', { name: /^Group / }));
+  await user.click(await screen.findByRole('menuitem', { name: 'Ungroup' }));
+  await waitFor(() => expect(side.queryByRole('list', { name: 'Doctor' })).toBeNull());
+  expect(taskRow('t3')).toBeTruthy();
+  expect(taskRow('t4')).toBeTruthy();
 });
 
 test.each([
@@ -130,7 +199,6 @@ test('on a phone the menu always has what the work column holds: the row above t
   seed('t20', { artifacts: 2 });
   const { user } = await openTask('t20');
   // That row opens the same things here.
-  await screen.findByRole('button', { name: COUNT.links });
   const menu = await openMenu(user, 'Thread actions');
   expect(menu.getByRole('menuitem', { name: /^Files/ }).textContent).toContain('2 pages');
   // Within each part; the parts themselves are flex boxes, which a browser reads apart.
@@ -145,8 +213,8 @@ test('on a phone a thread whose project is gone has no project settings', async 
   expect(menu.queryByRole('menuitem', { name: 'Project settings…' })).toBeNull();
 });
 
-test('beside a question, whose row has no place for them, More actions opens the page Agent and MCP servers and the model menu', async () => {
-  const { user } = await openTask('t2');
+test('beside a permission, whose row has no place for them, More actions opens the page Agent and MCP servers and the model menu', async () => {
+  const { user } = await openTask('t6');
   const more = await openMenu(user, 'More actions');
   expect(rows(more)).toEqual(['Agent and MCP servers', 'Model and permissions']);
   await user.click(more.getByRole('menuitem', { name: 'Agent and MCP servers' }));
@@ -252,7 +320,8 @@ test('a tap on Suggest a title that takes the focus from the field before its cl
 
 test('the row of the sidebar suggests a title in its own field', async () => {
   wide();
-  const { user } = await openTask('t10');
+  // A new title moves the group to the top of the list. Keep that part of the list in view.
+  const { user } = await openTask('t7');
   await sidebar();
   const row = document.querySelector<HTMLElement>('[data-key="t3"]')!;
   fireEvent.contextMenu(row);
@@ -350,6 +419,8 @@ test('archived Delete stands in its own danger section, and hover tips name fail
   const del = menu.getByRole('menuitem', { name: 'Delete' });
   expect(del.previousElementSibling?.getAttribute('role')).toBe('separator');
   const active = { ...data.seed().tasks.find((t) => t.id === 't3')!, stage: 'active' as const };
-  const tip = render(<div>{threadTip(active, undefined, undefined, 'ed')}</div>);
+  const child = (id: string, state: 'failed' | 'completed') => ({ ...active, id, state, spawned_by: 't3' });
+  const all = [active, child('c1', 'completed'), child('c2', 'failed'), { ...child('c3', 'failed'), spawned_by: 't1' }];
+  const tip = render(<div>{threadTip(active, undefined, undefined, all)}</div>);
   expect(tip.getByText('2 threads: 1 failed, 1 done')).toBeTruthy();
 });

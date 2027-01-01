@@ -196,7 +196,7 @@ func (m *Manager) mayStartLocked(s *webSession, q *QueuedPrompt) bool {
 // first message of a Thread stopped while it opened does not wait: its send
 // records the stop. The caller holds mu.
 func (m *Manager) newWaitsLocked(s *webSession, in turnInput, reqID string) bool {
-	if spawn := m.spawns[s.id]; spawn != nil && spawn.stopped {
+	if spawn := m.spawns[s.id]; spawn != nil && spawn.stoppedBy != "" {
 		return false
 	}
 	return m.waitsLocked(s) || !m.mayStartLocked(s, &QueuedPrompt{RequestID: reqID, QueuedAt: m.now(), Launch: in.launch})

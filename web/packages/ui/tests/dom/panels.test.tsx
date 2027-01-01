@@ -3,7 +3,6 @@ import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { api } from '../../src/api';
 import * as mockData from '../../src/mock/data';
 import {
-  COUNT,
   composer,
   openChanges,
   openFromMenu,
@@ -34,8 +33,9 @@ const columnShown = () => {
 
 describe('changes', () => {
   test('the header count is read again when the service says that files changed, with no file tool on the page', async () => {
+    wide();
     const { mock } = await openTask('t1');
-    await screen.findByRole('button', { name: COUNT.changes });
+    await screen.findByRole('button', { name: /^Changes 3 files\b/ });
     const fetch = vi.spyOn(window, 'fetch');
     onTestFinished(() => fetch.mockRestore());
     const reads = () =>
@@ -141,7 +141,7 @@ describe('changes', () => {
     });
     onTestFinished(() => changes.mockRestore());
     const { user } = await openTask('t20');
-    const work = await openWork(user, 'links');
+    const work = await openWork(user);
     await user.click(await work.findByRole('button', { name: /^Checks: result unknown .*Show the evidence$/ }));
     // Without files it stands in their place.
     const evidence = await within(await screen.findByRole('dialog', { name: 'Changes' })).findByRole('region', {
@@ -270,16 +270,13 @@ describe('one working ring per place', () => {
     await user.click(index.getByRole('button', { name: 'Open the conversation' }));
   };
 
-  test("while subagents run, only the live line's mark moves: the header, their rows and the count line have none", async () => {
+  test("while subagents run, only the live line's mark moves: the header, their rows have none", async () => {
     await openTask('t8');
     const pane = document.querySelector('main')!;
     const header = pane.querySelector('header')!;
     // The header has the state in its name alone.
     expect(rings(header)).toHaveLength(0);
     expect(within(header).getByRole('group', { name: 'State: Working' }).querySelector('.nd-spinner')).toBeNull();
-    // The count line says how many run in plain words.
-    const count = screen.getByRole('button', { name: /^3 agents run, 1 failed\. Show them$/ });
-    expect(rings(count)).toHaveLength(0);
     // Their `task` calls are no step at the foot in Compact (the live set shows them), so the conversation does not turn.
     expect(rings(screen.getByRole('region', { name: 'Conversation' }))).toHaveLength(0);
     // Nothing in the pane turns.
@@ -400,17 +397,15 @@ describe('the Task header', () => {
     const { user } = await openTask('t1');
     const toggle = await screen.findByRole('button', { name: 'Work column' });
     expect(columnShown()).toBe(true);
-    // Open, the column holds the counts: the count line does not repeat them.
-    expect(screen.queryByRole('button', { name: COUNT.changes })).toBeNull();
     await user.click(toggle);
     expect(document.querySelector('[data-work-column]')).toBeNull();
     expect(toggle.getAttribute('aria-expanded')).toBe('false');
     expect(localStorage.getItem('uam.workColumn')).toBe('false');
-    // Closed, the count line opens it again at a section.
-    await user.click(await screen.findByRole('button', { name: COUNT.changes }));
+    // Closed, nothing over the message field counts what it holds (owner, 2027-01-01): the button opens it again.
+    expect(screen.queryByRole('button', { name: /^\d+ files?\b/ })).toBeNull();
+    await user.click(toggle);
     await waitFor(() => expect(columnShown()).toBe(true));
     expect(localStorage.getItem('uam.workColumn')).toBe('true');
-    expect(screen.queryByRole('button', { name: COUNT.changes })).toBeNull();
   });
 
   test("a panel takes the work column's place at about half of the pane; closing it brings the column back", async () => {
@@ -419,8 +414,6 @@ describe('the Task header', () => {
     await openChanges(user, /^Changes .*Show them$/);
     const panel = (await screen.findByRole('tabpanel', { name: /^Changes/ })).closest<HTMLElement>('aside')!;
     expect(columnShown()).toBe(false);
-    // While the panel covers the column, the count line keeps the counts.
-    expect(screen.getByRole('button', { name: COUNT.changes })).toBeTruthy();
     // Beside the conversation, at the width of the style sheet: 52% of the pane.
     expect(panel.parentElement!.getAttribute('data-place')).toBe('beside');
     expect(panel.parentElement!.style.getPropertyValue('--nd-size')).toBe('');

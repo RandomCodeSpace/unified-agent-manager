@@ -11,6 +11,12 @@ type UsageMetricsReader interface {
 	UsageMetrics(context.Context) (*TaskUsageMetrics, error)
 }
 
+// UsageRecordReader reads the tokens by model that a conversation recorded when
+// it last closed, and when that was. It opens nothing. No record gives nil.
+type UsageRecordReader interface {
+	ReadUsageRecord(conversationID string) ([]UsageMetricModel, time.Time)
+}
+
 // TaskUsageMetrics is a transient native snapshot. Models and Agents are
 // overlapping projections, never additive totals. Optional counters remain unknown.
 type TaskUsageMetrics struct {

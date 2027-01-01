@@ -105,6 +105,8 @@ function mockAttachmentRoute(): Plugin {
     name: 'uam-mock-attachments',
     apply: 'serve',
     configureServer(server) {
+      // With make dev the service must handle attachments, including its access checks.
+      if (server.config.server.proxy?.['/api']) return;
       server.middlewares.use((rawReq, rawRes, next) => {
         const req = rawReq as unknown as { url?: string; method?: string };
         const res = rawRes as unknown as {

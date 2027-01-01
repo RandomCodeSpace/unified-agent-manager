@@ -1,4 +1,4 @@
-// What is open over or in place of the selected thread: one page (Settings and where in it, Usage, Routines, the page of a
+// What is open over or in place of the selected thread: one page (Settings and where in it, Routines, the page of a
 // project), one of the thread's subagents, or the draft of a new thread. useViewOpeners.ts has what a press does.
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { same } from '../state/same';
@@ -29,7 +29,6 @@ function placeIn({ page, setting }: SettingsPlace): SettingsPlace {
 /** A page over the Thread, the draft of a new Thread or Home, which stays as it is behind it. */
 export type OpenPage =
   | { kind: 'settings'; at: SettingsPlace }
-  | { kind: 'usage' }
   | {
       kind: 'routines';
       /** The Project's id, or ALL_ROUTINES. */

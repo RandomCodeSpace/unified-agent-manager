@@ -7,7 +7,7 @@ import { flushSync } from 'react-dom';
 import { offers, provider, type Project, type SessionDetail, type SessionSummary, type TaskDefaults } from '../../api';
 import { cn } from '../../lib/cn';
 import { moveFiles } from '../../lib/draftFiles';
-import { newTaskKey, type copyDraft } from '../../lib/drafts';
+import { freePlace, newTaskKey, type copyDraft } from '../../lib/drafts';
 import { usePage } from '../../lib/page';
 import { defaultPlace } from '../../lib/places';
 import { specKitFor } from '../../lib/specKit';
@@ -27,12 +27,14 @@ const noRename = () => {};
 
 interface NewThreadProps {
   project: Project;
+  /** Where its draft is kept (lib/drafts.ts). */
+  place: string;
   defaults: TaskDefaults;
   /** Creates the Thread and sends its first message, or starts it from an open issue (`StartIssue`). */
   onSend: (projectId: string, first: FirstMessage, issue?: Parameters<StartIssue>[1]) => Promise<string>;
   onNotice: (text: string) => void;
-  /** Opens this page for another Project. */
-  onProject: (id: string) => void;
+  /** The draft went to another Project, where it is kept at `place`. */
+  onMoved: (place: string, moved: true) => void;
   onAddProject: () => void;
   /** Opens a new routine of the Project, in place of this page. */
   onRoutine: (projectId: string) => void;
@@ -47,7 +49,7 @@ interface NewThreadProps {
  * the Thread and delivers the message (App `createTask`).
  */
 export function NewTaskPane({ leading, ...all }: Readonly<NewThreadProps & { leading?: ReactNode }>) {
-  const { project, defaults, onProject } = all;
+  const { project, place, defaults, onMoved } = all;
   const { meta } = useApp();
   const [session, setSession] = useState<SessionDetail>(() => ({
     id: '',
@@ -95,7 +97,7 @@ export function NewTaskPane({ leading, ...all }: Readonly<NewThreadProps & { lea
     subagents: [],
     history_truncated: false,
     last_submission: null,
-    ...keptChoices(project.id, defaults, meta),
+    ...keptChoices(place, defaults, meta),
   }));
   // The defaults change once a provider that was slow to start has answered. What the owner chose meanwhile stays.
   const [from, setFrom] = useState(defaults);
@@ -117,20 +119,23 @@ export function NewTaskPane({ leading, ...all }: Readonly<NewThreadProps & { lea
   const [moving, setMoving] = useState(false);
   const moveDraft = useRef<(to: string) => ReturnType<typeof copyDraft>>(null);
   const move = (id: string) => {
-    if (id !== project.id) {
-      const [from, to] = [newTaskKey(project.id), newTaskKey(id)];
-      const result = moveDraft.current?.(to);
-      if (result === 'failed') return all.onNotice('Could not save the draft. The project has not changed.');
-      // A place is the Project's own, so none from an earlier draft there.
-      forgetStart(id);
-      // Closing the field puts its files away.
-      flushSync(() => setMoving(true));
-      if (result === 'copied') moveFiles(from, to);
-      // An agent and a list of skills are the Project's own.
-      onSettings({ agent: undefined, skills: undefined });
-      setMoving(false);
+    if (id === project.id) return onMoved(place, true);
+    const next = freePlace(id);
+    const [from, to] = [newTaskKey(place), newTaskKey(next)];
+    const result = moveDraft.current?.(to);
+    if (result === 'failed') return all.onNotice('Could not save the draft. The project has not changed.');
+    // The folder and the branch are the Project's own, so none from an earlier draft there.
+    forgetStart(next);
+    // Closing the field puts its files away.
+    flushSync(() => setMoving(true));
+    if (result === 'copied') {
+      moveFiles(from, to);
+      forgetStart(place);
     }
-    onProject(id);
+    // An agent and a list of skills are the Project's own.
+    onSettings({ agent: undefined, skills: undefined });
+    setMoving(false);
+    onMoved(next, true);
   };
   const here = useMemo(
     () => ({ ...session, project_id: project.id, workdir: project.dir }),
@@ -142,14 +147,7 @@ export function NewTaskPane({ leading, ...all }: Readonly<NewThreadProps & { lea
         New thread
       </PaneTitle>
       {!moving && (
-        <NewThread
-          key={project.id}
-          {...all}
-          session={here}
-          onSettings={onSettings}
-          onProject={move}
-          moveDraft={moveDraft}
-        />
+        <NewThread key={place} {...all} session={here} onSettings={onSettings} onProject={move} moveDraft={moveDraft} />
       )}
     </div>
   );
@@ -158,6 +156,7 @@ export function NewTaskPane({ leading, ...all }: Readonly<NewThreadProps & { lea
 function NewThread({
   moveDraft,
   project,
+  place: from,
   defaults,
   session,
   onSettings,
@@ -172,14 +171,16 @@ function NewThread({
     moveDraft: NewTask['moveDraft'];
     session: SessionDetail;
     onSettings: (change: Partial<SessionSummary>) => void;
+    /** Opens this page for another Project. */
+    onProject: (id: string) => void;
   }
 >) {
   const { settings } = useApp();
   const projects = usePage((s) => s.projects);
   // Where the Thread runs: chosen in the field's row, applied by the first message.
   const placeable = !project.no_git && (['worktree', 'branch', 'switch'] as const).some((o) => offers(project, o));
-  const [pickedPlace, setPlace] = useState(() => keptPlace(project.id));
-  useEffect(() => keepStart(project.id, session, defaults, pickedPlace), [project.id, session, defaults, pickedPlace]);
+  const [pickedPlace, setPlace] = useState(() => keptPlace(from));
+  useEffect(() => keepStart(from, session, defaults, pickedPlace), [from, session, defaults, pickedPlace]);
   const place = pickedPlace ?? defaultPlace(project, settings);
   const placed = placeable && place.mode !== 'current';
   // The Thread it starts after; '' starts it at once.
@@ -197,6 +198,7 @@ function NewThread({
         : undefined;
   const placeIn = (first: FirstMessage) => ({
     ...first,
+    from,
     ...(placed && { place }),
     ...(after && { startAfter: after }),
   });
@@ -216,7 +218,7 @@ function NewThread({
       if (issues.reading) throw new Error('UAM still reads the issue. Send again when it shows.');
       if (ticked) return issues.start(first);
       await onSend(project.id, placeIn(first));
-      forgetStart(project.id);
+      forgetStart(from);
       return true;
     };
   });
@@ -224,6 +226,7 @@ function NewThread({
   const newTask = useMemo(
     () => ({
       projectId: project.id,
+      place: from,
       moveDraft,
       ...(filesBase ? { filesBase } : {}),
       ...(project.scratch ? { noFiles: true } : {}),
@@ -232,7 +235,7 @@ function NewThread({
       specKit,
       onLeave,
     }),
-    [project.id, project.scratch, onLeave, filesBase, ticked, specKit, moveDraft],
+    [project.id, from, project.scratch, onLeave, filesBase, ticked, specKit, moveDraft],
   );
   return (
     <Conversation place="own" size="large" width="full" label="New thread" atEnd onToEnd={() => {}}>

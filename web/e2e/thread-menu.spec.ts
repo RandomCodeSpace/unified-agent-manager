@@ -30,7 +30,8 @@ const rows = (menu: Locator) =>
         const text = walker.currentNode.textContent?.trim();
         if (text) words.push(text);
       }
-      return words.join(' | ');
+      // A thread on its own says what the entry does; one in a group, or beside groups, names the submenu.
+      return words.join(' | ').replace('Put in a new group…', 'Group');
     }),
   );
 
@@ -65,10 +66,10 @@ test('the menu has the same rows in the same order in every state, and its subme
   };
 
   await expect(threadState(page, 'Needs permission')).toBeVisible();
-  await expectRows(['Pin', 'Rename', 'Changes', 'Files', ...middle, 'Settle | answer first', 'Archive']);
+  await expectRows(['Pin', 'Rename', 'Group', 'Changes', 'Files', ...middle, 'Settle | answer first', 'Archive']);
   await page.getByRole('button', { name: 'Allow once' }).click();
   await expect(threadState(page, 'Finished')).toBeVisible();
-  const finished = ['Pin', 'Rename', 'Changes | 1 file', 'Files', ...middle, 'Settle', 'Archive'];
+  const finished = ['Pin', 'Rename', 'Group', 'Changes | 1 file', 'Files', ...middle, 'Settle', 'Archive'];
   await expectRows(finished);
 
   // The mouse: on a row its submenu opens, the pointer goes into it, and a press runs the entry.
@@ -111,7 +112,7 @@ test('the menu has the same rows in the same order in every state, and its subme
   await row.click({ button: 'right' });
   await expect
     .poll(() => rows(menu))
-    .toEqual(['Pin', 'Rename', 'Run again', 'Export as Markdown', 'Settle', 'Archive']);
+    .toEqual(['Pin', 'Rename', 'Group', 'Run again', 'Export as Markdown', 'Settle', 'Archive']);
   await menu.getByRole('menuitem', { name: 'Run again' }).hover();
   await expect(menus(page)).toHaveCount(2);
   await page.keyboard.press('Escape');
@@ -230,6 +231,7 @@ test.describe('on a phone', () => {
         .toEqual([
           'Pin',
           'Rename',
+          'Group',
           'Changes',
           'Files',
           'Run again',

@@ -5,8 +5,10 @@ import type { RowItem, RowSign } from '@nodaic/ui';
 import { Pencil, Repeat } from 'lucide-react';
 import { taskName, type CustomModel, type Doing, type Project, type SessionSummary } from '../../api';
 import type { askedRow } from '../../lib/askWords';
+import type { NewDraft } from '../../lib/drafts';
 import { BRANDS } from '../../lib/modelMarks';
 import { threadBrands, type BrandUse } from '../../lib/models';
+import { draftRow } from '../../lib/draftRows';
 import { rowReason, type RowReason } from '../../lib/rowReason';
 import { rowWide, settleLines } from '../../lib/rowWide';
 import { needsYouNow, taskStatus } from '../../lib/tasks';
@@ -29,35 +31,20 @@ export interface RowFacts extends Partial<WideList> {
   project?: Project;
   /** Its step now (state.ts `doing`). */
   doing?: Doing;
-  /** Something typed and not sent waits in it. */
-  draft?: boolean;
-  /** The threads that it started and the list shows with it. */
-  children?: readonly RowItem[];
-  /** The state of each of them, one letter each (lib/tasks.ts childParts). */
-  parts?: string;
-  /** Its card is closed. */
-  closed?: boolean;
-  /** It is in the card of the thread that started it. */
-  child?: boolean;
-  /** A child of another Project than the thread that started it. */
-  foreign?: boolean;
+  /** The first words of what was typed in it and not sent. */
+  draft?: string;
+  /** It is in the card of a group: one short line, and a second one only where it waits for the owner or failed. */
+  member?: boolean;
   /** Settings' custom models: a failure on one names its cause in the words of its provider. */
   customModels?: readonly CustomModel[];
   /** In the list of what can settle, a row says why. */
   settles?: boolean;
 }
 
-/** The parts of the bar of a card: the threads that this one started, by the letter of their state. */
-const CHILD_STATES = [
-  { value: 'd', label: 'done', tone: 'success' },
-  { value: 'w', label: 'working', tone: 'work' },
-  { value: 'y', label: 'need you', tone: 'attention' },
-  { value: 'e', label: 'failed', tone: 'danger' },
-  { value: 'r', label: 'waiting', tone: 'neutral' },
-] as const;
-
 /** Something typed waits in the thread. */
 const DRAFT: RowSign = { icon: <Pencil />, label: 'Draft' };
+/** The same where the second line has the words of it: that line starts with "Draft" (index.css), so nothing is drawn here. */
+const DRAFT_WORDS: RowSign = { icon: <i hidden data-draft-words="" />, label: 'Draft' };
 
 /** A model's brand, or its ID when no brand is known. */
 export const brandName = (use: BrandUse) => (use.brand ? BRANDS[use.brand] : use.model);
@@ -71,33 +58,16 @@ function modelSigns(s: SessionSummary): RowSign[] {
   return signs;
 }
 
-const SAID = { d: 'done', w: 'working', e: 'failed', r: 'waiting' } as const;
-
-/** How far the children of a thread are: "1 needs you, 1 failed, 2 of 4 done". */
-export function childWords(parts: string): string {
-  const count = (letter: string) => parts.split(letter).length - 1;
-  const [you, failed, working, done] = ['y', 'e', 'w', 'd'].map(count);
-  return [
-    you && `${you} ${you === 1 ? 'needs' : 'need'} you`,
-    failed && `${failed} ${SAID.e}`,
-    working && `${working} ${SAID.w}`,
-    `${done} of ${parts.length} ${SAID.d}`,
-  ]
-    .filter(Boolean)
-    .join(', ');
-}
-
 /** The second line: the reason of the state in its color, or quiet words. */
 function secondLine(
   s: SessionSummary,
   reason: RowReason | null,
-  { project, parts, child, columns, settles }: RowFacts,
+  { project, columns, settles }: RowFacts,
 ): Partial<Pick<RowItem, 'state' | 'detail'>> {
   const { label } = taskStatus(s, !!s.unread);
-  // Beside the name the reason stands in full, so here only its point stays, with the project, or with the state for a child.
-  // The row of a child has no room there for the command that it asks for.
-  const only = columns && !child ? project?.name : undefined;
-  if (settles && s.settle_suggestion && !parts)
+  // Beside the name the reason stands in full, so here only its point stays, with the project.
+  const only = columns ? project?.name : undefined;
+  if (settles && s.settle_suggestion)
     return { state: { tone: 'success', label: 'Can settle', text: only ?? s.settle_suggestion } };
   if (reason && reason.tone !== 'neutral')
     return {
@@ -107,26 +77,17 @@ function secondLine(
           ? { tone: reason.tone, label, text: label }
           : { tone: reason.tone, label, text: reason.text, more: reason.what },
     };
-  if (parts) {
-    const text = childWords(parts);
-    return parts.includes('y') ? { state: { tone: 'attention', label: text, text } } : { detail: text };
-  }
   if (only) return { detail: only };
   const quiet = reason && [reason.text, reason.what].filter(Boolean).join(': ');
-  const name = child ? undefined : project?.name;
+  const name = project?.name;
   const detail = [name, quiet && (name ? quiet.charAt(0).toLowerCase() + quiet.slice(1) : quiet)]
     .filter(Boolean)
     .join(', ');
   return { detail: detail || undefined };
 }
 
-/** The bar at the end of the second line: the children of a thread, or its todos while it works. */
-function meterOf(reason: RowReason | null, { doing, parts, columns }: RowFacts): RowItem['meter'] {
-  if (parts && columns && parts.length === 1) return undefined;
-  if (parts) {
-    const text = columns ? `${parts.split('d').length - 1} of ${parts.length}` : undefined;
-    return { states: CHILD_STATES, items: [...parts], text };
-  }
+/** The bar at the end of the second line: its todos while it works. */
+function meterOf(reason: RowReason | null, { doing }: RowFacts): RowItem['meter'] {
   const todos = reason?.tone === 'work' ? doing?.todos : undefined;
   if (!todos?.total) return undefined;
   return { states: TODO_STATES, items: [...todoParts(todos)], text: `${todos.done ?? 0} of ${todos.total}` };
@@ -154,37 +115,40 @@ function rowOr(s: SessionSummary, make: () => RowItem): RowItem {
 export const rowsIn = (rows: readonly RowItem[]): RowItem[] => rows.flatMap((row) => [row, ...rowsIn(row.rows ?? [])]);
 
 /** A thread as a row. */
-export const threadItem = (s: SessionSummary, facts: RowFacts = {}) => rowOr(s, () => itemOf(s, facts));
+export const threadItem = (s: SessionSummary, facts: RowFacts = {}) =>
+  rowOr(s, () => (facts.member ? memberOf(s, facts) : itemOf(s, facts)));
+
+/** A thread in the card of its group. The color of its point is its state; the tip has the project and the models. */
+function memberOf(s: SessionSummary, facts: RowFacts): RowItem {
+  const { tile, signs, meter: _, state, detail: __, ...row } = itemOf(s, facts);
+  const tone = rowReason(s, !!s.unread, facts.doing, facts.customModels)?.tone ?? 'neutral';
+  const own = tone === 'attention' || tone === 'danger';
+  const status = taskStatus(s, !!s.unread).label;
+  return {
+    ...row,
+    point: { tone, label: [facts.project?.name ?? tile?.label, !own && status].filter(Boolean).join(', ') },
+    ...(own && { state }),
+    signs: signs?.filter((sign) => sign === DRAFT),
+  };
+}
 
 function itemOf(s: SessionSummary, facts: RowFacts): RowItem {
-  const {
-    project,
-    doing,
-    draft,
-    children,
-    closed,
-    child,
-    foreign,
-    customModels,
-    columns,
-    fits,
-    asked,
-    settles,
-    parts,
-  } = facts;
+  const { project, doing, draft, customModels, columns, fits, asked, settles } = facts;
   const unread = !!s.unread;
-  // A card says what its threads did, also when you read it.
-  const reason = rowReason(s, unread || !!child, doing, customModels);
+  const reason = rowReason(s, unread, doing, customModels);
   const signs: RowSign[] = [];
   if (s.routine_id) signs.push({ icon: <Repeat />, label: 'Started by a routine' });
-  if (draft) signs.push(DRAFT);
-  if (!child) signs.push(...modelSigns(s));
-  const second = secondLine(s, reason, facts);
+  let second = secondLine(s, reason, facts);
+  // Beside the name there is the room of the last message, and a state goes before the draft.
+  const says = draft && !second.state && !columns && !facts.member;
+  if (says) second = { detail: draft };
+  if (draft) signs.push(says ? DRAFT_WORDS : DRAFT);
+  signs.push(...modelSigns(s));
   // The tip of the tile says what the line does not, and a screen reader hears it: the Project, or how the Thread is.
   const status = taskStatus(s, unread).label;
   const own = !!reason && reason.tone !== 'neutral';
   const label = [
-    ((own && !columns) || parts) && project?.name,
+    own && !columns && project?.name,
     !own && !second.detail?.toLowerCase().includes(status.toLowerCase()) && status,
   ]
     .filter(Boolean)
@@ -192,8 +156,7 @@ function itemOf(s: SessionSummary, facts: RowFacts): RowItem {
   return {
     id: s.id,
     title: taskName(s) || (s.title_pending ? 'Waiting for a title…' : 'New thread'),
-    ...(!child && project && { tile: { ...projectTile(project.badge), label: label || undefined } }),
-    ...(foreign && { end: project?.name }),
+    ...(project && { tile: { ...projectTile(project.badge), label: label || undefined } }),
     ...second,
     since: s.updated_at,
     signs,
@@ -202,18 +165,26 @@ function itemOf(s: SessionSummary, facts: RowFacts): RowItem {
     // On a narrow page only a row with buttons has more than its two lines.
     ...((columns || (fits !== undefined && (needsYouNow(s) || settles))) && {
       wide: rowWide(s, reason, {
-        parts,
         asked:
           s.stage === 'settled' || s.stage === 'archived'
             ? undefined
             : settles && s.settle_suggestion
-              ? settleLines(s, parts)
-              : asked?.(s, fits!, child)?.lines,
+              ? settleLines(s)
+              : asked?.(s, fits!)?.lines,
       }),
     }),
-    ...(children && { rows: children, open: !closed }),
   };
 }
+
+/** The draft of a new thread: it is no thread yet, so its name is what was typed. */
+export const draftItem = ({ place, words, saved }: NewDraft, project: Project): RowItem => ({
+  id: draftRow(place),
+  title: words,
+  tile: projectTile(project.badge),
+  detail: project.name,
+  ...(saved && { since: new Date(saved).toISOString() }),
+  signs: [DRAFT_WORDS],
+});
 
 /** A Settled row: one quiet line with what it belongs to. Its tip has the rest. */
 export const settledItem = (s: SessionSummary, project: Project | undefined, draft: boolean) =>
@@ -225,13 +196,9 @@ export const settledItem = (s: SessionSummary, project: Project | undefined, dra
     strong: !!s.unread || needsYouNow(s),
   }));
 
-const sameRows = (a: readonly RowItem[] = [], b: readonly RowItem[] = []) =>
-  a.length === b.length && a.every((row, i) => row === b[i]);
-
 function sameFacts(a: RowFacts, b: RowFacts) {
   const keys = new Set([...Object.keys(a), ...Object.keys(b)] as (keyof RowFacts)[]);
-  keys.delete('children');
-  return [...keys].every((k) => a[k] === b[k]) && sameRows(a.children, b.children);
+  return [...keys].every((k) => a[k] === b[k]);
 }
 
 /** `threadItem` that gives a Thread its row of before while its facts are the same, so that a list has nothing to compare. */

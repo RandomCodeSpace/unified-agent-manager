@@ -41,6 +41,11 @@ func cloneSessionRecord(r *SessionRecord) {
 }
 
 func cloneWebState(w *WebState) {
+	w.ListCache = cloneDeep(w.ListCache, func(c *WebListCache) {
+		c.Usage = clonePtr(c.Usage)
+		c.ModelsUsed = slices.Clone(c.ModelsUsed)
+		c.Diff = clonePtr(c.Diff)
+	})
 	w.Directories = slices.Clone(w.Directories)
 	var changes []TurnChangeCounts // one allocation for the change counts of every turn
 	turns := len(w.TurnTimings)
@@ -60,6 +65,7 @@ func cloneWebState(w *WebState) {
 	w.CommandSubmissions = slices.Clone(w.CommandSubmissions)
 	w.Skills = cloneDeep(w.Skills, cloneStrings)
 	w.SteeredPeers = slices.Clone(w.SteeredPeers)
+	w.Tagged = slices.Clone(w.Tagged)
 	w.ChildNotes = cloneSlice(w.ChildNotes, func(n *WebChildNote) { n.Answers = slices.Clone(n.Answers) })
 	w.ChildThreads = cloneSlice(w.ChildThreads, func(c *WebChildThread) { c.Events = cloneSlice(c.Events, CloneChildEvent) })
 	w.CILoop = cloneDeep(w.CILoop, func(c *WebCILoop) { c.Sent = slices.Clone(c.Sent) })
@@ -123,6 +129,7 @@ func cloneWebSettings(s *WebSettings) {
 	s.SuggestReplies = clonePtr(s.SuggestReplies)
 	s.SuggestSettle = clonePtr(s.SuggestSettle)
 	s.SettleCheckMinutes = clonePtr(s.SettleCheckMinutes)
+	s.ThreadMessages = clonePtr(s.ThreadMessages)
 	s.FailureRetry = clonePtr(s.FailureRetry)
 	s.AllowAllLaunch = clonePtr(s.AllowAllLaunch)
 	s.CompactionThreshold = clonePtr(s.CompactionThreshold)

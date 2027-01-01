@@ -1,8 +1,9 @@
 // The head of Home: the projects that the list has, its title, and what can be done with the list as a whole.
-import { ChevronDown, Layers, SquarePen } from 'lucide-react';
+import { ChevronDown, Layers } from 'lucide-react';
 import { memo, useCallback, useMemo, useState, type ReactNode } from 'react';
 import { useApi } from '../../ApiContext';
 import { describeError, type SessionSummary } from '../../api';
+import { cn } from '../../lib/cn';
 import { endedUnread, needsYouNow } from '../../lib/tasks';
 import { HomeNotices } from '../app/PageNotices';
 import { ProjectBadge } from '../common/status';
@@ -98,13 +99,23 @@ export function HomeHead({
   scope,
   title,
   count,
+  quiet,
   children,
-}: Readonly<{ scope?: ReactNode; title: string; count?: number; children?: ReactNode }>) {
+}: Readonly<{
+  scope?: ReactNode;
+  title: string;
+  count?: number;
+  /** The page below says what it is: only a screen reader is told the title. */
+  quiet: boolean;
+  children?: ReactNode;
+}>) {
   return (
-    <header className="flex min-w-0 items-end gap-2 border-b border-hairline px-6 pb-2.5">
+    <header
+      className={cn('flex min-w-0 items-end gap-2', quiet ? 'px-8 pt-2' : 'border-b border-hairline px-6 pb-2.5')}
+    >
       <div className="flex min-w-0 flex-1 flex-col">
         {scope}
-        <h1 className="truncate text-heading text-ink">
+        <h1 className={quiet ? 'sr-only' : 'truncate text-heading text-ink'}>
           {title}
           {count !== undefined && (
             <>
@@ -134,46 +145,25 @@ export function NarrowHead({ title, count }: Readonly<{ title: string; count?: n
   );
 }
 
-/** Beside the title: what waits in other projects, Mark as read and New thread. */
+/** Beside the title: what waits in other projects, which the list does not show. */
 export const HomeTools = memo(function HomeTools({
-  actions: { only, onOnly, onFilter, onNewTask },
+  actions: { onOnly, onFilter },
   list: { sessions, chosen, projectOf },
-  read: { ended, markRead },
-  start,
-}: Readonly<{
-  actions: WorkspaceActions;
-  list: ThreadList;
-  read: ReturnType<typeof useMarkRead>;
-  /** Whether New thread can be pressed; none where it stands on the page itself. */
-  start: boolean | undefined;
-}>) {
+}: Readonly<{ actions: WorkspaceActions; list: ThreadList }>) {
   const elsewhere = chosen
     ? sessions.filter((s) => s.project_id !== chosen.id && projectOf.has(s.project_id) && needsYouNow(s)).length
     : 0;
   return (
-    <>
-      {elsewhere > 0 && (
-        <Button
-          size="sm"
-          onClick={() => {
-            onFilter(null);
-            onOnly('you');
-          }}
-        >
-          {elsewhere === 1 ? '1 needs you' : `${elsewhere} need you`} in other projects
-        </Button>
-      )}
-      {ended > 0 && !only && (
-        <Button size="sm" tone="neutral" onClick={markRead}>
-          Mark {ended} as read
-        </Button>
-      )}
-      {start !== undefined && (
-        <Button variant="primary" disabled={!start} onClick={onNewTask}>
-          <SquarePen aria-hidden="true" />
-          New thread
-        </Button>
-      )}
-    </>
+    elsewhere > 0 && (
+      <Button
+        size="sm"
+        onClick={() => {
+          onFilter(null);
+          onOnly('you');
+        }}
+      >
+        {elsewhere === 1 ? '1 needs you' : `${elsewhere} need you`} in other projects
+      </Button>
+    )
   );
 });

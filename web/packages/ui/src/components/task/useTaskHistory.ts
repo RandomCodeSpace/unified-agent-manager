@@ -29,6 +29,15 @@ import { useEnds, type Direction } from '../transcript/useEnds';
  */
 const places = keptMap<string>(100);
 
+interface AheadPage {
+  page: Promise<HistoryPage | null>;
+  controller: AbortController;
+}
+/** How many pages are read ahead of a reader who goes on, and half of them as a thread opens. Much work can fold into one line, so one page can be very low. */
+const AHEAD = 4;
+/** How many pages one request of the list brings at most, while none of them has a message of the owner. */
+const FOLDED = 8;
+
 /**
  * Whether item `id` comes after the loaded ones: the outline of the whole conversation says when it was. The index holds
  * only the newest items, so it can lack both; it answers for an item that the outline does not list.
@@ -43,7 +52,6 @@ function liesAfter({ items, history_index: known = items, outline }: SessionDeta
 
 export function useTaskHistory({
   session,
-  working,
   active,
   snapshotSeq,
   historyGeneration,
@@ -53,7 +61,6 @@ export function useTaskHistory({
   onClearSince,
 }: {
   session: SessionDetail;
-  working: boolean;
   active: boolean;
   snapshotSeq: number;
   historyGeneration: number;
@@ -102,44 +109,59 @@ export function useTaskHistory({
   const [, wake] = useState(0);
   /** The jumps to a message or an item so far: a newer one ends the one under way. */
   const jumps = useRef(0);
-  /** The page before the last one that landed, read as it landed: scrolling on finds it here instead of waiting for the network. */
-  const readAhead = useRef<{ before: string; page: Promise<HistoryPage | null>; controller: AbortController } | null>(
-    null,
-  );
+  /** Pages that are here or on their way before the reader needs them, by direction and cursor. They are not in the conversation. */
+  const ahead = useRef(new Map<string, AheadPage>());
+  /** The page that was given to the conversation and is not drawn yet: until then its cursor is still the one of the session. */
+  const given = useRef<string>(undefined);
+  useLayoutEffect(() => {
+    given.current = undefined;
+  }, [session]);
+  /** The end that the list asked for and that is not here yet, and one whose read was broken off. */
+  const asked = useRef<Direction>(undefined);
+  const broken = useRef<Direction>(undefined);
   useLayoutEffect(() => {
     historyLive.current = active;
+    const reads = ahead.current;
     return () => {
       historyLive.current = false;
+      broken.current = asked.current;
       waiting.current?.();
       waiting.current = null;
+      // Without a word about its end, the conversation would wait for this read for good.
+      if (historyAbort.current) dispatch({ type: 'history_cancelled', sessionId: session.id });
       historyAbort.current?.abort();
       historyAbort.current = null;
-      readAhead.current?.controller.abort();
-      readAhead.current = null;
+      for (const { controller } of reads.values()) controller.abort();
+      reads.clear();
     };
-  }, [active, session.id, snapshotSeq, historyGeneration]);
+  }, [active, session.id, snapshotSeq, historyGeneration, dispatch]);
 
-  /** Starts reading the older page at `before` (a running turn's frames would leave it stale before it is needed). */
-  function readOlder(before: string) {
-    if (working || readAhead.current?.before === before) return;
-    readAhead.current?.controller.abort();
-    const controller = new AbortController();
-    const page = historyPage(session.id, '', before, 'older', session.epoch, () =>
-      api.history(session.id, before, controller.signal, 'older'),
-    ).catch(() => null);
-    readAhead.current = { before, page, controller };
+  /** Reads the page at `cursor` and the next ones of this direction, `count` in all, as far as they are not here. */
+  async function readOn(cursor: string | undefined, direction: Direction, count: number) {
+    const reads = ahead.current;
+    for (let n = 0; cursor && n < count && historyLive.current; n++) {
+      const key = `${direction} ${cursor}`;
+      let read = reads.get(key);
+      if (!read) {
+        const at = cursor;
+        const controller = new AbortController();
+        const page = historyPage(session.id, '', at, direction, session.epoch, () =>
+          api.history(session.id, at, controller.signal, direction),
+        ).catch(() => null);
+        read = { page, controller };
+        reads.set(key, read);
+      }
+      const page: HistoryPage | null = await read.page;
+      if (reads.get(key) !== read) return;
+      if (!page) reads.delete(key);
+      cursor = (direction === 'older' ? page?.before : page?.after) || undefined;
+    }
   }
 
-  /** The page read ahead for `before`, unless a frame changed the transcript's items after it was read (the reducer drops frames for items it does not hold); archive items never change. */
-  async function takeReadAhead(before: string, direction: Direction): Promise<HistoryPage | null> {
-    const ahead = readAhead.current;
-    readAhead.current = null;
-    if (!ahead || direction !== 'older' || ahead.before !== before) {
-      ahead?.controller.abort();
-      return null;
-    }
-    const page = await ahead.page;
-    return page && (page.archive || page.seq >= store.now().itemSeq) ? page : null;
+  /** The page that was read ahead, unless an item that is not on the page changed after it was read; archive items never change. */
+  async function aheadPage(key: string): Promise<HistoryPage | null> {
+    const page = await ahead.current.get(key)?.page;
+    return page && (page.archive || page.seq >= store.now().missedSeq) ? page : null;
   }
 
   useEffect(() => {
@@ -155,29 +177,40 @@ export function useTaskHistory({
 
   /** Reads the page at `cursor`; null when there is none, or it did not come. A jump needs it on the page at once (`now`). */
   async function load(cursor: string | undefined, direction: Direction, now = false): Promise<HistoryPage | null> {
-    if (!cursor || !historyLive.current || historyAbort.current || historyRequest?.loading) return null;
+    const key = `${direction} ${cursor}`;
+    if (!cursor || !historyLive.current || historyAbort.current || historyRequest?.loading || given.current === key)
+      return null;
     const commit = (action: Action) => (now ? flushSync(() => dispatch(action)) : dispatch(action));
     const at = { sessionId: session.id, before: cursor };
     const controller = new AbortController();
     historyAbort.current = controller;
     dispatch({ type: 'history_loading', ...at, direction });
+    const reads = ahead.current;
     const timeout = window.setTimeout(() => {
       controller.abort();
+      reads.get(key)?.controller.abort();
+      reads.delete(key);
       dispatch({ type: 'history_failed', ...at, error: 'History took too long to load.' });
     }, 10000);
     try {
+      const here = await aheadPage(key);
+      // Given up while it waited for that: no other read.
+      if (!here && controller.signal.aborted) return null;
       const page =
-        (await takeReadAhead(cursor, direction)) ??
+        here ??
         (await historyPage(session.id, '', cursor, direction, session.epoch, () =>
           api.history(session.id, cursor, controller.signal, direction),
         ));
+      // A page that was given up stays for the next time.
       if (controller.signal.aborted) return null;
+      reads.delete(key);
       if (session.epoch && page.epoch && session.epoch !== page.epoch) {
         onHistoryReset(session.id);
         return null;
       }
+      given.current = key;
       commit({ type: 'history_loaded', ...at, page });
-      if (direction === 'older' && page.before) readOlder(page.before);
+      void readOn(direction === 'older' ? page.before : page.after, direction, AHEAD);
       return page;
     } catch (error) {
       if (controller.signal.aborted) return null;
@@ -192,6 +225,40 @@ export function useTaskHistory({
     }
   }
   const cursorOf = (direction: Direction) => (direction === 'older' ? session.history_before : session.history_after);
+  /**
+   * What the list asks for at an end. All work between two messages is one line, so a page without a message shows nothing
+   * new: the list would think that its request is still open, and a scroll would do nothing for a second. So the next page
+   * comes along.
+   */
+  async function readEnd(direction: Direction) {
+    let cursor = cursorOf(direction);
+    asked.current = direction;
+    for (let n = 0; n < FOLDED; n++) {
+      const page = await load(cursor, direction);
+      if (!page || page.items.some((item) => item.kind === 'user')) break;
+      cursor = direction === 'older' ? page.before : page.after;
+    }
+    if (asked.current === direction) asked.current = undefined;
+  }
+  // The list does not ask again for a page that it waits for.
+  const goOn = useEffectEvent((direction: Direction) => void readEnd(direction));
+  useEffect(() => {
+    if (!active || !broken.current) return;
+    goOn(broken.current);
+    broken.current = undefined;
+  }, [active, session.id, snapshotSeq, historyGeneration]);
+  // The first older pages are here before the reader goes up. The thread itself goes first.
+  const readFirst = useEffectEvent(() => {
+    // A read under way, or one whose page is not drawn yet, goes on with the next pages itself.
+    if (!historyAbort.current && !given.current) void readOn(session.history_before, 'older', AHEAD / 2);
+  });
+  // Once for each opening: each page that is shown reads the next ones itself.
+  const opened = active && session.history !== 'loading' && !!session.history_before;
+  useEffect(() => {
+    if (!opened) return;
+    const timer = window.setTimeout(readFirst, 300);
+    return () => window.clearTimeout(timer);
+  }, [opened, session.id, snapshotSeq, historyGeneration]);
 
   // The next scroll up must be able to read this page again.
   const cancelRead = useCallback(() => {
@@ -331,9 +398,9 @@ export function useTaskHistory({
       if (page || !current() || historyAbort.current) return;
     }
     takeTurnTarget(session.id);
-    // What the search found can be only in the steps of the turn: it goes there.
+    // A step or incoming message has its own place, which can be well past the start of a reply.
     const hit = sought?.id && target ? foundIn(session.items, sought.id, target.found) : undefined;
-    if (hit && conversation.current?.isStep(hit.id)) await locate(hit.id, true);
+    if (hit && conversation.current?.searchAtItem(hit.id)) await locate(hit.id, true);
     else if (sought?.id) await jumpToReply(sought.id);
     else if (sought?.near) await locate(sought.near);
   });
@@ -369,7 +436,7 @@ export function useTaskHistory({
     after: session.history_after,
     request: historyRequest,
     active,
-    read: (direction) => void load(cursorOf(direction), direction),
+    read: (direction) => void readEnd(direction),
     toStart: () => void bring(null),
   });
 

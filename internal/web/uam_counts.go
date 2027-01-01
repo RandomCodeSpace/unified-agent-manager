@@ -328,6 +328,7 @@ func (m *Manager) configStats() []SessionStat {
 		{"config.compaction_threshold", strconv.Itoa(st.compactionThreshold())},
 		{"config.suggest_replies", onOff(st.SuggestReplies == nil || *st.SuggestReplies)},
 		{"config.suggest_settle", onOff(st.suggestSettle())},
+		{"config.thread_messages", onOff(st.messagesEnabled())},
 		{"config.failure_retry", onOff(st.retriesFailures())},
 		{"config.resume_turns", cmp.Or(st.ResumeTurns, resumeAllowAll)},
 		{"config.allow_all_launch", onOff(st.AllowAllLaunch)},

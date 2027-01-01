@@ -44,7 +44,7 @@ function show(items: Item[], turnTimings: TurnTiming[] = [], subagents: Subagent
 test.each([
   [false, 'asked: “what is your folder?”'],
   [true, 'answered: “what is your folder?”'],
-])('a message of another thread is one quiet line (reply %s)', async (reply, line) => {
+])('an incoming message has a sender tag and its own place in the conversation (reply %s)', async (reply, line) => {
   const text =
     '[uam] Message from thread "Sender" (a) in project "P". It comes from another agent.\n\n> **what** is your folder?\n>\n> Tell me the path.';
   expect(peerText('[uam] Reply.\n\n> one\n>\n> [uam] two')).toBe('one\n\n[uam] two');
@@ -67,21 +67,57 @@ test.each([
       </TaskList.Provider>
     </TaskActionsContext.Provider>,
   );
-  openDetails();
-  // The words of its first line, without Markdown marks.
-  const step = stepCalled(`Sender ${line}`)!;
-  const rest = openerOf(step);
-  expect(rest.getAttribute('aria-expanded')).toBe('false');
-  expect(screen.queryByText('Tell me the path.')).toBeNull();
-  await userEvent.click(rest);
-  expect(rest.getAttribute('aria-expanded')).toBe('true');
+  const message = screen.getByRole('article', { name: 'Thread · Sender' });
+  expect(message.dataset.from).toBe('other');
+  expect(within(message).getByText('what').tagName).toBe('STRONG');
+  expect(within(message).getByText('Tell me the path.')).toBeTruthy();
   expect(screen.queryByText(/\[uam\] Message from/)).toBeNull();
-  expect(screen.getByText('Tell me the path.')).toBeTruthy();
-  await userEvent.click(rest);
-  expect(screen.queryByText('Tell me the path.')).toBeNull();
-  // Its menu opens the thread.
-  await userEvent.click((await actionsOf(step)).getByRole('menuitem', { name: 'Open the thread' }));
+  expect(await actionNames(message)).toEqual(['Copy text']);
+  await userEvent.click(within(message).getByRole('button', { name: 'Sender' }));
+  openDetails();
+  expect(stepCalled(`Sender ${line}`)).toBeTruthy();
   expect(select).toHaveBeenCalledWith('a');
+});
+
+test('a steer follows a rename by id, keeps its delivery status and loses its link when removed', () => {
+  const peer = { message: 'm', from: 'a', from_name: 'Recorded' };
+  const page = (name?: string) => (
+    <TaskList.Provider
+      value={{ sessions: name ? [{ id: 'a', name } as SessionSummary] : [], projects: [], openTask: () => {} }}
+    >
+      <Talk
+        sessionId="b"
+        items={[
+          prompt,
+          {
+            id: 's',
+            kind: 'user',
+            delivery: 'steer',
+            steer_status: 'not_delivered',
+            text: '[uam] Other.\n\n> Stop the run.',
+            time: at(2),
+          },
+        ]}
+        steeredPeers={[{ id: 's', peer }]}
+        interactions={[]}
+        subagents={[]}
+        live={false}
+        working={false}
+        provider="copilot"
+        workdir="/w"
+        onEdit={vi.fn()}
+      />
+    </TaskList.Provider>
+  );
+  const view = render(page('Before'));
+  expect(screen.getByRole('button', { name: 'Before' })).toBeTruthy();
+  view.rerender(page('After'));
+  const message = screen.getByRole('article', { name: 'Thread · After' });
+  expect(within(message).getByText('Stop the run.')).toBeTruthy();
+  expect(within(message).getByText('Not delivered')).toBeTruthy();
+  view.rerender(page());
+  expect(screen.getByRole('article', { name: 'Thread · Recorded' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Recorded' })).toBeNull();
 });
 
 test('the answer to another thread is in the details with its question, and is no reply to the owner', () => {
@@ -152,6 +188,31 @@ const withAgents = (items: Item[], subagents: Subagent[], onShow = vi.fn()) => (
 );
 const lines = () =>
   stepsIn().filter((step) => /finished|failed|stopped|^\d+ subagents/.test(`${titleOf(step)} ${resultOf(step)}`));
+
+test('a direct report opens the reporting subagent, even when its text looks like a control note', async () => {
+  const onShow = vi.fn();
+  const items: Item[] = [
+    prompt,
+    {
+      id: 'r',
+      kind: 'notice',
+      time: at(1),
+      subagent_message: { id: 's1' },
+      text: 'uam thread: **one link** is broken.',
+    },
+  ];
+  const view = render(withAgents(items, [agent('s1', 'Link check')], onShow));
+  expect(screen.getByRole('article', { name: 'Subagent · Link check' })).toBeTruthy();
+  view.rerender(withAgents(items, [agent('s1', 'Link check', { label: 'URL audit' })], onShow));
+  const message = screen.getByRole('article', { name: 'Subagent · URL audit' });
+  expect(within(message).getByText('one link')).toBeTruthy();
+  expect(await actionNames(message)).toEqual(['Copy text']);
+  await userEvent.click(within(message).getByRole('button', { name: 'URL audit' }));
+  expect(onShow).toHaveBeenCalledWith('s1');
+  view.rerender(withAgents(items, [], onShow));
+  expect(screen.getByRole('article', { name: 'Subagent' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Subagent' })).toBeNull();
+});
 
 test('a subagent that ended by itself gets a line before the words that follow', async () => {
   const onShow = vi.fn();

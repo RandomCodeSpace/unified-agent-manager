@@ -964,12 +964,12 @@ func TestOpensPassHostToolsBoundToTheTask(t *testing.T) {
 	var mu sync.Mutex
 	var calls []agentapi.HostToolCall
 	tools := []agentapi.HostTool{{Name: "notes_get", Parameters: map[string]any{"type": "object"}}, {Name: "notes_list"}}
-	m.hostTools = func(taskID string, _, _ bool, _ ownerDevices) ([]agentapi.HostTool, func(context.Context, agentapi.HostToolCall) agentapi.HostToolResult) {
+	m.hostTools = func(s *webSession, _ ownerDevices) ([]agentapi.HostTool, func(context.Context, agentapi.HostToolCall) agentapi.HostToolResult) {
 		return tools, func(_ context.Context, call agentapi.HostToolCall) agentapi.HostToolResult {
 			mu.Lock()
 			defer mu.Unlock()
 			calls = append(calls, call)
-			return agentapi.HostToolResult{Text: "for " + taskID}
+			return agentapi.HostToolResult{Text: "for " + s.id}
 		}
 	}
 	sum, conv := createSession(t, m, prov)

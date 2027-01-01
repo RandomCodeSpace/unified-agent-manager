@@ -287,6 +287,10 @@ func (r *itemFold) window(req agentapi.WindowRequest) (agentapi.HistoryWindow, e
 func ownItems(items []agentapi.Item) {
 	for i := range items {
 		it := &items[i]
+		if it.SubagentMessage != nil {
+			from := *it.SubagentMessage
+			it.SubagentMessage = &from
+		}
 		if it.Tool != nil {
 			it.Tool = cloneTool(it.Tool)
 		}

@@ -6,9 +6,8 @@ import type { ComposerAsk } from '@nodaic/chat';
 import { CodeBlock, Menu, Row, RowList, ScrollArea, Separator, Text } from '@nodaic/ui';
 import { Bot, CircleX, Cpu, Ellipsis, Gauge } from 'lucide-react';
 import { useEffect, useId, useRef, type KeyboardEvent, type ReactElement, type ReactNode, type RefObject } from 'react';
-import { cn } from '../../lib/cn';
 import type { CommandOutput } from '../../lib/commandOutput';
-import { isTitle, type RequestHead } from '../../lib/requests';
+import { isTitle, onePress } from '../../lib/requests';
 import { stripInlineMarkdown } from '../../lib/words';
 import { submitForm } from '../ask/Choices';
 import { FieldsBody } from '../ask/FieldsBody';
@@ -28,6 +27,7 @@ import {
   buttonsOf,
   longScope,
   noteOf,
+  onlyAnswers,
   readAsk,
   type Ask,
   type AnswerWith,
@@ -38,19 +38,6 @@ import type { Asking, Requests } from './shared';
 import type { KeptDraft } from './useKeptDraft';
 import type { SendRules } from './useSendRules';
 
-/**
- * The head has one line. Where that is too short for its title, the title stands in the body too: the width of the field
- * from which it fits, by its letters. On a phone the head of one of several requests has no title at all.
- */
-function copyClass({ kind, title }: RequestHead, several: boolean): string | undefined {
-  const needs = (kind.length + title.length) * 6.7 + 90 + (several ? 110 : 0);
-  if (needs <= 328) return 'hidden';
-  if (needs <= 480) return '@min-[30rem]/toolbar:hidden';
-  if (needs <= 672) return '@min-[42rem]/toolbar:hidden';
-  if (needs <= 896) return '@min-[56rem]/toolbar:hidden';
-  return undefined;
-}
-
 /** The box of the field that scrolls what to decide. */
 const scrollBox = (part: HTMLElement | null) => part?.closest<HTMLElement>('.nd-composer-above') ?? null;
 
@@ -60,6 +47,8 @@ function AskQuestion({
   kept,
   onOutput,
   onConfirm,
+  onAnswer,
+  blocked,
   ...props
 }: Readonly<
   FormProps & {
@@ -68,6 +57,10 @@ function AskQuestion({
     onOutput?: (output: CommandOutput) => void;
     /** Answers with what is picked, as the button does. */
     onConfirm: () => void;
+    /** Answers with the choice that was pressed. */
+    onAnswer: (choice: string) => void;
+    /** Why no answer can go now; empty when it can. */
+    blocked: string;
   }
 >) {
   const { ask, task, picks, answer, busy } = props;
@@ -79,18 +72,7 @@ function AskQuestion({
   const part = useRef<HTMLDivElement>(null);
   const others = requests.list.filter((one) => one.interaction.id !== interaction.id);
   const scope = longScope(ask);
-  // A question for a text alone is all in the head, where that has the room.
-  const question = asking.kind === 'question' && shape === 'choice' ? asking.questions[0] : undefined;
-  const alone =
-    !!question &&
-    !question.choices?.length &&
-    !question.header &&
-    !interaction.detail &&
-    !others.length &&
-    ask.head.whole;
-
-  // No key and no double click sends a form whose end nobody saw, with a choice there that the agent recommends: it first
-  // goes on in the form.
+  // No key and no double click sends a form whose end nobody saw: it first goes on in the form.
   const goesOn = shape === 'several' || shape === 'fields';
   const sawEnd = useRef(false);
   /** The box, while there is more of the form below its lower edge. */
@@ -135,10 +117,11 @@ function AskQuestion({
     <div
       ref={part}
       data-request=""
-      className={cn('flex flex-col gap-2', alone && copyClass(ask.head, false))}
+      // A question for a text alone is all in the head.
+      className="flex flex-col gap-2 not-[:has(>:not([hidden]))]:hidden"
       onKeyDownCapture={onKeyDownCapture}
     >
-      <Title ask={ask} labelId={labelId} several={others.length > 0} />
+      <Title ask={ask} labelId={labelId} />
       {body()}
       {scope && (
         <Text id={SCOPE_ID} size="s" tone="neutral" className="whitespace-pre-wrap [overflow-wrap:anywhere]">
@@ -182,6 +165,8 @@ function AskQuestion({
             disabled={disabled}
             note={noteOf(props, false)}
             onChange={answer.setSecret}
+            remember={answer.remember}
+            onRemember={answer.setRemember}
           />
         );
       case 'browser':
@@ -223,8 +208,9 @@ function AskQuestion({
               question={questions[0]}
               picks={picks}
               labelId={labelId}
-              disabled={disabled}
-              onConfirm={confirm}
+              disabled={disabled || !!blocked}
+              sending={questions[0].choices?.find(answer.waitsFor)}
+              onAnswer={onAnswer}
             />
           )
         );
@@ -235,17 +221,17 @@ function AskQuestion({
 /** What a wider yes allows, where that has no room in the foot: the button names it. */
 const SCOPE_ID = 'composer-ask-scope';
 
-/** The words of the head that it cannot show whole, what a server or the agent says about its form, and the question itself. */
-function Title({ ask, labelId, several }: Readonly<{ ask: Ask; labelId: string; several: boolean }>) {
+/** What a server or the agent says about its form, and the question itself where the head has only a part of it. */
+function Title({ ask, labelId }: Readonly<{ ask: Ask; labelId: string }>) {
   const { asking, shape, head } = ask;
   const { interaction } = asking;
-  const copy = copyClass(head, several);
+  // The head shows it; here it is only the name of the choices.
   const title = (
-    <Text id={labelId} strong="medium" className={cn('text-ink [overflow-wrap:anywhere]', copy)}>
+    <span id={labelId} hidden>
       {head.title}
-    </Text>
+    </span>
   );
-  if (shape === 'permission') return several ? title : null;
+  if (shape === 'permission') return null;
   const said = interaction.detail?.trim() ?? '';
   if (shape === 'fields' || shape === 'link') {
     if (said === head.title) return title;
@@ -344,6 +330,7 @@ export function askOf(
     kept: KeptDraft;
     onOutput?: (output: CommandOutput) => void;
     onConfirm: () => void;
+    onAnswer: (choice: string) => void;
   },
 ): ComposerAsk {
   const { ask, message } = props;
@@ -356,10 +343,18 @@ export function askOf(
     <AskButton key={`${id} ${button.key}`} {...props} button={button} describedBy={button.scope ? scoped : undefined} />
   );
   // The button of the form sends what is picked or typed; a request without an answer of its own has none.
-  const sends = buttons && !buttons.yes && shape !== 'permission' && shape !== 'browser' && shape !== 'computer';
+  const sends =
+    buttons &&
+    !buttons.yes &&
+    shape !== 'permission' &&
+    shape !== 'browser' &&
+    shape !== 'computer' &&
+    // Its choices answer by themselves, and there is no text to send.
+    (ask.field || !onePress(asking.interaction));
   return {
     id,
-    question: <AskQuestion key={id} {...props} />,
+    folds: true,
+    question: <AskQuestion key={id} {...props} blocked={props.rules.blocked} />,
     field: ask.field,
     // Beside a permission the text is a message to the agent and not its answer, so also one from before goes at the first press.
     draft: sends ? undefined : 'known',
@@ -425,15 +420,16 @@ export function AskStart({
   const { locked, session } = task;
   const pages = useActions();
   const permission = ask?.shape === 'permission';
+  const answers = !!ask && onlyAnswers(ask);
   const items: ActionItem[] = [];
-  if (pages && hasUsage(session))
+  if (pages && !answers && hasUsage(session))
     items.push({
       key: 'usage',
       label: PAGE_TITLE.usage,
       icon: <Gauge />,
       onSelect: () => pages.open({ kind: 'usage' }),
     });
-  if (pages && hasSetup(session))
+  if (pages && !answers && hasSetup(session))
     items.push({ key: 'setup', label: PAGE_TITLE.setup, icon: <Bot />, onSelect: () => pages.open({ kind: 'setup' }) });
   if (onModels) items.push({ key: 'models', label: 'Model and permissions', icon: <Cpu />, onSelect: onModels });
   if (ask?.asking.interaction.elicitation && ask.asking.permitted)

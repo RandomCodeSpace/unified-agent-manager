@@ -96,7 +96,8 @@ that matters: say the rule again.
 ## Usage and credits
 
 The **Usage** button at the bottom of the sidebar shows how much is left on your Copilot
-account, in percent. Other programs use the same account. **Context and usage** shows what
+account, in percent. Select it to see the credits of the month, the pace and the tokens of
+each model, in a window at the button. Other programs use the same account. **Context and usage** shows what
 this Thread spent, with its subagents. **Scheduled** in **Work** lists the schedules the provider runs
 while the conversation is open. Select the time rule to see its exact value.
 
@@ -212,6 +213,17 @@ UAM makes some model calls of its own. They cost credits too. Two models do them
 - After repeated answers that UAM cannot use, one kind of call stops until the next
   day.
 - **Log of the last 30 days** lists the calls of the last 30 days.
+
+## Ask an agent for the figures
+
+Ask in any Thread, for example "How many tokens did this Thread use, by model?" or "What did
+all Threads use this week?" Tag a Thread with `@` to ask about that one. The agent reads the
+same figures as **Context and usage** and **Usage**: the models, tokens, cache, AI credits and
+subagents.
+
+- **A closed Thread** gives the figures of its last close. If Copilot recorded no tokens
+  then, only the credits are known.
+- **The totals** have only the names of models and figures. Each Thread can read them, also in **Safe**.
 
 ## Token usage and estimated cost
 

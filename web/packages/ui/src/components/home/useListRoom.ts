@@ -1,6 +1,6 @@
 // How wide the list of Home is: the part that it has beside a thread too, and the words beside it.
 import { useLayoutEffect, useState, type RefObject } from 'react';
-import { readJSON } from '../../lib/storage';
+import { sideLimits, useSideWidth } from '../../lib/sideWidth';
 
 /** Nodaic's `Rows` puts the words of a row beside its name from here on, and below it in a smaller place. */
 const COLUMNS = 912;
@@ -8,12 +8,6 @@ const COLUMNS = 912;
 const SPACIOUS = 1296;
 /** The width of one letter of a command in a row, in pixels. */
 const LETTER = 7.25;
-
-const limit = (least: number, size: number, most: number) => Math.max(least, Math.min(size, most));
-
-/** As Nodaic's `Workspace` has it: what the owner chose, within what the window allows. */
-export const sideWidth = () =>
-  limit(240, readJSON<number>('uam:sidebar', 0) || 320, Math.min(560, window.innerWidth - 480));
 
 export function useListRoom(page: RefObject<HTMLElement | null>, rail: boolean) {
   const [width, setWidth] = useState(() => window.innerWidth - (rail ? 48 : 0));
@@ -24,7 +18,8 @@ export function useListRoom(page: RefObject<HTMLElement | null>, rail: boolean) 
     sizes.observe(element);
     return () => sizes.disconnect();
   }, [page]);
-  const side = sideWidth();
+  const { min, max } = sideLimits();
+  const side = Math.max(min, Math.min(useSideWidth(), max));
   const letters = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
   return { side, ...roomOf(width, side, letters / 16) };
 }

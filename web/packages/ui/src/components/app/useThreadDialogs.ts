@@ -3,13 +3,15 @@ import { useCallback, useMemo, useState } from 'react';
 import { codeHere } from '../../lib/useThreadViews';
 import { useShipConfirm } from '../../lib/useShipConfirm';
 import { useUnsavedGuard } from '../../lib/useUnsavedGuard';
+import type { GroupTarget } from './EditGroup';
 
-type TaskDialog = { kind: 'delete' | 'close'; id: string } | null;
+type TaskDialog = { kind: 'delete' | 'close'; id: string };
 
 /** Which of them is open, for which thread; `askActions` are the thread's actions that open one. */
 export function useThreadDialogs() {
-  const [taskDialog, setTaskDialog] = useState<TaskDialog>(null);
+  const [taskDialog, setTaskDialog] = useState<TaskDialog | null>(null);
   const [taskDialogOpen, setTaskDialogOpen] = useState(false);
+  const [group, setGroup] = useState<(GroupTarget & { open: boolean; turn: number }) | null>(null);
   const [tryModel, setTryModel] = useState<string | null>(null);
   const { askShip, shipConfirm } = useShipConfirm();
   const setShipOpen = shipConfirm.onOpenChange;
@@ -17,6 +19,7 @@ export function useThreadDialogs() {
     setTryModel(null);
     setTaskDialog(null);
     setTaskDialogOpen(false);
+    setGroup(null);
     setShipOpen(false);
   }, [setShipOpen]);
   const unsaved = useUnsavedGuard(dropPlain);
@@ -33,14 +36,25 @@ export function useThreadDialogs() {
       pressOn(id);
       open(id);
     };
-    const ask = (kind: 'delete' | 'close') =>
+    const ask = (kind: TaskDialog['kind']) =>
       alone((id: string) => {
         setTaskDialog({ kind, id });
         setTaskDialogOpen(true);
       });
-    return { ship: alone(askShip), remove: ask('delete'), close: ask('close'), tryModel: alone(setTryModel) };
+    return {
+      ship: alone(askShip),
+      remove: ask('delete'),
+      close: ask('close'),
+      editGroup: (target: GroupTarget) => {
+        if (!codeHere()) dropThreadDialogs();
+        setGroup((last) => ({ ...target, open: true, turn: (last?.turn ?? 0) + 1 }));
+      },
+      tryModel: alone(setTryModel),
+    };
   }, [askShip, pressOn, dropThreadDialogs]);
   return {
+    group,
+    setGroup,
     question: { taskDialog, taskDialogOpen, setTaskDialog, setTaskDialogOpen },
     tryModel,
     setTryModel,

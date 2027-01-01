@@ -1,5 +1,5 @@
-// What the owner chose for a new Thread (permissions, model, place, agent), kept with its draft per Project
-// (`uam.start.<projectId>`). Without it, a reload keeps the words and starts them with other permissions.
+// What the owner chose for a new Thread (permissions, model, place, agent), kept with its draft, by the place of that
+// (`uam.start.<projectId>`, `uam.start.<projectId>/2`). Without it, a reload keeps the words and starts them with other permissions.
 import {
   assistedUnavailable,
   provider,
@@ -19,20 +19,20 @@ interface Start {
   place?: ThreadPlace;
 }
 
-const startOf = (projectId: string): Start =>
-  (hasNewDraft(projectId) && readJSON<Start | null>(START_PREFIX + projectId, null)) || {};
+const startOf = (draft: string): Start =>
+  (hasNewDraft(draft) && readJSON<Start | null>(START_PREFIX + draft, null)) || {};
 
-export function forgetStart(projectId: string) {
+export function forgetStart(draft: string) {
   try {
-    localStorage.removeItem(START_PREFIX + projectId);
+    localStorage.removeItem(START_PREFIX + draft);
   } catch {
     // Storage unavailable: it has nothing.
   }
 }
 
 /** The choices of a draft that can still be had; the defaults stand for the others. */
-export function keptChoices(projectId: string, defaults: TaskDefaults, meta: Meta | null): Chosen {
-  const chosen = { ...startOf(projectId).chosen };
+export function keptChoices(draft: string, defaults: TaskDefaults, meta: Meta | null): Chosen {
+  const chosen = { ...startOf(draft).chosen };
   const from = provider(meta, defaults.provider);
   if (chosen.mode === 'assisted' && assistedUnavailable(from)) chosen.mode = 'safe';
   if (chosen.model !== undefined && !from?.models?.some((m) => m.id === chosen.model)) {
@@ -42,9 +42,9 @@ export function keptChoices(projectId: string, defaults: TaskDefaults, meta: Met
   }
   return chosen;
 }
-export const keptPlace = (projectId: string): ThreadPlace | null => startOf(projectId).place ?? null;
+export const keptPlace = (draft: string): ThreadPlace | null => startOf(draft).place ?? null;
 
-export function keepStart(projectId: string, session: Chosen, defaults: TaskDefaults, place: ThreadPlace | null) {
+export function keepStart(draft: string, session: Chosen, defaults: TaskDefaults, place: ThreadPlace | null) {
   const plain: Chosen = {
     mode: defaults.mode,
     model: defaults.model,
@@ -55,6 +55,6 @@ export function keepStart(projectId: string, session: Chosen, defaults: TaskDefa
   const chosen = Object.fromEntries(names.map((name) => [name, session[name]]));
   // An effort and a context size belong to their model.
   if ('effort' in chosen || 'context_size' in chosen) chosen.model = session.model;
-  if (!names.length && !place) return forgetStart(projectId);
-  writeJSON(START_PREFIX + projectId, { chosen, ...(place && { place }) });
+  if (!names.length && !place) return forgetStart(draft);
+  writeJSON(START_PREFIX + draft, { chosen, ...(place && { place }) });
 }
