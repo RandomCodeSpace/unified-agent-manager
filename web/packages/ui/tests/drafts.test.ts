@@ -354,9 +354,56 @@ test('a draft that the storage does not take stays in the page, until it is stor
   room.left = 80;
   keepDraft(key, long);
   held.set(key, JSON.stringify(typed));
-  const other = `typed since\n\n${long.text}`;
+  const other = `${long.text}\n\ntyped since`;
   assert.deepEqual(texts(), [other, typed.text, true, true], 'another window stored one too');
   assert.equal(readDraft(key).text, other, 'read twice, it is the same');
   forgetDraft(key);
   assert.equal(draftsWait(), false, 'the thread is gone');
+});
+
+test('what is typed while a message is on its way stays, also beside what another window stored meanwhile', (t) => {
+  const held = storage(t);
+  const sent = { ...full, sentAs: 'r-1' };
+  const other = { ...NO_DRAFT, text: 'from the other' };
+  writeDraft('k', sent);
+  const ended = draftSent('k', sent);
+  assert.equal(keepDraft('k', sent), null, 'the message itself is no draft');
+  assert.equal(readDraft('k'), null);
+  held.set('k', JSON.stringify(other));
+  assert.deepEqual(keepDraft('k', typed), other);
+  ended(true, { left: NO_DRAFT });
+  assert.equal(readDraft('k').text, 'from the other\n\ntyped since');
+});
+
+test('a draft that says the same as the message on its way is another one, with other files or none', (t) => {
+  storage(t);
+  const sent = { ...full, sentAs: 'r-1' };
+  for (const since of [{ ...full, attachments: [{ ...full.attachments[0], id: 'att-2' }] }, full]) {
+    writeDraft('k', sent);
+    const ended = draftSent('k', sent);
+    assert.equal(readDraft('k'), null);
+    keepDraft('k', since);
+    ended(true, { left: NO_DRAFT });
+    assert.deepEqual(readDraft('k'), since);
+    writeDraft('k', NO_DRAFT);
+  }
+});
+
+test('what another window took back does not return with a draft that waited for room', (t) => {
+  for (const closes of [false, true]) {
+    const room = { left: 80 };
+    const held = storage(t, room);
+    const key = draftKey(`room-${closes}`);
+    const long = { ...NO_DRAFT, text: 'a long message '.repeat(6).trim() };
+    keepDraft(key, long);
+    held.set(key, JSON.stringify(typed));
+    const both = readDraft(key);
+    assert.ok(both.text.includes(long.text) && both.text.includes(typed.text));
+    if (closes) keepDraft(key, both);
+    held.delete(key);
+    room.left = Infinity;
+    keepDraft(key, closes ? readDraft(key) : both);
+    assert.equal(parseDraft(held.get(key)).text, long.text);
+    assert.equal(draftsWait(), false);
+  }
 });

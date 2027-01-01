@@ -10,8 +10,8 @@ import {
 } from '../api';
 import { loggedIn, type Auth } from '../state';
 import type { PageStore } from '../state/pageStore';
-import { forgetFiles } from './filesAway';
-import { draftKey, forgetDraft, newTaskKey, staleDraftKeys, sweepsStale } from './drafts';
+import { away, forgetFiles } from './filesAway';
+import { draftKey, forgetDraft, newTaskKey, staleDraftKeys, sweepDrafts, sweepsStale } from './drafts';
 import { openEventStream } from './eventStream';
 import { forgetArchive, retainArchive } from './historyArchive';
 import { handleNotice, streamOpened, type Notice } from './notify';
@@ -253,9 +253,9 @@ export function useEventStream({
         sweptMembership.current = null;
         let swept = true;
         try {
-          const storageKeys = Object.keys(localStorage);
-          for (const key of staleDraftKeys(storageKeys, taskIds, projectIds)) localStorage.removeItem(key);
-          for (const key of staleReviewKeys(storageKeys, taskIds)) localStorage.removeItem(key);
+          for (const key of staleDraftKeys([...away.keys()], taskIds, projectIds)) forgetFiles(key);
+          sweepDrafts(taskIds, projectIds);
+          for (const key of staleReviewKeys(Object.keys(localStorage), taskIds)) localStorage.removeItem(key);
         } catch {
           // Storage unavailable: nothing to sweep.
           swept = false;

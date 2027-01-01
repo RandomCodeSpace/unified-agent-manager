@@ -1,7 +1,7 @@
 import type { RefObject } from 'react';
-import { describeError, type SpecKitChoice } from '../../api';
+import { describeError, newRequestId, type SpecKitChoice } from '../../api';
 import { sendFiles } from '../../lib/draftFiles';
-import { NO_DRAFT, draftSent } from '../../lib/drafts';
+import { NO_DRAFT, draftSent, storeDraft } from '../../lib/drafts';
 import type { ComposerTask } from './shared';
 import type { ComposerAttachments } from './useComposerAttachments';
 import type { KeptDraft } from './useKeptDraft';
@@ -13,7 +13,7 @@ import type { TypedCommand } from './typedCommand';
 /** The first Send of a new Thread's draft: it makes the Task with the settings chosen for it, and the message goes along. */
 export function useSendFirst({
   task: { session, newTask },
-  box: { storageKey, files },
+  box: { storageKey, files, setSent },
   attachments: { uploads, held },
   settings: { selection, mode, autopilot, autopilotOffered },
   command: { draftCmd },
@@ -44,7 +44,12 @@ export function useSendFirst({
     giveFocusBack();
     setBusy('send');
     setError(null);
-    const ended = draftSent(storageKey, kept.draftNow);
+    // It knows the message on its way from a draft that says the same. The service never gets it.
+    const mark = { id: newRequestId(), text };
+    setSent(mark);
+    const message = kept.sending(mark);
+    const ended = draftSent(storageKey, message);
+    storeDraft(storageKey, message);
     const filesEnded = sendFiles(storageKey, { chips: uploads, held });
     try {
       const sent = await newTask.send({
@@ -70,7 +75,7 @@ export function useSendFirst({
       });
       if (!sent) {
         // The page names the issues that did not start; the instruction is a draft again for them.
-        ended(gone.current, { why: 'some issues did not start' });
+        ended(gone.current, { why: 'some issues did not start', refused: true });
         filesEnded(gone.current);
         return;
       }
@@ -80,10 +85,11 @@ export function useSendFirst({
       if (newTask.issues) clearBuffer();
       if (!gone.current) kept.clearLatest();
     } catch (e) {
-      ended(gone.current, { why: describeError(e) });
+      ended(gone.current, { why: describeError(e), refused: true });
       filesEnded(gone.current);
       setError(describeError(e));
     } finally {
+      setSent(undefined);
       setBusy(null);
     }
   };

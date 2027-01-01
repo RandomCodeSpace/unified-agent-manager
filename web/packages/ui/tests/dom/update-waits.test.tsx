@@ -1,7 +1,7 @@
 // A new version of UAM loads the page again by itself, but not while something is written that only the page has.
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
-import { api } from '../../src/api';
+import { api, type SnapshotData } from '../../src/api';
 import * as data from '../../src/mock/data';
 import { composer, fill, renderApp, type User } from './render';
 
@@ -27,7 +27,25 @@ function start(hash: string, change?: (state: ReturnType<typeof data.seed>) => v
     await act(async () => void (await read.mock.results.at(-1)!.value));
     read.mockRestore();
   };
-  return { ...renderApp(hash), update };
+  const rendered = renderApp(hash);
+  const Source = window.EventSource;
+  let last: { stream: EventSource; data: SnapshotData } | undefined;
+  window.EventSource = class extends Source {
+    constructor(url: string | URL, options?: EventSourceInit) {
+      super(url, options);
+      if (String(url).startsWith('/api/events?'))
+        this.addEventListener('snapshot', (e) => {
+          last = { stream: e.target as EventSource, data: JSON.parse((e as MessageEvent).data) as SnapshotData };
+        });
+    }
+  };
+  /** The next snapshot, as after a lost connection. */
+  const lists = (change: (snapshot: SnapshotData) => SnapshotData) =>
+    act(async () => {
+      const data = JSON.stringify({ ...change(last!.data), seq: 1_000_000 });
+      last!.stream.dispatchEvent(new MessageEvent('snapshot', { data }));
+    });
+  return { ...rendered, update, lists };
 }
 const toHome = (user: User) => user.click(screen.getByRole('button', { name: 'Home' }));
 const reloads = () => vi.mocked(window.location.reload).mock.calls.length;
@@ -151,6 +169,22 @@ test('a new routine holds it while something differs from its start, and not onc
   await update();
   expect(reloads()).toBe(0);
   await user.click(subagents);
+  await update();
+  await waitFor(() => expect(reloads()).toBe(1));
+});
+
+test('a draft that only the page has goes with its thread, also when that is deleted without a connection', async () => {
+  const { user, update, lists } = start('#task=t3');
+  await waitFor(() => expect(composer()?.disabled).toBe(false));
+  const full = vi.spyOn(localStorage, 'setItem').mockImplementation(() => {
+    throw new DOMException('Storage full', 'QuotaExceededError');
+  });
+  onTestFinished(() => full.mockRestore());
+  await fill(user, composer(), 'Cover vt100 too');
+  await toHome(user);
+  await update();
+  expect(reloads()).toBe(0);
+  await lists((snapshot) => ({ ...snapshot, sessions: snapshot.sessions.filter((s) => s.id !== 't3') }));
   await update();
   await waitFor(() => expect(reloads()).toBe(1));
 });

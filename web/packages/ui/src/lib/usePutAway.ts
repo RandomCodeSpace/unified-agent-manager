@@ -96,6 +96,7 @@ export function usePutAway({
           id,
           async () => {
             const s = await askUnsaved(
+              id,
               putAwayWork(was),
               () => api.stage(id, kind),
               localTarget(id, kind),

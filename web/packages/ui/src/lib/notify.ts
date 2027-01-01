@@ -22,6 +22,8 @@ export interface Notice {
   title: string;
   /** The question or request a Thread that needs you shows. */
   body?: string;
+  /** The ID of that request; absent from an older service. */
+  ask?: string;
   /** The notice's name in every tab and in its push, made by the service. */
   key: string;
 }

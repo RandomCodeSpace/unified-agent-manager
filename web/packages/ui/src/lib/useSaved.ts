@@ -9,8 +9,8 @@ const QUIET_MS = 500;
 
 interface Change<T> {
   value: T;
-  /** What Undo puts back; without it, there is no Undo. */
-  back?: { value: T };
+  /** There is an Undo. It puts back what the service had before, unless `value` names another one. */
+  back?: { value?: T };
   /** The words in the place of "Saved". */
   said?: string;
 }
@@ -43,6 +43,10 @@ export function useSaved<T>({
   /** The last change that came while another one was on its way. */
   const next = useRef<Change<T> | null>(null);
   const shown = useRef(true);
+  const latest = useRef(saved);
+  useEffect(() => {
+    latest.current = saved;
+  });
   /** What was sent last: a value that was refused is not sent again before it changes. */
   const sent = useRef<{ value: T } | null>(null);
 
@@ -56,17 +60,21 @@ export function useSaved<T>({
     say({ kind: 'refused', text: `Not saved: ${reason}`, onRetry });
     if (!shown.current) onLost(reason);
   };
-  const send = async (change: Change<T>) => {
+  /** `has`: what the service has as this goes out, also when `saved` does not say it yet. */
+  const send = async (change: Change<T>, has = latest.current) => {
     const { value, back, said } = change;
     /** Nothing was written after it, so its answer is that of the value on the screen. */
     const newest = () => sent.current === change;
     running.current = true;
-    const slow = window.setTimeout(() => say({ kind: 'saving' }), QUIET_MS);
+    const slow = window.setTimeout(() => newest() && say({ kind: 'saving' }), QUIET_MS);
+    let now = has;
     try {
       await save(value);
+      now = value;
       if (newest()) {
         hold(null);
-        say({ kind: 'saved', text: said, onUndo: back && (() => put({ value: back.value, said: 'Undone' })) });
+        const before = back && 'value' in back ? back.value! : has;
+        say({ kind: 'saved', text: said, onUndo: back && (() => put({ value: before, said: 'Undone' })) });
       }
     } catch (e) {
       // A wrong value has to be corrected; anything else can be tried again.
@@ -78,7 +86,7 @@ export function useSaved<T>({
     }
     const then = next.current;
     next.current = null;
-    if (then) await send(then);
+    if (then) await send(then, now);
   };
   /** Saves a value at once. */
   function put(change: Change<T>) {
@@ -98,7 +106,7 @@ export function useSaved<T>({
     if (same && !running.current) return hold(null);
     const reason = wrong?.(value);
     if (reason) return refuse(reason);
-    put({ value, back: same ? undefined : { value: saved } });
+    put({ value, back: same ? undefined : {} });
   };
   const leave = useEffectEvent(commit);
   useEffect(() => {

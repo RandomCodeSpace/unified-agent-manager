@@ -59,21 +59,26 @@ export function useUnsavedGuard(dropOthers: () => void) {
   /** The Thread whose question is on the screen: that of another Thread waits for it. */
   const asking = useRef<string | null>(null);
   const waiting = useRef<Parameters<typeof openUnsaved>[]>([]);
-  /** The newest dry run of each Thread: an older one asks nothing, and neither does one that a question overtook. */
-  const checks = useRef(new Map<string, object>());
-  /** The presses that ask for a dialog, counted, and the one whose dialog waited for its code last: older ones are over. */
+  /**
+   * The presses, counted. Of each Thread only the newest one counts, and none from before `since`: the answer to an older
+   * one, such as its dry run, does nothing and asks nothing.
+   */
   const presses = useRef(0);
-  const waited = useRef(0);
-  /** A dialog that waits for its code takes the place of all that was asked for before it. */
-  const overtake = useCallback(() => {
-    waited.current = ++presses.current;
+  const newest = useRef(new Map<string, number>());
+  const since = useRef(0);
+  const pressOn = useCallback((id: string) => {
+    newest.current.set(id, ++presses.current);
+    return presses.current;
   }, []);
+  const isOver = useCallback(
+    (id: string, press: number) => press < since.current || press !== newest.current.get(id),
+    [],
+  );
   /** Opens the confirmation that `press` asked for; `list` reads the files that are in no commit when no refusal named them. */
   const openUnsaved = useCallback(
     (press: number, t: UnsavedTarget, list?: () => Promise<Uncommitted>) => {
-      checks.current.delete(t.id);
       if (!codeHere()) {
-        waited.current = press;
+        since.current = press;
         dropOthers();
         asking.current = null;
         waiting.current = [];
@@ -109,6 +114,7 @@ export function useUnsavedGuard(dropOthers: () => void) {
    */
   const askUnsaved = useCallback(
     async <T>(
+      id: string,
       known: GitPending | null,
       request: () => Promise<T>,
       target: (refused: Refused) => UnsavedTarget,
@@ -116,25 +122,24 @@ export function useUnsavedGuard(dropOthers: () => void) {
       // Read now; a refusal while the plain question is open keeps that question and its anchor.
       anchor: Element | null = rowAnchor(),
     ): Promise<T | void> => {
-      const press = ++presses.current;
+      const press = pressOn(id);
       if (known) return openUnsaved(press, target({ pending: known, paths: [], anchor }), list);
       try {
         return await request();
       } catch (e) {
         const refused = unsavedRefusal(e);
         if (!refused) throw e;
-        if (press >= waited.current)
-          openUnsaved(press, target({ ...refused, uncommitted: uncommittedRefusal(e), anchor }));
+        if (!isOver(id, press)) openUnsaved(press, target({ ...refused, uncommitted: uncommittedRefusal(e), anchor }));
       }
     },
-    [openUnsaved],
+    [openUnsaved, pressOn, isOver],
   );
   /**
    * Archive, and Settle of a Thread that ships, ask only where something can get lost: the dry run (`check`) reads the
    * Thread's unsaved work. Without any the Thread is put away at once (`go`), and Undo stands in its place (lib/usePutAway.ts). With
    * some the question opens with the files. `ask`, read once the dry run is over, and any other failure of the dry run
    * (a running turn, an older instance's 405), opens it as the plain question, whose request still meets the service's
-   * refusal in place. A newer press for the Thread, or a later dialog that waits for its code, ends it: then it does nothing.
+   * refusal in place.
    */
   const askPutAway = useCallback(
     (
@@ -145,12 +150,9 @@ export function useUnsavedGuard(dropOthers: () => void) {
       ask: () => boolean,
     ) => {
       const anchor = rowAnchor();
-      const press = ++presses.current;
-      const run = {};
-      checks.current.set(id, run);
-      const isOver = () => checks.current.get(id) !== run || press < waited.current;
+      const press = pressOn(id);
       const question = (e?: unknown) => {
-        if (isOver()) return;
+        if (isOver(id, press)) return;
         const refused = unsavedRefusal(e);
         openUnsaved(
           press,
@@ -160,16 +162,16 @@ export function useUnsavedGuard(dropOthers: () => void) {
         );
       };
       void check().then(() => {
-        if (isOver()) return;
+        if (isOver(id, press)) return;
         if (ask()) return question();
-        checks.current.delete(id);
         void go(anchor).catch(() => {});
       }, question);
     },
-    [openUnsaved],
+    [openUnsaved, pressOn, isOver],
   );
-  /** Drops the questions, for a question whose code is not here: nothing closes on the screen. */
+  /** Drops the questions, and all that could still ask one, for a question whose code is not here: nothing closes on the screen. */
   const dropUnsaved = useCallback(() => {
+    since.current = ++presses.current;
     asking.current = null;
     waiting.current = [];
     setUnsaved(null);
@@ -186,6 +188,7 @@ export function useUnsavedGuard(dropOthers: () => void) {
     onClosed: () => {
       setUnsaved(null);
       asking.current = null;
+      waiting.current = waiting.current.filter(([press, t]) => !isOver(t.id, press));
       const next = waiting.current.shift();
       if (next) openUnsaved(...next);
     },
@@ -222,7 +225,7 @@ export function useUnsavedGuard(dropOthers: () => void) {
     changesRequest,
     setChangesRequest,
     setUnsavedOpen,
-    overtake,
+    pressOn,
     dropUnsaved,
   };
 }

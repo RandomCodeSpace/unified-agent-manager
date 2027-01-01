@@ -17,22 +17,21 @@ import { PERMISSION_LABEL } from '../components/composer/shared';
 import type { StartIssue } from '../components/OpenIssues';
 import type { PageStore } from '../state/pageStore';
 import { kindOf } from './attachments';
-import {
-  createRequest,
-  draftKey,
-  ownSettings,
-  sameMessage,
-  sentWith,
-  writeDraft,
-  type DraftAttachment,
-  type SentMessage,
-} from './drafts';
+import { createRequest, draftKey, ownSettings, sentWith, writeDraft, type DraftAttachment } from './drafts';
 import { sessionsUpdate } from './overlays';
 import { sameData } from './sameProps';
 import type { useNoticeLine } from './useNoticeLine';
 
 /** What was asked of the service, in all that says how the Thread runs. */
 type Asked = Pick<FirstMessage, 'settings' | 'place' | 'startAfter'>;
+
+/** A message as the person wrote it: what the service made of it since, such as the IDs of its files, makes it no other one. */
+type Said = Pick<FirstMessage, 'text' | 'command' | 'files' | 'uploads'>;
+const sameSaid = (a: Said, b: Said) =>
+  a.text === b.text &&
+  sameData([a.command, a.files], [b.command, b.files]) &&
+  a.uploads.length === b.uploads.length &&
+  a.uploads.every(({ file }, i) => file === b.uploads[i].file);
 
 /** The Threads that are being made, by Project or issue. */
 export type Creating = Map<
@@ -41,10 +40,17 @@ export type Creating = Map<
     /** It survives a failure, so a retry makes no second Thread. */
     id: string;
     busy: boolean;
-    /** The tries under this ID that can have made the Thread. */
+    /** The tries under this ID that got no answer: one of them can have made the Thread. */
     tried?: readonly Asked[];
-    /** The message that can have arrived in `thread` and could not be kept there, with the files that are stored there. */
-    message?: SentMessage & { thread: string; stored: ReadonlyMap<File, DraftAttachment> };
+    /** The Thread that the service gave, while its first message is still here. */
+    made?: {
+      id: string;
+      as: Asked;
+      /** The messages that it can have, by request ID. */
+      sent: ReadonlyMap<string, Said>;
+      /** The files that are stored there. */
+      stored: ReadonlyMap<File, DraftAttachment>;
+    };
   }
 >;
 
@@ -72,23 +78,52 @@ function inPlace(
   return !base(place.base) || !base(worktree.base) || base(place.base) === base(worktree.base);
 }
 
+const budgetOf = ({ budget }: { budget?: { credits?: number; quota_percent?: number } }) => [
+  budget?.credits ?? 0,
+  budget?.quota_percent ?? 0,
+];
+
 /** The service starts an Assisted Thread in Safe when the CLI refuses Assisted at the open. An earlier try in Safe is none. */
 const fellBack = (s: SessionSummary, { settings }: Asked, tried: readonly Asked[]) =>
   settings.mode === 'assisted' && s.mode === 'safe' && !tried.some((one) => one.settings.mode === 'safe');
 
-/** What the service fills in or leaves as it was asked, the same in its answer and in what was asked. */
-const SETTINGS: [words: string, of: (from: Asked['settings'] | SessionSummary) => unknown][] = [
-  ['with another effort', (from) => from.effort || ''],
-  ['with another context size', (from) => from.context_size || 'default'],
-  ['with another budget', ({ budget }) => [budget?.credits ?? 0, budget?.quota_percent ?? 0]],
-  ['with another agent', (from) => from.agent || ''],
-  ['with another output style', (from) => from.output_style],
-  ['with other skills', (from) => from.skills && [...from.skills].sort()],
+/**
+ * What says how a Thread runs: as it was asked, and as the answer has it. Undefined where the request leaves it open, or
+ * where the answer does not say it.
+ */
+const CHOICES: [
+  words: (s: SessionSummary, asked: Asked) => string,
+  of: (asked: Asked) => unknown,
+  has: (s: SessionSummary) => unknown,
+][] = [
+  [(s) => `with ${PERMISSION_LABEL[s.mode]}`, ({ settings }) => settings.mode, (s) => s.mode],
+  [() => 'on another model', ({ settings }) => settings.provider, (s) => s.provider],
+  [() => 'on another model', ({ settings }) => settings.model || undefined, (s) => s.model],
+  [() => 'with another effort', ({ settings }) => settings.effort || undefined, (s) => s.effort || ''],
+  [
+    () => 'with another context size',
+    ({ settings: { context_size: size } }) => (size === 'default' ? undefined : size || undefined),
+    (s) => s.context_size || 'default',
+  ],
+  [() => 'with another budget', ({ settings }) => budgetOf(settings), budgetOf],
+  [() => 'with another agent', ({ settings }) => settings.agent || '', (s) => s.agent || ''],
+  [() => 'with another output style', ({ settings }) => settings.output_style || undefined, (s) => s.output_style],
+  [() => 'with other skills', ({ settings }) => settings.skills && [...settings.skills].sort(), (s) => s.skills],
+  [
+    (_, { settings }) => (settings.autopilot ? 'without Autopilot' : 'with Autopilot'),
+    ({ settings }) => !!settings.autopilot,
+    // Without it, the service can still be turning it on.
+    (s) => (s.execution?.known && s.execution.mode === 'autopilot') || undefined,
+  ],
+  [() => 'with another start', ({ startAfter }) => startAfter ?? '', () => undefined],
 ];
+/** Those of every Thread. The others are compared once the person changed something between two tries. */
+const ALWAYS = CHOICES.slice(0, 3);
+const placeOf = ({ place }: Asked) => place && [place.mode, place.base, place.branch, !!place.remote];
 
 /**
- * How the Thread is not, or may not be, what was asked: an earlier try with the same request ID made it. Empty when it
- * is. The answer does not say all of it; for the rest, the tries that can have made this Thread do.
+ * How the Thread is not, or may not be, what is `asked`: another try made it. Empty when it is. `made`: how the Thread was
+ * asked, where that is known; what another window changed on it since is no difference.
  */
 function otherThan(
   s: SessionSummary,
@@ -96,40 +131,43 @@ function otherThan(
   asked: Asked,
   folder: string | undefined,
   tried: readonly Asked[],
+  made: Asked | undefined,
 ): string {
-  const { settings } = asked;
-  const seen = (one: Asked) => [
-    s.mode !== one.settings.mode && !fellBack(s, one, tried) && `with ${PERMISSION_LABEL[s.mode]}`,
-    s.project_id !== projectId && 'in another project',
-    !inPlace(s, one.place, folder, tried) && 'in another place',
-    (s.provider !== one.settings.provider || (!!one.settings.model && s.model !== one.settings.model)) &&
-      'on another model',
+  const line = (verb: string, words: string[]) =>
+    words.length ? `UAM ${verb} it ${[...new Set(words)].join(' and ')}, not as you chose` : '';
+  const say = (choices: typeof CHOICES, elsewhere: boolean) => [
+    ...choices.map(([words]) => words(s, asked)),
+    ...(elsewhere ? ['in another place'] : []),
   ];
-  const auto = !!settings.autopilot;
-  const runsAuto = s.execution?.known ? s.execution.mode === 'autopilot' : undefined;
-  const differs = [
-    ...seen(asked),
-    ...SETTINGS.map(([words, of]) => {
-      const [want, has] = [of(settings), of(s)];
-      const others = tried.map((one) => of(one.settings)).filter((other) => !sameData(other, want));
-      // Left open, the service says what it chose itself.
-      const other = want === undefined ? others.some((one) => sameData(one, has)) : !sameData(has, want);
-      return others.length > 0 && other && words;
-    }),
-    tried.length > 0 && runsAuto === !auto && (auto ? 'without Autopilot' : 'with Autopilot'),
-  ].filter(Boolean);
-  if (differs.length) return `UAM started it ${differs.join(' and ')}, not as you chose`;
-  const makers = tried.filter((one) => !seen(one).some(Boolean));
-  const from = ({ place }: Asked) => place && [place.mode, place.base, place.branch, !!place.remote];
-  const may = [
-    makers.some((one) => !sameData(from(one), from(asked))) && 'in another place',
-    // The answer can come while the service still turns Autopilot on.
-    makers.some((one) => !!one.settings.autopilot !== auto) &&
-      !(auto && runsAuto) &&
-      (auto ? 'without Autopilot' : 'with Autopilot'),
-    makers.some((one) => one.startAfter !== asked.startAfter) && 'with another start',
-  ].filter(Boolean);
-  return may.length ? `UAM may have started it ${may.join(' and ')}, not as you chose` : '';
+  const samePlace = (one: Asked) => sameData(placeOf(one), placeOf(asked));
+  const unlike = (one: Asked) => CHOICES.filter(([, of]) => !sameData(of(one), of(asked)));
+  if (made) return line('started', say(unlike(made), !samePlace(made)));
+  /** What the answer says otherwise than `one` asked. */
+  const denied = (one: Asked, choices: typeof CHOICES) => {
+    const as = fellBack(s, one, tried) ? { ...one, settings: { ...one.settings, mode: s.mode } } : one;
+    return say(
+      choices.filter(([, of, has]) => of(as) !== undefined && has(s) !== undefined && !sameData(of(as), has(s))),
+      !inPlace(s, one.place, folder, tried),
+    );
+  };
+  const changed = tried.some((one) => unlike(one).length > 0 || !samePlace(one));
+  const auto = !!asked.settings.autopilot;
+  const wrong = [
+    ...(s.project_id === projectId ? [] : ['in another project']),
+    ...denied(asked, changed ? CHOICES : ALWAYS),
+    // A try that the service could not turn it on for.
+    ...(auto && tried.length && s.execution?.known && s.execution.mode !== 'autopilot' ? ['without Autopilot'] : []),
+  ];
+  if (wrong.length) return line('started', wrong);
+  // The answer is as it was asked, as far as it says. In the rest, the Thread is as the try that made it.
+  const makers = tried.filter((one) => !denied(one, CHOICES).length);
+  const open = makers.flatMap((one) =>
+    say(
+      unlike(one).filter(([, of, has]) => of(asked) === undefined || has(s) === undefined),
+      !samePlace(one),
+    ),
+  );
+  return line('may have started', open);
 }
 
 /** A refusal: the service did nothing. After any other failure it can have done it. */
@@ -222,80 +260,82 @@ export async function createThread(
   const inSafe = fellBack(s, asked, tried);
   if (inSafe) refreshMeta();
   sessionsUpdate(() => dispatch({ type: 'upsert_session', session: s }));
-  const other = otherThan(s, projectId, asked, folder, tried);
+  const made = entry.made?.id === s.id ? entry.made : undefined;
+  const other = otherThan(s, projectId, asked, folder, tried, made?.as);
   if (other && !issue)
-    throw new Error(`The thread was created, but your message was not sent: ${other}. Send again to start a new one.`);
-  const before = entry.message?.thread === s.id ? entry.message : undefined;
+    throw new Error(
+      `The thread was created, ${made?.sent.size ? 'and can have your message' : 'but your message was not sent'}: ${other}. Send again to start a new one.`,
+    );
+  const stored = new Map(made?.stored);
   // Every file goes up, so one that fails costs none of the others; the stored ones wait in the draft.
   const ups = await Promise.allSettled(
-    first.uploads.map(async ({ file }): Promise<DraftAttachment> => {
-      // Under another ID it would be another message, and the one from before can have arrived.
-      const there = before?.stored.get(file);
-      if (there) return there;
+    first.uploads.map(async ({ file }) => {
+      if (stored.has(file)) return;
       const { id, name, size, mime } = await api.upload(s.id, file, () => {}).done;
       // The kind the service sniffed, not the name's: a draft kept after a failed Send shows it.
-      return { id, name, size: size ?? file.size, kind: kindOf(mime) };
+      stored.set(file, { id, name, size: size ?? file.size, kind: kindOf(mime) });
     }),
   );
-  const stored = new Map<File, DraftAttachment>();
   const lost: string[] = [];
   // An issue has one Thread at a time, so its message waits in this one.
   let failed = other;
   ups.forEach((r, i) => {
-    const { file } = first.uploads[i];
-    if (r.status === 'fulfilled') {
-      stored.set(file, r.value);
-      return;
-    }
-    lost.push(file.name);
-    failed ||= `${file.name} did not upload: ${describeError(r.reason)}`;
+    if (r.status === 'fulfilled') return;
+    const { name } = first.uploads[i].file;
+    lost.push(name);
+    failed ||= `${name} did not upload: ${describeError(r.reason)}`;
   });
-  const sent = [...stored.values()];
-  const what = sentWith(
-    first.files,
-    sent.map((a) => a.id),
-    command ? command.name : ownSettings(s),
-  );
-  let sentAs: string | undefined;
+  const said: Said = {
+    text,
+    command,
+    files: first.files,
+    uploads: first.uploads.filter(({ file }) => stored.has(file)),
+  };
+  const attachments = said.uploads.map(({ file }) => stored.get(file)!);
+  // One that can have arrived goes again under its ID, which the service does once.
+  const sent = new Map(made?.sent);
+  let sentAs = [...sent].find(([, one]) => sameSaid(one, said))?.[0];
   if (!failed) {
-    sentAs = sameMessage(before, text, what) ? before.id : newRequestId();
+    const id = sentAs ?? newRequestId();
     try {
       const extras = {
         ...(first.files.length ? { files: first.files } : {}),
-        ...(sent.length ? { attachments: sent.map((a) => a.id) } : {}),
+        ...(attachments.length ? { attachments: attachments.map((a) => a.id) } : {}),
         ...(first.specKit && { spec_kit: first.specKit }),
       };
       const sub = command
-        ? await api.command(s.id, command.name, command.args, sentAs, extras)
-        : await api.prompt(s.id, text, sentAs, 'send', extras);
-      if (sub.status !== 'accepted' && sub.status !== 'queued') {
-        failed = sub.error || `the message was ${sub.status}`;
-        if (sub.status !== 'uncertain') sentAs = undefined;
-      }
+        ? await api.command(s.id, command.name, command.args, id, extras)
+        : await api.prompt(s.id, text, id, 'send', extras);
+      if (sub.status !== 'accepted' && sub.status !== 'queued') failed = sub.error || `the message was ${sub.status}`;
+      // The outcome is known, and the service would repeat it for this ID.
+      sentAs = sub.status === 'uncertain' ? id : undefined;
     } catch (e) {
       failed = describeError(e);
-      if (refused(e)) sentAs = undefined;
+      // A refusal says nothing of an earlier try. It can be for the files, which go up again then.
+      if (refused(e)) stored.clear();
+      else sentAs = id;
     }
+    if (sentAs) sent.set(sentAs, said);
+    else sent.delete(id);
   }
   const kept =
     !failed ||
     writeDraft(draftKey(s.id), {
       text,
       files: first.files,
-      attachments: sent,
+      attachments,
       specKit: first.specKit,
       sentAs,
-      sentWith: what,
+      sentWith: sentWith(
+        first.files,
+        attachments.map((a) => a.id),
+        command ? command.name : ownSettings(s),
+      ),
     });
   if (!kept) {
     if (issue) throw new NotKept(failed);
     // The next Send finds this Thread again, and gives it the message.
-    creating.set(key, {
-      id: entry.id,
-      busy: false,
-      tried: [asked],
-      message: sentAs ? { id: sentAs, text, with: what, thread: s.id, stored } : undefined,
-    });
+    creating.set(key, { id: entry.id, busy: false, made: { id: s.id, as: asked, sent, stored } });
     throw new NotKept(
       `The thread was created, but its first message was not sent: ${failed}. This browser could not keep it there, so it stays here. Send again to give it to that thread.`,
     );
