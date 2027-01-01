@@ -246,7 +246,7 @@ function Views() {
             updated={catalog.updated}
             offer={offer}
             undo={undoLine}
-            onAccount={view.settingsOpen ? undefined : openAccount}
+            onAccount={view.page?.kind === 'settings' ? undefined : openAccount}
             onSettingsPage={openSettingsPage}
           >
             <PageFrame

@@ -1,5 +1,5 @@
 // Settings, Routines and Usage: pages drawn over the thread, which stays mounted behind them.
-import { Suspense, useLayoutEffect, useState } from 'react';
+import { Suspense, useState } from 'react';
 import type { NewRoutine, RoutineDraft } from '../routineFields';
 import { usePage } from '../../lib/page';
 import { usePane } from '../../lib/shownPane';
@@ -20,7 +20,7 @@ const typed = () => new Map<string, unknown>();
 const isTyped = (name: string) => !name.startsWith('last ');
 
 export function SettingsOver({
-  view: { settingsOpen, settingsAt },
+  view: { page },
   ...props
 }: Readonly<{
   view: ViewState;
@@ -32,12 +32,12 @@ export function SettingsOver({
 }>) {
   const [kept] = useState(typed);
   // `data-draft`: an update of the page waits while something here is not saved.
-  if (!settingsOpen) return [...kept.keys()].some(isTyped) ? <span hidden data-draft="" /> : null;
+  if (page?.kind !== 'settings') return [...kept.keys()].some(isTyped) ? <span hidden data-draft="" /> : null;
   return (
     <div data-view="" data-draft="" className="absolute inset-0 flex flex-col bg-canvas">
       <Contained what="Settings" of="settings" close={{ label: 'Close Settings', onClose: props.onClose }}>
         <Suspense fallback={<ViewLoading leading={null} />}>
-          <SettingsView at={settingsAt} kept={kept} {...props} />
+          <SettingsView at={page.at} kept={kept} {...props} />
         </Suspense>
       </Contained>
     </div>
@@ -52,7 +52,7 @@ function Routines(shown: Readonly<Omit<Parameters<typeof RoutinesView>[0], 'proj
 }
 
 export function RoutinesOver({
-  view: { usageOpen, routinesFor, newRoutineRequest, set },
+  view: { page, set },
   leading,
   onOpenTask,
   onClose,
@@ -64,12 +64,8 @@ export function RoutinesOver({
 }>) {
   const [drafts] = useState(() => new Map<string, NewRoutine>());
   const [unsaved] = useState(() => new Map<string, Partial<RoutineDraft>>());
-  const shown = usePane((pane) => pane.pageShown && !pane.projectShown);
-  const lost = usePane((pane) => pane.routinesLost);
-  const { setRoutinesFor } = set;
-  useLayoutEffect(() => {
-    if (lost) setRoutinesFor(null);
-  }, [lost, setRoutinesFor]);
+  const shown = usePane((pane) => pane.pageShown);
+  const open = shown && (page?.kind === 'usage' || page?.kind === 'routines') ? page : null;
   return (
     <Suspense
       fallback={
@@ -78,24 +74,24 @@ export function RoutinesOver({
         </div>
       }
     >
-      {shown && (
+      {open && (
         <div data-view="" className="absolute inset-0 flex flex-col bg-canvas">
-          <Contained what="This view" of={routinesFor}>
-            {usageOpen ? (
+          <Contained what="This view" of={open.kind === 'routines' ? open.project : null}>
+            {open.kind === 'usage' ? (
               <UsagePage
                 leading={leading}
                 onClose={onClose}
-                onAddPrices={() => set.putSettings({ page: 'models', setting: 'token-prices' }, true)}
+                onAddPrices={() => set.putPage({ kind: 'settings', at: { page: 'models', setting: 'token-prices' } })}
               />
             ) : (
               <Routines
                 leading={leading}
                 drafts={drafts}
                 unsaved={unsaved}
-                onBackups={() => set.putSettings({ page: 'backups' }, true)}
-                newRoutineRequest={newRoutineRequest}
-                scope={routinesFor === ALL_ROUTINES ? null : routinesFor}
-                onScope={(id) => setRoutinesFor(id ?? ALL_ROUTINES)}
+                onBackups={() => set.putPage({ kind: 'settings', at: { page: 'backups' } })}
+                newRoutineRequest={open.request}
+                scope={open.project === ALL_ROUTINES ? null : open.project}
+                onScope={(id) => set.turnRoutines(id ?? ALL_ROUTINES)}
                 onOpenTask={onOpenTask}
                 onClose={onClose}
               />

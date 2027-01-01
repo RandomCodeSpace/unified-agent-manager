@@ -55,7 +55,7 @@ export function UsageButton({
   const rail = variant === 'rail';
   const quota = accountQuota(usage?.quotas);
   const face = quota && `${allowanceName(quota)}: ${quotaFace(quota)}`;
-  const { usageOpen } = useContext(PaneContext);
+  const usageOpen = useContext(PaneContext).openPage === 'usage';
   const { openUsage } = useApp();
   const now = useSecond(true, 60000);
   const descriptionId = useId();

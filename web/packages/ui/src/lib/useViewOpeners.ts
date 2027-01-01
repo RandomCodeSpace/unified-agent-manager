@@ -5,10 +5,10 @@ import type { Project } from '../api';
 import { ADD_PROJECT } from './useHashRoute';
 import type { PageCode } from './usePageCode';
 import { useViewFocus } from './useViewFocus';
-import type { SettingsPlace, ViewState } from './useViewState';
+import type { OpenPage, SettingsPlace, ViewState } from './useViewState';
 
 export function useViewOpeners({
-  view: { settingsOpen, viewOpen, viewShown: viewShownRef, set },
+  view: { page: open, viewOpen, viewShown: viewShownRef, set },
   pushView: pushViewRef,
   code: { views, dropDialogs },
   closeSidebar,
@@ -22,7 +22,8 @@ export function useViewOpeners({
   /** The control that opened the search, whose place the search has by the time one of its rows is chosen. */
   searchOpener: RefObject<Element | null>;
 }) {
-  const { setUsageOpen, setSettingsOpen, setRoutinesFor, setProjectPage, putSettings, putRoutines, putProject } = set;
+  const { putPage, toggleSettings, putRoutines, closePage } = set;
+  const settingsOpen = open?.kind === 'settings';
   useLayoutEffect(() => {
     viewShownRef.current = viewOpen;
   });
@@ -30,10 +31,7 @@ export function useViewOpeners({
     viewOpen,
     viewShown: viewShownRef,
     pushView: pushViewRef,
-    setUsageOpen,
-    setSettingsOpen,
-    setRoutinesFor,
-    setProjectPage,
+    closePage,
   });
   // The view itself may come later, with its own code: a dialog that waits is dropped at the press.
   const noteOpener = useCallback(
@@ -58,19 +56,13 @@ export function useViewOpeners({
     },
     [noteOpener, closeSidebar],
   );
-  const openUsage = useCallback(
-    () =>
-      show(() => {
-        setSettingsOpen(false);
-        setRoutinesFor(null);
-        setProjectPage(null);
-        setUsageOpen(true);
-      }),
-    [show, setSettingsOpen, setRoutinesFor, setProjectPage, setUsageOpen],
+  /** Opens a page over the workspace, keeping the selected Thread or new Thread draft mounted. */
+  const showPage = useCallback(
+    (page: OpenPage, opener?: Element | null) => show(() => putPage(page), opener),
+    [show, putPage],
   );
-  /** Opens Settings over the workspace, keeping the selected Thread or new Thread draft mounted. */
-  const openSettings = useCallback((at: SettingsPlace) => show(() => putSettings(at, true)), [show, putSettings]);
-  const showSettings = useCallback((page: string) => openSettings({ page }), [openSettings]);
+  const openUsage = useCallback(() => showPage({ kind: 'usage' }), [showPage]);
+  const openSettings = useCallback((at: SettingsPlace) => showPage({ kind: 'settings', at }), [showPage]);
   /** Settings at the provider's account; `providers` is the provider with models of the owner whose key is missing. */
   const openAccount = useCallback(
     (name: string) =>
@@ -85,20 +77,19 @@ export function useViewOpeners({
   const turnSettings = useCallback(
     (page: string, step = false) => {
       pushViewRef.current = step;
-      putSettings({ page }, true);
+      putPage({ kind: 'settings', at: { page } });
     },
-    [pushViewRef, putSettings],
+    [pushViewRef, putPage],
   );
   /** Routines in the main pane, one Project's or `all` (like Settings, it keeps the selected Task behind it). */
   const showRoutines = useCallback(
-    (projectId: string, create = false, opener = document.activeElement) =>
-      show(() => putRoutines(projectId, create), opener),
+    (projectId: string, create = false, opener?: Element | null) => show(() => putRoutines(projectId, create), opener),
     [show, putRoutines],
   );
   /** The page of a Project, or the one that adds a Project (`ADD_PROJECT`). */
   const showProject = useCallback(
-    (page: string, opener = document.activeElement) => show(() => putProject(page), opener),
-    [show, putProject],
+    (project: string, opener?: Element | null) => showPage({ kind: 'project', project }, opener),
+    [showPage],
   );
   const projectActions = useMemo(
     () => ({
@@ -113,15 +104,15 @@ export function useViewOpeners({
     () => ({
       settingsOpen,
       onSettings: (at?: SettingsPlace) =>
-        show(() => putSettings(at ?? { page: '' }, (o) => (at ? true : !o)), searchOpener.current ?? undefined),
+        show(() => (at ? putPage({ kind: 'settings', at }) : toggleSettings()), searchOpener.current ?? undefined),
       onRoutines: (project: Project) => showRoutines(project.id, false, searchOpener.current ?? undefined),
     }),
-    [settingsOpen, show, putSettings, showRoutines, searchOpener],
+    [settingsOpen, show, putPage, toggleSettings, showRoutines, searchOpener],
   );
   return {
     closeView,
+    showPage,
     openUsage,
-    showSettings,
     turnSettings,
     openAccount,
     openModels,
