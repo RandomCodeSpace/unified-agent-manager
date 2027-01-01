@@ -507,7 +507,7 @@ reason before you try again.
 **Run again** in the Thread's menu starts a new Thread in the same folder with
 your last message, but without its attachments and without the conversation.
 **With the same model** sends at once. **With another model…** asks for the
-model first.
+model first, and says how many files of your last message do not go along.
 
 ## Export as Markdown
 
