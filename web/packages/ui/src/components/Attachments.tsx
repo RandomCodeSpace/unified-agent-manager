@@ -144,17 +144,14 @@ export function ImageThumbs({
   return <ProseImage {...first} aria-label={`Open ${first.alt}`} className={cn('max-w-64', className)} />;
 }
 
-/** Opens a file of a message in the preview, or in a new tab. */
+/** Opens a file of a message in the preview, or in a new tab. Its pictures open in the viewer of the conversation. */
 export function useOpenAttachment(sessionId: string) {
   const api = useApi();
   const preview = usePreview();
   return (a: Attachment, opener?: HTMLElement) => {
     if (!a.id) return;
     const url = api.attachmentUrl(sessionId, a.id);
-    const image = kindOf(a.mime) === 'image';
-    const description = [KIND_LABEL[kindOf(a.mime)], a.size && formatSize(a.size)].filter(Boolean).join(' · ');
-    if (!preview) window.open(url, '_blank', 'noopener');
-    else if (image) preview({ url, name: a.name || 'Image', description, image }, opener);
-    else preview({ url, name: a.name }, opener);
+    if (preview) preview({ url, name: a.name }, opener);
+    else window.open(url, '_blank', 'noopener');
   };
 }

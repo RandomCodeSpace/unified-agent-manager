@@ -17,6 +17,7 @@ import { parseCardPress } from '../lib/cardPress.ts';
 import type { GitLabOrigin } from '../lib/gitlabRefs.ts';
 import { HELD_PREVIEW, heldText } from '../lib/heldText.ts';
 import { plural } from '../lib/plural.ts';
+import { downloadUrl } from '../lib/preview.ts';
 import { sameData, sameFacts } from '../lib/sameProps.ts';
 import { splitSpecKit } from '../lib/specKit.ts';
 import { subagentName } from '../lib/subagents.ts';
@@ -153,21 +154,13 @@ function maker(common: Common) {
     source(id, { kind: 'message', item, asideTurn });
     if (!item.clipped && (rerunShown(text) !== null || parseCardPress(text))) return void app(item, 'message', 90);
     const spec = splitSpecKit(text);
-    const files = (item.attachments ?? []).flatMap((file) => {
-      if (!file.id) return [];
+    const files = (item.attachments ?? []).map((file, i) => {
+      const size = file.size === undefined ? undefined : formatSize(file.size);
+      // An older message has files that UAM keeps no copy of.
+      if (!file.id) return { id: `gone:${i}`, name: file.name, detail: 'no copy stored' };
       const url = common.fileUrl?.(file.id);
-      const picture = kindOf(file.mime) === 'image' ? url : undefined;
-      return [
-        {
-          id: file.id,
-          name: file.name,
-          detail: file.size === undefined ? undefined : formatSize(file.size),
-          href: picture ? undefined : url,
-          opens: true,
-          picture,
-          original: picture,
-        },
-      ];
+      if (!url || kindOf(file.mime) !== 'image') return { id: file.id, name: file.name, detail: size, href: url };
+      return { id: file.id, name: file.name, detail: size, picture: url, original: url, download: downloadUrl(url) };
     });
     const own = spec ? spec.own : text;
     const steer: Pick<UserEntry, 'state' | 'note'> =
@@ -193,8 +186,7 @@ function maker(common: Common) {
             : undefined,
         shortened: (rest && !rest.says) || undefined,
       });
-    item.attachments?.forEach((file, i) => {
-      if (!file.id) line(`attachment:${id}:${i}`, { text: written(file.name) });
+    item.attachments?.forEach((file) => {
       if (file.not_native)
         line(`${id}:${file.id ?? file.name}`, {
           text: `This model can’t take ${written(file.name)} as a PDF. The agent got the file to read with the tools on this machine instead, which can miss scanned pages, images and layout, or fail without a PDF text tool.`,
