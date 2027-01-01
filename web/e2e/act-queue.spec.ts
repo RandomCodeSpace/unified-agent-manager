@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Page } from '@playwright/test';
 import { script, subagentAsked, subagentEnded } from './activity-helpers';
-import { sendBy } from './composer-helpers';
+import { pressForm, sendBy } from './composer-helpers';
 import { conversation, expect, send, startThread, test, threadState, type Model, request } from './harness';
 
 /**
@@ -51,7 +51,7 @@ test('Send now: the steer has a dashed outline until delivery, then a solid fill
   await expect(allow(page)).toBeVisible();
 
   await page.getByRole('textbox', { name: 'Message' }).fill('use tabs instead');
-  await page.getByRole('button', { name: 'Send now', exact: true }).click();
+  await pressForm(page.locator('#composer-form'), 'Send now');
   const steer = conv.getByRole('article').filter({ has: page.getByText('use tabs instead', { exact: true }) });
   const bubble = steer.locator(':scope > div').filter({ hasText: 'use tabs instead' });
   const accepted = 'Accepted: sent to the agent, delivery not confirmed yet';
@@ -73,7 +73,7 @@ test('Send now: the steer has a dashed outline until delivery, then a solid fill
   await send(page, 'start another turn');
   await expect(allow(page)).toBeVisible();
   await page.getByRole('textbox', { name: 'Message' }).fill('never taken in');
-  await page.getByRole('button', { name: 'Send now', exact: true }).click();
+  await pressForm(page.locator('#composer-form'), 'Send now');
   await expect(conv.getByText('never taken in', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Stop turn' }).click();
   await expect(threadState(page, 'Stopped')).toBeVisible();
@@ -244,8 +244,8 @@ test('Send now takes a waiting message into the running turn, whose background s
   const command = request(page, 'Run a shell command');
   const waits = page.getByRole('button', { name: /^Run a shell command.*waits$/ });
   await expect(command.or(waits)).toBeVisible();
-  if (await waits.isVisible()) await waits.click();
-  await command.getByRole('button', { name: 'Allow once' }).click();
+  if (await waits.isVisible()) await pressForm(page.locator('#composer-form'), /^Run a shell command.*waits$/);
+  await pressForm(command, 'Allow once');
   await expect(request(page, 'Write a file')).toBeVisible();
   await sendAfterThisTurn(page, 'then the changelog');
   await sendAfterThisTurn(page, 'use tabs instead');

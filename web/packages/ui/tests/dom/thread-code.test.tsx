@@ -2,6 +2,7 @@
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test, vi } from 'vitest';
+import { onScreen } from './look';
 import { rowAction, withUam, type User } from './render';
 
 afterEach(() => {
@@ -77,7 +78,7 @@ test('a search needs no more code: it opens and finds at once', async () => {
   await open(() => new Promise(() => {}));
   const field = await screen.findByRole('searchbox', { name: 'Search threads' });
   await userEvent.type(field, 'zsh');
-  await waitFor(() => expect(document.querySelectorAll('nav [data-key]')).toHaveLength(1));
+  await waitFor(() => expect(onScreen('nav [data-key]')).toHaveLength(1));
   expect(screen.getByRole('button', { name: /^Tidy zsh startup/ })).toBeTruthy();
 });
 

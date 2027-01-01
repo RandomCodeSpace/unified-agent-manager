@@ -327,10 +327,13 @@ test('Changes opens beside the conversation, widens and narrows again, and closi
   const widthOf = async (part: Locator) => Math.round((await part.boundingBox())!.width);
   for (const width of [1920, 1440, 1280]) {
     await page.setViewportSize({ width, height: 900 });
-    const pane = width - 320;
-    await expect.poll(() => widthOf(chat)).toBe(pane);
+    await expect.poll(() => widthOf(chat)).toBe(width - 320);
     await openChanges(page);
     const panel = await changesPanel(page);
+    // In a small window the thread list becomes its rail, which gives its room to both.
+    const rail = page.getByRole('navigation', { name: 'Sidebar' });
+    await expect(rail).toHaveCount(width > 1280 ? 0 : 1);
+    const pane = width - (width > 1280 ? 320 : await widthOf(rail));
     // About half of the pane each.
     const own = await widthOf(panel);
     expect(own).toBeGreaterThan(pane * 0.45);
@@ -350,7 +353,7 @@ test('Changes opens beside the conversation, widens and narrows again, and closi
     await expect(widen).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(panel).toHaveCount(0);
-    await expect.poll(() => widthOf(chat)).toBe(pane);
+    await expect.poll(() => widthOf(chat)).toBe(width - 320);
     await expect(draft).toHaveValue('Keep this draft');
   }
   await page.setViewportSize({ width: 1100, height: 900 });

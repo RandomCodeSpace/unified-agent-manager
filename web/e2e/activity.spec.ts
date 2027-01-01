@@ -14,6 +14,7 @@ import {
   request,
   homeButton,
 } from './harness';
+import { pressForm } from './composer-helpers';
 import { settingsPages } from './settings-helpers';
 
 test('Allow once runs the shell command and shows its output', async ({ page, project, model, workdir }) => {
@@ -128,9 +129,10 @@ test('the live line under an answered question keeps its words and its gap', asy
   // The two calls run together: when the question comes first, the permission waits below it.
   const allow = page.getByRole('button', { name: 'Allow once' });
   const waits = page.getByRole('button', { name: /^Read a file outside the project/ });
+  const form = page.locator('#composer-form');
   await expect(allow.or(waits)).toBeVisible();
-  if (await waits.isVisible()) await waits.click();
-  await allow.click();
+  if (await waits.isVisible()) await pressForm(form, /^Read a file outside the project/);
+  await pressForm(form, 'Allow once');
   await expect(threadState(page, 'Needs answer')).toBeVisible();
   // While the question waits on the owner, its head stands in the place of the live line.
   const counts = liveLine(page);

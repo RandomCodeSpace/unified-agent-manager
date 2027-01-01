@@ -11,6 +11,7 @@ const field = () => screen.getByRole('searchbox', { name: 'Search threads' });
 
 test('the thread below keeps its picture, but gets no focus, and the search gives it back where it was', async () => {
   const { user } = renderApp('#task=t3');
+  await waitFor(() => expect(composer()).not.toBeNull());
   await user.click((await sidebar()).getByRole('button', { name: 'Search threads' }));
   expect(document.activeElement).toBe(field());
   expect(frame().matches('[data-below][aria-hidden="true"]:not([data-behind])')).toBe(true);

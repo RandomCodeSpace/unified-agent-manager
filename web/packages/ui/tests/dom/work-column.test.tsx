@@ -614,7 +614,7 @@ test("a subagent's row in the column is named by its words: its name, what it do
   agents.getByRole('button', {
     name: /^Run the accessibility linter axe-core is not installed in this project\. .*, failed$/,
   });
-  const running = agents.getByRole('button', {
+  const running = await agents.findByRole('button', {
     name: /^Survey templates for missing alt text and labels\D+, running$/,
   });
   expect([...running.querySelectorAll('[aria-hidden="true"]')].at(-1)?.textContent).toMatch(/\d+m$/);

@@ -94,7 +94,7 @@ describe('a stalled event stream', () => {
     await waitFor(() => expect(open.length).toBeGreaterThan(0));
     await act(() => vi.advanceTimersByTimeAsync(4000));
     expect(screen.queryAllByText(RECONNECTING)).toHaveLength(0);
-    expect(screen.getByLabelText('Loading')).toBeTruthy();
+    expect(screen.getByText('Loading threads…')).toBeTruthy();
     await act(() => vi.advanceTimersByTimeAsync(1500));
     await screen.findAllByText(RECONNECTING);
     page.unmount();

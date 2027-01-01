@@ -145,6 +145,7 @@ export function ownAsk({
   if (own.kind === 'edit')
     return {
       id,
+      draft: 'known',
       question: (
         <OwnBody>
           {body}
@@ -195,6 +196,7 @@ export function asideAsk({
 }): ComposerAsk {
   return {
     id: 'aside',
+    draft: 'known',
     question: (
       <OwnBody>
         <Text>The current model answers from this conversation. The answer stays with the thread.</Text>
