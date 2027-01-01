@@ -295,13 +295,9 @@ export function Transcript({
     setJudged({ claims, cited });
 
   /** An entry or a step in the page, or a part of it that a person can press. */
-  const elementOf = (id: string, part?: string) => {
+  const elementOf = (id: string) => {
     const name = `[data-id="${CSS.escape(id)}"]`;
-    const root = wrapper.current;
-    return (
-      (part && root?.querySelector<HTMLElement>(`${name}[data-do="${CSS.escape(part)}"]`)) ||
-      (root?.querySelector<HTMLElement>(name) ?? null)
-    );
+    return wrapper.current?.querySelector<HTMLElement>(name) ?? null;
   };
   const [changes, setChanges] = useState<{
     timing: TurnTiming;
@@ -319,8 +315,7 @@ export function Transcript({
     onRewind: agentId ? undefined : onRewind,
     onEdit: agentId ? undefined : onEdit,
     editBlocked,
-    onTurnChanges: (timing, id) =>
-      setChanges({ timing, generation: readerGeneration, open: true, anchor: elementOf(id, 'files') }),
+    onTurnChanges: (timing, anchor) => setChanges({ timing, generation: readerGeneration, open: true, anchor }),
   });
   const press = (action: string, entry: ConversationEntry | InnerEntry, { target }: ActionPlace) => {
     const { id } = entry;
@@ -333,10 +328,10 @@ export function Transcript({
     if (of?.kind === 'message') {
       const anchor = target;
       if (action === SHOW_ASIDES && of.asideTurn) return openPage?.({ kind: 'asides', turn: of.asideTurn });
-      const file = of.item.attachments?.find((one, i) => (one.id ?? `${one.name}-${i}`) === action);
+      const file = of.item.attachments?.find((one) => one.id === action);
       if (file) return openAttachment(file, anchor ?? undefined);
     }
-    onAction(action, entry);
+    onAction(action, entry, target);
   };
   const tools = useStableHandlers({ actions, onAction: press });
 

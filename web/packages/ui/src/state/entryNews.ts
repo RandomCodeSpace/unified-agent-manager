@@ -59,12 +59,21 @@ export type EntrySource =
   | { kind: 'reply'; item: Item }
   | { kind: 'thought'; item: Item; streaming: boolean }
   | { kind: 'call'; item: Item; live: boolean; approvals?: Interaction[] }
-  | { kind: 'asked'; asked: AskedQuestion }
+  | { kind: 'asked'; asked: AskedQuestion; agent?: string }
   /**
    * Words that somebody wrote or that the agent got. `code`: the title of the block that shows them as they are.
    * `plain`: they are no Markdown.
    */
-  | { kind: 'words'; text: string; code?: string; plain?: boolean; thread?: string; agent?: string; url?: string }
+  | {
+      kind: 'words';
+      text: string;
+      code?: string;
+      plain?: boolean;
+      thread?: string;
+      agent?: string;
+      url?: string;
+      file?: string;
+    }
   | { kind: 'thread'; thread: ChildThread }
   | { kind: 'agent'; agent: Subagent }
   /** The end of a block of turns. `said`: the turn with the last reply that stands above the line. */
@@ -176,12 +185,27 @@ export function newsMaker({ icons, sessions, carded }: Told, sources: Map<string
       const first = firstLine(told.text);
       return tells(id, { icon, action: first, since }, { text: first === told.text ? '' : told.text });
     }
-    const words = told.words.map((w) => (typeof w === 'string' ? w : 'file' in w ? w.file : w.name)).join('');
+    const words = told.words.map((w) => (typeof w === 'string' ? w : 'file' in w ? w.file : w.name));
     const about = told.words.find((w) => typeof w === 'object' && 'thread' in w);
+    const peer = listed(typeof about === 'object' && 'thread' in about ? about.thread : undefined);
+    const at = told.words.findIndex((w) => typeof w === 'object' && 'file' in w);
+    if (at < 0) return tells(id, { icon, action: words.join(''), since }, { text: '', thread: peer });
+    const file = words[at];
     return tells(
       id,
-      { icon, action: words, since },
-      { text: '', thread: listed(typeof about === 'object' && 'thread' in about ? about.thread : undefined) },
+      {
+        icon,
+        action: words.slice(0, at).join('').trim(),
+        subject: file,
+        file: true,
+        subjectOpens: true,
+        result: words
+          .slice(at + 1)
+          .join('')
+          .trim(),
+        since,
+      },
+      { text: '', file, thread: peer },
     );
   };
 

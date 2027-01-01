@@ -1424,3 +1424,68 @@ test('a folder reference opens its listing in Files: files open, folders list in
   expect(await screen.findByRole('list', { name: 'Files in src' })).toBeTruthy();
   expect(screen.getByRole('complementary', { name: 'Preview files' })).toBeTruthy();
 });
+
+test.each([
+  ['user', '![shot](/tmp/uam/a.png "A preview")', 'a.png'],
+  ['assistant', '![shot](</tmp/uam/my shot.png>)', 'my shot.png'],
+  ['assistant', '![shot][ref]\n\n[ref]: /tmp/uam/shot.png', 'shot.png'],
+  ['assistant', '![shot]\n\n[shot]: /tmp/uam/short.png', 'short.png'],
+] as const)('a temporary picture in %s is opened by a click (%s)', async (kind, text, name) => {
+  const opened = vi.fn();
+  const file = '/tmp/uam/' + name;
+  const line: Item = {
+    id: 'line',
+    time: items[1].time,
+    kind,
+    text,
+    partial: kind === 'assistant' && name.includes(' '),
+  };
+  const texts = createTexts();
+  texts.set(textId(line.id), text);
+  render(
+    <FileReferencesProvider sessionId="task" workdir="/repo" generation="history" active items={[line]}>
+      <PreviewContext value={opened}>
+        <TempRootContext value={{ temp_root: '/tmp' }}>
+          <Rules>
+            <GrowingTexts value={texts}>
+              <OneTurn live items={[line]} sessionId="task" workdir="/repo" />
+            </GrowingTexts>
+          </Rules>
+        </TempRootContext>
+      </PreviewContext>
+    </FileReferencesProvider>,
+  );
+  const shot = await fileLink(file);
+  expect(shot.textContent).toBe('shot temporary');
+  expect(opened).not.toHaveBeenCalled();
+  fireEvent.click(shot);
+  expect(opened).toHaveBeenCalledWith(expect.objectContaining({ tempPath: file }), shot);
+});
+
+test('the file preview gets the subject button that must take the focus back', async () => {
+  const opened = vi.fn();
+  const file = '/repo/docs/report.html';
+  const show: Item = {
+    ...items[0],
+    tool: {
+      ...items[0].tool!,
+      input: JSON.stringify({ path: 'docs/report.html' }),
+      file_paths: [file],
+      declaration: { path: file, artifact_id: 'id' },
+    },
+  };
+  render(
+    <FileReferencesProvider sessionId="task" workdir="/repo" generation="history" active items={[show]}>
+      <PreviewContext value={opened}>
+        <Rules>
+          <OneTurn items={[show]} sessionId="task" workdir="/repo" />
+        </Rules>
+      </PreviewContext>
+    </FileReferencesProvider>,
+  );
+  openDetails();
+  const button = document.querySelector<HTMLElement>('[data-do="subject"]')!;
+  button.focus();
+  fireEvent.click(button);
+  await waitFor(() => expect(opened).toHaveBeenCalledWith(expect.objectContaining({ name: 'report.html' }), button));
+});

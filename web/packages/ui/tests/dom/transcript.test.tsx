@@ -103,6 +103,13 @@ const threadsOf = (...ids: string[]) => ({
   openTask: () => {},
 });
 
+  function fileNote(title: string, path: string, after: string) {
+    const line = stepCalled(title)!;
+    expect(line.querySelector('[data-do="subject"]')?.textContent).toBe(path);
+    expect(resultOf(line)).toBe(after);
+    return line;
+  }
+
 describe('messages', () => {
   const notes =
     'uam thread: Thread "Fix \\"login\\"" (child-1), which you started, ended its turn: completed. Files changed: 2. Its last reply:\nRaw child reply\n\nwith a second paragraph\n\nuam thread: Thread "Docs" (child-2), which you started, was settled.\n\nuam subagent: the owner stopped your subagent "finder" (agent_id a1).\nuam trail: Thread "Docs" (child-2) edited a.go 3 min ago and is still running. Re-read it first.\nuam budget: this Thread is close to the spending limit its owner set.';
@@ -136,13 +143,13 @@ describe('messages', () => {
     const [login, docs] = arrivals(view);
     expect(titleOf(login)).toMatch(/^Fix "login" finished: Raw child reply/);
     expect(titleOf(docs)).toMatch(/^Docs was settled/);
-    const edited = stepCalled('Thread Docs edited a.go 3 min ago and is still running.')!;
+    const edited = fileNote('Thread Docs edited a.go', 'a.go', '3 min ago and is still running.');
     const budget = stepCalled('uam budget: this Thread is close to the spending limit its owner set.')!;
     expect(budget.querySelector('svg')).toBeTruthy();
     // Its own line: not a part of the note before it, whose Thread was settled.
     expect(stepCalled('uam subagent: the owner stopped your subagent "finder" (agent_id a1).')).toBeTruthy();
-    expect(stepCalled('You edited docs/b.drawio (v1 → v2).')).toBeTruthy();
-    expect(stepCalled('You selected "Gateway", edge "Gateway" → "DB" (id e1) in docs/b.drawio.')).toBeTruthy();
+    fileNote('You edited docs/b.drawio', 'docs/b.drawio', '(v1 → v2).');
+    fileNote('You selected "Gateway", edge "Gateway" → "DB" (id e1) in docs/b.drawio', 'docs/b.drawio', '.');
     // The actions of a step open the thread that it names.
     for (const step of [login, docs, edited]) await pressAction(step, 'Open the thread');
     expect(select.mock.calls).toEqual([['child-1'], ['child-2'], ['child-2']]);
@@ -1056,7 +1063,7 @@ describe('started threads', () => {
     expect(view.queryByText(/got the owner's answer|ended its turn/)).toBeNull();
     expect(arrived(view)).toEqual([expect.stringMatching(/^Tokens finished: Raw child reply$/)]);
     expect(stepCalled('uam place: this folder is now on branch main.')).toBeTruthy();
-    expect(stepCalled('Thread Other edited a.go 3 min ago and is still running.')).toBeTruthy();
+    fileNote('Thread Other edited a.go', 'a.go', '3 min ago and is still running.');
   });
 
   test('without cards (an older instance) the notes stay lines and the wake prompt a message', () => {
@@ -2232,6 +2239,27 @@ describe('turn card', () => {
     const question = view.getByRole('button', { name: 'Which checks?' }).parentElement!;
     expect(resultOf(question)).toBe('Answered');
     expect(view.getByRole('img')).toBeTruthy();
+  });
+
+  test('a turn that changed files has both actions even if it has no reply', async () => {
+    const view = render(
+      <Talk
+        sessionId="s"
+        workdir="/w"
+        live={false}
+        working={false}
+        items={items.slice(0, -1)}
+        interactions={[]}
+        subagents={[]}
+        turnTimings={[
+          { ...ended, changes: { status: 'available', event_id: 'ev', files: 2, additions: 52, deletions: 3 } },
+        ]}
+        onOpenChanges={vi.fn()}
+        onOpenAllChanges={vi.fn()}
+      />,
+    );
+    const head = view.getByRole('button', { name: /^2 files/ }).closest('.nd-talk-turn')!;
+    expect(await actionNames(head)).toEqual(["This turn's changes", 'Show these files in Changes']);
   });
 
   test("the line of a turn has its time, then one files part that never names a file, and its menu has the turn's actions", async () => {

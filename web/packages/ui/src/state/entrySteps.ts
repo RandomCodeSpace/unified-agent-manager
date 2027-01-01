@@ -49,7 +49,9 @@ function wordsOf(words: StepWords, file: string | undefined): Omit<StepFacts, 's
   const { icon, label, agent, uam, intent } = words;
   if (intent) return { action: label, quiet: true };
   if (agent) return { action: label, subject: subagentName(agent), subjectOpens: true };
-  const opened = file && label.endsWith(` ${file.split('/').pop()}`) && { file: true, subjectOpens: true };
+  const base = file?.split('/').pop();
+  const opened = base &&
+    (label.endsWith(` ${base}`) || label.endsWith(`/${base}`)) && { file: true, subjectOpens: true };
   if (uam) return { action: uam.word, subject: uam.arg || undefined, ...opened };
   if (IN_WORDS.includes(icon)) return { action: label };
   const { action, subject } = split(label);

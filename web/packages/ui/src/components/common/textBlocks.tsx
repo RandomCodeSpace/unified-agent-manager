@@ -1,5 +1,5 @@
 // The blocks of a text that UAM draws itself: diagrams, formulas, shell sessions, and fences of data as a table.
-import { Markdown, type MarkdownCodeBlockProps, type MarkdownRules } from '@nodaic/chat/markdown';
+import type { MarkdownCodeBlockProps, MarkdownRules } from '@nodaic/chat/markdown';
 import { ShellBlock } from '@nodaic/ui';
 import { Suspense, useMemo, useState } from 'react';
 import { cardHeight } from '../../lib/diagramHeights';
@@ -45,9 +45,6 @@ function ShellFence(block: Readonly<MarkdownCodeBlockProps>) {
     />
   );
 }
-
-/** A fence of math is a formula, as between `$$`. */
-const MathFence = ({ text }: Readonly<MarkdownCodeBlockProps>) => <Markdown text={`$$\n${text}\n$$`} />;
 
 /**
  * A csv, tsv or json fence that reads as rows (`fenceTable`) shows as the reply's sortable table, with the fence as
@@ -98,7 +95,6 @@ const Suggestion = ({ text }: Readonly<MarkdownCodeBlockProps>) => (
 
 export const textBlocks: MarkdownRules['blocks'] = {
   mermaid: DiagramBlock,
-  math: MathFence,
   sh: ShellFence,
   bash: ShellFence,
   shell: ShellFence,

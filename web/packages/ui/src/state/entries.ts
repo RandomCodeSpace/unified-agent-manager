@@ -145,14 +145,22 @@ function maker(common: Common) {
     source(id, { kind: 'message', item, asideTurn });
     if (!item.clipped && (rerunShown(text) !== null || parseCardPress(text))) return void app(item, 'message', 90);
     const spec = splitSpecKit(text);
-    const files = (item.attachments ?? []).map((file, i) => ({
-      id: file.id ?? `${file.name}-${i}`,
-      name: file.name,
-      detail: file.size === undefined ? undefined : formatSize(file.size),
-      href: file.id && kindOf(file.mime) !== 'image' ? common.fileUrl?.(file.id) : undefined,
-      opens: true,
-      picture: file.id && kindOf(file.mime) === 'image' ? common.fileUrl?.(file.id) : undefined,
-    }));
+    const files = (item.attachments ?? []).flatMap((file) => {
+      if (!file.id) return [];
+      const url = common.fileUrl?.(file.id);
+      const picture = kindOf(file.mime) === 'image' ? url : undefined;
+      return [
+        {
+          id: file.id,
+          name: file.name,
+          detail: file.size === undefined ? undefined : formatSize(file.size),
+          href: picture ? undefined : url,
+          opens: true,
+          picture,
+          original: picture,
+        },
+      ];
+    });
     const own = spec ? spec.own : text;
     const steer: Pick<UserEntry, 'state' | 'note'> =
       item.steer_status === 'accepted'
@@ -165,7 +173,7 @@ function maker(common: Common) {
         kind: 'user',
         id,
         // A message of only file references, which the item does not list, says so.
-        text: own || (files.length || item.clipped ? '' : 'No text'),
+        text: own || (item.attachments?.length || item.clipped ? '' : 'No text'),
         time: item.time,
         files: files.length ? files : undefined,
         ...steer,
@@ -177,13 +185,15 @@ function maker(common: Common) {
             : undefined,
         shortened: (rest && !rest.says) || undefined,
       });
-    for (const file of item.attachments ?? [])
+    item.attachments?.forEach((file, i) => {
+      if (!file.id) line(`attachment:${id}:${i}`, { text: written(file.name) });
       if (file.not_native)
         line(`${id}:${file.id ?? file.name}`, {
           text: `This model can’t take ${written(file.name)} as a PDF. The agent got the file to read with the tools on this machine instead, which can miss scanned pages, images and layout, or fail without a PDF text tool.`,
           icon: icons.warning,
           tone: 'warning',
         });
+    });
     if (!spec) return;
     source(`spec:${id}`, { kind: 'words', text: spec.added });
     line(`spec:${id}`, {
@@ -211,13 +221,14 @@ function maker(common: Common) {
   const question = (id: string, asked: AskedQuestion, agent?: Subagent | string) => {
     const { lead, question: words } = askedLine(asked);
     const asker = typeof agent === 'string' ? 'A subagent' : agent && subagentName(agent);
-    source(`asked:${id}`, { kind: 'asked', asked });
+    const result = settledAnswer(asked);
+    source(`asked:${id}`, { kind: 'asked', asked, agent: typeof agent === 'object' ? agent.id : undefined });
     const entry: AskedEntry = {
       kind: 'asked',
       id: `asked:${id}`,
       question: joined([lead, asker ? `${asker} asked ${words}` : words])!,
-      answer: settledAnswer(asked).answer,
-      tone: asked.outcome === 'failed' || asked.outcome === 'declined' ? 'danger' : undefined,
+      answer: written(result.answer),
+      tone: result.failed || asked.outcome === 'declined' ? 'danger' : undefined,
       opens: true,
     };
     entries.push(entry);

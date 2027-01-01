@@ -8,6 +8,9 @@ import { copyText } from '../../lib/clipboard';
 import { nameTails, tailOf } from '../../lib/filePaths';
 import { filesOf, namedFile } from '../../lib/fileReferences';
 import { CUT } from '../../lib/heldText';
+import { settledAnswer } from '../../lib/transcript/asked';
+import { isRealUserTurn } from '../../lib/turnState';
+import { agentIdOf } from '../../lib/transcript/timeline';
 import { readableInput, toolKind } from '../../lib/transcript';
 import type { BranchReply } from '../../lib/transcript/turns';
 import { SHOW_FILES, blockFiles, changesOf, type ConversationEntry } from '../../state/entries';
@@ -40,13 +43,14 @@ function turnOf(of: Extract<EntrySource, { kind: 'turn' | 'part' }>) {
 }
 
 /** What came from another agent opens it, and what somebody wrote can be copied. */
-const wordsActions = ({ thread, agent, url, text }: Extract<EntrySource, { kind: 'words' }>): ItemAction[] => [
+const wordsActions = ({ thread, agent, url, text, file }: Extract<EntrySource, { kind: 'words' }>): ItemAction[] => [
   ...(thread
     ? [{ value: 'thread', label: 'Open the thread', icon: <ArrowUpRight />, inRow: true, movesFocus: true }]
     : []),
   ...(agent
     ? [{ value: 'agent', label: 'Open the subagent', icon: <ArrowUpRight />, inRow: true, movesFocus: true }]
     : []),
+  ...(file ? [{ value: 'subject', label: 'Open the file', icon: <FileText />, movesFocus: true }] : []),
   ...(url ? [{ value: 'url', label: 'Open in GitLab', icon: <ExternalLink />, inRow: true, href: url }] : []),
   ...(text ? [{ value: 'text', label: 'Copy text', icon: <Copy />, copies: text }] : []),
 ];
@@ -65,9 +69,9 @@ export function useEntryActions({
   onTurnChanges,
 }: OwnerActions & {
   source: (id: string) => EntrySource | undefined;
-  elementOf: (id: string, part?: string) => HTMLElement | null;
+  elementOf: (id: string) => HTMLElement | null;
   /** Opens the changes that the turn's record has. */
-  onTurnChanges: (of: TurnTiming, id: string) => void;
+  onTurnChanges: (of: TurnTiming, anchor: HTMLElement | null) => void;
 }) {
   const read = useBodyRead();
   const { open: openFile } = useOpenFile();
@@ -88,7 +92,13 @@ export function useEntryActions({
     }
   };
   /** An action that copies: at once what the page has, else what it reads. */
-  const copies = (item: Item, value: string, label: string, text: string | undefined, there: boolean): ItemAction => ({
+  const copies = (
+    item: Item,
+    value: string,
+    label: string,
+    text: string | (() => string) | undefined,
+    there: boolean,
+  ): ItemAction => ({
     value,
     label,
     icon: <Copy />,
@@ -102,7 +112,7 @@ export function useEntryActions({
         const { item } = of;
         return [
           { ...copies(item, 'copy', 'Copy message', item.text, !!item.text), inRow: true } as ItemAction,
-          ...(onEdit && item.id.length <= 256
+          ...(onEdit && entry.kind === 'user' && isRealUserTurn(item) && item.id.length <= 256
             ? [
                 {
                   value: 'edit',
@@ -120,9 +130,8 @@ export function useEntryActions({
       case 'part': {
         const { end, lastReply, edits, changed } = turnOf(of);
         const head = of.kind === 'part' && of.head?.kind === 'words' ? wordsActions(of.head) : [];
-        if (!end) return head;
         // The changes that its own record has.
-        const own = changesOf(changed) && changed === end.timing;
+        const own = changesOf(changed);
         return [
           ...head,
           ...(lastReply?.text
@@ -132,13 +141,13 @@ export function useEntryActions({
             ? [{ value: 'changes', label: "This turn's changes", icon: <FileDiff />, movesFocus: true, group: true }]
             : []),
           // The files in the line of a block open by themselves; in the step of one turn they are only words.
-          ...((own || of.kind === 'part') && edits?.onOpen
+          ...(edits?.onOpen
             ? [{ value: 'edits', label: 'Show these files in Changes', icon: <FileDiff />, movesFocus: true }]
             : []),
-          ...(end.userItemId && onBranch
+          ...(end?.userItemId && onBranch
             ? [{ value: 'branch', label: 'Branch from here', icon: <GitBranch />, movesFocus: true }]
             : []),
-          ...(end.userItemId && onRewind
+          ...(end?.userItemId && onRewind
             ? [{ value: 'rewind', label: 'Rewind to before this prompt…', icon: <RotateCcw />, movesFocus: true }]
             : []),
         ];
@@ -169,17 +178,27 @@ export function useEntryActions({
           copies(item, 'output', 'Copy output', t?.output, !!t?.output || !!t?.has_output),
         ];
       }
-      case 'reply':
-        return [copies(of.item, 'copy', 'Copy message', of.item.text, !!of.item.text)];
+      case 'reply': {
+        const live = entry.kind === 'answer' && typeof entry.text !== 'string' ? entry.text : null;
+        return [copies(of.item, 'copy', 'Copy message', live ? live.read : of.item.text, !!live || !!of.item.text)];
+      }
       case 'thought':
         return [copies(of.item, 'copy', 'Copy thinking', of.item.partial ? undefined : of.item.text, true)];
       case 'words':
         return wordsActions(of);
-      default:
+      case 'asked':
         if (entry.kind === 'asked')
           return [
-            { value: 'copy', label: 'Copy text', icon: <Copy />, copies: [entry.question, entry.answer].join('\n') },
+            ...wordsActions({ kind: 'words', text: '', agent: of.agent }),
+            {
+              value: 'copy',
+              label: 'Copy text',
+              icon: <Copy />,
+              copies: [entry.question, settledAnswer(of.asked).answer].join('\n'),
+            },
           ];
+        return [];
+      default:
         if (entry.kind === 'line') return [{ value: 'copy', label: 'Copy text', icon: <Copy />, copies: entry.text }];
         return [];
     }
@@ -189,37 +208,40 @@ export function useEntryActions({
     if (action === 'thread' && thread) select(thread);
     if (action === 'agent' && agent) show?.(agent);
   };
-  const onAction = (action: string, entry: Entry) => {
+  const onAction = (action: string, entry: Entry, from: HTMLElement | null) => {
     const { id } = entry;
     const of = source(id);
+    const target = from ?? elementOf(id);
     if (action === 'subject') {
-      if (of?.kind === 'agent') show?.(of.agent.id);
-      const file = of?.kind === 'call' && namedFile(of.item, workdir);
-      if (file) openFile?.(file, elementOf(id, 'subject') ?? undefined);
+      if (of?.kind === 'agent') return show?.(of.agent.id);
+      const agent = of?.kind === 'call' && agentIdOf(of.item.tool);
+      if (agent) return show?.(agent);
+      const file = of?.kind === 'words' ? of.file : of?.kind === 'call' && namedFile(of.item, workdir);
+      if (file) openFile?.(file, target ?? undefined);
       return;
     }
     switch (of?.kind) {
       case 'message':
         if (action === 'copy') void copyOf(of.item, (item) => item.text);
-        if (action === 'edit') onEdit?.(id, elementOf(id));
+        if (action === 'edit' && entry.kind === 'user' && isRealUserTurn(of.item)) onEdit?.(id, target);
         return;
       case 'turn':
       case 'part': {
         const { end, lastReply, edits, changed } = turnOf(of);
         const openEdits = () => edits?.onOpen?.({ files: edits.files, latest: edits.latest });
         if (action === SHOW_FILES)
-          if (changed && changesOf(changed)?.status === 'available') onTurnChanges(changed, id);
+          if (changed && changesOf(changed)?.status === 'available') onTurnChanges(changed, target);
           else openEdits();
-        if (action === 'changes' && changed) onTurnChanges(changed, id);
+        if (action === 'changes' && changed) onTurnChanges(changed, target);
         if (action === 'edits') openEdits();
         if (action === 'copy' && lastReply) void copyOf(lastReply, (item) => item.text);
-        if (action === 'branch' && end) onBranch?.(end.userItemId, elementOf(id));
-        if (action === 'rewind' && end) onRewind?.(end.userItemId, elementOf(id));
+        if (action === 'branch' && end) onBranch?.(end.userItemId, target);
+        if (action === 'rewind' && end) onRewind?.(end.userItemId, target);
         if (of.kind === 'part' && of.head?.kind === 'words') openOf(of.head, action);
         return;
       }
       case 'call':
-        if (action.startsWith('file:')) openFile?.(action.slice('file:'.length), elementOf(id) ?? undefined);
+        if (action.startsWith('file:')) openFile?.(action.slice('file:'.length), target ?? undefined);
         if (action === 'input')
           void copyOf(of.item, ({ tool }) => tool && readableInput(tool.name, tool.input ?? '').text);
         if (action === 'output') void copyOf(of.item, ({ tool }) => tool?.output);
@@ -227,6 +249,9 @@ export function useEntryActions({
       case 'reply':
       case 'thought':
         if (action === 'copy') void copyOf(of.item, (item) => item.text);
+        return;
+      case 'asked':
+        if (action === 'agent' && of.agent) show?.(of.agent);
         return;
       case 'words':
         openOf(of, action);

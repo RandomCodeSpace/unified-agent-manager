@@ -531,9 +531,19 @@ test('a message says what became of it', () => {
   assert.deepEqual(one({ attachments: [file] }, { fileUrl: (id) => `/files/${id}` }).files, [
     { id: 'log', name: 'run.txt', href: '/files/log', opens: true },
   ]);
+  const missing = { name: 'absent.txt', mime: 'text/plain' };
+  const noId = plain(once([say('u', 'user', 0, 'Read', { attachments: [missing] })], facts()));
+  assert.deepEqual(
+    noId.map((entry) => [entry.kind, 'text' in entry && entry.text]),
+    [
+      ['user', 'Read'],
+      ['line', 'absent.txt'],
+    ],
+  );
+  assert.equal(one({ attachments: [missing] }).files, undefined);
   const picture = { id: 'f1', name: 'shot.png', mime: 'image/png', size: 2048 };
   assert.deepEqual(one({ attachments: [picture] }, { fileUrl: (id) => `/files/${id}` }).files, [
-    { id: 'f1', name: 'shot.png', detail: '2 KB', picture: '/files/f1', opens: true },
+    { id: 'f1', name: 'shot.png', detail: '2 KB', picture: '/files/f1', original: '/files/f1', opens: true },
   ]);
 });
 
@@ -678,6 +688,44 @@ test('a shortened notice says that the full notice is loading or why it failed',
   assert.ok(read({ error }).some((one) => one.text === error && (one.fix as { label: string }).label === 'Retry'));
 });
 
+test('a file action survives the folder in a file declaration or a patch', () => {
+  for (const [name, path] of [
+    ['uam_show_file', 'docs/report.html'],
+    ['apply_patch', 'src/app.go'],
+  ]) {
+    const call = ran('c', 1, '', {
+      name,
+      input:
+        name === 'apply_patch'
+          ? JSON.stringify('*** Begin Patch\n*** Update File: src/app.go\n@@\n-a\n+b\n*** End Patch')
+          : JSON.stringify({ path }),
+      file_paths: [`/work/app/${path}`],
+      declaration: name === 'uam_show_file' ? { artifact_id: 'report', path: `/work/app/${path}` } : undefined,
+    });
+    const list = once(
+      [say('u', 'user', 0, 'Go'), call, say('a', 'assistant', 2, 'Done.')],
+      facts({ turnTimings: [turn('t', 'u', 0, 3)] }),
+    );
+    const step = [...all(list)].find((one) => one.id === 'step:c');
+    assert.ok(step?.kind === 'step' && step.file && step.subjectOpens, JSON.stringify(step));
+  }
+});
+
+test('a note about a change or a selection keeps the path as an action', () => {
+  for (const text of [
+    'uam trail: Thread "Build" (other) edited docs/a.html 2 min ago and is still running.',
+    'The user edited docs/a.html since your version (v2 → v3): changed.',
+    'The user selected in docs/a.html: box. Their message refers to these.',
+  ]) {
+    const list = conversationEntries()(
+      [say('u', 'user', 0, 'Go'), say('n', 'notice', 1, text), say('a', 'assistant', 2, 'Done.')],
+      facts({ turnTimings: [turn('t', 'u', 0, 3)] }),
+    );
+    const source = list.source('step:n') ?? list.source('n');
+    assert.ok(source && 'file' in source && source.file === 'docs/a.html', JSON.stringify(list.entries));
+  }
+});
+
 test('a turn that only has a long cause of failure has no empty line below it', () => {
   const list = once(
     [say('u', 'user', 0, 'Go'), say('a', 'notice', 1, 'Waiting for a reply.')],
@@ -723,4 +771,16 @@ test('the last of two turns shows that it runs, with the time of its start', () 
   const step = list.running?.steps(Date.parse(at(5))).steps.find((one) => one.id === 'part:p');
   assert.equal(step?.state, 'running');
   assert.equal(step?.since, at(3));
+});
+
+test('a failed question has a danger result', () => {
+  const call = ran('q', 1, '', {
+    name: 'ask_user',
+    input: JSON.stringify({ question: 'Which?' }),
+    output: 'No answer',
+    status: 'failed',
+  });
+  const entries = once([say('u', 'user', 0, 'Go'), call, say('a', 'assistant', 2, 'Done.')], facts());
+  const question = entries.find((entry) => entry.kind === 'asked');
+  assert.equal(question?.tone, 'danger', JSON.stringify(entries));
 });
