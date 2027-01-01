@@ -1,5 +1,5 @@
 // A Thread's code is off the first load: what the app shows while it is on its way, and when it does not come.
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test, vi } from 'vitest';
 import { onScreen } from './look';
@@ -30,7 +30,8 @@ test('Home asks for the code of a Thread once it is up, and a draft opened befor
   await screen.findByRole('heading', { level: 1, name: /^All threads/ });
   await waitFor(() => expect(load).toHaveBeenCalled());
   const user = userEvent.setup();
-  await user.click(await screen.findByRole('button', { name: /Fix re-attach redraw regression/ }));
+  const list = within(screen.getByRole('navigation', { name: 'Threads' }));
+  await user.click(await list.findByRole('button', { name: /Fix re-attach redraw regression/ }));
   expect(await screen.findByLabelText('Loading conversation')).toBeTruthy();
   expect(document.getElementById('composer-text')).toBeNull();
   await act(async () => come());
@@ -64,7 +65,8 @@ test('a Thread of which neither the code nor the detail comes says so, and Try a
 
 /** Settle of t15, whose worktree has work that is saved nowhere else: the question before it is code of its own. */
 const settle = async () => {
-  await screen.findByRole('button', { name: /^Remove unused exports across packages/ });
+  // The list has its row, and so have the news beside it.
+  await screen.findAllByRole('button', { name: /^Remove unused exports across packages/ });
   await userEvent.click(await rowAction(userEvent.setup() as User, 't15', 'Settle…'));
 };
 /** The question: in the row on Home, and in a window beside another view. */
@@ -134,7 +136,7 @@ function gate() {
 }
 
 test.each([
-  ['a Thread', () => screen.getByRole('button', { name: /Fix re-attach redraw regression/ })],
+  ['a Thread', () => screen.getAllByRole('button', { name: /Fix re-attach redraw regression/ })[0]],
   ['Settings', () => screen.getByRole('button', { name: 'Settings' })],
   ['Esc', null],
 ])('a question that waits for its code is dropped by %s, and the next press asks again', async (_, target) => {
@@ -281,11 +283,15 @@ test('buttons that come into a row with their code take no press that was on its
   await open(load);
   const { api } = await import('../../src/api');
   const respond = vi.spyOn(api, 'respond').mockResolvedValue(undefined as never);
-  await screen.findByRole('button', { name: 'Review: Launch Sky Dodge and capture the page' });
+  const row = () =>
+    within(screen.getByRole('region', { name: 'Needs you' }))
+      .getByRole('button', { name: 'Launch Sky Dodge and capture the page' })
+      .closest('li')!;
+  await waitFor(() => expect(within(row()).getByRole('button', { name: 'Review' })).toBeTruthy());
   // Longer than a new row takes none.
   await act(() => new Promise((r) => setTimeout(r, 700)));
   await come();
-  const allow = () => screen.getByRole('button', { name: 'Allow once: Launch Sky Dodge and capture the page' });
+  const allow = () => within(row()).getByRole('button', { name: 'Allow once' });
   await waitFor(allow);
   fireEvent.click(allow());
   expect(respond).not.toHaveBeenCalled();

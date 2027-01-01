@@ -46,11 +46,9 @@ export const spawn = (
 ];
 /** Starts the Thread the model's uam_create_task call asks for, on its launch card. */
 export async function startLaunched(page: Page) {
-  const launch = page.getByRole('radiogroup', { name: /^Start a new thread in project / });
-  await launch.getByRole('radio', { name: 'Start thread' }).check();
-  const answer = page.getByRole('button', { name: 'Answer', exact: true });
-  await answer.click();
-  await expect(answer).toBeHidden();
+  const launch = page.getByRole('group', { name: /^Start a new thread in project / });
+  await launch.getByRole('button', { name: 'Start thread' }).click();
+  await expect(launch).toBeHidden();
 }
 
 /** The sidebar row of the Thread named `name` in the test's own Project. */

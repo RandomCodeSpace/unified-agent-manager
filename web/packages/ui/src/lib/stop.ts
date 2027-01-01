@@ -14,6 +14,7 @@ const SHORT: Record<StopReason, string> = {
   budget: 'Stopped: budget',
   remote: 'Stopped: remote command',
   mcp: 'Stopped: MCP server',
+  thread: 'Stopped: by a thread',
 };
 
 export interface StopWords {
@@ -44,7 +45,7 @@ export function stopWords(s: Pick<SessionSummary, 'stop_reason' | 'state_detail'
   const short = SHORT[reason];
   const title = s.state_detail || short;
   if (reason !== 'credit_limit')
-    return { short, long: reason === 'time_limit' || reason === 'budget' ? title : short, title, notYours: true };
+    return { short, long: ['time_limit', 'budget', 'thread'].includes(reason) ? title : short, title, notYours: true };
   const objective = s.execution?.objective;
   const parts = ['Autopilot stopped: credit limit reached'];
   if (objective?.credits_used !== undefined && objective.credit_limit !== undefined)

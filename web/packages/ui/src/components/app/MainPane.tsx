@@ -22,8 +22,8 @@ type Props = Readonly<{
   /** Opens Settings on a provider's account. */
   onAccount: (provider: string) => void;
   onHome: () => void;
-  /** Opens the page of a new thread for another project. */
-  onProject: (projectId: string) => void;
+  /** Opens the draft of a new thread: here the one on the screen, after it went to another project. */
+  onDraft: (place: string, moved: true) => void;
   onAddProject: () => void;
   onRoutine: (projectId: string) => void;
   /** The threads that stay ready, of which one or none shows. */
@@ -36,7 +36,7 @@ function Early({ focusTask }: Readonly<{ focusTask: RefObject<string | null> }>)
   return id && <EarlyText key={id} id={id} focusTask={focusTask} />;
 }
 
-/** The place of the pane: Settings and Routines cover it, and it takes no input while it still shows the thread before. */
+/** The place of the pane: Routines and the page of a Project cover it, and it takes no input while it still shows the thread before. */
 function Place({ children }: Readonly<{ children: ReactNode }>) {
   const stale = usePane((pane) => pane.stale);
   const own = usePane((pane) => pane.own);
@@ -54,7 +54,7 @@ function Shown({ children }: Readonly<{ children: ReactNode }>) {
   const { newTask, mismatched } = useContext(PaneContext);
   const kind = usePane((pane) => pane.kind);
   return (
-    <Contained what="This view" of={newTask?.projectId ?? mismatched ?? kind}>
+    <Contained what="This view" of={newTask?.place ?? mismatched ?? kind}>
       {children}
     </Contained>
   );
@@ -90,7 +90,7 @@ function PaneContent({
   onNotice,
   onAccount,
   onHome,
-  onProject,
+  onDraft,
   onAddProject,
   onRoutine,
 }: Omit<Props, 'thread'>) {
@@ -117,12 +117,14 @@ function PaneContent({
   if (kind === 'new' && newTask && draftProject && NewTaskPane)
     return (
       <NewTaskPane
+        key={newTask.page}
         project={draftProject}
+        place={newTask.place}
         defaults={newTask.defaults}
         onSend={onSend}
         onNotice={onNotice}
         onLeave={onHome}
-        onProject={onProject}
+        onMoved={onDraft}
         onAddProject={onAddProject}
         onRoutine={onRoutine}
         leading={leading}

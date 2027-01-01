@@ -88,6 +88,11 @@ func (s *webSession) deniedLast() string {
 	}
 	ix := s.endingDenial()
 	if ix == nil {
+		// Preserve the reason after a restart without saving the
+		// contents of a command or a permission request.
+		if id, turns := s.listCache.deniedTurn, s.turn.timings; id != "" && len(turns) > 0 && turns[len(turns)-1].ID == id {
+			return "a request"
+		}
 		return ""
 	}
 	detail, _, _ := strings.Cut(strings.TrimSpace(ix.Detail), "\n\n")

@@ -99,7 +99,8 @@ describe('Task list quiet regrouping', () => {
     });
     await waitFor(() => expect(listed()).toBeNull());
     send('session', { session: { ...completed, state: 'working' } });
-    await waitFor(() => expect((listed() as HTMLElement | null)?.dataset.tone).toBe('work'));
+    // In a group the point before the name has the state.
+    await waitFor(() => expect(listed()?.querySelector('[data-tone="work"]')).toBeTruthy());
     expect(startViewTransition).not.toHaveBeenCalled();
   });
 

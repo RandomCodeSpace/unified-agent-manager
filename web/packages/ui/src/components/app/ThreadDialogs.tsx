@@ -1,5 +1,4 @@
-// The dialogs about one thread: Delete, Close conversation, unsaved work before Settle or Archive, Ship, and Try
-// another model.
+// The dialogs about one thread and its group.
 import { ConfirmDialog } from '@nodaic/ui';
 import { memo } from 'react';
 import { useApi } from '../../ApiContext';
@@ -11,10 +10,11 @@ import { TryModelDialog } from '../Assist';
 import { SettleGuard } from '../SettleGuard';
 import { ShipDialog } from '../ShipDialog';
 import { useOpenAnchor } from '../ui/confirm';
+import { EditGroup } from './EditGroup';
 import type { useThreadDialogs } from './useThreadDialogs';
 
 export const ThreadDialogs = memo(function ThreadDialogs({
-  dialogs: { question, tryModel, setTryModel, unsaved, shipConfirm },
+  dialogs: { question, group, setGroup, tryModel, setTryModel, unsaved, shipConfirm },
   tasks: { busyTasks, runTask },
   rerun,
   onDeleted,
@@ -47,7 +47,7 @@ export const ThreadDialogs = memo(function ThreadDialogs({
     const { kind, id } = taskDialog;
     try {
       if (kind === 'close') await runTask(id, () => api.close(id), 'close the conversation');
-      else {
+      else if (kind === 'delete') {
         await runTask(id, () => api.deleteSession(id), 'delete the thread');
         onDeleted(id);
         sessionsUpdate(() => dispatch({ type: 'remove_session', id }));
@@ -60,6 +60,15 @@ export const ThreadDialogs = memo(function ThreadDialogs({
 
   return (
     <>
+      {group && (
+        <EditGroup
+          key={group.turn}
+          target={group}
+          open={group.open}
+          close={() => setGroup({ ...group, open: false })}
+          onClosed={() => setGroup(null)}
+        />
+      )}
       <ConfirmDialog
         open={taskDialogOpen && taskDialog?.kind === 'delete'}
         anchor={anchor}

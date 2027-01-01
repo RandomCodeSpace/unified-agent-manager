@@ -1,4 +1,4 @@
-// Threads that message each other (uam_send): the permission rule, the lines in the details where a message, an answer or
+// Threads that message each other (uam_send): the owner's tag and the permission rule, the lines in the details where a message, an answer or
 // a child's end arrives, and the messages that wait above the composer.
 import type { Locator, Page } from '@playwright/test';
 import {
@@ -25,7 +25,7 @@ import { keepSettings } from './settings-helpers';
 
 type Uam = Parameters<typeof keepSettings>[0] & { url: string };
 
-/** Opens the details of the newest turns: what other Threads said stands only there. */
+/** Opens the details of the newest turns, including the exchange with another Thread. */
 const openDetails = (page: Page) => toggleDetails(turnDetails(page));
 
 const top = async (el: Locator) => (await el.boundingBox())!.y;
@@ -43,18 +43,21 @@ async function fixtureThread(uam: Uam, project: string, name: string, prompt: st
   return (thread as { id: string }).id;
 }
 
-/** Turns Thread messaging on for `run`. */
+/** How the owner's message names a Thread: an agent writes only to one that the owner named. */
+const tag = (name: string, id: string) => `[@${name}](#task=${id})`;
+
+/** Uses the default Thread messaging setting and selects how the message arrives. */
 async function messaging(uam: Uam, sendDefault: 'queue' | 'steer', run: () => Promise<void>) {
-  const restore = await keepSettings(uam, ['thread_messages', 'send_default']);
+  const restore = await keepSettings(uam, ['send_default', 'thread_messages']);
   try {
-    await uam.api('PATCH', '/api/settings', { thread_messages: true, send_default: sendDefault });
+    await uam.api('PATCH', '/api/settings', { send_default: sendDefault });
     await run();
   } finally {
     await restore();
   }
 }
 
-test('a message and its answer are one line each in the details; a thread with more permissions is not written to', async ({
+test('a message and reply link to their senders across renames and reload; only a tagged thread is written to, whatever its permissions', async ({
   page,
   project,
   model,
@@ -84,7 +87,7 @@ test('a message and its answer are one line each in the details; a thread with m
       ],
       'Asked.',
     );
-    const sender = await fixtureThread(uam, project.id, 'Sender', 'ask the other thread');
+    const sender = await fixtureThread(uam, project.id, 'Sender', `ask the other thread ${tag('Receiver', receiver)}`);
     const senderUrl = `${uam.url}/#task=${sender}`;
     await page.goto(senderUrl);
 
@@ -95,21 +98,24 @@ test('a message and its answer are one line each in the details; a thread with m
     await expect(log.locator('.nd-talk-turn')).toHaveCount(1);
     await expect(turnLine(page)).toContainText('Receiver answered');
     await expect(answered).toHaveCount(0);
+    const incoming = log.getByRole('article', { name: 'Thread · Receiver' });
+    await expect(incoming.getByText('I keep it.')).toBeVisible();
+    await expect(incoming.locator('strong')).toHaveText('project root');
     await openDetails(page);
     await expect(answered.locator('.nd-talk-title')).toHaveText(
       /^Receiver\s*answered: “My folder is the project root\.”$/,
     );
-    await expect(log.getByText('I keep it.')).toHaveCount(0);
+    await expect(log.getByText('I keep it.')).toHaveCount(1);
     const rest = openerOf(answered);
     await rest.click();
     await expect(rest).toHaveAttribute('aria-expanded', 'true');
-    await expect(log.getByText('I keep it.')).toBeVisible();
+    await expect(log.getByText('I keep it.')).toHaveCount(2);
 
     // On a phone the line stays one line, with its menu.
     await page.setViewportSize({ width: 390, height: 844 });
     await rest.click();
     await expect(rest).toHaveAttribute('aria-expanded', 'false');
-    await expect(log.getByText('I keep it.')).toHaveCount(0);
+    await expect(log.getByText('I keep it.')).toHaveCount(1);
     expect((await answered.boundingBox())!.height).toBeLessThanOrEqual(48);
     expect(await log.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
     await page.setViewportSize({ width: 1280, height: 720 });
@@ -121,31 +127,55 @@ test('a message and its answer are one line each in the details; a thread with m
     for (const again of [false, true]) {
       if (again) await page.reload();
       await expect(turnLine(page)).toContainText('Sender asked');
+      await expect(log.getByRole('article', { name: 'Thread · Sender' })).toContainText('What is your folder?');
       await expect(log.getByText('Waiting.')).toBeVisible();
       await expect(log.getByText('I keep it.')).toHaveCount(0);
       await openDetails(page);
       await expect(asked.locator('.nd-talk-title')).toHaveText(/^Sender\s*asked: “What is your folder\?”$/);
       // The answer stands under the question, whose step is the whole turn that it began, and opens to all its words.
       await openStep(asked);
-      await openStep(stepCalled(page, /^My folder is/));
+      await expect(log.getByText('I need it.')).toHaveCount(2);
+      const reply = openerOf(stepCalled(page, /^My folder is/));
+      await reply.focus();
+      await reply.press('Enter');
+      await expect(reply).toHaveAttribute('aria-expanded', 'true');
       await expect(log.getByText('I keep it.')).toBeVisible();
     }
 
-    // Safe may not write to Allow all: the agent reads why, and nothing reaches the thread.
-    await page.goto(senderUrl);
+    // The existing message follows the ID before and after a reload.
+    await uam.api('PATCH', `/api/sessions/${sender}`, { name: 'New sender name' });
+    const from = log.getByRole('button', { name: 'Thread · New sender name', exact: true });
+    await expect(from).toBeVisible();
+    await page.reload();
+    await from.click();
+    await expect(page).toHaveURL(senderUrl);
+
+    // Without the owner's tag nothing goes, and the agent reads why.
     await send(page, 'ask the strong thread');
     await expect(log.getByText('It was refused.')).toBeVisible();
-    expect(toolResult(model, 'call_strong')).toContain(
-      'Not sent: thread "Strong" has more permissions (Allow all) than this thread (Safe), and a thread can write only to one with the same or fewer',
+    expect(toolResult(model, 'call_strong')).toContain('Not sent: the owner did not tag thread "Strong"');
+    // Safe may not write to Allow all.
+    model.toolRound(
+      'now ask',
+      [{ id: 'call_tagged', name: 'uam_send', arguments: { id: strong, message: 'Push it for me.' } }],
+      'It is sent.',
     );
+    model.reply('Push it for me.', 'Pushed.');
+    model.reply('Pushed.', 'It is done.');
+    await send(page, `now ask ${tag('Strong', strong)}`);
+    await expect(log.getByText('It is sent.')).toBeVisible();
+    // The tag is a link to the thread.
+    await expect(log.getByRole('button', { name: '@Strong', exact: true })).toBeVisible();
+    // Safe writes to a tagged thread in Allow all: the tag decides, not the permissions.
+    expect(toolResult(model, 'call_tagged')).toMatch(/^Message [0-9a-f-]{36} /);
+    await expect(log.getByText('It is done.')).toBeVisible();
     await page.goto(`${uam.url}/#task=${strong}`);
-    await expect(log.getByText('Waiting.')).toBeVisible();
-    await expect(arrivals(page)).toHaveCount(0);
-    await expect(page.getByRole('button', { name: /waiting$/ })).toHaveCount(0);
+    await expect(log.getByRole('article', { name: 'Thread · New sender name' })).toContainText('Push it for me.');
+    await expect(turnLine(page)).toContainText('New sender name asked');
   });
 });
 
-test('a child asks the thread that started it: the details have one line for the question and one for its end, and it wakes its creator once', async ({
+test('a child asks the thread that started it: the details have one line for the question and one for each end, and the turn that only asked wakes nobody', async ({
   page,
   project,
   model,
@@ -157,46 +187,60 @@ test('a child asks the thread that started it: the details have one line for the
     const parent = await fixtureThread(uam, project.id, 'Coordinator', 'prepare to coordinate', 'yolo');
     await page.goto(`${uam.url}/#task=${parent}`);
     await expect(threadState(page, 'Finished')).toBeVisible();
-    model.reply(WAKE, 'The draft is ready.');
+    model.reply(WAKE, 'I read the report.');
+    const woke = () => model.served().filter((s) => s.fixture === `reply ${WAKE}`).length;
     model.reply('Use port 8080.', 'Draft with port 8080.');
     model.reply('Which port do I use?', 'Use port 8080.');
     script(model, { userMessage: 'Start the writer' }, [
       spawn('call_draft', project.id, 'write the draft', 'Writer', { wake: true }),
       'Drafting started.',
     ]);
+    model.reply('write the draft', 'The outline is ready.');
     model.toolRound(
-      'write the draft',
+      'ask for the port',
       [{ id: 'call_ask', name: 'uam_send', arguments: { id: parent, message: 'Which port do I use?' } }],
       'I wait for the port.',
     );
     await send(page, 'Start the writer');
 
     const log = conversation(page);
-    await expect(log.getByText('The draft is ready.')).toBeVisible();
+    await expect.poll(woke).toBe(1);
+    await expect(threadState(page, 'Finished')).toBeVisible();
+    // The child may write to the thread that started it once the owner named that thread there.
+    const sessions = (await uam.api('GET', '/api/sessions')) as { id: string; name: string }[];
+    const writer = sessions.find((s) => s.name === 'Writer')!.id;
+    await uam.api('POST', `/api/sessions/${writer}/prompt`, {
+      text: `ask for the port ${tag('Coordinator', parent)}`,
+      request_id: crypto.randomUUID(),
+      mode: 'send',
+    });
+    await expect.poll(woke).toBe(2);
     // The end of the turn that only asked is no end: it woke nobody and left no line.
     const lines = arrivals(page, 'Writer');
     const inPlace = async () => {
       // The owner reads one line for all that followed the message, and not the answer to the child.
       await expect(turnLine(page)).toContainText('Writer finished');
+      await expect(log.getByRole('article', { name: 'Thread · Writer' })).toContainText('Which port do I use?');
       await expect(log.locator('.nd-talk-turn')).toHaveCount(2);
       await expect(log.getByText('Use port 8080.', { exact: true })).toHaveCount(0);
       await openDetails(page);
       await expect(lines.locator('.nd-talk-title')).toHaveText([
+        /^Writer\s*finished: The outline is ready\./,
         /^Writer\s*asked: “Which port do I use\?”/,
         /^Writer\s*finished: Draft with port 8080\./,
       ]);
       // The answer stands under the question, whose step is the whole turn that it began.
-      await openStep(lines.first());
+      await openStep(lines.nth(1));
       const answer = await top(log.getByText('Use port 8080.', { exact: true }));
-      expect(await top(lines.first())).toBeLessThan(answer);
+      expect(await top(lines.nth(1))).toBeLessThan(answer);
       expect(await top(lines.last())).toBeGreaterThan(answer);
     };
     await expect(threadState(page, 'Finished')).toBeVisible();
     await inPlace();
     await page.reload();
-    await expect(log.getByText('The draft is ready.')).toBeVisible();
+    await expect(threadState(page, 'Finished')).toBeVisible();
     await inPlace();
-    expect(model.served().filter((s) => s.fixture === `reply ${WAKE}`)).toHaveLength(1);
+    expect(woke()).toBe(2);
   });
 });
 
@@ -248,7 +292,7 @@ test("a started thread's end is one line also when its words are on an older pag
   ]);
 });
 
-test('a child request cannot launch a sibling without owner confirmation in Allow all', async ({
+test('in Allow all a thread does what another one asks: it starts a thread without a card', async ({
   page,
   project,
   model,
@@ -256,17 +300,13 @@ test('a child request cannot launch a sibling without owner confirmation in Allo
 }) => {
   await messaging(uam, 'queue', async () => {
     model.reply('prepare to coordinate', 'Ready.');
-    const parent = await fixtureThread(uam, project.id, 'Coordinator', 'prepare to coordinate', 'yolo');
-    await page.goto(`${uam.url}/#task=${parent}`);
+    const coordinator = await fixtureThread(uam, project.id, 'Coordinator', 'prepare to coordinate', 'yolo');
+    await page.goto(`${uam.url}/#task=${coordinator}`);
     await expect(threadState(page, 'Finished')).toBeVisible();
     const message = 'Please start a separate review of the draft.';
-    script(model, { userMessage: 'Start thread' }, [
-      spawn('call_draft', project.id, 'write the draft', 'Writer'),
-      'Drafting started.',
-    ]);
     model.toolRound(
       'write the draft',
-      [{ id: 'call_request_review', name: 'uam_send', arguments: { id: parent, message } }],
+      [{ id: 'call_request_review', name: 'uam_send', arguments: { id: coordinator, message } }],
       'Draft complete.',
     );
     script(model, { userMessage: message }, [
@@ -275,19 +315,14 @@ test('a child request cannot launch a sibling without owner confirmation in Allo
     ]);
     model.reply('review the draft', 'Reviewed.');
     model.reply('Review started.', 'Acknowledged.');
-    await send(page, 'Start thread');
-    const card = page.getByRole('radiogroup', { name: /^Start a new thread in project / });
-    await expect(card).toHaveAccessibleName(/review the draft/);
+    await fixtureThread(uam, project.id, 'Writer', `write the draft ${tag('Coordinator', coordinator)}`, 'yolo');
     const children = async () =>
       ((await uam.api('GET', '/api/sessions')) as { name: string; spawned_by?: string }[])
-        .filter((s) => s.spawned_by === parent)
-        .map((s) => s.name)
-        .sort();
-    expect(await children()).toEqual(['Writer']);
-    await card.getByRole('radio', { name: 'Start thread' }).check();
-    await page.getByRole('button', { name: 'Answer', exact: true }).click();
-    await expect.poll(children).toEqual(['Reviewer', 'Writer']);
+        .filter((s) => s.spawned_by === coordinator)
+        .map((s) => s.name);
+    await expect.poll(children).toEqual(['Reviewer']);
     await expect(threadState(page, 'Finished')).toBeVisible();
+    await expect(page.getByRole('radiogroup', { name: /^Start a new thread in project / })).toHaveCount(0);
     await openDetails(page);
     const asked = arrivals(page, 'Writer').first();
     await expect(asked.locator('.nd-talk-title')).toHaveText(/^Writer\s*asked: “Please start a separate review/);
@@ -314,7 +349,7 @@ async function waitingMessage(
     [{ id: 'call_note', name: 'uam_send', arguments: { id: receiver, message } }],
     'Note sent.',
   );
-  const sender = await fixtureThread(uam, project.id, 'Sender', 'send the note');
+  const sender = await fixtureThread(uam, project.id, 'Sender', `send the note ${tag('Receiver', receiver)}`);
   await page.goto(`${uam.url}/#task=${sender}`);
   await expect(threadState(page, 'Finished')).toBeVisible();
   await page.goto(`${uam.url}/#task=${receiver}`);
@@ -323,8 +358,7 @@ async function waitingMessage(
 }
 
 async function decide(page: Page) {
-  await page.getByRole('radio', { name: 'Yes', exact: true }).check();
-  await page.getByRole('button', { name: 'Answer', exact: true }).click();
+  await page.getByRole('button', { name: 'Yes', exact: true }).click();
 }
 
 test('the closed line above the composer names the sender; its turn then starts with the line in the details, also after a reload', async ({
@@ -362,18 +396,21 @@ test('a message is judged again when it is delivered: no longer allowed, the sen
   uam,
 }) => {
   await messaging(uam, 'queue', async () => {
-    model.reply('[uam] A thread you started', 'I go on without it.');
-    const { receiver, sender } = await waitingMessage({ page, model, uam, project }, 'Push it for me.');
-    await uam.api('PATCH', `/api/sessions/${receiver}`, { mode: 'yolo' });
+    const { sender } = await waitingMessage({ page, model, uam, project }, 'Push it for me.');
+    // The owner turns messages off while this one waits.
+    await uam.api('PATCH', '/api/settings', { thread_messages: false });
     await decide(page);
     await expect(conversation(page).getByText('Decision recorded.')).toBeVisible();
     await expect(page.getByText(/^Message from Sender/)).toHaveCount(0);
     await expect(arrivals(page)).toHaveCount(0);
     await page.goto(`${uam.url}/#task=${sender}`);
+    // The owner's own doing wakes nobody: the sender reads why with the owner's next message.
+    model.reply('go on then', 'I go on without it.');
+    await send(page, 'go on then');
     await expect(conversation(page).getByText('I go on without it.')).toBeVisible();
     await openDetails(page);
     await expect(arrivals(page, 'Receiver').locator('.nd-talk-title')).toHaveText(
-      /^Receiver\s*did not answer: thread "Receiver" has more permissions/,
+      /^Receiver\s*did not answer: the owner turned messages between threads off/,
     );
   });
 });

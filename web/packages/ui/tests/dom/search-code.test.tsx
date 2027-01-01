@@ -1,5 +1,5 @@
 // The code that makes the results of a search comes after the page. When it did not come, each search asks for it again.
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import { expect, test, vi } from 'vitest';
 import { openSearch, renderApp, sectionRows, wide } from './render';
 
@@ -13,9 +13,11 @@ test('a search asks again for its code, says when it does not come, and Try agai
   vi.doMock(path, read);
   const { user } = renderApp();
   const { box } = await openSearch(user);
+  // The news beside the list have a Try again of their own, for a thread that failed.
+  const list = within(box.closest('nav')!);
   // The idle page asked for it, and nobody waited for that.
   await waitFor(() => expect(read).toHaveBeenCalledTimes(1));
-  expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+  expect(list.queryByRole('button', { name: 'Try again' })).toBeNull();
 
   // With a name that matches, its row stays beside the words.
   await user.type(box, 'zsh');
@@ -24,15 +26,15 @@ test('a search asks again for its code, says when it does not come, and Try agai
   expect(sectionRows('Threads').map((row) => row.dataset.key)).toContain('t6');
 
   await user.clear(box);
-  expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+  expect(list.queryByRole('button', { name: 'Try again' })).toBeNull();
   const asked = read.mock.calls.length;
   // No name has this word.
   await user.type(box, 'contrast');
-  await screen.findByRole('button', { name: 'Try again' });
+  await list.findByRole('button', { name: 'Try again' });
   expect(read.mock.calls.length).toBeGreaterThan(asked);
 
   comes = true;
-  await user.click(screen.getByRole('button', { name: 'Try again' }));
+  await user.click(list.getByRole('button', { name: 'Try again' }));
   await waitFor(() => expect(sectionRows('In conversations').map((row) => row.dataset.key)).toEqual(['t8']));
-  expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+  expect(list.queryByRole('button', { name: 'Try again' })).toBeNull();
 });

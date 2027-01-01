@@ -18,7 +18,7 @@ import (
 const savedValues = `{"token_prices":{"fake":{"m":{"input":1,"output":2,"cache_read":0.5}}},"send_default":"queue","default_project_dir":"/srv/code",
 	"utility_daily_limit":7,"suggest_replies":false,"suggest_settle":false,"settle_check_minutes":30,"compact_threshold":60,"browser_port":9333,"gitlab_mr_prompt":"Two lines.","commit_prompt":"One line.",
 	"output_styles":[{"name":"A","text":"t"}],"coauthor":{"enabled":true,"name":"Ada"},"branch_prefix":"team/","trusted_domains":["a.example"],
-	"thread_limit":3,"resume_turns":"never","failure_retry":false}`
+	"thread_limit":3,"resume_turns":"never","failure_retry":false,"thread_messages":false}`
 
 func TestValueSettingsKeepTheirSavedForm(t *testing.T) {
 	t.Parallel()
@@ -45,7 +45,7 @@ func TestValueSettingsKeepTheirSavedForm(t *testing.T) {
 func TestASavedDefaultIsNoChange(t *testing.T) {
 	t.Parallel()
 	const saved = `{"send_default":"steer","utility_daily_limit":400,"compact_threshold":80,"settle_check_minutes":15,"thread_limit":0,"branch_prefix":"uam/",
-		"suggest_replies":true,"suggest_settle":true,"failure_retry":true,"trusted_domains":[]}`
+		"suggest_replies":true,"suggest_settle":true,"failure_retry":true,"thread_messages":true,"trusted_domains":[]}`
 	var from store.WebSettings
 	noErr(t, json.Unmarshal([]byte(saved), &from))
 	var values map[string]json.RawMessage

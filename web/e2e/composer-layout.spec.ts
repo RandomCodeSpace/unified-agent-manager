@@ -59,3 +59,30 @@ test('the row keeps its controls in their places as the window narrows, and neve
   await fits();
   expect(Math.abs((await mid(sendButton)) - (await mid(attach)))).toBeLessThan(4);
 });
+
+test('the permissions, each with its shield, and Autopilot share the last line of the model menu', async ({
+  page,
+  project,
+  model,
+  uam,
+}) => {
+  await uam.api('PATCH', '/api/settings', { autopilot: true });
+  model.reply('menu line', 'Menu reply.');
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await startThread(page, project, 'menu line');
+  await expect(conversation(page).getByText('Menu reply.')).toBeVisible();
+  await openModels(page);
+  const menu = modelMenu(page);
+  const permissions = menu.getByRole('radiogroup', { name: 'Permissions' });
+  const autopilot = menu.getByRole('switch', { name: 'Autopilot' });
+  await expect(autopilot).toBeEnabled();
+  const mid = async (part: typeof permissions) => {
+    const box = (await part.boundingBox())!;
+    return box.y + box.height / 2;
+  };
+  expect(Math.abs((await mid(permissions)) - (await mid(autopilot)))).toBeLessThan(4);
+  // Their name is only for a screen reader.
+  expect((await menu.getByText('Permissions', { exact: true }).boundingBox())!.width).toBeLessThanOrEqual(1);
+  await expect(menu.getByRole('button', { name: 'About Permissions' })).toBeVisible();
+  for (const mode of await permissions.locator('label').all()) await expect(mode.locator('svg')).toBeVisible();
+});

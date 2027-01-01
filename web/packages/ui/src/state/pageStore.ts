@@ -49,7 +49,7 @@ const ONLY_COUNTS = new Set<keyof State>([
   'detail',
   'agents',
   'detailSeq',
-  'itemSeq',
+  'missedSeq',
   'historyItemSeq',
   'bodyVersions',
 ]);

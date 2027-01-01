@@ -19,7 +19,7 @@ Part of [[guide/index]].
 This page tells how to write to Copilot, follow its work and check the result.
 
 - Write a message and press **Enter**. **Shift+Enter** makes a new line.
-- To add context, type `@` for a file of the Project, or drop a file on the
+- To add context, type `@` for a file of the Project or for a Thread, or drop a file on the
   message box.
 - To change direction while Copilot works, just write. See
   [[#Messages while a turn runs]].
@@ -51,9 +51,7 @@ While a turn runs, the **live line** is the top edge of the message field. It sh
 happens now and what it is for, for example **Running tests** and the todo that the agent
 works on, with the time. At its end, the bar and **3 of 8** show how many todos are done:
 select them to open [[#Each turn's todo list|the list]]. The line stays there while you
-scroll. Select it to see the steps so far at the end of the conversation. In a narrow
-window, a second line counts the agents, the changed files and what else the work column
-holds.
+scroll. Select it to see the steps so far at the end of the conversation.
 
 **Short remarks go into the details.** While it works, the agent says things such as "I
 look at the tests now". When the turn ends, its short remarks before the last text go
@@ -62,11 +60,15 @@ has a list, a table, code, a picture or a link, or that names a file to look at,
 page, a PDF or a sheet. Only a short "I wait for the results" goes there too, when the
 subagents that the agent waited for are done.
 
-**What happens between agents is in the details**: the ends of subagents, the messages of
-other Threads, the Threads that the agent started, and what UAM did, such as a restart. The
-line gives their number, or the name if it is only one Thread. What you must act on stays in
-the conversation. The search, the marks at the right edge and links open the details when the
-place that you look for is there.
+**Long messages** show two lines. **Show more** opens the rest, and **Show less** closes it.
+
+**Messages from agents** are grey and start with the name of the Thread or subagent. Select the name
+to go to the sender. Renaming a sender updates earlier messages. If the source is
+gone, the saved name stays without a link. These messages have no edit or
+rewind controls.
+
+The details of the turn show the ends of subagents, Threads the agent started,
+and events such as a restart. Search and links open the details when needed.
 
 You can scroll up while Copilot writes. The round button with an arrow, above the
 message field, goes to the newest message and follows the reply again. A very long reply shows only its start until it is complete. **Show full
@@ -96,8 +98,9 @@ At the right are the branch, **Stop** while a turn runs, and Send.
 While the agent waits for you, the message box shows
 [[guide/approvals-and-safety#Approvals and questions|its request]], and the row has the
 answers instead: **⋯**, **Attach** and **Stop** at the left, then no, and yes at the
-place of Send. **⋯** also opens the two pages and the model menu with the permissions. The
-other buttons come back after the answer.
+place of Send. Beside a permission or a plan, **⋯** also opens the two pages and the model
+menu with the permissions. A question has only what answers it. The other buttons come back
+after the answer.
 
 - **The shield on the logo is the permission.** Green and empty is **Safe**, blue with a
   check mark is **Assisted**, orange with **!** is **Allow all**. A round orange mark beside
@@ -120,8 +123,9 @@ other buttons come back after the answer.
 
 A message can have 256 KiB. On the first line, Up brings back earlier messages,
 without their files. Escape returns to your draft. UAM keeps the draft of a
-Thread, with uploaded files, when you reload the page. A pencil in the sidebar marks a
-Thread with a draft. You can type while a Thread
+Thread, with uploaded files, when you reload the page. When you leave the Thread, its row
+in the list shows **Draft** and the start of the text. A pencil marks the draft while
+the row has a state to show, and in a group. You can type while a Thread
 still loads. Send waits until it has loaded.
 
 ## Work column
@@ -141,10 +145,12 @@ and links. A section is there only when it has something.
 
 While the panel is open, the column is its tab **Work**. See [[#Side panels]].
 
-The panel button in the header closes and opens the column. When the column is
-closed, or on a phone, the line above the message box counts the same things,
-such as **Todos 3 of 6**. That line also tells why a turn stopped by itself, and
-when Autopilot paused.
+The panel button in the header closes and opens the column. In a window that is too narrow
+for it, the button **Work column** is at the same place and opens it at the right, over a
+part of the conversation. On a phone it fills the screen.
+
+A line above the message box tells why a turn stopped by itself, and when Autopilot
+paused.
 
 If Copilot does not confirm a stop, UAM can close the conversation. Look for work
 that still runs before you send another message. See
@@ -269,6 +275,15 @@ Type `@` and a part of the name to refer to a file or a folder of the Git
 checkout, also a new one that Git does not ignore. You can add 20 of them.
 Copilot gets the path and reads the file itself. In Safe, you may need to
 approve that. To send a copy instead, attach the file.
+
+## Tag a Thread
+
+Type `@` and a part of its name to tag a Thread. The list shows the active Threads
+above the files: those of the same group first. The name is marked in the message
+box. In the conversation it is a link that opens the Thread.
+
+A tag tells the agent exactly which Thread you mean. It also lets the agent
+[[guide/agents-and-automation#Messages between Threads|write to that Thread]].
 
 ## Attachments
 

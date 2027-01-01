@@ -558,6 +558,42 @@ type TodoCounts struct {
 	Omitted    int `json:"omitted,omitempty"`
 }
 
+// WebListCache holds the last reported values for an active Thread's row.
+// It has no effect on budget enforcement or file operations.
+type WebListCache struct {
+	Usage        *WebListUsage       `json:"usage,omitempty"`
+	ModelsUsed   []WebListModel      `json:"models_used,omitempty"`
+	LastModel    string              `json:"last_model,omitempty"`
+	EventAt      time.Time           `json:"event_at,omitzero"`
+	Diff         *WebListDiff        `json:"diff,omitempty"`
+	Committed    bool                `json:"committed,omitempty"`
+	Denied       bool                `json:"denied,omitempty"`
+	MergeRequest WebListMergeRequest `json:"merge_request,omitzero"`
+}
+
+// WebListMergeRequest is the last public state of the Thread's merge request.
+type WebListMergeRequest struct {
+	IID   int64  `json:"iid"`
+	State string `json:"state"`
+	Draft bool   `json:"draft,omitempty"`
+}
+
+type WebListUsage struct {
+	AIUnits float64 `json:"ai_units"`
+}
+
+type WebListModel struct {
+	Model    string  `json:"model"`
+	AIUnits  float64 `json:"ai_units,omitempty"`
+	Requests int64   `json:"requests,omitempty"`
+}
+
+type WebListDiff struct {
+	Files     int `json:"files"`
+	Additions int `json:"additions"`
+	Deletions int `json:"deletions"`
+}
+
 // WebContext is a conversation's context usage report, the fields of
 // agentapi.Context.
 type WebContext struct {
@@ -634,6 +670,16 @@ type WebHandoffCheck struct {
 	Detail  string `json:"detail,omitempty"` // "exit 1, 3 passed, 1 failed" or why it is unverified
 }
 
+// WebThreadGroup holds the root ID and the title taken at creation or
+// set by the owner. Each member keeps it even when its source is gone.
+// Left, without an ID, is a Thread that the owner took out of its group: a
+// load does not put it back by the links of older records.
+type WebThreadGroup struct {
+	ID   string `json:"id,omitempty"`
+	Name string `json:"name,omitempty"`
+	Left bool   `json:"left,omitempty"`
+}
+
 // WebState is the small durable part of a web session. Transcripts stay with
 // the provider; lifecycle metadata and request outcomes survive a service
 // restart.
@@ -703,7 +749,8 @@ type WebState struct {
 	CreateRequest string `json:"create_request,omitempty"`
 	// SpawnedBy is the ID of the Task whose uam_create_task call created
 	// this one; empty for a Task the owner created or imported.
-	SpawnedBy string `json:"spawned_by,omitempty"`
+	SpawnedBy   string         `json:"spawned_by,omitempty"`
+	ThreadGroup WebThreadGroup `json:"thread_group,omitzero"`
 	// AutoInvestigation marks a Thread started by the GitLab monitor without the owner.
 	AutoInvestigation bool `json:"auto_investigation,omitempty"`
 	// ModeInherited is set while such a Task still has the yolo mode it
@@ -777,9 +824,9 @@ type WebState struct {
 	// Reasked marks a Thread a startup already asked to ask its unanswered
 	// question again, until another prompt or the owner's answer.
 	Reasked bool `json:"reasked,omitempty"`
-	// PeerLed marks a Thread whose last turn another Thread started or
-	// joined, until the owner's next one.
-	PeerLed bool `json:"peer_led,omitempty"`
+	// Tagged are the IDs of the Threads that the owner named with `@` in this
+	// one: its agent may write to no others.
+	Tagged []string `json:"tagged,omitempty"`
 	// StopReason says why the last turn was cancelled (owner, time_limit,
 	// credit_limit, budget, remote or mcp); empty otherwise.
 	StopReason string `json:"stop_reason,omitempty"`
@@ -805,7 +852,8 @@ type WebState struct {
 	Place *WebPlace `json:"place,omitempty"`
 	// Context is the conversation's last context usage report, kept so a
 	// reopened Thread shows it until the next one; nil before the first.
-	Context *WebContext `json:"context,omitempty"`
+	Context   *WebContext   `json:"context,omitempty"`
+	ListCache *WebListCache `json:"list_cache,omitempty"`
 	// NativePaths is the latest read of the conversation's native session
 	// diff, kept so a closed Thread's Settle guard and file links still know
 	// the files only that diff lists after a restart; nil before the first.
@@ -990,9 +1038,10 @@ var knownWebStateFields = knownKeys[WebState](
 	// The generated subagent summaries of older versions, the removed
 	// planner's mark on a lane Task (ADR 0007), the removed done-check
 	// settle's reviewed item, the removed done check's verdict, the
-	// undelivered messages of the removed message pairs, and the workflow of
-	// the removed first Spec Kit and OpenSpec integration.
-	"subagent_summaries", "retired", "reviewed_item", "done", "message_outcomes", "spec",
+	// undelivered messages of the removed message pairs, the workflow of
+	// the removed first Spec Kit and OpenSpec integration, and the mark of a
+	// turn that another Thread led.
+	"subagent_summaries", "retired", "reviewed_item", "done", "message_outcomes", "spec", "peer_led",
 )
 
 func (w WebState) MarshalJSON() ([]byte, error) {
@@ -1153,6 +1202,9 @@ type WebSettings struct {
 	// browser on their computer, MinBrowserPort to MaxBrowserPort; nil means
 	// DefaultBrowserPort.
 	BrowserPort *int `json:"browser_port,omitempty"`
+	// ThreadMessages lets Threads message each other with uam_send.
+	// Only an explicit false turns it off.
+	ThreadMessages *bool `json:"thread_messages,omitempty"`
 	// FailureRetry, when false, does not continue a turn that failed on a
 	// rate limit or a full context by itself; absent means on.
 	FailureRetry *bool `json:"failure_retry,omitempty"`

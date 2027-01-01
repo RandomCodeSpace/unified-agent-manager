@@ -52,7 +52,7 @@ export async function explains(user: User, id: string) {
 }
 
 export const closeSettings = async (user: User) => {
-  await user.click(screen.getByRole('button', { name: 'Close Settings' }));
+  await user.click(within(screen.getByRole('dialog', { name: 'Settings' })).getByRole('button', { name: 'Close' }));
   await waitFor(() => expect(screen.queryByRole('navigation', { name: 'Settings pages' })).toBeNull());
 };
 

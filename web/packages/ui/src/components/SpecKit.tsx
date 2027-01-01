@@ -89,7 +89,7 @@ export function SpecKitRow({
   );
 }
 
-/** Once the thread has written its tasks and nothing runs. The block and the count line have the numbers. */
+/** Once the thread has written its tasks and nothing runs. The block has the numbers. */
 export function BuildRow({
   feature,
   onBuild,

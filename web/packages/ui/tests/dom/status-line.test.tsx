@@ -1,9 +1,9 @@
-// The count line over the composer (DESIGN.md Count line): the work column's counts while the column is not on
-// screen, and what is exceptional about the work (a stop, a paused Autopilot, a retry, ended background work). The
-// live step and the turn's clock are in the transcript; the line's live region still says a turn started.
-import { act, fireEvent, render, screen } from '@testing-library/react';
+// The status line over the composer: what is exceptional about the work (a stop, a paused Autopilot, a retry, ended
+// background work). The live step and the turn's clock are in the head of the field; the line's live region still says
+// that a turn started.
+import { act, render, screen } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
-import { CountLine, statusLine, type WorkCounts } from '../../src/components/StatusLine';
+import { StatusLine, statusLine } from '../../src/components/StatusLine';
 import { ApiContext } from '../../src/ApiContext';
 import { api, type Interaction, type SessionDetail, type Todo, type TodoView, type TurnTiming } from '../../src/api';
 import { shownState } from '../../src/lib/tasks';
@@ -36,95 +36,16 @@ const objective = {
   credit_limit: 300,
 };
 
-function draw(
-  session: SessionDetail,
-  {
-    working = session.state === 'working',
-    counts = {} as WorkCounts,
-    showCounts = true,
-    hidden = false,
-    onOpen = () => {},
-  } = {},
-) {
+function draw(session: SessionDetail, { working = session.state === 'working', hidden = false } = {}) {
   return (
     <ApiContext.Provider value={api}>
-      <CountLine
-        line={statusLine(session, working, !!session.compacting, true)}
-        session={session}
-        counts={counts}
-        showCounts={showCounts}
-        hidden={hidden}
-        onOpen={onOpen}
-      />
+      <StatusLine line={statusLine(session, working, !!session.compacting, true)} session={session} hidden={hidden} />
     </ApiContext.Provider>
   );
 }
 
 /** What the line says that is exceptional, as a screen reader hears it, or null when it says nothing. */
-const said = () => document.querySelector('[data-count-line] .sr-only')?.textContent ?? null;
-/** The names of the line's buttons, in order. */
-const names = () => screen.queryAllByRole('button').map((b) => b.getAttribute('aria-label'));
-
-test('the counts are plain text buttons, each only for what the column holds, and open the column at their section', () => {
-  const onOpen = vi.fn();
-  const counts: WorkCounts = {
-    todos: { done: 3, total: 6 },
-    agents: { running: true, n: 3 },
-    threads: { running: false, n: 2 },
-    commands: { running: true, n: 1 },
-    changes: { files: 4, additions: 96, deletions: 12, known: true },
-    links: true,
-  };
-  const view = render(draw(task(), { counts, onOpen }));
-  const said = () => screen.queryAllByRole('button').map((b) => b.textContent.replaceAll(/\s+/g, ' ').trim());
-  // The words on the screen are the name too. The two numbers of the changes also stand in words for a screen reader.
-  expect(said()).toEqual([
-    '3 of 6 todos',
-    '3 agents run',
-    '2 threads',
-    '1 command runs',
-    '4 files 96 added, 12 removed+96−12',
-    'Links',
-  ]);
-  expect(names()).toEqual([
-    '3 of 6 todos. Show them',
-    '3 agents run. Show them',
-    '2 threads. Show them',
-    '1 command runs. Show them',
-    '4 files, +96 −12. Show them',
-    'Links. Show them',
-  ]);
-  for (const [name, section] of [
-    ['3 agents', 'agents'],
-    ['2 threads', 'threads'],
-    ['1 command', 'commands'],
-  ] as const) {
-    const count = screen.getByRole('button', { name: new RegExp(`^${name}`) });
-    fireEvent.click(count);
-    expect(onOpen).toHaveBeenLastCalledWith(section, count);
-  }
-  // Only what exists: how many agents failed, one file, a side with no lines left out.
-  view.rerender(
-    draw(task(), {
-      counts: {
-        agents: { running: false, n: 2, failed: 1 },
-        changes: { files: 1, additions: 34, deletions: 0, known: true },
-      },
-    }),
-  );
-  expect(said()).toEqual(['2 agents, 1 failed', '1 file 34 added+34']);
-  // Commands alone are no agents; ended ones do not run.
-  view.rerender(draw(task(), { counts: { commands: { running: true, n: 2 } } }));
-  expect(names()).toEqual(['2 commands run. Show them']);
-  view.rerender(draw(task(), { counts: { commands: { running: false, n: 2 } } }));
-  expect(names()).toEqual(['2 commands. Show them']);
-  // While the column is open it holds the counts: the line repeats none of them.
-  view.rerender(draw(task(), { counts, showCounts: false }));
-  expect(names()).toEqual([]);
-  // Nothing in the line moves: no ring and no breathing dot.
-  expect(document.querySelector('.nd-spinner, [data-breathing-dot]')).toBeNull();
-});
-
+const said = () => document.querySelector('[data-status-line] .sr-only')?.textContent ?? null;
 test('a working turn draws no live words or clock: the live step is in the transcript; a retry and background compaction are said', () => {
   const view = render(draw(task({ turn_activity: { intent: 'Building the index page', todos: { known: false } } })));
   expect(said()).toBeNull();
@@ -145,14 +66,6 @@ test('a working turn draws no live words or clock: the live step is in the trans
   expect(screen.getByText('· HTTP 429 · rate limited')).toBeTruthy();
   expect(screen.getByText('Compacting in background')).toBeTruthy();
   expect(said()).toBe('Retrying, attempt 2: HTTP 429, rate limited. Compacting in background');
-});
-
-test('hidden, as while a message is edited, the line shows no count', () => {
-  const counts: WorkCounts = { todos: { done: 1, total: 2 } };
-  const view = render(draw(task(), { counts }));
-  expect(names()).toEqual(['1 of 2 todos. Show them']);
-  view.rerender(draw(task(), { counts, hidden: true }));
-  expect(names()).toEqual([]);
 });
 
 test('after a stop that was not yours the line says why until the next turn; your own stop is on the turn alone, so no line', () => {
@@ -474,6 +387,25 @@ test('the live region says a row done or newly blocked, at most one every 5s', (
   expect(region()).toBe('Blocked: Sign in to the registry');
 });
 
+test('what an idle thread has done, and how much runs beside it, is not over the message field', () => {
+  for (const state of ['idle', 'working'] as const) {
+    const { container, unmount } = render(
+      draw(
+        task({
+          state,
+          turn_timings: [],
+          threads_running: 1,
+          subagents_running: 4,
+          changes: { files: 1, additions: 12, deletions: 0 },
+        } as Partial<SessionDetail>),
+      ),
+    );
+    expect(container.textContent).not.toMatch(/agent|thread|file|\+12/);
+    expect(screen.queryByRole('button')).toBeNull();
+    unmount();
+  }
+});
+
 test('the line stays while a subagent outlives the turn', () => {
   for (const state of ['idle', 'completed'] as const) {
     const line = (subagents_running: number) =>
@@ -517,13 +449,4 @@ test('a turn starting says nothing of the last one, and a turn a restart cut off
   });
   // The page lost its stream and marked the running turn unknown itself: the turn may still run.
   expect(statusLine(task({ turn_timings: [cut] }), true, false, false)?.kind).toBe('working');
-});
-
-test('with Fusion turns and no agent the count line names the Fusion steps, and opens them', () => {
-  const onOpen = vi.fn();
-  render(draw(task(), { counts: { agents: { running: false, n: 0 } }, onOpen }));
-  const agents = screen.getByRole('button', { name: 'Fusion steps. Show them' });
-  expect(agents.textContent?.trim()).toBe('Fusion steps');
-  fireEvent.click(agents);
-  expect(onOpen).toHaveBeenCalledWith('agents', agents);
 });

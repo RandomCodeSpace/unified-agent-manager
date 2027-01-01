@@ -26,8 +26,9 @@ func clampInteraction(ix agentapi.Interaction, now time.Time) agentapi.Interacti
 		ix.Elicitation.Source = clampText(ix.Elicitation.Source, maxLabelText)
 	}
 	if ix.Secret != nil {
-		ix.Secret.Command = clampText(ix.Secret.Command, maxInteractionText)
-		ix.Secret.Cwd = clampText(ix.Secret.Cwd, maxLabelText)
+		command, cwd := clampText(ix.Secret.Command, maxInteractionText), clampText(ix.Secret.Cwd, maxLabelText)
+		ix.Secret.Inexact = ix.Secret.Inexact || command != ix.Secret.Command || cwd != ix.Secret.Cwd
+		ix.Secret.Command, ix.Secret.Cwd = command, cwd
 	}
 	if ix.State == "" {
 		ix.State = agentapi.InteractionPending
@@ -69,6 +70,7 @@ func (m *Manager) upsertInteractionLocked(s *webSession, in agentapi.Interaction
 		(s.subagents.stopped[ix.AgentID] || sa != nil && sa.Status == agentapi.SubagentCancelled) {
 		ix.State, ix.Resolution = agentapi.InteractionExpired, "the subagent was stopped"
 	}
+	m.showSavedLocked(s, &ix)
 	cur := s.asks.index[ix.ID]
 	asked := cur == nil && ix.State == agentapi.InteractionPending
 	elsewhere := cur != nil && cur.State == agentapi.InteractionPending && !cur.answering
@@ -103,6 +105,7 @@ func (m *Manager) upsertInteractionLocked(s *webSession, in agentapi.Interaction
 	// Claimed first, so the browser never sees a yolo request wait for the user.
 	asked = asked || cur.judged()
 	m.autoAllowLocked(s, cur)
+	m.giveSavedLocked(s, cur)
 	if asked && !cur.claimed() {
 		m.childAskLocked(s, cur)
 	}

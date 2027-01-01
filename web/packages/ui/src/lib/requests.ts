@@ -34,6 +34,12 @@ export function shapeOf(ix: Interaction): RequestShape {
   return (ix.questions?.length ?? 0) > 1 ? 'several' : 'choice';
 }
 
+/** Whether a press on a choice answers the request: it has one question, and that takes one choice. */
+export const onePress = (ix: Interaction): boolean => {
+  const question = ix.questions?.[0];
+  return shapeOf(ix) === 'choice' && !!question?.choices?.length && !question.multiple;
+};
+
 /** Whether the answer of a request is typed in the message field; a permission leaves the field to the message. */
 export const usesMessageField = (ix: Interaction): boolean => {
   const shape = shapeOf(ix);
@@ -123,7 +129,9 @@ export function requestHead(
     case 'secret':
       return {
         kind: ix.secret!.program ? `${ix.secret!.program} asks` : 'The agent asks',
-        title: hostKey(text) ? 'Trust this server?' : ix.secret!.name || line(text) || ix.title,
+        title: hostKey(text)
+          ? 'Trust this server?'
+          : ix.secret!.credential || ix.secret!.name || line(text) || ix.title,
       };
     case 'browser':
       return { kind: 'Your browser', title: ix.title };
@@ -225,7 +233,7 @@ export function secretAction(secret: SecretRequest): string {
 
 /** What becomes of the value, beside the buttons. */
 export function secretNote(secret: SecretRequest, text: string): string {
-  if (secret.input === 'secret') return 'Hidden from the agent and not saved';
+  if (secret.input === 'secret') return 'Hidden from the agent, never on disk';
   return hostKey(text) ? 'ssh keeps the key for the next time' : 'Goes to this command only, not to the agent';
 }
 

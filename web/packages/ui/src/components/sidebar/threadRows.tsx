@@ -1,24 +1,30 @@
 // The list of threads, as the sidebar, the rail and Search show it: `threadItem` makes the rows, and here is what a
 // person can do with one. A press, the menu, the tip and a new name read the thread only when somebody asks.
 
-import { Rows, Translation, type RowItem, type RowSection, type RowsControl, type RowsProps } from '@nodaic/ui';
-import { Pin, Sparkles } from 'lucide-react';
-import { useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { Rows, type RowItem, type RowSection, type RowsControl, type RowsProps } from '@nodaic/ui';
+import { Pin, Sparkles, X } from 'lucide-react';
+import { useContext, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { type CustomModel, type Doing, type Project, type SessionSummary } from '../../api';
+import { useHeldOrder, useListUse } from '../../lib/listUse';
+import { projectOfDraft } from '../../lib/drafts';
 import { useDrafts } from '../../lib/useDrafts';
+import { openRow, placeOfRow } from '../../lib/draftRows';
 import { useStore } from '../../lib/page';
-import { useRowList } from '../../lib/rowLists';
-import { childParts, type threadTree, type ThreadBranch } from '../../lib/tasks';
+import { plural } from '../../lib/plural';
+import { useRowList, useShowPinned } from '../../lib/rowLists';
+import { PaneContext } from '../../lib/shownPane';
+import { childParts, isWorkingThread, needsYouNow, type threadGroups, type ThreadGroup } from '../../lib/tasks';
 import { canRename, taskMenuItems, useTaskActions } from '../taskActions';
 import { menuData, pressOf } from '../ui/actions';
 import { ThreadTip } from '../ui/late';
-import { isLost, rowMaker, type WideList } from './items';
+import { GroupMark } from './group';
+import { draftItem, isLost, rowMaker, type WideList } from './items';
 
 /** For a list that is not on screen: what the threads do now draws nothing there. */
 export const NO_DOING: Readonly<Record<string, Doing>> = {};
 
 export interface ThreadRowsData {
-  sections: ReturnType<typeof threadTree>;
+  sections: ReturnType<typeof threadGroups>;
   projectOf: ReadonlyMap<string, Project>;
   doing: Readonly<Record<string, Doing>>;
   customModels?: readonly CustomModel[];
@@ -30,17 +36,71 @@ export interface ThreadRowsData {
   wide?: WideList;
   /** Only what can settle, each with the reason. */
   settles?: boolean;
-  /** Without it no card closes, and none counts its settled threads: a result of a search is only a part of them. */
-  cards?: {
-    closed: (id: string) => boolean;
-    /** How many settled threads each thread started (lib/tasks.ts settledChildren): a card counts them as done. */
-    settled?: ReadonlyMap<string, number>;
-  };
+  /** Results of a search stay open. */
+  cards?: { closed: (id: string) => boolean };
+  /** The drafts of new threads stand above the threads: those of one project, or of all. */
+  fresh?: string | true;
 }
 
-/** The sections of a list: the pinned threads in a tray, then the others. A thread that started others is a card with them. */
+/** A section heading is separate from the thread rows. Every member keeps its own actions and status. */
+export function groupSections(
+  { pinned, others }: { pinned: readonly ThreadGroup[]; others: readonly ThreadGroup[] },
+  item: (s: SessionSummary, member?: boolean) => RowItem,
+  closed?: (id: string) => boolean,
+  title = '',
+  fresh: RowItem[] = [],
+): RowSection[] {
+  const sections: RowSection[] = [];
+  const add = (groups: readonly ThreadGroup[], pin: boolean) => {
+    const singles = pin ? 'pinned' : 'threads';
+    let rows: RowItem[] | undefined;
+    let first = true;
+    for (const { id, title: name, members } of groups) {
+      if (closed && id && name) {
+        const needs = members.filter(needsYouNow).length;
+        const working = members.filter(isWorkingThread).length;
+        const state = needs ? `${needs} ${needs === 1 ? 'needs' : 'need'} you` : working ? `${working} working` : '';
+        sections.push({
+          id,
+          title: name,
+          count: state || plural(members.length, 'thread'),
+          icon: <GroupMark {...{ id, name }} pinned={pin} tone={needs ? 'attention' : working ? 'work' : undefined} />,
+          // Its threads are in one card (index.css), each with a short row.
+          look: 'tray',
+          folds: true,
+          open: !closed(id),
+          rows: members.map((member) => item(member, true)),
+        });
+        rows = undefined;
+      } else {
+        if (!rows) {
+          rows = [];
+          sections.push({
+            id: first ? singles : `${singles}:${members[0].id}`,
+            title: pin ? 'Pinned' : first ? title : '',
+            ...(pin && { icon: <Pin />, look: 'tray' }),
+            rows,
+          });
+          first = false;
+        }
+        for (const member of members) rows.push(item(member));
+      }
+    }
+  };
+  add(pinned, true);
+  if (fresh.length) sections.push({ id: 'drafts', title: '', rows: fresh });
+  add(others, false);
+  return sections;
+}
+
+/** What a person can do with the draft of a new thread. */
+const OF_DRAFT = [{ value: 'discard', label: 'Discard draft', icon: <X />, inRow: true }];
+
+/** A group, or a thread on its own. */
+const keyOf = ({ id, members }: ThreadGroup) => id ?? members[0].id;
+
 export function useThreadSections({
-  sections: { pinned, others },
+  sections,
   projectOf,
   doing,
   customModels,
@@ -49,37 +109,50 @@ export function useThreadSections({
   wide,
   settles,
   cards,
+  fresh,
 }: ThreadRowsData): readonly RowSection[] {
   const drafts = useDrafts();
+  // The message box on the screen shows its own draft. Under another page it is out of sight.
+  const { newTask, openPage } = useContext(PaneContext);
+  const place = openPage && openPage !== 'settings' ? undefined : newTask?.place;
   const [make] = useState(rowMaker);
+  const pinned = useHeldOrder(sections.pinned, keyOf);
+  const others = useHeldOrder(sections.others, keyOf);
   return useMemo(() => {
-    const item = (s: SessionSummary, more?: Parameters<typeof make>[1]) =>
+    const item = (s: SessionSummary, member?: boolean) =>
       make(s, {
         project: projectOf.get(s.project_id),
         doing: doing[s.id],
-        draft: s.id !== current && s.stage !== 'archived' && drafts.has(s.id),
+        draft: (s.id !== current && s.stage !== 'archived' && drafts.words(s.id)) || undefined,
         customModels,
         settles,
+        member,
         columns: wide?.columns,
         // Only the words of a request depend on the room and on the code that reads it.
         fits: wide && (s.ask ? wide.fits : 0),
         asked: s.ask && wide?.asked,
-        ...more,
       });
-    const branch = ({ thread, children }: ThreadBranch): RowItem => {
-      if (!children.length) return item(thread);
-      return item(thread, {
-        children: children.map((c) => item(c, { child: true, foreign: c.project_id !== thread.project_id })),
-        parts: cards && childParts(children, cards.settled?.get(thread.id)),
-        closed: cards?.closed(thread.id),
-      });
-    };
-    const list: RowSection[] = [];
-    if (pinned.length)
-      list.push({ id: 'pinned', title: 'Pinned', icon: <Pin />, look: 'tray', rows: pinned.map(branch) });
-    list.push({ id: 'threads', title, rows: others.map(branch) });
-    return list;
-  }, [make, pinned, others, projectOf, doing, customModels, current, title, wide, settles, cards, drafts]);
+    const news = (fresh ? drafts.fresh() : []).flatMap((d) => {
+      const project = projectOf.get(projectOfDraft(d.place));
+      return project && d.place !== place && (fresh === true || fresh === project.id) ? [draftItem(d, project)] : [];
+    });
+    return groupSections({ pinned, others }, item, cards?.closed, title, news);
+  }, [
+    fresh,
+    place,
+    make,
+    pinned,
+    others,
+    projectOf,
+    doing,
+    customModels,
+    current,
+    title,
+    wide,
+    settles,
+    cards,
+    drafts,
+  ]);
 }
 
 /** What a person can do with a thread in a list. */
@@ -98,9 +171,11 @@ function useThreadPress(
       return s ? taskMenuItems(s, a, 'row') : [];
     };
     return {
-      onOpen: a.select,
-      actions: (id: string) => menuData(items(id), 'settle'),
+      onOpen: (id: string) => openRow(a, id),
+      actions: (id: string) => (placeOfRow(id) === undefined ? menuData(items(id), 'settle') : OF_DRAFT),
       onAction: (action: string, id: string) => {
+        const place = placeOfRow(id);
+        if (place !== undefined) return a.discardDraft?.(place);
         if (onButton?.(action, id)) return;
         if (action === 'rename') control.current?.rename(id);
         else pressOf(items(id), action)?.();
@@ -140,9 +215,6 @@ function useThreadPress(
   }, [a, store, control, projectOf, customModels, onButton]);
 }
 
-/** The name of a card, and of the button that opens and closes it. */
-const WORDS = { rowsIn: (title: string) => `Child threads of ${title}` };
-
 type ThreadRowsProps = Readonly<
   {
     label: string;
@@ -176,11 +248,9 @@ export function ThreadRows({
   const own = useRef<RowsControl>(null);
   const view = useRef<HTMLDivElement>(null);
   useRowList(control ?? own, view, place);
+  useListUse(view);
+  useShowPinned({ control: control ?? own, view }, list.sections);
   const press = useThreadPress(control ?? own, projectOf, customModels, onButton);
   const given = { ...press, ...list, wide, control: control ?? own, ref: view };
-  return (
-    <Translation words={WORDS}>
-      {question ? <Rows cards {...given} {...question} /> : <Rows cards {...given} />}
-    </Translation>
-  );
+  return question ? <Rows {...given} {...question} /> : <Rows {...given} />;
 }

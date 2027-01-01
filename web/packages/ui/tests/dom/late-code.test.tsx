@@ -1,6 +1,6 @@
 // Code that a part of the page asks for as it shows (lib/useLateCode.ts): one that does not come is asked for twice, takes
 // nothing else away, and is asked for again the next time.
-import { render, renderHook, screen, waitFor } from '@testing-library/react';
+import { render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { useLayoutEffect } from 'react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { api } from '../../src/api';
@@ -19,9 +19,28 @@ function missing(path: string, times: number) {
 }
 afterEach(() => vi.restoreAllMocks());
 
+// The first test of the file: the idle page keeps the code for the tests after it.
+test('Usage whose code does not come says so, and opens at the next press', async () => {
+  // The idle page asks for it too, so it fails for as long as the service is away.
+  let away = true;
+  vi.doMock('../../src/components/Usage', () =>
+    away ? Promise.reject(new Error('a file of the last version')) : vi.importActual('../../src/components/Usage'),
+  );
+  const { user } = renderApp('#task=t2');
+  const press = async () => user.click((await sidebar()).getByRole('button', { name: /^Usage/ }));
+  const meta = vi.spyOn(api, 'meta').mockRejectedValue(new Error('the service does not answer'));
+  await press();
+  expect(await screen.findByText(/Could not open this: the service does not answer/)).toBeTruthy();
+  expect(screen.queryByRole('dialog', { name: 'Usage' })).toBeNull();
+  meta.mockRestore();
+  away = false;
+  await press();
+  expect(await screen.findByRole('dialog', { name: 'Usage' })).toBeTruthy();
+});
+
 test('A page of the work column whose code does not come says so, leaves the thread, and opens at the next press', async () => {
   const read = missing('../../src/components/workColumn/pages', 2);
-  const { user } = renderApp('#task=t2');
+  const { user } = renderApp('#task=t6');
   const press = async () =>
     user.click((await openMenu(user, 'More actions')).getByRole('menuitem', { name: 'Agent and MCP servers' }));
   const meta = vi.spyOn(api, 'meta').mockRejectedValue(new Error('the service does not answer'));
@@ -60,7 +79,7 @@ test('Settings whose code does not come says so, closes, and opens at the next p
   const press = async () => user.click((await sidebar()).getByRole('button', { name: /^Settings/ }));
   await press();
   expect(await screen.findByText('Settings cannot be drawn.')).toBeTruthy();
-  await user.click(screen.getByRole('button', { name: 'Close Settings' }));
+  await user.click(within(screen.getByRole('dialog', { name: 'Settings' })).getByRole('button', { name: 'Close' }));
   await waitFor(() => expect(screen.queryByText('Settings cannot be drawn.')).toBeNull());
   await press();
   expect(await screen.findByRole('searchbox', { name: 'Find a setting' })).toBeTruthy();

@@ -214,7 +214,7 @@ describe('new task', () => {
     expect(localStorage.getItem('uam.draft.new.p3')).toBe(other);
   });
 
-  test('another project takes the text and the files along, and one with a draft of its own keeps that', async () => {
+  test('another project takes the text and the files along, and a draft that is there already stays one of its own', async () => {
     const { user } = renderApp('#new=p3');
     const box = () => screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Message' });
     await screen.findByRole('textbox', { name: 'Message' });
@@ -226,20 +226,23 @@ describe('new task', () => {
     await findNewThread('dotfiles');
     expect(box().value).toBe('Add a sitemap');
     expect(screen.getByRole('button', { name: 'Remove notes.txt' })).toBeTruthy();
-    expect(within(await projectRow(/notes-site/)).queryByText('Draft')).toBeNull();
+    const list = await sidebar();
+    expect(list.queryByRole('button', { name: /^Add a sitemap / })).toBeNull();
 
-    // A second text in the first project: each project keeps its own from here on.
+    // A second text in the first project, which goes to the project that has one.
     act(() => void (window.location.hash = '#new=p3'));
     await findNewThread('notes-site');
     expect(box().value).toBe('');
-    expect(within(await projectRow(/dotfiles/)).getByText('Draft')).toBeTruthy();
     await fill(user, box(), 'Fix the feed');
     await user.click(await projectRow(/dotfiles/));
     await findNewThread('dotfiles');
-    expect(box().value).toBe('Add a sitemap');
-    await user.click(await projectRow(/notes-site/));
-    await findNewThread('notes-site');
     expect(box().value).toBe('Fix the feed');
+    expect(window.location.hash).toBe('#new=p2/2');
+    expect(list.queryByRole('button', { name: /^Fix the feed / })).toBeNull();
+    await user.click(await list.findByRole('button', { name: /^Add a sitemap .*dotfiles/ }));
+    await waitFor(() => expect(box().value).toBe('Add a sitemap'));
+    expect(screen.getByRole('button', { name: 'Remove notes.txt' })).toBeTruthy();
+    expect(list.getByRole('button', { name: /^Fix the feed / })).toBeTruthy();
   });
 
   test('with many projects the ones used last come first, a field finds the others, and one row shows all', async () => {
@@ -555,7 +558,8 @@ test('on a phone the logo of a thread opens the list, which draws only the rows 
   wide(390, 844);
   const state = data.seed();
   const base = state.tasks.find((t) => t.id === 't3')!;
-  for (let i = 0; i < 60; i++) state.tasks.push({ ...structuredClone(base), id: `more-${i}`, name: `More ${i}` });
+  for (let i = 0; i < 60; i++)
+    state.tasks.push({ ...structuredClone(base), thread_group: undefined, id: `more-${i}`, name: `More ${i}` });
   vi.spyOn(data, 'seed').mockReturnValue(state);
   onTestFinished(() => vi.restoreAllMocks());
   const { user } = renderApp('#task=t8');

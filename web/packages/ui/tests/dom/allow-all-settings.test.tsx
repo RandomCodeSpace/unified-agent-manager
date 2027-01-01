@@ -14,7 +14,7 @@ test('Allow all has one launch preference, with the other risks, and no separate
   const { user, toggle, unmount } = await opened();
   expect(checked(toggle)).toBe('true');
   expect(document.getElementById(toggle.getAttribute('aria-describedby')!)?.textContent).toMatch(
-    /starts the threads that it finds necessary, up to five at a time/,
+    /starts the threads that it finds necessary, as many as it needs/,
   );
   // The complete rule is one press away.
   expect(await explains(user, 'allow-all-launch')).toMatch(/A thread with a budget always asks.*On by default/);

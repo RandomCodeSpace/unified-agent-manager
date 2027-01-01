@@ -35,7 +35,8 @@ Each ground has one job, so a reader sees at once what a part is:
 - **Tint**, a quiet blue: the words of the owner.
 
 Menus and the message field float above the page, and windows are above both. In
-the dark, a higher part is lighter.
+the dark, a higher part is lighter. A line of 1px and a small dark shadow show the edge
+of a higher part. Nothing has a pale glow around it.
 
 Titles and strong words have the full ink, text to read is softer, and small data
 is the quietest. Weights are 400, 500 and 600. Each line of text is a whole number
@@ -61,22 +62,34 @@ it. At the end of the second line stand the bar of the todos with "3 of 8" and t
 logos of two models at most. A title that needs you or is new is heavier. No state,
 hover or action moves the text of a row or changes its height.
 
+The draft of a new Thread has a row too, above the Threads that are not pinned. Its first
+words are the title, and its second line starts with **Draft** in the color of a link.
+So does the second line of a Thread at rest in which text waits. The draft that is open
+has no row: its message field shows it.
+
 A line above the list starts with **Home**, always at the same place, and counts the
 Threads that need you and that work. A press on a count shows only these.
 
-A Thread and the Threads it started are one card. Its head has the bar with one part
-for each child, and each child is one line of 32px with its reason. Pinned Threads
-lie in a tray of their own tone. A line is 44px high for a finger.
+A Thread, its forks and the Threads they start share a named group, even across
+Projects. A group is one white card with a line of 1px and no shadow. Its heading folds it
+and has a tile with the sign of a group, the name, and one count: what needs the owner, or
+else what works, or else the number of Threads. Under the pointer **⋯** opens the menu of
+the group. A member has a short row of 36px with a point for its state. Only a member that
+needs the owner or failed has a second line. A pinned member brings its group to the top.
+The control to fold a group is 44px high for a finger.
+
+Groups and single Threads keep their order while the pointer or the focus is in a list.
 
 [[guide/threads#Sidebar]] · [[guide/threads#States shown for each session]] · [[guide/threads#Since you left]]
 
 ## Home and Search
 
-Home is the same list in the full width. Each row keeps its place, its height and its two
-lines as a Thread opens and as Home comes back: Home only adds what stands to the right of
-the edge of the sidebar. In each row that is, from the left, the reason in full on two
-lines, then what you can do or the bar of the todos, then the changes. Hover and focus go
-over the full width, so the eye keeps the row.
+Home is the same list at the left, at the same width as beside a Thread, and the news at
+its right, up to 1400px wide. The list keeps its rows as a Thread opens and as Home comes
+back. The news starts with the field for a new Thread. Then come **Needs you**,
+**Working**, **Finished since you left** and **Before that**, each a white card with one
+row for each Thread, and then the next routines. A part without a Thread is not there.
+The edge between the two takes the width with the mouse, as beside a Thread.
 
 - An answer stands in the row only while the row shows all of the request. A longer or a
   stranger one has **Review**, which opens the Thread. **Allow once** is blue only for a
@@ -86,8 +99,8 @@ over the full width, so the eye keeps the row.
 - A question before work goes away opens in the row itself.
 - The search has no window. It filters the list where it is, and its field stands where the
   button was that opened it.
-- A count above the list, the search and a Project are filters of this one list. Home has no
-  second list of the same Threads.
+- A count above the list, the search and a Project are filters of the list and of the news.
+  The results of a search take the place of the news.
 - On a phone Home is one column with the buttons under the words, and there is no sidebar.
 
 [[guide/threads#Home]] · [[guide/threads#Search]] · [[guide/threads#Settle suggestion]]
@@ -96,7 +109,9 @@ over the full width, so the eye keeps the row.
 
 Two lines: the Project and the state, small, and under them the name of the Thread.
 The text starts where the text of the conversation starts. The buttons stand at the
-right.
+right. The button of the work column is always there: where the window has no room for the
+column, it opens it over the conversation, 440px wide at the right, and over all of it only
+on a phone. Nothing else repeats what the column counts.
 
 ## Composer
 
@@ -105,12 +120,24 @@ form, a password, a link and a plan. From the top:
 
 - The head in orange says what it is and who asks, what it asks, and "1 of 3".
 - Then comes what to decide. Only this part scrolls, and it is never higher than 45% of
-  the window. A long command has beside it what is dangerous, with its lines. A form
+  the window, or 35% for some questions in one request. A long command has beside it what is dangerous, with its lines. A form
   has its fields in 3, 2 or 1 columns.
 - The text line is there while a text can answer or guide the turn.
 - The foot has **⋯**, **Attach** and **Stop**, one quiet note, no, 24 px of room, the
   wider yes, and yes at the place of Send. On a phone, the wider yes has a line of its
   own.
+- A question of the agent has only what answers it. The model, the permissions and the
+  two pages stay away until the answer, also in Allow all. A permission and a plan keep
+  them, because there they change what happens next.
+- The choices of a single question are white buttons, and one press answers. Nothing is
+  chosen before. The one that the agent recommends has a green frame, with the mark
+  **Recommended** and a sparkle on its upper edge. Several questions, or several answers,
+  keep radio buttons and check boxes, with the same mark in the line, and **Answer** sends
+  them. Short choices stand beside each other.
+- A password field that UAM can fill shows dots, how long the value is still saved, and a
+  button that forgets it. The time without a question is a menu below it, and it always
+  starts at "Ask each time".
+- The head folds the request and opens it again.
 
 Yes is blue, but not for a command that deletes, changes rights or goes outside. The
 wider yes is short, and the note says all that it allows. More requests have one line
@@ -136,6 +163,15 @@ without the bars where the field is narrow. A reader further up has a round
 button to the newest message. In a wide window, marks at the right edge show the
 owner's messages.
 
+Messages from a Thread or a subagent stand on the side of the owner, because the agent
+gets them as it gets a message, but in the grey of the sidebar. The sender is an
+underlined link at the start of the text, with the symbol of its Project or of a
+subagent, and it opens the source. Its name follows the sender's ID. These messages
+have no owner editing actions. Routine completion notices stay in the details.
+
+These messages and the ones of the owner show two lines. A longer one has **Show more**
+and **Show less** below them, and it stays as the reader left it.
+
 The newest version of a published page shows its start as a still picture, 350px
 high and 280px on a phone. The height is there from the first draw and does not
 change while the card is read. An older version is one row. **Open** is the one
@@ -147,7 +183,7 @@ button, and a press on the picture does the same.
 
 A message stands where its cause is. Nothing lies over the work.
 
-- After Settle and Archive, Undo stands in the place of the row for 8 seconds or more.
+- After Settle, Archive and Discard draft, Undo stands in the place of the row for 8 seconds or more.
   No row moves while the pointer is over the list.
 - What concerns the whole of UAM is one line for each fact, above the message field: a
   strong start, the reason, one button. The start page has it at its foot, and the quiet
@@ -237,8 +273,11 @@ place of the button, with the safe answer where the press was.
 Labels and help write UAM in letters. The mark is for the logo and for what
 UAM itself says or does in a conversation.
 
-Settings is a page beside the list of threads, not a dialog. Its list has all
-pages in one order; what needs the owner is said there in words. In the list
+Settings is a window over the page, 65rem wide, and the thread goes on behind it. On a
+phone it fills the screen. Usage is a small window at its button. Rows of settings stand
+close: one line of text has 38px with a mouse, and the room of a finger with touch.
+
+The list has all pages in one order; what needs the owner is said there in words. In the list
 of a phone, the second line of a page is its state in at most about 40
 characters, or it is absent.
 

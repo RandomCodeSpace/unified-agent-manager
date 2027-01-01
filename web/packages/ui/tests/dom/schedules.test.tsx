@@ -1,6 +1,6 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { renderApp, wide } from './render';
+import { openWork, renderApp, wide } from './render';
 import { afterEach, expect, test, vi } from 'vitest';
 import { Schedules } from '../../src/components/Schedules';
 import type { ScheduleSnapshot } from '../../src/api';
@@ -101,10 +101,10 @@ test('the thread lists its schedules in Work', async () => {
   expect(list.getByText('When the agent decides')).toBeTruthy();
   expect(screen.queryByRole('dialog')).toBeNull();
 });
-test('on a phone the schedule count opens Work and Esc returns to the thread', async () => {
+test('on a phone Work has the schedules, and Esc returns to the thread', async () => {
   wide(390, 844);
   const { user } = renderApp('#task=t1');
-  await user.click(await screen.findByRole('button', { name: /4 schedules/ }));
+  await openWork(user);
   const sheet = await screen.findByRole('dialog', { name: 'Work' });
   expect(await within(sheet).findByRole('region', { name: 'Scheduled in this thread: 4' })).toBeTruthy();
   await user.keyboard('{Escape}');

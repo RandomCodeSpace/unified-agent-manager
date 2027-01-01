@@ -292,10 +292,8 @@ func TestAllowAllProjectAndThreadTools(t *testing.T) {
 	if !strings.Contains(req.Instructions, sum.ID) || !strings.Contains(req.Instructions, "parent") {
 		t.Fatalf("missing parent instructions: %q", req.Instructions)
 	}
-	for _, tool := range req.Tools {
-		if tool.Name == createTaskToolName {
-			t.Fatalf("child got %s", tool.Name)
-		}
+	if !slices.Contains(toolNames(req.Tools), createTaskToolName) {
+		t.Fatalf("child tools: %q", toolNames(req.Tools))
 	}
 	if ix := detail(t, m, sum.ID).Interactions; len(ix) > 0 {
 		t.Fatalf("unexpected cards: %+v", ix)
@@ -433,9 +431,9 @@ func TestAllowAllStoppedCallerCannotCreate(t *testing.T) {
 	}
 }
 
-// A Thread that another one started has the rights of any other Thread, but it
-// cannot start Threads: each keeps its place under the one the owner works in.
-func TestAChildDoesAllButStartThreads(t *testing.T) {
+// A Thread that another one started has the rights of any other Thread: it
+// starts Threads too.
+func TestAChildHasTheRightsOfAnyThread(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	m, prov, _ := newTestManager(t)
 	parent, _ := createTask(t, m, prov, "yolo")
@@ -443,15 +441,15 @@ func TestAChildDoesAllButStartThreads(t *testing.T) {
 	conv := taskConv(t, prov, child.ID)
 	req := conv.Request()
 	names := toolNames(req.Tools)
-	for _, name := range []string{addProjectToolName, approvalTool.Name, secretTool.Name} {
+	for _, name := range []string{createTaskToolName, addProjectToolName, approvalTool.Name, secretTool.Name} {
 		if !slices.Contains(names, name) {
 			t.Errorf("a child has no %s: %v", name, names)
 		}
 	}
-	if slices.Contains(names, createTaskToolName) || !req.SecretPrompts {
-		t.Errorf("tools %v, secret prompts %v", names, req.SecretPrompts)
+	if !req.SecretPrompts {
+		t.Error("a child has no secret prompts")
 	}
-	if !strings.Contains(req.Instructions, "only the parent can start another Thread") || !strings.Contains(req.Instructions, "start subagents only when the owner or your task asks") {
+	if !strings.Contains(req.Instructions, "can start Threads of your own") || !strings.Contains(req.Instructions, "start subagents or Threads only when the owner or your task asks") {
 		t.Errorf("instructions = %q", req.Instructions)
 	}
 	call := func(name, args string) agentapi.HostToolResult {
@@ -463,12 +461,8 @@ func TestAChildDoesAllButStartThreads(t *testing.T) {
 	if res := call(addProjectToolName, fmt.Sprintf(`{"path":%q}`, filepath.Join(t.TempDir(), "new"))); res.Failed {
 		t.Errorf("a child cannot add a project: %+v", res)
 	}
-	before := len(m.List())
-	if res := call(uamToolName, `{"op":"routine","args":{"do":"create",`+nightlyRoutine+`}}`); !res.Failed || !strings.Contains(res.Text, "ask the thread that started you") {
-		t.Errorf("a child made a routine: %+v", res)
-	}
-	_, err := m.startSpawn(t.Context(), child.ID, agentapi.HostToolCall{TaskID: child.ID, Name: createTaskToolName, CallID: "launch", Arguments: json.RawMessage(fmt.Sprintf(`{"project":%q,"prompt":"work"}`, child.ProjectID))})
-	if err == nil || !strings.Contains(err.Error(), "ask the thread that started you") || len(m.List()) != before {
-		t.Errorf("launch = %v, %d threads after %d", err, len(m.List()), before)
+	grandchild, _ := spawnOK(t, m, prov, conv, "launch", fmt.Sprintf(`{"project":%q,"prompt":"work"}`, child.ProjectID))
+	if grandchild.SpawnedBy != child.ID || grandchild.ThreadGroup.ID != parent.ID {
+		t.Errorf("grandchild = %+v", grandchild)
 	}
 }

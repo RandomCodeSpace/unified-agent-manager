@@ -73,14 +73,20 @@ test('a stored "done" verdict marks the Thread Can settle after a restart; a new
     const second = rows.getByRole('button', { name: rowName({ title: 'Second note', state: 'Can settle' }) });
     await expect(first).toBeVisible({ timeout: 30_000 });
     await expect(second).toBeVisible();
-    // A line above Settled counts them; a press shows only them, on Home each with its reason and its Settle.
+    // A line above Settled counts them; a press shows only them; on Home the news have their Settle.
     const ready = page.getByRole('button', { name: '2 can settle', exact: true });
     await ready.click();
     await page.getByRole('group', { name: 'Show only' }).getByRole('button', { name: 'Home' }).click();
     await expect(threadList(page).getByRole('heading', { level: 1, name: '2 can settle' })).toBeVisible();
     await expect(first).toContainText(REASON);
     for (const name of ['First note', 'Second note'])
-      await expect(threadList(page).getByRole('button', { name: `Settle: ${name}`, exact: true })).toHaveText('Settle');
+      await expect(
+        page
+          .getByRole('region', { name: 'Can settle' })
+          .getByRole('listitem')
+          .filter({ has: page.getByRole('button', { name, exact: true }) })
+          .getByRole('button', { name: 'Settle', exact: true }),
+      ).toBeVisible();
     await ready.click();
     await rows.getByRole('button', { name: rowName({ title: 'Second note' }) }).click();
     // The open Thread says it once, in its header's state.

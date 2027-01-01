@@ -1,6 +1,6 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import { expect, onTestFinished, test, vi } from 'vitest';
-import { CountLine, liveLine, statusLine } from '../../src/components/StatusLine';
+import { StatusLine, liveLine, statusLine } from '../../src/components/StatusLine';
 import type { SessionDetail } from '../../src/api';
 import * as data from '../../src/mock/data';
 import { liveLines, openTask } from './render';
@@ -33,7 +33,7 @@ test("a Task compacting mid-turn says so on its turn's live line, not in the hea
   expect(header.getAttribute('aria-label')).toBe('State: Working');
   expect(within(header).queryByText('Working')).toBeNull();
   expect(header.textContent).not.toContain('Compacting');
-  expect(document.querySelector('[data-count-line]')?.textContent ?? '').not.toContain('Compacting');
+  expect(document.querySelector('[data-status-line]')?.textContent ?? '').not.toContain('Compacting');
 });
 
 test('a compaction between two turns has its own live line at the end, and the turn before keeps its end line', async () => {
@@ -68,7 +68,7 @@ test('subagents that outlive the turn have a live line of their own at the end',
   expect(end.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });
 
-test('automatic compaction beside the turn is a quiet note on the count line, not a Compacting state', () => {
+test('automatic compaction beside the turn is a quiet note on the status line, not a Compacting state', () => {
   const session = {
     id: 't',
     state: 'working',
@@ -78,18 +78,7 @@ test('automatic compaction beside the turn is a quiet note on the count line, no
     interactions: [],
     subagents: [],
   } as unknown as SessionDetail;
-  const { container } = render(
-    <CountLine
-      line={statusLine(session, true, false)}
-      session={session}
-      counts={{}}
-      showCounts
-      hidden={false}
-      jump={false}
-      onJump={() => {}}
-      onOpen={() => {}}
-    />,
-  );
+  const { container } = render(<StatusLine line={statusLine(session, true, false)} session={session} hidden={false} />);
   // The intent is the transcript's live step: the line has the note alone, in words.
   expect(container.textContent).not.toContain('Reading the files');
   expect(container.textContent).not.toContain('Compacting the conversation');

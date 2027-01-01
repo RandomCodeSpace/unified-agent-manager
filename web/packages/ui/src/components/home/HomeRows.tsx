@@ -13,6 +13,8 @@ import type { useAnswers } from './useAnswers';
 import type { useSearch } from './useSearch';
 
 const NOTHING: readonly RowSection[] = [];
+/** The ground of the part that the list has beside a thread too, with the line of a sidebar at its end. */
+export const SIDE = 'bg-rail shadow-[inset_-1px_0_var(--nd-line)]';
 
 /**
  * What a search found. As the search ends it keeps its rows, for only the next one needs others. It is invisible then, and
@@ -34,6 +36,7 @@ export function HomeRows({
   marked,
   found,
   columns,
+  beside,
   side,
   customModels,
   answers,
@@ -53,8 +56,10 @@ export function HomeRows({
   marked: string | undefined;
   /** The list of the results. */
   found: RefObject<RowsControl | null>;
-  /** The words of a row stand beside its name. */
+  /** The page has a part right of the list. */
   columns: boolean;
+  /** The list leaves that part to something else. */
+  beside: boolean;
   /** The width of the list beside a thread. */
   side: number;
   customModels: readonly CustomModel[];
@@ -65,7 +70,7 @@ export function HomeRows({
   /** What stands in the place of any row. */
   children: ReactNode;
 }>) {
-  const rows = { projectOf, customModels, wide: side, question, onOpen };
+  const rows = { projectOf, customModels, onOpen };
   const finds = !!search && !children;
   /** Someone scrolled the results: the next search starts with a new list, at its top. */
   const [scrolled, setScrolled] = useState(false);
@@ -76,10 +81,12 @@ export function HomeRows({
   }
   return (
     <div
-      {...{ [ASKS_IN_ROW]: '' }}
+      // Beside the news a row is as narrow as beside a thread: the question has a window there too.
+      {...(!beside && { [ASKS_IN_ROW]: '' })}
       className={cn(
         'relative grid min-h-0 min-w-0 grid-rows-[minmax(0,1fr)]',
-        columns ? 'col-span-2 grid-cols-subgrid' : 'grid-cols-[minmax(0,1fr)]',
+        columns && !beside ? 'col-span-2 grid-cols-subgrid' : 'grid-cols-[minmax(0,1fr)]',
+        beside && SIDE,
       )}
       onPointerLeave={(e) => e.pointerType === 'mouse' && answers.forget()}
       onBlur={(e) => {
@@ -89,11 +96,10 @@ export function HomeRows({
       <Resting rests={!!children || !!query} what="The list of threads" className="absolute inset-0 flex">
         <ThreadRows
           {...rows}
+          {...(!beside && { wide: side, question, buttonsOf: answers.buttonsOf, onButton: answers.onButton })}
           label={quiet ? 'Settled threads' : 'Unsettled threads'}
           className="min-w-0 flex-1"
           sections={sections}
-          buttonsOf={answers.buttonsOf}
-          onButton={answers.onButton}
           onFold={foldCard}
           memory="threads"
           // On a narrow page the rows with buttons are higher than beside a thread.
@@ -110,6 +116,8 @@ export function HomeRows({
         <Found
           key={turn}
           {...rows}
+          wide={side}
+          question={question}
           shown={finds}
           label="Results"
           className="min-w-0 flex-1"

@@ -28,7 +28,8 @@ export function textFrame(state: State, detail: SessionDetail, d: TextFrame): St
     !append &&
     !(detail.history_index && idsOf(detail.history_index).has(id))
   )
-    return state;
+    return { ...state, missedSeq: d.seq };
+  if (!visible && !recent && !append) state = { ...state, missedSeq: d.seq };
   state = { ...state, historyItemSeq: { ...state.historyItemSeq, [id]: d.seq } };
   if (d.name === 'item') state = withBodyVersion(state, d);
   // A confirmed idle steer starts a turn after any remaining output of the previous one.
@@ -54,6 +55,7 @@ export function itemsTrimmedFrame(state: State, detail: SessionDetail, d: Frame<
   state = {
     ...withoutBodyVersions(state, d.items),
     historyItemSeq,
+    missedSeq: d.seq,
     detail: {
       ...detail,
       history_truncated: detail.history_truncated || !d.replaced,
@@ -69,9 +71,9 @@ export function itemsTrimmedFrame(state: State, detail: SessionDetail, d: Frame<
   return state;
 }
 
-/** What holds for each frame, also for an item that is not on the page: a page on its way keeps the frame, and its seq counts. */
+/** What holds for each frame, also for an item that is not on the page: a page on its way keeps the frame. */
 function received(state: State, d: TextFrame | Frame<'items_trimmed'>): State {
-  return { ...holdForPage(state, d), itemSeq: d.seq };
+  return holdForPage(state, d);
 }
 
 /** Each identity index's IDs, built once per index: it is replaced, never changed, so live frames reuse one. */

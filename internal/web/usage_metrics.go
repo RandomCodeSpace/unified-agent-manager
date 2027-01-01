@@ -15,7 +15,10 @@ func (m *Manager) TaskUsageMetrics(ctx context.Context, id string) (*agentapi.Ta
 	if err != nil {
 		return nil, err
 	}
-	s.op.Lock()
+	// An agent asks from its own turn, while an operation can hold op.
+	if !lockWithin(&s.op, controlTimeout) {
+		return nil, newError(http.StatusConflict, "another operation on the thread is in progress; try again")
+	}
 	defer s.op.Unlock()
 	m.mu.Lock()
 	err = s.readOnlyLocked()

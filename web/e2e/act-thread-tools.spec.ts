@@ -198,9 +198,9 @@ test('automatic compaction beside a turn is a quiet note on the line above the c
     await expect(threadState(page, 'Finished')).toBeVisible({ timeout: 60_000 });
 
     await send(page, 'work beside it');
-    // Drawn on the count line (its words also go to screen readers apart).
+    // Drawn on the status line (its words also go to screen readers apart).
     await expect(
-      page.locator('[data-count-line] [aria-hidden="true"]').getByText('Compacting in background', { exact: true }),
+      page.locator('[data-status-line] [aria-hidden="true"]').getByText('Compacting in background', { exact: true }),
     ).toBeVisible();
     await expect(threadState(page, 'Working')).toBeVisible();
     const conv = conversation(page);

@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {
   askArgs,
+  pause,
   conversation,
   enterOnRequest,
   expect,
@@ -25,7 +26,7 @@ import {
 import { script } from './activity-helpers';
 import { settingsPages } from './settings-helpers';
 
-test('questions: the recommended choice arrives staged, Enter sends it, several choices go together, and Decline declines', async ({
+test('questions: nothing is chosen before, one press on a choice answers, several choices go together, and Decline declines', async ({
   page,
   project,
   model,
@@ -51,11 +52,14 @@ test('questions: the recommended choice arrives staged, Enter sends it, several 
   ]);
   await startThread(page, project, 'ask the colour');
   const answer = page.getByRole('textbox', { name: 'Your answer' });
-  const blue = page.getByRole('radiogroup', { name: 'Which colour?' }).getByRole('radio', { name: 'Blue Recommended' });
-  // The recommended option arrives staged (owner, 2026-12-17): Enter in the empty box sends it.
-  await expect(blue).toBeChecked();
+  const blue = page.getByRole('group', { name: 'Which colour?' }).getByRole('button', { name: 'Blue Recommended' });
+  // The mark chooses nothing (owner, 2027-01-01): Enter in the empty box sends nothing.
   await expect(answer).toBeFocused();
-  await enterOnRequest(page, (timeout) => expect(blue).toHaveCount(0, { timeout }));
+  await pause(700);
+  await answer.press('Enter');
+  await expect(blue).toBeVisible();
+  expect(toolResult(model, 'call_colour')).toBeUndefined();
+  await blue.click();
   await expect(conversation(page).getByText('Colour noted.')).toBeVisible();
   expect(toolResult(model, 'call_colour')).toContain('Blue');
 
@@ -72,7 +76,6 @@ test('questions: the recommended choice arrives staged, Enter sends it, several 
 
   await send(page, 'ask the size');
   await expect(threadState(page, 'Needs answer')).toBeVisible();
-  // Without a recommended option nothing is staged: Enter in the empty box sends nothing.
   await expect(page.getByRole('button', { name: /^Answer/ })).toHaveAttribute('aria-disabled', 'true');
   await answer.press('Enter');
   await expect(threadState(page, 'Needs answer')).toBeVisible();
@@ -94,6 +97,7 @@ function askThreeThings(model: Model) {
         arguments: {
           message: 'Three choices before I push the fix.',
           requestedSchema: {
+            required: ['a_approach', 'b_target'],
             properties: {
               a_approach: {
                 type: 'string',
@@ -120,20 +124,20 @@ function askThreeThings(model: Model) {
   ]);
 }
 
-test('a request of several questions shows all of them: recommended picks, and a double click on an option answers', async ({
+test('a request of several questions shows all of them, with nothing picked, and a double click on an option answers', async ({
   page,
   project,
   model,
 }) => {
   askThreeThings(model);
   await startThread(page, project, 'ask three things');
-  await expect(page.getByText('2 of 3 answered')).toBeVisible();
-  await expect(page.getByRole('radio', { name: /^Rebase onto main/ })).toBeChecked();
-  await expect(page.getByRole('radio', { name: /^staging/ })).toBeChecked();
+  await expect(page.getByText('0 of 3 answered')).toBeVisible();
+  await expect(page.getByRole('radio', { checked: true })).toHaveCount(0);
   // The message field has no part in it.
   await expect(page.locator('#composer-text')).toBeHidden();
   await page.getByRole('radio', { name: 'Merge main into the branch' }).click();
   await page.getByRole('textbox', { name: /^Notes/ }).fill('Mention the rollout');
+  await page.getByRole('radio', { name: 'production' }).click();
   await expect(page.getByText('3 of 3 answered')).toBeVisible();
   // A second click on the same option sends nothing by itself.
   expect(toolResult(model, 'call_form')).toBeUndefined();
@@ -152,6 +156,10 @@ test('Enter in several questions goes on to the end of them, then sends', async 
   await startThread(page, project, 'ask three things');
   const first = page.getByRole('radio', { name: /^Rebase onto main/ });
   await expect(first).toBeFocused();
+  await pause(700);
+  await first.press('Space');
+  await page.getByRole('radio', { name: /^staging/ }).check();
+  await first.focus();
   const notes = page.getByRole('textbox', { name: /^Notes/ });
   await expect(notes).not.toBeInViewport();
   await enterOnRequest(page, (timeout) => expect(notes).toBeInViewport({ timeout }));
@@ -339,8 +347,7 @@ test('a draft typed before a question comes back once it is answered, and a past
   });
   await expect(page.getByText('Answer the question first.')).toBeVisible();
 
-  await page.getByRole('radio', { name: '8080 Recommended' }).click();
-  await page.getByRole('button', { name: 'Answer', exact: true }).click();
+  await page.getByRole('button', { name: '8080 Recommended' }).click();
   await expect(conversation(page).getByText('Port noted.')).toBeVisible();
   await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue('my kept draft');
   expect(toolResult(model, 'call_late')).toContain('8080');

@@ -100,8 +100,8 @@ test('a hit too far back is not read for ever: the Thread shows the nearest plac
   openAtTurn('old', { message: 'Another one', ended_at: new Date(1000).toISOString() });
   render(<Reader id="old" items={newest} before={before} />);
   await waitFor(() => expect(lit()).toBeTruthy(), { timeout: 4000 });
-  // The page after the last is read ahead, as after any.
-  expect(ways()).toEqual(Array(MAX_PAGES + 1).fill('older'));
+  // The two pages after the last are read ahead, as after any.
+  await waitFor(() => expect(ways()).toEqual(Array(MAX_PAGES + 4).fill('older')));
   expect(viewOf().querySelector('.nd-talk-words')!.contains(lit())).toBe(true);
   expect(seeking()).toBe(false);
   expect(turnTarget('old')).toBeUndefined();

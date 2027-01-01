@@ -18,7 +18,36 @@ import {
 } from './harness';
 import { bring, offsetOf, yolo } from './transcript-helpers';
 
-test('the work column comes with the first change; its header button closes it for this browser, and the count line brings it back', async ({
+test('in a window with no place for the work column, its button in the header opens the work over the page', async ({
+  page,
+  project,
+  model,
+  uam,
+  workdir,
+}) => {
+  model.reply('only talk', 'Nothing to change.');
+  model.toolRound(
+    'write one note',
+    [{ id: 'call_a', name: 'create', arguments: { path: path.join(workdir, 'a.txt'), file_text: 'a\n' } }],
+    'Wrote the note.',
+  );
+  await startThread(page, project, 'only talk');
+  await yolo(page, uam.api);
+  await send(page, 'write one note');
+  await expect(conversation(page).getByText('Wrote the note.')).toBeVisible();
+  for (const width of [1000, 390]) {
+    await page.setViewportSize({ width, height: 800 });
+    const toggle = page.getByRole('button', { name: 'Work column' });
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await toggle.click();
+    const work = page.getByRole('dialog');
+    await expect(work.getByRole('region', { name: 'Changes' })).toBeVisible();
+    await closePanel(page);
+    await expect(work).toHaveCount(0);
+  }
+});
+
+test('the work column comes with the first change; its header button closes it for this browser, and brings it back', async ({
   page,
   project,
   model,
@@ -36,7 +65,6 @@ test('the work column comes with the first change; its header button closes it f
     'Wrote both notes.',
   );
   const column = page.getByRole('complementary', { name: 'Work' });
-  const count = page.getByRole('button', { name: '2 files, +3. Show them' });
   const toggle = page.getByRole('button', { name: 'Work column' });
   const conv = conversation(page);
   const widthOf = async () => Math.round((await conv.boundingBox())!.width);
@@ -59,23 +87,27 @@ test('the work column comes with the first change; its header button closes it f
     await expect(row).toHaveAccessibleName(`${name} +${index + 1}`);
     await expect(row.getByText(`+${index + 1}`, { exact: true })).toBeVisible();
   }
-  await expect(count).toHaveCount(0);
   await expect.poll(widthOf).toBeLessThan(whole);
 
   await expect(toggle).toHaveAttribute('aria-expanded', 'true');
   await toggle.click();
   await expect(column).toBeHidden();
-  await expect(count).toBeVisible();
   await expect.poll(widthOf).toBe(whole);
-  // The browser keeps the choice.
+  // The browser keeps the choice; also the one to open it, where the press comes before the changes are read.
+  let read = () => {};
+  const until = new Promise<void>((resolve) => (read = resolve));
+  await page.route(/\/changes\?/, async (route) => {
+    await until;
+    await route.continue();
+  });
   await page.reload();
-  await expect(count).toBeVisible();
+  await expect(conv.getByText('Wrote both notes.')).toBeVisible();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
   await expect(column).toBeHidden();
-
-  await count.click();
-  await expect(changes).toBeVisible();
-  await expect(count).toHaveCount(0);
+  await toggle.click();
   await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  read();
+  await expect(changes).toBeVisible();
 
   // A file opens its change in the column's place; closing it brings the column back.
   await changes.getByRole('button', { name: /^b\.txt/ }).click();
@@ -86,10 +118,22 @@ test('the work column comes with the first change; its header button closes it f
   await expect(panel).toHaveCount(0);
   await expect(changes).toBeVisible();
 
-  // On a narrow window the column is a sheet, which gives way to what a row opens.
-  await page.setViewportSize({ width: 390, height: 844 });
-  await count.click();
+  // In a narrow window the work lies over the right of the conversation, as wide as in a large one; on a phone it is a page.
   const sheet = page.getByRole('dialog', { name: 'Work' });
+  const sheetBox = () => page.locator('[data-work] .nd-workspace-panel').boundingBox();
+  for (const [width, drawn] of [
+    [950, 440],
+    [600, 440],
+    [390, 390],
+  ] as const) {
+    await page.setViewportSize({ width, height: 844 });
+    await toggle.click();
+    await expect.poll(async () => Math.round((await sheetBox())!.width)).toBe(drawn);
+    const box = (await sheetBox())!;
+    expect(Math.round(box.x + box.width)).toBe(width);
+    if (width > 390) await page.keyboard.press('Escape');
+  }
+  // It gives way to what a row opens.
   await sheet.getByRole('button', { name: /^b\.txt/ }).click();
   await expect(sheet).toHaveCount(0);
   await expect(page.getByRole('dialog', { name: 'Changes', exact: true })).toBeVisible();

@@ -1,12 +1,15 @@
 // A permission on the message field: what it would do, which button allows what, and what a stray key or press does not.
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { expect, onTestFinished, test, vi } from 'vitest';
+import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import type { Interaction } from '../../src/api';
 import { ApiContext } from '../../src/ApiContext';
 import { ProjectFolders } from '../../src/components/project/ProjectFolders';
 import { ARRIVAL_GUARD_MS } from '../../src/lib/arrivalGuard';
 import { answers, ask, askForm, describedBy, openAsk } from './ask';
-import { composer, off, openTask, said, wide } from './render';
+import { composer, off, openTask, readIt, said, wide } from './render';
+
+// Each test gets a thread of its own: a spy that stays gives the next one what an earlier one answered.
+afterEach(() => vi.restoreAllMocks());
 
 const PATH = '/tmp/uam-fixture-probe.txt';
 // The adapter's write detail: the path, a blank line, then the CLI's git patch as it sends it.
@@ -165,7 +168,9 @@ test('an approval of UAM shows its words literally, the command folded, and noth
   await openAsk(asked);
   expect(ask().getAllByText(question.text).length).toBeGreaterThan(0);
   expect(ask().queryByRole('link')).toBeNull();
-  expect(ask().getByRole('radio', { name: 'Allow once', checked: false })).toBeTruthy();
+  // One question with one choice is a button, so nothing is picked before a press.
+  expect(ask().queryByRole('radio')).toBeNull();
+  expect(button('Allow once').getAttribute('aria-pressed')).toBeNull();
   const summary = ask().getByText('View command and affected work');
   expect(summary.closest('details')!.open).toBe(false);
   // A request that has just come takes no press for half a second.
@@ -174,7 +179,8 @@ test('an approval of UAM shows its words literally, the command folded, and noth
     expect(summary.closest('details')!.open).toBe(true);
   });
   expect(summary.closest('details')!.querySelector('pre')!.textContent).toBe(asked.detail);
-  expect(off(ask().getByRole('button', { name: /^Answer/ }))).toBe(true);
+  // No Answer: the press on the choice is the only way to agree.
+  expect(ask().queryByRole('button', { name: /^Answer/ })).toBeNull();
   expect(ask().getAllByText('Decline')).toHaveLength(1);
 });
 
@@ -190,11 +196,14 @@ const question = (text: string, choices: string[]): Interaction => ({
 test('the question has the weight of a title, and what it explains reads as text', async () => {
   const strong = async (text: string) => {
     const { unmount } = await openAsk(question(text, ['Yes', 'No']));
-    const titles = [...askForm().querySelector('[data-request]')!.querySelectorAll('[data-strong]')].map(
-      (el) => el.textContent,
-    );
+    const titles = [...askForm().querySelector('[data-request]')!.querySelectorAll('[data-strong]')]
+      // The words of a choice button have a weight of their own.
+      .filter((el) => !el.closest('[data-choice]'))
+      .map((el) => el.textContent);
     // All of it names the choices.
-    const names = document.getElementById(ask().getByRole('radiogroup').getAttribute('aria-labelledby')!)!;
+    const names = document.getElementById(
+      ask().getByRole('group', { name: /arm64/ }).getAttribute('aria-labelledby')!,
+    )!;
     expect(names.textContent).toContain('arm64');
     unmount();
     return titles;
@@ -207,11 +216,10 @@ test('the question has the weight of a title, and what it explains reads as text
 
 test('a choice is named by its words alone, its inline code shows as code, and the options scroll', async () => {
   await openAsk(question('Delete `a.txt`?', ['Delete only `w1-probe.txt`', 'Keep it']));
-  // The radio keeps the choice's words as its name.
-  const radio = ask().getByRole('radio', { name: said('Delete only `w1-probe.txt`') });
-  expect(radio.hasAttribute('aria-describedby')).toBe(false);
+  // The button keeps the choice's words as its name.
+  const row = ask().getByRole('button', { name: said('Delete only `w1-probe.txt`') });
+  expect(row.hasAttribute('aria-describedby')).toBe(false);
   expect(ask().queryByText(/again to answer/)).toBeNull();
-  const row = radio.closest('label')!;
   expect(row.querySelector('code')?.textContent).toBe('w1-probe.txt');
   expect(row.textContent).not.toContain('`');
   // The box of the field that scrolls has them.
@@ -372,11 +380,11 @@ test('after an answer the focus goes to the message field, and to the form of th
     { ...question('Which one?', ['Red', 'Blue']), id: 'two' },
   ]);
   await user.click(button('Allow once'));
-  await waitFor(() => expect(ask().queryByRole('radio', { name: 'Red' })).toBeTruthy());
+  await waitFor(() => expect(ask().queryByRole('button', { name: 'Red' })).toBeTruthy());
   await waitFor(() => expect(askForm().contains(document.activeElement)).toBe(true));
   expect(document.activeElement?.tagName).not.toBe('BUTTON');
-  await user.click(ask().getByRole('radio', { name: 'Red' }));
-  await user.click(button('Answer'));
+  await readIt();
+  await user.click(button('Red'));
   await waitFor(() => expect(document.activeElement).toBe(composer()));
 });
 
@@ -417,15 +425,14 @@ test('typing /btw makes the field the form of a question aside, from the space a
 
 test('while an answer is on its way the choices say they are disabled, so they stop looking pressable', async () => {
   const { user } = await openAsk(question('Which one?', ['Red', 'Blue']));
-  const rows = () => ['Red', 'Blue'].map((name) => off(ask().getByRole('radio', { name })));
+  const rows = () => ['Red', 'Blue'].map((name) => off(button(name)));
   expect(rows()).toEqual([false, false]);
   const real = window.fetch;
   window.fetch = () => new Promise(() => {});
   onTestFinished(() => {
     window.fetch = real;
   });
-  await user.click(ask().getByRole('radio', { name: 'Red' }));
-  await user.click(button('Answer'));
+  await user.click(button('Red'));
   await waitFor(() => expect(rows()).toEqual([true, true]));
 });
 

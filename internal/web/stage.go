@@ -165,6 +165,7 @@ func (m *Manager) restageLocked(s *webSession, to, by string) (agentapi.Conversa
 	}
 	s.stage = to
 	if to != StageActive {
+		s.listCache = threadListCache{}
 		// Pinning is for active Tasks; Reopen and Unarchive do not pin again.
 		s.pinned = false
 		m.dropShipClickLocked(s)

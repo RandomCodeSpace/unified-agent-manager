@@ -2,7 +2,6 @@ import { DocumentTabs, Dot } from '@nodaic/ui';
 import { useMemo, type RefObject } from 'react';
 import type { Changes as ChangesData } from '../../api';
 import { PANEL_TABS, type PanelTab } from '../../lib/threadPanel';
-import type { WorkCounts } from '../StatusLine';
 import { LineCounts } from '../common';
 import { changeTotals } from '../workColumn/changes';
 
@@ -14,7 +13,9 @@ export const TAB_NAME: Record<PanelTab, string> = {
 };
 
 /** What Work says beside its name: the count of the todos, when there are any. */
-export type WorkFacts = Pick<WorkCounts, 'todos'>;
+export interface WorkFacts {
+  todos?: { done: number; total: number };
+}
 
 /** The ids that `DocumentTabs` gives a tab and the panel of the chosen one. */
 export const tabIds = (row: string, tab: PanelTab) => ({ panel: `${row}-panel`, tab: `${row}-tab-${tab}` });

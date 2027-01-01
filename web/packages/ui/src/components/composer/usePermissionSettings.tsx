@@ -1,8 +1,9 @@
 import { List, ListItem, Note, type ChoiceMenuSetting } from '@nodaic/ui';
-import { Shield, ShieldAlert, ShieldCheck } from 'lucide-react';
+import { Shield, ShieldAlert, ShieldCheck, type LucideIcon } from 'lucide-react';
 import { useState } from 'react';
 import { useApi } from '../../ApiContext';
 import { describeError, type PermissionMode } from '../../api';
+import { cn } from '../../lib/cn';
 import { formatCredits } from '../../lib/cost';
 import { hintPath } from '../../lib/filePaths';
 import { awaitsUser, type SessionGrant } from '../../lib/transcript';
@@ -13,27 +14,23 @@ import { MODE_TEXT, UNKNOWN_RISK, type ComposerTask } from './shared';
 import type { ExecutionControl } from './useComposerPickers';
 import type { NextSettings, SettingsChoices } from './useNextSettings';
 
-const ICON = 'size-3.5';
+/**
+ * A permission with its shield, in the colour that the model button has for it. Nodaic shows the `icon` of an option only
+ * while it is chosen, so the shield is a part of the words: its menu draws them as they are, and only its type says text.
+ */
+const withShield = (Icon: LucideIcon, color: string, words: string) =>
+  (
+    <span className="flex items-center gap-1">
+      <Icon aria-hidden="true" className={cn('size-3.5 shrink-0', color)} />
+      {words}
+    </span>
+  ) as unknown as string;
 
 export function permissionOptions(assisted: boolean, disabled = false) {
   return [
-    { value: 'safe', label: 'Safe', icon: <Shield aria-hidden="true" className={ICON} /> },
-    ...(assisted
-      ? [
-          {
-            value: 'assisted',
-            label: 'Assisted',
-            icon: <ShieldCheck aria-hidden="true" className={ICON} />,
-            disabled,
-          },
-        ]
-      : []),
-    {
-      value: 'yolo',
-      label: 'Allow all',
-      icon: <ShieldAlert aria-hidden="true" className={ICON} />,
-      tone: 'attention' as const,
-    },
+    { value: 'safe', label: withShield(Shield, 'text-success', 'Safe') },
+    ...(assisted ? [{ value: 'assisted', label: withShield(ShieldCheck, 'text-accent', 'Assisted'), disabled }] : []),
+    { value: 'yolo', label: withShield(ShieldAlert, 'text-attention', 'Allow all'), tone: 'attention' as const },
   ];
 }
 
@@ -97,10 +94,10 @@ export function usePermissionSettings({
         </>
       ),
     },
-    ...allowed,
     ...(executionChoice
       ? [
           {
+            // Second, so that it stands on the line of the permissions (`model-menu` in index.css).
             label: 'Autopilot',
             checked: autopilot,
             onCheckedChange: (on: boolean) => {
@@ -113,6 +110,7 @@ export function usePermissionSettings({
             // It stands in the detail's place, so the menu keeps its height while the commands load.
             reason: reason || undefined,
           } satisfies ChoiceMenuSetting,
+          ...allowed,
           ...executionFacts(task),
           ...(error
             ? [
@@ -127,7 +125,7 @@ export function usePermissionSettings({
               ]
             : []),
         ]
-      : []),
+      : allowed),
   ];
 }
 

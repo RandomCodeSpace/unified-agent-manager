@@ -225,7 +225,7 @@ for (const fresh of [false, true])
   }) => {
     const stream = await frames(page);
     const { a, b } = await twoThreads(page, project, model, false);
-    const secret = { command: 'true', name: 'NPM_TOKEN', reason: 'A publish token.' };
+    const secret = { command: 'true', credential: 'npm', name: 'NPM_TOKEN', reason: 'A publish token.' };
     // The question comes after the owner has left the Thread.
     model.toolRound('publish it', [{ id: 'ask', name: 'uam_run_with_secret', arguments: secret }], 'Published.', {
       latency: 1500,

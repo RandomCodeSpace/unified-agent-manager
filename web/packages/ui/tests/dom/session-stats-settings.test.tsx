@@ -188,7 +188,7 @@ describe('Settings → Session stats', () => {
     // Every counter stands in the page, below the same controls.
     await user.click(screen.getByRole('radio', { name: 'Every counter' }));
     expect(await screen.findByRole('region', { name: 'sessions' })).toBeTruthy();
-    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getAllByRole('dialog')).toEqual([screen.getByRole('dialog', { name: 'Settings' })]);
     await user.click(screen.getByRole('radio', { name: 'Work' }));
     expect(screen.getByRole('table', { name: '1,711 tool calls, 137 failed' })).toBeTruthy();
   });

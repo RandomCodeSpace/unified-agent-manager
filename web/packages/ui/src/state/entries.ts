@@ -38,7 +38,8 @@ import { agentIdOf } from '../lib/transcript/timeline.ts';
 import { callProduct, firstLine, rerunShown } from '../lib/transcript/tools.ts';
 import { EARLY_TONE, earlyEnd, inLine, type TurnEnding } from '../lib/transcript/turns.ts';
 import { blockFolds, blockViews, filesOf, hasHead, type Shared, type TurnView } from '../lib/transcript/views.ts';
-import { joined, type Agents, type EntrySource, type Icons, type TimedStep, type Told } from './entryNews.ts';
+import { incomingEntry, joined } from './entryNews.ts';
+import type { Agents, EntrySource, Icons, IncomingEntry, TimedStep, Told } from './entryNews.ts';
 import { stepMaker } from './entrySteps.ts';
 import { entryMemory } from './entryMemory.ts';
 import { stepTimes, type StepTurn, type TimedSteps } from './stepScale.ts';
@@ -59,7 +60,12 @@ export interface ReplyEntry extends AnswerEntry {
   /** The subagents of its turn: their names in it open them. */
   agents?: readonly Pick<Subagent, 'id' | 'name'>[];
 }
-export type ConversationEntry = Exclude<Entry, OwnEntry | AnswerEntry> | ReplyEntry | AppEntry | UndrawnEntry;
+export type ConversationEntry =
+  | Exclude<Entry, OwnEntry | AnswerEntry>
+  | ReplyEntry
+  | AppEntry
+  | IncomingEntry
+  | UndrawnEntry;
 
 /** What the owner's press for the whole text of a shortened message gave. While the text is on its way, nothing. */
 export interface Whole {
@@ -96,7 +102,7 @@ export interface EntryFacts extends Omit<Conversation, 'items'> {
 
 /** What all parts of one conversation read of its facts. It is the same object while they say the same. */
 export type Common = Told &
-  Pick<EntryFacts, 'textOf' | 'whole' | 'fileUrl' | 'agentId'> & {
+  Pick<EntryFacts, 'textOf' | 'whole' | 'fileUrl' | 'agentId' | 'sessionId'> & {
     drawn?: (text: string, item: Item) => string;
   };
 
@@ -203,6 +209,15 @@ function maker(common: Common) {
     });
   };
 
+  const incoming = (item: Item, from: TurnPeer | NonNullable<Item['subagent_message']>, agent?: Subagent) => {
+    const entry = incomingEntry(item, shown(item), common, from, agent);
+    const { id, text } = entry;
+    entries.push(entry);
+    source(id, { kind: 'words', text });
+    const rest = wholeOf(item);
+    if (rest) line(`whole:${id}`, { text: rest.says ?? SHORTENED, fix: rest.fix });
+  };
+
   /** Words of the agent. */
   const reply = (item: Item, spawned: readonly Subagent[]) => {
     const { id } = item;
@@ -247,7 +262,10 @@ function maker(common: Common) {
       }
       const { item } = entry;
       if (caption && item === turn.lastReply) continue;
-      if (item.kind === 'user') message(item);
+      const peer = item.kind === 'user' && ctx.peers?.get(item.id);
+      if (peer) incoming(item, peer);
+      else if (item.subagent_message) incoming(item, item.subagent_message, agents.get(item.subagent_message.id));
+      else if (item.kind === 'user') message(item);
       else if (item.kind === 'assistant') reply(item, turn.spawned);
       else if (item.kind === 'notice') notice(item, turn.entries);
       else {
@@ -301,7 +319,7 @@ function maker(common: Common) {
     if (rest) line(`whole:${id}`, { text: rest.says ?? SHORTENED, fix: rest.fix });
   };
 
-  return { entries, sources, source, message, standing, stepsOf, line };
+  return { entries, sources, source, message, incoming, standing, stepsOf, line };
 }
 
 /** How the line of a turn says an early end. */
@@ -465,7 +483,9 @@ function blockEntries(
   const { edits, changed } = blockFiles(block, views);
   const { early } = view;
   const threads = agentId ? [] : threadNews(turns, away, peers);
-  const answered = views.every((v) => v.exchange && !v.stands.length);
+  const answered = views.every(
+    (v) => v.exchange && v.stands.every(({ item }) => item?.kind === 'user' && peers.has(item.id)),
+  );
   const [other, ...more] = threads;
   const counted = other && more.length > 0 && `${threads.length} threads`;
   const asked = answered && other && (counted || threadName(sessions, other.id, other.name));
@@ -527,6 +547,7 @@ function namedAgents(turns: Block['turns'], agents: Agents): Map<string, Subagen
   for (const { entries } of turns)
     for (const { item, interaction } of entries) {
       add(interaction?.agent_id);
+      add(item?.subagent_message?.id);
       add(agentIdOf(item?.tool));
       if (item?.subagent_end) for (const one of endsOf(item)) add(one.subagent_end?.id);
     }
@@ -556,6 +577,7 @@ export function conversationEntries(): (items: Item[], facts: EntryFacts) => Ent
     const { sessionId, agentId, changedLine, onOpenChanges, claims = NONE, asides = NONE, cited } = facts;
     const { parts, ...read } = partsOf({ ...facts, turnTimings: timingsOf(facts.turnTimings), items });
     const common = commonOf({
+      sessionId,
       icons: facts.icons,
       textOf: facts.textOf,
       drawn: facts.drawn,
@@ -583,9 +605,12 @@ export function conversationEntries(): (items: Item[], facts: EntryFacts) => Ent
     for (const one of parts) {
       if (one.kind === 'message') {
         const n = (one.asideTurn && asides.get(one.asideTurn)) || 0;
-        part(one, [common, one.item, one.asideTurn, n, facts.whole?.get(one.item.id)], (given) => {
+        const sender = one.item.subagent_message;
+        const agent = sender ? agents.get(sender.id) : undefined;
+        part(one, [common, one.item, one.asideTurn, n, facts.whole?.get(one.item.id), agent], (given) => {
           const make = maker(given);
-          make.message(one.item, one.asideTurn, n);
+          if (sender) make.incoming(one.item, sender, agent);
+          else make.message(one.item, one.asideTurn, n);
           return make;
         });
       } else if (one.kind === 'empty') {

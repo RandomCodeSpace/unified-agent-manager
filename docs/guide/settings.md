@@ -20,10 +20,11 @@ covers:
 
 Part of [[guide/index]].
 
-Open **Settings** with the gear at the foot of the sidebar. It opens beside your
-Threads, on the page that you looked at last. The list has 16 pages, always in the same
-order. The gear, the cross, Escape and the Back button of the browser bring you back to
-your Thread, at the same place. On a phone you see the list first, then a page.
+Open **Settings** with the gear at the foot of the sidebar. It is a window over your
+Thread, on the page that you looked at last. The Thread goes on behind it. The list has 16
+pages, always in the same order. The cross, Escape, the Back button of the browser and a
+press beside the window bring you back to your Thread, at the same place. On a phone the
+window fills the screen: you see the list first, then a page.
 
 Type what you look for into **Find a setting** and press Enter to go there. This changes
 nothing. **Search** finds settings too.
@@ -38,7 +39,8 @@ change applies to the server, so to all your browsers. Only **Appearance**, and 
 switch of **Alerts**, apply to one browser.
 
 If you type a text and open another page or a Thread before you save, the text is still
-there when you come back in the same window. A key, a token or a passphrase is not kept.
+there when you come back in the same window. A key, a token or a passphrase is not kept,
+so a press beside the window does not close it while you have typed one.
 While a form has unsaved edits, Escape leaves it open; choose **Cancel** to discard them.
 
 A word at the end of a page in the list tells you that the page needs you, or that its
@@ -53,7 +55,7 @@ hides its controls and keeps your choices.
 |---|---|---|
 | **Spec Kit** | Off | Offers new Threads to [[guide/spec-tools|write a specification and a plan]] before the code. |
 | **Check gate** | Off | Runs the Project's [[guide/conversation#Check gate|tests after a turn]] in Allow all. |
-| **Thread messaging** | Off | Lets Threads [[guide/agents-and-automation#Messages between Threads|send messages to each other]], each only to one with the same or fewer permissions. |
+| **Thread messaging** | On | Lets Threads [[guide/agents-and-automation#Messages between Threads|send messages to each other]], each only to one that you tagged with `@`. |
 | **Event triggers for routines** | Off | Lets [[guide/agents-and-automation#Event routines|events of the repository]] start routines. |
 | **Backups** | Off | Turns on the page [[guide/backups|Backups]]. |
 

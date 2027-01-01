@@ -10,10 +10,11 @@ import {
   type Ref,
   type RefObject,
 } from 'react';
+import { openRow } from '../../lib/draftRows';
 import { usePage } from '../../lib/page';
 import { PaneContext } from '../../lib/shownPane';
-import { groupTasks, sidebarTasks, threadActivity, threadTree } from '../../lib/tasks';
-import { TaskList } from '../taskActions';
+import { groupTasks, sidebarTasks, threadActivity, threadGroups } from '../../lib/tasks';
+import { TaskList, useTaskActions } from '../taskActions';
 import { SearchInput } from '../ui/input';
 import { NO_DOING, ThreadRows, useThreadSections } from './threadRows';
 
@@ -62,7 +63,8 @@ export function RailList({
   button,
   over,
 }: Readonly<{ open: boolean; onOpenChange: (open: boolean) => void; button: HTMLElement; over: RefObject<boolean> }>) {
-  const { projects, sessions, openTask } = useContext(TaskList);
+  const { projects, sessions } = useContext(TaskList);
+  const actions = useTaskActions();
   // In Routines, Usage and on the page of a project the rail marks no thread.
   const { openPage } = useContext(PaneContext);
   const marks = !openPage || openPage === 'settings';
@@ -72,19 +74,27 @@ export function RailList({
   const doing = usePage((s) => (open ? s.doing : NO_DOING));
   const customModels = usePage((s) => s.settings.custom_models);
   const [closed, setClosed] = useState<Record<string, boolean>>({});
-  // This list keeps the settled Threads as rows, and a settled child stands alone.
+  // A search keeps the matching rows visible.
   const cards = useMemo(() => (query ? undefined : { closed: (id: string) => !!closed[id] }), [query, closed]);
   const tree = useMemo(() => {
     if (!open) return { pinned: [], others: [] };
     const { active, settled, archived } = groupTasks(sidebarTasks(projects, sessions, null, query));
     const running = new Set(working);
     active.sort((a, b) => Number(running.has(b)) - Number(running.has(a)));
-    return threadTree(
+    return threadGroups(
       [...active, ...settled, ...archived],
       query ? sessions.filter((s) => projectOf.has(s.project_id)) : undefined,
     );
   }, [open, projects, sessions, query, working, projectOf]);
-  const sections = useThreadSections({ sections: tree, projectOf, doing, customModels, current: selectedId, cards });
+  const sections = useThreadSections({
+    sections: tree,
+    projectOf,
+    doing,
+    customModels,
+    current: selectedId,
+    cards,
+    fresh: open && !query ? true : undefined,
+  });
   return (
     <Popover
       open={open}
@@ -121,7 +131,7 @@ export function RailList({
           onOpen={(id) => {
             setOpen(false);
             setQuery('');
-            openTask(id);
+            openRow(actions, id);
           }}
         />
       </div>

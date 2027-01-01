@@ -23,7 +23,7 @@ export const readSettings = async (uam: Api) => (await uam.api('GET', '/api/sett
 const UNSET: Record<string, unknown> = {
   send_default: 'steer',
   suggest_replies: true,
-  thread_messages: false,
+  thread_messages: true,
   autopilot: false,
   spec_kit: false,
   my_browser: false,
@@ -122,6 +122,7 @@ export async function addMockModels(
 }
 
 /** The list of the pages of Settings, with Find a setting. */
+export const settingsWindow = (page: Page) => page.getByRole('dialog', { name: 'Settings', exact: true });
 export const settingsPages = (page: Page) => page.getByRole('navigation', { name: 'Settings pages' });
 
 /** The row of the page `label`: a link that says its name, and at its end what needs the owner. */
@@ -136,7 +137,7 @@ export async function openSettings(page: Page, label: string) {
 
 /** Goes back to the thread, or to the page that was open before Settings. */
 export async function closeSettings(page: Page) {
-  const close = page.getByRole('button', { name: 'Close Settings' });
+  const close = settingsWindow(page).getByRole('button', { name: 'Close', exact: true });
   await close.click();
   // It goes back in the history, so the address changes a moment after the press.
   await expect(close).toHaveCount(0);
@@ -144,7 +145,10 @@ export async function closeSettings(page: Page) {
 }
 
 /** What a row of Settings says about its last change: saved, or why not. */
-export const answers = (page: Page) => page.getByRole('main').getByRole('alert');
+export const answers = (page: Page) => settingsWindow(page).getByRole('alert');
+
+/** Usage, at its button. */
+export const usageWindow = (page: Page) => page.getByRole('dialog', { name: 'Usage', exact: true });
 
 /** The Usage button at the foot of the list, or on the rail of a closed sidebar. */
 export const usageButton = (page: Page) => sidebar(page).getByRole('button', { name: /^Usage/ });

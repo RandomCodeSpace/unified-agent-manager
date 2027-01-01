@@ -1,8 +1,7 @@
 import { Heading, Kbd, Row, RowList, SearchInput } from '@nodaic/ui';
-import { Check, FolderPlus, PencilLine } from 'lucide-react';
-import { useContext, useEffect, useEffectEvent, useId, useMemo, useState, useSyncExternalStore } from 'react';
+import { Check, FolderPlus } from 'lucide-react';
+import { useContext, useEffect, useEffectEvent, useId, useMemo, useState } from 'react';
 import type { Project } from '../../api';
-import { knownDrafts, watchDrafts } from '../../lib/drafts';
 import { keysTaken } from '../../lib/overlays';
 import { byLastUse, searchProjects } from '../../lib/tasks';
 import { ProjectBadge } from '../common';
@@ -30,7 +29,6 @@ export function ProjectRows({
 }>) {
   const title = useId();
   const { sessions } = useContext(TaskList);
-  const drafts = useSyncExternalStore(watchDrafts, knownDrafts);
   const [query, setQuery] = useState('');
   const [all, setAll] = useState(false);
   const many = projects.length > ALL_UP_TO;
@@ -74,7 +72,6 @@ export function ProjectRows({
         {shown.map((p) => {
           const place = sorted.indexOf(p) + 1;
           const on = p.id === chosen;
-          const waits = !on && drafts.hasNew(p.id);
           return (
             <Row
               key={p.id}
@@ -87,12 +84,6 @@ export function ProjectRows({
               onClick={() => onPick(p.id)}
               end={
                 <>
-                  {waits && (
-                    <span className="flex items-center gap-1">
-                      <PencilLine aria-hidden="true" className="size-3.5" />
-                      Draft
-                    </span>
-                  )}
                   {on && <Check aria-hidden="true" className="size-4 text-accent" />}
                   {place < 10 && (
                     <span className="contents pointer-coarse:hidden">

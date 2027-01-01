@@ -8,7 +8,6 @@ import { TaskActionsContext, TaskList, type TaskActions, type TaskListValue } fr
 export function PageContexts({
   catalog: { meta, metaError, refreshMeta, onCodeLost },
   narrow,
-  openUsage,
   openAccount,
   openModels,
   filter,
@@ -20,7 +19,7 @@ export function PageContexts({
     catalog: ReturnType<typeof useCatalog>;
     taskActions: TaskActions;
     children: ReactNode;
-  } & Pick<AppContextValue, 'narrow' | 'openUsage' | 'openAccount' | 'openModels'> &
+  } & Pick<AppContextValue, 'narrow' | 'openAccount' | 'openModels'> &
     Pick<TaskListValue, 'filter' | 'openTask'>
 >) {
   const { dispatch } = useStore();
@@ -31,8 +30,8 @@ export function PageContexts({
   const projects = usePage((s) => s.projects);
   const lost = usePage(lostConnection);
   const app = useMemo(
-    () => ({ meta, metaError, loaded, dispatch, narrow, settings, refreshMeta, openUsage, openAccount, openModels }),
-    [meta, metaError, loaded, dispatch, narrow, settings, refreshMeta, openUsage, openAccount, openModels],
+    () => ({ meta, metaError, loaded, dispatch, narrow, settings, refreshMeta, openAccount, openModels }),
+    [meta, metaError, loaded, dispatch, narrow, settings, refreshMeta, openAccount, openModels],
   );
   const taskList = useMemo(() => ({ sessions, projects, filter, openTask }), [sessions, projects, filter, openTask]);
   return (

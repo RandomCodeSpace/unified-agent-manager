@@ -13,7 +13,7 @@ import type { TypedCommand } from './typedCommand';
 /** The first Send of a new Thread's draft: it makes the Task with the settings chosen for it, and the message goes along. */
 export function useSendFirst({
   task: { session, newTask },
-  box: { storageKey, files, setSent },
+  box: { storageKey, files, setSent, linked },
   attachments: { uploads, held },
   settings: { selection, mode, autopilot, autopilotOffered },
   command: { draftCmd },
@@ -68,8 +68,10 @@ export function useSendFirst({
           // The setting turned off since the choice: the Thread starts Interactive rather than be refused.
           ...(autopilot && autopilotOffered && { autopilot: true }),
         },
-        text,
-        ...(draftCmd?.name === 'plan' ? { command: draftCmd } : specKit && { specKit }),
+        text: linked(text),
+        ...(draftCmd?.name === 'plan'
+          ? { command: { ...draftCmd, args: linked(draftCmd.args) } }
+          : specKit && { specKit }),
         files,
         uploads: heldUploads,
       });

@@ -40,7 +40,8 @@ describe('the logos of the models on each thread', () => {
     const { mock } = await withIcons();
     // Nothing used yet: the brand of the model that the Thread is set to.
     expect(models('t5')).toEqual({ logos: 1, more: undefined, names: 'GitHub Copilot' });
-    expect(models('t3')).toEqual({ logos: 1, more: undefined, names: 'Claude' });
+    // The short row of a group has none: its tip has the models.
+    expect(models('t3')).toEqual({ logos: 0, more: undefined, names: undefined });
     // Two brands, most AI units first.
     expect(models('t1')).toEqual({ logos: 2, more: undefined, names: 'Claude, OpenAI' });
     // Three and four brands: +1 and +2, and the name tells all of them, after the todos of a thread at work.

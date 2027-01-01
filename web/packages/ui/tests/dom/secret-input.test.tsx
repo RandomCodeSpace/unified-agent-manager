@@ -4,6 +4,7 @@ import { createEvent, fireEvent, screen, waitFor, within } from '@testing-librar
 import { describe, expect, onTestFinished, test } from 'vitest';
 import type { Interaction, ToolCall } from '../../src/api';
 import { questionOf } from '../../src/lib/transcript';
+import { ARRIVAL_GUARD_MS } from '../../src/lib/arrivalGuard';
 import { composer, log, openTask, renderApp } from './render';
 
 const VALUE = 'Fake-Token-31x';
@@ -44,6 +45,73 @@ describe('a command that waits for a secret', () => {
     expect(document.body.innerHTML).not.toContain(VALUE);
     expect(stored()).not.toContain(VALUE);
     expect(log().queryByText('You wrote')).toBeNull();
+  });
+
+  test('a value is remembered only with the check box, and the time without a question goes with it', async () => {
+    const { user, mock, box, send } = await openSecret('token');
+    expect(box.getAllByText('npm @acme').length).toBeGreaterThan(0); // which credential, as one variable can take several
+    const remember = box.getByRole<HTMLInputElement>('checkbox', { name: 'Remember for 24 hours' });
+    expect(remember.checked).toBe(false);
+    expect(box.queryByRole('combobox')).toBeNull();
+    await user.type(box.getByLabelText('NPM_TOKEN', { selector: 'input' }), VALUE);
+    await user.click(remember);
+    await user.selectOptions(box.getByRole('combobox', { name: 'When this command asks' }), 'Do not ask for 4 hours');
+    await user.click(send);
+    await waitFor(() => expect(mock.received).toHaveLength(1));
+    expect(mock.received[0].body).toEqual({ answers: [[VALUE]], keep: { quiet_minutes: 240 } });
+    expect(stored()).not.toContain(VALUE);
+  });
+
+  test('a remembered value goes without typing, and the browser does not have it', async () => {
+    const { user, mock, box, send } = await openSecret('saved');
+    const input = box.getByLabelText<HTMLInputElement>('NPM_TOKEN', { selector: 'input' });
+    expect(input.value).toBe('');
+    expect(box.getByText('21h left')).toBeTruthy();
+    expect(send.getAttribute('aria-disabled')).toBeNull();
+    input.focus();
+    await new Promise((r) => setTimeout(r, ARRIVAL_GUARD_MS + 50));
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(mock.received).toHaveLength(1));
+    expect(mock.received[0].body).toEqual({ saved: true });
+  });
+
+  test('another value takes the place of the remembered one for this command', async () => {
+    const { user, mock, box, send } = await openSecret('saved');
+    await user.type(box.getByLabelText('NPM_TOKEN', { selector: 'input' }), VALUE);
+    expect(box.queryByText('21h left')).toBeNull();
+    await user.click(send);
+    await waitFor(() => expect(mock.received).toHaveLength(1));
+    expect(mock.received[0].body).toEqual({ answers: [[VALUE]] });
+  });
+
+  test('Forget empties the field', async () => {
+    const { user, box, send } = await openSecret('saved');
+    await user.click(box.getByRole('button', { name: 'Forget the saved value' }));
+    await waitFor(() => expect(send.getAttribute('aria-disabled')).toBe('true'));
+    expect(box.getByRole('checkbox', { name: 'Remember for 24 hours' })).toBeTruthy();
+  });
+
+  test('a value that the same command just used, or that the agent refuses, says so', async () => {
+    const { mock, box } = await openSecret('token');
+    const again = (secret: object) =>
+      mock.broadcast('interaction', {
+        session_id: 't-secret',
+        interaction: {
+          id: 'secret-1',
+          kind: 'question',
+          title: 'Secret for NPM_TOKEN',
+          state: 'pending',
+          time: new Date().toISOString(),
+          questions: [{ text: 'It needs a token.', custom: true }],
+          secret: { name: 'NPM_TOKEN', credential: 'npm @acme', command: 'npm publish', input: 'secret', ...secret },
+        },
+      });
+    const at = (minutes: number) => new Date(Date.now() + minutes * 60_000).toISOString();
+    again({ saved: { id: 's', until: at(600), used_at: at(-1) } });
+    expect(await box.findByText(/This command already used the saved value/)).toBeTruthy();
+    again({ another: true });
+    expect(await box.findByText(/the saved value does not work/)).toBeTruthy();
+    expect(box.queryByText(/already used/)).toBeNull();
   });
 
   test('a request that ends while the owner types leaves nothing in the message box', async () => {
@@ -148,4 +216,14 @@ test('a command that waited for a secret stays a command in the conversation, no
   const tool = { name: 'uam_run_with_secret', status: 'completed', output: 'Exit code 0.' } as ToolCall;
   expect(questionOf(tool, interaction, false)).toBeNull();
   expect(questionOf(tool, { ...interaction, secret: undefined }, false)).not.toBeNull();
+});
+
+test('Settings list what UAM remembers, and Forget takes one away', async () => {
+  const { user } = renderApp('#settings/access');
+  const list = within(await screen.findByRole('list', { name: 'Saved passwords and tokens' }));
+  expect(list.getAllByRole('listitem')).toHaveLength(2);
+  expect(list.getByText(/A command runs without asking/)).toBeTruthy();
+  await user.click(list.getByRole('button', { name: 'Forget npm @acme' }));
+  await waitFor(() => expect(list.getAllByRole('listitem')).toHaveLength(1));
+  expect(list.queryByText('npm @acme')).toBeNull();
 });

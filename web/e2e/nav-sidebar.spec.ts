@@ -5,7 +5,6 @@ import type { Locator, Page } from '@playwright/test';
 import {
   askArgs,
   conversation,
-  enterOnRequest,
   expect,
   filterProject,
   foundIn,
@@ -293,11 +292,7 @@ test('a Thread has two lines, 52px high, that no state, hover or long name moves
   await asking.scrollIntoViewIfNeeded();
   const waiting = await parts(asking);
   const id = page.url().split('#task=')[1];
-  await page.getByRole('radio', { name: '8080' }).click();
-  await page.getByRole('textbox', { name: 'Your answer' }).focus();
-  await enterOnRequest(page, (timeout) =>
-    expect(page.getByRole('radio', { name: '8080' })).toHaveCount(0, { timeout }),
-  );
+  await page.getByRole('button', { name: '8080' }).click();
   await expect(threadState(page, 'Finished')).toBeVisible();
   // By its ID: a Thread of another case can have the same title.
   const done = await parts(page.locator(`button[data-key="${id}"]`));
@@ -323,8 +318,8 @@ test('pinned threads lie in a tray of their own, over the others, and each says 
   const row = pinned.getByRole('button', { name: rowName({ title: 'Kept on top', project: project.name }) });
   await expect(row).toBeVisible();
   await expect(row).toContainText(project.name);
-  // The tray has its own tone, on Home behind the names alone, and the other Threads start under it.
-  const tone = () => pinned.evaluate((el) => getComputedStyle(el, '::before').backgroundColor);
+  // The tray has its own tone, and the other Threads start under it.
+  const tone = () => pinned.evaluate((el) => getComputedStyle(el).backgroundColor);
   await expect.poll(tone).not.toBe('rgba(0, 0, 0, 0)');
   const [box, below] = [(await pinned.boundingBox())!, (await rowOf(page, 'Below the tray').boundingBox())!];
   expect(below.y).toBeGreaterThanOrEqual(box.y + box.height);
@@ -674,7 +669,8 @@ test('the search and New thread share one header row beside a thread, on Home an
     await expect(create).toHaveText('');
     const left = (await search.boundingBox())!;
     const right = (await create.boundingBox())!;
-    const side = (await threads(page).boundingBox())!;
+    // On Home the list's element has no box of its own: its head has the width of the list.
+    const side = (await threads(page).locator(':scope > *').first().boundingBox())!;
     expect(Math.abs(left.y + left.height / 2 - (right.y + right.height / 2))).toBeLessThanOrEqual(1);
     expect(left.x).toBeGreaterThanOrEqual(side.x);
     expect(left.x + left.width).toBeLessThanOrEqual(right.x);

@@ -1,4 +1,5 @@
 import { ChoicePopup, type Choice } from '@nodaic/ui';
+import { MessagesSquare } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useApi } from '../../ApiContext';
 import { LIVE, describeError, type Command, type FileEntry } from '../../api';
@@ -11,9 +12,12 @@ import {
   triggerAt,
   enterInPicker,
 } from '../../lib/composer';
+import { usePage } from '../../lib/page';
+import { THREAD_ADDRESS, tagName, threadsFor } from '../../lib/threadTags';
 import { withAside } from '../AskAside';
+import { projectTile } from '../common/status';
 import { FileIcon } from '../FileIcon';
-import { CommandRow, FilePath, commandLabel } from './Picker';
+import { CommandRow, FilePath, ThreadRow, commandLabel } from './Picker';
 import { MAX_FILE_REFS, NO_COMMANDS, WAIT_START, sentence, type ComposerTask } from './shared';
 import { type MessageBoxState } from './useMessageBox';
 import { type ComposerRequest } from './useRequest';
@@ -32,7 +36,7 @@ const row = (value: string, name: string, shown: ReactNode) => ({
   content: <span className="flex min-w-0 items-baseline gap-2">{shown}</span>,
 });
 
-/** The list a `/`, `$` or `@` in the text opens (commands, skills, files), and the Task's commands it reads. */
+/** The list a `/`, `$` or `@` in the text opens (commands, skills, threads, files), and the Task's commands it reads. */
 export function useComposerPickers({
   task: { session, newTask, answering, live, locked, shut },
   box,
@@ -45,7 +49,8 @@ export function useComposerPickers({
   autopilotOffered: boolean;
 }) {
   const api = useApi();
-  const { text, caret, files } = box;
+  const { text, caret, files, threads, tags } = box;
+  const projects = usePage((s) => s.projects);
   /** The trigger whose list the owner closed: it stays closed until the text has another. */
   const [dismissed, setDismissed] = useState<string | null>(null);
   /** The settings menu shows the execution modes, which are a command of the Task. */
@@ -106,7 +111,7 @@ export function useComposerPickers({
     if (newTask) return '';
     if (session.state === 'starting') return WAIT_START;
     if (commandsError) return commandsError;
-    if (!commands) return 'Loading execution controls…';
+    if (!commands) return 'Loading…';
     if (!autopilotCommand) return 'Autopilot is unavailable for this provider.';
     return commandReason(autopilotCommand, LIVE.includes(session.state));
   }
@@ -171,7 +176,19 @@ export function useComposerPickers({
         };
       });
     }
-    return (fileList?.files ?? []).map((f) => {
+    const named = threadsFor(threads, trigger.query, session).map(({ id, name, project_id }) => {
+      const project = projects.find((p) => p.id === project_id);
+      return {
+        ...row(
+          `#task=${id}`,
+          `Thread ${name}${project ? `, ${project.name}` : ''}`,
+          <ThreadRow name={name} project={project?.name} />,
+        ),
+        mark: (project && projectTile(project.badge).icon) ?? <MessagesSquare />,
+        group: 'Threads',
+      };
+    });
+    const found = (fileList?.files ?? []).map((f) => {
       const folder = f.type === 'directory';
       return {
         ...row(f.path, `${folder ? 'Directory' : 'File'} ${f.path}`, <FilePath f={f} />),
@@ -179,18 +196,29 @@ export function useComposerPickers({
         group: 'Files',
       };
     });
-  }, [trigger, argument, commands, fileList, live, autopilotOffered]);
+    return [...named, ...found];
+  }, [trigger, argument, commands, fileList, live, autopilotOffered, threads, session, projects]);
   const filesLoading = fileQuery !== null && !fileList;
   const commandsLoading = !!wantCommands && !commands && !commandsError;
 
   function pick(value: string) {
     if (!trigger) return;
+    const thread = trigger.kind === '@' && THREAD_ADDRESS.exec(value)?.[1];
+    if (thread) {
+      const name = tagName(threads.threads.find((t) => t.id === thread)!.name, thread, text, tags);
+      box.tag([name, thread]);
+      insert(applyPick(text, trigger, `@${name}`));
+      return;
+    }
     if (trigger.kind === '@' && !files.includes(value) && files.length >= MAX_FILE_REFS) {
       setError(`A message references at most ${MAX_FILE_REFS} files.`);
       return;
     }
-    const next = applyPick(text, trigger, argument ? value : `${trigger.kind}${value}`);
     if (trigger.kind === '@') box.setFiles((f) => (f.includes(value) ? f : [...f, value]));
+    insert(applyPick(text, trigger, argument ? value : `${trigger.kind}${value}`));
+  }
+
+  function insert(next: ReturnType<typeof applyPick>) {
     box.placeCaret(next.caret);
     box.put(next.text, next.caret);
     box.textarea.current?.focus();
@@ -246,7 +274,8 @@ export function useComposerPickers({
         ? `No command matches “/${trigger.query}”. Enter closes the list; Enter again sends it as text.`
         : null;
     }
-    if (trigger?.kind === '@') return trigger.query ? `No file matches “${trigger.query}”.` : 'No files to reference.';
+    if (trigger?.kind === '@')
+      return trigger.query ? `No file or thread matches “${trigger.query}”.` : 'No files or threads to add.';
     return null;
   }
 
@@ -255,7 +284,7 @@ export function useComposerPickers({
     if (argument) return `/${argument.command.name} arguments`;
     if (trigger?.kind === '$') return 'Skills';
     if (trigger?.kind === '/') return 'Commands';
-    return 'Files';
+    return 'Threads and files';
   }
 
   return {

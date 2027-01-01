@@ -24,6 +24,7 @@ var uamRouteOps = map[string][]string{
 	"PATCH /api/sessions/{id}":        {"uam rename", "uam set_budget", approvalTool.Name}, // model, effort, mode and agent stay the owner's
 	"POST /api/sessions/{id}/settle":  {"uam settle"},
 	"POST /api/sessions/{id}/archive": {"uam archive"},
+	"POST /api/sessions/{id}/cancel":  {"uam stop"},
 	"POST /api/sessions/{id}/prompt":  {sendToolName},
 }
 
@@ -36,6 +37,7 @@ var uamRouteExclusions = map[string]string{
 	"POST /api/login":                "sign-in",
 	"POST /api/logout":               "sign-out",
 	"POST /api/logout/others":        "sign-out",
+	"DELETE /api/saved-secrets/{id}": "a password or token the owner chose to keep for a day",
 	"POST /api/access-token":         "replaces the token browsers sign in with",
 	"POST /api/viewing":              "the owner's viewing presence",
 	"POST /api/read":                 "what the owner has read",
@@ -102,9 +104,10 @@ var uamRouteExclusions = map[string]string{
 	"POST /api/sessions/{id}/reopen":                            "brings back a Thread the owner put away",
 	"POST /api/sessions/{id}/unarchive":                         "brings back a Thread the owner put away",
 	"POST /api/sessions/{id}/close":                             "the owner's stop of a Thread's conversation",
-	"POST /api/sessions/{id}/cancel":                            "the owner's stop of a turn",
 	"POST /api/settle-check":                                    "the owner's request for settle suggestions, a Utility model call",
 	"POST /api/sessions/{id}/settle-check":                      "the owner's request for settle suggestions, a Utility model call",
+	"POST /api/thread-groups":                                   "the owner edits groups in the sidebar",
+	"DELETE /api/thread-groups/{id}":                            "the owner edits groups in the sidebar",
 	"POST /api/sessions/{id}/pin":                               "the owner's sidebar order",
 	"POST /api/sessions/{id}/unpin":                             "the owner's sidebar order",
 	"POST /api/sessions/{id}/settle-suggestions/on":             "the owner's choice of which Threads UAM suggests settling",

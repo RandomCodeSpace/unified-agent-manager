@@ -39,15 +39,16 @@ export const Sidebar = memo(function Sidebar({
   });
 
   // A Thread that is chosen from outside opens its card once, without undoing a manual collapse while reading it.
-  const parentId = [...tree.pinned, ...tree.others].find(({ children }) => children.some((c) => c.id === current))
-    ?.thread.id;
-  const reveal = parentId && `${scope}:${parentId}:${current}`;
+  const groupId = [...tree.pinned, ...tree.others].find(
+    ({ id, members }) => id && members.some((s) => s.id === current),
+  )?.id;
+  const reveal = groupId && `${scope}:${groupId}:${current}`;
   const revealed = useRef<string>(undefined);
   useLayoutEffect(() => {
     if (reveal === revealed.current) return;
     revealed.current = reveal;
-    if (parentId && cards.closed(parentId)) foldCard(parentId);
-  }, [reveal, parentId, cards, foldCard]);
+    if (groupId && cards.closed(groupId)) foldCard(groupId);
+  }, [reveal, groupId, cards, foldCard]);
   // Its row comes into view when the choice changes and when the list comes back on screen.
   const visit = useVisit();
   const control = useRef<RowsControl>(null);

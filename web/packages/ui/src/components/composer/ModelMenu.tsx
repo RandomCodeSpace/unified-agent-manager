@@ -231,6 +231,7 @@ export function ModelPicker({
 
   return (
     <ChoiceMenu
+      className="model-menu"
       label="Model and permissions"
       searchLabel="Search models"
       trigger={

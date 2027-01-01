@@ -75,10 +75,11 @@ for (const size of [
       );
       model.reply('and write it down', 'Written down.');
       await startThread(page, project, 'pick a port');
-      await page.getByRole('radio', { name: '9090' }).click();
-      // The guard of a new question is over.
+      const port = page.getByRole('button', { name: '9090' });
+      await expect(port).toBeVisible();
+      // The guard of a new question is over. One press answers: the others meet what comes in its place.
       await pause(700);
-      await clicks(page, answer(page), [120, 180, 250]);
+      await clicks(page, port, [120, 180, 250]);
       await expect(threadState(page, 'Working')).toBeVisible();
       await expect(conversation(page).getByText(/The work goes on/)).toBeVisible();
 
@@ -248,15 +249,16 @@ test('a question that comes while you write waits beside the message, and takes 
   await expect(field(page)).toBeFocused();
   await page.keyboard.type(' the tests too');
   await expect(field(page)).toHaveValue('When you are done, run the tests too');
-  await expect(page.getByRole('radio')).toHaveCount(0);
+  await expect(page.locator('[data-choice]')).toHaveCount(0);
 
   await page.getByRole('button', { name: 'Answer it' }).click();
-  await expect(page.getByRole('radio', { name: /8080/ })).toBeChecked();
+  const port = page.getByRole('button', { name: /8080/ });
+  await expect(port).toBeVisible();
   await expect(own(page)).toBeFocused();
   await expect(own(page)).toHaveValue('');
   await expect(page.getByText('Draft kept: When you are done, run the tests too')).toBeVisible();
   await pause(700);
-  await answer(page).click();
+  await port.click();
   await expect(conversation(page).getByText('The port is noted.')).toBeVisible();
   // The message that you wrote is back.
   await expect(field(page)).toHaveValue('When you are done, run the tests too');
@@ -362,13 +364,8 @@ test('in an answer ArrowUp brings no old message, and a choice and a typed text 
   await expect(own(page)).toHaveValue('');
   await pause(700);
   await own(page).fill('7070, because 8080 is taken at night');
-  await page.getByRole('radio', { name: '9090' }).click();
-  await expect(own(page)).toHaveValue('7070, because 8080 is taken at night');
-  await expect(page.getByText('Your text stays here. The choice above is sent, not the text.')).toBeVisible();
-  // The text again, by typing in it.
   await own(page).press('End');
   await own(page).press('!');
-  await expect(page.getByRole('radio', { name: '9090' })).not.toBeChecked();
   await answer(page).click();
   await expect(conversation(page).getByText('Noted.')).toBeVisible();
   expect(toolResult(model, 'call_own')).toContain('7070, because 8080 is taken at night!');

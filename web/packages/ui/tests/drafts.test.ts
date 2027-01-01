@@ -9,8 +9,13 @@ import {
   draftSent,
   draftsWait,
   forgetDraft,
-  hasDraft,
+  draftWords,
+  freePlace,
   keepDraft,
+  keepOpen,
+  newDrafts,
+  storeDraft,
+  projectOfDraft,
   newTaskKey,
   parseDraft,
   readDraft,
@@ -24,6 +29,9 @@ import {
   watchDrafts,
   writeDraft,
 } from '../src/lib/drafts.ts';
+
+/** Whether the Thread has something typed that was not sent. */
+const hasDraft = (id: string) => !!draftWords(id);
 
 const full = {
   text: 'Fix @docs/web.md',
@@ -164,7 +172,7 @@ test('a snapshot sweeps local state of missing Tasks only while the service can 
 function storage(t, room = { left: Infinity }) {
   const held = new Map();
   const before = globalThis.localStorage;
-  globalThis.localStorage = {
+  const calls = {
     getItem: (k) => held.get(k) ?? null,
     setItem: (k, v) => {
       if (v.length > room.left) throw new Error('The quota has been exceeded.');
@@ -172,6 +180,11 @@ function storage(t, room = { left: Infinity }) {
     },
     removeItem: (k) => held.delete(k),
   };
+  // Its keys are those of what it holds, as in a browser.
+  globalThis.localStorage = new Proxy(calls, {
+    ownKeys: () => [...held.keys()],
+    getOwnPropertyDescriptor: (_, k) => (held.has(k) ? { configurable: true, enumerable: true } : undefined),
+  });
   t.after(() => (globalThis.localStorage = before));
   return held;
 }
@@ -231,9 +244,11 @@ test('the sidebar hears when a Thread starts or stops holding a draft, not of ea
   assert.equal(hasDraft('set'), false, 'only a chosen model is no message');
   assert.equal(hasDraft('b'), false);
   const key = draftKey('b');
-  for (const text of ['t', 'ty', 'typ']) writeDraft(key, { ...NO_DRAFT, text });
-  assert.equal(calls, 1);
-  assert.equal(hasDraft('b'), true);
+  const long = 'word '.repeat(30);
+  for (const text of ['typed', long, `${long} and more`, `${long} and much more`])
+    writeDraft(key, { ...NO_DRAFT, text });
+  assert.equal(calls, 2, 'only the first words are in a row');
+  assert.ok(long.startsWith(draftWords('b')));
   writeDraft(key, { ...NO_DRAFT, text: '  ' });
   assert.equal(hasDraft('b'), false);
   writeDraft(key, full);
@@ -243,7 +258,7 @@ test('the sidebar hears when a Thread starts or stops holding a draft, not of ea
   assert.equal(hasDraft('b'), true, 'and is one again when it did not go');
   draftSent(key, full)(true, { left: NO_DRAFT });
   assert.equal(hasDraft('b'), false);
-  assert.equal(calls, 6);
+  assert.equal(calls, 7);
 });
 
 test('what another tab wrote counts also when nothing watched, and when it cleared the whole storage', (t) => {
@@ -406,4 +421,48 @@ test('what another window took back does not return with a draft that waited for
     assert.equal(parseDraft(held.get(key)).text, long.text);
     assert.equal(draftsWait(), false);
   }
+});
+
+test('a project can have many drafts of new threads, each in a place of its own', (t) => {
+  const held = storage(t);
+  const say = (text: string) => ({ ...NO_DRAFT, text });
+  assert.equal(freePlace('p1'), 'p1');
+  writeDraft(newTaskKey('p1'), say('first'));
+  assert.equal(freePlace('p1'), 'p1/2');
+  writeDraft(newTaskKey('p1/2'), say('second\n  line '));
+  assert.deepEqual([freePlace('p1'), freePlace('p2')], ['p1/3', 'p2']);
+  assert.equal(projectOfDraft('p1/2'), 'p1');
+  // An older page drops each `uam.draft.` key that it does not know.
+  assert.equal(newTaskKey('p1/2').startsWith(DRAFT_PREFIX), false);
+  const list = newDrafts();
+  assert.deepEqual(list.map((d) => [d.place, d.words]).sort(), [
+    ['p1', 'first'],
+    ['p1/2', 'second line'],
+  ]);
+  assert.ok(list.every((d) => d.saved > 0));
+  assert.deepEqual(readDraft(newTaskKey('p1/2')), say('second\n  line '), 'the time is no part of the draft');
+
+  const keys = [...held.keys(), 'uam.start.p1/2', newTaskKey('gone/2')];
+  assert.deepEqual(staleDraftKeys(keys, [], ['p1']), [newTaskKey('gone/2')]);
+  assert.equal(staleDraftKeys(keys, [], ['gone']).length, 3);
+
+  // A place is free again when its message went, and not while that is on its way.
+  const ended = draftSent(newTaskKey('p1'), say('first'));
+  assert.equal(freePlace('p1'), 'p1/3');
+  ended(true, { left: NO_DRAFT });
+  assert.equal(freePlace('p1'), 'p1');
+});
+
+test('what was just typed counts before another new thread starts, and an open message box gets nothing unseen', (t) => {
+  storage(t);
+  const key = newTaskKey('p1');
+  readDraft(key);
+  const close = keepOpen(key, () => void keepDraft(key, typed));
+  t.after(close);
+  assert.equal(freePlace('p1'), 'p1/2');
+  const empty = keepOpen(newTaskKey('p2'), () => {});
+  t.after(empty);
+  assert.deepEqual([freePlace('p2'), freePlace('p2', true)], ['p2', 'p2/2']);
+  storeDraft(newTaskKey('p2/2'), typed);
+  assert.equal(newDrafts().length, 2);
 });

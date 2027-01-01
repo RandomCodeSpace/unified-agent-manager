@@ -72,7 +72,7 @@ async function projectsAsked() {
   const { renderApp: open } = (await import('./render')) as { renderApp: typeof renderApp };
   const { user } = open();
   const projects = await screen.findByRole('button', { name: /^Projects: / });
-  const start = screen.getAllByRole('button', { name: 'New thread' }).find((button) => button.textContent)!;
+  const start = await screen.findByRole('button', { name: /^Write a new thread/ });
   await waitFor(() => expect(start.matches(':disabled, [aria-disabled="true"]')).toBe(false));
   await user.click(projects);
   return { user, projects, start };

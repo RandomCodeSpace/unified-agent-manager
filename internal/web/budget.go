@@ -138,11 +138,17 @@ func (m *Manager) budgetQuotaFromLocked(s *webSession) {
 // budgetViewLocked is s's budget as its summary shows it. The pointer is
 // kept while the view is unchanged, so an unchanged summary still compares
 // equal and publishes nothing (as asks.summary).
-func (m *Manager) budgetViewLocked(s *webSession) *BudgetView {
+func (m *Manager) budgetViewLocked(s *webSession, usage *agentapi.Usage) *BudgetView {
 	if s.budget.limit.Credits == 0 && s.budget.limit.QuotaPercent == 0 {
 		return nil
 	}
-	v := &BudgetView{Credits: s.budget.limit.Credits, Spent: s.budgetSpent(), QuotaPercent: s.budget.limit.QuotaPercent, Reached: s.budget.limit.Reached, WrappingUp: s.budget.limit.WrapUp}
+	// The row can show the last report on a cold start. Only live
+	// accounting in budgetSpent can end a turn or change the limit.
+	var spent float64
+	if usage != nil {
+		spent = max(0, usage.AIUnits-s.budget.limit.From)
+	}
+	v := &BudgetView{Credits: s.budget.limit.Credits, Spent: spent, QuotaPercent: s.budget.limit.QuotaPercent, Reached: s.budget.limit.Reached, WrappingUp: s.budget.limit.WrapUp}
 	if v.Credits > 0 {
 		left := math.Max(0, v.Credits-v.Spent)
 		v.Left = &left

@@ -2,6 +2,7 @@
 // of a new thread.
 import { useEffect, useRef, type RefObject } from 'react';
 import type { Meta } from '../api';
+import { projectOfDraft } from './drafts';
 import { usePage } from './page';
 import { hashNewTask, useHashRoute } from './useHashRoute';
 import type { ViewOpeners } from './useViewOpeners';
@@ -12,7 +13,7 @@ export function useViewHistory({
   openers: { showPage },
   pushView: pushViewRef,
   select,
-  startTask,
+  openDraft,
   meta,
 }: {
   view: ViewState;
@@ -20,7 +21,7 @@ export function useViewHistory({
   /** Set by a move between views. */
   pushView: RefObject<boolean>;
   select: (id: string | null) => void;
-  startTask: (projectId: string) => void;
+  openDraft: (place: string) => void;
   meta: Meta | null;
 }) {
   const selectedId = usePage((s) => s.selectedId);
@@ -31,20 +32,20 @@ export function useViewHistory({
     selectedId,
     shownAgent: agentOf({ agentView }, selectedId),
     page,
-    newTaskFor: newTask?.projectId ?? null,
+    newTaskFor: newTask?.place ?? null,
     select,
     showPage,
-    startTask,
+    openDraft,
     setAgentView: set.setAgentView,
   });
   // A reload on a new Thread draft opens it again once the providers and Projects are known, in the same history entry.
   const draftOnLoad = useRef(hashNewTask());
   useEffect(() => {
-    const projectId = draftOnLoad.current;
-    if (!projectId || !meta || !loaded) return;
+    const place = draftOnLoad.current;
+    if (!place || !meta || !loaded) return;
     draftOnLoad.current = null;
-    if (!projects.some((p) => p.id === projectId)) return;
-    startTask(projectId);
+    if (!projects.some((p) => p.id === projectOfDraft(place))) return;
+    openDraft(place);
     pushViewRef.current = false;
-  }, [meta, loaded, projects, startTask, pushViewRef]);
+  }, [meta, loaded, projects, openDraft, pushViewRef]);
 }

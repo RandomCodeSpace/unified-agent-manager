@@ -653,7 +653,7 @@ describe('edit project', () => {
     expect(screen.queryByRole('region', { name: 'Edit project' })).toBeNull();
   });
 
-  test('Usage takes the place of the page, and Back gives the page with what was written', async () => {
+  test('Usage opens over the page, which stays with what was written', async () => {
     const { user } = await openTask('t8');
     const page = await editProject(user, 'notes-site');
     const path = page.getByRole('textbox', { name: 'Path of one more folder' });
@@ -661,12 +661,10 @@ describe('edit project', () => {
     await user.type(path, '/srv/shared');
     expect(path).toHaveProperty('value', '/srv/shared');
     await user.click((await sidebar()).getByRole('button', { name: /^Usage/ }));
-    expect(await screen.findByRole('region', { name: 'Usage' })).toBeTruthy();
-    await editGone();
-    expect(window.location.hash).toBe('#usage');
-    act(() => window.history.back());
+    expect(await screen.findByRole('dialog', { name: 'Usage' })).toBeTruthy();
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Usage' })).toBeNull());
     const again = within(await screen.findByRole('region', { name: 'Edit project' }));
-    expect(screen.queryByRole('region', { name: 'Usage' })).toBeNull();
     expect(again.getByRole('textbox', { name: 'Path of one more folder' })).toHaveProperty('value', '/srv/shared');
   });
 

@@ -69,13 +69,13 @@ test('beside a question a Safe Thread has no button of the model menu, and its b
   expect(await screen.findByRole('region', { name: 'Context and usage' })).toBeTruthy();
 });
 
-test('Assisted stays in sight beside a question', async () => {
+test('Assisted stays in sight beside a permission', async () => {
   const state = data.seed();
-  state.tasks.find((t) => t.id === 't17')!.mode = 'assisted';
+  state.tasks.find((t) => t.id === 't6')!.mode = 'assisted';
   vi.spyOn(data, 'seed').mockReturnValue(state);
-  await openTask('t17');
-  await screen.findByRole('button', { name: /^Answer/ });
-  expect(await modelButton(/, Permissions: Assisted$/)).toBeTruthy();
+  await openTask('t6');
+  await screen.findByRole('button', { name: 'Allow once' });
+  expect(await modelButton(/, Permissions: Assisted/)).toBeTruthy();
 });
 
 test('Decline gives the focus back to the message box', async () => {

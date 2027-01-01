@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {
+  pause,
   askArgs,
   conversation,
   expect,
@@ -143,13 +144,13 @@ for (const [over, draft] of [
       await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue(draft);
       await go.click();
     }
-    const question = page.getByRole('radiogroup', { name: 'Which port?' });
-    await expect(question.getByRole('radio', { name: '8080 Recommended' })).toBeChecked();
+    const question = page.getByRole('group', { name: 'Which port?' });
+    await expect(question.getByRole('button', { name: '8080 Recommended' })).toBeVisible();
     await expect(page.locator('body')).toHaveAttribute('data-stray-enter', 'pressed');
 
     // The stray Enter sent nothing: the question still waits, and the owner's own choice is the answer.
-    await question.getByRole('radio', { name: '9090' }).click();
-    await page.getByRole('button', { name: 'Answer', exact: true }).click();
+    await pause(700);
+    await question.getByRole('button', { name: '9090' }).click();
     await expect(conversation(page).getByText('Port noted.')).toBeVisible();
     expect(toolResult(model, 'call_late')).toContain('9090');
     expect(toolResult(model, 'call_late')).not.toContain('8080');

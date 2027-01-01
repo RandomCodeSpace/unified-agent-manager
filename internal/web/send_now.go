@@ -22,7 +22,8 @@ func (m *Manager) steerablePeerLocked(s *webSession) string {
 		return ""
 	}
 	for _, q := range s.queue.prompts {
-		if isSteerablePeer(q.RequestID) && q.From != nil && (q.From.Reply || q.body != "") && m.peerBlockedLocked(s, q.From) == "" {
+		joins := q.delivery == deliverSteer || q.delivery == "" && m.settings.SendDefault == store.WebSendSteer
+		if joins && isSteerablePeer(q.RequestID) && q.From != nil && (q.From.Reply || q.body != "") && m.peerBlockedLocked(s, q.From) == "" {
 			return q.RequestID
 		}
 	}
@@ -204,8 +205,6 @@ type peerSteer struct {
 	q    QueuedPrompt
 	at   int
 	conv agentapi.Conversation
-	// wasPeerLed is s.peers.led before the steer.
-	wasPeerLed bool
 }
 
 // steerQueued steers the queued peer prompt reqID into s's running turn. It
@@ -223,7 +222,7 @@ func (m *Manager) steerQueued(s *webSession, reqID string, automatic bool) error
 		m.mu.Unlock()
 		return err
 	}
-	t := &peerSteer{s: s, q: s.queue.prompts[i], at: i, conv: s.conv, wasPeerLed: s.peers.led}
+	t := &peerSteer{s: s, q: s.queue.prompts[i], at: i, conv: s.conv}
 	if !t.q.From.Reply && t.q.body == "" {
 		// Queued before a restart: only the queued envelope survived, and it
 		// asks for a final reply, so it waits for its own turn.
@@ -240,7 +239,6 @@ func (m *Manager) steerQueued(s *webSession, reqID string, automatic bool) error
 	}
 	before := m.summaryLocked(s)
 	noAutopilot := !m.settings.Autopilot
-	s.setPeerLed(m, true)
 	s.queue.sending = &t.q
 	s.queue.prompts = slices.Delete(s.queue.prompts, i, i+1)
 	s.queue.changed = true
@@ -320,7 +318,6 @@ func (m *Manager) peerSteerTaken(t *peerSteer, id string) {
 // caller holds mu and publishes the change.
 func (m *Manager) peerSteerBackLocked(t *peerSteer, err error) error {
 	s := t.s
-	s.setPeerLed(m, t.wasPeerLed)
 	if !s.removed && m.peerOpenLocked(t.q.From) {
 		s.queue.prompts = slices.Insert(s.queue.prompts, min(t.at, len(s.queue.prompts)), t.q)
 		s.queue.changed = true

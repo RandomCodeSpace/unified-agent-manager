@@ -4,7 +4,7 @@ export type ThreadViews = typeof import('../components/behindHome');
 let here: ThreadViews | null = null;
 /** Whether it is here already. */
 export const codeHere = () => !!here;
-const loadThreadViews = (): Promise<ThreadViews> => import('../components/behindHome').then((m) => (here = m));
+export const loadThreadViews = (): Promise<ThreadViews> => import('../components/behindHome').then((m) => (here = m));
 
 /**
  * What Home does not show (components/behindHome.ts), above all the code of a Thread, open or new: the largest part of

@@ -71,21 +71,18 @@ test.describe('with a touch pointer', () => {
     const threads = page.getByRole('navigation', { name: 'Threads', exact: true });
     const parentRow = threads.locator(`[data-key="${parent.split('#task=')[1]}"]`);
     const childRow = threads.getByRole('button', {
-      name: rowName({ title: 'Port helper', state: 'Needs answer', child: true }),
+      name: rowName({ title: 'Port helper', state: 'Needs answer' }),
     });
     await expect(childRow).toBeVisible();
-    // The two are one card: on a ground of their own, with the parent on top and how far its child is.
-    const above = (await parentRow.boundingBox())!;
-    // A card header adds the progress bar below a 52 px row.
-    const childTop = (await childRow.boundingBox())!.y;
-    expect(childTop).toBeGreaterThan(above.y + 52);
-    expect(childTop).toBeGreaterThanOrEqual(above.y + above.height);
-    await expect(parentRow).toContainText('1 needs you, 0 of 1 done');
-    const fold = threads.getByRole('button', { name: /^Child threads of / });
-    await expect(fold).toHaveAttribute('aria-expanded', 'true');
+    // One group of short rows, with status still visible when it folds.
+    await expect(parentRow).toBeVisible();
+    const fold = threads.getByRole('button', { name: /1 needs you$/, expanded: true });
+    await expect(fold).toBeVisible();
+    // The one that needs the owner says why on a second line.
+    expect((await parentRow.boundingBox())!.height).toBeLessThan((await childRow.boundingBox())!.height);
     await fold.click();
-    await expect(fold).toHaveAttribute('aria-expanded', 'false');
-    await expect(parentRow).toContainText('1 needs you');
+    await expect(threads.getByRole('button', { name: /1 needs you$/, expanded: false })).toBeVisible();
+    await expect(parentRow).toHaveCount(0);
     await expect(childRow).toHaveCount(0);
 
     // On a phone the card fits the conversation and Answer is in reach.
@@ -108,11 +105,8 @@ test.describe('with a touch pointer', () => {
     // Answer opens the child, where the question is answered.
     await threadsSection(page).getByRole('button', { name: 'Answer in Port helper' }).click();
     await expect(childRow).toBeVisible();
-    const question = page.getByRole('radiogroup', { name: 'Which port?' });
-    // The recommended option arrives staged: Answer sends it.
-    const recommended = question.getByRole('radio', { name: '8080 Recommended' });
-    await expect(recommended).toBeChecked();
-    await page.getByRole('button', { name: 'Answer', exact: true }).click();
+    const question = page.getByRole('group', { name: 'Which port?' });
+    await question.getByRole('button', { name: '8080 Recommended' }).click();
     await expect(conversation(page).getByText('Port noted.')).toBeVisible();
 
     // The child's end wakes the parent: both answers have one line under them, and it names the child.

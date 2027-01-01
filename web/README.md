@@ -6,6 +6,7 @@ status: current
 topics: [web, vite, react, mock, frontend, contributing]
 covers:
   - web/package.json
+  - web/scripts/dev.ts
   - web/vite.config.ts
   - web/packages/ui/src/mock/
   - web/scripts/screenshots.ts
@@ -32,6 +33,22 @@ For focused work, run a file from `web/` with
 `node --experimental-strip-types --test packages/ui/tests/theme.test.ts`
 or `pnpm exec vitest run packages/ui/tests/dom/composer.test.tsx`.
 See [[testing/overview]] for the service and browser suites.
+
+## Develop with the Go service
+
+From the repository root, run `make dev`. Open the local URL it prints.
+For the access token, read the file named in the terminal. Use this URL
+so the browser keeps the sign-in for this worktree separate.
+
+Vite updates the page when you save a component or a style. When you save
+Go code, the service rebuilds and restarts when idle. The browser reconnects.
+If a rebuild fails, the running service stays available. Fix the error and
+save again.
+
+Press Ctrl+C to stop both processes. Each worktree keeps its settings,
+threads and sign-in under `~/.local/share/uam-dev/`. Copilot starts signed
+out on the first run. The service can still change files in projects you
+open. Use a disposable project to test changes that can lose work.
 
 ## Develop without the service
 

@@ -36,6 +36,7 @@ func (m *Manager) deleteTask(id string, folderGone bool) error {
 	defer s.op.Unlock()
 	m.mu.Lock()
 	gone, closed, archived, busy := s.removed, m.closed, s.stage == StageArchived, s.runsOrWaitsLocked()
+	groupID := s.group.ID
 	p := m.projects[s.projectID]
 	scratch := p != nil && p.Scratch
 	m.mu.Unlock()
@@ -63,6 +64,9 @@ func (m *Manager) deleteTask(id string, folderGone bool) error {
 		key := store.Key(s.provider, s.id)
 		if rec, ok := cfg.Sessions[key]; ok && rec.ID == s.id && rec.Surface == store.SurfaceWeb {
 			delete(cfg.Sessions, key)
+		}
+		if groupID != "" && groupID != s.id {
+			keepGroupRoots(cfg, map[string]string{s.id: groupID})
 		}
 		// Its unresolved branch requests can no longer be reconciled.
 		for requestID, pending := range cfg.WebForks {
@@ -118,6 +122,7 @@ func (m *Manager) forgetLocked(s *webSession) agentapi.Conversation {
 	s.items.stopPreviews()
 	s.items.text = nil
 	m.archive.forget(s.id)
+	m.forgetThreadSecretsLocked(s)
 	m.endMessagesLocked(s, "deleted") // while the notes of it find its name
 	delete(m.sessions, s.id)
 	for grants := range m.fileGrants {

@@ -2,7 +2,18 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { attach, sidebarRow, modelButton } from './composer-helpers';
-import { conversation, expect, newThread, send, startThread, test, threadState, type Project } from './harness';
+import {
+  conversation,
+  expect,
+  newThread,
+  newThreadPage,
+  projectRow,
+  send,
+  startThread,
+  test,
+  threadState,
+  type Project,
+} from './harness';
 
 test('a long message grows the box to its cap, then scrolls inside it; Send and the toolbar stay in view', async ({
   page,
@@ -60,7 +71,7 @@ test('typing with focus outside the box focuses it and keeps the first character
   await expect(box).toHaveValue('hello there');
 });
 
-test('a New thread pane keeps its typed text and files across another Thread and another Project; after a reload the file is to be attached again', async ({
+test('a New thread pane keeps its typed text and files as a draft in the list, and across another Project; after a reload the file is to be attached again', async ({
   page,
   uam,
   project,
@@ -87,15 +98,23 @@ test('a New thread pane keeps its typed text and files across another Thread and
   await sidebarRow(page, 'Seed row').click();
   await expect(conversation(page).getByText('Seeded.')).toBeVisible();
   await expect(box).toHaveValue('');
+  // It is a draft in the list now: a new thread starts empty beside it, and a press on its row goes on with it.
+  const draft = sidebarRow(page, 'kept for later');
+  await expect(draft).toContainText(project.name);
   await newThread(page, project);
+  await expect(box).toHaveValue('');
+  await draft.click();
   await expect(box).toHaveValue('kept for later');
   await expect(chip).toBeVisible();
+  await expect(draft).toHaveCount(0);
 
   // The text and the files go along to another Project, and back.
-  await newThread(page, other);
+  await (await projectRow(page, other)).click();
+  await expect(newThreadPage(page, other)).toBeVisible();
   await expect(box).toHaveValue('kept for later');
   await expect(chip).toBeVisible();
-  await newThread(page, project);
+  await (await projectRow(page, project)).click();
+  await expect(newThreadPage(page, project)).toBeVisible();
   await expect(box).toHaveValue('kept for later');
   await expect(chip).toBeVisible();
 
@@ -106,7 +125,6 @@ test('a New thread pane keeps its typed text and files across another Thread and
       .or(page.getByRole('navigation', { name: 'Sidebar' }))
       .first(),
   ).toBeVisible();
-  await newThread(page, project);
   await expect(box).toHaveValue('kept for later');
   await expect(page.getByText('Not kept: attach the file again')).toBeVisible();
   await chip.click();

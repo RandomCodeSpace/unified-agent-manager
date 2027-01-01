@@ -272,7 +272,7 @@ test('a phone gives a long thread title, subagent name and file name two lines, 
   await expect(page.getByRole('menu').getByText(title, { exact: true })).toBeVisible();
   await page.keyboard.press('Escape');
 
-  await page.getByRole('button', { name: /^1 agent\. Show them$/ }).click();
+  await page.getByRole('button', { name: 'Work column' }).click();
   await page
     .getByRole('dialog', { name: 'Work' })
     .getByRole('button', { name: /Show every agent$/ })
@@ -321,15 +321,16 @@ test('the Usage controls are 24px tall to a pointer at 1024x600', async ({ page 
   await page.setViewportSize({ width: 1024, height: 600 });
   await openHome(page);
   await usageButton(page).click();
-  const dialog = page.getByRole('region', { name: 'Usage' });
+  const dialog = page.getByRole('dialog', { name: 'Usage' });
   await expect(dialog).toBeVisible();
   for (const action of [
     dialog.getByRole('radio', { name: 'Lifetime' }),
-    dialog.getByRole('button', { name: 'Close usage' }),
+    dialog.getByRole('button', { name: 'Close', exact: true }),
   ])
     expect((await hitSpan(action)).height).toBeGreaterThanOrEqual(24);
-  const add = dialog.getByRole('link', { name: 'token prices' });
-  await expect(add).toBeVisible();
+  const add = dialog.getByRole('link', { name: 'Add prices' });
+  // With more models it stands below the fold of this low window.
+  await add.scrollIntoViewIfNeeded();
   expect((await hitSpan(add)).height).toBeGreaterThanOrEqual(24);
 });
 
@@ -340,7 +341,7 @@ test('the open Usage reader adds no page height on a short window, where its own
   for (const height of [600, 400]) {
     await page.setViewportSize({ width: 1024, height });
     await usageButton(page).click();
-    const dialog = page.getByRole('region', { name: 'Usage' });
+    const dialog = page.getByRole('dialog', { name: 'Usage' });
     await expect(dialog).toBeVisible();
     await expect
       .poll(() => page.evaluate(() => document.documentElement.scrollHeight - document.documentElement.clientHeight))
@@ -433,9 +434,9 @@ test('at 1024x600 a question shows every option, also twelve of them', async ({ 
     'Region noted.',
   );
   await startThread(page, project, 'pick a region');
-  const question = page.getByRole('radiogroup', { name: 'Which region should I analyse?' });
+  const question = page.getByRole('group', { name: 'Which region should I analyse?' });
   for (const region of ['North', 'South', 'East', 'West'])
-    await expect(question.getByRole('radio', { name: region })).toBeInViewport({ ratio: 1 });
+    await expect(question.getByRole('button', { name: region })).toBeInViewport({ ratio: 1 });
 
   model.toolRound(
     'pick platforms',
@@ -451,13 +452,12 @@ test('at 1024x600 a question shows every option, also twelve of them', async ({ 
     ],
     'Platforms noted.',
   );
-  await question.getByRole('radio', { name: 'West' }).click();
-  await page.getByRole('button', { name: 'Answer', exact: true }).click();
+  await question.getByRole('button', { name: 'West' }).click();
   await expect(conversation(page).getByText('Region noted.')).toBeVisible();
   await send(page, 'pick platforms');
-  const platforms = page.getByRole('radiogroup', { name: 'Which platforms should the release build?' });
+  const platforms = page.getByRole('group', { name: 'Which platforms should the release build?' });
   for (let i = 1; i <= 12; i++)
-    await expect(platforms.getByRole('radio', { name: `platform ${i}`, exact: true })).toBeInViewport({ ratio: 1 });
+    await expect(platforms.getByRole('button', { name: `platform ${i}`, exact: true })).toBeInViewport({ ratio: 1 });
 });
 
 test('on a phone each fact stands below its label with the full width, and a long value wraps inside the pane', async ({

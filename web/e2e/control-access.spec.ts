@@ -210,7 +210,7 @@ test.describe('to a finger', () => {
     await usable(page, page.getByRole('dialog', { name: 'Queued messages' }));
   });
 
-  test('the Terminal, Usage and the fold of child threads react on 44x44, keep an edge in forced colours and pass axe-core', async ({
+  test('the Terminal, Usage and the thread group react on 44x44, keep an edge in forced colours and pass axe-core', async ({
     page,
     uam,
     project,
@@ -239,9 +239,7 @@ test.describe('to a finger', () => {
 
       await homeButton(page).tap();
       const list = threadList(page);
-      await expect(
-        list.getByRole('button', { name: 'Child threads of Port coordinator', expanded: true }),
-      ).toBeVisible();
+      await expect(list.getByRole('button', { name: /^Port coordinator /, expanded: true })).toBeVisible();
       await accessible(page, list);
       // Two models with names of one length: their rows stand one above the other.
       const pair = ['pair-a', 'pair-b'];
@@ -258,14 +256,14 @@ test.describe('to a finger', () => {
           name: id,
           prompt: 'count another model',
         });
-      // No price for the mock's model, so the page says nothing of costs, and only leads to the prices.
+      // No price for the mock's model, so the window says nothing of costs, and only leads to the prices.
       await list.getByRole('button', { name: /^Usage/ }).tap();
-      const usage = page.getByRole('region', { name: 'Usage' });
-      await expect(usage.getByRole('link', { name: 'token prices' })).toBeVisible();
+      const usage = page.getByRole('dialog', { name: 'Usage' });
+      await expect(usage.getByRole('link', { name: 'Add prices' })).toBeVisible();
       for (const id of pair) {
         await expect(usage.getByRole('img', { name: new RegExp(`^${id} token split: `) })).toBeVisible();
       }
-      await expect(usage.getByRole('columnheader', { name: 'Estimated cost' })).toHaveCount(0);
+      await expect(usage.getByText('Estimated cost')).toHaveCount(0);
       await accessible(page, usage);
     } finally {
       await restore();
@@ -296,7 +294,7 @@ test.describe('to a finger', () => {
     // Beside the conversation, where the work column has a row for each kind of work.
     await passesAxe(page);
     await page.setViewportSize(PHONE);
-    await page.getByRole('button', { name: /^1 agent\. Show them$/ }).tap();
+    await page.getByRole('button', { name: 'Work column' }).tap();
     const work = page.getByRole('dialog', { name: 'Work' });
     await usable(page, work);
     await passesAxe(page);
@@ -334,7 +332,7 @@ test.describe('to a finger', () => {
     await expect(threadState(page, 'Finished')).toBeVisible();
     await page.setViewportSize(PHONE);
     await page.goto('/#settings');
-    const settings = page.getByRole('main');
+    const settings = page.getByRole('dialog', { name: 'Settings' });
     const nav = settingsPages(page);
     await expect(nav).toBeVisible();
     await accessible(page, settings);
@@ -517,8 +515,7 @@ test('the live region says once that the agent asks and that the turn finished, 
   await startThread(page, project, 'set up payouts');
   const asks = 'Needs answer: Which export format should payouts use?';
   await expect.poll(said).toContain(asks);
-  await page.getByRole('radio', { name: 'CSV' }).click();
-  await page.getByRole('button', { name: 'Answer', exact: true }).click();
+  await page.getByRole('button', { name: 'CSV' }).click();
   await expect(conversation(page).getByText('Using CSV.')).toBeVisible();
   await expect.poll(said).toContain('Finished');
   expect((await said()).filter((t) => t !== 'Working')).toEqual([asks, 'Finished']);
@@ -532,7 +529,7 @@ test('the live region says once that the agent asks and that the turn finished, 
 
 test.describe('offline on a phone', () => {
   test.use({ hasTouch: true, isMobile: true });
-  test('a phone says that the connection is lost in one line, which an open sheet leaves whole', async ({
+  test('a phone says that the connection is lost in one line, also after a window was open over it', async ({
     page,
     project,
     model,
@@ -560,16 +557,14 @@ test.describe('offline on a phone', () => {
         bottom: el.getBoundingClientRect().bottom,
       }));
       expect(box.lines).toBe(1);
-      // Settings is a page above the same line, which stands at the foot.
+      // Settings fills the screen of a phone. The line is there again after it.
       await openFromList();
       await expect(page).toHaveURL(/#settings$/);
-      await expect(short).toBeInViewport({ ratio: 1 });
-      expect(await short.evaluate((el) => el.getClientRects().length)).toBe(1);
-      const list = (await settingsPages(page).boundingBox())!;
-      expect(await short.evaluate((el) => el.getBoundingClientRect().top)).toBeGreaterThanOrEqual(list.y + list.height);
-      // A wider window keeps the whole sentence.
       await page.keyboard.press('Escape');
       await expect(settingsPages(page)).toBeHidden();
+      await expect(short).toBeInViewport({ ratio: 1 });
+      expect(await short.evaluate((el) => el.getClientRects().length)).toBe(1);
+      // A wider window keeps the whole sentence.
       await page.setViewportSize({ width: 1280, height: 900 });
       await expect(
         banner.getByText(/(Connection lost, reconnecting|Offline, retrying)\. Work continues on the server\.$/),

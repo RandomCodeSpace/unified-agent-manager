@@ -51,7 +51,8 @@ import {
   type StatusWord,
 } from '../common';
 import { useActions } from '../Subagents';
-import { canRename, shipActions, taskMenuItems, useTaskActions } from '../taskActions';
+import { shipActions } from '../shipActions';
+import { canRename, taskMenuItems, useTaskActions } from '../taskActions';
 import { hasSetup } from '../workColumn/hasSetup';
 import { SettleChip } from './SettleChip';
 import { Button } from '../ui/button';
@@ -80,8 +81,8 @@ export interface HeaderProps {
   onTerminal: () => void;
   /** The finished turn has evidence to read (checks, claims, files), or it failed to load: without git the menu leads to it. */
   evidence?: boolean;
-  /** The work column's button, while the column can sit beside the conversation: whether it shows, what a press does, and the press. */
-  column?: { shown: boolean; label: string; onToggle: () => void } | null;
+  /** The work column's button: whether the work shows, what a press does, and the press. */
+  column: { shown: boolean; label: string; onToggle: () => void };
   /** The Thread that started this one, as the trail's first crumb (`session.spawned_by`): its name, undefined once it is gone, and its Project's badge. */
   spawnerName?: string;
   spawnerBadge?: Badge;
@@ -490,21 +491,19 @@ export const TaskHeader = memo(
             </div>
           </div>
           {noGit && <NoGitWarning session={session} noGit={noGit} onDone={onRefreshChanges} />}
-          {column && (
-            <Tip label={column.label}>
-              <Button
-                id="work-column-toggle"
-                size="icon-md"
-                aria-label="Work column"
-                // The column itself shows that it is open: no pressed fill beside it.
-                aria-expanded={column.shown}
-                tone="neutral"
-                onClick={column.onToggle}
-              >
-                <PanelRight />
-              </Button>
-            </Tip>
-          )}
+          <Tip label={column.label}>
+            <Button
+              id="work-column-toggle"
+              size="icon-md"
+              aria-label="Work column"
+              // The column itself shows that it is open: no pressed fill beside it.
+              aria-expanded={column.shown}
+              tone="neutral"
+              onClick={column.onToggle}
+            >
+              <PanelRight />
+            </Button>
+          </Tip>
           {project && !phone && (
             <Tip label={`Terminal in ${project.name}${terminalRuns ? ', a command runs' : ''}`}>
               <Button

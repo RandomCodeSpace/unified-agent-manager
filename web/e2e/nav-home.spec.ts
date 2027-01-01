@@ -25,7 +25,7 @@ import { ownService } from './shell-helpers';
 const MOCK_MODEL_ID = 'mock/mock-1';
 
 // Its own service: the Needs you count and Home's lists cover every Thread of the service.
-test('Home from the first start to two threads that need you: in the rows with their budget and their request, in the title, the count, the app badge and Alt+J / Alt+K', async ({
+test('Home from the first start to two threads that need you: in the rows with their request, in the title, the count, the app badge and Alt+J / Alt+K', async ({
   browser,
   uam,
   workdir,
@@ -93,8 +93,6 @@ test('Home from the first start to two threads that need you: in the rows with t
     await api('PATCH', `/api/sessions/${budgeted.id}`, { budget: { credits: 50 } });
     await page.reload();
     await expect(heading('All threads 1')).toBeVisible();
-    // What a budget has spent stands in the row of its thread.
-    await expect(home.getByRole('button', { name: /^Budgeted idle/ })).toContainText('of 50 AI credits');
     await home.getByRole('button', { name: 'New thread', exact: true }).last().click();
     // The page of a new thread has the projects. The row of No Project names no folder: where it keeps its folders is
     // UAM's own.
@@ -131,11 +129,15 @@ test('Home from the first start to two threads that need you: in the rows with t
     await expect(inbox).toHaveText('2 need you');
     await expect(heading('2 threads need you')).toBeVisible();
     await expect(waiting).toHaveCount(2);
-    // The row says what the thread wants to do, and has the answers. A change of a file has to be looked at first.
+    // Beside the list, the news say what each thread wants to do, and have the answers. A change of a file has to be
+    // looked at first.
     await expect(waiting.first()).toHaveAccessibleName(/^Waiting two /);
-    await expect(waiting.first()).toContainText('two.txt');
-    await expect(home.getByRole('button', { name: 'Allow once: Waiting two' })).toBeVisible();
-    await expect(home.getByRole('button', { name: 'Review: Waiting one' })).toBeVisible();
+    const needs = page.getByRole('region', { name: 'Needs you' }).getByRole('listitem');
+    const asks = (name: string) => needs.filter({ has: page.getByRole('button', { name, exact: true }) });
+    await expect(asks('Waiting two')).toContainText('two.txt');
+    await expect(asks('Waiting two')).toContainText(project.name);
+    await expect(asks('Waiting two').getByRole('button', { name: 'Allow once' })).toBeVisible();
+    await expect(asks('Waiting one').getByRole('button', { name: 'Review' })).toBeVisible();
     // The count again: all threads.
     await inbox.click();
     await expect(heading('All threads 3')).toBeVisible();
@@ -174,11 +176,11 @@ test('Home from the first start to two threads that need you: in the rows with t
     await expect(waiting).toHaveCount(1);
     await expect(waiting).toHaveAccessibleName(/^Waiting two /);
     // Answered from its row: it says so and goes when the pointer leaves it.
-    await waiting.hover();
+    await asks('Waiting two').hover();
     // The other row went out of the list: what moved takes no press for a moment.
     await freshTap();
-    await home.getByRole('button', { name: 'Allow once: Waiting two' }).click();
-    await expect(home.getByText('Allowed once')).toBeVisible();
+    await asks('Waiting two').getByRole('button', { name: 'Allow once' }).click();
+    await expect(asks('Waiting two').getByText('Allowed once')).toBeVisible();
     await expect(inbox).toHaveCount(0);
     await expect.poll(badge).toBe(0);
     await expect(waiting).toHaveCount(1);
@@ -259,7 +261,9 @@ test('a Thread that finished with no page on it is unread in the row on every de
       await expect(row(page, 'Night job')).toContainText('Finished');
       await expect(row(page, 'Night job')).toContainText(/\+2.*1 file/);
     }
-    await expect(row(desktop, 'Night job')).toContainText(own.project.name);
+    // The news beside the list have it too.
+    const news = desktop.getByRole('region', { name: 'Finished since you left' }).getByRole('listitem');
+    await expect(news.getByRole('button', { name: 'Night job', exact: true })).toBeVisible();
     await expect(desktop.getByRole('button', { name: 'Mark 1 as read' })).toBeVisible();
 
     // Open in a background tab, it is still unread everywhere.
@@ -292,7 +296,7 @@ test('a Thread that finished with no page on it is unread in the row on every de
     await expect(desktop.getByRole('heading', { level: 1, name: 'All threads 2' })).toBeVisible();
     for (const name of ['Night answer', 'Night job']) await read(desktop, name);
 
-    await expect(threadList(desktop).getByText('No routine has a next run.')).toBeVisible();
+    await expect(desktop.getByText('No routine has a next run.')).toBeVisible();
     await api(`/api/projects/${own.project.id}/routines`, {
       name: 'Morning report',
       prompt: 'never run',
@@ -321,4 +325,42 @@ test('a Thread that finished with no page on it is unread in the row on every de
     await phone.close();
     await own.stop();
   }
+});
+
+test("on Home the edge at the end of the list changes its width with the mouse, also beside a thread, and a row's tip opens", async ({
+  page,
+  uam,
+  project,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await uam.api('POST', '/api/sessions', {
+    project_id: project.id,
+    provider: 'copilot',
+    model: MOCK_MODEL_ID,
+    name: 'Quiet row',
+  });
+  await openHome(page);
+  const row = threadList(page).getByRole('button', { name: /^Quiet row/ });
+  await row.hover();
+  await expect(page.getByRole('tooltip')).toContainText('Quiet row');
+  await page.mouse.move(700, 5);
+  await expect(page.getByRole('tooltip')).toHaveCount(0);
+
+  const edge = page.getByRole('separator', { name: 'Threads' });
+  const before = (await edge.boundingBox())!;
+  const wide = (await row.boundingBox())!.width;
+  await page.mouse.move(before.x + before.width / 2, 400);
+  await page.mouse.down();
+  await page.mouse.move(before.x + before.width / 2 + 80, 400, { steps: 4 });
+  await page.mouse.up();
+  // The edge snaps to whole pixels of the list.
+  const moved = async () => (await edge.boundingBox())!.x - before.x;
+  await expect.poll(moved).toBeGreaterThan(76);
+  expect(await moved()).toBeLessThan(84);
+  expect(Math.abs((await row.boundingBox())!.width - wide - 80)).toBeLessThan(4);
+  // A thread has its list at the same width.
+  await row.click();
+  await expect(conversation(page)).toBeVisible();
+  await expect.poll(moved).toBeGreaterThan(76);
+  expect(await moved()).toBeLessThan(84);
 });

@@ -55,9 +55,6 @@ type WebSwitches struct {
 	// Backups turns on Settings → Backups and its routes: making and
 	// restoring backups of UAM's data (backups.go).
 	Backups bool `json:"backups,omitempty"`
-	// ThreadMessages lets Threads message each other with uam_send
-	// (messages.go).
-	ThreadMessages bool `json:"thread_messages,omitempty"`
 	// MyBrowser gives Threads the uam_browser tool, which gets the browser on
 	// the owner's own computer ready for playwright-cli (browser).
 	MyBrowser bool `json:"my_browser,omitempty"`

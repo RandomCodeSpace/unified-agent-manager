@@ -106,8 +106,8 @@ export interface State {
   historyRequest: HistoryRequest | null;
   /** Older-page items already include frames through their HTTP snapshot. */
   historyItemSeq: Record<string, number>;
-  /** Newest frame that changed the main transcript's items: a page read before it may lack what that frame changed. */
-  itemSeq: number;
+  /** Newest frame about an item of the main transcript that no window holds: a page read before it may lack that change. */
+  missedSeq: number;
   connection: Connection;
   agents: Record<string, AgentTranscript>;
   /** Each subagent's latest step, kept from live frames even while its transcript is not open: kind and call only, never output. */
@@ -148,7 +148,7 @@ export const initialState: State = {
   bodyVersions: NO_VERSIONS,
   historyRequest: null,
   historyItemSeq: {},
-  itemSeq: -1,
+  missedSeq: -1,
   connection: 'connecting',
   agents: {},
   agentSteps: {},

@@ -67,7 +67,12 @@ export const tellsFailedSetup = (item: Item, carded: ReadonlySet<string>) =>
 
 /** A notice with notes of uam. One with an agent's words (a subagent's last text, a plan, a summary) is none, however it starts. */
 export const isUamNotice = (item: Item | undefined): item is Item & { kind: 'notice' } =>
-  item?.kind === 'notice' && !item.subagent_end && !item.plan && !item.completion && UAM_NOTES.test(item.text ?? '');
+  item?.kind === 'notice' &&
+  !item.subagent_end &&
+  !item.subagent_message &&
+  !item.plan &&
+  !item.completion &&
+  UAM_NOTES.test(item.text ?? '');
 /** The notices with notes of uam that `entries` starts with, and the entries after them. */
 export function leadingNotes(entries: Entry[]): [Item[], Entry[]] {
   const end = entries.findIndex((e) => !isUamNotice(e.item));

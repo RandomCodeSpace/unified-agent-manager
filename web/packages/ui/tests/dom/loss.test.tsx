@@ -2,43 +2,26 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { expect, test, vi } from 'vitest';
 import * as data from '../../src/mock/data';
-import { checked, composer, openTask, renderApp, sidebar, taskRow, withUam } from './render';
+import { composer, openTask, renderApp, sidebar, taskRow, withUam } from './render';
 
 const box = () => within(composer().form!);
 
-test('ArrowUp in an answer loads no old message, and the recommended choice stays', async () => {
-  const { user } = await openTask('t17');
-  const before = box()
-    .getAllByRole('radio')
-    .map((radio) => checked(radio));
+test('ArrowUp in an answer loads no old message', async () => {
+  const { user, mock } = await openTask('t17');
   await user.click(composer());
   await user.keyboard('{ArrowUp}');
   expect(composer().value).toBe('');
-  expect(
-    box()
-      .getAllByRole('radio')
-      .map((radio) => checked(radio)),
-  ).toEqual(before);
+  expect(mock.received).toEqual([]);
 });
 
-test('a choice keeps the typed answer, the last one of the two is sent, and a deleted text gives the choice back', async () => {
+test('a press on a choice sends the choice and keeps the typed text in the field', async () => {
   const { user, mock } = await openTask('t17');
-  const [first, second] = box().getAllByRole('radio');
-  await user.click(second);
   await user.type(composer(), 'my own answer');
-  expect(checked(second)).toBe('false');
-  await user.clear(composer());
-  expect(checked(second)).toBe('true');
-  await user.type(composer(), 'my own answer');
-  await user.click(first);
-  expect(composer().value).toBe('my own answer');
-  expect(checked(first)).toBe('true');
-  expect(box().getByText('Your text stays here. The choice above is sent, not the text.')).toBeTruthy();
-  await user.type(composer(), ', longer');
-  expect(checked(first)).toBe('false');
-  await user.click(box().getByRole('button', { name: 'Answer' }));
+  await user.click(box().getByRole('button', { name: 'yarn' }));
   await waitFor(() => expect(mock.received).toHaveLength(1));
-  expect(mock.received[0].body).toEqual({ answers: [['my own answer, longer']] });
+  expect(mock.received[0].body).toEqual({ answers: [['yarn']] });
+  await waitFor(() => expect(box().queryByRole('button', { name: 'Decline' })).toBeNull());
+  expect(composer().value).toBe('my own answer');
 });
 
 test('a Thread with a name of the wrong form is one row that still opens; the others stay', async () => {

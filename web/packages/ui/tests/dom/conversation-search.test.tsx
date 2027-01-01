@@ -1,12 +1,12 @@
 // The search also finds words in the Threads' conversations (mock /api/search; the service asks the Copilot CLI's index).
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { api, type Project, type SessionSummary } from '../../src/api';
 import { searchResult } from '../../src/components/home/searchResult';
 import type { ThreadList } from '../../src/components/sidebar/useThreadList';
 import * as data from '../../src/mock/data';
 import { onScreen } from './look';
-import { openSearch, renderApp, sectionRows, taskRow, wide } from './render';
+import { openSearch, renderApp, sectionRows, wide } from './render';
 
 const AUDIT = 'Accessibility pass on the post template';
 const hits = () => sectionRows('In conversations').map((row) => row.textContent);
@@ -86,7 +86,12 @@ describe('what the conversations hold beside the names', () => {
     found('t6', 't14');
     const respond = vi.spyOn(api, 'respond');
     const { user } = renderApp();
-    await waitFor(() => expect(buttonsOf(taskRow('t14'))).toEqual(['Deny', 'Allow once']));
+    // Without a search, the news beside the list answer it.
+    await waitFor(() =>
+      expect(
+        within(screen.getByRole('region', { name: 'Needs you' })).getAllByRole('button', { name: 'Allow once' }),
+      ).not.toHaveLength(0),
+    );
     const { box } = await openSearch(user);
     await user.type(box, 'walrus');
     await waitFor(() => expect(keys('In conversations')).toEqual(['t6', 't14']));
@@ -99,16 +104,16 @@ describe('what the conversations hold beside the names', () => {
     expect(respond).not.toHaveBeenCalled();
   });
 
-  test('a thread that stands there for the one it started has no second row, and the arrow keys come to the last row', async () => {
+  test('each thread that the words found has one row, by its name or under In conversations, and the arrow keys come to the last one', async () => {
     wide();
     found('t3', 't4', 't10');
     const { user } = renderApp();
     const { box } = await openSearch(user);
     // The name of t4, which t3 started.
     await user.type(box, 'Actions pins');
-    await waitFor(() => expect(keys('In conversations')).toEqual(['t10']));
+    await waitFor(() => expect(keys('In conversations')).toEqual(['t3', 't10']));
     const rows = onScreen('ul[aria-label="Results"] [data-key]').map((row) => row.dataset.key);
-    expect(rows).toEqual(['t3', 't4', 't10']);
+    expect(rows).toEqual(['t4', 't3', 't10']);
     await user.keyboard('{ArrowDown}{ArrowDown}{ArrowDown}{Enter}');
     await waitFor(() => expect(window.location.hash).toBe('#task=t10'));
   });
@@ -120,7 +125,7 @@ describe('what the conversations hold beside the names', () => {
     const { box } = await openSearch(user);
     await user.type(box, 'Actions pins');
     await waitFor(() =>
-      expect(onScreen('ul[aria-label="Results"] [data-key]').map((row) => row.dataset.key)).toEqual(['t3', 't4']),
+      expect(onScreen('ul[aria-label="Results"] [data-key]').map((row) => row.dataset.key)).toEqual(['t4']),
     );
     await user.keyboard('{Enter}');
     await waitFor(() => expect(window.location.hash).toBe('#task=t4'));
@@ -135,14 +140,14 @@ describe('what the conversations hold beside the names', () => {
     const nav = box.closest('nav')!;
     const said = () => [...nav.querySelectorAll('output')].map((output) => output.textContent);
     await waitFor(() => expect(said()).toContain('1 result for “Actions pins”'));
-    expect(said().join()).not.toMatch(/ of 2/);
+    expect(said().join()).not.toMatch(/ of 1/);
     await user.keyboard('{ArrowDown}');
-    expect(said()).toContain('Bump GitHub Actions pins, 2 of 2');
+    expect(said()).toContain('Bump GitHub Actions pins, 1 of 1');
     await user.keyboard('{ArrowUp}');
-    expect(said().join()).toMatch(/, 1 of 2$/);
+    expect(said().join()).toMatch(/, 1 of 1$/);
     expect(document.activeElement).toBe(box);
     await user.clear(box);
-    expect(said().join()).not.toMatch(/ of 2|result/);
+    expect(said().join()).not.toMatch(/ of 1|result/);
   });
 
   test('a name that matches but is not shown still has its row under In conversations, and counts one time', () => {

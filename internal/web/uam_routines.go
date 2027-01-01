@@ -13,10 +13,10 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/routines"
 )
 
-// The uam tool's routine op: the main agent of a Thread the owner started
-// creates, changes, starts and deletes routines of its own Project. Allow
+// The uam tool's routine op: the main agent of a Thread that is no automated
+// run creates, changes, starts and deletes routines of its own Project. Allow
 // all needs no card where it may start Threads without one
-// (launchesFreeLocked), unless the runs would spend outside the Thread's
+// (Settings.AllowAllLaunch), unless the runs would spend outside the Thread's
 // budget; Safe and Assisted show the owner one. An agent never writes a
 // routine with a higher mode than its Thread has.
 
@@ -89,17 +89,6 @@ func (m *Manager) mainCallerLocked(ctx context.Context, call agentapi.HostToolCa
 	return caller, nil
 }
 
-// ownerCallerLocked is mainCallerLocked for a call that starts Threads, now or
-// through a routine: a child asks the Thread that started it. The caller holds
-// mu.
-func (m *Manager) ownerCallerLocked(ctx context.Context, call agentapi.HostToolCall) (*webSession, error) {
-	caller, err := m.mainCallerLocked(ctx, call)
-	if err == nil && !caller.ownerAgent(call.AgentID) {
-		return nil, errors.New("a thread that another thread started cannot start threads or manage routines: ask the thread that started you, with uam_send when it is offered, else first in your final reply")
-	}
-	return caller, err
-}
-
 // uamRoutine runs the routine op.
 func (m *Manager) uamRoutine(ctx context.Context, call agentapi.HostToolCall, raw json.RawMessage) (string, error) {
 	var args uamRoutineArgs
@@ -111,7 +100,7 @@ func (m *Manager) uamRoutine(ctx context.Context, call agentapi.HostToolCall, ra
 		return "", err
 	}
 	callerLocked := func() (*webSession, error) {
-		caller, err := m.ownerCallerLocked(ctx, call)
+		caller, err := m.mainCallerLocked(ctx, call)
 		if err == nil && caller.budget.limit.Reached {
 			err = errors.New("this thread reached its budget")
 		}
@@ -125,7 +114,7 @@ func (m *Manager) uamRoutine(ctx context.Context, call agentapi.HostToolCall, ra
 	}
 	project, across, leftYolo := caller.projectID, caller.allowAllThread(), caller.modeChange.leftYolo
 	budgeted := caller.budget.limit.Credits != 0 || caller.budget.limit.QuotaPercent != 0
-	free := m.launchesFreeLocked(caller)
+	free := m.settings.AllowAllLaunch
 	scratch := m.projects[project] != nil && m.projects[project].Scratch
 	m.mu.Unlock()
 	if args.Do == "create" && in.Mode == nil && !across {
@@ -137,8 +126,7 @@ func (m *Manager) uamRoutine(ctx context.Context, call agentapi.HostToolCall, ra
 	resuming := args.Do == "change" && in == routines.Input{Enabled: in.Enabled} && !pausing
 	card := !across || (budgeted || !free) && !lowers
 	// check runs where the routine is about to change, with nothing in between:
-	// the Thread may have left Allow all, got a budget or another Thread's message
-	// since, also while a card waited.
+	// the Thread may have left Allow all or got a budget since, also while a card waited.
 	check := func(next routines.Routine, kept int) error {
 		if args.Do == "create" && kept >= maxAgentRoutines {
 			return fmt.Errorf("this project already has %d routines; change or delete one, or leave it to the owner", kept)
@@ -151,7 +139,7 @@ func (m *Manager) uamRoutine(ctx context.Context, call agentapi.HostToolCall, ra
 			return err
 		case (args.Do == "create" || args.Do == "change" && !pausing && !resuming) && next.Mode == string(store.ModeYolo) && !caller.allowAllThread():
 			return errRoutineAboveMode
-		case !card && (!caller.allowAllThread() || caller.modeChange.leftYolo != leftYolo || !lowers && (caller.budget.limit.Credits != 0 || caller.budget.limit.QuotaPercent != 0 || !m.launchesFreeLocked(caller))):
+		case !card && (!caller.allowAllThread() || caller.modeChange.leftYolo != leftYolo || !lowers && (caller.budget.limit.Credits != 0 || caller.budget.limit.QuotaPercent != 0 || !m.settings.AllowAllLaunch)):
 			return errors.New("what this thread may do without asking changed, and the owner was not asked: try again")
 		}
 		return nil

@@ -354,6 +354,7 @@ func TestAMessageOfAThreadMeetsAReopen(t *testing.T) {
 			ts, _, was := settledThread(t)
 			messagesOn(t, ts.m)
 			sender, conv := createSession(t, ts.m, ts.prov)
+			tagAll(ts.m)
 			setSession(ts.m, sender.ID, func(*webSession) { ts.m.settings.SendDefault = store.WebSendQueue })
 			if res := sendTo(t, conv, "c1", was.ID, "early"); !res.Failed || !strings.Contains(res.Text, "is settled") || len(outboxOf(ts.m, sender.ID)) != 0 {
 				t.Fatalf("a message to a settled thread = %+v, kept %+v", res, outboxOf(ts.m, sender.ID))
@@ -417,6 +418,7 @@ func TestAStopDuringAReopenEndsWhatWaits(t *testing.T) {
 	ts, _, was := settledThread(t)
 	messagesOn(t, ts.m)
 	sender, conv := createSession(t, ts.m, ts.prov)
+	tagAll(ts.m)
 	setSession(ts.m, was.ID, func(s *webSession) {
 		noErr(t, ts.m.reopenForPromptLocked(s))
 		ts.m.addChildNoteLocked(s, store.WebChildNote{Key: "k", Thread: "gone", Name: "Child", Text: "uam thread: it ended", Wake: true})

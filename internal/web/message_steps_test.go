@@ -103,8 +103,8 @@ func TestARefusedMessageOfAThreadLeavesNothingBehind(t *testing.T) {
 		t.Fatalf("message = %+v, sent %q", p, cb.Sends())
 	}
 	setSession(m, b.ID, func(s *webSession) {
-		if s.nextTurn.peer != nil || s.nextTurn.origin != turnOther || s.peers.led {
-			t.Errorf("the next turn is %+v, led by a message %t", s.nextTurn, s.peers.led)
+		if s.nextTurn.peer != nil || s.nextTurn.origin != turnOther {
+			t.Errorf("the next turn is %+v", s.nextTurn)
 		}
 	})
 	cb.SetSendHook(nil)
@@ -256,8 +256,7 @@ func TestAMessageIsNotAddedToTheTurn(t *testing.T) {
 		"no turn is running":       func(_ *Manager, s *webSession) { s.base = StateIdle },
 		"reached its budget":       func(_ *Manager, s *webSession) { s.budget.limit.Reached = true },
 		"before uam restarted":     func(_ *Manager, s *webSession) { s.queue.prompts[0].body = "" },
-		"has more permissions":     func(_ *Manager, s *webSession) { s.mode = store.ModeYolo },
-		"messages between threads": func(m *Manager, _ *webSession) { m.settings.ThreadMessages = false },
+		"messages between threads": func(m *Manager, _ *webSession) { m.settings.ThreadMessages = new(false) },
 	} {
 		m, _, _, _, ca, b, cb := twoThreads(t)
 		queuedMessage(t, m, ca, b)

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Question } from '../../api';
-import { recommendedChoices, type QuestionPick } from '../../lib/answer';
-import { usesMessageField } from '../../lib/requests';
+import type { QuestionPick } from '../../lib/answer';
+import { onePress, usesMessageField } from '../../lib/requests';
 import { sameData } from '../../lib/sameProps';
 import { NO_CHOICES, type Asking, type ComposerTask } from './shared';
 import type { MessageBoxState } from './useMessageBox';
@@ -41,20 +41,16 @@ function readPicks(saved: unknown): Record<string, Picks> {
   );
 }
 
-/** A request's first picks: the options that the agent recommends, and the answers that a form starts with. */
+/** A request's first picks: the recommended action of a plan, and the answers that a form starts with. An option that the agent recommends only says so (owner, 2027-01-01). */
 function firstPicks(asking: Asking): Picks {
   if (asking.kind === 'permission') return NO_PICKS;
   if (asking.kind === 'plan') {
     const { actions, recommended } = asking.plan;
     return { ...NO_PICKS, choices: [recommended && actions?.includes(recommended) ? [recommended] : NO_CHOICES] };
   }
-  // Only the agent's own questions start on its recommendation; another MCP server's form starts empty.
-  const agentAsks = !asking.interaction.elicitation?.source;
   const starts = asking.questions.map((q) => q.field?.default ?? NO_CHOICES);
   return {
-    choices: asking.questions.map((q, i) =>
-      q.custom && !q.choices?.length ? NO_CHOICES : starts[i].length || !agentAsks ? starts[i] : recommendedChoices(q),
-    ),
+    choices: asking.questions.map((q, i) => (q.custom && !q.choices?.length ? NO_CHOICES : starts[i])),
     typed: asking.questions.map((q, i) => (q.custom && !q.choices?.length ? (starts[i][0] ?? '') : '')),
     own: [],
   };
@@ -70,8 +66,7 @@ function put<T>(list: readonly T[], i: number, v: T, empty: T): T[] {
 
 /**
  * What the owner has picked and typed on each request that waits: the one on the message field, and those that wait beside
- * it. Each question starts with the options that the agent recommends, and a plan with its recommended action. The tab's
- * storage keeps them, so leaving the Thread, opening another request or loading the page again loses nothing.
+ * it. A question starts with nothing picked, and a plan with its recommended action. The tab's storage keeps them, so leaving the Thread, opening another request or loading the page again loses nothing.
  */
 export function usePicks({
   task: { session, asking, answering },
@@ -141,6 +136,8 @@ export function usePicks({
   const change = (next: (p: Picks) => Picks) => {
     if (id && asking) setAll((a) => ({ ...a, [id]: next(a[id] ?? firstPicks(asking)) }));
   };
+  /** A press on a choice sends it, so nothing stays picked. The storage can have a pick from a version before this one. */
+  const presses = !!answering && onePress(answering.interaction);
   const typedOn = (i: number) => (i === inField ? text : (picks.typed[i] ?? ''));
   /**
    * What question `i` answers now: the text typed for it, or its picked options, whichever the owner used last. The other
@@ -149,8 +146,8 @@ export function usePicks({
   const pickOf = (i: number): QuestionPick => {
     const typed = typedOn(i);
     const takesText = answering?.kind === 'plan' || !!questions[i]?.custom;
-    const counts = takesText && !!typed.trim() && picks.own[i] !== false;
-    return { choices: counts ? NO_CHOICES : (picks.choices[i] ?? NO_CHOICES), typed: counts ? typed : '' };
+    const counts = takesText && !!typed.trim() && (presses || picks.own[i] !== false);
+    return { choices: counts || presses ? NO_CHOICES : (picks.choices[i] ?? NO_CHOICES), typed: counts ? typed : '' };
   };
   const field = pickOf(0);
   return {

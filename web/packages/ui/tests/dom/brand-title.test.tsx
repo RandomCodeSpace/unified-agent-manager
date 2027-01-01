@@ -58,7 +58,7 @@ describe('the tab title', () => {
     await screen.findByRole('navigation', { name: 'Settings pages' });
     await closeSettings(user);
     await waitFor(() => expect(document.title).toBe('(9) UAM · 4 working'));
-    await user.click(await screen.findByRole('button', { name: 'Next routines' }));
+    await user.click(await screen.findByRole('button', { name: 'All routines' }));
     await waitFor(() => expect(document.title).toBe('(9) UAM · 4 working - Routines'));
   });
 });

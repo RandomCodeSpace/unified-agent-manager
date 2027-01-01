@@ -76,6 +76,7 @@ func (m *Manager) Start(ctx context.Context) error {
 	maps.Copy(m.projects, projects)
 	m.loadSettingsLocked(&cfg)
 	cut := m.loadThreadsLocked(threads)
+	m.loadThreadGroupsLocked()
 	resume := m.lineUpResumesLocked(cut.resume)
 	m.safeLoadedChildrenLocked()
 	for _, f := range cfg.WebForks {
@@ -114,6 +115,8 @@ func (m *Manager) Start(ctx context.Context) error {
 	}
 	m.pickUpLoaded(cut.interrupted, loaded)
 	m.startLoops(usage, cliNames)
+	m.startListUsage(loaded)
+	m.startListDiffs(loaded)
 	if err := m.flush(); err != nil {
 		log.Warn("persist interrupted web sessions failed", "error", err)
 		m.wg.Add(1)

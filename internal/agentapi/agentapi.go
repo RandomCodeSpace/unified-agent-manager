@@ -481,6 +481,12 @@ const (
 	CostVeryHigh = "very_high"
 )
 
+// ListUsageReader reads a bounded local accounting snapshot for the thread
+// list. It never opens a session. Missing counters are nil.
+type ListUsageReader interface {
+	ReadListUsage(conversationID string) (*Usage, []ModelUsage)
+}
+
 // HistoryReader is implemented by a provider that can read a conversation's
 // recorded transcript without opening it: nothing is sent, no other client is
 // shut out, and the provider's record does not change. ctx bounds the read.
@@ -753,8 +759,11 @@ type ToolUse struct {
 // host then answers or holds; Deny wins over it.
 type ToolVerdict struct {
 	Context, Deny string
-	Args          map[string]any
-	Ask           bool
+	// QuietContext reaches the model without a notice when the conversation
+	// already shows it, as for a subagent's report.
+	QuietContext string
+	Args         map[string]any
+	Ask          bool
 	// AskReason says, to the owner on the request and to the agent on a
 	// refusal, why Ask raised it.
 	AskReason string
@@ -960,6 +969,13 @@ func (c HostToolCall) ReportProgress(message string) {
 		c.Progress(message)
 	}
 }
+
+// The provider replays successful calls of this tool as messages to the
+// main agent. Keep its recorded name and message bound in sync with the host.
+const (
+	SubagentReportTool     = "uam_report"
+	MaxSubagentReportBytes = 2 << 10
+)
 
 // HostToolResult is what a host tool call returns. CallTool returns
 // promptly and stops when its context ends: the call was cancelled or the
@@ -1576,6 +1592,9 @@ type Item struct {
 	// SubagentEnd marks the notice that a background subagent ended, where
 	// the agent that started it took the news; Text is its last message.
 	SubagentEnd *SubagentEnd `json:"subagent_end,omitempty"`
+	// SubagentMessage identifies the sender of a report in the main timeline
+	// or of a message in a subagent's transcript. Text is the message.
+	SubagentMessage *SubagentMessage `json:"subagent_message,omitempty"`
 	// KeptCache marks the notice that uam kept the main agent's prompt cache
 	// active while its subagents worked.
 	KeptCache bool `json:"kept_cache,omitempty"`
@@ -1607,6 +1626,13 @@ type Item struct {
 	// Clipped is set when a text of the item was shortened to bound memory.
 	// A HistoryPager reads the item whole.
 	Clipped bool `json:"-"`
+}
+
+// SubagentMessage names the sender, independent of the item's recipient
+// (AgentID). A thread's main agent is identified by its provider conversation.
+type SubagentMessage struct {
+	ID     string `json:"id"`
+	Thread bool   `json:"thread,omitempty"`
 }
 
 // SubagentEnd names the subagent whose end an item tells. Name is what the
@@ -1917,10 +1943,36 @@ type SecretRequest struct {
 	// "sudo". Empty when UAM itself runs Command with the value.
 	Program string `json:"program,omitempty"`
 	// Name is the environment variable UAM gives Command the value in.
-	Name    string `json:"name,omitempty"`
-	Command string `json:"command"`
-	Cwd     string `json:"cwd,omitempty"`
-	Input   string `json:"input"`
+	Name string `json:"name,omitempty"`
+	// Credential says which one it is, as the same variable can take several:
+	// "npm @acme". The web service remembers a value by it.
+	Credential string `json:"credential,omitempty"`
+	Command    string `json:"command"`
+	Cwd        string `json:"cwd,omitempty"`
+	Input      string `json:"input"`
+	// Inexact is set when Command or Cwd is not the exact text of what runs,
+	// so that it cannot stand for the same command later.
+	Inexact bool `json:"inexact,omitempty"`
+	// Another is set when the agent says that the remembered value is not the
+	// right one: the owner gives another.
+	Another bool `json:"another,omitempty"`
+	// Saved is set by the web service while it remembers a value for this.
+	Saved *SavedSecret `json:"saved,omitempty"`
+}
+
+// SavedSecret is a value that the web service remembers, without the value.
+type SavedSecret struct {
+	ID    string    `json:"id"`
+	Until time.Time `json:"until"`
+	// UsedAt is when this command last got it: one that asks again soon can
+	// have refused it.
+	UsedAt time.Time `json:"used_at,omitzero"`
+}
+
+// KeepSecret asks the web service to remember the answer to a secret request.
+type KeepSecret struct {
+	// QuietMinutes is how long the same command gets the value without a question.
+	QuietMinutes int `json:"quiet_minutes,omitempty"`
 }
 
 // Option is one permission decision.
@@ -1977,6 +2029,10 @@ type Answer struct {
 	// Assisted marks an Auto answer that accepts the provider's assisted
 	// review of the request. It is internal too.
 	Assisted bool `json:"-"`
+	// Saved answers a secret request with the value the service remembers, and
+	// Keep has it remember the value.
+	Saved bool        `json:"saved,omitempty"`
+	Keep  *KeepSecret `json:"keep,omitempty"`
 	// Attachments are upload IDs of images that go with a question's answer,
 	// for a question whose Images allow them.
 	Attachments []string `json:"attachments,omitempty"`

@@ -158,7 +158,7 @@ test('a routine of a newer version is told once and stays saved unchanged', asyn
     await expect(notice).toHaveCount(0);
 
     // A save of anything else writes the routine back as it was.
-    const res = await own.context.request.patch(`${own.url}/api/settings`, { data: { thread_messages: true } });
+    const res = await own.context.request.patch(`${own.url}/api/settings`, { data: { thread_messages: false } });
     expect(res.ok()).toBe(true);
     expect(savedRoutines(config)).toEqual({ r9: newer('r9') });
   } finally {

@@ -1,5 +1,5 @@
 // What is not said between the owner and the agent, as data: what began a turn that the owner did not start, the ends of
-// subagents, messages of other Threads, and what UAM did. It stands only in the details of the turn (DESIGN.md turn end).
+// subagents, messages of other Threads, and what UAM did. Direct messages also stand in the conversation.
 import type { Item, SessionSummary, Subagent, TurnPeer, TurnTiming } from '../../api';
 import { clockTime } from '../clock.ts';
 import { subagentName } from '../subagents.ts';
@@ -157,7 +157,7 @@ export function isNews(
   carded: ReadonlySet<string>,
 ): boolean {
   if (item.kind === 'user') return item.id === began?.id || !!peers?.has(item.id);
-  if (item.kind !== 'notice') return false;
+  if (item.kind !== 'notice' || item.subagent_message) return false;
   if (item.subagent_end || item.kept_cache) return true;
   if (isUamNotice(item)) return !tellsFailedSetup(item, carded);
   if (item.plan || item.completion) return false;

@@ -1,6 +1,7 @@
-// What UAM and other agents tell in a conversation, and the prompts that began a turn, as steps of Nodaic.
-import type { StepEntry } from '@nodaic/chat/next';
-import type { ChildThread, Interaction, Item, Subagent } from '../api';
+// What UAM and other agents tell in a conversation, and the prompts that began a turn, as Nodaic entries.
+import type { OwnEntry, StepEntry } from '@nodaic/chat/next';
+import type { ChildThread, Interaction, Item, Subagent, TurnPeer } from '../api';
+import { subagentName } from '../lib/subagents.ts';
 import { endsOf, type ThreadArrival } from '../lib/transcript/arrivals.ts';
 import type { AskedQuestion } from '../lib/transcript/asked.ts';
 import type { Block, Parts } from '../lib/transcript/conversation.ts';
@@ -29,9 +30,43 @@ import {
   resumeWords,
 } from '../lib/transcript/notes.ts';
 import type { StepIcon } from '../lib/transcript/timeline.ts';
-import { firstLine } from '../lib/transcript/tools.ts';
+import { firstLine, peerText } from '../lib/transcript/tools.ts';
 import type { TurnEnding } from '../lib/transcript/turns.ts';
 import type { TurnView } from '../lib/transcript/views.ts';
+
+/** An incoming message has a sender. It has no owner actions or place on the owner's rail. */
+export interface IncomingEntry extends OwnEntry {
+  what: 'incoming';
+  sender: 'Thread' | 'Subagent';
+  /** The sender's stable id while it can still be opened. */
+  target?: string;
+  label: string;
+  text: string;
+  time: string;
+  status?: Item['steer_status'];
+}
+
+/** Thread questions, replies and steers come in a quoted envelope. Subagent conversations carry the sender separately. */
+export function incomingEntry(
+  item: Item,
+  body: string,
+  { sessions, sessionId }: { sessions: ThreadLookup; sessionId: string },
+  from: TurnPeer | NonNullable<Item['subagent_message']>,
+  agent?: Subagent,
+): IncomingEntry {
+  const { id, time, steer_status: status } = item;
+  const peer = 'from' in from;
+  const text = peer ? peerText(body) : body;
+  const sender = peer || from.thread ? 'Thread' : 'Subagent';
+  const name = peer
+    ? threadName(sessions, from.from, from.from_name)
+    : from.thread
+      ? threadName(sessions, sessionId, 'Thread')
+      : agent && subagentName(agent);
+  const target = peer ? sessions(from.from)?.id : from.thread ? sessionId : agent?.id;
+  const label = name && name !== sender ? `${sender} · ${name}` : sender;
+  return { kind: 'own', what: 'incoming', id, height: 96, sender, target, label, text, time, status };
+}
 
 /** The pictures that a line can have. The page gives one for each. */
 export type EntryIcon =

@@ -25,7 +25,7 @@ import { Textarea } from '../ui/textarea';
 import { Page, SettingRow, SwitchRow, TextRow, onCount } from './parts';
 import { useKept, useRows } from './save';
 
-const plain = (s: Settings) => [s.spec_kit, s.check_gate, s.thread_messages, s.routine_events, s.backups];
+const plain = (s: Settings) => [s.spec_kit, s.check_gate, s.thread_messages !== false, s.routine_events, s.backups];
 /** Where an agent acts without the owner's word, or with their rights. */
 const risky = (s: Settings) => [s.allow_all_launch, s.autopilot, s.merge_when_green, s.my_browser, s.my_computer];
 
@@ -195,9 +195,9 @@ export function FeaturesPage({ open }: Readonly<{ open: (page: string, setting?:
           id="thread-messages"
           icon={<MessagesIcon />}
           title="Thread messaging"
-          help="An agent can write to threads that have the same or fewer permissions, and read their answers."
-          more="The permissions are, from few to many: Safe, Assisted, Allow all. A conversation that is open now gets this when it opens again."
-          on={!!settings.thread_messages}
+          help="An agent can message a thread that it started or that you tag with @, in any project, and gets its reply. The other thread works with its own permissions, which can be more."
+          more="On by default. Turning this off blocks new messages at once. When you turn it back on, a conversation gets the tool the next time it opens."
+          on={settings.thread_messages !== false}
           patch={(thread_messages) => ({ thread_messages })}
         />
         <SwitchRow
@@ -235,8 +235,8 @@ export function FeaturesPage({ open }: Readonly<{ open: (page: string, setting?:
           id="allow-all-launch"
           icon={<PlusIcon />}
           title="Start threads without confirmation"
-          help="In Allow all, an agent starts the threads that it finds necessary, up to five at a time."
-          more="These are the threads you ask for, and those it finds necessary. Turn this off to review every launch. A thread with a budget always asks, and so does a turn that another thread started or joined. The same is true for the routines that an agent creates or starts. On by default."
+          help="In Allow all, an agent starts the threads that it finds necessary, as many as it needs."
+          more="These are the threads you ask for, and those it finds necessary. Turn this off to review every launch. A thread with a budget always asks. The same is true for the routines that an agent creates or starts. On by default."
           on={!!settings.allow_all_launch}
           patch={(allow_all_launch) => ({ allow_all_launch })}
         />

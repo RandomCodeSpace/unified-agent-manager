@@ -119,7 +119,7 @@ test.describe('on a phone', () => {
       });
     await settingsPage(page, 'Features').tap();
     await page.getByRole('switch', { name: 'My computer' }).scrollIntoViewIfNeeded();
-    expect(await top('Features')).toBeGreaterThan(200);
+    expect(await top('Features')).toBeGreaterThan(100);
     await page.getByRole('button', { name: 'All settings' }).tap();
     await settingsPage(page, 'Conversation').tap();
     await expect(page.getByRole('switch', { name: 'Suggest replies' })).toBeVisible();

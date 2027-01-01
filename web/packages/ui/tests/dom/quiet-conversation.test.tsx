@@ -375,10 +375,11 @@ test('the text that ended a turn stays when the provider goes on later, unless t
   expect(texts()).toEqual(both.slice(0, 2));
 });
 
-test('a question of another thread and its answer are only in the details, and count as one thread', () => {
+test('a question of another thread is inline, its answer is in the details, and they count as one thread', () => {
   const asked = [user('q', 100, '[uam] A message.\n\n> Which port?'), said('answer', 108, 'Port 8080.')];
   const timing = turn('q', 100, 118, peer('t-docs', 'Write the preview docs'));
   const { redraw } = show(asked, [timing]);
+  expect(screen.getByRole('article', { name: 'Thread · Write the preview docs' }).textContent).toContain('Which port?');
   expect(texts()).toEqual([]);
   expect(lines()).toEqual(['Answered Write the preview docs 18s']);
   // The button's name has all of it.
@@ -613,8 +614,10 @@ test.each([
   expect(found()!.turn).toBe(message);
 });
 
-/** The step that a jump went to: what it says and holds, and the message of its turn. */
+/** The message or step that a jump went to, and the message of its turn. */
 function found() {
+  const message = document.querySelector<HTMLElement>('.nd-talk-own[data-nd-flash]');
+  if (message) return { words: message.textContent, turn: message.dataset.id };
   const step = document.querySelector<HTMLElement>('.nd-talk-step[data-nd-flash]');
   return step && { words: `${step.textContent} ${contentOf(step)?.textContent}`, turn: turnOf(step) };
 }
@@ -697,9 +700,9 @@ async function pick(words: string) {
   });
   await user.click(hit);
   return waitFor(() => {
-    // What it holds is drawn a moment after the step.
-    expect(contentOf(document.querySelector('.nd-talk-step[data-nd-flash]')!)).toBeTruthy();
-    return found()!;
+    const hit = found();
+    expect(hit?.words).toContain(words);
+    return hit!;
   });
 }
 
@@ -710,7 +713,7 @@ test('a search hit in the details opens them, also when a visible text of the tu
   expect(step.turn).toBe('u1');
 });
 
-test("a search hit in another thread's question opens all of its text", async () => {
+test("a search hit in another thread's question goes to the inline message", async () => {
   const step = await pick('Which port does the API');
   expect(step.turn).toBe('u2');
   expect(step.words).toContain('I write it into');

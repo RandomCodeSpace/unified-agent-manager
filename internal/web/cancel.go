@@ -65,7 +65,8 @@ func (m *Manager) Cancel(id string) (SessionSummary, error) {
 
 // cancelBecause is Cancel by uam itself: by is the stop reason it reports,
 // and reason says why, as the cancelled Task's detail. An empty reason is
-// the owner's Stop.
+// the owner's Stop. That Stop and the one of another Thread's agent reach the
+// Threads that the Thread started, too. Only the owner's holds them after it.
 //
 // Stop waits at most stopOpWait for another operation on the Thread, then
 // goes on without it, so an operation stuck in the provider (a send, a
@@ -92,12 +93,12 @@ func (m *Manager) cancelBecause(id, by, reason string) (_ SessionSummary, err er
 	}
 	tree := &stopBranch{session: root}
 	stoppedRetry := false
-	if by == stopOwner {
-		tree = m.ownerStopTreeLocked(root)
+	if by == stopOwner || by == stopThread {
+		tree = m.stopTreeLocked(root, by)
 		if root.retry.pending != nil {
 			before := m.summaryLocked(root)
 			root.retry.cancelLocked(false)
-			m.endPeerTurnLocked(root, peerStopped, whyOwnerStopped)
+			m.endPeerTurnLocked(root, peerStopped, whyStopped(by))
 			m.changedLocked(root, before)
 			stoppedRetry = true
 		}
@@ -113,14 +114,16 @@ func (m *Manager) cancelBecause(id, by, reason string) (_ SessionSummary, err er
 	return m.Summary(id)
 }
 
-// stopBranch holds the work found at the time of the owner's Stop.
+// stopBranch holds the work found at the time of a Stop.
 type stopBranch struct {
 	session  *webSession
 	opening  bool
 	children []*stopBranch
 }
 
-func (m *Manager) ownerStopTreeLocked(root *webSession) *stopBranch {
+// stopTreeLocked is root with the started Threads that the Stop by by reaches.
+// The caller holds mu.
+func (m *Manager) stopTreeLocked(root *webSession, by string) *stopBranch {
 	children := make(map[string][]*webSession)
 	for _, s := range m.sessions {
 		if s.origin.spawnedBy != "" {
@@ -141,7 +144,9 @@ func (m *Manager) ownerStopTreeLocked(root *webSession) *stopBranch {
 		seen[s.id] = true
 		branch := &stopBranch{session: s}
 		for _, spawn := range pending[s.id] {
-			spawn.stopped = true
+			if spawn.stoppedBy == "" || by == stopOwner {
+				spawn.stoppedBy = by
+			}
 			branch.opening = true
 		}
 		for _, child := range children[s.id] {

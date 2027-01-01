@@ -108,6 +108,7 @@ const LEFT_OUT: Partial<Settings> = {
   suggest_replies: true,
   suggest_settle: true,
   failure_retry: true,
+  thread_messages: true,
   resume_turns: 'allow_all',
   branch_prefix: DEFAULT_BRANCH_PREFIX,
 };

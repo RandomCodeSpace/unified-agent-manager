@@ -55,7 +55,7 @@ test.each<[string, Partial<SessionSummary>, string | undefined, string | undefin
 test('before the first message the empty message box says that @ adds a file; later it does not repeat it', async () => {
   const { user } = renderApp('#new=p1');
   await screen.findByRole('textbox', { name: 'Message' });
-  expect(composer().placeholder).toBe('Message… Type @ to add a file.');
+  expect(composer().placeholder).toBe('Message… Type @ to add a file or a thread.');
   await user.click(within(await screen.findByRole('navigation', { name: 'Threads' })).getByText('Bump dependencies'));
   await screen.findByRole('region', { name: 'Conversation' });
   expect(composer().placeholder).toBe('Message…');

@@ -35,27 +35,6 @@ func TestHostToolCallsOfAnotherThreadAreRefused(t *testing.T) {
 	}
 }
 
-// The stored records refuse a Thread past its creator's cap of active ones,
-// naming both; settled and archived records do not count.
-func TestSpawnRoomRefusesPastTheCap(t *testing.T) {
-	t.Parallel()
-	cfg := &store.Config{Sessions: map[string]store.SessionRecord{
-		"settled":  {Web: &store.WebState{SpawnedBy: "parent", Stage: StageSettled}},
-		"archived": {Web: &store.WebState{SpawnedBy: "parent", Stage: StageArchived}},
-	}}
-	rec := store.SessionRecord{Web: &store.WebState{SpawnedBy: "parent"}}
-	for i := range maxSpawns {
-		if err := spawnRoom(cfg, rec); err != nil {
-			t.Fatalf("spawn %d refused: %v", i, err)
-		}
-		cfg.Sessions[fmt.Sprint(i)] = rec
-	}
-	want := fmt.Sprintf("thread parent already has %d active threads it started", maxSpawns)
-	if err := spawnRoom(cfg, rec); err == nil || err.Error() != want {
-		t.Fatalf("past the cap = %v", err)
-	}
-}
-
 // spawnCall calls uam_create_task from conv's Task as an adapter would, and
 // starts the Thread on the owner's launch card when one shows.
 func spawnCall(t *testing.T, m *Manager, conv *agenttest.Conversation, call agentapi.HostToolCall) agentapi.HostToolResult {
@@ -120,7 +99,7 @@ func toolNames(tools []agentapi.HostTool) []string {
 }
 
 // plainTaskTools are the tools of a Task that may create Tasks.
-var plainTaskTools = []string{createTaskToolName, addProjectToolName, approvalTool.Name, secretTool.Name, browser.ToolName, charts.ToolName, publishToolName, uamToolName}
+var plainTaskTools = []string{createTaskToolName, addProjectToolName, approvalTool.Name, secretTool.Name, sendToolName, browser.ToolName, charts.ToolName, publishToolName, reportToolName, uamToolName}
 
 // startedTask is the Task ID a uam_create_task result names.
 var startedTask = regexp.MustCompile(`^Started thread ([0-9a-f-]{36})\b`)
@@ -198,7 +177,6 @@ func TestCreateTaskDescriptionRoutesDelegationToSubagents(t *testing.T) {
 	d := createTaskTool.Description
 	for _, want := range []string{
 		"UAM handles required confirmations. Do not ask again with ask_user.",
-		"You can start a new thread only while fewer than 5 threads you started are active; settling or archiving one frees its place.",
 		"Use this when the owner explicitly requests a new thread, or in Allow all when you decide that work needs its own conversation.",
 		"To delegate, split or parallelize work, or when the owner says agents or subagents, use the task tool instead: subagents run inside this thread.",
 		"Delegate, parallel and agents never mean a new thread.",
@@ -238,7 +216,7 @@ func TestCreateTaskStartsATaskInAnExistingProject(t *testing.T) {
 	if sends := child.Sends(); !slices.Equal(sends, []string{"fix the build\n\tthen test"}) {
 		t.Fatalf("first messages = %q", sends)
 	}
-	if req := child.Request(); !slices.Equal(toolNames(req.Tools), plainTaskTools[1:]) || req.CallTool == nil {
+	if req := child.Request(); !slices.Equal(toolNames(req.Tools), plainTaskTools) || req.CallTool == nil {
 		t.Fatalf("a created task has tools: %q", toolNames(req.Tools))
 	}
 	child.EmitTurn(agentapi.TurnCompleted, "")
@@ -482,117 +460,39 @@ func TestCreateTaskInNoProjectRefusesAWorktree(t *testing.T) {
 	spawnRefused(t, ts.m, ts.prov, conv, fmt.Sprintf(`{"project":%q,"prompt":"p","worktree":true}`, scratchOf(t, ts.m).ID), "a thread in No Project cannot have a worktree")
 }
 
-// The cap counts again once the owner answered: Threads may have started
-// while the card waited.
-func TestCreateTaskCapReachedWhileTheCardWaits(t *testing.T) {
-	t.Parallel()
-	prov := agenttest.NewProvider("fake", allCaps)
-	m := startManager(t, openTestStore(t), prov)
-	caller, conv := createSession(t, m, prov)
-	namedProject(t, m, "Target")
-	opens := len(prov.Opens())
-	done := make(chan agentapi.HostToolResult, 1)
-	go func() {
-		res, _ := conv.CallTool(t.Context(), agentapi.HostToolCall{Name: createTaskToolName, CallID: "late", Arguments: json.RawMessage(`{"project":"Target","prompt":"p"}`)})
-		done <- res
-	}()
-	var card string
-	waitUntil(t, "launch card", func() bool {
-		m.mu.Lock()
-		defer m.mu.Unlock()
-		for _, ix := range m.sessions[caller.ID].asks.all {
-			if ix.ToolCallID == "late" && ix.State == agentapi.InteractionPending {
-				card = ix.ID
-			}
-		}
-		return card != ""
-	})
-	m.mu.Lock()
-	m.spawns = map[string]*pendingSpawn{}
-	for range maxSpawns {
-		m.spawns[mustUUID(t)] = &pendingSpawn{creator: caller.ID}
-	}
-	m.mu.Unlock()
-	_, err := m.Answer(caller.ID, card, agentapi.Answer{Answers: [][]string{{launchStart}}})
-	noErr(t, err)
-	if res := <-done; !res.Failed || !strings.Contains(res.Text, "already has 5 active threads it started") {
-		t.Fatalf("past the cap = %+v", res)
-	}
-	m.mu.Lock()
-	n := len(m.spawns)
-	m.mu.Unlock()
-	if n != maxSpawns || len(prov.Opens()) != opens {
-		t.Fatalf("a refused launch took a place (%d) or opened a conversation", n)
-	}
-}
-
-// A Task has at most maxSpawns active Tasks it started, counted over the
-// stored records: a call past it is refused with no launch card, settling,
-// archiving or deleting one frees its place, and the count survives a
-// restart.
-func TestCreateTaskCap(t *testing.T) {
+// A Thread starts as many Threads as its work needs, and so does one that it
+// started: all of them are in the group of the first.
+func TestStartedThreadsStartThreadsInOneGroup(t *testing.T) {
 	t.Parallel()
 	prov := agenttest.NewProvider("fake", allCaps)
 	st := openTestStore(t)
 	m := startManager(t, st, prov)
-	caller, conv := createSession(t, m, prov)
+	root, conv := createTask(t, m, prov, "yolo")
 	namedProject(t, m, "Target")
-	const full = "already has 5 active threads it started"
-	refusedUnasked := func(callID string) {
-		t.Helper()
-		res, card := launchAnswered(t, m, conv, agentapi.HostToolCall{CallID: callID, Arguments: json.RawMessage(`{"project":"Target","prompt":"p"}`)}, launchStart)
-		if !res.Failed || !strings.Contains(res.Text, full) || !strings.Contains(res.Text, "an agent can start a new thread only while fewer than 5 it started are active; settle or archive one") || card.ID != "" {
-			t.Fatalf("past the cap = %+v, card %+v", res, card)
+	const args = `{"project":"Target","prompt":"p"}`
+	started := map[string]string{} // by a Thread, the one that started it
+	from, parent := conv, root.ID
+	for i := range 3 {
+		var child SessionSummary
+		var next *agenttest.Conversation
+		for j := range 7 {
+			child, next = spawnOK(t, m, prov, from, fmt.Sprintf("call-%d-%d", i, j), args)
+			started[child.ID] = parent
 		}
+		from, parent = next, child.ID
 	}
-	first, firstConv := spawnOK(t, m, prov, conv, "call-0", `{"project":"Target","prompt":"p"}`)
-	var convs []*agenttest.Conversation
-	for i := 1; i < maxSpawns; i++ {
-		sum, child := spawnOK(t, m, prov, conv, fmt.Sprintf("call-%d", i), `{"project":"Target","prompt":"p"}`)
-		if sum.SpawnedBy != caller.ID {
-			t.Fatalf("call %d = %+v", i, sum)
-		}
-		convs = append(convs, child)
-	}
-	if first.SpawnedBy != caller.ID {
-		t.Fatalf("first created task = %+v", first)
-	}
-	refusedUnasked("full-1")
-
-	firstConv.EmitTurn(agentapi.TurnCompleted, "")
-	if _, err := m.Settle(first.ID); err != nil {
-		t.Fatal(err)
-	}
-	if res := spawnCall(t, m, conv, agentapi.HostToolCall{CallID: "after-settle", Arguments: json.RawMessage(`{"project":"Target","prompt":"p"}`)}); res.Failed || !strings.Contains(res.Text, "You can start 0 more.") {
-		t.Fatalf("after a settle = %+v", res)
-	}
-	refusedUnasked("full-2")
-	convs[0].EmitTurn(agentapi.TurnCompleted, "")
-	if _, err := m.Archive(convs[0].Request().SessionID); err != nil {
-		t.Fatal(err)
-	}
-	spawnOK(t, m, prov, conv, "after-archive", `{"project":"Target","prompt":"p"}`)
-	refusedUnasked("full-3")
-
 	noErr(t, m.Shutdown(context.Background()))
 	m = startManager(t, st, prov)
-	if sum, err := m.Summary(first.ID); err != nil || sum.SpawnedBy != caller.ID {
-		t.Fatalf("after a restart: %+v, %v", sum, err)
+	for id, by := range started {
+		if sum := mustSummary(t, m, id); sum.SpawnedBy != by || sum.ThreadGroup.ID != root.ID || sum.Mode != "yolo" {
+			t.Fatalf("%s = %+v, want it started by %s in the group %s", id, sum, by, root.ID)
+		}
 	}
-	if _, err := m.Commands(context.Background(), caller.ID); err != nil {
-		t.Fatal(err)
-	}
-	conv = prov.Last()
-	if conv.Request().SessionID != caller.ID || !slices.Equal(toolNames(conv.Request().Tools), plainTaskTools) {
-		t.Fatalf("reopened caller = %+v", conv.Request())
-	}
-	spawnRefused(t, m, prov, conv, `{"project":"Target","prompt":"p"}`, full)
-	// In Allow all, a refused launch must not create its missing Project.
-	setSession(m, caller.ID, func(s *webSession) { s.mode = store.ModeYolo })
-	dir := filepath.Join(t.TempDir(), "past-cap")
-	spawnRefused(t, m, prov, conv, fmt.Sprintf(`{"path":%q,"prompt":"p"}`, dir), full)
-	if _, err := os.Stat(dir); !os.IsNotExist(err) {
-		t.Fatalf("launch past the cap created a folder: %v", err)
+	// A reopened Thread has the tool, also one that another Thread started.
+	_, err := m.Commands(context.Background(), parent)
+	noErr(t, err)
+	if req := prov.Last().Request(); req.SessionID != parent || !slices.Equal(toolNames(req.Tools), plainTaskTools) {
+		t.Fatalf("reopened = %q, tools %q", req.SessionID, toolNames(req.Tools))
 	}
 }
 
@@ -678,8 +578,7 @@ func TestCreateTaskRejectIsNotARequestForSubagents(t *testing.T) {
 }
 
 // In Allow all one owner message starts several Threads, whatever its words:
-// no call shows a card, and the cap on active ones still ends the row. With
-// the setting off, or in another mode, each one shows its card.
+// no call shows a card. With the setting off, or in another mode, each one shows its card.
 func TestCreateTaskAllowAllStartsSeveralThreads(t *testing.T) {
 	m, prov, _ := newTestManager(t)
 	caller, conv := createTask(t, m, prov, "yolo")
@@ -688,15 +587,11 @@ func TestCreateTaskAllowAllStartsSeveralThreads(t *testing.T) {
 	mustSubmit(t, m, caller.ID, "Get these four parts done", mustUUID(t), ModeSend, SubmissionAccepted)
 	conv.EmitTurn(agentapi.TurnWorking, "")
 	mustSubmit(t, m, caller.ID, "The last one is small", mustUUID(t), ModeSteer, SubmissionAccepted)
-	for i := range maxSpawns {
+	for i := range 7 {
 		res, card := launchAnswered(t, m, conv, agentapi.HostToolCall{CallID: fmt.Sprintf("call-%d", i), Arguments: args}, "")
 		if res.Failed || card.ID != "" {
 			t.Fatalf("Thread %d: card %q, result %+v", i+1, card.ID, res)
 		}
-	}
-	res, card := launchAnswered(t, m, conv, agentapi.HostToolCall{CallID: "past", Arguments: args}, launchStart)
-	if !res.Failed || !strings.Contains(res.Text, "already has 5 active threads it started") || card.ID != "" {
-		t.Fatalf("past the cap: card %q, result %+v", card.ID, res)
 	}
 	waitSpawns(t, m)
 	for _, sum := range m.List() {
@@ -793,7 +688,7 @@ func TestCreateTaskSpawnedBySurvivesARestart(t *testing.T) {
 		t.Fatalf("after a restart: %+v, %v", sum, err)
 	}
 	mustSubmit(t, m, child.ID, "again", mustUUID(t), ModeSend, SubmissionAccepted)
-	if req := prov.Last().Request(); req.SessionID != child.ID || !slices.Equal(toolNames(req.Tools), plainTaskTools[1:]) {
+	if req := prov.Last().Request(); req.SessionID != child.ID || !slices.Equal(toolNames(req.Tools), plainTaskTools) {
 		t.Fatalf("reopened created task = %+v", req)
 	}
 }
@@ -821,7 +716,7 @@ func TestCreateTaskReturnsAFailedCreate(t *testing.T) {
 		t.Fatalf("failed create = %+v", res)
 	}
 	m.mu.Lock()
-	n := m.spawnsLocked(caller.ID)
+	n := len(m.spawns)
 	m.mu.Unlock()
 	if len(m.List()) != 1 || n != 0 {
 		t.Fatalf("tasks %d, spawns %d", len(m.List()), n)
@@ -841,7 +736,7 @@ func TestCreateTaskStillOpening(t *testing.T) {
 	release := blockSpawnOpens(prov)
 	res := spawnCall(t, m, conv, agentapi.HostToolCall{CallID: "call-1", Arguments: json.RawMessage(fmt.Sprintf(`{"project":%q,"prompt":"later"}`, caller.ProjectID))})
 	match := startedTask.FindStringSubmatch(res.Text)
-	if res.Failed || match == nil || !strings.Contains(res.Text, "It is still opening") || !strings.Contains(res.Text, "You can start 4 more.") {
+	if res.Failed || match == nil || !strings.Contains(res.Text, "It is still opening") {
 		t.Fatalf("slow create = %+v", res)
 	}
 	release <- nil
@@ -1477,7 +1372,10 @@ func TestChildNotesKeepEndNotes(t *testing.T) {
 	ends := func() int { return count(endChildNote) }
 	has := func(key string) bool { return count(func(n store.WebChildNote) bool { return n.Key == key }) == 1 }
 
-	others := []*webSession{child("b"), child("c"), child("d"), child("e")}
+	others := []*webSession{child("b")}
+	for i := range maxChildThreads - 2 {
+		others = append(others, child(fmt.Sprintf("c%d", i)))
+	}
 	for _, c := range others {
 		m.childEndLocked(c, working, done)
 	}
@@ -1486,7 +1384,7 @@ func TestChildNotesKeepEndNotes(t *testing.T) {
 		answer(a, ask(a, fmt.Sprintf("q%d", i)), agentapi.Answer{Answers: [][]string{{fmt.Sprintf("yes %d", i)}}})
 	}
 	// Every answer is a line of the one note; the answered questions wait no more.
-	if count(func(n store.WebChildNote) bool { return n.Thread == "a" }) != 1 || !has("a/answers") || ends() != 4 {
+	if count(func(n store.WebChildNote) bool { return n.Thread == "a" }) != 1 || !has("a/answers") || ends() != maxChildThreads-1 {
 		t.Fatalf("after 20 answers: %+v", parent.family.childNotes)
 	}
 	answers := parent.family.childNotes[len(parent.family.childNotes)-1]
@@ -1503,19 +1401,19 @@ func TestChildNotesKeepEndNotes(t *testing.T) {
 	m.childEndLocked(a, working, done)
 	m.childEndLocked(a, working, SessionSummary{State: StateCancelled, StopReason: stopOwner})
 	i := slices.IndexFunc(parent.family.childNotes, func(n store.WebChildNote) bool { return n.Key == "a/end" })
-	if ends() != 5 || i < 0 || parent.family.childNotes[i].Wake || parent.family.childNotes[i].End != "owner" ||
+	if ends() != maxChildThreads || i < 0 || parent.family.childNotes[i].Wake || parent.family.childNotes[i].End != "owner" ||
 		!strings.HasSuffix(parent.family.childNotes[i].Text, "stopped by the owner.") {
 		t.Fatalf("end notes %d, replaced note %+v", ends(), parent.family.childNotes)
 	}
 
-	// Five Threads with all three notes are within the bound.
+	// The Threads with a card, with all three notes each, are within the bound.
 	for _, c := range others {
 		answer(c, ask(c, "q1"), agentapi.Answer{Answers: [][]string{{"yes"}}})
 		ask(c, "q2")
 		ask(c, "q3")
 	}
 	ask(a, "q20")
-	if len(parent.family.childNotes) != maxChildNotes || ends() != 5 || !has("b/ask") || !has("b/answers") || !has("a/ask") || !has("a/answers") {
+	if len(parent.family.childNotes) != maxChildNotes || ends() != maxChildThreads || !has("b/ask") || !has("b/answers") || !has("a/ask") || !has("a/answers") {
 		t.Fatalf("full: %d notes, %d end notes: %+v", len(parent.family.childNotes), ends(), parent.family.childNotes)
 	}
 	if i := slices.IndexFunc(parent.family.childNotes, func(n store.WebChildNote) bool { return n.Key == "b/ask" }); !strings.Contains(parent.family.childNotes[i].Text, `"Q q3"`) {
@@ -1528,13 +1426,13 @@ func TestChildNotesKeepEndNotes(t *testing.T) {
 		more++
 		m.childEndLocked(child(fmt.Sprintf("x%d", more)), working, done)
 	}
-	for range 5 {
+	for range maxChildThreads {
 		end()
 	}
-	if len(parent.family.childNotes) != maxChildNotes || ends() != 10 || count(func(n store.WebChildNote) bool { return strings.HasSuffix(n.Key, "/ask") }) != 0 || !has("a/answers") {
+	if len(parent.family.childNotes) != maxChildNotes || ends() != 2*maxChildThreads || count(func(n store.WebChildNote) bool { return strings.HasSuffix(n.Key, "/ask") }) != 0 || !has("a/answers") {
 		t.Fatalf("waiting notes go first: %+v", parent.family.childNotes)
 	}
-	for range 5 {
+	for range maxChildThreads {
 		end()
 	}
 	if len(parent.family.childNotes) != maxChildNotes || ends() != maxChildNotes || !has("a/end") {
@@ -1821,11 +1719,11 @@ func TestChildCardFollowsTheOwnersSends(t *testing.T) {
 	}
 }
 
-// In Allow all a turn that another Thread started or joined keeps its card:
-// its words are not the owner's. A reply to the message does not end that,
-// nor does a restart; the owner's next turn does.
-func TestCreateTaskCardStaysInATurnOfAnotherThread(t *testing.T) {
-	m, prov, st, a, ca, b, cb := twoThreads(t)
+// In Allow all a Thread does what another Thread asks without the owner: a turn
+// that a message started, or that one joined, starts Threads without a card.
+// With "Start threads without confirmation" off, each one shows its card.
+func TestCreateTaskShowsNoCardInATurnOfAnotherThread(t *testing.T) {
+	m, _, _, a, ca, b, cb := twoThreads(t)
 	for _, id := range []string{a.ID, b.ID} {
 		_, err := m.SetMode(id, "yolo")
 		noErr(t, err)
@@ -1840,56 +1738,30 @@ func TestCreateTaskCardStaysInATurnOfAnotherThread(t *testing.T) {
 		}
 		waitSpawns(t, m)
 	}
-	ownerTurn := func(text string) {
-		t.Helper()
-		mustSubmit(t, m, a.ID, text, mustUUID(t), ModeSend, SubmissionAccepted)
-		ca.EmitTurn(agentapi.TurnWorking, "")
-	}
-	ownerTurn("make the first Thread")
-	launch("the owner's turn", false)
-	ca.EmitTurn(agentapi.TurnCompleted, "")
-
 	sendTo(t, cb, "m1", a.ID, "start a Thread for me")
-	waitSends(t, ca, 2)
+	if got := waitSends(t, ca, 1)[0]; !strings.Contains(got, "do not ask the owner to approve it") {
+		t.Fatalf("message = %q", got)
+	}
 	ca.EmitTurn(agentapi.TurnWorking, "")
-	launch("a turn a message started", true)
+	launch("a turn a message started", false)
+	_, err := m.UpdateSettings(SettingsPatch{AllowAllLaunch: new(false)})
+	noErr(t, err)
+	launch("the switch is off", true)
+	_, err = m.UpdateSettings(SettingsPatch{AllowAllLaunch: new(true)})
+	noErr(t, err)
 	ca.EmitTurn(agentapi.TurnCompleted, "")
 
-	ownerTurn("make the next one")
-	launch("the owner's next turn", false)
+	mustSubmit(t, m, a.ID, "make the next one", mustUUID(t), ModeSend, SubmissionAccepted)
+	ca.EmitTurn(agentapi.TurnWorking, "")
 	cb.EmitTurn(agentapi.TurnWorking, "")
 	sendTo(t, cb, "m2", a.ID, "and one for me")
 	waitUntil(t, "the steer", func() bool { return len(ca.Steers()) == 1 })
-	launch("the owner's turn a message joined", true)
-	msg := outboxOf(m, b.ID)
-	if res := ca.Request().CallTool(t.Context(), agentapi.HostToolCall{TaskID: a.ID, Name: sendToolName, CallID: "reply", Arguments: json.RawMessage(fmt.Sprintf(`{"id":%q,"message":"no","reply_to":%q}`, b.ID, msg[len(msg)-1].ID))}); res.Failed {
-		t.Fatalf("reply = %+v", res)
-	}
-	launch("after the reply to it", true)
-
-	// A stop and a start in that turn.
-	noErr(t, m.Shutdown(context.Background()))
-	m = startManager(t, st, prov)
-	setSession(m, a.ID, func(s *webSession) {
-		if !s.peers.led {
-			t.Error("a restart forgot whose turn it was")
-		}
-	})
-	// uam continues the turn by itself, and it is still not the owner's.
-	before := ca
-	waitUntil(t, "the continuation", func() bool {
-		ca = taskConv(t, prov, a.ID)
-		return ca != before && len(ca.Sends()) == 1
-	})
-	ca.EmitTurn(agentapi.TurnWorking, "")
-	launch("the turn uam continued", true)
-	ca.EmitTurn(agentapi.TurnCompleted, "")
-	ownerTurn("make another")
-	launch("the owner's turn after a restart", false)
+	launch("the owner's turn a message joined", false)
 }
 
-// The turn uam starts with a started Thread's result is that Thread's too.
-func TestCreateTaskCardStaysInAWakeTurn(t *testing.T) {
+// In the turn uam starts with a started Thread's result, the agent goes on
+// without the owner too.
+func TestCreateTaskShowsNoCardInAWakeTurn(t *testing.T) {
 	m, prov, _ := newTestManager(t)
 	caller, conv := createTask(t, m, prov, "yolo")
 	args := json.RawMessage(fmt.Sprintf(`{"project":%q,"prompt":"work","wake":true}`, caller.ProjectID))
@@ -1904,8 +1776,8 @@ func TestCreateTaskCardStaysInAWakeTurn(t *testing.T) {
 	taskConv(t, prov, startedTask.FindStringSubmatch(res.Text)[1]).EmitTurn(agentapi.TurnCompleted, "")
 	waitSends(t, conv, 2)
 	conv.EmitTurn(agentapi.TurnWorking, "")
-	if _, card := launchAnswered(t, m, conv, agentapi.HostToolCall{CallID: "second", Arguments: args}, launchSubagents); card.ID == "" {
-		t.Fatal("the turn a started Thread woke has no card")
+	if _, card := launchAnswered(t, m, conv, agentapi.HostToolCall{CallID: "second", Arguments: args}, launchSubagents); card.ID != "" {
+		t.Fatal("the turn a started Thread woke has a card")
 	}
 }
 
@@ -1968,45 +1840,10 @@ func TestCreateTaskChecksAgainAfterABackup(t *testing.T) {
 	}
 }
 
-// Past the cap nothing is made: of six calls at the same time, each for a
-// folder that is not there yet, five make theirs.
-func TestCreateTaskPastTheCapMakesNoProject(t *testing.T) {
-	m, prov, _ := newTestManager(t)
-	_, conv := createTask(t, m, prov, "yolo")
-	root := t.TempDir()
-	before := len(m.Projects())
-	results := make(chan agentapi.HostToolResult, maxSpawns+1)
-	for i := range maxSpawns + 1 {
-		go func() {
-			res, err := conv.CallTool(context.Background(), agentapi.HostToolCall{Name: createTaskToolName, CallID: fmt.Sprintf("call-%d", i),
-				Arguments: json.RawMessage(fmt.Sprintf(`{"path":%q,"prompt":"set up"}`, filepath.Join(root, fmt.Sprintf("p%d", i))))})
-			if err != nil {
-				res = agentapi.HostToolResult{Text: err.Error(), Failed: true}
-			}
-			results <- res
-		}()
-	}
-	failed := 0
-	for range maxSpawns + 1 {
-		if res := <-results; res.Failed {
-			failed++
-			if !strings.Contains(res.Text, "already has 5 active threads it started") {
-				t.Fatalf("refusal = %+v", res)
-			}
-		}
-	}
-	waitSpawns(t, m)
-	made, err := os.ReadDir(root)
-	noErr(t, err)
-	if failed != 1 || len(made) != maxSpawns || len(m.Projects())-before != maxSpawns {
-		t.Fatalf("%d refused, %d folders, %d projects", failed, len(made), len(m.Projects())-before)
-	}
-}
-
 // A Project that cannot be added gives its place back.
 func TestCreateTaskGivesItsPlaceBack(t *testing.T) {
 	m, prov, _ := newTestManager(t)
-	caller, conv := createTask(t, m, prov, "yolo")
+	_, conv := createTask(t, m, prov, "yolo")
 	root := t.TempDir()
 	noErr(t, os.Chmod(root, 0o500))
 	t.Cleanup(func() { _ = os.Chmod(root, 0o700) })
@@ -2015,7 +1852,7 @@ func TestCreateTaskGivesItsPlaceBack(t *testing.T) {
 	}
 	res, _ := launchAnswered(t, m, conv, agentapi.HostToolCall{CallID: "blocked", Arguments: json.RawMessage(fmt.Sprintf(`{"path":%q,"prompt":"set up"}`, filepath.Join(root, "new")))}, "")
 	m.mu.Lock()
-	n := m.spawnsLocked(caller.ID)
+	n := len(m.spawns)
 	m.mu.Unlock()
 	if !res.Failed || n != 0 {
 		t.Fatalf("%d places taken after %+v", n, res)

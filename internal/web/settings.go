@@ -61,6 +61,7 @@ type SettingsPatch struct {
 	SettleCheckMinutes  **int `json:"settle_check_minutes"`
 	BrowserPort         **int `json:"browser_port"`
 	ThreadLimit         *int  `json:"thread_limit"`
+	ThreadMessages      *bool `json:"thread_messages"`
 	FailureRetry        *bool `json:"failure_retry"`
 	// SpecKitConstitution and SpecKitExtensions are the company's settings of
 	// Spec Kit (speckit.Company); empty for none.

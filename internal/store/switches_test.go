@@ -13,12 +13,12 @@ import (
 // them. Saved files have them, so none may change; a new switch need not
 // be listed. Some are always on now and no switches any more
 // (TestSwitchesOfWhatIsAlwaysOnStayForAnEarlierVersion).
-// Three were switches too and are settings now: failure_retry and
-// resume_interrupted, which are on by default (TestResumeSettingOfEarlierVersions),
-// and utility_unlimited.
+// Some switches are settings now. thread_messages and failure_retry are on
+// by default. resume_interrupted became resume_turns, and utility_unlimited
+// is part of the daily limit.
 var switchKeys = strings.Fields(`check_gate retitle_threads auto_mode_recovery
 	ci_fix_loop review_feedback merge_when_green routine_events backups
-	thread_messages autopilot gitlab_auto_investigate`)
+	autopilot gitlab_auto_investigate`)
 
 // savedSettings reads the web settings in the file at path, by key.
 func savedSettings(t *testing.T, path string) map[string]any {

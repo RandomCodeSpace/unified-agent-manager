@@ -11,7 +11,7 @@ import {
 import { loggedIn, type Auth } from '../state';
 import type { PageStore } from '../state/pageStore';
 import { away, forgetFiles } from './filesAway';
-import { draftKey, forgetDraft, newTaskKey, staleDraftKeys, sweepDrafts, sweepsStale } from './drafts';
+import { draftKey, forgetDraft, newDraftKeys, staleDraftKeys, sweepDrafts, sweepsStale } from './drafts';
 import { openEventStream } from './eventStream';
 import { forgetArchive, retainArchive } from './historyArchive';
 import { handleNotice, streamOpened, type Notice } from './notify';
@@ -318,7 +318,7 @@ export function useEventStream({
           dropDraft(draftKey(data.session_id), reviewKey(data.session_id));
         }
         if (data.name === 'project_removed') {
-          dropDraft(newTaskKey(data.project_id));
+          for (const key of newDraftKeys(data.project_id)) dropDraft(key);
           forget(data.project_id);
           for (const s of store.now().sessions) if (s.project_id === data.project_id) forget(s.id);
         }

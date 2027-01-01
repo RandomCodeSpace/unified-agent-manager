@@ -8,7 +8,7 @@ import { Bot, CircleX, Cpu, Ellipsis, Gauge } from 'lucide-react';
 import { useEffect, useId, useRef, type KeyboardEvent, type ReactElement, type ReactNode, type RefObject } from 'react';
 import { cn } from '../../lib/cn';
 import type { CommandOutput } from '../../lib/commandOutput';
-import { isTitle, type RequestHead } from '../../lib/requests';
+import { isTitle, onePress, type RequestHead } from '../../lib/requests';
 import { stripInlineMarkdown } from '../../lib/words';
 import { submitForm } from '../ask/Choices';
 import { FieldsBody } from '../ask/FieldsBody';
@@ -28,6 +28,7 @@ import {
   buttonsOf,
   longScope,
   noteOf,
+  onlyAnswers,
   readAsk,
   type Ask,
   type AnswerWith,
@@ -38,15 +39,29 @@ import type { Asking, Requests } from './shared';
 import type { KeptDraft } from './useKeptDraft';
 import type { SendRules } from './useSendRules';
 
+/** About how many pixels a text takes in the head: narrow, wide and full-width letters differ too much for one number. */
+function widthOf(text: string): number {
+  let width = 0;
+  for (const letter of text) {
+    if (/[\sijlItfr.,:;'!|()[\]-]/.test(letter)) width += 4.4;
+    else if (/[A-Zmw@%&—–]/.test(letter)) width += 10.2;
+    else width += letter > '\u2e7f' ? 15 : 7.3;
+  }
+  return width;
+}
+
 /**
  * The head has one line. Where that is too short for its title, the title stands in the body too: the width of the field
  * from which it fits, by its letters. On a phone the head of one of several requests has no title at all.
  */
 function copyClass({ kind, title }: RequestHead, several: boolean): string | undefined {
-  const needs = (kind.length + title.length) * 6.7 + 90 + (several ? 110 : 0);
+  const needs = widthOf(kind + title) + 100 + (several ? 110 : 0);
   if (needs <= 328) return 'hidden';
   if (needs <= 480) return '@min-[30rem]/toolbar:hidden';
+  if (needs <= 576) return '@min-[36rem]/toolbar:hidden';
   if (needs <= 672) return '@min-[42rem]/toolbar:hidden';
+  if (needs <= 736) return '@min-[46rem]/toolbar:hidden';
+  if (needs <= 800) return '@min-[50rem]/toolbar:hidden';
   if (needs <= 896) return '@min-[56rem]/toolbar:hidden';
   return undefined;
 }
@@ -60,6 +75,8 @@ function AskQuestion({
   kept,
   onOutput,
   onConfirm,
+  onAnswer,
+  blocked,
   ...props
 }: Readonly<
   FormProps & {
@@ -68,6 +85,10 @@ function AskQuestion({
     onOutput?: (output: CommandOutput) => void;
     /** Answers with what is picked, as the button does. */
     onConfirm: () => void;
+    /** Answers with the choice that was pressed. */
+    onAnswer: (choice: string) => void;
+    /** Why no answer can go now; empty when it can. */
+    blocked: string;
   }
 >) {
   const { ask, task, picks, answer, busy } = props;
@@ -89,8 +110,7 @@ function AskQuestion({
     !others.length &&
     ask.head.whole;
 
-  // No key and no double click sends a form whose end nobody saw, with a choice there that the agent recommends: it first
-  // goes on in the form.
+  // No key and no double click sends a form whose end nobody saw: it first goes on in the form.
   const goesOn = shape === 'several' || shape === 'fields';
   const sawEnd = useRef(false);
   /** The box, while there is more of the form below its lower edge. */
@@ -182,6 +202,8 @@ function AskQuestion({
             disabled={disabled}
             note={noteOf(props, false)}
             onChange={answer.setSecret}
+            remember={answer.remember}
+            onRemember={answer.setRemember}
           />
         );
       case 'browser':
@@ -223,8 +245,9 @@ function AskQuestion({
               question={questions[0]}
               picks={picks}
               labelId={labelId}
-              disabled={disabled}
-              onConfirm={confirm}
+              disabled={disabled || !!blocked}
+              sending={questions[0].choices?.find(answer.waitsFor)}
+              onAnswer={onAnswer}
             />
           )
         );
@@ -344,6 +367,7 @@ export function askOf(
     kept: KeptDraft;
     onOutput?: (output: CommandOutput) => void;
     onConfirm: () => void;
+    onAnswer: (choice: string) => void;
   },
 ): ComposerAsk {
   const { ask, message } = props;
@@ -356,10 +380,17 @@ export function askOf(
     <AskButton key={`${id} ${button.key}`} {...props} button={button} describedBy={button.scope ? scoped : undefined} />
   );
   // The button of the form sends what is picked or typed; a request without an answer of its own has none.
-  const sends = buttons && !buttons.yes && shape !== 'permission' && shape !== 'browser' && shape !== 'computer';
+  const sends =
+    buttons &&
+    !buttons.yes &&
+    shape !== 'permission' &&
+    shape !== 'browser' &&
+    shape !== 'computer' &&
+    // Its choices answer by themselves, and there is no text to send.
+    (ask.field || !onePress(asking.interaction));
   return {
     id,
-    question: <AskQuestion key={id} {...props} />,
+    question: <AskQuestion key={id} {...props} blocked={props.rules.blocked} />,
     field: ask.field,
     // Beside a permission the text is a message to the agent and not its answer, so also one from before goes at the first press.
     draft: sends ? undefined : 'known',
@@ -425,15 +456,16 @@ export function AskStart({
   const { locked, session } = task;
   const pages = useActions();
   const permission = ask?.shape === 'permission';
+  const answers = !!ask && onlyAnswers(ask);
   const items: ActionItem[] = [];
-  if (pages && hasUsage(session))
+  if (pages && !answers && hasUsage(session))
     items.push({
       key: 'usage',
       label: PAGE_TITLE.usage,
       icon: <Gauge />,
       onSelect: () => pages.open({ kind: 'usage' }),
     });
-  if (pages && hasSetup(session))
+  if (pages && !answers && hasSetup(session))
     items.push({ key: 'setup', label: PAGE_TITLE.setup, icon: <Bot />, onSelect: () => pages.open({ kind: 'setup' }) });
   if (onModels) items.push({ key: 'models', label: 'Model and permissions', icon: <Cpu />, onSelect: onModels });
   if (ask?.asking.interaction.elicitation && ask.asking.permitted)

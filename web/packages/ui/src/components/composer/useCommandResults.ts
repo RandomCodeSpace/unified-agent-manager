@@ -1,8 +1,8 @@
+import { openUsage } from '../../lib/usageWindow';
 import { useEffect, useState } from 'react';
 import type { CommandResult, SessionDetail, Submission } from '../../api';
 import { isPanelOutput, panelOutput, type CommandOutput } from '../../lib/commandOutput';
 import { useActions } from '../Subagents';
-import { useApp } from '../common';
 import type { ComposerRequest } from './useRequest';
 
 /** The control a command stands for (`/model`, `/rename`…). */
@@ -23,7 +23,6 @@ export function useCommandResults({
   onRename: () => void;
   request: ComposerRequest;
 }) {
-  const { openUsage } = useApp();
   const pages = useActions();
   const [outcome, setOutcome] = useState<Submission | null>(null);
   const storageKey = `uam:command-result-dismissed:${session.id}`;
@@ -80,7 +79,7 @@ export function useCommandResults({
         return;
       }
       if (targetAction === 'usage') {
-        openUsage?.();
+        openUsage();
         return;
       }
       if (targetAction === 'context') {
@@ -96,7 +95,7 @@ export function useCommandResults({
       target.click();
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [busy, commandAction, onRename, openUsage, setError, pages]);
+  }, [busy, commandAction, onRename, setError, pages]);
 
   return { setOutcome, last, commandResult, announced, dismiss, show };
 }

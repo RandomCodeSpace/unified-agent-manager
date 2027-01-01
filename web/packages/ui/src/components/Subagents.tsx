@@ -161,8 +161,8 @@ interface ScopeActions {
   /** Opens a page of the work column. */
   /** `from`: what gets the focus back, if it is not what has the focus now. */
   open: (page: WorkPage, from?: HTMLElement | null) => void;
-  /** Shows a subagent in the Conversation pane, in the Thread's place. */
-  show: (agentId: string) => void;
+  /** Shows a subagent in the Conversation pane, or the Thread again for null. */
+  show: (agentId: string | null) => void;
   /** Scrolls the open subagent's transcript to a run's first item. */
   seek: (run: Omit<Seek, 'n'>) => void;
   /** Opens a background command's output in the command output panel. */
@@ -270,7 +270,7 @@ export function SubagentScope({
   shown?: string;
   onLocate: (toolCallId: string) => void;
   onJumpToReply: (key: string) => void;
-  onShow: (agentId: string) => void;
+  onShow: (agentId: string | null) => void;
   onOutput?: (output: CommandOutput) => void;
   onOpen?: ScopeActions['open'];
   children: ReactNode;
@@ -360,7 +360,7 @@ export function SubagentScope({
         jumpToReply: (key: string) => handlers.current.onJumpToReply(key),
         stop: (s: Subagent) => handlers.current.ask(s),
         open: (...asked: Parameters<ScopeActions['open']>) => handlers.current.onOpen?.(...asked),
-        show: (agentId: string) => handlers.current.onShow(agentId),
+        show: (agentId: string | null) => handlers.current.onShow(agentId),
         seek: (run: Omit<Seek, 'n'>) => setSeek((x) => ({ ...run, n: (x?.n ?? 0) + 1 })),
         output: (output: CommandOutput) => handlers.current.onOutput?.(output),
       } satisfies ScopeActions,

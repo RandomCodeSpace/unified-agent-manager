@@ -2,15 +2,15 @@
 // each other.
 import { Text } from '@nodaic/ui';
 import type { Interaction, Question } from '../../api';
-import { fieldHint } from '../../lib/answer';
+import { fieldError, fieldHint } from '../../lib/answer';
 import { cn } from '../../lib/cn';
 import { firstBlock } from '../../lib/markdown';
-import { isTitle } from '../../lib/requests';
+import { isTitle, onePress } from '../../lib/requests';
 import type { AnswerPicks } from '../composer/usePicks';
 import { Markdown } from '../common';
 import { ApprovalDetails } from '../interactions/parts';
 import { Input } from '../ui/input';
-import { Choices } from './Choices';
+import { ChoiceButtons, Choices } from './Choices';
 
 /** The question with the weight of a title. What it explains in more paragraphs, or in one long one, reads as text. */
 export function AskedText({ text }: Readonly<{ text: string }>) {
@@ -31,7 +31,8 @@ export function ChoiceBody({
   picks,
   labelId,
   disabled,
-  onConfirm,
+  sending,
+  onAnswer,
 }: Readonly<{
   interaction: Interaction;
   question: Question;
@@ -39,26 +40,36 @@ export function ChoiceBody({
   /** What names the choices: the question, wherever it stands. */
   labelId: string;
   disabled: boolean;
-  /** A double click on a choice answers with it. */
-  onConfirm: () => void;
+  /** The choice whose answer is on its way. */
+  sending?: string;
+  /** A press on a choice answers with it, where the question takes one. */
+  onAnswer: (choice: string) => void;
 }>) {
   return (
     <>
       {/* The command behind an approval of UAM: data, never Markdown. */}
       {interaction.id.startsWith('uam-approval-') && <ApprovalDetails detail={interaction.detail} />}
-      {!!question.choices?.length && (
-        <Choices
-          name={`q-${interaction.id}-0`}
-          choices={question.choices}
-          multiple={question.multiple}
-          chosen={picks.staged}
-          onChoose={(next) => picks.choose(0, next)}
-          agent
-          disabled={disabled}
-          aria-labelledby={labelId}
-          onConfirm={onConfirm}
-        />
-      )}
+      {!!question.choices?.length &&
+        (onePress(interaction) ? (
+          <ChoiceButtons
+            choices={question.choices}
+            sending={sending}
+            disabled={disabled}
+            onAnswer={onAnswer}
+            aria-labelledby={labelId}
+          />
+        ) : (
+          <Choices
+            name={`q-${interaction.id}-0`}
+            choices={question.choices}
+            multiple
+            chosen={picks.staged}
+            onChoose={(next) => picks.choose(0, next)}
+            agent
+            disabled={disabled}
+            aria-labelledby={labelId}
+          />
+        ))}
     </>
   );
 }
@@ -84,6 +95,7 @@ export function SeveralBody({
     const label = `${labelId}-${i}`;
     const hint = fieldHint(question.field);
     const { choices, typed } = picks.formPicks[i];
+    const error = fieldError(question.field, typed ? [typed.trim()] : choices);
     const text = picks.typedOn(i);
     return (
       <div key={i} className={cn('flex min-w-0 flex-col gap-1', i > 0 && 'mt-2')}>
@@ -93,12 +105,15 @@ export function SeveralBody({
               {question.header}
             </Text>
           )}
-          <AskedText text={question.text} />
-          {hint && (
-            <Text as="span" size="s" tone="neutral">
-              {hint}
-            </Text>
-          )}
+          {/* Beside a short question, as in a form, so that a batch stays low. */}
+          <div className="flex flex-wrap items-baseline gap-x-2">
+            <AskedText text={question.text} />
+            {hint && (
+              <Text as="span" size="s" tone="neutral">
+                {hint}
+              </Text>
+            )}
+          </div>
         </div>
         {!!question.choices?.length && (
           <Choices
@@ -116,11 +131,19 @@ export function SeveralBody({
         {question.custom && (
           <Input
             aria-labelledby={label}
+            aria-required={question.choices?.length ? undefined : question.field?.required}
+            aria-invalid={!!error || undefined}
+            aria-describedby={error ? label + '-error' : undefined}
             placeholder={question.choices?.length ? 'Or type your own answer' : 'Type your answer'}
             value={text}
             disabled={disabled}
             onChange={(e) => picks.type(i, e.target.value)}
           />
+        )}
+        {error && (
+          <Text as="span" id={label + '-error'} size="s" tone="warning">
+            {error}
+          </Text>
         )}
         {!typed && !!text.trim() && choices.length > 0 && (
           <Text size="s" tone="neutral">

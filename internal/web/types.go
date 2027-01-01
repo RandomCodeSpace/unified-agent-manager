@@ -264,6 +264,9 @@ type Settings struct {
 	// BrowserPort is the port on this server that leads to the browser on the
 	// owner's computer; omitted for the default, store.DefaultBrowserPort.
 	BrowserPort *int `json:"browser_port,omitempty"`
+	// ThreadMessages is false when the owner turned off messages between
+	// Threads. Omitted while on, the default.
+	ThreadMessages *bool `json:"thread_messages,omitempty"`
 	// FailureRetry is false when a turn that failed on a rate limit or a full
 	// context is not continued by itself (failure_retry.go); omitted while
 	// it is, the default.
@@ -435,13 +438,13 @@ type SessionSummary struct {
 	Skills  *[]string         `json:"skills,omitempty"`
 	Context *agentapi.Context `json:"context,omitempty"`
 	// Usage is the AI units the Task's conversation used, main agent and
-	// subagents together, once the provider reports them; it is not
-	// persisted and after a restart comes back only from provider history.
+	// subagents together. Until the next provider report, an active
+	// Thread shows its last saved total.
 	Usage *agentapi.Usage `json:"usage,omitempty"`
 	// ModelsUsed is what the conversation used by model brand, one row per
 	// brand named by its model with the most use, most AI units first, then
 	// most calls, at most 8. Models that report no AI units count too, while
-	// Usage stays absent. Omitted while none is reported; not persisted.
+	// Usage stays absent. Omitted while none is reported.
 	ModelsUsed *[]agentapi.ModelUsage `json:"models_used,omitempty"`
 	// Budget is the Thread's spending limit and how much of it is used;
 	// omitted without one.
@@ -465,7 +468,7 @@ type SessionSummary struct {
 	// no model gave one, or a rename made meanwhile won.
 	TitleKept bool `json:"title_kept,omitempty"`
 	// LastModel is the model the provider reported for the latest turn that
-	// reported one. It is not persisted.
+	// reported one.
 	LastModel string `json:"last_model"`
 	// SubagentsRunning counts subagents that have not ended.
 	SubagentsRunning int `json:"subagents_running"`
@@ -512,6 +515,8 @@ type SessionSummary struct {
 	// SpawnedBy is the ID of the Task whose uam_create_task call created
 	// this one; omitted otherwise.
 	SpawnedBy string `json:"spawned_by,omitempty"`
+	// ThreadGroup joins a Thread, its forks and the Threads they started.
+	ThreadGroup ThreadGroup `json:"thread_group,omitzero"`
 	// Ask is the request the Task waits on, for the Task list to answer in
 	// place; omitted when nothing waits for the user.
 	Ask *Ask `json:"ask,omitempty"`
@@ -523,7 +528,7 @@ type SessionSummary struct {
 	GrantsClearedAt time.Time `json:"grants_cleared_at,omitzero"`
 	// EventAt is when the provider last reported anything for the open
 	// conversation, to the minute, so a quiet Task can say how long it has
-	// been quiet. It is not persisted.
+	// been quiet. Active Threads keep the last report across restarts.
 	EventAt time.Time `json:"event_at,omitzero"`
 	// RoutineID is the ID of the routine whose run created this Task;
 	// omitted otherwise.
@@ -661,11 +666,7 @@ type WaitingToStart struct {
 
 // MergeRequestState is a merge request in the Thread list: State is
 // GitLab's (opened, closed, locked or merged).
-type MergeRequestState struct {
-	IID   int64  `json:"iid"`
-	State string `json:"state"`
-	Draft bool   `json:"draft,omitempty"`
-}
+type MergeRequestState = store.WebListMergeRequest
 
 // TurnActivity is the open conversation's live activity in its running
 // turn: what the main agent says it is doing, a model call being retried,
@@ -887,6 +888,9 @@ type QueuedPrompt struct {
 	// body is a peer message's own text, to wrap it again when it is steered.
 	// It is not saved, so a message queued before a restart is not steered.
 	body string
+	// delivery is how the sender wants a peer message to arrive: deliverSteer,
+	// deliverQueue, or "" for the owner's send default. It is not saved either.
+	delivery string
 	// SpecKit is set while the prompt waits for Spec Kit's preparation.
 	SpecKit string `json:"spec_kit,omitempty"`
 	// CompactFirst is set while the prompt waits for the compaction its

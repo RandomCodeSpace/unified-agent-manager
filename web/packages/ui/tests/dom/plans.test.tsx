@@ -57,7 +57,7 @@ describe('native plan review', () => {
     await box().findByText('Plan ready');
     const others = within(box().getByRole('list', { name: 'Other requests' }));
     await user.click(others.getByRole('button', { name: /^Question: Which database\?/ }));
-    expect(box().getByRole('radio', { name: 'Postgres' })).toBeTruthy();
+    expect(box().getByRole('button', { name: 'Postgres' })).toBeTruthy();
     expect(box().getByRole('button', { name: 'Decline' })).toBeTruthy();
     expect(within(box().getByRole('list', { name: 'Other requests' })).getByRole('button').textContent).toContain(
       'Plan ready',

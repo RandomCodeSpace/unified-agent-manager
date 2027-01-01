@@ -12,7 +12,7 @@ import { ModelMenu, grantsOf } from './ModelMenu';
 import { ContextRing, SetupButton } from './PageButtons';
 import { NoSendButton, SendButton, type HeldMessage, type SendHandlers } from './SendButton';
 import { ReadOnlyValues } from './ReadOnlyValues';
-import type { Ask } from './openRequest';
+import { onlyAnswers, type Ask } from './openRequest';
 import { permissionFace } from './permissionFace';
 import { StopButton } from './StopButton';
 import type { ComposerTask } from './shared';
@@ -124,6 +124,9 @@ function AskRow({
   const { risky, executionChoice } = permissionFace(task, settings, grantsOf(task, settings).length);
   /** "More actions": the model menu that it opened gives the focus back to it. */
   const more = useRef<HTMLButtonElement>(null);
+  const answers = !!ask && onlyAnswers(ask);
+  // A question that comes takes the open menu away, and it does not open by itself for the request after that.
+  if (answers && asked) setAsked(false);
   return (
     <AskStart
       ask={ask}
@@ -136,7 +139,7 @@ function AskRow({
       more={more}
       // With a risk to say, the button of the menu stands on the row.
       onModels={
-        risky || settings.catalogPending
+        answers || risky || settings.catalogPending
           ? undefined
           : () => {
               setAsked(true);
@@ -145,7 +148,7 @@ function AskRow({
       }
       extra={
         <>
-          {(risky || asked) && !settings.catalogPending && (
+          {!answers && (risky || asked) && !settings.catalogPending && (
             <ModelMenu
               task={task}
               settings={settings}

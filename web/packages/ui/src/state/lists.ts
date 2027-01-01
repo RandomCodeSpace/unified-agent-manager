@@ -50,6 +50,7 @@ export const SUMMARY_KEYS = Object.keys({
   archived_at: 1,
   settled_by: 1,
   spawned_by: 1,
+  thread_group: 1,
   routine_id: 1,
   pinned: 1,
   no_settle_suggestion: 1,

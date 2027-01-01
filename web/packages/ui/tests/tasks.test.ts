@@ -8,7 +8,6 @@ import {
   mostRecentProject,
   endedUnread,
   reportedAbove,
-  settledChildren,
   showsFinish,
   shownState,
   tasksOf,
@@ -551,6 +550,10 @@ test('a Task row says in plain words what it needs or how it stands', async () =
     'Autopilot stopped: credit limit reached · 300 of 300 credits used · 6 turns',
   );
   assert.equal(status({ state: 'cancelled', stop_reason: 'credit_limit' }), 'Autopilot stopped: credit limit reached');
+  assert.equal(
+    status({ state: 'cancelled', stop_reason: 'thread', state_detail: 'Stopped by the thread "Plan"' }),
+    'Stopped by the thread "Plan"',
+  );
   assert.equal(taskStatus(s('t', 'p1', at(60), { state: 'cancelled', stop_reason: 'mcp' })).label, 'Stopped');
   assert.equal(status({ state: 'completed', stage: 'settled' }), 'Settled');
 });
@@ -693,14 +696,6 @@ test("a card's bar has a letter for each child, done first, and settled ones cou
     'ddddwyerrrrrr',
   );
   assert.equal(childParts([]), '');
-  const settled = (spawned_by = undefined, stage = 'settled') => child('completed', { spawned_by, stage });
-  assert.deepEqual(
-    [...settledChildren([settled('a'), settled('a'), settled('b'), settled(), settled('a', 'archived')])],
-    [
-      ['a', 2],
-      ['b', 1],
-    ],
-  );
 });
 
 test('"Input" is no Thread state label: waiting states read Needs answer or Needs permission', () => {
@@ -721,40 +716,41 @@ test('"Input" is no Thread state label: waiting states read Needs answer or Need
   }
 });
 
-test('thread tree follows creators across projects, keeping the first activity and every row exactly once', async () => {
-  const { threadTree } = await import('../src/lib/tasks.ts');
-  const parent = s('parent', 'p1', '1');
-  const first = s('first', 'p2', '4', { spawned_by: 'parent' });
-  const second = s('second', 'p1', '2', { spawned_by: 'parent' });
+test('a family groups forks and children across projects in owner order and retains its title when filtered', async () => {
+  const { threadGroups } = await import('../src/lib/tasks.ts');
+  const thread_group = { id: 'root' };
+  const root = s('root', 'p1', '1', { thread_group, title: 'Messaging: coordinate the launch' });
+  const fork = s('fork', 'p2', '4', { thread_group, fork_of: 'child' });
+  const child = s('child', 'p1', '2', { thread_group, spawned_by: 'root' });
   const other = s('other', 'p1', '3');
-  const all = [first, other, second, parent];
-  assert.deepEqual(threadTree(all).others, [
-    { thread: parent, children: [first, second] },
-    { thread: other, children: [] },
+  const all = [fork, other, child, root];
+  assert.deepEqual(threadGroups(all).others, [
+    { id: 'root', title: 'Messaging', members: [fork, child, root] },
+    { members: [other] },
   ]);
-  assert.deepEqual(threadTree([first], all).others, [{ thread: parent, children: [first] }]);
-  const pinned = { ...first, pinned: true };
-  assert.deepEqual(threadTree([pinned, other, second, parent]).pinned, [
-    { thread: parent, children: [pinned, second] },
+  assert.deepEqual(threadGroups([fork], all).others, [{ id: 'root', title: 'Messaging', members: [fork] }]);
+  const pin = { ...child, pinned: true };
+  assert.deepEqual(threadGroups([fork, other, pin, root]).pinned, [
+    { id: 'root', title: 'Messaging', members: [fork, pin, root] },
   ]);
 });
 
-test('a missing, inactive or child parent cannot hide active threads or create another level', async () => {
-  const { threadTree } = await import('../src/lib/tasks.ts');
-  const child = s('child', 'p1', '1', { spawned_by: 'parent' });
-  for (const stage of ['settled', 'archived']) {
-    const parent = s('parent', 'p1', '1', { stage });
-    assert.deepEqual(
-      threadTree([child, parent]).others.map((b) => b.thread),
-      [child, parent],
-    );
-  }
-  const cycle = s('parent', 'p2', '2', { spawned_by: 'child' });
-  assert.deepEqual(
-    threadTree([child, cycle]).others.map((b) => b.thread),
-    [child, cycle],
+test('the family name survives a missing original, respects the override and is independent of message senders', async () => {
+  const { threadGroups, threadGroupName } = await import('../src/lib/tasks.ts');
+  const thread_group = { id: 'deleted' };
+  const old = s('old', 'p1', '1', { thread_group, name: 'Billing — layout' });
+  const latest = s('new', 'p2', '2', { thread_group, name: 'Verify the total' });
+  assert.equal(threadGroupName([latest, old]), 'Billing');
+  assert.equal(threadGroupName([old, latest]), 'Billing');
+  assert.equal(
+    threadGroupName([{ ...old, thread_group: { id: 'deleted', name: 'Invoice checks' } }]),
+    'Invoice checks',
   );
-  assert.deepEqual(threadTree([child]).others, [{ thread: child, children: [] }]);
+  const single = s('alone', 'p1', '3', { subagents_running: 2 });
+  assert.deepEqual(
+    threadGroups([single, old, latest]).others.map(({ members }) => members),
+    [[single], [old, latest]],
+  );
 });
 
 test('a Thread that waits to start says why, and neither needs the owner nor is ready for them', async () => {

@@ -16,29 +16,6 @@ export const ANSWER = 'answer:';
 
 type Part = string | RowWords;
 
-/** What the threads that a thread started did, by the letter of their state (lib/tasks.ts childParts). */
-const DID: readonly (readonly [string, string, RowWords['tone']])[] = [
-  ['y', 'needs you', 'attention'],
-  ['e', 'failed', 'danger'],
-  ['w', 'works', undefined],
-  ['r', 'waits', undefined],
-  ['d', 'done', undefined],
-];
-const MANY: Readonly<Record<string, string>> = { 'needs you': 'need you', works: 'work', waits: 'wait' };
-
-/** "3 threads: 1 failed, 2 done". */
-function childLine(parts: string): RowLine {
-  const line: Part[] = [`${plural(parts.length, 'thread')}: `];
-  for (const [letter, one, tone] of DID) {
-    const n = parts.split(letter).length - 1;
-    if (!n) continue;
-    if (line.length > 1) line.push(', ');
-    const text = `${n} ${n === 1 ? one : (MANY[one] ?? one)}`;
-    line.push(tone ? { text, tone } : text);
-  }
-  return line;
-}
-
 /** How the last turn ended, without the number of its files, which the end of the row has. Failed tests are red. */
 function outcomeParts({ outcome, diff }: SessionSummary): Part[] {
   if (!outcome || outcome === 'Answered') return [];
@@ -75,7 +52,7 @@ function firstLine(s: SessionSummary, reason: RowReason | null): Part[] {
 }
 
 /** What else is to know, the most useful first: only one of them has room. */
-function otherLines(s: SessionSummary, reason: RowReason | null, parts: string | undefined): RowLine[] {
+function otherLines(s: SessionSummary, reason: RowReason | null): RowLine[] {
   const lines: RowLine[] = [];
   const { budget, merge_request: mr, worktree, subagents_running: agents } = s;
   // A reason without a color took the first line.
@@ -84,7 +61,6 @@ function otherLines(s: SessionSummary, reason: RowReason | null, parts: string |
   // Its turn is over: then its agents are the reason itself.
   if (agents && isWorkingThread(s) && reason?.text !== 'In the background')
     lines.push(`${plural(agents, 'agent')} ${agents === 1 ? 'works' : 'work'}`);
-  if (parts) lines.push(childLine(parts));
   if (budget && !budget.reached) {
     const spent = [
       budget.credits && `${formatCredits(budget.spent)} of ${formatCredits(budget.credits)} AI credits`,
@@ -117,7 +93,7 @@ function otherLines(s: SessionSummary, reason: RowReason | null, parts: string |
 export function rowWide(
   s: SessionSummary,
   reason: RowReason | null,
-  { parts, asked }: { parts?: string; asked?: RowWide['lines'] } = {},
+  { asked }: { asked?: RowWide['lines'] } = {},
 ): RowWide {
   const { diff } = s;
   const end: RowWide['end'] = diff?.files
@@ -132,18 +108,16 @@ export function rowWide(
     : undefined;
   if (asked) return { lines: asked, end };
   const first = firstLine(s, reason);
-  const [one, two] = [...(first.length ? [first] : []), ...otherLines(s, reason, parts)];
+  const [one, two] = [...(first.length ? [first] : []), ...otherLines(s, reason)];
   if (one && two) return { lines: [one, two], end };
   if (one) return { lines: [one], end };
   if (s.stage === 'settled') return { lines: [s.settled_by ? PUT_AWAY[s.settled_by] : 'Settled by you'], end };
   return { lines: [taskStatus(s, false).text], end };
 }
 
-/** The lines of a thread that can settle: why, then what it leaves. */
-export function settleLines(s: SessionSummary, parts?: string): NonNullable<RowWide['lines']> {
+/** The lines of a thread that can settle: why, then how it ended. */
+export function settleLines(s: SessionSummary): NonNullable<RowWide['lines']> {
   const outcome = outcomeParts(s);
   const why: RowWords = { text: s.settle_suggestion ?? '', tone: 'success', strong: true };
-  const left = parts && /[yew]/.test(parts) ? childLine(parts) : undefined;
-  if (left) return [outcome.length ? [why, ' ', ...outcome] : [why], left];
   return outcome.length ? [[why], outcome] : [[why]];
 }

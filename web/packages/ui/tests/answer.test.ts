@@ -7,7 +7,6 @@ import {
   choiceParts,
   fieldHint,
   formAnswers,
-  recommendedChoices,
 } from '../src/lib/answer.ts';
 
 const both = { custom: true };
@@ -79,17 +78,6 @@ test('a question counts as answered by a pick, or by typed text where it takes f
   assert.equal(answered(both, undefined), false);
 });
 
-test('a question starts with the options its agent recommends', () => {
-  const choices = ['npm', 'pnpm (Recommended)', 'Rebase onto main — linear history (Recommended)'];
-  assert.deepEqual(recommendedChoices({ choices }), ['pnpm (Recommended)']);
-  assert.deepEqual(recommendedChoices({ choices, multiple: true }), [
-    'pnpm (Recommended)',
-    'Rebase onto main — linear history (Recommended)',
-  ]);
-  assert.deepEqual(recommendedChoices({ choices: ['npm', 'yarn'] }), []);
-  assert.deepEqual(recommendedChoices({}), []);
-});
-
 test('the placeholder invites a typed answer, which replaces a staged option', () => {
   assert.equal(answerPlaceholder({}), 'Type your answer…');
   assert.equal(answerPlaceholder({ choices: ['CSV', 'Markdown'] }), 'Or type your own answer…');
@@ -139,6 +127,28 @@ test('an optional form field may be sent empty; a required one may not', () => {
   assert.deepEqual(answerFromComposer(optionalCount, '3', []), [['3']]);
   assert.equal(formAnswers([requiredName], [{ choices: [], typed: '' }]), null);
   assert.equal(answerFromComposer(requiredName, '', []), null);
+});
+
+test('only valid values count toward a completed form', () => {
+  const tags = { custom: true, field: { name: 'tags', type: 'array', required: true, min_items: 2, max_items: 3 } };
+  assert.equal(answerFromComposer(tags, '', ['a']), null);
+  assert.equal(answerFromComposer(tags, '', ['a', 'b', 'c', 'd']), null);
+  assert.deepEqual(answerFromComposer(tags, '', ['a', 'b']), [['a', 'b']]);
+  assert.equal(answered(requiredName, { choices: [], typed: '🥝' }), false);
+  assert.equal(answered(requiredName, { choices: [], typed: '🥝a' }), true);
+  for (const invalid of ['0', '6', '1.5', 'NaN', 'Infinity', '0x2', '3abc']) {
+    assert.equal(answerFromComposer(optionalCount, invalid, []), null);
+  }
+  for (const [format, bad, good] of [
+    ['email', 'plain', 'a@example.com'],
+    ['uri', 'docs', 'https://example.com'],
+    ['date', '2027-02-29', '2028-02-29'],
+    ['date-time', '2027-01-01T05:00', '2027-01-01T05:00:00Z'],
+  ]) {
+    const q = { custom: true, field: { name: 'input', type: 'string', required: true, format } };
+    assert.equal(answerFromComposer(q, bad, []), null);
+    assert.deepEqual(answerFromComposer(q, good, []), [[good]]);
+  }
 });
 
 test('a form field says what it takes', () => {

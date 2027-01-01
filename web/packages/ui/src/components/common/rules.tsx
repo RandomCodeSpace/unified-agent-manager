@@ -40,6 +40,7 @@ import { TempRootContext, usePreview, type OpenPreview } from '../../lib/preview
 import { citedNumbers, citedSpans, citesReferences, referenceWords } from '../../lib/references';
 import { pickReference, referencesOf, watchReferences } from '../../lib/replyReferences';
 import { namedSubagent } from '../../lib/subagents';
+import { THREAD_ADDRESS } from '../../lib/threadTags';
 import { UAM_NAME } from '../../lib/words';
 import type { ReplyEntry } from '../../state/entries';
 import { useTaskFiles } from '../FileReferences';
@@ -388,6 +389,9 @@ function threadRules(facts: Facts): MarkdownRules {
     },
     link: (address, words, place) => {
       const { entry } = place;
+      // A Thread that the owner named in a message. The page follows its address (lib/useHashRoute).
+      if (THREAD_ADDRESS.test(address))
+        return { kind: 'link', tip: 'Open the thread', onOpen: () => void (window.location.hash = address) };
       const temporary = tempFile(address, workdir, tempRoots);
       if (temporary) return links.temporary(temporary, ownWords(words, address, temporary.path));
       if (origin && isGitLabUrl(address, origin)) {

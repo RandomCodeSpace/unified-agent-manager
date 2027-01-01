@@ -11,6 +11,7 @@ import {
   readSettings,
   settingsPage,
   tag,
+  usageWindow,
   withUsage,
 } from './settings-helpers';
 
@@ -179,21 +180,21 @@ test('Prices: a model without a price has no cost in Usage, and Models says that
     await expect(conversation(page).getByText('Tokens spent.')).toBeVisible();
     await expect(threadState(page, 'Finished')).toBeVisible();
 
-    const usage = page.getByRole('region', { name: 'Usage' });
-    // The model's row in the table: its cost, its tokens and their split in full.
+    const usage = usageWindow(page);
+    // The model's row: its cost, its tokens and their split in full.
     const costLine = async (cost: string | null) => {
       await page
         .getByRole('region', { name: 'Threads' })
         .getByRole('button', { name: /^Usage/ })
         .click();
-      const row = usage.getByRole('table', { name: 'Model usage' }).getByRole('row').filter({ hasText: name });
+      const row = usage.getByRole('list', { name: 'Model usage' }).getByRole('listitem').filter({ hasText: name });
       await expect(
         row.getByRole('img', { name: `${name} token split: Input 1,234, Output 66, Cache 0` }),
       ).toBeVisible();
       await expect(row.getByTitle('1,300 tokens')).toBeVisible();
-      if (cost) await expect(row.getByRole('cell').last()).toHaveText(cost);
+      if (cost) await expect(row).toContainText(`${cost} · `);
       else await expect(row).not.toContainText(/\$|No price/);
-      await usage.getByRole('button', { name: 'Close usage', exact: true }).click();
+      await usage.getByRole('button', { name: 'Close', exact: true }).click();
       await expect(usage).toBeHidden();
     };
     await costLine(null);

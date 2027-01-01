@@ -1,12 +1,11 @@
 import { Gauge } from 'lucide-react';
-import { useContext, useEffect, useId } from 'react';
-import type { ReactNode } from 'react';
+import { useEffect, useId, useState } from 'react';
 import type { Quota } from '../api';
 import { cn } from '../lib/cn';
 import { accountQuota, quotaFace, quotaLabel, quotaPace } from '../lib/cost';
-import { PaneContext } from '../lib/shownPane';
+import { closeUsage, openUsage, useUsageOpen } from '../lib/usageWindow';
 import { readAhead, useLateCode } from '../lib/useLateCode';
-import { useApp, useCodeLost, useSecond, useUsage } from './common/primitives';
+import { useCodeLost, useSecond, useUsage } from './common/primitives';
 import { Button } from './ui/button';
 import { Tip } from './ui/tooltip';
 
@@ -27,23 +26,26 @@ export function daysText(days: number, unit = 'day'): string {
 }
 
 /** "Premium requests", "AI credits": the allowance's unit, as a label. */
-function allowanceName(quota: Pick<Quota, 'type' | 'unit'>): string {
+export function allowanceName(quota: Pick<Quota, 'type' | 'unit'>): string {
   const label = quotaLabel(quota).replace(/\bai\b/, 'AI');
   return label.charAt(0).toUpperCase() + label.slice(1);
 }
 
-/** Load Usage only when the page is shown, with an idle preload from the gauge. */
-export function UsagePage({
-  leading,
-  onAddPrices,
-  onClose,
-}: Readonly<{ leading?: ReactNode; onAddPrices: () => void; onClose: () => void }>) {
+/** Usage at its button. Its code comes with the idle preload of the gauge, else with the first press. */
+export function UsageWindow({ onAddPrices }: Readonly<{ onAddPrices: () => void }>) {
+  const open = useUsageOpen();
+  // It stays in the page until it is out of view.
+  const [drawn, setDrawn] = useState(false);
+  if (open && !drawn) setDrawn(true);
   const lost = useCodeLost();
-  const code = useLateCode(loadUsage, () => {
-    onClose();
+  const code = useLateCode(drawn && loadUsage, () => {
+    closeUsage();
+    setDrawn(false);
     lost();
   });
-  return code ? <code.UsagePanel leading={leading} onAddPrices={onAddPrices} onClose={onClose} /> : null;
+  // The next one starts closed.
+  useEffect(() => closeUsage, []);
+  return drawn && code ? <code.UsagePanel onClosed={() => setDrawn(false)} onAddPrices={onAddPrices} /> : null;
 }
 
 /** What is left of the account's allowance; it opens Usage. The Threads at work have their own button (sidebar/working.tsx). */
@@ -55,8 +57,7 @@ export function UsageButton({
   const rail = variant === 'rail';
   const quota = accountQuota(usage?.quotas);
   const face = quota && `${allowanceName(quota)}: ${quotaFace(quota)}`;
-  const usageOpen = useContext(PaneContext).openPage === 'usage';
-  const { openUsage } = useApp();
+  const open = useUsageOpen();
   const now = useSecond(true, 60000);
   const descriptionId = useId();
   useEffect(() => {
@@ -85,7 +86,8 @@ export function UsageButton({
       <Tip label={hint} side={side}>
         <Button
           onClick={openUsage}
-          aria-current={usageOpen ? 'page' : undefined}
+          aria-haspopup="dialog"
+          aria-expanded={open}
           size={rail ? 'sm' : 'xs'}
           data-account-usage=""
           data-pace={pace.tone}

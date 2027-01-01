@@ -12,7 +12,6 @@ export function paneName(
 ): string | null {
   if (page?.kind === 'settings') return 'Settings';
   if (blocked) return null;
-  if (page?.kind === 'usage') return 'Usage';
   if (page?.kind === 'routines') return 'Routines';
   if (page) return page.project === ADD_PROJECT ? 'Add a project' : 'Edit project';
   if (newTask) return '';

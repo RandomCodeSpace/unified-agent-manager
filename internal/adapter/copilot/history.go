@@ -57,6 +57,9 @@ func (p *webProvider) readHistory(ctx context.Context, client sdkClient, req age
 		var lifecycle []copilot.SessionEvent
 		for _, ev := range evs {
 			switch d := ev.Data.(type) {
+			case *rpc.SessionStartData:
+				// Only the ID is needed to attribute messages sent to subagents.
+				lifecycle = append(lifecycle, copilot.SessionEvent{Data: &rpc.SessionStartData{SessionID: d.SessionID}})
 			case *rpc.SubagentStartedData, *rpc.SubagentConfiguredData, *rpc.SubagentCompletedData, *rpc.SubagentFailedData:
 				lifecycle = append(lifecycle, ev)
 			case *rpc.ToolExecutionCompleteData:
@@ -537,6 +540,9 @@ func (f *windowFold) window() (agentapi.HistoryWindow, error) {
 // itemBytes approximates the memory an item's text and images hold.
 func itemBytes(it agentapi.Item) int {
 	n := len(it.ID) + len(it.Text)
+	if from := it.SubagentMessage; from != nil {
+		n += len(from.ID)
+	}
 	if c := it.Completion; c != nil {
 		n += len(c.Decision) + len(c.UserItemID) + len(c.Summary) + len(c.Reason)
 		if c.Blocker != nil {

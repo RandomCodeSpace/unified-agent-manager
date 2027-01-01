@@ -145,7 +145,8 @@ export function madeGood(turns: BlockTurn[], at: number, ending?: TurnEnding): b
   return (next.timing?.state === 'completed' && !(last && ending)) || madeGood(turns, at + 1, ending);
 }
 /** What the provider said of a failure. */
-export const isError = (item: Item) => item.kind === 'notice' && !!item.text?.startsWith('Error: ');
+export const isError = (item: Item) =>
+  item.kind === 'notice' && !item.subagent_message && !!item.text?.startsWith('Error: ');
 
 const SAME_TURN: SameRules<BlockTurn> = {
   record: (a, b) => a?.own === b?.own,

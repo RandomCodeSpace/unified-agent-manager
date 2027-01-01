@@ -21,12 +21,13 @@ import {
   stopThreads,
   threadId,
   usageButton,
+  usageWindow,
   withUsage,
 } from './settings-helpers';
 
-/** The page's box lies inside the window, its list can reach the last model, and the page does not scroll sideways (#619). */
+/** The window's box lies inside the window, its list can reach the last model, and the page does not scroll sideways (#619). */
 async function expectFits(page: Page) {
-  const dialog = page.getByRole('region', { name: 'Usage' });
+  const dialog = usageWindow(page);
   await expect(dialog.getByRole('region', { name: 'Tokens' })).toBeVisible();
   await expect(dialog).toBeVisible();
   const box = (await dialog.boundingBox())!;
@@ -41,7 +42,7 @@ async function expectFits(page: Page) {
       .map((e) => e.scrollHeight - e.clientHeight),
   );
   expect(overflow.length).toBeGreaterThan(0);
-  const last = dialog.getByText('All models', { exact: true });
+  const last = dialog.getByRole('list', { name: 'Model usage' }).getByRole('listitem').last();
   await last.scrollIntoViewIfNeeded();
   await expect(last).toBeInViewport();
   expect(await page.evaluate(() => document.documentElement.scrollHeight - innerHeight)).toBeLessThanOrEqual(0);
@@ -50,7 +51,7 @@ async function expectFits(page: Page) {
   ).toBeLessThanOrEqual(0);
 }
 
-test("the Usage page shows a turn's exact tokens per period, adds the next turn while open, and fits the window", async ({
+test("the Usage window shows a turn's exact tokens per period, adds the next turn while open, and fits the window", async ({
   page,
   uam,
   project,
@@ -71,16 +72,16 @@ test("the Usage page shows a turn's exact tokens per period, adds the next turn 
     });
     model.on({ userMessage: 'count my first tokens' }, withUsage('First counted reply.', 1000, 50));
     model.on({ userMessage: 'count my second tokens' }, withUsage('Second counted reply.', 1000, 50));
-    const dialog = page.getByRole('region', { name: 'Usage' });
+    const dialog = usageWindow(page);
     const period = dialog.getByRole('radiogroup', { name: 'Usage period' });
     const split = dialog.getByRole('img', { name: new RegExp(`^${name} token split: `) });
 
     await openHome(page);
     await usageButton(page).click();
-    await expect(dialog.getByRole('table', { name: 'Model usage' })).toBeVisible();
+    await expect(dialog.getByRole('list', { name: 'Total token split' })).toBeVisible();
     await expect(dialog.getByRole('alert')).toHaveCount(0);
     await expect(split).toHaveCount(0);
-    await dialog.getByRole('button', { name: 'Close usage', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Close', exact: true }).click();
     await expect(dialog).toBeHidden();
 
     await newThread(page, project);
@@ -95,7 +96,7 @@ test("the Usage page shows a turn's exact tokens per period, adds the next turn 
     await expect(split).toHaveAccessibleName(`${name} token split: Input 1,000, Output 50, Cache 0`);
     await period.getByRole('radio', { name: 'Lifetime' }).click();
     await expect(split).toHaveAccessibleName(`${name} token split: Input 1,000, Output 50, Cache 0`);
-    // The page reads usage again every 15 s while it is open.
+    // The window reads usage again every 15 s while it is open.
     await uam.api('POST', `/api/sessions/${id}/prompt`, {
       text: 'count my second tokens',
       request_id: crypto.randomUUID(),
@@ -106,7 +107,7 @@ test("the Usage page shows a turn's exact tokens per period, adds the next turn 
     await period.getByRole('radio', { name: 'Today' }).click();
     await expect(split).toHaveAccessibleName(`${name} token split: Input 2,000, Output 100, Cache 0`);
     expect(model.served().map((s) => s.request.model)).toEqual([`usage-${tag}`, `usage-${tag}`]);
-    await dialog.getByRole('button', { name: 'Close usage', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Close', exact: true }).click();
 
     // All models must remain reachable on a phone, including the sixth and later rows.
     const more = Array.from({ length: 5 }, (_, i) => ({
@@ -133,9 +134,10 @@ test("the Usage page shows a turn's exact tokens per period, adds the next turn 
     // It fits while Now has no rows: another case may have left a Thread at work.
     await stopThreads(uam);
     await usageButton(page).click();
-    await expect(dialog.getByText('All models', { exact: true })).toBeVisible();
+    // The top five, and the others with one press.
+    await dialog.getByRole('button', { name: /^All models · \d+$/ }).click();
     await expectFits(page);
-    await dialog.getByRole('button', { name: 'Close usage', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Close', exact: true }).click();
     await page.setViewportSize({ width: 390, height: 844 });
     await page.reload();
     await expect(threadState(page, 'Finished')).toBeVisible();
@@ -144,7 +146,7 @@ test("the Usage page shows a turn's exact tokens per period, adds the next turn 
     await threadList(page)
       .getByRole('button', { name: /^Usage/ })
       .click();
-    await expect(dialog.getByRole('table', { name: 'Model usage' })).toBeVisible();
+    await expect(dialog.getByRole('list', { name: 'Total token split' })).toBeVisible();
     await expectFits(page);
   } finally {
     await quiet();

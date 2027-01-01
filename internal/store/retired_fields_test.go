@@ -95,7 +95,7 @@ func TestBudgetSavesItsCurrentValue(t *testing.T) {
 func TestRetiredSpecWorkflowDropsOnSave(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "sessions.json")
 	ok(t, os.WriteFile(path, []byte(`{"schema_version":4,
-		"sessions":{"fake:abc12345":{"id":"abc12345","agent":"fake","web":{"turn":"completed","future_field":1,
+		"sessions":{"fake:abc12345":{"id":"abc12345","agent":"fake","web":{"turn":"completed","future_field":1,"peer_led":true,
 			"turn_timings":[{"request_id":"r1","spec_auto":{"after":"specify","mode":"yolo"}}],
 			"spec":{"mode":"accepted","tool":"speckit","ran":["specify"],"auto_sent":["plan"],"issue":{"iid":3,"url":"https://git.corp.example/a/b/-/issues/3"},
 				"pending":{"after":"specify","ran":true,"state":"sending","next":"plan"}}}}},
@@ -115,7 +115,7 @@ func TestRetiredSpecWorkflowDropsOnSave(t *testing.T) {
 	ok(t, s.Update(func(*Config) error { return nil }))
 	saved, err := os.ReadFile(path)
 	ok(t, err)
-	if got := string(saved); regexp.MustCompile(`"(spec\w*|sdd_\w*|openspec_\w*|step_agents)"`).MatchString(got) || strings.Count(got, `"future_field"`) != 3 {
+	if got := string(saved); regexp.MustCompile(`"(peer_led|spec\w*|sdd_\w*|openspec_\w*|step_agents)"`).MatchString(got) || strings.Count(got, `"future_field"`) != 3 {
 		t.Fatalf("saved = %s", got)
 	}
 }

@@ -73,7 +73,7 @@ The main agent can also change these things in UAM. Subagents can only read.
   raise or remove one. In Allow all, it can ask you for more before the
   limit, but not in the Thread of a routine or of an automatic investigation. You decide
   on its question.
-- **The [[#Routines|routines]] of its Project**, in a Thread that you started: create,
+- **The [[#Routines|routines]] of its Project**, not in an automated run: create,
   change, pause, start and delete them. In Allow all this needs no question, except where
   [[guide/approvals-and-safety#Launch confirmations|a new Thread needs one]], for
   example when the Thread has a budget, because the runs spend outside it. To pause or
@@ -94,7 +94,7 @@ when it finishes."
 If you say "delegate" or "in parallel", or if the work is in another Project, the agent
 does not start a Thread for this reason. It uses [[#Subagents]] or works there itself.
 
-In **Allow all**, the main agent of a Thread that you started starts Threads without a
+In **Allow all**, the main agent of a Thread starts Threads without a
 question. "Make a Thread for each of these four" starts all four. The agent can also start
 one by itself when work needs its own conversation.
 [[guide/approvals-and-safety#Launch confirmations]] tells when UAM still asks.
@@ -119,16 +119,14 @@ What to know about a child Thread:
   budget, UAM asks you before the child starts.
 - **Model.** It uses the model and effort of its creator, unless the agent names
   others.
-- **Number.** One creator can have five active children. A finished child counts
-  until you settle, archive or delete it.
-- **Rights.** A child can do what a Thread that you started can do, but it cannot start
-  Threads or change routines. It asks its creator for a new Thread, also when you ask the
-  child for one. So each Thread keeps its place under the Thread you work in. If the
-  creator is gone, start the Thread yourself.
-- **Subagents.** A child starts them only when you, or its task, ask for them.
-- **Questions.** With [[#Messages between Threads|Thread messaging]] on, it can write to
-  its creator, if the creator does not have more permissions. If not, its question is in
-  its last reply.
+- **Number.** There is no limit. Each Thread spends, so a large number can cost much.
+  You can [[guide/threads#Threads that wait to start|limit how many work at the same time]].
+- **Rights.** A child can do what a Thread that you started can do. It can also start
+  Threads and change routines.
+- **Group.** All Threads that come from one Thread are in one group, also the children of
+  a child.
+- **Subagents and Threads.** A child starts them only when you, or its task, ask for them.
+- **Questions.** Its question to its creator is in its last reply.
 
 The creator gets a note about questions of the child and about its result. By
 default, the note waits for the creator's next step. If the agent asked for it,
@@ -145,33 +143,31 @@ changes no branch.
 
 ## Messages between Threads
 
-Agents in different Threads can ask each other questions.
+Main agents can ask each other questions across Projects. **Settings → Features →
+Thread messaging** is on by default. You can turn it off there. If you turn it on
+again, an open conversation gets the tool the next time it opens.
 
-1. Turn on **Settings → Features → Thread messaging**. It is off by default.
-2. A conversation that is open now gets this when it opens again. UAM closes a
-   conversation that is idle, so normally you do nothing.
-3. Tell the agent which Thread to ask.
+Tag the Thread: type `@` and its name in your message, and say what to ask. **An agent can
+start a message only to a Thread that you tagged in its conversation, or that it started
+itself.** UAM refuses all others, also from a started Thread to the Thread that started it. A
+tag holds for the whole conversation. An answer needs no tag.
 
-UAM does not ask you about each message. One rule applies: **an agent can write only to
-a Thread that has the same or fewer permissions than its own Thread.** The order is
-Safe, Assisted, Allow all.
-
-| From | It can write to |
-|---|---|
-| Safe | Safe |
-| Assisted | Safe, Assisted |
-| Allow all | Safe, Assisted, Allow all |
-
-If the rule does not permit a message, UAM does not send it, and the agent reads why. UAM
-looks at the rule again when it delivers the message, because you can change the
-permissions while it waits.
+UAM does not ask you about each message, and the permissions of the two Threads do not
+matter: your tag is the permission. The other Thread works with its own permissions. Thus
+an agent in **Safe** can ask a Thread in **Allow all** to do work that you do not approve
+step by step. Tag such a Thread only if you want that.
 
 What to know:
 
-- **The answer always comes back**, also to a Thread with more permissions. The last
-  reply of the turn that a message started is the answer.
+- **The answer always comes back.** The last reply of the turn that a message started is
+  the answer.
 - **No answer.** If the other Thread is stopped, fails or reaches its budget, the
   sender gets a note that says so.
+- **In Allow all, the other Thread does what the message asks** and does not ask you to
+  approve it. It can also start Threads for it. What needs you in Allow all still needs you.
+- **Now or later.** If the other Thread works, the agent chooses: the message joins the
+  running turn, or it waits for a turn of its own. Say which one you want. If the agent
+  does not choose, your setting for messages during a turn decides.
 - **A message gives no authority.** The agent reads that it comes from another agent and
   not from you.
 - **Limits.** Only main agents send. A Thread that you stopped, or that is at its budget,
@@ -180,11 +176,14 @@ What to know:
   send each other, also in Allow all: if the agents go on, only a
   [[guide/usage-and-budgets#Budget|budget]] or **Stop** ends it.
 
-The turn's line in the conversation names the other Thread, or gives the number of
-Threads. In the details, a message and an answer are one line each: the name of the other
-Thread, **asked** or **answered**, and the first words. Select the name to open that
-Thread. Select the rest of the line to read all of it. A message that waits is above the
-message box, with the name of its sender. You can cancel it there.
+Incoming messages and replies appear in the conversation. Select the
+name at its start to open the sender. The name follows the current name when you
+rename the Thread. The details of the turn also show the exchange. A message
+that waits is above the message box. You can cancel it there.
+
+An agent can also stop a Thread that it started, for example when you change the plan. The
+Threads below that one stop too. The stopped Thread says which Thread did it, and the next
+message starts it again. Only you can stop any other Thread.
 
 ## Subagents
 
@@ -196,9 +195,11 @@ them only when you ask for them. You can talk to the main agent while they work.
 - **Stop** on a subagent ends only that one. No new work starts: UAM tells the main agent with
   your next message, or with its next step if it works. The details of the turn show this note.
   If the stop fails, a red line below the head of the subagent says why.
-- To change its task, tell the main agent. What the main agent writes to the subagent
-  shows in the subagent's view at once. It has the note **waits for its next step** until
-  the subagent reads it.
+- To change its task, tell the main agent. Its message appears in the subagent's
+  conversation. **Waits for its next step** means the subagent has yet to read it.
+- A running subagent can send a finding or question to its main agent. Select
+  the name at its start to open the sender. The main agent receives the report
+  at its next tool call or prompt. The report alone does not start a turn.
 
 When a subagent finishes, the main agent can start a new turn. So a Thread can
 work again after its reply.
@@ -234,7 +235,9 @@ green for success.
 ## Forms
 
 When the agent needs several decisions, it can ask them in one form. The form takes
-the place of the message box and shows all its fields. **Answer** sends all fields.
+the place of the message box. Each agent question needs an answer by default.
+You can skip a field marked **Optional**. **Answer** becomes available when
+all required answers are valid.
 **Decline** tells the agent that you do not answer. **Cancel** in **⋯** closes the form
 of a server without an answer. Do not type passwords in a form. UAM removes the form
 when you stop the turn or UAM restarts.
@@ -284,7 +287,7 @@ A routine starts a Thread with the same message at set times.
    and **Autopilot**. Set the time and limits. Choose **Create routine**.
 4. Choose **Run now** in the list to try it.
 
-**Next routines** on [[guide/threads#Home|Home]] opens all routines: failures first,
+**All routines** on [[guide/threads#Home|Home]] opens all routines: failures first,
 paused routines last. Filter by Project to start a new routine there. If you close the
 form, **New routine** with the same filter brings back the draft until you reload.
 

@@ -49,10 +49,8 @@ describe('the Task list', () => {
     const list = side.getByRole('list', { name: 'Unsettled threads' });
     const you = within(list);
     expect(you.queryByRole('heading')).toBeNull();
-    expect(
-      you.getByRole('list', { name: 'Child threads of Doctor: add terminal line' }).querySelector('[data-key="t4"]'),
-    ).not.toBeNull();
-    expect(list.querySelectorAll('[data-key]')).toHaveLength(20);
+    expect(you.getByRole('list', { name: 'Doctor' }).querySelector('[data-key="t4"]')).not.toBeNull();
+    expect(list.querySelectorAll('[data-key][data-act="open"]')).toHaveLength(20);
     // Newest first; a card stands where its newest Thread does.
     const times = Array.from(list.querySelectorAll(':scope > li:not([data-kind]) time'), (time) =>
       time.getAttribute('datetime'),
@@ -72,7 +70,7 @@ describe('the Task list', () => {
     await waitFor(() => expect(document.title).toBe('(9) UAM · 4 working - Bump dependencies'));
   });
 
-  test('a collapsed parent keeps attention visible and opens on a search selection across projects', async () => {
+  test('a group folds every member and opens for a search selection across projects', async () => {
     const state = data.seed();
     const child = state.tasks.find((t) => t.id === 't4')!;
     child.project_id = 'p2';
@@ -80,107 +78,71 @@ describe('the Task list', () => {
     vi.spyOn(data, 'seed').mockReturnValue(state);
     const { user } = renderApp('#task=t10');
     const side = await sidebar();
-    // The search takes the place of this list, so the button is another one after it.
-    const fold = () => screen.getByRole('button', { name: 'Child threads of Doctor: add terminal line' });
+    const fold = () => side.getByRole('button', { name: /^Doctor ?1 needs you/ });
     await user.click(fold());
     expect(fold().getAttribute('aria-expanded')).toBe('false');
-    expect(within(taskRow('t3')!).getByText(/^1 needs you/)).toBeTruthy();
-    expect(side.queryByRole('button', { name: /Bump GitHub Actions pins/ })).toBeNull();
+    expect(taskRow('t3')).toBeNull();
+    expect(taskRow('t4')).toBeNull();
     const { box, page } = await openSearch(user);
     await user.type(box, 'Bump GitHub');
     await waitFor(() => expect(sectionRows('Threads')).not.toEqual([]));
     await user.click(page.getByRole('button', { name: /^Bump GitHub Actions pins/ }));
     await waitFor(() => expect(window.location.hash).toBe('#task=t4'));
     await waitFor(() => expect(fold().getAttribute('aria-expanded')).toBe('true'));
-    const parent = taskRow('t3');
-    taskRow('t4')!.focus();
-    await user.keyboard('{ArrowLeft}');
-    expect(document.activeElement).toBe(parent);
+    fold().focus();
     await user.keyboard('{ArrowLeft}');
     expect(fold().getAttribute('aria-expanded')).toBe('false');
     await user.keyboard('{ArrowRight}');
     expect(fold().getAttribute('aria-expanded')).toBe('true');
+    expect(taskRow('t3')).toBeTruthy();
+    expect(taskRow('t4')).toBeTruthy();
   });
 
-  test('a card says what the children of a thread need and how far they are, open and closed, and its bar has one part for each', async () => {
+  test('every member has a short row with its state, and a collapsed group keeps the count of threads that need you', async () => {
     const state = data.seed();
-    const child = (id: string, change: Partial<(typeof state.tasks)[number]> = {}) =>
-      Object.assign(
-        state.tasks.find((t) => t.id === id)!,
-        { spawned_by: 't3', unread: false },
-        change,
-      );
-    child('t4');
-    child('t6'); // Of the Project dotfiles; it needs a permission.
-    child('t21');
-    child('t17', { stage: 'settled', settled_at: state.tasks[0].updated_at });
+    const group = (id: string) => {
+      const t = state.tasks.find((s) => s.id === id)!;
+      t.thread_group = { id: 't3', name: 'Terminal support' };
+      return t;
+    };
+    for (const id of ['t3', 't4', 't6', 't21']) group(id);
+    Object.assign(group('t17'), { stage: 'settled', settled_at: state.tasks[0].updated_at });
     vi.spyOn(data, 'seed').mockReturnValue(state);
-    const { user } = renderApp('#task=t10');
+    const { user } = renderApp('#task=t7');
     const side = await sidebar();
-    const card = side.getByRole('list', { name: 'Child threads of Doctor: add terminal line' });
-    const head = taskRow('t3', card)!;
-    // The settled child left the list and counts as done.
-    expect(within(head).getByText('1 needs you, 1 failed, 2 of 4 done')).toBeTruthy();
-    expect(head.dataset.tone).toBe('attention');
-    expect(
-      Array.from(head.querySelectorAll<HTMLElement>('.nd-segment-meter [data-tone]'), (part) => part.dataset.tone),
-    ).toEqual(['success', 'attention', 'danger']);
-    // The name reads the title, what the children need, the Project, how the thread itself is, the models and the time.
-    expect(
-      side.getByRole('button', {
-        name: /^Doctor: add terminal line 1 needs you, 1 failed, 2 of 4 done, unified-agent-manager, Finished Claude \S+$/,
-      }),
-    ).toBe(head);
-    // A child has one line without a tile; only one of another Project names it.
-    const line = (id: string) => taskRow(id, card)!;
-    for (const id of ['t4', 't6', 't21']) {
-      expect(line(id).querySelector('.nd-tile')).toBeNull();
-      expect(lineCount(line(id))).toBe(1);
+    const card = side.getByRole('list', { name: 'Terminal support' });
+    const fold = within(card).getByRole('button', { name: /Terminal support ?2 need you/ });
+    for (const id of ['t3', 't4', 't6', 't21']) {
+      const member = taskRow(id, card)!;
+      // One line, and a second one only where it waits for you or failed.
+      const waits = id === 't4' || id === 't6';
+      expect(member.querySelector('[data-tone]')?.getAttribute('data-tone')).toMatch(waits ? /attention|danger/ : /./);
+      expect(lineCount(member)).toBe(waits ? 2 : 1);
     }
-    expect(within(line('t6')).getByText('dotfiles')).toBeTruthy();
-    expect(within(line('t4')).queryByText('unified-agent-manager')).toBeNull();
-    expect(within(line('t6')).getByRole('img', { name: /^Needs permission/ })).toBeTruthy();
-    // Closed, the head alone still says it.
-    await user.click(side.getByRole('button', { name: 'Child threads of Doctor: add terminal line' }));
-    expect(card.querySelectorAll('[data-key]')).toHaveLength(1);
-    expect(within(head).getByText(/^1 needs you/)).toBeTruthy();
+    expect(taskRow('t17', card)).toBeNull();
+    await user.click(fold);
+    expect(card.querySelectorAll('[data-act="open"]')).toHaveLength(0);
+    expect(fold.textContent).toContain('2 need you');
+    await user.click(side.getByRole('button', { name: '8 need you' }));
+    await waitFor(() => expect(taskRow('t4')).toBeTruthy());
+    expect(taskRow('t3')).toBeNull();
+    expect(taskRow('t6')).toBeTruthy();
+    await user.click(side.getByRole('button', { name: '8 need you' }));
+    await waitFor(() => expect(taskRow('t4')).toBeNull());
   });
 
-  test('a card says that a child works, open and closed, and nothing in the list moves', async () => {
+  test('a group names the work in progress and a project filter lists only the matching members', async () => {
     const state = data.seed();
-    state.tasks.find((t) => t.id === 't1')!.spawned_by = 't3';
+    state.tasks.find((t) => t.id === 't4')!.project_id = 'p2';
+    state.tasks.find((t) => t.id === 't1')!.thread_group = { id: 't3' };
     vi.spyOn(data, 'seed').mockReturnValue(state);
-    const { user } = renderApp('#task=t10');
+    const { user } = renderApp('#task=t7');
     const side = await sidebar();
-    const says = () => within(taskRow('t3')!).getByText('1 failed, 1 working, 0 of 2 done');
-    expect(says()).toBeTruthy();
-    expect(taskRow('t1')!.dataset.tone).toBe('work');
-    expect(document.querySelector('nav [data-key] :is(.nd-spinner, .nd-dot[data-moving])')).toBeNull();
-    await user.click(side.getByRole('button', { name: 'Child threads of Doctor: add terminal line' }));
-    expect(taskRow('t1')).toBeNull();
-    expect(says()).toBeTruthy();
-  });
-
-  test('with a Project filter a card counts the children it lists, settled ones too; a child with nothing sent has no check mark', async () => {
-    const state = data.seed();
-    const child = (id: string, change: Partial<(typeof state.tasks)[number]>) =>
-      Object.assign(
-        state.tasks.find((t) => t.id === id)!,
-        { spawned_by: 't3', unread: false },
-        change,
-      );
-    const settled = { stage: 'settled', settled_at: state.tasks[0].updated_at } as const;
-    child('t4', { state: 'closed', not_started: true });
-    child('t16', settled);
-    child('t6', settled); // Of the Project dotfiles.
-    vi.spyOn(data, 'seed').mockReturnValue(state);
-    const { user } = renderApp('#task=t10');
-    await sidebar();
-    const done = () => taskRow('t3')!.textContent;
-    expect(done()).toContain('2 of 3 done');
-    expect(taskRow('t4')!.dataset.tone).toBeUndefined();
+    expect(side.getByRole('button', { name: /Doctor ?1 needs you/ })).toBeTruthy();
     await user.click((await openProjects(user)).getByRole('button', { name: /^unified-agent-manager / }));
-    await waitFor(() => expect(done()).toContain('1 of 2 done'));
+    await waitFor(() => expect(screen.getByRole('button', { name: /Doctor ?1 working/ })).toBeTruthy());
+    expect(taskRow('t4')).toBeNull();
+    expect(taskRow('t1')!.querySelector('[data-tone="work"]')).toBeTruthy();
   });
 
   test('both sidebar widths list pins once and ignore previously folded projects', async () => {
@@ -194,23 +156,22 @@ describe('the Task list', () => {
     const { user } = renderApp('#task=t10');
     const side = await sidebar();
     const pins = side.getByRole('list', { name: 'Pinned' });
-    expect(pins.querySelectorAll('[data-key]')).toHaveLength(3);
-    expect(
-      within(pins)
-        .getByRole('list', { name: 'Child threads of Doctor: add terminal line' })
-        .querySelector('[data-key="t4"]'),
-    ).not.toBeNull();
+    const family = side.getByRole('list', { name: 'Doctor' });
+    expect(taskRow('t3', family)).toBeTruthy();
+    expect(taskRow('t4', family)).toBeTruthy();
+    expect(taskRow('t6', pins)).toBeTruthy();
     // The mark of its Project, drawn the same in both lists.
     const icon = pins.querySelector('[data-key="t6"] .nd-tile')!.outerHTML.replace(/ data-nd-tip="[^"]*"/, '');
     expect(icon).toContain('<svg');
     const list = side.getByRole('list', { name: 'Unsettled threads' });
-    // The tray is a group at the head of that list: the rows outside it have no pinned Thread.
-    const unpinned = [...list.querySelectorAll('[data-key]')].filter((el) => !pins.contains(el));
-    expect(unpinned).toHaveLength(17);
-    for (const id of ['t3', 't6']) {
-      expect(unpinned.map((el) => el.getAttribute('data-key'))).not.toContain(id);
-      expect(pins.querySelector(`[data-key="${id}"]`)).toBeTruthy();
-    }
+    const rows = [...list.querySelectorAll('[data-act="open"]')];
+    expect(
+      rows
+        .slice(0, 3)
+        .map((el) => el.getAttribute('data-key'))
+        .sort(),
+    ).toEqual(['t3', 't4', 't6']);
+    expect(rows).toHaveLength(20);
     await user.click(side.getByRole('button', { name: 'Hide sidebar' }));
     const rail = within(await screen.findByRole('navigation', { name: 'Sidebar' }));
     const opener = rail.getByRole('button', { name: 'All threads' });
@@ -220,13 +181,11 @@ describe('the Task list', () => {
     expect(pinned.querySelector('.nd-tile')!.outerHTML.replace(/ data-nd-tip="[^"]*"/, '')).toBe(icon);
     const all = within(picker.getByRole('list', { name: 'All threads' }));
     const tray = all.getByRole('list', { name: 'Pinned' });
-    // No list in it but the tray and what is in the tray.
-    expect(all.queryAllByRole('list').filter((nested) => !tray.contains(nested))).toEqual([]);
+    expect(all.getByRole('list', { name: 'Doctor' })).toBeTruthy();
     expect(all.getByRole('button', { name: /^Fix re-attach redraw regression/ })).toBeTruthy();
     expect(tray.contains(all.getByRole('button', { name: /^Tidy zsh startup/ }))).toBe(true);
     expect(picker.getAllByRole('button', { name: /^Tidy zsh startup/ })).toHaveLength(1);
-    // Its title, the card of t3 and t6.
-    expect(tray.children).toHaveLength(3);
+    expect(tray.children).toHaveLength(2);
   });
 
   test('a line above the list starts with Home, then counts the threads that need you and that work; a press on a count shows only these', async () => {
@@ -245,13 +204,12 @@ describe('the Task list', () => {
     const work = tally.getByRole('button', { name: '4 working' });
     const list = side.getByRole('list', { name: 'Unsettled threads' });
     const tones = () => new Set(Array.from(list.querySelectorAll<HTMLElement>('[data-key]'), (el) => el.dataset.tone));
-    const shown = () => [...list.querySelectorAll('[data-key]')].length;
+    const shown = () => [...list.querySelectorAll('[data-key][data-act="open"]')].length;
     expect(shown()).toBe(20);
 
     await user.click(you);
     expect(you.getAttribute('aria-pressed')).toBe('true');
-    // The thread that started one of them stays as the head of its card.
-    await waitFor(() => expect(shown()).toBeLessThan(12));
+    await waitFor(() => expect(shown()).toBe(9));
     expect(tones().has('work')).toBe(false);
     await user.click(work);
     expect([you, work].map((b) => b.getAttribute('aria-pressed'))).toEqual(['false', 'true']);
@@ -403,7 +361,9 @@ describe('the Task list', () => {
       expect(weight(id)).toBe('strong');
     }
     // An error waits on nobody: its reason in the error tone.
-    expect(within(taskRow('t4')!).getByRole('img', { name: 'Error, Provider error' })).toBeTruthy();
+    expect(
+      within(taskRow('t4')!).getByRole('img', { name: 'Error, Provider error, unified-agent-manager' }),
+    ).toBeTruthy();
     expect(tone('t4')).toBe('danger');
     // Finished and unread, until it was opened.
     expect([weight('t21'), tone('t21')]).toEqual(['strong', 'success']);

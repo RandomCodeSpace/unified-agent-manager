@@ -5,12 +5,14 @@ import { readWindows } from './ui/late';
 
 export { RareLines } from './app/RareLines';
 export { ChosenResult } from './home/ChosenResult';
+export { ListEdge } from './home/ListEdge';
 export { NextRoutines } from './home/NextRoutines';
 export { SettleQuestion } from './home/SettleQuestion';
 export { readConversations, searchResult } from './home/searchResult';
 export { askedRow } from '../lib/askWords';
 export { ThreadDialogs } from './app/ThreadDialogs';
 export { createThread } from '../lib/createThread';
+export { discardDraft, newDraft } from '../lib/changeDrafts';
 export { ThreadPanes } from './ThreadPanes';
 export { NewTaskPane } from './task/NewTaskPane';
 export { RestartConfirm } from './UamService';

@@ -54,7 +54,7 @@ describe('Usage', () => {
     expect(tip.getByText('AI credits: 96% left')).toBeTruthy();
     expect(tip.getByText(/Resets in/)).toBeTruthy();
     await user.keyboard('{Enter}');
-    await screen.findByRole('region', { name: 'Usage' });
+    await screen.findByRole('dialog', { name: 'Usage' });
     await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
   });
 
@@ -83,15 +83,16 @@ test('the foot has Usage and the version, the count of the threads at work is ab
   await user.click(foot.getByRole('button', { name: /^Usage/ }));
   await screen.findByRole('region', { name: 'Allowance' });
   expect(screen.queryByRole('region', { name: 'Now' })).toBeNull();
-  // It is a page, so the list stands beside it.
+  await user.keyboard('{Escape}');
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Usage' })).toBeNull());
   await user.click((await sidebar()).getByRole('button', { name: /^Hide sidebar/ }));
   const rail = within(screen.getByRole('navigation', { name: 'Sidebar' }));
   expect(within(rail.getByRole('button', { name: /^Usage/ })).getByText('96%')).toBeTruthy();
   // The count opens the list with only these, each with what it does now.
   await user.click(rail.getByRole('button', { name: '4 working' }));
   await waitFor(() => expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('4 threads work'));
-  expect(screen.getByText('Background AI makes 1 call now.')).toBeTruthy();
-  await user.click(screen.getByRole('button', { name: /^Fix re-attach redraw regression .*Running tests go test/ }));
+  expect(screen.getByText('Background AI makes 1 call now')).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: 'Fix re-attach redraw regression' }));
   await waitFor(() => expect(location.hash).toBe('#task=t1'));
 });
 

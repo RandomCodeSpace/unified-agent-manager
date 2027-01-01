@@ -17,7 +17,7 @@ export function useSendEdited({
   task: { session },
   editing,
   rewind: { preview, mode, setNote, readAgain },
-  box: { text, files },
+  box: { text, files, linked },
   attachments: { attachmentIds, extras },
   settings: { selection, setPromptSettings },
   request: { setBusy, setError, giveFocusBack },
@@ -64,7 +64,7 @@ export function useSendEdited({
     try {
       const r = await api.resend(session.id, {
         rewind: { user_item_id: editing.userItemId, mode, token: preview.token, request_id: ids.rewind },
-        prompt: { text: t, request_id: ids.prompt, ...extras, settings: selection },
+        prompt: { text: linked(t), request_id: ids.prompt, ...extras, settings: selection },
       });
       if (r.submission) results.setOutcome(r.submission);
       if (r.submission?.status === 'accepted' || r.submission?.status === 'queued') {

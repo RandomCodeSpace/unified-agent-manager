@@ -467,9 +467,9 @@ describe('routines', () => {
     expect(first.queryByLabelText('Name')).toBeNull();
   });
 
-  test('Home’s Next routines lists every project’s routines under its name, and closes again', async () => {
+  test('Home’s All routines lists every project’s routines under its name, and closes again', async () => {
     const { user } = renderApp();
-    await user.click(await screen.findByRole('button', { name: 'Next routines' }));
+    await user.click(await screen.findByRole('button', { name: 'All routines' }));
     expect(await screen.findByRole('heading', { level: 1, name: /^Routines/ })).toBeTruthy();
     expect(window.location.hash).toBe('#routines');
     for (const name of ['Dependency check', 'Flaky test sweep', 'Broken link check'])
@@ -478,14 +478,14 @@ describe('routines', () => {
     expect(screen.queryByRole('region', { name: 'dotfiles' })).toBeNull();
     await user.click(screen.getByRole('button', { name: /^Close/ }));
     await waitFor(() => expect(screen.queryByRole('heading', { level: 1, name: /^Routines/ })).toBeNull());
-    const button = await screen.findByRole('button', { name: 'Next routines' });
+    const button = await screen.findByRole('button', { name: 'All routines' });
     await waitFor(() => expect(document.activeElement).toBe(button));
   });
 
   test('with a project filter, Home opens the routines of that project', async () => {
     localStorage.setItem('uam.projectFilter', JSON.stringify('p3'));
     const { user } = renderApp();
-    await user.click(await screen.findByRole('button', { name: 'Next routines' }));
+    await user.click(await screen.findByRole('button', { name: 'All routines' }));
     expect(await screen.findByRole('region', { name: 'Broken link check' })).toBeTruthy();
     expect(window.location.hash).toBe('#routines=p3');
   });
@@ -666,7 +666,7 @@ describe('routines', () => {
     await sidebar();
     for (const id of ['r1', 'r2', 'r3']) await fetch(`/api/routines/${id}`, { method: 'DELETE' });
     await screen.findByText('No routine has a next run.');
-    await user.click(screen.getByRole('button', { name: 'Next routines' }));
+    await user.click(screen.getByRole('button', { name: 'All routines' }));
     expect(await screen.findByRole('heading', { name: 'No routines yet' })).toBeTruthy();
     expect(screen.queryByText(/starts a thread on a schedule/)).toBeNull();
     expect(await about(user, 'Routines')).toMatch(/^A routine starts a thread on a schedule or on an event/);

@@ -78,11 +78,12 @@ func (c *conversation) checkToolUse(in copilot.PreToolUseHookInput) (*copilot.Pr
 			args = map[string]any{"patch": patch}
 		}
 		verdict := c.hooks.Pre(context.Background(), agentapi.ToolUse{Tool: in.ToolName, Args: args, Workdir: in.WorkingDirectory, AgentID: in.AgentID, ToolCallID: in.ToolCallID})
-		if verdict.Context != "" || verdict.Deny != "" || verdict.Args != nil || verdict.Ask {
+		if verdict.Context != "" || verdict.QuietContext != "" || verdict.Deny != "" || verdict.Args != nil || verdict.Ask {
 			if strings.HasPrefix(verdict.Context, "uam trail:") || strings.HasPrefix(verdict.Context, "uam thread:") || strings.HasPrefix(verdict.Context, "uam subagent:") || strings.HasPrefix(verdict.Context, "uam memory:") {
 				c.logNotice(verdict.Context)
 			}
-			out := &copilot.PreToolUseHookOutput{AdditionalContext: verdict.Context}
+			additional := strings.TrimSpace(verdict.Context + "\n\n" + verdict.QuietContext)
+			out := &copilot.PreToolUseHookOutput{AdditionalContext: additional}
 			if verdict.Args != nil {
 				out.ModifiedArgs = verdict.Args
 			}
@@ -99,7 +100,7 @@ func (c *conversation) checkToolUse(in copilot.PreToolUseHookInput) (*copilot.Pr
 			if verdict.Deny != "" || in.ToolName != taskTool && background == nil {
 				return out, nil
 			}
-			note = verdict.Context
+			note = additional
 		}
 	}
 	if skillRead {

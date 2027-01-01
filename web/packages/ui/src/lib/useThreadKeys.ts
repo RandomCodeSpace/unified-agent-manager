@@ -3,7 +3,7 @@ import { readOnly } from '../api';
 import type { Auth } from '../state';
 import { keysTaken } from './overlays';
 import { useStore } from './page';
-import { cycleTask, needsYouNow, sidebarTasks, threadTree } from './tasks';
+import { cycleTask, needsYouNow, sidebarTasks, threadGroups } from './tasks';
 import { useTypeToCompose } from './useTypeToCompose';
 
 /** The keys that work from anywhere: typing goes to the message box, Alt+N opens a new Thread, and Alt+J and Alt+K go through the Threads that need the owner. */
@@ -40,11 +40,10 @@ export function useThreadKeys({
   const cycleNeedsYou = useEffectEvent((e: KeyboardEvent) => {
     const { projects, sessions, selectedId } = store.now();
     const active = sidebarTasks(projects, sessions, filter).filter((s) => !readOnly(s));
-    const { pinned, others } = threadTree(active, filter ? sessions : active);
-    const visible = new Set(active);
+    const { pinned, others } = threadGroups(active, filter ? sessions : active);
     const needsYouIds = [...pinned, ...others]
-      .flatMap(({ thread, children }) => [thread, ...children])
-      .filter((s) => visible.has(s) && needsYouNow(s))
+      .flatMap(({ members }) => members)
+      .filter(needsYouNow)
       .map((s) => s.id);
     const next = cycleTask(needsYouIds, selectedId, e.code === 'KeyJ' ? 1 : -1);
     if (!next) return;

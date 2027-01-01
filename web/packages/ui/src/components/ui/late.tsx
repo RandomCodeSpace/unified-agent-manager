@@ -8,7 +8,7 @@ import { readAhead, useLateCode } from '../../lib/useLateCode';
 import { useDropWaiting } from '../../lib/useThreadViews';
 import { useCodeLost } from '../common/primitives';
 
-const loadWindows = () => import('./windows');
+export const loadWindows = () => import('./windows');
 
 /** The idle page has the windows already, so they open at once, and without a connection too. */
 export const readWindows = () => readAhead(loadWindows);
@@ -26,7 +26,7 @@ export function useWindows(asked: boolean, waits: boolean, drop: () => void) {
   const { openPage, newTask } = useContext(PaneContext);
   const covered = useContext(CoveredContext);
   const selectedId = usePage((s) => s.selectedId);
-  const place = `${selectedId ?? newTask?.projectId} ${openPage} ${covered}`;
+  const place = `${selectedId ?? newTask?.place} ${openPage} ${covered}`;
   useDropWaiting({ waits, here: !!windows, place, drop });
   return windows;
 }

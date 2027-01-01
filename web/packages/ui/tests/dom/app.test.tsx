@@ -3,7 +3,7 @@ import { useLayoutEffect } from 'react';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { api, ApiError } from '../../src/api';
 import { useHashRoute } from '../../src/lib/useHashRoute';
-import { isBehind, onScreen } from './look';
+import { onScreen } from './look';
 import {
   composer,
   fill,
@@ -161,7 +161,8 @@ describe('app shell', () => {
   test('a slow first load with no Thread selected shows that the list loads, not a conversation', async () => {
     renderApp('?slow=150');
     expect(await screen.findByRole('heading', { level: 1, name: 'Loading threads…' })).toBeTruthy();
-    expect(screen.getByRole('navigation', { name: 'Threads' }).getAttribute('aria-busy')).toBe('true');
+    const nav = screen.getByRole('navigation', { name: 'Threads' });
+    expect(nav.closest('[aria-busy]')?.getAttribute('aria-busy')).toBe('true');
     expect(screen.queryByLabelText('Loading conversation')).toBeNull();
     expect(screen.queryByText('Loading the conversation…')).toBeNull();
     expect(await screen.findByRole('heading', { level: 1, name: /^All threads/ })).toBeTruthy();
@@ -195,13 +196,13 @@ describe('app shell', () => {
     expect(screen.queryByRole('navigation', { name: 'Sidebar' })).toBeNull();
   });
 
-  test('the gear opens Settings in the pane, kept in the URL with its page', async () => {
+  test('the gear opens Settings in a window, kept in the URL with its page', async () => {
     const { user } = renderApp();
     const side = await sidebar();
     await user.click(side.getByRole('button', { name: 'Settings' }));
     await waitFor(() => expect(header().textContent).toBe('Features'));
     expect(window.location.hash).toBe('#settings/features');
-    await user.click(screen.getByRole('button', { name: 'Close Settings' }));
+    await user.click(within(screen.getByRole('dialog', { name: 'Settings' })).getByRole('button', { name: 'Close' }));
     await waitFor(() => expect(hasHeading('Features')).toBe(false));
     expect(window.location.hash).toBe('');
   });
@@ -274,7 +275,7 @@ describe('app shell', () => {
     await waitFor(() => expect(document.activeElement).toBe(search));
   });
 
-  test('Settings covers the Thread, which stays mounted and comes back as it was; its Alt+P stands back meanwhile', async () => {
+  test('Settings is a window over the Thread, which stays in sight and as it was; its Alt+P stands back meanwhile', async () => {
     const { user } = await openTask('t3');
     const section = screen.getByRole('region', { name: 'Conversation' });
     const fold = section.querySelector<HTMLElement>('.nd-talk-open[aria-expanded="false"]')!;
@@ -286,11 +287,9 @@ describe('app shell', () => {
     );
     await user.click(side.getByRole('button', { name: 'Settings' }));
     await waitFor(() => expect(header().textContent).toBe('Features'));
-    expect(section.closest('[data-behind][aria-hidden="true"]')).not.toBeNull();
-    // The thread list stays in view and in use, with the open thread; only the conversation is out of the way of the keys.
-    const row = onScreen('nav[aria-label="Threads"] [aria-current="true"]')[0];
-    expect(row?.textContent).toContain('Doctor: add terminal line');
-    expect(row?.closest('[inert], [aria-hidden="true"]')).toBeNull();
+    // It stays in sight behind the window, and out of the way of the keys.
+    expect(section.closest('[data-behind]')).toBeNull();
+    expect(section.closest('[inert], [aria-hidden="true"]')).not.toBeNull();
     screen.getByRole('searchbox', { name: 'Find a setting' }).focus();
     for (let i = 0; i < 4; i++) {
       await user.tab({ shift: true });
@@ -575,7 +574,6 @@ describe('collapsed sidebar rail', () => {
     await user.click(gear);
     await waitFor(() => expect(header().textContent).toBe('Features'));
     expect(gear.getAttribute('aria-current')).toBe('page');
-    expect(isBehind(screen.getByRole('navigation', { name: 'Sidebar' }))).toBe(false);
   });
 });
 

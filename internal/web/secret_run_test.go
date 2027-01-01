@@ -34,7 +34,12 @@ func newSecretFixture(t *testing.T) approvalFixture {
 // the card's ID when the call ended without one, and the call's result.
 func (f approvalFixture) secretCall(t *testing.T, command string) (agentapi.Interaction, <-chan agentapi.HostToolResult) {
 	t.Helper()
-	raw, err := json.Marshal(secretArgs{Command: command, Name: "FAKE_TOKEN", Reason: "The step needs a token."})
+	return f.secretCallOf(t, secretArgs{Command: command, Name: "FAKE_TOKEN", Reason: "The step needs a token."})
+}
+
+func (f approvalFixture) secretCallOf(t *testing.T, args secretArgs) (agentapi.Interaction, <-chan agentapi.HostToolResult) {
+	t.Helper()
+	raw, err := json.Marshal(args)
 	noErr(t, err)
 	call := agentapi.HostToolCall{Name: secretTool.Name, CallID: mustUUID(t), Arguments: raw}
 	done := make(chan agentapi.HostToolResult, 1)
@@ -297,7 +302,7 @@ func TestWhoCanAskForASecret(t *testing.T) {
 		t.Fatalf("prompts %v, tools %v", req.SecretPrompts, toolNames(req.Tools))
 	}
 	// An automated run gets neither.
-	tools, call := m.taskToolsLocked("run", false, true, ownerDevices{})
+	tools, call := m.taskToolsLocked(&webSession{id: "run", origin: threadOrigin{routineID: "routine"}}, ownerDevices{})
 	if slices.Contains(toolNames(tools), secretTool.Name) || !call(context.Background(), agentapi.HostToolCall{Name: secretTool.Name}).Failed {
 		t.Fatal("an automated run can ask for a secret")
 	}

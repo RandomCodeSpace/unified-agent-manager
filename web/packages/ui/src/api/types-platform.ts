@@ -1104,7 +1104,7 @@ export interface Settings {
   open_issues?: boolean;
   /** Whether Settings → Backups makes, lists and imports backups; absent while off, the default. Off, every /api/backups route answers 404. */
   backups?: boolean;
-  /** Whether Threads can message each other with `uam_send`; absent while off, the default. A Thread gets the tool when its conversation next opens. */
+  /** Whether Threads can message each other across Projects with `uam_send`. Absent while on, the default. A Thread gets the tool when its conversation next opens. */
   thread_messages?: boolean;
   /** Whether a Thread can be put in Autopilot (`autopilot-setting-v1`); absent while off, the default. A routine's own Autopilot choice does not depend on it. */
   autopilot?: boolean;

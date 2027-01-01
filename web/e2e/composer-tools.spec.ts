@@ -316,8 +316,7 @@ test("UAM's rarely used tools stay out of a request until the agent looks one up
     'rare',
   );
   await startThread(page, project, 'use the rare tools');
-  await page.getByRole('radio', { name: 'Add project' }).click();
-  await page.getByRole('button', { name: 'Answer', exact: true }).click();
+  await page.getByRole('button', { name: 'Add project' }).click();
   await expect(conversation(page).getByText('Used them.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
   const request = (step: number) => model.served().find((s) => s.fixture === `rare step ${step}`)!.request;

@@ -137,14 +137,57 @@ describe('desktop sidebar width resize', () => {
       'uam.thread:panel': '500',
     });
   });
+});
 
-  // Last: the widths that a blocked storage did not take stay in memory for the page.
-  test('still resizes when localStorage is blocked', async () => {
-    vi.spyOn(window, 'localStorage', 'get').mockImplementation(() => {
-      throw new DOMException('Blocked', 'SecurityError');
-    });
-    await openPage();
-    fireEvent.keyDown(handle(), { key: 'ArrowRight' });
-    expect(width()).toBe(`${NORMAL + 16}px`);
+describe('the width of the list on Home', () => {
+  /** The list of Home has no size of its own in happy-dom: its part is a column of the grid. */
+  const list = () =>
+    screen.getByRole('navigation', { name: 'Threads' }).parentElement!.style.getPropertyValue('--list');
+
+  test('the line at its end moves it, and a thread opens with the same width', async () => {
+    renderApp('');
+    await screen.findByRole('list', { name: 'Unsettled threads' });
+    const line = draggable();
+    expect(list()).toBe(`${NORMAL}px`);
+
+    fireEvent.pointerDown(line, { pointerId: 1, button: 0, clientX: NORMAL });
+    fireEvent.pointerMove(line, { pointerId: 1, clientX: 444 });
+    expect(line.style.getPropertyValue('--nd-shift')).toBe('124px');
+    expect(list()).toBe(`${NORMAL}px`);
+    fireEvent.pointerUp(line, { pointerId: 1, clientX: 444 });
+    expect(line.hasAttribute('data-drag')).toBe(false);
+    expect(list()).toBe('444px');
+    expect(width()).toBe('444px');
+    expect(localStorage.getItem('uam:sidebar')).toBe('444');
   });
+
+  test('a cancelled drag changes nothing, and the keys work as beside a thread', async () => {
+    renderApp('');
+    await screen.findByRole('list', { name: 'Unsettled threads' });
+    const line = draggable();
+    fireEvent.pointerDown(line, { pointerId: 1, button: 0, clientX: NORMAL });
+    fireEvent.pointerMove(line, { pointerId: 1, clientX: 444 });
+    fireEvent.keyDown(window, { key: 'Escape' });
+    fireEvent.pointerUp(line, { pointerId: 1, clientX: 444 });
+    expect(list()).toBe(`${NORMAL}px`);
+    expect(line.getAttribute('aria-valuenow')).toBe(String(NORMAL));
+
+    fireEvent.keyDown(line, { key: 'ArrowRight' });
+    expect(list()).toBe(`${NORMAL + 16}px`);
+    fireEvent.keyDown(line, { key: 'Home' });
+    expect(list()).toBe(`${MIN}px`);
+    fireEvent.doubleClick(line);
+    expect(list()).toBe(`${NORMAL}px`);
+    expect(localStorage.getItem('uam:sidebar')).toBeNull();
+  });
+});
+
+// Last: the widths that a blocked storage did not take stay in memory for the page.
+test('still resizes when localStorage is blocked', async () => {
+  vi.spyOn(window, 'localStorage', 'get').mockImplementation(() => {
+    throw new DOMException('Blocked', 'SecurityError');
+  });
+  await openPage();
+  fireEvent.keyDown(handle(), { key: 'ArrowRight' });
+  expect(width()).toBe(`${NORMAL + 16}px`);
 });

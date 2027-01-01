@@ -184,7 +184,10 @@ test('Home words a custom provider failure for that provider, not as a Copilot s
   });
   renderApp();
   await screen.findByRole('heading', { level: 1, name: /^All threads/ });
-  const row = () => within(screen.getByRole('main')).getByText(title).closest('li')?.textContent;
+  const row = () =>
+    within(screen.getByRole('region', { name: 'Needs you' }))
+      .getByText(title)
+      .closest('li')?.textContent;
   await waitFor(() => expect(row()).toContain('Provider key refused'));
   expect(row()).not.toContain('Sign-in needed');
 });
@@ -219,6 +222,8 @@ test('while UAM retries by itself nothing reads as an error: the row, the header
     t.queued = 1;
     t.queue = [{ request_id: 'q', text: 'Then the docs.', queued_at: t.updated_at }];
     t.queue_paused = true;
+    // Alone in the list: the short row of a group has a second line only for what asks the owner.
+    delete t.thread_group;
   });
   const { user } = await openTask('t4');
   await log().findByText(/^Rate limit reached\./);
@@ -237,7 +242,7 @@ test('while UAM retries by itself nothing reads as an error: the row, the header
   expect(toneOf(word)).toBe('warning');
   // It goes on by itself, so its row asks for nothing.
   expect(row().dataset.tone).toBeUndefined();
-  expect(within(row()).getByText('Retrying: Rate limit reached')).toBeTruthy();
+  expect(within(row()).getByText(/retrying: Rate limit reached$/i)).toBeTruthy();
   // Red is for what is lost.
   for (const el of [line, end, head, row()]) expect(el.querySelector('.text-error, [data-tone="danger"]')).toBeNull();
   await user.click(openerOf(end));

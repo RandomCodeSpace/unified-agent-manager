@@ -9,7 +9,7 @@ import {
   type ActionPlace,
   type HistoryReason,
 } from '@nodaic/chat/next';
-import { markdown, markdownWith } from '@nodaic/chat/markdown';
+import { markdown } from '@nodaic/chat/markdown';
 import {
   Suspense,
   createContext,
@@ -62,11 +62,9 @@ import { LivePlace } from './transcript/liveLine';
 import { LiveSteps } from './transcript/liveSteps';
 import { withCut } from './transcript/cutLine';
 import { PlanContext, ownContent } from './transcript/own';
+import { openMessage, ownFormat } from './transcript/twoLines';
 
 const TurnChangesReader = lazyAgain(() => import('./TurnChanges').then((m) => ({ default: m.TurnChangesReader })));
-
-/** What a person types shows with its line breaks. */
-const userFormat = markdownWith({ lineBreaks: true, forms: false });
 
 /** How the parts around a conversation go to a place in it. Each answers `false` when the conversation does not have it. */
 export interface TranscriptControl {
@@ -76,8 +74,8 @@ export interface TranscriptControl {
   show: (item: string, how?: { to?: 'start' | 'middle'; light?: boolean; open?: boolean }) => boolean;
   /** Goes to the start of the reply to a message. */
   showReply: (key: string) => boolean;
-  /** The item stands only in the steps of its turn. */
-  isStep: (item: string) => boolean;
+  /** Search goes directly to a step or incoming message, and to the start of a reply for the rest. */
+  searchAtItem: (item: string) => boolean;
   /** The message that the reader is at; none at the end of the conversation. */
   place: () => string | undefined;
 }
@@ -317,7 +315,10 @@ export function Transcript({
     const of = source(id);
     if (action === SHOW_WHOLE || action === 'showAll') {
       // The loaded message can itself be long. The reader already asked to see it all.
-      if (entry.kind === 'user') list.current?.open(id);
+      if (entry.kind === 'user') {
+        list.current?.open(id);
+        openMessage(id);
+      }
       return void showWhole(id.replace(/^whole:/, ''));
     }
     if (of?.kind === 'message') {
@@ -345,7 +346,10 @@ export function Transcript({
     }
     if (!list.current?.goTo(place.id, { to, light })) return false;
     // The control of the list is a new one now, which knows what `goTo` opened.
-    if (open) list.current.open(place.id, true);
+    if (open) {
+      list.current.open(place.id, true);
+      openMessage(place.id);
+    }
     return true;
   };
   useImperativeHandle(control, () => ({
@@ -360,9 +364,11 @@ export function Transcript({
       const id = placeOfReply(all, key);
       return goTo(id ? { id } : undefined);
     },
-    isStep: (item) => {
+    searchAtItem: (item) => {
       const place = placeOfItem(all, item);
-      return !!place && (!!place.running || !entries.some(({ id }) => id === place.id));
+      if (!place) return false;
+      const entry = entries.find(({ id }) => id === place.id);
+      return !entry || (entry.kind === 'own' && entry.what === 'incoming');
     },
     place: () => {
       const place = list.current?.place();
@@ -387,6 +393,8 @@ export function Transcript({
                 ref={wrapper}
                 className={cn(
                   'contents',
+                  // The buttons for the rest of a very long message come after its two lines are open.
+                  '[&_.nd-talk-card:has([data-cut])>.nd-talk-fix]:hidden',
                   seeking && 'invisible',
                   cut &&
                     "[&_[data-id='cut:here']]:sticky [&_[data-id='cut:here']]:top-0 [&_[data-id='cut:here']]:z-10 [&_[data-id='cut:here']]:bg-canvas [&_[data-id='cut:here']~*]:opacity-42",
@@ -398,7 +406,7 @@ export function Transcript({
                   rail={rail}
                   onLatest={onLatest}
                   format={markdown}
-                  userFormat={userFormat}
+                  userFormat={ownFormat}
                   own={ownContent}
                   detail={(entry) => <Detail id={entry.id} />}
                   actions={actions}

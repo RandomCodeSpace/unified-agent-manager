@@ -210,10 +210,9 @@ func TestAReplyBehindAWaitingPromptIsNotKeptOverARestart(t *testing.T) {
 	w := launchNamed(t, m, project, "waits", nil)
 	msg := store.WebPeerMessage{ID: mustUUID(t), To: busy.ID, Status: peerReplying, At: m.now(), UpdatedAt: m.now()}
 	m.mu.Lock()
-	m.settings.ThreadMessages = true
 	m.sessions[w.ID].peers.outbox = []store.WebPeerMessage{msg}
 	m.persistLocked(m.sessions[w.ID])
-	m.enqueuePeerLocked(m.sessions[w.ID], m.peerFromLocked(msg.ID, m.sessions[busy.ID], true), "the reply", "")
+	m.enqueuePeerLocked(m.sessions[w.ID], m.peerFromLocked(msg.ID, m.sessions[busy.ID], true), "the reply", "", "")
 	s := m.sessions[w.ID]
 	for i := range s.queue.prompts {
 		s.queue.prompts[i].Waits = true
@@ -227,7 +226,6 @@ func TestAReplyBehindAWaitingPromptIsNotKeptOverARestart(t *testing.T) {
 	if q := (QueuedPrompt{RequestID: replyRequestPrefix + "x", Text: "the reply", Waits: true}); q.waitedForAgent() {
 		t.Fatal("a saved reply is loaded")
 	}
-	noErr(t, st.Update(func(cfg *store.Config) error { cfg.WebSettings.ThreadMessages = true; return nil }))
 	noErr(t, m.Shutdown(context.Background()))
 	next := startManager(t, st, agenttest.NewProvider("fake", allCaps))
 	waitWorks(t, next, w)

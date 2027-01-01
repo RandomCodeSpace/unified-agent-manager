@@ -4,7 +4,7 @@ import { api } from '../../src/api';
 import { gitState } from '../../src/components/settings/git';
 import * as data from '../../src/mock/data';
 import { checked } from './render';
-import { explains, lastPatch, openSettings, savedSettings, setting } from './settings-page';
+import { explains, lastPatch, openSettings, savedSettings, setting, toPage } from './settings-page';
 
 const watch = () => {
   const fetch = vi.spyOn(window, 'fetch');
@@ -94,7 +94,7 @@ describe('Git and pipelines', () => {
   test('Merge when green and Ship say what they never do and what they end', async () => {
     const { user } = await openSettings('Features');
     expect(await explains(user, 'merge-when-green')).toMatch(/never forced, never as an admin, never past a rule/);
-    await openSettings('Git and pipelines');
+    await toPage(user, 'Git and pipelines');
     expect(await explains(user, 'ship')).toMatch(/Turned off, it ends the ones that run/);
   });
 

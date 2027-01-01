@@ -453,10 +453,11 @@ func (m *Manager) registerFork(fork store.WebFork) (SessionSummary, error) {
 	source := m.sessions[fork.Lineage.SourceTaskID]
 	if source != nil {
 		s.title = branchTitle(firstNonEmpty(source.name, source.title))
+		s.peers.tagged = slices.Clone(source.peers.tagged)
 	}
 	m.mu.Unlock()
 	rec := store.SessionRecord{ID: s.id, Agent: s.provider, Workdir: s.workdir, Mode: s.mode, CreatedAt: s.createdAt, LastSeenAt: s.createdAt, Status: store.StatusActive, Surface: store.SurfaceWeb, ProviderSessionID: s.convID,
-		Web: &store.WebState{Turn: StateClosed, UpdatedAt: s.updatedAt, ProjectID: s.projectID, Model: s.model, Effort: s.effort, ContextSize: s.contextSize, Agent: s.agent, Skills: s.skills.choice, Fork: s.origin.fork, Title: s.title, Place: s.folder.clonedPlace()}}
+		Web: &store.WebState{Turn: StateClosed, UpdatedAt: s.updatedAt, ProjectID: s.projectID, Model: s.model, Effort: s.effort, ContextSize: s.contextSize, Agent: s.agent, Skills: s.skills.choice, Fork: s.origin.fork, Title: s.title, Place: s.folder.clonedPlace(), Tagged: slices.Clone(s.peers.tagged)}}
 	check := func(cfg *store.Config) error {
 		if existing, exists := cfg.Sessions[store.Key(fork.Provider, fork.ID)]; exists {
 			if existing.ID == fork.ID && existing.ProviderSessionID == fork.ProviderSessionID && existing.Web != nil && existing.Web.Fork != nil && existing.Web.Fork.RequestID == fork.Lineage.RequestID {

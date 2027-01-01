@@ -11,6 +11,7 @@ export const UAM_TOOL_WORDS: Readonly<Record<string, string>> = {
   uam_show_file: 'Show file',
   uam_repo: 'Repo check',
   uam_send: 'Message thread',
+  uam_report: 'Message main agent',
   uam_create_task: 'New thread',
   uam_add_project: 'Add project',
   uam_request_approval: 'Request approval',

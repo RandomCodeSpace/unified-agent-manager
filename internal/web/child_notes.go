@@ -24,22 +24,23 @@ const (
 	maxChildAnswers = 8 << 10
 	// maxChildNotes bounds the notes waiting for a creator: the three notes
 	// (the question it waits on, the owner's answers, its end) of each
-	// Thread it may have active. Past it a waiting note goes first, then an
+	// Thread it keeps a card for. Past it a waiting note goes first, then an
 	// answers note, then an end note that wakes nothing (trimChildNotes).
-	maxChildNotes = 3 * maxSpawns
+	maxChildNotes = 3 * maxChildThreads
 	// maxChildEvents bounds one started Thread's events on its creator's
 	// card: the first and the newest ones stay.
 	maxChildEvents = 20
 	// maxChildThreads bounds the started Threads a creator keeps a card for.
-	maxChildThreads = 2 * maxSpawns
+	// It can start more: the oldest card goes.
+	maxChildThreads = 50
 )
 
 // threadFamily is what a Thread and the Threads it started with
 // uam_create_task tell each other.
 type threadFamily struct {
 	// childNotes are the pending end notes of the Tasks this one created,
-	// their questions to the owner, and the stops of its own subagents
-	// (tellSubagentStoppedLocked), waiting for its agent's next tool call or
+	// their questions to the owner, and reports and stops of its own
+	// subagents, waiting for the main agent's next tool call or
 	// turn. wokeTook is set once the wake turn's prompt delivered them, and
 	// the turn names their Threads (takeChildNotes).
 	childNotes []store.WebChildNote
@@ -95,6 +96,9 @@ func (m *Manager) childEndLocked(s *webSession, before, after SessionSummary) {
 		return
 	case after.State == StateCancelled && after.StopReason == stopOwner:
 		end, code, wake = "ended its turn: stopped by the owner", "owner", false
+	case after.State == StateCancelled && after.StopReason == stopThread:
+		// The creator did it, or the Thread above it: it has the result.
+		end, wake = "ended its turn: stopped by a thread", false
 	case after.State == StateCancelled:
 		end = "ended its turn: stopped"
 	case after.State == StateCompleted && s.asksCreator():
@@ -268,8 +272,7 @@ func endChildNote(n store.WebChildNote) bool {
 // waiting note goes, then the oldest answers note of a Thread whose end note
 // waits (which then counts the answers left out), then the oldest end note
 // that wakes nothing, then the oldest end note, then the oldest. The three
-// notes of each of maxSpawns Threads fit, so only notes of Threads that left
-// the active stage undelivered push one out.
+// notes of each of maxChildThreads Threads fit.
 func trimChildNotes(notes []store.WebChildNote) []store.WebChildNote {
 	drop := func(match func(store.WebChildNote) bool) bool {
 		i := slices.IndexFunc(notes, match)
@@ -392,19 +395,36 @@ func (m *Manager) takeChildNotes(s *webSession) string {
 // came while the turn worked, so it is none of what woke it. The caller holds
 // mu.
 func (m *Manager) takeChildNotesLocked(s *webSession) string {
+	return m.takeNotesLocked(s, false)
+}
+
+// Reports already have a transcript item at the time the subagent sent
+// them. Deliver their context quietly, apart from notes the agent logs.
+func (m *Manager) takeReports(s *webSession) string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.takeNotesLocked(s, true)
+}
+
+func (m *Manager) takeNotesLocked(s *webSession, reports bool) string {
 	if s.stop.ownerSeq != 0 {
 		// A turn in a Thread the owner stopped is ending or being stopped:
 		// the notes it took would be lost. They wait for the owner's turn.
 		return ""
 	}
-	texts := make([]string, len(s.family.childNotes))
-	for i, n := range s.family.childNotes {
-		texts[i] = n.Text
-	}
-	if len(s.family.childNotes) > 0 {
-		s.family.childNotes = nil
+	var texts []string
+	s.family.childNotes = slices.DeleteFunc(s.family.childNotes, func(n store.WebChildNote) bool {
+		if strings.HasPrefix(n.Key, reportNoteKey) != reports {
+			return false
+		}
+		texts = append(texts, n.Text)
+		return true
+	})
+	if len(texts) > 0 {
 		m.persistLocked(s)
-		m.dropWakesLocked(s)
+		if !reports {
+			m.dropWakesLocked(s)
+		}
 	}
 	return strings.Join(texts, "\n\n")
 }

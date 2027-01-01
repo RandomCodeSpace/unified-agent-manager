@@ -39,6 +39,7 @@ import (
 //	ship        ship.go               the owner's Ship
 //	budget      budget.go             its spending limit and wrap-up
 //	usage       usage.go              what it used
+//	listCache   list_cache.go         the last reports for its row
 //	compaction  compact_first.go      the compaction of its conversation
 //	settle      settle_suggestion.go  when and why it settled, or may
 //	titles      titles.go             how it gets its title
@@ -77,6 +78,8 @@ type webSession struct {
 	directories []string // Immutable owner grants, saved independently of turn state.
 	name        string
 	title       string
+	group       store.WebThreadGroup // list only, independent of Thread control
+	reply       shownReply           // last_replies.go
 	// mode is safe, yolo or assisted: a yolo Task's permission requests are
 	// allowed once without asking; an assisted Task's are when the
 	// provider's assisted review by assistedApprovalModel approves them.
@@ -170,6 +173,7 @@ type webSession struct {
 	ship       threadShip
 	budget     threadBudget
 	usage      threadUsage
+	listCache  threadListCache
 	compaction threadCompaction
 	settle     threadSettle
 	titles     threadTitles

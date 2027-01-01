@@ -386,7 +386,7 @@ describe('sending', () => {
     onTestFinished(() => spy.mockRestore());
     const { user } = await openTask('t1');
     await user.click(await screen.findByRole('button', { name: '2 waiting', expanded: false }));
-    const label = 'Message from Ship notes: Reply with the word late.';
+    const label = 'Message from Replay focus events on re-attach: Reply with the word late.';
     await user.click(await screen.findByRole('button', { name: `Cancel waiting message: ${label}` }));
     const ask = within(await screen.findByRole('alertdialog', { name: 'Cancel this waiting message?' }));
     expect(ask.getByText(label)).toBeTruthy();
@@ -394,8 +394,8 @@ describe('sending', () => {
   });
 
   test.each([
-    [undefined, 'Message from Ship notes: Reply with the word late.'],
-    [true, 'Reply from Ship notes: Reply with the word late.'],
+    [undefined, 'Message from Replay focus events on re-attach: Reply with the word late.'],
+    [true, 'Reply from Replay focus events on re-attach: Reply with the word late.'],
   ])("the closed line of another thread's waiting message names the thread (reply %s)", async (reply, line) => {
     const state = mockData.seed();
     const task = state.tasks.find((t) => t.id === 't1')!;
@@ -411,6 +411,8 @@ describe('sending', () => {
     onTestFinished(() => spy.mockRestore());
     await openTask('t1');
     expect(await screen.findByText(line)).toBeTruthy();
+    await act(() => api.rename('t20', 'Current sender'));
+    expect(await screen.findByText(line.replace('Replay focus events on re-attach', 'Current sender'))).toBeTruthy();
     expect(screen.getByRole('button', { name: '1 waiting', expanded: false })).toBeTruthy();
   });
 
@@ -669,7 +671,7 @@ describe('pickers', () => {
   test('@ searches the project files and adds a file reference chip', async () => {
     const { user } = await openTask('t3');
     await user.type(composer(), 'Look at @redraw_');
-    const list = within(await screen.findByRole('listbox', { name: 'Files' }));
+    const list = within(await screen.findByRole('listbox', { name: 'Threads and files' }));
     const option = await list.findByRole('option', { name: 'File internal/vterm/redraw_test.go' });
     await user.click(option);
     expect(composer().value).toBe('Look at @internal/vterm/redraw_test.go ');

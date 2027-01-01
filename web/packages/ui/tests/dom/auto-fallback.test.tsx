@@ -2,7 +2,7 @@ import { act, screen, waitFor } from '@testing-library/react';
 import { expect, test } from 'vitest';
 import type { Answer, Interaction, SnapshotData } from '../../src/api';
 import { ask } from './ask';
-import { composer, renderApp, checked } from './render';
+import { composer, off, readIt, renderApp } from './render';
 
 const warning = 'Switch to Fusion for this request? Copilot will choose the models; usage and cost may differ.';
 
@@ -64,7 +64,7 @@ async function fallback() {
     );
   }
   request('auto-first');
-  await screen.findByRole('radio', { name: 'No' });
+  await screen.findByRole('button', { name: 'No' });
   return { ...rendered, replies, request };
 }
 
@@ -74,21 +74,22 @@ test('Auto fallback stages neither answer in Yolo, and a second request needs a 
   const box = ask;
   expect(composer()).toBeNull();
   expect(box().getAllByText(warning).length).toBeGreaterThan(0);
-  expect(box().getAllByRole('radio')).toHaveLength(2);
-  expect(checked(box().getByRole('radio', { name: 'No' }))).toBe('false');
-  expect(checked(box().getByRole('radio', { name: 'Yes' }))).toBe('false');
+  // Two buttons: nothing is picked before a press, and there is no Answer to send a pick with.
+  expect(ask().queryByRole('radio')).toBeNull();
+  expect(box().queryByRole('button', { name: /^Answer/ })).toBeNull();
+  expect(box().getByRole('group', { name: warning }).querySelectorAll('[data-choice]')).toHaveLength(2);
   // Nothing is staged, so Enter sends nothing.
   await user.keyboard('{Enter}');
   expect(replies).toEqual([]);
-  await user.click(box().getByRole('radio', { name: 'Yes' }));
-  expect(replies).toEqual([]);
-  await user.click(box().getByRole('button', { name: 'Answer' }));
+  await user.click(box().getByRole('button', { name: 'Yes' }));
   await waitFor(() => expect(replies).toEqual([{ answers: [['Yes']] }]));
   request('auto-second');
-  await waitFor(() => expect(checked(box().getByRole('radio', { name: 'No' }))).toBe('false'));
-  expect(checked(box().getByRole('radio', { name: 'Yes' }))).toBe('false');
-  await user.click(box().getByRole('radio', { name: 'No' }));
+  await waitFor(() => expect(off(box().getByRole('button', { name: 'No' }))).toBe(false));
+  // The first Yes does not answer the second request.
   await user.keyboard('{Enter}');
+  expect(replies).toHaveLength(1);
+  await readIt();
+  await user.click(box().getByRole('button', { name: 'No' }));
   await waitFor(() => expect(replies).toEqual([{ answers: [['Yes']] }, { answers: [['No']] }]));
 });
 

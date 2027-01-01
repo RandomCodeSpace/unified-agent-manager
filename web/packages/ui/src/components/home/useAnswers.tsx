@@ -1,6 +1,6 @@
 // The buttons beside a row of the wide list, and what a press on one does: an answer to the request that the thread waits
 // on, the next step after a failure, or Settle.
-import type { RowButton, RowButtons, RowSection } from '@nodaic/ui';
+import type { RowButton, RowButtons } from '@nodaic/ui';
 import { CheckCheck } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useApi } from '../../ApiContext';
@@ -10,7 +10,6 @@ import type { askedRow } from '../../lib/askWords';
 import { classifyFailure } from '../../lib/failure';
 import { ANSWER, OPEN } from '../../lib/rowWide';
 import { taskStatus } from '../../lib/tasks';
-import { rowsIn } from '../sidebar/items';
 import { useTaskActions } from '../taskActions';
 
 const GO_ON = 'go-on';
@@ -67,7 +66,6 @@ export function useAnswers({
   settles,
   settling,
   sessionOf,
-  sections,
   order,
   view,
   onNotice,
@@ -81,8 +79,6 @@ export function useAnswers({
   /** The thread whose question about unsaved work is open in its row. */
   settling: string | null;
   sessionOf: ReadonlyMap<string, SessionSummary>;
-  /** The rows of the list. */
-  sections: readonly RowSection[];
   /** The threads of the list in their order. */
   order: readonly string[];
   /** Changes when the owner asks for other rows. */
@@ -93,12 +89,7 @@ export function useAnswers({
   const { select, settle, busy } = useTaskActions();
   const [given, setGiven] = useState<Readonly<Record<string, Given>>>({});
 
-  /** The rows in a card: they show less of a request. */
-  const inCard = useMemo(
-    () => new Set(sections.flatMap(({ rows }) => rows.flatMap((row) => rowsIn(row.rows ?? []).map(({ id }) => id)))),
-    [sections],
-  );
-  const read = useCallback((s: SessionSummary) => asked?.(s, fits, inCard.has(s.id)), [asked, fits, inCard]);
+  const read = useCallback((s: SessionSummary) => asked?.(s, fits), [asked, fits]);
 
   const buttonsOf = useCallback(
     (id: string): RowButtons => {

@@ -30,6 +30,7 @@ const (
 	stopBudget      = "budget"
 	stopRemote      = "remote"
 	stopMCP         = "mcp"
+	stopThread      = "thread" // the agent of the Thread that started it (uam stop)
 )
 
 // providerStops maps the provider's reasons for an aborted turn to a stop

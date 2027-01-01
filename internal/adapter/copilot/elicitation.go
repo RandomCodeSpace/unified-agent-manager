@@ -81,6 +81,7 @@ func (c *conversation) elicitAttributed(req copilot.ElicitationContext) (copilot
 	now := time.Now()
 	ix, err := elicitationOf(req, now)
 	in := &interaction{Interaction: ix, requestID: req.RequestID}
+	in.defaultRequired = len(ix.Questions) > 0 && ix.Elicitation.Source == "" && req.RequestedSchema.Required == nil
 	c.mu.Lock()
 	if c.closed || slices.Contains(c.links.completed, req.RequestID) {
 		c.mu.Unlock()
@@ -104,6 +105,35 @@ func (c *conversation) elicitAttributed(req copilot.ElicitationContext) (copilot
 	}
 	r.elicit.DecisionContext = humanAnswer()
 	return r.elicit, nil
+}
+
+// The CLI can drop required from the callback while keeping it on the
+// original ask_user call. Only a list for this exact form can relax the
+// default. A late link must leave an already emitted interaction intact.
+func (in *interaction) restoreRequired(tool *agentapi.ToolCall) {
+	if tool == nil || tool.Name != "ask_user" {
+		return
+	}
+	var args struct {
+		Schema copilot.ElicitationSchema `json:"requestedSchema"`
+	}
+	if json.Unmarshal([]byte(tool.Input), &args) != nil || args.Schema.Required == nil || len(args.Schema.Properties) != len(in.Questions) {
+		return
+	}
+	for _, name := range args.Schema.Required {
+		if _, ok := args.Schema.Properties[name]; !ok {
+			return
+		}
+	}
+	qs := slices.Clone(in.Questions)
+	for i, q := range qs {
+		if _, ok := args.Schema.Properties[q.Field.Name]; !ok {
+			return
+		}
+		qs[i].Field = q.Field.Clone()
+		qs[i].Field.Required = slices.Contains(args.Schema.Required, q.Field.Name)
+	}
+	in.Questions = qs
 }
 
 // answerElicitationLocked releases a blocked elicitation handler with the
@@ -256,17 +286,18 @@ func elicitationOf(req copilot.ElicitationContext, now time.Time) (agentapi.Inte
 		if source == "" {
 			// The runtime's own ask_user form keeps legacy ask_user's title,
 			// and its tool tells the model every choice also takes a typed
-			// answer, as legacy ask_user did. The CLI drops required, so a
-			// one-question form needs its answer here, as a legacy question did.
+			// answer, as legacy ask_user did.
 			ix.Title = "Question from Copilot"
-			if len(qs) == 1 && qs[0].Field != nil {
-				qs[0].Field.Required = true
-			}
 			fields, limits := askUserImageLimits(req.Meta)
 			for i := range qs {
 				f := qs[i].Field
 				if f == nil {
 					continue
+				}
+				// The CLI can omit required from ask_user. Each question then needs
+				// an answer. An explicit list, even an empty one, stands as given.
+				if req.RequestedSchema.Required == nil {
+					f.Required = true
 				}
 				if len(qs[i].Choices) > 0 && (f.Type == agentapi.FieldString || f.Type == agentapi.FieldArray) {
 					qs[i].Custom = true

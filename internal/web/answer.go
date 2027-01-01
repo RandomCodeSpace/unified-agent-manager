@@ -76,7 +76,11 @@ func (m *Manager) Answer(id, interactionID string, answer agentapi.Answer) (agen
 		m.mu.Unlock()
 		return agentapi.Interaction{}, err
 	}
-	if err := validateAnswer(ix.Interaction, answer); err != nil {
+	remember, err := m.answerSecretLocked(s, ix.Interaction, &answer)
+	if err == nil {
+		err = validateAnswer(ix.Interaction, answer)
+	}
+	if err != nil {
 		m.mu.Unlock()
 		return agentapi.Interaction{}, err
 	}
@@ -109,7 +113,9 @@ func (m *Manager) Answer(id, interactionID string, answer agentapi.Answer) (agen
 		if lifts {
 			m.releaseStopLocked(s)
 		}
-		return m.answerOwnLocked(s, ix, answer), nil
+		out := m.answerOwnLocked(s, ix, answer)
+		remember()
+		return out, nil
 	}
 	conv := s.conv
 	if conv == nil {
@@ -138,10 +144,12 @@ func (m *Manager) Answer(id, interactionID string, answer agentapi.Answer) (agen
 		m.markUsed(s, images)
 	}
 	out, err := m.respond(s, ix, conv, interactionID, answer)
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	if err != nil {
-		m.mu.Lock()
 		m.restoreStopLocked(s, lift)
-		m.mu.Unlock()
+	} else {
+		remember()
 	}
 	return out, err
 }

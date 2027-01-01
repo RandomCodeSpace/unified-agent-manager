@@ -102,7 +102,7 @@ export function replyEnds(
     const ended = timing ? timing.state !== 'working' : !(working && userItemId === turn);
     if (!ended) continue;
     const at = timing?.ended_at ?? reply.time;
-    const branchUser = userItemId !== before && userItemId.length <= 256 ? userItemId : '';
+    const branchUser = !timing?.peer && userItemId !== before && userItemId.length <= 256 ? userItemId : '';
     let end = replyEndOf.get(reply);
     if (end?.at !== at || end.timing !== timing || end.userItemId !== branchUser || end.turn !== userItemId) {
       end = { at, timing, userItemId: branchUser, turn: userItemId };

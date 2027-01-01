@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { api } from '../../src/api';
 import * as data from '../../src/mock/data';
@@ -6,6 +6,7 @@ import {
   checked,
   composer,
   modelButton,
+  off,
   openStartAgent,
   openSetup,
   openUsage,
@@ -19,12 +20,11 @@ describe('custom agent', () => {
     const create = vi.spyOn(api, 'createSession');
     const settings = vi.spyOn(api, 'settings');
     const { user } = renderApp();
-    await sidebar();
-    const main = within(screen.getByRole('main'));
-    await waitFor(() =>
-      expect(main.getAllByRole('button', { name: 'New thread' }).at(-1)!.hasAttribute('disabled')).toBe(false),
-    );
-    await user.click(main.getAllByRole('button', { name: 'New thread' }).at(-1)!);
+    const side = await sidebar();
+    // The button above the list stands first: an untitled thread has the same name.
+    const starter = () => side.getAllByRole('button', { name: 'New thread' })[0];
+    await waitFor(() => expect(off(starter())).toBe(false));
+    await user.click(starter());
     await user.click(await projectRow(/notes-site/));
     expect(await screen.findByRole('textbox', { name: 'Message' })).toBeTruthy();
 

@@ -20,7 +20,7 @@ import type { WorkContent } from './useWorkContent';
 export function TaskWork({
   session,
   noGit,
-  content: { any, todos, spec, links, counts },
+  content: { any, todos, spec, links, agents, commands },
   actions,
   control: { changes, openChangedFile },
 }: Readonly<{
@@ -40,9 +40,9 @@ export function TaskWork({
         working={working}
         {...todos}
       />
-      {counts.agents && <AgentsSection sessionId={session.id} fusion={fusion} />}
+      {agents && <AgentsSection sessionId={session.id} fusion={fusion} />}
       {!!session.child_threads?.length && <ThreadsSection sessionId={session.id} threads={session.child_threads} />}
-      {counts.commands && <CommandsSection sessionId={session.id} />}
+      {commands && <CommandsSection sessionId={session.id} />}
       <Schedules snapshot={session.schedules} open={session.open} />
       {spec && <SpecSection feature={spec} onOpen={openChangedFile} />}
       {!noGit && <ChangesSection changes={changes} onOpen={actions.openChanges} />}

@@ -564,10 +564,10 @@ test('Agents: failed first with its reason, then the running ones, the finished 
   expect(row.getAttribute('aria-expanded')).toBe('true');
 });
 
-test('a background command shows its output, and the count line opens Work over the page at a section on a narrow screen', async () => {
+test('a background command shows its output, and the button of the header opens Work over the page on a narrow screen', async () => {
   const { user } = await openTask('t1');
   expect(document.querySelector('[data-work-column]')).toBeNull();
-  const work = await openWork(user, 'commands');
+  const work = await openWork(user);
   expect(await screen.findByRole('dialog', { name: 'Work' })).toBeTruthy();
   await user.click(work.getByRole('button', { name: /^Repeat the redraw tests .*background command, running$/ }));
   expect(workSheet()).not.toBeNull();
@@ -584,7 +584,7 @@ test('a background command shows its output, and the count line opens Work over 
 
 test('over the page a fold and a row keep Work, and what leads into the conversation closes it', async () => {
   const { user } = await openTask('t8');
-  const work = await openWork(user, 'todos');
+  const work = await openWork(user);
   await screen.findByRole('dialog', { name: 'Work' });
   const agents = within(work.getByRole('region', { name: 'Agents' }));
   await user.click(agents.getByRole('button', { name: '1 finished' }));
@@ -620,7 +620,7 @@ test('a subagent that fails is said once in a live region, also while the work c
 
 test('on a narrow window a todo and the page stay in the sheet; what leads into the conversation closes it', async () => {
   const { user } = await openTask('t8');
-  const work = await openWork(user, 'todos');
+  const work = await openWork(user);
   const sheet = await screen.findByRole('dialog', { name: 'Work' });
   await user.click(work.getByRole('button', { name: /^Waiting Run the accessibility linter/ }));
   // What it waits for opens in its own row.
@@ -811,7 +811,7 @@ test('without a current list the last turn that kept one is an earlier turn too'
 describe('a failed subagent in the live region', () => {
   const failAt = (seed: ReturnType<typeof mockData.seed>, id: string) =>
     seed.tasks.find((t) => t.id === 't8')!.subagents.find((s) => s.id === id)!;
-  test('a background subagent is said by the count line, not by the agents', async () => {
+  test('a background subagent is said by the status line, not by the agents', async () => {
     const state = mockData.seed();
     failAt(state, 'a1').background = true;
     vi.spyOn(mockData, 'seed').mockReturnValue(state);
@@ -821,9 +821,9 @@ describe('a failed subagent in the live region', () => {
     act(() =>
       mock.broadcast('subagent', { session_id: 't8', subagent: { ...a1, status: 'failed', error: 'It broke.' } }),
     );
-    // While the turn runs, the count line says it, and so does its live region.
+    // While the turn runs, the status line says it, and so does its live region.
     await waitFor(() =>
-      expect(document.querySelector('[data-count-line]')?.textContent).toContain(
+      expect(document.querySelector('[data-status-line]')?.textContent).toContain(
         'Survey templates for missing alt text and labels failed',
       ),
     );

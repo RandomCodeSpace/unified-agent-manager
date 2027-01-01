@@ -21,6 +21,7 @@ const (
 	assistedResolution = "allowed (assisted review)"
 	switchedResolution = "allowed (switched to Allow all)"
 	shipResolution     = "allowed (Ship)"
+	savedResolution    = "answered with the saved value"
 )
 
 // assistedApprovalModel is the only reviewer assisted Tasks use. A
@@ -54,14 +55,13 @@ type threadModeChange struct {
 
 // mainAgent reports whether a call is the main agent's of a Thread that is no
 // automated run. A Thread that another one started has the same rights as one
-// the owner started, but for ownerAgent's.
+// the owner started.
 func (s *webSession) mainAgent(agentID string) bool {
 	return agentID == "" && s.origin.routineID == "" && !s.origin.autoInvestigation
 }
 
-// ownerAgent is mainAgent in a Thread the owner started. Only it starts
-// Threads, also through a routine: a child asks the Thread that started it, so
-// that each Thread has its place under the one the owner works in.
+// ownerAgent is mainAgent in a Thread the owner started: its first message is
+// the owner's own.
 func (s *webSession) ownerAgent(agentID string) bool {
 	return s.mainAgent(agentID) && s.origin.spawnedBy == ""
 }
@@ -75,14 +75,10 @@ func (s *webSession) allowAllAgent(agentID string) bool {
 	return agentID == "" && s.allowAllThread()
 }
 
-// launchesFreeLocked reports whether s's turn may start Threads and routine
-// runs without the owner's card: Settings allow it, and no other Thread started
-// or joined the turn. The caller holds mu.
-func (m *Manager) launchesFreeLocked(s *webSession) bool {
-	return m.settings.AllowAllLaunch && !s.peers.led
-}
-
 func autoResolution(ix *interaction) string {
+	if ix.Secret != nil {
+		return savedResolution
+	}
 	if ix.assisted {
 		return assistedResolution
 	}

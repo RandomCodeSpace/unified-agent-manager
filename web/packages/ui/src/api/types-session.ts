@@ -170,6 +170,8 @@ export interface SessionSummary {
   settled_by?: 'auto' | 'merged' | 'reviewed';
   /** The Task whose agent started this one with uam_create_task; absent otherwise. */
   spawned_by?: string;
+  /** Threads started or forked together share an ID. An absent name uses the automatic group title. */
+  thread_group?: { id: string; name?: string };
   /** The routine whose run started this Task; absent otherwise. */
   routine_id?: string;
   /** Shown in the sidebar's Pinned section; only an active Thread is pinned, and settling or archiving unpins it. */
@@ -216,7 +218,7 @@ export interface SessionSummary {
   /** That setup puts Spec Kit in the Thread's folder. */
   setup_spec_kit?: boolean;
   /** Why the last turn was cancelled, while the Task is (lib/stop): your Stop, a routine's time limit, autopilot's credit limit, a remote command or an MCP server; absent otherwise, also when the provider gave no reason. */
-  stop_reason?: 'owner' | 'time_limit' | 'credit_limit' | 'budget' | 'remote' | 'mcp';
+  stop_reason?: 'owner' | 'time_limit' | 'credit_limit' | 'budget' | 'remote' | 'mcp' | 'thread';
   /** Why the last turn failed, while the Task is Failed (lib/failure): the provider's category for the error in `state_detail`, `other` for one it does not name; absent when the failure has none. */
   failure_kind?:
     | 'authentication'
@@ -355,6 +357,8 @@ export interface Item {
   plan?: PlanReview;
   /** Set on the notice that a subagent ended, where the agent that started it took the news; `text` is its last message. */
   subagent_end?: { id: string; name?: string; failed?: boolean };
+  /** A message to or from a subagent. The main agent of this Thread is the sender when `thread` is true. */
+  subagent_message?: { id: string; thread?: boolean };
   /** Set on the notice that UAM kept the prompt cache active while the agent waited for its subagents: nothing of the agent's. */
   kept_cache?: boolean;
   compact?: { has_reasoning: boolean; has_text: boolean };

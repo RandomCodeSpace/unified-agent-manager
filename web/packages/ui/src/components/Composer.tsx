@@ -16,8 +16,8 @@ import { CommandResultStrip } from './composer/CommandResultStrip';
 import { ComposerNotices } from './composer/ComposerNotices';
 import { ComposerQueue } from './composer/ComposerQueue';
 import { ComposerToolbar } from './composer/ComposerToolbar';
-import { uamMarks, useMessageField } from './composer/useMessageField';
-import { useAsk, useAskHead } from './composer/openRequest';
+import { marksOf, useMessageField } from './composer/useMessageField';
+import { useAsk, useAskHead, useFolded } from './composer/openRequest';
 import { RiskDialog, useRiskConfirm } from './composer/RiskDialog';
 import {
   COMPOSER_FORM,
@@ -98,7 +98,6 @@ function ComposerView({
   waiting = false,
   spec,
   liveDock,
-  counts,
   onOpenSection,
   oneLine = false,
 }: Readonly<ComposerProps>) {
@@ -149,9 +148,10 @@ function ComposerView({
   });
   const { own, read: rewind } = form;
   const editing = own?.kind === 'edit' ? own : null;
-  const liveHead = useLiveHead({ dock: liveDock, session, subagent, counts, onOpenSection });
+  const liveHead = useLiveHead({ dock: liveDock, session, subagent, onOpenSection });
   const aside = !ask && !own && pickers.asideOK && askedAside(text) !== undefined;
-  const head = useOwnHead(own ?? (aside ? 'aside' : null), useAskHead(ask, requests, liveHead));
+  const fold = useFolded(own || aside ? null : ask);
+  const head = useOwnHead(own ?? (aside ? 'aside' : null), useAskHead(ask, requests, liveHead, fold));
   const picks = usePicks({ task, waits, box });
   const specKit = useSpecKit(task, { project, spec, kept: box.draft?.specKit });
   /** What nearly every action of the composer works on. */
@@ -390,6 +390,7 @@ function ComposerView({
           busy,
           onOutput: onCommandOutput,
           onConfirm: () => void answer.send(rules.cannotSubmit),
+          onAnswer: (choice) => void answer.choose(choice),
         }),
         start: row,
         running,
@@ -421,7 +422,7 @@ function ComposerView({
   // A view that takes no message has only the line of buttons.
   const fields = shut
     ? { label: field.label, textArea: field.textArea, field: false as const, above, bar: row }
-    : { ...field, ...foot, inline: oneLine, marks: uamMarks };
+    : { ...field, ...foot, inline: oneLine, marks: (words: string) => marksOf(words, box.tags) };
   return (
     <ChatTranslation words={words}>
       {pickers.list}
@@ -459,8 +460,12 @@ function ComposerView({
           // Its words get longer once the preview is read: Cancel must not stand where yes comes then.
           own && own.kind !== 'branch' && '[&_.nd-composer-yes]:min-w-54',
           editing && '[&_.nd-composer-yes]:@max-[26rem]/toolbar:basis-full',
+          // Some questions in one request stay lower than one request: they scroll, and the conversation keeps its room.
+          ask?.shape === 'several' && '[--nd-ask-share:.35]',
+          // Out of sight only, so that what is picked and typed stays.
+          fold.folded && 'folded-ask',
           // A press that was on its way as the request came answers nothing (useArrivalGuard).
-          '[&[data-arrived]_:is(.nd-composer-answers,[data-request]_label)]:pointer-events-none',
+          '[&[data-arrived]_:is(.nd-composer-answers,[data-request]_:is(label,[data-choice]))]:pointer-events-none',
         )}
         raised={!oneLine}
         stop={{

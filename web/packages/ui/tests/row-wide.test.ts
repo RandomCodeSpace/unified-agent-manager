@@ -24,9 +24,9 @@ const read = (line) =>
       return part.tone ? `<${part.tone}>${text}</>` : text;
     })
     .join('');
-const lines = (extra, { doing, unread = false, parts } = {}) => {
+const lines = (extra, { doing, unread = false } = {}) => {
   const s = thread(extra);
-  return rowWide(s, rowReason(s, unread, doing), { parts }).lines.map(read);
+  return rowWide(s, rowReason(s, unread, doing)).lines.map(read);
 };
 
 test('a row says the reason of its state, then what goes with it', () => {
@@ -68,14 +68,11 @@ test('a finished row says its result, and the changes only at the end', () => {
   assert.equal(rowWide(thread(), null).end, undefined);
 });
 
-test('a quiet row says what is saved nowhere else, what its threads did and its budget', () => {
+test('a quiet row says what is saved nowhere else, and its budget', () => {
   const own = { worktree: { path: '/w', branch: 'uam/x' }, git_pending: { uncommitted: 2, unpushed: 1 } };
   assert.deepEqual(lines(own), ['2 files not committed, 1 commit not pushed', 'Own worktree, branch uam/x']);
   // Work in a folder that threads share is not only its own.
   assert.deepEqual(lines({ git_pending: own.git_pending }), ['Finished']);
-  assert.deepEqual(lines({ outcome: 'Answered' }, { parts: 'dye' }), [
-    '3 threads: <attention>1 needs you</>, <danger>1 failed</>, 1 done',
-  ]);
   assert.deepEqual(lines({ outcome: 'Read it', budget: { credits: 50, spent: 12 } }), [
     'Read it',
     'Budget: 12 of 50 AI credits',
@@ -93,13 +90,9 @@ test('a settled row says its result, else who settled it', () => {
   assert.deepEqual(lines(settled), ['Settled by you']);
 });
 
-test('what can settle says why, and what its threads left', () => {
+test('what can settle says why, and how it ended', () => {
   const s = thread({ settle_suggestion: 'The change is merged', outcome: 'Bumped 6 packages' });
   assert.deepEqual(settleLines(s).map(read), ['<success>The change is merged</>', 'Bumped 6 packages']);
-  assert.deepEqual(settleLines(s, 'de').map(read), [
-    '<success>The change is merged</> Bumped 6 packages',
-    '2 threads: <danger>1 failed</>, 1 done',
-  ]);
 });
 
 const OPTIONS = [

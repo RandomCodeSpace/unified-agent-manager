@@ -28,11 +28,12 @@ export interface PageFrame {
   title: string;
   /** Back to the list, on a phone. */
   onList?: () => void;
-  onClose: () => void;
+  /** The button that closes Settings. */
+  close?: ReactElement;
   /** The setting to show; a new object asks again. */
   at: { setting?: string };
 }
-export const PageFrameContext = createContext<PageFrame>({ title: '', onClose: () => {}, at: {} });
+export const PageFrameContext = createContext<PageFrame>({ title: '', at: {} });
 
 /** What takes the focus for a setting that was asked for: the choice that is on, else the first control of its row. */
 const controlOf = (row: HTMLElement) =>
@@ -76,7 +77,7 @@ export function Page({
   ready,
   children,
 }: Readonly<{ part?: string; info?: ReactNode; tools?: ReactNode; ready?: boolean; children: ReactNode }>) {
-  const { title, onList, onClose, at } = useContext(PageFrameContext);
+  const { title, onList, close, at } = useContext(PageFrameContext);
   const { loaded } = useApp();
   const area = useRef<HTMLElement>(null);
   const back = useRef<HTMLButtonElement>(null);
@@ -105,8 +106,7 @@ export function Page({
         }
         title={part ?? title}
         info={info}
-        close="Close Settings"
-        onClose={onClose}
+        close={close}
       >
         {!onList && tools && (
           <div className="flex flex-wrap items-center gap-2 @max-[40rem]/page:order-1 @max-[40rem]/page:w-full @max-[40rem]/page:pb-1">

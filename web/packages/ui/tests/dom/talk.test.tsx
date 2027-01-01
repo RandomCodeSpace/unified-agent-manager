@@ -51,13 +51,15 @@ test('each arrival is one line in its place in the details, in simple words', as
 test('a message to a working subagent shows in its view at once, and waits for its next step', async () => {
   await open('t-talk&agent=s-summary');
   expect(await screen.findByText('Preview port')).toBeTruthy();
-  expect(screen.getByText(/^From Move the preview to its own port · .* · waits for its next step$/)).toBeTruthy();
+  const message = screen.getByRole('article', { name: 'Thread · Move the preview to its own port' });
+  expect(within(message).getByText(/ · waits for its next step$/)).toBeTruthy();
 });
 
 test('a message that the subagent read is only in its transcript', async () => {
-  await open('t-talk&agent=s-summary', (task) => {
+  const { user } = await open('t-talk&agent=s-summary', (task) => {
     task.agentItems['s-summary'].push({
       id: 'm3',
+      subagent_message: { id: 'main', thread: true },
       kind: 'user',
       agent_id: 's-summary',
       time: new Date().toISOString(),
@@ -66,6 +68,10 @@ test('a message that the subagent read is only in its transcript', async () => {
   });
   expect(await screen.findAllByText('Preview port')).toHaveLength(1);
   expect(screen.queryByText(/waits for its next step/)).toBeNull();
+  const message = screen.getByRole('article', { name: 'Thread · Move the preview to its own port' });
+  await user.click(within(message).getByRole('button', { name: 'Thread · Move the preview to its own port' }));
+  await screen.findByRole('region', { name: 'Conversation' });
+  expect(window.location.hash).toBe('#task=t-talk');
 });
 
 test('a message to another subagent, one from before this run and one that cannot be read are not shown', async () => {
