@@ -1,7 +1,6 @@
-import { render, screen } from '@testing-library/react';
 import { expect, test } from 'vitest';
 import type { Interaction } from '../../src/api';
-import { DecidedRow } from '../../src/components/interactions/parts';
+import { approvalMark } from '../../src/lib/transcript';
 import { ask, openAsk } from './ask';
 import { checked, modelButton, off, openModels, openTask, withUam } from './render';
 
@@ -79,8 +78,8 @@ test('an unreviewed request shows no review, and an approved one reads as review
   const view = await openAsk(request);
   expect(ask().queryByText(/Assisted review/)).toBeNull();
   view.unmount();
-  render(<DecidedRow interaction={{ ...request, state: 'answered', resolution: 'allowed (assisted review)' }} />);
-  expect(screen.getByText('reviewed')).toBeTruthy();
+  const decided = { ...request, state: 'answered', resolution: 'allowed (assisted review)' } as const;
+  expect(approvalMark(decided).word).toBe('reviewed');
 });
 
 test("a permission shows the agent's reason, and none when it gave none", async () => {

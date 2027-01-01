@@ -45,7 +45,7 @@ export interface Question {
   /** The typed form field this question asks for, on an elicitation form only. */
   field?: FormField;
   /** The images an answer may carry, as the provider advertised them; absent means text only. */
-  images?: { mime_types: string[]; max_bytes: number; max_count: number };
+  images?: { mime_types: string[] };
 }
 
 /** One form field; the service checks every bound again before the provider sees the answer. */
@@ -179,7 +179,6 @@ export interface TurnPeer {
 export interface QueuedPrompt {
   request_id: string;
   text: string;
-  queued_at: string;
   files?: string[];
   attachments?: Attachment[];
   settings?: PromptSettings;
@@ -191,10 +190,6 @@ export interface QueuedPrompt {
   compact_first?: boolean;
   /** Set when UAM stopped while it sent the message and could not check if it arrived: the owner sends or removes it. */
   unchecked?: boolean;
-  /** Set when a stopped or failed turn gave the message back unused. */
-  returned?: boolean;
-  /** Set while the message is in the line of turns that wait to start (`SessionSummary.waiting`); a paused queue does not hold it. */
-  waits?: boolean;
 }
 
 /** Structured parts of a prompt beside its text. */
@@ -217,7 +212,6 @@ export interface PreviousSession {
   provider: string;
   conversation_id: string;
   title: string;
-  created_at: string;
   updated_at: string;
   in_use: boolean;
 }
@@ -225,7 +219,6 @@ export interface PreviousSession {
 export type RewindMode = 'conversation' | 'conversation-and-files';
 /** What rewinding to before an owner message would discard and restore. `token` binds the confirmation. */
 export interface RewindPreview {
-  user_item_id: string;
   token: string;
   /** Owner prompts discarded, this one included. */
   turns: number;
@@ -238,22 +231,15 @@ export interface RewindPreview {
 export interface RewindResult {
   outcome: string;
   error?: string;
-  events_removed?: number;
   restored_files: string[];
   skipped_files: { path: string; reason: string }[];
   restored_omitted?: number;
   skipped_omitted?: number;
 }
 export interface RewindReceipt {
-  request_id: string;
-  user_item_id: string;
-  mode: RewindMode;
   /** pending and applied clear after the conversation is read again; uncertain only by an explicit reconcile. */
   state: 'pending' | 'applied' | 'uncertain' | 'done';
   result?: RewindResult;
-  reconcile_failed?: boolean;
-  /** The owner released the hold while the outcome stayed unknown. */
-  released?: boolean;
 }
 /** Edit and resend: the rewind's receipt, and the edited prompt's submission when it was sent. */
 export interface ResendResult {
@@ -261,13 +247,10 @@ export interface ResendResult {
   submission?: Submission;
   /** Why the edited prompt was not sent after the rewind truncated history. */
   send_error?: string;
-  send_code?: string;
 }
 export interface RewindStatus {
   request_id: string;
   state: 'pending' | 'applied' | 'uncertain';
-  mode: RewindMode;
-  outcome?: string;
   /** The reread could not establish the outcome: the explicit release is offered. */
   reconcile_failed?: boolean;
 }
@@ -406,7 +389,7 @@ export interface TurnTiming {
   calls?: number;
   nano_aiu?: number;
   premium_cost?: number;
-  /** The todo list as the turn left it, for a turn that changed it; its rows come from `turnTodos`. */
+  /** The todo list as the turn left it, for a turn that changed it; its rows come from `todoHistory`. */
   todo?: TodoCounts;
   /** Immutable native captured changes as this owner turn left them, never current Git. */
   changes?: TurnChangeCounts;

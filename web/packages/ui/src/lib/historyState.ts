@@ -11,7 +11,7 @@ import { isRealUserTurn } from './turnState.ts';
 import { ASK_TOOL, FORM_TOOL } from './transcript/asked.ts';
 
 /** Identity/grouping records survive page eviction; no deferred or chat text does, but a question with its answer: how it ended is in its words. */
-export function indexItem(item: Item): Item {
+function indexItem(item: Item): Item {
   const tool = item.tool;
   return {
     id: item.id,

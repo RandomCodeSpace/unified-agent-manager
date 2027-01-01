@@ -130,7 +130,7 @@ export function SearchButton({
 }
 
 /** The number of the threads that need the owner. */
-export const useNeedsYou = () => usePage((s) => needsYouCount(s.sessions));
+const useNeedsYou = () => usePage((s) => needsYouCount(s.sessions));
 
 /** Home, on the rail or at the start of a phone's header, with the number of the threads that need the owner. */
 export function HomeButton({

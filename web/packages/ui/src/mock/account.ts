@@ -46,9 +46,7 @@ export function accountMock(meta: Meta) {
   const query = new URLSearchParams(window.location.search);
   let account = initial(query.get('copilot'));
   const linkedLogin = query.get('linked') || (query.get('mismatch') === '1' ? 'monalisa' : null);
-  let linked: ProviderAccount['linked'] = linkedLogin
-    ? { login: linkedLogin, host: GITHUB, linked_at: new Date().toISOString() }
-    : undefined;
+  let linked: ProviderAccount['linked'] = linkedLogin ? { login: linkedLogin, host: GITHUB } : undefined;
   /** The account a sign-in would bring is not the linked one. */
   const other = (a: ProviderAccount) =>
     !!linked &&
@@ -56,8 +54,7 @@ export function accountMock(meta: Meta) {
     (a.login?.toLowerCase() !== linked.login.toLowerCase() || (a.host ?? GITHUB) !== linked.host);
   /** A signed-in account links the server when nothing is linked yet. */
   function link() {
-    if (!linked && account.signed_in && account.login)
-      linked = { login: account.login, host: account.host ?? GITHUB, linked_at: new Date().toISOString() };
+    if (!linked && account.signed_in && account.login) linked = { login: account.login, host: account.host ?? GITHUB };
   }
   const view = (): ProviderAccount => (linked ? { ...account, linked } : account);
   const deviceMode = query.get('device');

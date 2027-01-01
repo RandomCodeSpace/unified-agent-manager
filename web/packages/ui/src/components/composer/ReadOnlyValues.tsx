@@ -11,7 +11,7 @@ import { SPAWNED, type ComposerTask } from './shared';
 import type { NextSettings } from './useNextSettings';
 
 /** A setting that cannot change here, as its name and value. */
-export function Value({ label, tone, children }: Readonly<{ label: string; tone?: string; children: string }>) {
+function Value({ label, tone, children }: Readonly<{ label: string; tone?: string; children: string }>) {
   return (
     <p className="flex items-baseline gap-3 px-2 py-1 text-ui">
       <span className="w-24 shrink-0 text-caption text-muted">{label}</span>

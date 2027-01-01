@@ -6,7 +6,7 @@ import type { CustomModel, Item, SessionSummary } from '../api';
 type FailureKind = NonNullable<SessionSummary['failure_kind']>;
 
 /** `account`: the provider's sign-in in Settings; `providers`: Settings, Models, where a custom provider's key is. */
-export type FailureRecovery = 'account' | 'providers';
+type FailureRecovery = 'account' | 'providers';
 
 export interface FailureWords {
   /** The headline, the row tip and the header chip's hover words: "Rate limit reached". */

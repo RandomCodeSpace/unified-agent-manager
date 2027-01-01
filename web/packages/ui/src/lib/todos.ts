@@ -19,7 +19,7 @@ const WORD: Record<TodoStatus, string> = {
 export const todoWord = (status: TodoStatus) => WORD[status];
 
 /** One open stage and its rows. */
-export interface StageCount {
+interface StageCount {
   status: TodoStatus;
   n: number;
 }

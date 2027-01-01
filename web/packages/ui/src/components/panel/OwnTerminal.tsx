@@ -8,7 +8,7 @@ import { Button } from '../ui/button';
 import { useKeptLog } from '../ui/side-panel';
 
 /** A command as the log draws it: how it ended, at the end of its line. */
-export function entryOf(run: Run): CommandEntry {
+function entryOf(run: Run): CommandEntry {
   const { id, command, cut, done, problem } = run;
   const output = cut ? `(Earlier output was dropped.)\n${run.output}` : run.output;
   const entry = {

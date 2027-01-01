@@ -27,9 +27,9 @@ import { forget } from './kept';
 const STREAM_STALL_MS = 20_000;
 
 /** The output of a command lands at most this often (about four times a second); other frames at once. */
-export const STREAM_BATCH_MS = 250;
+const STREAM_BATCH_MS = 250;
 /** Words land sooner: they go past React (state/pageStore.ts), and Nodaic sets the pace of what grows on the page. */
-export const TEXT_BATCH_MS = 80;
+const TEXT_BATCH_MS = 80;
 
 /** Hoisted: the stream's retry timer sits five functions deep, and its updater would be a sixth. */
 export const increment = (n: number) => n + 1;

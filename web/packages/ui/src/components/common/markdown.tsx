@@ -2,7 +2,7 @@ import { Prose } from '@nodaic/ui';
 import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { toJsxRuntime } from 'hast-util-to-jsx-runtime';
 import { urlAttributes } from 'html-url-attributes';
-import { defaultUrlTransform, type Components, type Options } from 'react-markdown';
+import { defaultUrlTransform, type Components } from 'react-markdown';
 import { Fragment as JsxFragment, jsx, jsxs } from 'react/jsx-runtime';
 import remarkBreaks from 'remark-breaks';
 import remarkGfm from 'remark-gfm';
@@ -94,10 +94,9 @@ const richTransforms = {
 const gitlabTransforms = new WeakMap<GitLabOrigin, (tree: MdNode) => void>();
 const referenceTransforms = new WeakMap<ReadonlyMap<string, number>, (tree: MdNode) => void>();
 interface RehypeRunner {
-  runSync(tree: never, file?: string): unknown;
+  runSync(tree: never): unknown;
 }
-const defaultRehype: RehypeRunner = unified().use(remarkRehype, { allowDangerousHtml: true }).freeze();
-const customRehype = new WeakMap<NonNullable<Options['rehypePlugins']>, RehypeRunner>();
+const toRehype: RehypeRunner = unified().use(remarkRehype, { allowDangerousHtml: true }).freeze();
 
 function gitlabTransformOf(origin: GitLabOrigin): (tree: MdNode) => void {
   let fn = gitlabTransforms.get(origin);
@@ -115,16 +114,6 @@ function referenceTransformOf(cited: ReadonlyMap<string, number>): (tree: MdNode
     referenceTransforms.set(cited, fn);
   }
   return fn;
-}
-
-function rehypeFor(plugins: Options['rehypePlugins']): RehypeRunner {
-  if (!plugins?.length) return defaultRehype;
-  let proc = customRehype.get(plugins);
-  if (!proc) {
-    proc = unified().use(remarkRehype, { allowDangerousHtml: true }).use(plugins).freeze() as unknown as RehypeRunner;
-    customRehype.set(plugins, proc);
-  }
-  return proc;
 }
 
 interface HastLike {
@@ -252,7 +241,6 @@ function renderUnifiedMarkdown(
     paths: boolean;
     origin?: GitLabOrigin;
     cited?: ReadonlyMap<string, number>;
-    rehypePlugins?: Options['rehypePlugins'];
   },
 ): ReactNode {
   const source = opts.rich ? texDelimiters(text) : text;
@@ -271,10 +259,7 @@ function renderUnifiedMarkdown(
   if (opts.paths) remarkPlainPaths(mdast);
   if (opts.uam) remarkUam(mdast);
   if (opts.cited && !opts.streaming) referenceTransformOf(opts.cited)(mdast);
-  const proc = rehypeFor(opts.rehypePlugins);
-  const hast = (opts.rehypePlugins?.length
-    ? proc.runSync(mdast as never, text)
-    : proc.runSync(mdast as never)) as unknown as HastLike;
+  const hast = toRehype.runSync(mdast as never) as HastLike;
   sanitizeHast(hast);
   return toJsxRuntime(hast as never, {
     Fragment: JsxFragment,
@@ -304,7 +289,6 @@ const MarkdownBlock = memo(function MarkdownBlock({
   rich,
   uam,
   large,
-  rehypePlugins,
 }: {
   text: string;
   streaming: boolean;
@@ -314,7 +298,6 @@ const MarkdownBlock = memo(function MarkdownBlock({
   rich: boolean;
   uam: boolean;
   large: boolean;
-  rehypePlugins?: Options['rehypePlugins'];
 }) {
   const source = useMemo(() => ({ text, streaming, plain: !rich, large }), [text, streaming, rich, large]);
   // With the Thread's GitLab project known, "MR !72" and "pipeline #123" in the text link to it.
@@ -327,7 +310,6 @@ const MarkdownBlock = memo(function MarkdownBlock({
     !cited &&
     !paths &&
     !text.includes('$$') &&
-    !rehypePlugins &&
     !origin &&
     (!uam || !UAM_NAME.test(text)) &&
     (streaming || !rich || !tally || !TALLY_WORD.test(text));
@@ -361,7 +343,6 @@ const MarkdownBlock = memo(function MarkdownBlock({
       paths,
       origin,
       cited,
-      rehypePlugins,
     });
   }
   return <MdContext.Provider value={source}>{content}</MdContext.Provider>;
@@ -389,7 +370,6 @@ export function Markdown({
   quiet = false,
   strong = false,
   size,
-  rehypePlugins,
   className,
   after,
 }: Readonly<{
@@ -404,7 +384,6 @@ export function Markdown({
   /** `reading` for a message or an answer, which is read for long; `page` for a file or a plan, with real titles too. */ size?:
     | 'reading'
     | 'page';
-  rehypePlugins?: Options['rehypePlugins'];
   className?: string;
   /** Inline content after the last block, on its last line when that block is a paragraph (a turn's sign-off). */ after?: ReactNode;
 }>) {
@@ -475,7 +454,6 @@ export function Markdown({
               rich={rich}
               uam={uam}
               large={!!size}
-              rehypePlugins={rehypePlugins}
             />
           ))}
           {after}

@@ -152,18 +152,6 @@ export const storedUpload = (
   ...(a.kind === 'image' ? { preview: api.attachmentUrl(sessionId, a.id) } : {}),
 });
 
-export interface Choice {
-  value: string;
-  label: ReactNode;
-  icon?: ReactNode;
-  description?: ReactNode;
-  /** Its values in the picker's columns (a model's prices); null for one that is not known. */
-  cells?: [string | null, string | null];
-  disabled?: boolean;
-  /** Choices with a group are listed after the others under its label, e.g. a custom model's provider. */
-  group?: string;
-}
-
 /** A new Task's first message with the settings chosen for it; attachments are the files themselves, uploaded once the Task exists. */
 export interface FirstMessage {
   /** `budget` and `autopilot` are the draft's Tools > Usage budget and Execution mode, set at the launch. */
@@ -215,7 +203,7 @@ interface Asked {
   onAnswered: (i: Interaction) => void;
 }
 /** One whose answer has the message field to itself, or its own fields in the field's place: the draft waits meanwhile. */
-export type Answering = Asked & ({ kind: 'question'; questions: Question[] } | { kind: 'plan'; plan: PlanReview });
+type Answering = Asked & ({ kind: 'question'; questions: Question[] } | { kind: 'plan'; plan: PlanReview });
 /** A permission is answered with a button: the message field keeps the message, which can guide the turn. */
 export type Asking = Answering | (Asked & { kind: 'permission' });
 

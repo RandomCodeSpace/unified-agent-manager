@@ -24,7 +24,7 @@ export function effortLabel(effort: string | undefined): string {
 }
 
 /** `/` commands, `@` files, and `$` skills: a second way into the `/` list, filtered to skills (issue #186). */
-export type TriggerKind = '/' | '@' | '$';
+type TriggerKind = '/' | '@' | '$';
 
 /** The token the caret is in: `[start, end)` of the text, `query` without its sigil. */
 export interface Trigger {

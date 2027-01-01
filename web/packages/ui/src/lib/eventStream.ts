@@ -17,7 +17,7 @@ let socketsFailed = false;
 let socketOpened = false;
 
 /** The service writes a heartbeat on every stream this often (internal/web's heartbeatInterval). */
-export const KEEP_ALIVE_MS = 15_000;
+const KEEP_ALIVE_MS = 15_000;
 /** A stream that has carried nothing for this long, two and a half heartbeats, is dead whatever the connection says. */
 export const STREAM_SILENCE_MS = 2.5 * KEEP_ALIVE_MS;
 

@@ -3,7 +3,6 @@ import { useMemo, type ReactNode } from 'react';
 import { lostConnection, usePage, useStore } from '../../lib/page';
 import type { useCatalog } from '../../lib/useMeta';
 import { AppProvider, type AppContextValue } from '../common/primitives';
-import { ModelCallsContext } from '../ModelPhase';
 import { TaskActionsContext, TaskList, type TaskActions, type TaskListValue } from '../taskActions';
 
 export function PageContexts({
@@ -28,7 +27,6 @@ export function PageContexts({
   const loaded = usePage((s) => s.loaded);
   const settings = usePage((s) => s.settings);
   const usage = usePage((s) => s.usage);
-  const modelCalls = usePage((s) => s.modelCalls);
   const sessions = usePage((s) => s.sessions);
   const projects = usePage((s) => s.projects);
   const lost = usePage(lostConnection);
@@ -39,11 +37,9 @@ export function PageContexts({
   const taskList = useMemo(() => ({ sessions, projects, filter, openTask }), [sessions, projects, filter, openTask]);
   return (
     <AppProvider value={app} usage={usage} connection={lost ?? 'connected'} onCodeLost={onCodeLost}>
-      <ModelCallsContext value={modelCalls}>
-        <TaskList value={taskList}>
-          <TaskActionsContext value={taskActions}>{children}</TaskActionsContext>
-        </TaskList>
-      </ModelCallsContext>
+      <TaskList value={taskList}>
+        <TaskActionsContext value={taskActions}>{children}</TaskActionsContext>
+      </TaskList>
     </AppProvider>
   );
 }

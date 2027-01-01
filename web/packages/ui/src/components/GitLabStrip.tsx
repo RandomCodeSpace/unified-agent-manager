@@ -47,7 +47,7 @@ import { statusLabel } from '../lib/words';
 // GitLab items carries them in its outcome bar, one chip per item that opens it in GitLab. The branch's pipeline is in
 // the work column (workColumn/pipeline.tsx).
 
-export function statusTone(status: string) {
+function statusTone(status: string) {
   if (status === 'failed') return 'error';
   if (status === 'success' || status === 'opened' || status === 'merged') return 'success';
   if (status === 'running') return 'activity';
@@ -157,7 +157,7 @@ export function KindGlyph({
   return <CircleDot aria-hidden="true" className={cn(c, 'text-accent')} />;
 }
 
-export const KIND_WORD: Record<string, string> = {
+const KIND_WORD: Record<string, string> = {
   mr: 'Merge request',
   issue: 'Issue',
   incident: 'Incident',
@@ -168,7 +168,7 @@ export const KIND_WORD: Record<string, string> = {
 };
 
 /** The item's name as the strip and the header write it. */
-export function itemLabel(r: GitLabRef, long = false): string {
+function itemLabel(r: GitLabRef, long = false): string {
   if (r.kind === 'pipeline') return `Pipeline #${r.id}`;
   if (r.kind === 'job') return `Job #${r.id}`;
   return long ? `${KIND_WORD[r.kind] ?? 'Issue'} ${refText(r)}` : refText(r);
@@ -234,7 +234,7 @@ function rememberBody(key: string, item: Item) {
 }
 
 /** Every GitLab item a turn's calls touched (`calls` are its candidates, `gitLabCandidates`), each call's whole body read once. */
-export function useTurnGitLabRefs(calls: Item[]): GitLabRef[] {
+function useTurnGitLabRefs(calls: Item[]): GitLabRef[] {
   const gl = useContext(GitLabItemsContext);
   const read = useBodyRead();
   const seen = useSyncExternalStore(subscribe, () => version);

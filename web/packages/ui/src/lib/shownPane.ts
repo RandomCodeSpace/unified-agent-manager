@@ -7,7 +7,7 @@ import { usePage } from './page';
 import { ADD_PROJECT, ALL_ROUTINES } from './useHashRoute';
 import type { OpenPage, ViewState } from './useViewState';
 
-export type PaneKind = 'blocked' | 'new' | 'thread' | 'gone' | 'failed' | 'loading' | 'home';
+type PaneKind = 'blocked' | 'new' | 'thread' | 'gone' | 'failed' | 'loading' | 'home';
 
 /** What the pane shows besides the state of the page: what the owner opened, and the waits that last (Panes.tsx PaneView). */
 export interface PaneView extends Pick<ViewState, 'newTask'> {
@@ -43,7 +43,7 @@ export const PaneContext = createContext<PaneView>({
   connection: 'connected',
 });
 
-export function shownPane(
+function shownPane(
   state: State,
   { openPage, openProject, newTask, searchOpen, mismatched, codeHere, codeFailed, lateLoad }: PaneView,
 ) {

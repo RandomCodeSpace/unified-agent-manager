@@ -3,24 +3,24 @@ import { decodePath } from './filePaths';
 import { readJSON, writeJSON } from './storage';
 import type { OpenPage } from './useViewState';
 
-export const HASH_PREFIX = '#task=';
+const HASH_PREFIX = '#task=';
 export const USAGE_HASH = '#usage';
 /** `#settings/<page>`; without a page, the one that was open last. */
-export const SETTINGS_HASH = '#settings';
+const SETTINGS_HASH = '#settings';
 /** Every Project's routines: `#routines` (or `#routines=all`); one Project's: `#routines=<project id>`. */
-export const ROUTINES_HASH = '#routines';
-export const ROUTINES_PREFIX = '#routines=';
+const ROUTINES_HASH = '#routines';
+const ROUTINES_PREFIX = '#routines=';
 export const ALL_ROUTINES = 'all';
 /** A new Thread draft for a Project: `#new=<project id>`. */
-export const NEW_PREFIX = '#new=';
+const NEW_PREFIX = '#new=';
 /** The page that adds a Project, and the one that edits a Project: `#project=<project id>`. */
-export const ADD_PROJECT_HASH = '#add-project';
-export const PROJECT_PREFIX = '#project=';
+const ADD_PROJECT_HASH = '#add-project';
+const PROJECT_PREFIX = '#project=';
 /** What stands in the place of a Project's id for the page that adds one. */
 export const ADD_PROJECT = 'add';
 
 /** The view last shown in this browser, as its fragment ('' for Home). */
-export const LAST_VIEW_KEY = 'uam.lastView';
+const LAST_VIEW_KEY = 'uam.lastView';
 
 /**
  * Puts the last view's fragment in the URL when the URL names no view, so opening UAM at its start address (the
@@ -143,9 +143,8 @@ export function useHashRoute({
   }, []);
   // A fragment the user navigates to (Back/Forward, a pasted or edited URL) shows its view; the writes
   // above fire neither event. Traversing history fires both, so a fragment already on screen is skipped.
-  // `force`: a click on the view already shown still runs its navigation (it closes the drawer).
-  const followHash = useEffectEvent((h: string, force = false) => {
-    if (!force && h === viewHash) return;
+  const followHash = useEffectEvent((h: string) => {
+    if (h === viewHash) return;
     const next = hashPage(h);
     const draft = hashNewTask(h);
     if (next) showPage(next);

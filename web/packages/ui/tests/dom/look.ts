@@ -14,16 +14,8 @@ export const isRed = (el: Element) => {
   return variant === 'danger' || tone === 'danger' || el.className.split(/\s+/).some((c) => RED.test(c));
 };
 
-/** A button with a fill of its own at rest. */
-export const isFilled = (el: Element) =>
-  ['primary', 'secondary', 'danger'].includes((el as HTMLElement).dataset.variant ?? '') ||
-  el.className.split(/\s+/).some((c) => c.startsWith('bg-'));
-
 /** The colour of a word that says a state: `info`, `attention`, `success`, `warning`, `danger` or `neutral`. */
 export const toneOf = (el: Element) => (el as HTMLElement).dataset.tone;
-/** A word in a box of its own, not coloured text alone. */
-export const isTag = (el: Element) => el.classList.contains('nd-tag');
-
 /** The weight of a button: the one to press, a wider grant, or any other. */
 export const weightOf = (el: Element) => {
   const { variant, tone } = (el as HTMLElement).dataset;
@@ -36,10 +28,6 @@ export const rowWeight = (box: Element) => (box.hasAttribute('data-strong') ? 's
 export const isChosen = (box: Element) => box.hasAttribute('data-current');
 /** How many lines the row of a Thread has. */
 export const lineCount = (row: Element) => Number((row as HTMLElement).dataset.lines ?? 1);
-
-/** The two lines of a row, in the order they stand: its title, then what stands under it. */
-export const rowLines = (box: Element) =>
-  [...box.querySelectorAll('.nd-row-title, .nd-row-detail')].map((part) => part.textContent);
 
 /** The words of two elements that meet without a space in the name `el` takes from its contents: "Stopped|3". */
 export function joinedWords(el: Element): string[] {

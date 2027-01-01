@@ -7,7 +7,6 @@ const UndrawnPart = lazyAgain(() => import('./Undrawn').then((m) => ({ default: 
 type Props = Readonly<{
   fallback: ReactNode | ((fault: Fault) => ReactNode);
   /** A change shows the children again after a throw. */ resetKey?: unknown;
-  onFail?: () => void;
   children: ReactNode;
 }>;
 
@@ -32,7 +31,6 @@ export class VisualBoundary extends Component<Props, State> {
     this.failedFor = this.props.resetKey;
     askAgain(error);
     if (componentStack) this.setState({ fault: { error, stack: componentStack } });
-    this.props.onFail?.();
   }
 
   componentDidUpdate(prev: Props) {
@@ -66,7 +64,6 @@ export function Contained({
   text,
   action,
   close,
-  onFail,
   children,
 }: Readonly<{
   what: string;
@@ -75,13 +72,11 @@ export function Contained({
   /** Also in the line. */
   action?: ReactNode;
   close?: { label: string; onClose: () => void };
-  onFail?: () => void;
   children: ReactNode;
 }>) {
   return (
     <VisualBoundary
       resetKey={of}
-      onFail={onFail}
       fallback={(fault) => (
         // The line can fail to come: its words are here at once.
         <VisualBoundary fallback={<p className="text-ui text-muted">{what} cannot be drawn.</p>}>

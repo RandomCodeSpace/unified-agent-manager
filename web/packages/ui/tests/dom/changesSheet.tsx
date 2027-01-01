@@ -84,7 +84,7 @@ export function renderChanges(files: ChangeFile[], diffs: Record<string, FileDif
 /** A changed file: its head, its lines, and what stands at them. */
 export const changedFile = async (path: string) =>
   within(await screen.findByRole('group', { name: (name) => name === path || name === `${path}, Committed` }));
-export const bars = () => [...document.querySelectorAll<HTMLElement>('.nd-listing-bar')];
+const bars = () => [...document.querySelectorAll<HTMLElement>('.nd-listing-bar')];
 /** The bar of a hunk, by what it says. */
 export const bar = (says: RegExp) =>
   waitFor(() => {

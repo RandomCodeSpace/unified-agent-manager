@@ -27,7 +27,7 @@ export function daysText(days: number, unit = 'day'): string {
 }
 
 /** "Premium requests", "AI credits": the allowance's unit, as a label. */
-export function allowanceName(quota: Pick<Quota, 'type' | 'unit'>): string {
+function allowanceName(quota: Pick<Quota, 'type' | 'unit'>): string {
   const label = quotaLabel(quota).replace(/\bai\b/, 'AI');
   return label.charAt(0).toUpperCase() + label.slice(1);
 }

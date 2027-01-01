@@ -22,9 +22,6 @@ export interface ReplyActions {
   generation: string;
 }
 
-/** What a wake turn's news is read from: a timing of this Thread, or one a branch inherited. */
-export type Wake = Pick<TurnTiming, 'woke'>;
-
 /** What the last reply of a turn shows in its foot: when the turn ended and, when known, its timing. */
 export interface ReplyEnd {
   at: string;

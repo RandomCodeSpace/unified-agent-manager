@@ -66,7 +66,7 @@ function editBlocked(
 }
 
 /** An empty Thread's next step: the bar above names the Thread and its Project already. */
-export function NewTaskIntro() {
+function NewTaskIntro() {
   // In the upper part of the page, where the menus of the message field do not cover it.
   return <Welcome mark={false} title="What should the agent do?" className="mt-[14dvh] mb-auto" />;
 }

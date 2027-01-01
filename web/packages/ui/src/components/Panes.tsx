@@ -24,7 +24,7 @@ import { Tag } from '@nodaic/ui';
 
 /** On narrow screens the sidebar toggle already shows the brand. */
 /** A lost connection is the main pane's banner right above this header, so the header does not repeat it. */
-export function PaneHeader({ leading }: Readonly<{ leading: React.ReactNode }>) {
+function PaneHeader({ leading }: Readonly<{ leading: React.ReactNode }>) {
   return (
     <header className={BAR_ROW}>
       <div className={BAR_BOX}>{leading}</div>

@@ -13,7 +13,6 @@ let key = true;
 const entry = (minutes: number, thread: string, command: string, rest: Partial<ComputerCommand>): ComputerCommand => ({
   id: `c${minutes}`,
   at: new Date(Date.now() - minutes * 60_000).toISOString(),
-  thread_id: 't-computer',
   thread,
   computer: 'WORK-PC',
   command,
