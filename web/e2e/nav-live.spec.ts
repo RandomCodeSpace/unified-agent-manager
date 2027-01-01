@@ -12,6 +12,7 @@ import {
   threadState,
   type Project,
   rowName,
+  explained,
 } from './harness';
 import { ownService } from './shell-helpers';
 import { openSettings, settingsPages } from './settings-helpers';
@@ -251,7 +252,7 @@ test('notifications: permission is asked only when turned on; a Thread finishing
     await switchTarget(toggle).click();
     await expect(toggle).toBeChecked();
     expect(await asked(a)).toBe(1);
-    await expect(a.getByText(/only while UAM is open/)).toBeVisible();
+    expect(await explained(a, 'Notify me when a thread needs me or finishes')).toMatch(/only while UAM is open/);
     await openHome(b);
 
     await a.goto(url);

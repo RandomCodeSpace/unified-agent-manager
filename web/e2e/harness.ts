@@ -858,9 +858,9 @@ async function others(svc: Service) {
   svc.apply();
 }
 
-/** Presses the info mark "About <label>" in `scope`, gives the text that it shows, and closes it again. */
+/** Presses the info mark "About <label>" in `scope`, or its only one for '', gives the text that it shows, and closes it again. */
 export async function explained(page: Page, label: string, scope: Page | Locator = page) {
-  const mark = scope.getByRole('button', { name: `About ${label}`, exact: true });
+  const mark = scope.getByRole('button', label ? { name: `About ${label}`, exact: true } : { name: /^About / });
   await mark.click();
   const text = await page.getByRole('tooltip').innerText();
   await mark.click();

@@ -7,7 +7,18 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { pickMode } from './composer-helpers';
-import { conversation, expect, newThread, openHome, request, send, startThread, test, toolResult } from './harness';
+import {
+  conversation,
+  expect,
+  newThread,
+  openHome,
+  request,
+  send,
+  startThread,
+  test,
+  toolResult,
+  explained,
+} from './harness';
 import { keepSettings, openSettings } from './settings-helpers';
 import { threadId } from './transcript-helpers';
 import { bash } from './workspace-helpers';
@@ -62,7 +73,9 @@ test('a thread waits for Allow, goes on without the browser or with it, and Disc
 
     await openSettings(page, 'Browser and computer');
     const mine = page.getByRole('group', { name: 'My browser' });
-    await expect(page.getByText('playwright-cli 0.1.26')).toBeVisible();
+    expect(await explained(page, '', page.locator('[data-setting="server-browser"]'))).toContain(
+      'playwright-cli 0.1.26',
+    );
     await expect(mine.getByText('The browser asks you for each thread')).toBeVisible();
     await expect(mine.getByText('1 thread uses it now.')).toBeVisible();
     await mine.getByRole('button', { name: 'Disconnect…' }).click();

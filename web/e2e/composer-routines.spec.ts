@@ -91,14 +91,14 @@ test('a routine created in Routines starts a Thread with Run now; past its daily
   const subagents = dialog.getByRole('switch', { name: /^Subagents/ });
   await expect(subagents).not.toBeChecked();
   await switchTarget(subagents).click();
-  await expect(dialog.getByText('when the message asks for them')).toBeVisible();
+  expect(await explained(page, 'Subagents', dialog)).toContain('when the message asks for them');
   await switchTarget(subagents).click();
   // And the owner's own computer and browser.
   const computer = dialog.getByRole('switch', { name: /^My computer/ });
   await expect(computer).not.toBeChecked();
   await expect(dialog.getByRole('switch', { name: /^My browser/ })).not.toBeChecked();
   await switchTarget(computer).click();
-  await expect(dialog.getByText(/commands on your list .*nobody watches/)).toBeVisible();
+  expect(await explained(page, 'My computer', dialog)).toMatch(/commands on your list .*nobody watches/);
   await dialog.getByRole('button', { name: 'Create routine' }).click();
   await expect(dialog).toBeHidden();
   try {

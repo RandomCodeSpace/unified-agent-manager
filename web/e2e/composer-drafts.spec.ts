@@ -152,7 +152,7 @@ test('attached files go with the message; the transcript shows the image and the
     await expect(conv.getByText('log.txt')).toBeVisible();
     await conv.getByRole('button', { name: 'Open shot.png' }).click();
     const viewer = page.getByRole('dialog');
-    await expect(viewer.getByRole('img', { name: 'shot.png' })).toBeVisible();
+    await expect(viewer.getByRole('group', { name: 'shot.png' }).locator('img')).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(viewer).toBeHidden();
 

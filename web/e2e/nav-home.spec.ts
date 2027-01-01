@@ -17,6 +17,7 @@ import {
   threadList,
   threadState,
   type Project,
+  freshTap,
 } from './harness';
 import { ownService } from './shell-helpers';
 
@@ -174,6 +175,8 @@ test('Home from the first start to two threads that need you: in the rows with t
     await expect(waiting).toHaveAccessibleName(/^Waiting two /);
     // Answered from its row: it says so and goes when the pointer leaves it.
     await waiting.hover();
+    // The other row went out of the list: what moved takes no press for a moment.
+    await freshTap();
     await home.getByRole('button', { name: 'Allow once: Waiting two' }).click();
     await expect(home.getByText('Allowed once')).toBeVisible();
     await expect(inbox).toHaveCount(0);
