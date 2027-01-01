@@ -607,3 +607,27 @@ test('a link opened while the page still starts shows its Thread, and the first 
   expect(replaced).not.toHaveBeenCalled();
   expect(select).toHaveBeenCalledWith('late');
 });
+
+test('the address of Settings without a page is completed, also when the same page is on screen again', () => {
+  const none = vi.fn();
+  const pushView = { current: false };
+  function View({ shown }: { shown: string }) {
+    useHashRoute({
+      pushView,
+      selectedId: null,
+      shownAgent: null,
+      page: { kind: 'settings', at: { page: shown } },
+      newTaskFor: null,
+      select: none,
+      showPage: none,
+      startTask: none,
+      setAgentView: none,
+    });
+    return null;
+  }
+  history.replaceState(null, '', '/#settings/alerts');
+  const view = render(<View shown="alerts" />);
+  history.pushState(null, '', '/#settings');
+  view.rerender(<View shown="alerts" />);
+  expect(window.location.hash).toBe('#settings/alerts');
+});

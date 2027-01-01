@@ -120,7 +120,9 @@ export function useHashRoute({
   // written over: a link opened while the page still starts.
   const [startHash] = useState(() => window.location.hash);
   useEffect(() => {
-    if (writtenHash.current === viewHash) return;
+    // `#settings` alone is completed, also when the page that it opens is the one that was written last.
+    const bare = window.location.hash === SETTINGS_HASH && viewHash.startsWith(SETTINGS_HASH);
+    if (writtenHash.current === viewHash && !bare) return;
     if (writtenHash.current === null && window.location.hash !== startHash) {
       writtenHash.current = viewHash;
       return;
