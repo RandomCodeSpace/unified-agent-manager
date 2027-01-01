@@ -95,7 +95,8 @@ func (s *webSession) sinceYouLeft(mark, until time.Time) *SinceSummary {
 				tests++
 			}
 		}
-		if a.question {
+		// One that failed never reached the owner: the agent asks again.
+		if a.question && a.status != agentapi.ToolFailed {
 			asked[id] = true
 		}
 	}

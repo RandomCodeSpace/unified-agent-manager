@@ -470,7 +470,7 @@ type SessionSummary struct {
 	// SubagentsRunning counts subagents that have not ended.
 	SubagentsRunning int `json:"subagents_running"`
 	// BackgroundTasksRunning counts the open conversation's background shell
-	// tasks that have not finished.
+	// tasks that have not finished, without the ones an agent waits on.
 	BackgroundTasksRunning int `json:"background_tasks_running"`
 	// Queued counts prompts waiting in the Task's queue.
 	Queued int `json:"queued"`

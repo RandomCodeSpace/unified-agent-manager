@@ -98,14 +98,14 @@ function useRowQuestion(
 }
 
 /** The result that Enter opens: the first one, until the arrow keys choose another one. */
-function useMarked(order: readonly string[], searches: boolean, onType: (words: string) => void) {
+function useMarked(order: readonly string[], search: { first?: string } | null, onType: (words: string) => void) {
   const [chose, choose] = useState<string>();
   const type = (words: string) => {
     onType(words);
     choose(undefined);
   };
-  const moved = searches && !!chose && order.includes(chose);
-  return { marked: searches ? (moved ? chose : order[0]) : undefined, moved, choose, type };
+  const moved = !!search && !!chose && order.includes(chose);
+  return { marked: moved ? chose : search?.first, moved, choose, type };
 }
 
 /** What another view ends, so that the next visit starts without it. Nobody sees it, so it waits for that view. */
@@ -206,7 +206,7 @@ export const Home = memo(function Home({
   const sections = search?.sections ?? rows;
   const order = useMemo(() => sections.flatMap((section) => rowsIn(section.rows).map((row) => row.id)), [sections]);
 
-  const { marked, moved, choose, type } = useMarked(order, !!search, setTyped);
+  const { marked, moved, choose, type } = useMarked(order, search, setTyped);
 
   const rowQuestion = useRowQuestion(question, shown ? order : null, views);
   const sessionOf = useMemo(() => new Map(sessions.map((s) => [s.id, s])), [sessions]);

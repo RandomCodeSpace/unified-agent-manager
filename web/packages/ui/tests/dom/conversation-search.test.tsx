@@ -113,6 +113,19 @@ describe('what the conversations hold beside the names', () => {
     await waitFor(() => expect(window.location.hash).toBe('#task=t10'));
   });
 
+  test('Enter opens the thread that the words found, not the one that started it', async () => {
+    wide();
+    found();
+    const { user } = renderApp();
+    const { box } = await openSearch(user);
+    await user.type(box, 'Actions pins');
+    await waitFor(() =>
+      expect(onScreen('ul[aria-label="Results"] [data-key]').map((row) => row.dataset.key)).toEqual(['t3', 't4']),
+    );
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(window.location.hash).toBe('#task=t4'));
+  });
+
   test('a screen reader hears which result the arrow keys chose, while the focus stays in the field', async () => {
     wide();
     found();

@@ -1,13 +1,14 @@
 // The search of Home: the list of threads with only what holds the words.
-import type { RowButtons } from '@nodaic/ui';
+import type { RowButtons, RowSection } from '@nodaic/ui';
 import { useEffect, useMemo, useState } from 'react';
+import type { SessionSummary } from '../../api';
 import { useApi } from '../../ApiContext';
 import { sidebarTasks, threadTree } from '../../lib/tasks';
 import { useLateCode } from '../../lib/useLateCode';
 import { useApp, useCodeLost } from '../common/primitives';
 import type { PageCode } from '../../lib/usePageCode';
 import type { ThreadViews } from '../../lib/useThreadViews';
-import type { WideList } from '../sidebar/items';
+import { rowsIn, type WideList } from '../sidebar/items';
 import { useThreadSections } from '../sidebar/threadRows';
 import type { ThreadList } from '../sidebar/useThreadList';
 import type { Conversations } from './searchResult';
@@ -45,6 +46,15 @@ const SOON = {
   buttonsOf: (_: string, own: RowButtons) => own,
   onButton: nothing,
 };
+
+/** The first row that the words found: not a parent in `threads` that only says where its child stands. */
+function firstFound(sections: readonly RowSection[], threads: readonly RowSection[], named: readonly SessionSummary[]) {
+  const names = new Set(named.map((s) => s.id));
+  const around = new Set(
+    threads.flatMap(({ rows }) => rowsIn(rows).map(({ id }) => id)).filter((id) => !names.has(id)),
+  );
+  return sections.flatMap(({ rows }) => rowsIn(rows)).find(({ id }) => !around.has(id))?.id;
+}
 
 export function useSearch({
   query,
@@ -85,11 +95,11 @@ export function useSearch({
 
   if (!query) return null;
   if (!views) {
-    const soon = { ...SOON, sections: threads };
+    const soon = { ...SOON, sections: threads, first: firstFound(threads, threads, named) };
     if (!viewsFailed) return soon;
     return { ...soon, waits: false, count: named.length, note: 'The search did not load in full.', again: retryViews };
   }
-  return views.searchResult({
+  const result = views.searchResult({
     query,
     list,
     named,
@@ -100,4 +110,5 @@ export function useSearch({
     meta,
     columns: wide.columns,
   });
+  return { ...result, first: firstFound(result.sections, threads, named) };
 }

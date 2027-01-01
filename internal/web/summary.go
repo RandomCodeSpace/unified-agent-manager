@@ -36,7 +36,7 @@ func (m *Manager) summaryLocked(s *webSession) SessionSummary {
 	out := SessionSummary{
 		ID: s.id, ProjectID: s.projectID, Provider: s.provider, Model: s.model, Name: s.name, Title: s.title,
 		Effort: s.effort, ContextSize: cmp.Or(s.contextSize, "default"), Agent: s.agent, OutputStyle: s.style, Skills: s.skills.choice, Context: s.usage.context, Usage: s.usage.total, ModelsUsed: s.usage.models, Budget: m.budgetViewLocked(s), Handoff: s.budget.handoff,
-		LastModel: s.turn.model, SubagentsRunning: s.subagents.running(), BackgroundTasksRunning: s.runningBackgroundTasks(), Workdir: s.workdir, RealWorkdir: s.realWorkdir, ConversationID: s.convID,
+		LastModel: s.turn.model, SubagentsRunning: s.subagents.running(), BackgroundTasksRunning: s.commandsBehind(), Workdir: s.workdir, RealWorkdir: s.realWorkdir, ConversationID: s.convID,
 		Execution: s.shownExecution(), Sandbox: s.sandbox, State: s.state(), StateDetail: s.detail, InterruptedAt: s.resume.interruptedAt, Open: s.conv != nil, Pending: permissions + questions,
 		CreatedAt: s.createdAt, UpdatedAt: s.updatedAt, OwnerAt: s.ownerAt, Capabilities: capabilities, Queued: len(s.queue.prompts), QueuePaused: s.queue.paused, Sending: s.queue.sending != nil || s.limit.starting || s.resume.interrupted != nil && s.queue.waitingResume() == nil,
 		Mode: string(s.mode), ModeUnknown: s.modeChange.unknown, Stage: s.stage, SettledAt: s.settle.at, SettledBy: s.settle.by, ArchivedAt: s.archivedAt, SpawnedBy: s.origin.spawnedBy, RoutineID: s.origin.routineID, Pinned: s.pinned, NoSettleSuggestion: s.settle.off,

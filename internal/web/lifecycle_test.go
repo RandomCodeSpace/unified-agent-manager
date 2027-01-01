@@ -270,6 +270,12 @@ func TestSettleAndArchivePreconditions(t *testing.T) {
 			}
 			refused("while a background task runs", sum.ID, "background tasks are still running")
 			shell("completed")
+			// A command that its agent waits on is a step, no background command.
+			conv.Emit(agentapi.Event{Kind: agentapi.EventBackgroundTasks, BackgroundTasks: &agentapi.BackgroundTasks{Known: true, Tasks: []agentapi.BackgroundTask{{ID: "step", Status: "running", Sync: true}}}})
+			if s, _ := m.Summary(sum.ID); s.BackgroundTasksRunning != 0 {
+				t.Fatalf("a command its agent waits on counts as %d background", s.BackgroundTasksRunning)
+			}
+			shell("completed")
 			if _, err := move(m, sum.ID); err != nil {
 				t.Fatalf("%s once idle: %v", name, err)
 			}
