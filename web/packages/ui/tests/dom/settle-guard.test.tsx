@@ -3,7 +3,7 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import { api, ApiError } from '../../src/api';
 import { useUnsavedGuard, type UnsavedTarget } from '../../src/lib/useUnsavedGuard';
 import * as data from '../../src/mock/data';
-import { renderApp, rowAction, sidebar, taskRow, wide, type User } from './render';
+import { openMenu, renderApp, rowAction, sidebar, taskRow, wide, type User } from './render';
 import { onScreen } from './look';
 
 afterEach(() => vi.restoreAllMocks());
@@ -163,6 +163,21 @@ describe('settling or archiving with unsaved git work', () => {
     expect(asks).not.toHaveBeenCalled();
     expect(clean).not.toHaveBeenCalled();
     expect(second).toHaveBeenCalledOnce();
+  });
+
+  test('Settle while the check of Archive waits only settles', async () => {
+    const check = Promise.withResolvers<void>();
+    vi.spyOn(api, 'archiveCheck').mockReturnValue(check.promise);
+    const stage = vi.spyOn(api, 'stage');
+    const { user } = renderApp('#task=t10');
+    await screen.findByRole('region', { name: 'Conversation' });
+    await user.click((await openMenu(user, 'Thread actions')).getByRole('menuitem', { name: /^Archive/ }));
+    expect(api.archiveCheck).toHaveBeenCalledWith('t10');
+    await user.click(await rowAction(user, 't10', 'Settle'));
+    await waitFor(() => expect(stage).toHaveBeenCalledOnce());
+    await act(async () => check.resolve());
+    await act(async () => {});
+    expect(stage.mock.calls.map(([id, kind]) => [id, kind])).toEqual([['t10', 'settle']]);
   });
 
   test('on Home the question opens in the row of its thread, with the files, and the next one waits for it', async () => {

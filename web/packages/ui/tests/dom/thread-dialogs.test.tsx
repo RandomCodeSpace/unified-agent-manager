@@ -1,10 +1,13 @@
 // The dialogs about a thread while their code is on its way (components/app/useThreadDialogs.ts): the last press counts,
 // also when an older one gets its answer later.
 import { act, renderHook } from '@testing-library/react';
-import { expect, test, vi } from 'vitest';
+import { afterEach, expect, test, vi } from 'vitest';
 import { ApiError } from '../../src/api';
 import { useThreadDialogs } from '../../src/components/app/useThreadDialogs';
+import * as code from '../../src/lib/useThreadViews';
 import type { Refused, UnsavedTarget } from '../../src/lib/useUnsavedGuard';
+
+afterEach(() => vi.restoreAllMocks());
 
 const unsaved = () =>
   new ApiError(409, 'not saved', {
@@ -37,7 +40,10 @@ function page() {
     const request = held();
     act(
       () =>
-        void result.current.unsaved.askUnsaved(null, request.wait, target(id), async () => ({ total: 0, files: [] })),
+        void result.current.unsaved.askUnsaved(id, null, request.wait, target(id), async () => ({
+          total: 0,
+          files: [],
+        })),
     );
     return request;
   };
@@ -45,6 +51,7 @@ function page() {
     archive,
     settle,
     remove: (id: string) => act(() => result.current.askActions.remove(id)),
+    leave: () => act(() => result.current.dropThreadDialogs()),
     /** The one that waits. */
     waits: () => {
       const { question, unsaved: guard } = result.current;
@@ -78,6 +85,32 @@ test('a check that a later dialog overtook does nothing', async () => {
   await old.good();
   expect(go).not.toHaveBeenCalled();
   expect(waits()).toBe('delete b');
+});
+
+test.each(['good', 'refused'] as const)(
+  'a check whose view was left does nothing, with a %s answer',
+  async (answer) => {
+    const go = vi.fn(async () => {});
+    const { archive, leave, waits } = page();
+    const old = archive('a', go);
+    leave();
+    await old[answer]();
+    expect(go).not.toHaveBeenCalled();
+    expect(waits()).toBe('');
+  },
+);
+
+test('a dialog of the same thread ends its check, also when the code is here', async () => {
+  const go = vi.fn(async () => {});
+  const { archive, remove, waits } = page();
+  vi.spyOn(code, 'codeHere').mockReturnValue(true);
+  const [old, other] = [archive('a', go), archive('b', go)];
+  remove('a');
+  await old.good();
+  expect(go).not.toHaveBeenCalled();
+  expect(waits()).toBe('delete a');
+  await other.good();
+  expect(go).toHaveBeenCalledTimes(1);
 });
 
 test('two presses on one thread act once', async () => {

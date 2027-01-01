@@ -20,7 +20,7 @@ export function useThreadDialogs() {
     setShipOpen(false);
   }, [setShipOpen]);
   const unsaved = useUnsavedGuard(dropPlain);
-  const { dropUnsaved, overtake } = unsaved;
+  const { dropUnsaved, pressOn } = unsaved;
   /** Closes those whose code comes later. */
   const dropThreadDialogs = useCallback(() => {
     dropPlain();
@@ -28,22 +28,18 @@ export function useThreadDialogs() {
   }, [dropPlain, dropUnsaved]);
   const askActions = useMemo(() => {
     /** Until their code is here only one waits: the newest. */
-    const alone =
-      <T>(open: (of: T) => void) =>
-      (of: T) => {
-        if (!codeHere()) {
-          overtake();
-          dropThreadDialogs();
-        }
-        open(of);
-      };
+    const alone = (open: (id: string) => void) => (id: string) => {
+      if (!codeHere()) dropThreadDialogs();
+      pressOn(id);
+      open(id);
+    };
     const ask = (kind: 'delete' | 'close') =>
       alone((id: string) => {
         setTaskDialog({ kind, id });
         setTaskDialogOpen(true);
       });
     return { ship: alone(askShip), remove: ask('delete'), close: ask('close'), tryModel: alone(setTryModel) };
-  }, [askShip, overtake, dropThreadDialogs]);
+  }, [askShip, pressOn, dropThreadDialogs]);
   return {
     question: { taskDialog, taskDialogOpen, setTaskDialog, setTaskDialogOpen },
     tryModel,
