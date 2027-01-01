@@ -438,7 +438,9 @@ test('a routine has Autopilot only by choice, shown with its risk, kept through 
     await expect(menu).toHaveAccessibleName(/Allow all/);
     await menu.click();
     await expect(autopilot).not.toBeChecked();
-    expect(await explained(page, 'Autopilot')).toMatch(/^The run keeps working, turn after turn/);
+    expect(await explained(page, 'Autopilot')).toMatch(
+      /^On: the run keeps working, turn after turn.* Off: the run is one turn/,
+    );
     await page.getByRole('radio', { name: /^Safe/ }).click();
     await switchTarget(autopilot).click();
     await expect(autopilot).toBeChecked();

@@ -12,7 +12,8 @@ import {
 } from '../api';
 import { visibleModels } from '../lib/models';
 import {
-  autopilotHint,
+  AUTOPILOT_HINT,
+  AUTOPILOT_ON,
   EVENT_KINDS,
   firstRun,
   isEvent,
@@ -193,7 +194,7 @@ function RoutineModel({ draft: d, change }: Readonly<Fields>) {
         {
           label: 'Autopilot',
           checked: autopilot,
-          info: autopilotHint(true),
+          info: AUTOPILOT_HINT,
           onCheckedChange: (autopilot: boolean) => change('autopilot', { autopilot }, true),
         },
       ]}
@@ -250,7 +251,7 @@ export function RoutinePrompt({ fields, action }: Readonly<{ fields: Fields; act
               {d.mode === 'yolo'
                 ? 'With Allow all the agent runs commands and edits files, and nobody watches. The rules for Git and the limits still apply.'
                 : ROUTINE_MODES[1].hint}{' '}
-              {d.autopilot && `${autopilotHint(true)} `}
+              {d.autopilot && `${AUTOPILOT_ON} `}
               Runs use the default effort and context size.
               {d.place.mode === 'worktree' &&
                 ' Each run gets its own worktree and branch. Settling its thread removes the worktree, and the branch once it is merged.'}

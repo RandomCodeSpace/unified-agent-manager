@@ -116,11 +116,11 @@ export const ROUTINE_MODES: { value: RoutineMode; label: string; hint: string }[
 ];
 
 /** How long a run works, by the form's Autopilot choice. */
-export function autopilotHint(on: boolean): string {
-  return on
-    ? 'The run keeps working, turn after turn, until the thread is done or the time limit stops it.'
-    : 'The run is one turn: it ends when the agent first stops.';
-}
+export const AUTOPILOT_ON =
+  'The run keeps working, turn after turn, until the thread is done or the time limit stops it.';
+/** For the mark beside the switch, on or off. */
+export const AUTOPILOT_HINT =
+  'With it, the run keeps working, turn after turn. Without it, the run is one turn and ends when the agent first stops.';
 
 /** A routine's mode in words, as its row shows it. */
 export function routineModeLabel(r: Pick<Routine, 'mode' | 'autopilot'>): string {

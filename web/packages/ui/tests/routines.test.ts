@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   ROUTINE_MODES,
-  autopilotHint,
+  AUTOPILOT_HINT,
   clockText,
   describeSchedule,
   doneRun,
@@ -79,8 +79,7 @@ test('a routine’s mode and its autopilot choice read together; the form offers
     ROUTINE_MODES.map((m) => m.value),
     ['yolo', 'safe'],
   );
-  assert.match(autopilotHint(false), /one turn/);
-  assert.match(autopilotHint(true), /turn after turn/);
+  assert.match(AUTOPILOT_HINT, /^With it, .*turn after turn.* Without it, .*one turn/);
 });
 
 test('a running run whose task waits for the owner says what it needs', () => {
