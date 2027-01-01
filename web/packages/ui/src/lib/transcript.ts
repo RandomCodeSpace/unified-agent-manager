@@ -63,7 +63,6 @@ export {
   mergeByTime,
   sessionGrants,
   todoSql,
-  transcriptWindowStart,
   windowInteractions,
   type Entry,
   type SessionGrant,
@@ -73,10 +72,8 @@ export {
 export {
   changedFiles,
   completedDuration,
-  currentStep,
   duration,
   editCounts,
-  elapsedSince,
   foregroundItems,
   formatMs,
   shortMs,
@@ -85,10 +82,7 @@ export {
   promoted,
   scratchPlan,
   showTurnEnd,
-  timingForTurn,
-  turnElapsed,
   type ActivityContext,
-  type Step,
 } from './transcript/activity.ts';
 
 export {
@@ -103,15 +97,12 @@ export {
 
 export {
   GAP_MS,
-  STEP_CAP,
   agentIdOf,
   callState,
   callWords,
-  cappedRows,
   foldLabel,
   foldNames,
   saidResult,
-  stepFailed,
   timelineRows,
   type StepIcon,
   type StepWords,

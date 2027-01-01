@@ -1,18 +1,17 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { stepMaker } from '../src/state/entrySteps.ts';
 import {
   agentIdOf,
   callState,
   callWords,
   changedFiles,
-  currentStep,
   firstErrorLine,
   foldLabel,
   formatMs,
   itemLive,
   promoted,
   scratchPlan,
-  stepFailed,
   timelineRows,
   toolKind,
   waitedWords,
@@ -79,10 +78,15 @@ test('a tool call is a command, a file, a search, a subagent or a question by it
 });
 
 /** What of a turn's steps failed, by the key of its line. */
-const failedSteps = (turn, ctx = {}) =>
-  timelineRows(turn, { live: false, all: true, ...ctx })
-    .filter((row) => stepFailed(row, { live: false, ...ctx }))
-    .map((row) => row.key);
+const failedSteps = (entries, ctx = {}) => {
+  const { stepsOf } = stepMaker(
+    { icons: {}, workdir: '/work', started: new Map(), sessions: () => undefined },
+    new Map(),
+  );
+  return stepsOf({ turn: { entries }, steps: { live: false, approvals: new Map(), ...ctx } }, new Map())
+    .filter((step) => step.state === 'failed')
+    .map((step) => step.id);
+};
 
 test('the steps keep the original SQL results of the todo list', () => {
   const turn = entries(
@@ -112,8 +116,8 @@ test('a step failed when its line says so: a failed call or question, not one th
     thought('r1', at(9)),
     prose('m1', at(10)),
   );
-  assert.deepEqual(failedSteps(turn), ['c1', 'a2']);
-  assert.deepEqual(failedSteps(turn, { live: true }), ['c1', 'a2']);
+  assert.deepEqual(failedSteps(turn), ['step:c1', 'step:a2']);
+  assert.deepEqual(failedSteps(turn, { live: true }), ['step:c1', 'step:a2']);
 });
 
 test('a call the owner denied, or the budget stopped, is no failed step (F-05)', () => {
@@ -128,7 +132,7 @@ test('a call the owner denied, or the budget stopped, is no failed step (F-05)',
   const allowed = new Map([
     ['c1', [perm('p1', { tool_call_id: 'c1', state: 'answered', resolution: 'allowed once' })]],
   ]);
-  assert.deepEqual(failedSteps(entries(denied), { approvals: allowed }), ['c1']);
+  assert.deepEqual(failedSteps(entries(denied), { approvals: allowed }), ['step:c1']);
   const budget = bash('c5', 'sleep 8', at(5), { status: 'failed', budget_stopped: true, exit_code: 1 });
   assert.deepEqual(failedSteps(entries(budget)), []);
 });
@@ -138,13 +142,13 @@ test('a command that completed with a non-zero exit, or with failing tests, is a
     bash('c1', 'false', at(1), { exit_code: 1, output: 'boom' }),
     bash('c2', 'ls', at(2), { exit_code: 0 }),
   );
-  assert.deepEqual(failedSteps(turn), ['c1']);
+  assert.deepEqual(failedSteps(turn), ['step:c1']);
   const run = bash('c3', 'go test ./...', at(3), {
     exit_code: 1,
     test_tool: 'go test',
     tests: { passed: 3, failed: 1 },
   });
-  assert.deepEqual(failedSteps(entries(run)), ['c3']);
+  assert.deepEqual(failedSteps(entries(run)), ['step:c3']);
   assert.equal(checkReceipt([run])?.text, 'go test: 1 failed');
   assert.equal(callWords(run, false).tone, 'error');
 });
@@ -163,55 +167,6 @@ test('a call the owner denied reads as denied in its step, never as failed', () 
   assert.ok(callWords(denied, false, allowed).result.some((r) => r.text === 'failed'));
   // Refused without a request (uam's own hook): still a failure.
   assert.equal(callWords(denied, false).tone, 'error');
-});
-
-test('the foot line names thinking that streams or the last open call, waiting for the user when its request does', () => {
-  const streaming = thought('r1', at(1));
-  // A streaming thought and a running call carry their item: the foot shows them unfolded.
-  assert.deepEqual(currentStep([user('u1', at(0)), streaming], { live: true, streamingId: 'r1' }), {
-    label: 'Thinking…',
-    tone: 'muted',
-    shimmer: true,
-    item: streaming,
-  });
-  assert.equal(currentStep([user('u1', at(0)), thought('r1', at(1))], { live: true, streamingId: 'm9' }), null);
-  const running = bash('c1', 'npm test', at(2), { status: 'running' });
-  assert.deepEqual(currentStep([running], { live: true }), {
-    label: 'Running: bash npm test',
-    tone: 'muted',
-    shimmer: false,
-    item: running,
-  });
-  // A question keeps its own place: the foot names it but does not unfold it.
-  assert.equal(
-    currentStep([asked('a1', 'Which?', at(2), { status: 'running', output: undefined })], { live: true }).item,
-    undefined,
-  );
-  // A subagent's call is never the step: the live subagent card shows it.
-  assert.equal(
-    currentStep([call('t1', tool('task', '{"description":"d"}', { status: 'running' }))], { live: true }),
-    null,
-  );
-  const approvals = new Map([['c1', [perm('p1', { tool_call_id: 'c1', state: 'pending', resolution: undefined })]]]);
-  assert.deepEqual(currentStep([running], { live: true, approvals }), {
-    label: 'Waiting for your approval: bash npm test',
-    tone: 'attention',
-    shimmer: false,
-  });
-  const question = new Map([['c1', [q('q1', 'Which?', { tool_call_id: 'c1', state: 'pending' })]]]);
-  assert.equal(
-    currentStep([running], { live: true, approvals: question }).label,
-    'Waiting for your answer: bash npm test',
-  );
-  // Not live, completed, prose, or a subagent's call: the verb stands.
-  assert.equal(currentStep([running], { live: false }), null);
-  assert.equal(currentStep([bash('c2', 'ls', at(2))], { live: true }), null);
-  assert.equal(currentStep([prose('m1', at(3))], { live: true, streamingId: 'm1' }), null);
-  assert.equal(
-    currentStep([running], { live: true }, (item) => item.id === 'c1'),
-    null,
-  );
-  assert.equal(currentStep([], { live: true }), null);
 });
 
 test('promotion: failures, answered questions, images, subagents, question requests and prose stand in the answer; routine work and thoughts fold', () => {
@@ -340,7 +295,7 @@ test('a step reads as plain words with its recorded result: the call kind, the f
   assert.equal(firstErrorLine('\nok\n'), 'ok');
 });
 
-test('the timeline folds runs of one kind, marks gaps over 30s and caps at 20 steps, every step one press away', () => {
+test('the timeline folds runs of one kind, marks gaps over 30s and keeps each step of a long turn', () => {
   const sec = (s) => new Date(Date.parse('2026-09-25T10:00:00Z') + s * 1000).toISOString();
   const done = (item, s, took = 1) => ({ ...item, time: sec(s), ended_at: sec(s + took) });
   const turn = entries(
@@ -427,19 +382,14 @@ test('the timeline folds runs of one kind, marks gaps over 30s and caps at 20 st
     started.flatMap((row) => (row.type === 'agents' ? [row.agents.map(({ item }) => item.id)] : row.type)),
     [['t1', 't2'], 'entry', ['t4']],
   );
-  // 30 steps of alternating kinds: the first, "17 earlier steps · Show all 30 calls", the last 12.
+  // The details have all 30 steps of alternating kinds.
   const many = entries(
     ...Array.from({ length: 30 }, (_, i) => done(i % 2 ? read(`m${i}`, `${i}.go`) : bash(`m${i}`, `echo ${i}`), i * 2)),
   );
-  const capped = timelineRows(many, { live: false });
-  assert.equal(capped.length, 14);
-  assert.equal(capped[0].key, 'm0');
-  assert.deepEqual(capped[1], { type: 'more', key: 'more', hidden: 17, calls: 30 });
   assert.deepEqual(
-    capped.slice(2).map((r) => r.key),
-    Array.from({ length: 12 }, (_, i) => `m${18 + i}`),
+    timelineRows(many, { live: false }).map((row) => row.key),
+    many.map(({ item }) => item.id),
   );
-  assert.equal(timelineRows(many, { live: false, all: true }).length, 30);
 });
 
 test('a step took the span from its recorded start to its recorded end; nothing is inferred without an end', () => {
@@ -579,7 +529,7 @@ test('a failed launch without a subagent and a failed todo update keep their evi
   const task = call('task', tool('task', '{}', { status: 'failed', output: 'Invalid launch' }));
   const sql = call('todo', tool('sql', 'UPDATE todos SET status = 1', { status: 'failed', output: 'Invalid status' }));
   const turn = entries(task, sql);
-  assert.deepEqual(failedSteps(turn, { subagentOf: () => undefined }), ['task', 'todo']);
+  assert.deepEqual(failedSteps(turn, { subagentOf: () => undefined }), ['step:task', 'step:todo']);
   assert.deepEqual(
     timelineRows(turn, { live: false }).map((r) => r.key),
     ['task', 'todo'],
@@ -592,6 +542,6 @@ test('agents that started together are one step, which failed when all of them d
   const ended = (states) => ({
     subagentOf: ({ id }) => (states[id] ? { id, name: id, status: states[id] } : undefined),
   });
-  assert.deepEqual(failedSteps(turn, ended({ t1: 'failed', t2: 'failed', t3: 'completed' })), ['agents:t1']);
-  assert.deepEqual(failedSteps(turn, ended({ t1: 'failed', t2: 'completed', t3: 'failed' })), ['agents:t3']);
+  assert.deepEqual(failedSteps(turn, ended({ t1: 'failed', t2: 'failed', t3: 'completed' })), ['agents:step:t1']);
+  assert.deepEqual(failedSteps(turn, ended({ t1: 'failed', t2: 'completed', t3: 'failed' })), ['step:t3']);
 });

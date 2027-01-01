@@ -19,8 +19,6 @@ export interface Shared {
   /** What has its place on a card or a line of its own (`CardedThreads`). */
   carded: ReadonlySet<string>;
   sessionId: string;
-  planVersion?: number;
-  planAvailable?: boolean;
   approvals: Map<string, Interaction[]>;
   peers?: ReadonlyMap<string, TurnPeer>;
   subagentOf: (item: Item) => Subagent | undefined;

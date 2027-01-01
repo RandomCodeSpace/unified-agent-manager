@@ -170,7 +170,6 @@ export function stepMaker(told: Told, sources: Map<string, EntrySource>) {
   /** One line of a turn's steps, with the Thread that the call started right after it. */
   const row = (row: TimelineRow, view: TurnView, agents: Agents): TimedStep[] => {
     const { steps: ctx } = view;
-    if (row.type === 'more') return [];
     if (row.type === 'agents') return [agentsStep(row.agents.map(({ item, agent }) => agentStep(item, agent)))];
     // The bars show the time of the model as the place between them.
     if (row.type === 'gap')
@@ -251,7 +250,6 @@ export function stepMaker(told: Told, sources: Map<string, EntrySource>) {
       liveSince: ctx.liveSince,
       approvals: ctx.approvals,
       subagentOf: ctx.subagentOf,
-      all: true,
       notes: ctx.notes,
       agent: ctx.agent,
     });
