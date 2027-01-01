@@ -491,6 +491,30 @@ describe('edit project', () => {
     await waitFor(async () => expect((await savedProject()).branch_prefix).toBeUndefined());
   });
 
+  test('the old name, written back while a new one is on its way, is saved after it', async () => {
+    const { user } = renderApp();
+    const page = await editProject(user, 'notes-site');
+    const real = api.updateProject.bind(api);
+    let answer = () => {};
+    const save = vi
+      .spyOn(api, 'updateProject')
+      .mockImplementationOnce((...sent) => new Promise((resolve) => (answer = () => resolve(real(...sent)))));
+    onTestFinished(() => save.mockRestore());
+    const name = page.getByRole<HTMLInputElement>('textbox', { name: 'Name' });
+    await user.type(name, ' two{Enter}');
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+    await user.clear(name);
+    await user.type(name, 'notes-site');
+    await user.tab();
+    answer();
+    await waitFor(() =>
+      expect(save.mock.calls.map(([, patch]) => patch.name)).toEqual(['notes-site two', 'notes-site']),
+    );
+    await waitFor(async () => expect((await savedProject()).name).toBe('notes-site'));
+    expect(name.value).toBe('notes-site');
+    expect(await page.findByText('Saved')).toBeTruthy();
+  });
+
   test('a value that is wrong stays with its reason, also when the page closes, and is not saved', async () => {
     const { user } = renderApp();
     let page = await editProject(user, 'notes-site');
