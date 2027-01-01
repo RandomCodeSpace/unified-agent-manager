@@ -36,7 +36,7 @@ test('scrolling up mid-stream holds still, and Jump to bottom follows the stream
   await expect(jump).toBeVisible();
   // The painted part floats over the conversation, inside the larger touch target.
   const shadows = await jump.evaluate((el) => {
-    const probe = el.appendChild(document.createElement('span'));
+    const probe = document.body.appendChild(document.createElement('span'));
     probe.style.boxShadow = 'var(--nd-edge-float)';
     const floating = getComputedStyle(probe).boxShadow;
     probe.remove();

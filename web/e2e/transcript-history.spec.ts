@@ -257,7 +257,7 @@ test('a turn longer than the first page says its time at its end before its prom
   const conv = conversation(page);
   await expect(conv.getByText('Read every part.', { exact: true })).toBeVisible();
   await expect(conv.getByText('long turn', { exact: true })).toHaveCount(0);
-  await expect(turnDetails(page)).toHaveAccessibleName(/^<?\d+s$/);
+  await expect(turnDetails(page)).toHaveAccessibleName(/^<?\d+(?:\.\d+)?s\s*, details of this turn$/);
   await turnDetails(page).hover();
   await expect(conv.getByRole('button', { name: 'Copy message' })).toBeVisible();
 });

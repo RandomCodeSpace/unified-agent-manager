@@ -370,7 +370,7 @@ test('a reload restores a finished rich conversation: table, diagram, code, char
   await expect(threadState(page, 'Finished')).toBeVisible();
   await expect(conv.getByText(readings)).toHaveCount(0);
   await expect(turnDetails(page)).toBeVisible();
-  await expect(turnDetails(page)).toHaveAccessibleName(/^<?\d+s$/);
+  await expect(turnDetails(page)).toHaveAccessibleName(/^<?\d+(?:\.\d+)?s\s*, details of this turn$/);
 
   await page.reload();
   await expect(conv.getByRole('row', { name: /alpha\s*1/ })).toBeVisible();
@@ -382,7 +382,7 @@ test('a reload restores a finished rich conversation: table, diagram, code, char
   await expect(conv.getByRole('figure', { name: 'Chart: Commits per day' })).toBeVisible();
   await expect(conv.getByText(readings)).toHaveCount(0);
   await expect(turnDetails(page)).toBeVisible();
-  await expect(turnDetails(page)).toHaveAccessibleName(/^<?\d+s$/);
+  await expect(turnDetails(page)).toHaveAccessibleName(/^<?\d+(?:\.\d+)?s\s*, details of this turn$/);
   for (const prompt of ['rich turn one', 'rich turn two'])
     await expect(conv.getByText(prompt, { exact: true })).toHaveCount(1);
   await expectPinned(page);

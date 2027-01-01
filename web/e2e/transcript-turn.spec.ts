@@ -41,7 +41,7 @@ test('the turn ends in a live line with a clock, then in one end line after the 
   const conv = conversation(page);
   const working = liveLine(page);
   await expect(working).toBeVisible();
-  const clock = async () => Number(/(\d+)s/.exec((await working.textContent()) ?? '')?.[1] ?? NaN);
+  const clock = async () => Number(/(\d+(?:\.\d+)?)s/.exec((await working.textContent()) ?? '')?.[1] ?? NaN);
   await expect(working).toContainText(/\d+s/);
   const first = await clock();
   await expect.poll(clock).toBeGreaterThan(first);
@@ -49,7 +49,7 @@ test('the turn ends in a live line with a clock, then in one end line after the 
   await expect(threadState(page, 'Finished')).toBeVisible();
   await expect(working).toHaveCount(0);
   // The time alone, without "Took"; the line opens the turn's details.
-  const took = conv.locator('.nd-talk-turn').getByRole('button', { name: /^\d+s\s*, details of this turn$/ });
+  const took = conv.locator('.nd-talk-turn').getByRole('button', { name: /^\d+(?:\.\d+)?s\s*, details of this turn$/ });
   await expect(took).toHaveCount(1);
   // The end line is the turn's last row, under the reply's last words, on screen and in the DOM.
   const last = conv.getByText('end line 20', { exact: true });
