@@ -6,10 +6,12 @@ import {
   conversation,
   expect,
   newThread,
+  pageTodo,
   send,
   startThread,
   test,
   threadState,
+  todosPage,
   type Model,
   type Project,
   closePanel,
@@ -115,10 +117,8 @@ async function twoLists(page: Page, project: Project, model: Model) {
   await expect(conversation(page).getByText('Index finished.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
 }
-const turnRow = (page: Page, prompt: string) =>
-  page.getByRole('button', { name: new RegExp(`^(Turn at .*, “${prompt}”|“${prompt}”, turn at .*): `) });
 
-test('an earlier turn unfolds its todos in the column, one at a time and for as long as the page lives; its title goes to the turn', async ({
+test('the page Todos stays with its thread, and the title of a message goes to its turn', async ({
   page,
   project,
   model,
@@ -128,45 +128,31 @@ test('an earlier turn unfolds its todos in the column, one at a time and for as 
   await twoLists(page, project, model);
   const url = page.url();
   const todos = page.getByRole('complementary', { name: 'Work' }).getByRole('region', { name: 'Todos' });
-  const kept = todos.getByRole('list', { name: 'Todos as this turn left them' });
   await todos.getByRole('button', { name: /^Earlier turns/ }).click();
-  await expect(turnRow(page, 'plan the site')).toHaveText('“plan the site” 1 of 4');
-  await turnRow(page, 'plan the site').click();
-  await expect(kept.getByRole('listitem')).toHaveText([
-    /^1 done/,
-    /^\s*Read the brief/,
-    /^\s*Publish the site\s+No token on this machine/,
-    /^\s*Build the index page\s+Not finished when the turn ended/,
-    /^\s*Build the about page/,
-  ]);
+  // Every row stands once, below the message that added it, as it is now.
+  const group = todosPage(page).getByRole('region', { name: '“plan the site”' });
+  await expect(group.getByRole('listitem')).toHaveCount(4);
   for (const [title, state] of [
-    ['Read the brief', 'Done'],
-    ['Publish the site', 'Waiting'],
-    ['Build the index page', 'Not started'],
-    ['Build the about page', 'Not started'],
+    ['Read the brief', 'done'],
+    ['Build the index page', 'done'],
+    ['Publish the site', 'waits'],
+    ['Build the about page', 'to do'],
   ])
-    await expect(
-      kept.getByRole('listitem').filter({ hasText: title }).getByRole('img', { name: state, exact: true }),
-    ).toHaveCount(1);
-  await expect(todos.getByText('Changed in this turn')).toHaveCount(0);
+    await expect(pageTodo(page, title)).toHaveAccessibleName(new RegExp(`, ${state}$`));
+  await expect(todosPage(page).getByRole('region', { name: '“finish the index”' })).toHaveCount(0);
 
-  // The second turn changed one row of the four.
-  await turnRow(page, 'finish the index').click();
-  await expect(turnRow(page, 'plan the site')).toHaveAttribute('aria-expanded', 'false');
-  await expect(kept.getByRole('listitem')).toHaveText([/^1 done/, /^\s*Build the index page/]);
-  await expect(todos.getByText('Changed in this turn')).toBeVisible();
-
-  // Another Thread and back: the turn is still unfolded.
-  await turnRow(page, 'plan the site').click();
+  // Another Thread shows its own Work; the title of the message brings its turn into view.
   await startThreadBeside(page, project);
+  await expect(todosPage(page)).toHaveCount(0);
   await page.evaluate((to) => {
     window.location.hash = to;
   }, new URL(url).hash);
-  await expect(kept.getByRole('listitem')).toHaveCount(5);
-
-  // Its title brings the turn into view: its reply starts just under the top.
+  await expect(conversation(page).getByText('Index finished.')).toBeAttached();
+  if (!(await todosPage(page).isVisible())) await todos.getByRole('button', { name: /^Earlier turns/ }).click();
   await expect(conversation(page).getByText('Planned.')).not.toBeInViewport();
-  await todos.getByRole('button', { name: 'Go to the turn “plan the site”' }).click();
+  await todosPage(page)
+    .getByRole('button', { name: /^“plan the site”.*Go to the message$/ })
+    .click();
   await expect.poll(async () => Math.round((await offsetOf(page, 'Planned.')) ?? -1)).toBe(16);
 });
 
@@ -177,7 +163,7 @@ async function startThreadBeside(page: Page, project: Project) {
   await expect(conversation(page).getByText('Another thread.')).toBeVisible();
 }
 
-test("a turn's details link to its todos: the closed column opens with the turn unfolded, on a phone the sheet does", async ({
+test("a turn's details link to its todos: the hidden column opens with the page Todos and hides again, on a phone the page is a sheet", async ({
   page,
   project,
   model,
@@ -188,33 +174,25 @@ test("a turn's details link to its todos: the closed column opens with the turn 
   const link = page.getByRole('button', { name: 'Todos 1 of 4 done in this turn. Show them' });
   await page.getByRole('button', { name: 'Work column' }).click();
   await expect(column).toBeHidden();
-  const details = conversation(page)
-    .getByRole('button', { name: /this turn's details$/ })
-    .first();
-  await details.click();
-  await expect(link).toHaveText('Todos 1 of 4');
-  await link.click();
-  await expect(turnRow(page, 'plan the site')).toHaveAttribute('aria-expanded', 'true');
-  await expect(turnRow(page, 'plan the site')).toBeFocused();
-  await expect(column.getByText('No token on this machine')).toHaveCount(2);
-
-  // The last turn's link unfolds what that turn changed.
   await conversation(page)
     .getByRole('button', { name: /this turn's details$/ })
-    .last()
+    .first()
     .click();
-  await page.getByRole('button', { name: 'Todos 1 of 1 done in this turn. Show them' }).click();
-  await expect(turnRow(page, 'finish the index')).toBeFocused();
-  await expect(turnRow(page, 'plan the site')).toHaveAttribute('aria-expanded', 'false');
+  await expect(link).toHaveText('Todos 1 of 4');
+  await link.click();
+  const group = todosPage(page).getByRole('region', { name: '“plan the site”' });
+  await expect(group).toBeInViewport();
+  // Escape goes back to what opened it, and the column is hidden again.
+  await page.keyboard.press('Escape');
+  await expect(column).toBeHidden();
+  await expect(link).toBeFocused();
 
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(column).toHaveCount(0);
   await link.click();
-  const sheet = page.getByRole('dialog', { name: 'Work' });
-  await expect(turnRow(page, 'plan the site')).toBeFocused();
-  await expect(turnRow(page, 'plan the site')).toBeInViewport({ ratio: 1 });
-  // The turn's title leads to the conversation: the sheet makes way.
-  await sheet.getByRole('button', { name: 'Go to the turn “plan the site”' }).click();
-  await expect(sheet).toHaveCount(0);
+  await expect(group).toBeInViewport();
+  // The title of the message leads to the conversation: the sheet makes way.
+  await group.getByRole('button', { name: /^“plan the site”.*Go to the message$/ }).click();
+  await expect(todosPage(page)).toHaveCount(0);
   await expect(conversation(page).getByText('Planned.')).toBeInViewport();
 });

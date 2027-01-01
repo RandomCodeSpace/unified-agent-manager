@@ -4,7 +4,6 @@ import { describeError, type SessionDetail, type TodoHistory, type TurnTiming } 
 import { arrive } from '../../lib/arrive';
 import { subagentName } from '../../lib/subagents';
 import { sameData } from '../../lib/sameProps';
-import { keptMap } from '../../lib/kept';
 
 /** `next`, or the value kept from before while it says the `same`: what is built on every frame stays one reference. */
 export function useSame<T>(next: T, same: (a: T, b: T) => boolean = sameData): T {
@@ -56,28 +55,6 @@ export function useTodoRecords(sessionId: string, want: string) {
 }
 export type TodoRecords = ReturnType<typeof useTodoRecords>['kept'];
 
-/** What is unfolded under Earlier turns: the fold itself and in it one turn, by its prompt's timing. `asked`: the turn a link opens, until it is in view. */
-export interface EarlierOpen {
-  open: boolean;
-  turn?: string;
-  asked?: string;
-}
-
-/** Each Thread's. */
-const earlierKept = keptMap<EarlierOpen>(100);
-
-function useEarlierOpen(sessionId: string): [EarlierOpen, (next: EarlierOpen) => void] {
-  const [open, setOpen] = useState(() => earlierKept.get(sessionId) ?? { open: false });
-  const set = useCallback(
-    (next: EarlierOpen) => {
-      earlierKept.set(sessionId, { ...next, asked: undefined });
-      setOpen(next);
-    },
-    [sessionId],
-  );
-  return [open, set];
-}
-
 /**
  * The Thread's current todo list for the column (the live one, else, a closed Thread's, the last one uam kept), with
  * the turn timings the lists read and the kept records, each kept while what it shows is unchanged.
@@ -87,11 +64,7 @@ export function useCurrentTodos(session: Pick<SessionDetail, 'id' | 'turn_activi
   const known = live?.known && live.counts.total ? live : undefined;
   const timings = useSame(session.turn_timings, sameTurns);
   const turns = (timings ?? []).filter((t) => t.todo?.total).length;
-  const [earlierOpen, onEarlierOpen] = useEarlierOpen(session.id);
-  const records = useTodoRecords(
-    session.id,
-    (!known || earlierOpen.open || earlierOpen.asked) && turns ? String(turns) : '',
-  );
+  const records = useTodoRecords(session.id, !known && turns ? String(turns) : '');
   const kept = records.kept?.data?.live;
   const { subagents } = session;
   const names = useSame(
@@ -103,9 +76,6 @@ export function useCurrentTodos(session: Pick<SessionDetail, 'id' | 'turn_activi
     timings,
     records: records.kept,
     readRecords: records.read,
-    reading: records.reading,
     names,
-    earlierOpen,
-    onEarlierOpen,
   };
 }

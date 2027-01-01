@@ -7,17 +7,12 @@ import {
   composer,
   modelButton,
   openStartAgent,
-  openTool,
+  openSetup,
+  openUsage,
   projectRow,
   renderApp,
   sidebar,
-  type User,
 } from './render';
-
-async function close(user: User) {
-  await user.keyboard('{Escape}');
-  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Tools' })).toBeNull());
-}
 
 describe('custom agent', () => {
   test('a new task runs as the chosen agent, which changes only between turns and back to the default', async () => {
@@ -48,29 +43,17 @@ describe('custom agent', () => {
     expect(create.mock.calls[0][0].agent).toBe('reviewer');
 
     // While the created Task's turn runs, the agent cannot change; between turns it can, back to the default.
-    // Creating the Task replaces the new-task composer, which closes a panel opened meanwhile: open until it stays.
-    const shown = async (check: (p: ReturnType<typeof within>) => void) =>
-      waitFor(
-        async () => {
-          if (!screen.queryByRole('dialog', { name: 'Tools' })) await openTool(user, 'Agent');
-          const p = within(screen.getByRole('dialog', { name: 'Tools' }));
-          check(p);
-        },
-        { timeout: 10000 },
-      );
-    // Wait for the created Task's own composer, its turn running, before opening its Tools.
     await screen.findByRole('button', { name: 'Stop turn' });
-    await shown((p) => expect(p.getByText('The agent changes between turns.', { selector: 'p' })).toBeTruthy());
-    await close(user);
-    await shown((p) => expect(p.queryByText('The agent changes between turns.', { selector: 'p' })).toBeNull());
-    const panel = within(screen.getByRole('dialog', { name: 'Tools' }));
+    const panel = await openSetup(user);
+    expect(panel.getByText('The agent changes between turns.')).toBeTruthy();
+    await waitFor(() => expect(panel.queryByText('The agent changes between turns.')).toBeNull(), { timeout: 10000 });
     expect(checked(await panel.findByRole('radio', { name: /Reviewer/ }))).toBe('true');
     await user.click(panel.getByRole('radio', { name: /Default/ }));
     await waitFor(() => expect(settings).toHaveBeenCalledWith(expect.any(String), { agent: '' }));
     await waitFor(() => expect(checked(panel.getByRole('radio', { name: /Default/ }))).toBe('true'));
   });
 
-  test('a task whose provider cannot select agents has no Agent tab, and one with no tools has no ring', async () => {
+  test('a thread whose provider cannot select agents has none on its page, and one with nothing to set has no button', async () => {
     const state = data.seed();
     for (const t of state.tasks)
       if (['t4', 't7'].includes(t.id))
@@ -79,16 +62,16 @@ describe('custom agent', () => {
     onTestFinished(() => seed.mockRestore());
     const { user } = renderApp('#task=t4');
     await screen.findByRole('region', { name: 'Conversation' });
-    // t4 offers none of the tools: no context report, native usage, custom agents, MCP servers or open conversation.
+    // t4 has nothing for a page: no context report, native usage, custom agents, MCP servers or open conversation.
     await modelButton();
-    expect(document.getElementById('composer-tools')).toBeNull();
+    expect(document.getElementById('composer-context')).toBeNull();
+    expect(document.getElementById('composer-setup')).toBeNull();
     history.pushState(null, '', '/#task=t7');
     window.dispatchEvent(new HashChangeEvent('hashchange'));
-    // t7 reports its context but cannot select agents: the panel has the Context tab alone.
-    // t7's turn runs: its composer is the one that guides it.
+    // t7 reports its context but cannot select agents. Its turn runs: its composer is the one that guides it.
     await waitFor(() => expect(composer().placeholder).toBe('Guide this turn…'));
-    await user.click(screen.getByRole('button', { name: /^Context \d+% used$/ }));
-    const panel = within(await screen.findByRole('dialog', { name: 'Tools' }));
-    expect(panel.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Context']);
+    expect(document.getElementById('composer-setup')).toBeNull();
+    const page = await openUsage(user);
+    expect(page.getAllByRole('region').map((r) => r.getAttribute('aria-label'))).toEqual(['Context', 'Budget']);
   });
 });

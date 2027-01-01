@@ -2,22 +2,16 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   firstLine,
-  ledgerSections,
-  ledgerStamp,
-  stampAt,
+  stepsText,
   tallyWords,
   todoCue,
   todoDetail,
   todoLedger,
-  todoLinks,
   todoOrigins,
-  todoSections,
   todoTally,
   todoTurns,
   todoWord,
-  turnList,
   turnSections,
-  turnTally,
 } from '../src/lib/todos.ts';
 
 const row = (id, status, extra = {}) => ({ id, title: `Row ${id}`, status, ...extra });
@@ -74,39 +68,7 @@ test("the cue is the turn's latest row done or blocked; a blocked one wins a tie
   );
 });
 
-test("the live reader's sections: In progress (the Now row first), Blocked, To do and Done, each newest first; empty ones left out", () => {
-  const todos = [
-    row('a', 'done'),
-    row('b', 'in_progress'),
-    row('c', 'pending'),
-    row('d', 'in_progress'),
-    row('e', 'done'),
-    row('f', 'blocked'),
-  ];
-  const sections = todoSections(view(todos, { now: 'b' }));
-  assert.deepEqual(
-    sections.map((s) => [s.status, s.label, s.todos.map((t) => t.id)]),
-    [
-      ['in_progress', 'In progress', ['b', 'd']],
-      ['blocked', 'Blocked', ['f']],
-      ['pending', 'To do', ['c']],
-      ['done', 'Done', ['e', 'a']],
-    ],
-  );
-  // A row seen changing comes before those never seen to change, the latest change first.
-  const changed = [
-    row('g', 'done', { changed_at: '2026-10-28T10:00:00Z' }),
-    row('h', 'done', { changed_at: '2026-10-28T11:00:00Z' }),
-    row('i', 'done'),
-  ];
-  assert.deepEqual(
-    todoSections(view(changed))[0].todos.map((t) => t.id),
-    ['h', 'g', 'i'],
-  );
-  assert.deepEqual(
-    todoSections(view([row('a', 'done'), row('c', 'pending')])).map((s) => s.label),
-    ['To do', 'Done'],
-  );
+test('the word of each state', () => {
   assert.deepEqual(['in_progress', 'blocked', 'pending', 'done'].map(todoWord), [
     'In progress',
     'Blocked',
@@ -166,112 +128,6 @@ test('the ledger merges every row the turns kept by id: the latest state wins, t
   assert.deepEqual(todoLedger({ live: null, turns: [] }), []);
 });
 
-test("a ledger row's stamp: its state and time, the turn that changed it; the sections by stage, newest change first", () => {
-  const stamp = (status, at, turn) =>
-    ledgerStamp({ todo: row('a', status), at, turn, removed: false }, at ? '13:58' : '');
-  assert.equal(stamp('done', 'x', 2), 'done 13:58 · turn 2');
-  assert.equal(stamp('in_progress', 'x', 3), 'in progress since 13:58 · turn 3');
-  assert.equal(stamp('blocked', 'x', 2), 'blocked 13:58 · turn 2');
-  assert.equal(stamp('pending', 'x', 1), 'added 13:58 · turn 1');
-  assert.equal(stamp('in_progress', 'x'), 'in progress since 13:58');
-  assert.equal(stamp('pending'), 'added');
-  // A row to do stamps when the agent added it, when the provider says; any other state, and a row without it, when uam saw the change.
-  const born = (status, created_at) => stampAt({ todo: row('a', status, { created_at }), at: 'seen', removed: false });
-  assert.equal(born('pending', 'T0'), 'T0');
-  assert.equal(born('pending'), 'seen');
-  assert.equal(born('done', 'T0'), 'seen');
-  const at = (m) => `2026-10-22T13:${String(m).padStart(2, '0')}:00Z`;
-  const ledger = (id, status, at, turn) => ({ todo: row(id, status), at, turn, removed: false });
-  const sections = ledgerSections([
-    ledger('a', 'done', at(41), 1),
-    ledger('b', 'done', at(58), 2),
-    ledger('c', 'in_progress', at(52), 2),
-    ledger('d', 'in_progress', undefined),
-    ledger('e', 'pending', at(40), 1),
-  ]);
-  assert.deepEqual(
-    sections.map((s) => [s.label, s.todos.map((t) => t.id)]),
-    [
-      ['In progress', ['d', 'c']],
-      ['To do', ['e']],
-      ['Done', ['b', 'a']],
-    ],
-  );
-});
-
-test('rails: none without a dependency between rows of the list, nor for one on itself or a row not there', () => {
-  assert.equal(todoLinks([row('a', 'done'), row('b', 'pending')]), null);
-  assert.equal(todoLinks([row('a', 'done', { depends_on: ['a', 'gone'] })]), null);
-});
-
-test("rails: rows that wait on each other are a loop, a blocked row's wait on an open row has its own kind", () => {
-  // The r20 fixture: contrast and tokens wait on each other; lint is blocked on install and alt; summary waits on four.
-  const todos = [
-    row('plan', 'done'),
-    row('alt', 'in_progress', { depends_on: ['plan'] }),
-    row('headings', 'done', { depends_on: ['plan'] }),
-    row('contrast', 'in_progress', { depends_on: ['plan', 'tokens'] }),
-    row('tokens', 'done', { depends_on: ['contrast'] }),
-    row('install', 'pending'),
-    row('lint', 'blocked', { depends_on: ['install', 'alt'] }),
-    row('summary', 'pending', { depends_on: ['alt', 'headings', 'contrast', 'lint'] }),
-  ];
-  const r = todoLinks(todos);
-  assert.equal(r.loops, 1);
-  const kind = (from, to) => r.links.find((l) => l.from === from && l.to === to)?.kind;
-  assert.equal(kind('contrast', 'tokens'), 'loop');
-  assert.equal(kind('tokens', 'contrast'), 'loop');
-  assert.equal(kind('install', 'lint'), 'wait');
-  assert.equal(kind('alt', 'lint'), 'wait');
-  assert.equal(kind('plan', 'alt'), 'link');
-  assert.equal(kind('lint', 'summary'), 'link');
-  // Every dependency has its line: none is left out.
-  assert.equal(r.links.length, 11);
-});
-
-test('rails: a row to do that waits on an open row has a plain link, whatever that row is at; only a blocked row waits in its own kind', () => {
-  const kinds = (status, ...deps) =>
-    todoLinks([row('a', deps[0]), row('b', deps[1]), row('c', status, { depends_on: ['a', 'b'] })])
-      .links.sort((x, y) => x.from.localeCompare(y.from))
-      .map((l) => l.kind);
-  assert.deepEqual(kinds('pending', 'in_progress', 'blocked'), ['link', 'link']);
-  assert.deepEqual(kinds('pending', 'pending', 'done'), ['link', 'link']);
-  assert.deepEqual(kinds('blocked', 'in_progress', 'done'), ['wait', 'link']);
-  // Among the open rows a reader puts on rails, a ready row to do (all it depends on done) has no link at all.
-  const open = [
-    row('b', 'in_progress'),
-    row('w', 'pending', { depends_on: ['b'] }),
-    row('r', 'pending', { depends_on: ['a'] }),
-  ];
-  assert.deepEqual(todoLinks(open).links, [{ from: 'b', to: 'w', kind: 'link' }]);
-});
-
-test('rails: a ring through three rows is one loop', () => {
-  const ring = todoLinks([
-    row('a', 'pending', { depends_on: ['c'] }),
-    row('b', 'pending', { depends_on: ['a'] }),
-    row('c', 'pending', { depends_on: ['b'] }),
-  ]);
-  assert.equal(ring.loops, 1);
-  assert.ok(ring.links.every((l) => l.kind === 'loop'));
-});
-
-test('the ledger says which turn first held each row, whatever changed it since', () => {
-  const rec = (id, todos) => ({ timing_id: id, ended_at: '2026-10-27T10:00:00Z', todos, counts: {} });
-  const timings = [{ id: 't1' }, { id: 't2' }];
-  const history = {
-    live: {
-      known: true,
-      touched: true,
-      todos: [row('a', 'done'), row('b', 'in_progress'), row('c', 'pending')],
-      counts: {},
-    },
-    turns: [rec('t1', [row('a', 'pending')]), rec('t2', [row('a', 'done'), row('b', 'pending')])],
-  };
-  const added = Object.fromEntries(todoLedger(history, timings).map((r) => [r.todo.id, r.added]));
-  assert.deepEqual(added, { a: 1, b: 2, c: undefined });
-});
-
 test('the ledger counts a row seen done in one turn and open in a later one as reopened, unless uam counted more', () => {
   const rec = (id, todos) => ({ timing_id: id, ended_at: '2026-10-27T10:00:00Z', todos, counts: {} });
   const history = {
@@ -322,24 +178,20 @@ test("a row's turn of origin is the first record holding it; a row no record hol
     ],
   );
   assert.equal(origin('c').record, history.turns[1]);
-  // Grouped newest turn first, the rows' order kept, tallies counted, a turn all done folded.
-  const sections = turnSections(
-    [row('b', 'in_progress'), row('c', 'blocked'), row('new', 'pending'), row('a', 'done')],
-    origin,
-  );
+  // Grouped newest turn first, the rows' order kept.
+  const kept = (...ids) => ids.map((id) => ({ todo: row(id, 'done'), removed: false }));
   assert.deepEqual(
-    sections.map((s) => [s.key, s.todos.map((t) => t.id), turnTally(s), s.folded]),
+    turnSections(kept('b', 'c', 'new', 'a'), origin).map((s) => [s.key, s.rows.map((r) => r.todo.id)]),
     [
-      ['t3', ['new'], '1 open', false],
-      ['t2', ['c'], '1 blocked', false],
-      ['t1', ['b', 'a'], '1 done · 1 open', false],
+      ['t3', ['new']],
+      ['t2', ['c']],
+      ['t1', ['b', 'a']],
     ],
   );
-  assert.equal(turnSections([row('a', 'done')], origin)[0].folded, true);
   // No timings: the rows a record holds sort after the latest, which has no number.
   const bare = todoOrigins(history, []);
   assert.deepEqual(
-    turnSections([row('a', 'done'), row('new', 'pending')], bare).map((s) => [s.key, s.turn]),
+    turnSections(kept('a', 'new'), bare).map((s) => [s.key, s.turn]),
     [
       ['', undefined],
       ['t1', undefined],
@@ -375,45 +227,6 @@ test("the turns that changed the list: one the provider began on its own is its 
   );
 });
 
-test("a turn's list holds the rows it changed, and is partial once a row that was there before it is not in it", () => {
-  const at = (h) => `2026-01-01T${h}:00Z`;
-  const turn = (id, from, to) => ({
-    timing: { id, started_at: at(from), ended_at: at(to) },
-    kept: { id, started_at: at(from), ended_at: at(to) },
-  });
-  const rec = (id, to, todos, extra = {}) => ({ timing_id: id, ended_at: at(to), todos, counts: {}, ...extra });
-  const [first, second, third] = [
-    turn('t1', '10:00', '10:30'),
-    turn('t2', '11:00', '11:30'),
-    turn('t3', '12:00', '12:30'),
-  ];
-  const history = {
-    live: null,
-    turns: [
-      rec('t1', '10:30', [row('a', 'done'), row('b', 'pending')], { counts: { omitted: 3 } }),
-      rec('t2', '11:30', [row('b', 'blocked')]),
-      rec('t3', '12:30', [row('a', 'pending'), row('b', 'done'), row('c', 'done')]),
-    ],
-  };
-  // The first turn wrote the list: what a later one added was not there yet.
-  assert.deepEqual(turnList(first, history), {
-    todos: history.turns[0].todos,
-    omitted: 3,
-    partial: false,
-  });
-  // Row a, of the turn before, was left as it was; the third turn changed every row there was.
-  assert.equal(turnList(second, history).partial, true);
-  assert.equal(turnList(third, history).partial, false);
-  // Without a record of its own a row says when it came: one from before the turn was there, one from after it was not.
-  const live = (extra) => ({ ...history, live: view([row('x', 'pending', extra)]) });
-  assert.equal(turnList(first, live({ created_at: at('09:00') })).partial, true);
-  assert.equal(turnList(first, live({ changed_at: at('09:00') })).partial, true);
-  assert.equal(turnList(first, live({ created_at: at('11:10'), changed_at: at('11:20') })).partial, false);
-  assert.equal(turnList(first, live({})).partial, false);
-  // A turn whose record is gone has no list.
-  assert.equal(turnList(turn('t0', '08:00', '08:30'), history), undefined);
-});
-
 test("a row's detail: the rows it waits on and unblocks, and its history from the records then the live list", () => {
   const rows = [
     row('a', 'done'),
@@ -440,9 +253,13 @@ test("a row's detail: the rows it waits on and unblocks, and its history from th
   assert.deepEqual(detail.history, [
     { word: 'added', at: 'T1' },
     { word: 'done', at: 'T1b' },
-    { word: 'reopened', at: 'T3' },
-    { word: 'blocked', at: 'T4' },
+    { word: 'opened again', at: 'T3' },
+    { word: 'waits', at: 'T4' },
   ]);
+  const at = (time) => `at ${time}`;
+  assert.equal(stepsText(detail.history, at), 'Added at T1, done at T1b, opened again at T3, waits since at T4');
+  assert.equal(stepsText([{ word: 'in progress' }], at), 'In progress');
+  assert.equal(stepsText([], at), '');
   // Without records, the row's own state.
   assert.deepEqual(todoDetail(rows[2], rows).history, [{ word: 'added', at: undefined }]);
   // "added" is when the agent added the row, when the provider says, over when uam first saw it.

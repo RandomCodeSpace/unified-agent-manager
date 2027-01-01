@@ -1,3 +1,4 @@
+import { openOutput } from './activity-helpers';
 // The four tabs at the right of the conversation (docs/guide/conversation.md, "Side panels").
 import path from 'node:path';
 import type { Locator } from '@playwright/test';
@@ -171,7 +172,7 @@ test("what the work column opens comes in its own tab, and the column's button g
   await button.click();
   await expect(column).toBeVisible();
   await expect(panelTab(page, 'Work')).toHaveAttribute('aria-selected', 'true');
-  await openIn(/^Count to 400 .*background command, running/);
+  await openOutput(page, 'Count to 400');
   const output = panelShows(page, 'Terminal', /Count to 400/).getByRole('group', {
     name: 'Output of seq 1 400; sleep 60',
   });

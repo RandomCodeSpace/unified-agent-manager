@@ -605,7 +605,7 @@ export async function newThread(page: Page, project: Project) {
 export async function send(page: Page, text: string) {
   const box = page.getByRole('textbox', { name: 'Message' });
   // A switched-to Thread shows its cached copy ("Refreshing thread…") until its detail arrives; typing there is dropped.
-  await expect.poll(() => box.evaluate((el) => !el.closest('[inert], [data-stale]'))).toBe(true);
+  await expect.poll(() => box.evaluate((el) => !el.closest('[inert], [data-behind], [data-stale]'))).toBe(true);
   await box.fill(text);
   await page.getByRole('button', { name: 'Send', exact: true }).click();
 }
@@ -709,6 +709,14 @@ export async function settleOf(row: Locator) {
 /** A row of a list of todos, as a screen reader names it: "Running Read code". */
 export const todoRow = (todos: Locator, title: string, state: 'Running' | 'Waiting' | 'Not started' | 'Done') =>
   todos.getByRole('button', { name: new RegExp(`^${state} ${title}\\b`) });
+
+/** The page Todos of the work column, and one of its rows by title. */
+export const todosPage = (page: Page) =>
+  page.getByRole('region', { name: 'Todos', exact: true }).and(page.locator('.nd-pane-page'));
+export const pageTodo = (page: Page, title: string) =>
+  todosPage(page).getByRole('button', {
+    name: new RegExp(`^${title}\\b.*, (?:in progress|waits|to do|done|taken off)$`),
+  });
 
 /** The open Thread's state, as its header group names it ("State: Finished"). */
 export const threadState = (page: Page, state: string) => page.getByRole('group', { name: `State: ${state}` });

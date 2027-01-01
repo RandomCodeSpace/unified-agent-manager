@@ -85,15 +85,19 @@ subject.
 |---|---|
 | **Attach**, the paper clip | Add files. |
 | **The model**, such as **GPT-6 Luna Low** | Choose who works and how hard: the [[guide/copilot#Models|model]], its [[guide/copilot#Effort|effort]] and, if the model has a choice, the [[guide/copilot#Context size|context size]]. At the foot of the same menu, choose what the agent may do: the [[guide/approvals-and-safety|permission]] and, if it is on in Settings, **Autopilot**. |
-| **The ring**, such as **42%** | See how full the context is. It opens the **Tools** panel: context, usage, agent, style, skills and folders. Under **Agent** are also the MCP servers and **Close conversation…**. |
+| **The ring**, such as **42%** | See how full the context is. It opens the page [[guide/usage-and-budgets|Context and usage]] in the work column. |
+| **…** | Open the page **Agent and MCP servers**: the agent, the style, the skills and folders, the MCP servers and **Close conversation…**. |
+
+On a phone the ring has the place of **…**. **Agent and MCP servers** is then in the
+**Thread actions** menu.
 
 At the right are the branch, **Stop** while a turn runs, and Send.
 
 While the agent waits for you, the message box shows
 [[guide/approvals-and-safety#Approvals and questions|its request]], and the row has the
 answers instead: **⋯**, **Attach** and **Stop** at the left, then no, and yes at the
-place of Send. **⋯** also opens the model menu with the permissions. The other buttons
-come back after the answer.
+place of Send. **⋯** also opens the two pages and the model menu with the permissions. The
+other buttons come back after the answer.
 
 - **The shield on the logo is the permission.** Green and empty is **Safe**, blue with a
   check mark is **Assisted**, orange with **!** is **Allow all**. A round orange mark beside
@@ -101,11 +105,12 @@ come back after the answer.
 - The ring changes its colour from 80%.
 - The menu stays open, so you can set all of it in one visit. Type some letters to find a
   model.
-- Before Copilot reports the context, **…** opens the **Tools** panel. An
-  [[guide/copilot#Agent|agent of your own]] shows its name beside the ring.
-- **On a phone or in a narrow window**, the branch goes first, then the effort and a
-  part of the model's name. The logo and its marks stay. While a turn runs and you type on a very
-  small phone, the ring comes back after you send.
+- Before Copilot reports the context, there is no ring. An
+  [[guide/copilot#Agent|agent of your own]] shows its name in the place of **…**.
+- **On a phone or in a narrow window**, **…** goes first: its page is also the last line of
+  the work column. Then go the branch, the effort and a part of the model's name. The logo
+  and its marks stay. While a turn runs and you type on a very small phone, the ring comes
+  back after you send.
 - **To continue a settled Thread, write to it.** Send opens it again with your message. If
   UAM cannot give the message to the agent, the Thread stays settled. Your text stays in the
   box with the reason, and Send tries again. Reading the Thread or typing a draft does not
@@ -126,12 +131,12 @@ The column at the right of the conversation shows the Thread's **Todos**,
 [[guide/my-computer|your computer]], and its checks and links. A section is there only
 when it has something.
 
-- Select an item to open it.
-- **Agents** has the subagents. Select the word **Agents** to see all of them.
+- Select an item to open it in its place.
 - **Threads** has the Threads that this one started, with their state. If one asks
   you something, its question is there with **Answer**.
-- **Commands** has the commands that run in the background. Select the word **Commands**
-  to see all of them. The square on a running command stops it, after a question.
+- **Commands** has the commands that run in the background. The square on a running
+  command stops it, after a question.
+- The last lines are **Asides**, **Context and usage** and **Agent and MCP servers**.
 
 While the panel is open, the column is its tab **Work**. See [[#Side panels]].
 
@@ -143,6 +148,20 @@ when Autopilot paused.
 If Copilot does not confirm a stop, UAM can close the conversation. Look for work
 that still runs before you send another message. See
 [[guide/threads#Stop turn]].
+
+## Pages of the work column
+
+Select a name with an arrow, such as **Agents**, **Commands** or **Todos**, to see all of
+it. The list opens in the same column, and the conversation stays. The arrow at the top
+and Escape go back. If the column was closed, it closes again.
+
+- The counts at the top, such as **2 running**, show only these. Press again to see all.
+- The items stand below the message that they belong to. Select the message to go there.
+- **Agents**: select an agent to see its task, each time that it worked, its result or
+  error, its model and its tokens. **Open the conversation** shows it in the middle, and
+  the list stays beside it. The magnifier searches the agents.
+- **Commands**: select a command to read all of it, to copy it or to stop it. **Show the
+  output** opens it in **Terminal**.
 
 ## Model or local
 
@@ -164,13 +183,13 @@ Copilot plans longer work with a todo list. **Todos** in the work column shows
 the current one. **N done** is at the top and opens the finished ones, with their
 times. Then come the items in work, with a teal dot, and then the open and the
 blocked items. A blocked item says why it waits. Select an
-item to see what it waits on, its history and the agent that wrote it. UAM adds
+item to see what it waits for, what then comes, when it changed and the agent that
+wrote it. The names of other items lead to them. UAM adds
 an item for each subagent. If the subagent fails or is stopped, its item is
 blocked and tells the reason.
 
-**Earlier turns** shows the list as each earlier turn left it. When a turn
-changed only a part of the list, it says **Changed in this turn**. **History**
-lists all changes and removed items.
+Select the word **Todos** or **Earlier turns** to see the items of all turns, also those
+that the agent took off. Each item is there once, below the message that added it.
 
 ## Diagrams and code
 
@@ -295,7 +314,9 @@ sees the question or the answer. While you write it, the message box says **Ask 
 and has **Cancel**. Escape cancels too. A question that you cancel, or leave when you
 open another Thread, stays above the message box: **Put it back** gives it back to you.
 
-`/btw` alone opens the saved answers of the Thread. Ask one question at a time.
+The answer comes on the page **Asides** in the work column, which has all questions by
+message, the newest first. `/btw` alone opens it too, and the **btw** mark below a reply
+opens it at the asides of that message. Ask one question at a time.
 Copilot reports no usage for them, so the Thread's
 [[guide/usage-and-budgets#Budget|budget]] does not count them.
 

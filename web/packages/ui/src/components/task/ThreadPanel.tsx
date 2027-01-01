@@ -18,8 +18,8 @@ const FilePreview = lazyAgain(() => load().then((m) => ({ default: m.FilePreview
 const FilesTab = lazyAgain(() => load().then((m) => ({ default: m.FilesTab })));
 const TerminalTab = lazyAgain(() => load().then((m) => ({ default: m.TerminalTab })));
 
-/** One tab. Behind another it keeps what it last drew, at its place, and does nothing: the conversation's steps do not reach it. */
-const Tab = memo(
+/** One tab, or the sections of Work. Behind another one it keeps what it last drew, at its place, and does nothing: the conversation's steps do not reach it. */
+export const Tab = memo(
   function Tab({ shown, children }: Readonly<{ shown: boolean; children: ReactNode }>) {
     return <Activity mode={shown ? 'visible' : 'hidden'}>{children}</Activity>;
   },

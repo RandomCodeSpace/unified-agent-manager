@@ -193,8 +193,8 @@ message box, with the name of its sender. You can cancel it there.
 Subagents work inside the Thread, at the same time, and use its budget. The agent starts
 them only when you ask for them. You can talk to the main agent while they work.
 
-- Open **Agents** in the work column to see each one: its task, its steps, its
-  permissions and its result.
+- Open **Agents** in the work column to see each one: its task, its result and its
+  tokens. **Open the conversation** shows its steps and its permissions.
 - **Stop** on a subagent ends only that one. No new work starts: UAM tells the main agent with
   your next message, or with its next step if it works. The details of the turn show this note.
 - To change its task, tell the main agent. What the main agent writes to the subagent

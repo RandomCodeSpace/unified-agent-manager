@@ -1,5 +1,6 @@
 // What the sections of the work column that list work share (Agents, Threads, Commands): the clock of a row, and the
 // order of the rows: what waits on the owner, what failed, what runs, then the ended ones folded.
+import { RowList } from '@nodaic/ui';
 import { CircleX } from 'lucide-react';
 import { useContext, useRef, useState, type ReactNode } from 'react';
 import type { SubagentStatus } from '../../api';
@@ -41,31 +42,48 @@ export function Elapsed({ start, end, running }: Readonly<{ start?: string; end?
   );
 }
 
-/** A section's rows: what waits on the owner, what failed, what runs, then the others folded under their count ("2 finished · 1 stopped"). */
+/** Whether it ended: what failed did not, it still needs a look. */
+export const hasEnded = (status: SubagentStatus) => status !== 'running' && status !== 'failed';
+
+/** "2 finished, 1 stopped", of what ended. */
+export const endedText = (ended: readonly SubagentStatus[]) =>
+  countParts(countSubagents(ended.map((status) => ({ status }))))
+    .map((p) => p.text)
+    .join(', ');
+
+/** A section's rows: what waits on the owner, what failed, what runs, then the others folded under their count ("2 finished, 1 stopped"). */
 export function Runs<T>({
   items,
   status,
   waits,
+  stays,
+  label,
   row,
   storageKey,
 }: Readonly<{
   items: readonly T[];
   status: (item: T) => SubagentStatus;
   waits?: (item: T) => boolean;
+  /** It is open in its place, and the fold does not take it away as it ends (useStays). */
+  stays?: (item: T) => boolean;
+  /** The name of the list where each row is a `Row` and nothing else: then the arrow keys go through them. */
+  label?: string;
   row: (item: T) => ReactNode;
   /** Keeps the fold open or closed (KeptFold). */
   storageKey: string;
 }>) {
   const rank = (x: T) => (waits?.(x) ? 0 : status(x) === 'failed' ? 1 : 2);
-  const open = items.filter((x) => ['running', 'failed'].includes(status(x))).sort((a, b) => rank(a) - rank(b));
-  const ended = items.filter((x) => !['running', 'failed'].includes(status(x)));
-  const words = countParts(countSubagents(ended.map((x) => ({ status: status(x) }))));
+  const folds = (x: T) => hasEnded(status(x)) && !stays?.(x);
+  const open = items.filter((x) => !folds(x)).sort((a, b) => rank(a) - rank(b));
+  const ended = items.filter(folds);
+  const list = (rows: readonly T[]) =>
+    label ? <RowList label={label}>{rows.map(row)}</RowList> : <ul className="flex flex-col">{rows.map(row)}</ul>;
   return (
     <>
-      {open.length > 0 && <ul className="flex flex-col">{open.map(row)}</ul>}
+      {open.length > 0 && list(open)}
       {ended.length > 0 && (
-        <KeptFold label={words.map((p) => p.text).join(' · ')} storageKey={storageKey}>
-          <ul className="flex flex-col">{ended.map(row)}</ul>
+        <KeptFold label={endedText(ended.map(status))} storageKey={storageKey}>
+          {list(ended)}
         </KeptFold>
       )}
     </>

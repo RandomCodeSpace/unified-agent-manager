@@ -11,7 +11,7 @@ import {
   newThreadIn,
   openProjects,
   openSearch,
-  openSubagentIndex,
+  openPage,
   openTask,
   projectRow,
   renderApp,
@@ -227,12 +227,12 @@ describe('app shell', () => {
     await waitFor(() => expect(header().textContent).toMatch(/^Routines/));
   });
 
-  test('a fragment that opens a view over the Thread closes the Thread reader floating outside the pane', async () => {
+  test('a fragment that opens a view over the Thread closes the Work of the Thread over the page', async () => {
     const { user } = await openTask('t8');
-    await openSubagentIndex(user);
+    await openPage(user, 'Agents');
     history.pushState(null, '', '/#routines');
     window.dispatchEvent(new HashChangeEvent('hashchange'));
-    await waitFor(() => expect(document.querySelector('[role="dialog"][aria-label="Agents and commands"]')).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Work' })).toBeNull());
     await waitFor(() => expect(header().textContent).toMatch(/^Routines/));
   });
 

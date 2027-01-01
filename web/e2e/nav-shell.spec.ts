@@ -1,6 +1,6 @@
 import path from 'node:path';
 import type { Page } from '@playwright/test';
-import { openTool, toolsButton } from './composer-helpers';
+import { closePage, openSetup } from './composer-helpers';
 import {
   conversation,
   expect,
@@ -33,12 +33,14 @@ const idleThread = async (api: Api, project: Project, name: string) =>
   ).id;
 
 const threads = (page: Page) => page.getByRole('navigation', { name: 'Threads' });
-/** Closes the open Thread's conversation from the composer's Tools, and confirms. */
+/** Closes the open Thread's conversation from its page, and confirms. */
 const closeConversation = async (page: Page) => {
-  await (await openTool(page, 'Agent')).getByRole('button', { name: 'Close conversation…' }).click();
+  await (await openSetup(page)).getByRole('button', { name: 'Close conversation…' }).click();
   const confirm = page.getByRole('alertdialog', { name: 'Close this conversation?' });
   await confirm.getByRole('button', { name: 'Close conversation' }).click();
   await expect(confirm).toBeHidden();
+  // On a phone the page covers the thread.
+  await closePage(page);
   await expect(threadState(page, 'Idle')).toBeVisible();
 };
 
@@ -75,8 +77,8 @@ test('Settings opens over the Thread; Esc and × bring it back with its scroll p
   const at = await scroller.evaluate((el) => el.scrollTop);
   expect(at).toBeGreaterThan(200);
 
-  // Beside the panel a window of this width has the rail in the place of the list.
-  const gear = sidebar(page).getByRole('button', { name: 'Settings', exact: true });
+  // Beside an open panel a window of this width has the sidebar as its rail.
+  const gear = sidebar(page).getByRole('button', { name: 'Settings', exact: true }).filter({ visible: true });
   const sections = settingsPages(page);
   for (const close of ['Escape', 'button']) {
     await gear.click();
@@ -159,13 +161,11 @@ test('Close conversation asks first, closes the CLI session, and the next messag
   await expect(threadState(page, 'Finished')).toBeVisible();
 
   await closeConversation(page);
-  await expect(toolsButton(page)).toBeFocused();
   // A closed one has nothing to close; its MCP servers stay.
-  const tools = await openTool(page, 'Agent');
-  await expect(tools.getByRole('button', { name: 'MCP servers…' })).toBeVisible();
-  await expect(tools.getByRole('button', { name: 'Close conversation…' })).toHaveCount(0);
-  await page.keyboard.press('Escape');
-  await expect(tools).toBeHidden();
+  const setup = await openSetup(page);
+  await expect(setup.getByRole('region', { name: 'MCP servers' })).toBeVisible();
+  await expect(setup.getByRole('button', { name: 'Close conversation…' })).toHaveCount(0);
+  await closePage(page);
 
   await send(page, 'which colour was it');
   await expect(conversation(page).getByText('It was teal.')).toBeVisible();

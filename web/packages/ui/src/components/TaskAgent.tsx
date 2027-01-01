@@ -1,3 +1,4 @@
+import { Code } from '@nodaic/ui';
 import { Cpu } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useApi } from '../ApiContext';
@@ -13,7 +14,7 @@ export interface TaskAgents {
 
 /**
  * The custom agents a Task of the Project can run as, read when `read` is set and again whenever
- * `revision` changes (each time the Tools panel opens), so the Agent tab shows only when there is one.
+ * `revision` changes.
  */
 export function useTaskAgents(
   session: Pick<SessionSummary, 'project_id' | 'provider'>,
@@ -38,7 +39,7 @@ export function useTaskAgents(
 }
 
 /**
- * The Task's custom agent, as the Tools panel's Agent tab: the provider's default agent unless the
+ * The Task's custom agent: the provider's default agent unless the
  * owner picks one of the Project's agents for this Task. The service selects the agent between turns
  * only, and a Task whose agent is gone fails to open rather than run as another agent, so the owner
  * picks again here.
@@ -48,6 +49,7 @@ export function AgentChoices({
   agents,
   error,
   reason,
+  inline,
   onChange,
 }: Readonly<{
   session: SessionSummary;
@@ -55,6 +57,8 @@ export function AgentChoices({
   error: string;
   /** Why the agent cannot change now; the choices are disabled while set. */
   reason?: string;
+  /** What an agent is for stands beside its name. */
+  inline?: boolean;
   onChange: (agent: string) => void;
 }>) {
   const chosen = session.agent ?? '';
@@ -73,7 +77,14 @@ export function AgentChoices({
   ];
   return (
     <div className="flex flex-col gap-1.5">
-      <ChoiceRadioGroup label="Agent" value={chosen} disabled={!!reason} rows={rows} onChange={onChange} />
+      <ChoiceRadioGroup
+        label="Agent"
+        value={chosen}
+        disabled={!!reason}
+        rows={rows}
+        inline={inline}
+        onChange={onChange}
+      />
       {reason && <p className="text-caption text-muted">{reason}</p>}
       {error && (
         <p role="status" className="text-caption text-error">
@@ -110,7 +121,7 @@ export function LoadedSkills({ skills }: Readonly<{ skills: readonly LoadedSkill
         <li key={s.name} className="flex min-h-8 items-start gap-2 px-2 py-1.5">
           <Cpu aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-faint" />
           <span className="flex min-w-0 flex-1 flex-col">
-            <span className="font-mono text-caption text-ink [overflow-wrap:anywhere]">{s.name}</span>
+            <Code plain>{s.name}</Code>
             {s.description && (
               <span className="line-clamp-2 text-caption text-muted [overflow-wrap:anywhere]" title={s.description}>
                 {s.description}

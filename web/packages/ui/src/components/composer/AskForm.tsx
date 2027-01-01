@@ -4,8 +4,8 @@
 
 import type { ComposerAsk } from '@nodaic/chat';
 import { CodeBlock, Menu, Row, RowList, ScrollArea, Separator, Text } from '@nodaic/ui';
-import { CircleX, Cpu, Ellipsis, SlidersHorizontal } from 'lucide-react';
-import { useEffect, useId, useRef, type KeyboardEvent, type ReactElement, type ReactNode } from 'react';
+import { Bot, CircleX, Cpu, Ellipsis, Gauge } from 'lucide-react';
+import { useEffect, useId, useRef, type KeyboardEvent, type ReactElement, type ReactNode, type RefObject } from 'react';
 import { cn } from '../../lib/cn';
 import type { CommandOutput } from '../../lib/commandOutput';
 import { isTitle, type RequestHead } from '../../lib/requests';
@@ -15,11 +15,13 @@ import { FieldsBody } from '../ask/FieldsBody';
 import { LinkBody, PlanBody, SecretBody } from '../ask/OtherBodies';
 import { PermissionBody } from '../ask/PermissionBody';
 import { AskedText, ChoiceBody, SeveralBody } from '../ask/QuestionBody';
-import type { ToolsTrigger } from '../ComposerTools';
 import { Markdown, Note } from '../common';
 import { ActionItems, type ActionItem } from '../ui/actions';
 import { Button } from '../ui/button';
+import { PAGE_TITLE } from '../../lib/workPages';
+import { useActions } from '../Subagents';
 import { Tip } from '../ui/tooltip';
+import { hasSetup, hasUsage } from '../workColumn/hasSetup';
 import { KeptDraftLine } from './KeptDraftLine';
 import { AnswerButton, SendButton, type HeldMessage, type SendHandlers } from './SendButton';
 import {
@@ -402,7 +404,7 @@ export function AskStart({
   rules,
   handlers,
   stopping,
-  tools,
+  more,
   onModels,
   extra,
 }: Readonly<
@@ -410,18 +412,27 @@ export function AskStart({
     /** The request; absent while a form of the owner's has the field. */
     ask?: Ask;
     stopping: boolean;
-    tools: ToolsTrigger;
+    /** The button of the menu. */
+    more: RefObject<HTMLButtonElement | null>;
     /** Opens the model menu, whose foot has what the agent may do from now on; absent while its button is on the row. */
     onModels?: () => void;
     /** The risk and the full context stay in sight while the owner answers. */
     extra: ReactNode;
   }
 >) {
-  const { locked } = task;
+  const { locked, session } = task;
+  const pages = useActions();
   const permission = ask?.shape === 'permission';
   const items: ActionItem[] = [];
-  if (tools.tools.length)
-    items.push({ key: 'tools', label: 'Tools', icon: <SlidersHorizontal />, onSelect: () => tools.open() });
+  if (pages && hasUsage(session))
+    items.push({
+      key: 'usage',
+      label: PAGE_TITLE.usage,
+      icon: <Gauge />,
+      onSelect: () => pages.open({ kind: 'usage' }),
+    });
+  if (pages && hasSetup(session))
+    items.push({ key: 'setup', label: PAGE_TITLE.setup, icon: <Bot />, onSelect: () => pages.open({ kind: 'setup' }) });
   if (onModels) items.push({ key: 'models', label: 'Model and permissions', icon: <Cpu />, onSelect: onModels });
   if (ask?.asking.interaction.elicitation && ask.asking.permitted)
     items.push({
@@ -441,7 +452,7 @@ export function AskStart({
           trigger={
             <Tip label="More actions">
               <Button
-                ref={tools.anchor}
+                ref={more}
                 size="icon-md"
                 variant="subtle"
                 aria-label="More actions"

@@ -173,7 +173,7 @@ export function RewindBody({
           { value: 'conversation', label: 'Conversation only' },
         ]}
       />
-      <List compact aria-label={plural(files, 'file')}>
+      <List compact="tight" aria-label={plural(files, 'file')}>
         {entries.map((file) => (
           <FileRow key={file.path} file={file} workdir={workdir} stays={mode === 'conversation'} />
         ))}

@@ -4,63 +4,25 @@ import { memo } from 'react';
 import { modelName, type SessionDetail, type Subagent } from '../../api';
 import { cn } from '../../lib/cn';
 import { fusionStep, phaseCaption, phaseStatus } from '../../lib/fusion';
-import { uamCallText } from '../../lib/transcript';
-import { subagentName, workCount, workCountText } from '../../lib/subagents';
-import { firstLine } from '../../lib/todos';
+import { workCount, workCountText } from '../../lib/subagents';
 import { useApp } from '../common';
-import { needsYou, rowSummary, STATUS_WORD, SubagentMark, useActions, useScope } from '../Subagents';
-import { SECTION, ROW, GLYPH, Head } from './parts';
-import { Elapsed, runMark, Runs } from './runs';
-
-/** A subagent's row: its name over what it does now, or why it failed, and its time. A press opens it in the Conversation pane. */
-function SubagentRow({ s, onShow }: Readonly<{ s: Subagent; onShow: (id: string) => void }>) {
-  // What it does now, from the scope: the row renders again only when that changes. Once it ended, its name and time
-  // say enough: its result is one press away.
-  const words = useScope((d) => (s.status === 'running' && rowSummary(d.summaries, s, d.task.interactions)) || '');
-  const failed = s.status === 'failed';
-  const waits = !!words && needsYou(words);
-  return (
-    <li>
-      <Row
-        size="small"
-        tone={failed ? 'danger' : undefined}
-        className={ROW}
-        mark={<SubagentMark status={s.status} model={s.model} waits={waits} />}
-        detail={
-          failed && s.error ? (
-            <span className="text-error" title={s.error}>
-              {firstLine(s.error)}{' '}
-            </span>
-          ) : words ? (
-            <span className={waits ? 'text-attention' : undefined}>{uamCallText(words)} </span>
-          ) : undefined
-        }
-        end={
-          <>
-            <Elapsed start={s.started_at} end={s.ended_at} running={s.status === 'running'} />
-            <span className="sr-only">, {STATUS_WORD[s.status]}. Show it</span>
-          </>
-        }
-        onClick={() => onShow(s.id)}
-      >
-        {subagentName(s)}{' '}
-      </Row>
-    </li>
-  );
-}
+import { useActions, useScope } from '../Subagents';
+import { AgentRow } from './agentRow';
+import { SECTION, ROW, GLYPH, Head, useOpened, useStays } from './parts';
+import { Elapsed, hasEnded, runMark, Runs } from './runs';
 
 /**
- * Agents: "3 running" in the head, which opens the agents sheet (every run, its tokens and follow-ups, Fusion), and one
- * row per subagent. The threads and the background commands have sections of their own. While a turn runs on several
- * Fusion models, its steps come first, in their order: the step, its model and what it does or found; a step to come is
- * faint. They open nothing here, and the sheet keeps them once the turn ended.
+ * Agents: "3 running" in the head, which opens the page Agents (by message, and with the Fusion steps), and one row per
+ * subagent. The threads and the background commands have sections of their own. While a turn runs on several Fusion
+ * models, its steps come first, in their order: the step, its model and what it does or found; a step to come is faint.
+ * They open nothing here, and the page keeps them once the turn ended.
  */
 export const AgentsSection = memo(function AgentsSection({
   sessionId,
   fusion,
 }: Readonly<{
   sessionId: string;
-  /** The Thread runs on Copilot Fusion: the sheet lists its turns even with no row here. */
+  /** The Thread runs on Copilot Fusion: the page lists its steps even with no row here. */
   fusion: boolean;
 }>) {
   const actions = useActions();
@@ -70,10 +32,14 @@ export const AgentsSection = memo(function AgentsSection({
   // One model's route is said in the turn's details alone; with more, each step is a row.
   const steps = route && route.pattern !== 'single' ? route.phases : [];
   const agents = useScope((d) => d.subagents) ?? NO_AGENTS;
+  const [opened, onOpen] = useOpened();
+  const stays = useStays(
+    opened,
+    agents.some((s) => s.id === opened && hasEnded(s.status)),
+  );
   if (!actions || (!agents.length && !fusion)) return null;
   const failed = agents.filter((s) => s.status === 'failed').length;
-  // With Fusion the sheet has its steps too.
-  const open = () => actions.open(fusion ? {} : { kind: 'subagents' });
+  const open = () => actions.open({ kind: 'agents' });
   return (
     <section data-work-section="agents" aria-label="Agents" className={SECTION}>
       <Head
@@ -94,8 +60,7 @@ export const AgentsSection = memo(function AgentsSection({
           )
         }
         title="Show every agent"
-        action={agents.length ? 'Show the subagents' : 'Show the Fusion steps'}
-        popup="dialog"
+        action={agents.length ? 'Show every agent' : 'Show the Fusion steps'}
         onOpen={open}
       />
       {steps.length > 0 && (
@@ -136,16 +101,17 @@ export const AgentsSection = memo(function AgentsSection({
           look="quiet"
           className={ROW}
           mark={<History aria-hidden="true" className={cn(GLYPH, 'text-faint')} />}
-          aria-haspopup="dialog"
           onClick={open}
         >
           Fusion steps
         </Row>
       )}
       <Runs
+        label="Agents"
         items={agents}
         status={(s) => s.status}
-        row={(s) => <SubagentRow key={s.id} s={s} onShow={actions.show} />}
+        stays={(s) => s.id === stays}
+        row={(s) => <AgentRow key={s.id} s={s} open={s.id === opened} onOpen={onOpen} />}
         storageKey={`${sessionId}:agents`}
       />
     </section>

@@ -45,10 +45,9 @@ export function HomeFoot({
   if (!words && (!loaded || bare)) return null;
   return (
     <div className="flex min-h-20 min-w-0 flex-col border-t border-hairline px-4">
-      {words ? (
-        <FootWords>{words}</FootWords>
-      ) : (
-        views && (
+      {words && <FootWords>{words}</FootWords>}
+      {views && loaded && !bare && (
+        <div className="contents" hidden={!!words}>
           <views.NextRoutines
             runs={nextRuns
               .filter((run) => projectOf.has(run.project_id) && (!chosen || run.project_id === chosen.id))
@@ -57,7 +56,7 @@ export function HomeFoot({
             onRoutines={onRoutines}
             onAll={onAll}
           />
-        )
+        </div>
       )}
     </div>
   );

@@ -1,5 +1,6 @@
 import { Menu, MenuGroup, MenuItem, Popover } from '@nodaic/ui';
 import {
+  Bot,
   ChevronRight,
   CheckCheck,
   CircleDot,
@@ -33,6 +34,7 @@ import { SHIP_STUCK, shipStuck } from '../../lib/ship';
 import { BUDGET_REACHED, STOPPED_BY_YOU, WAITING, commandsLeft, waitingWhy, type ShownState } from '../../lib/tasks';
 import { usePane } from '../../lib/shownPane';
 import { stopWords } from '../../lib/stop';
+import { PAGE_TITLE } from '../../lib/workPages';
 import { awaitsUser } from '../../lib/transcript';
 import { turnBusy } from '../../lib/turnState';
 import { sameOutsideTranscript } from '../../state/same';
@@ -48,7 +50,9 @@ import {
   useMedia,
   type StatusWord,
 } from '../common';
+import { useActions } from '../Subagents';
 import { canRename, shipActions, taskMenuItems, useTaskActions } from '../taskActions';
+import { hasSetup } from '../workColumn/hasSetup';
 import { SettleChip } from './SettleChip';
 import { Button } from '../ui/button';
 import { PHONE } from '../../lib/phone';
@@ -308,6 +312,7 @@ export const TaskHeader = memo(
     spawnerBadge,
   }: Readonly<HeaderProps>) {
     const actions = useTaskActions();
+    const ways = useActions();
     const renaming = actions.renaming?.id === session.id && actions.renaming.place === 'header';
     const busy = !!actions.busy[session.id];
     // Its last copy shows for longer than a moment, until the present one comes.
@@ -395,6 +400,15 @@ export const TaskHeader = memo(
         icon: <SquareTerminal />,
         takesFocus: !terminalOpen,
         onSelect: onTerminal,
+      });
+    // The message field of a phone has no room for "…" beside the ring.
+    if (phone && ways && hasSetup(session))
+      onPhone.push({
+        key: 'setup',
+        label: PAGE_TITLE.setup,
+        icon: <Bot />,
+        takesFocus: true,
+        onSelect: () => ways.open({ kind: 'setup' }),
       });
     // A phone has Search behind the list of threads: three steps from here, where a desktop has two.
     const { editProject } = actions;

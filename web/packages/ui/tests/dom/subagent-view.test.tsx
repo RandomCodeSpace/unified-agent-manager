@@ -4,7 +4,7 @@ import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import * as data from '../../src/mock/data';
 import { agentNow } from '../../src/components/transcript/liveLine';
 import { PHONE } from '../../src/lib/phone';
-import { COUNT, modelButton, openTool, renderApp, sidebar, wide } from './render';
+import { COUNT, modelButton, renderApp, sidebar, wide } from './render';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -101,12 +101,17 @@ test("a subagent's live line splits its row's words: the verb, the command or fi
   expect(agentNow('Needs permission: bash')).toEqual({ verb: 'Needs permission: bash', tone: 'attention' });
 });
 
-test('Tools → Agent copies the agent ID', async () => {
+test('"…" beside the conversation of an agent opens that agent on the page Agents, with its ID to copy', async () => {
   const { user } = renderApp('#task=t8&agent=a1');
   await transcript('Survey templates for missing alt text and labels');
-  const tools = await openTool(user, 'Agent');
-  await user.click(tools.getByRole('button', { name: 'Copy agent ID' }));
-  expect(await tools.findByRole('button', { name: 'Copied' })).toBeTruthy();
+  // The message field takes no press in its first moment.
+  const about = await screen.findByRole('button', { name: 'About this agent' });
+  await waitFor(async () => {
+    await user.click(about);
+    expect(screen.getByRole('button', { name: 'Copy the agent ID' })).toBeTruthy();
+  });
+  await user.click(screen.getByRole('button', { name: 'Copy the agent ID' }));
+  expect(screen.getByRole('region', { name: 'Agents' })).toBeTruthy();
   expect(await navigator.clipboard.readText()).toBe('a1');
 });
 
@@ -158,14 +163,12 @@ test("a reply's whole bold name or inline-code id of one of its subagents opens 
   await waitFor(() => expect(window.location.hash).toBe('#task=t8&agent=a3'));
 });
 
-test("a todo row's subagent is a button that shows it", async () => {
+test('a todo opens in its row with a button that shows its agent', async () => {
   wide();
   const { user } = renderApp('#task=t8');
   await user.click(await screen.findByRole('button', { name: /^Running Check contrast of the theme tokens/ }));
-  const reader = await screen.findByRole('dialog', { name: 'Todos' });
-  await within(reader).findByRole('region', { name: /^Turn 4/ });
-  await user.click(within(reader).getByRole('button', { name: 'Run the accessibility linter' }));
-  await waitFor(() => expect(window.location.hash).toBe('#task=t8&agent=a3'));
+  await user.click(await screen.findByRole('button', { name: /^Open its agent / }));
+  await waitFor(() => expect(window.location.hash).toMatch(/^#task=t8&agent=a\d$/));
 });
 
 test('Esc leaves the subagent after Settings opened and closed over it, with focus back in the sidebar', async () => {

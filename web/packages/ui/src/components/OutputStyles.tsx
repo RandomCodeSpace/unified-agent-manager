@@ -39,13 +39,16 @@ export function ChoiceRadioGroup({
   disabled,
   rows,
   clampDescription,
+  inline = false,
   onChange,
 }: Readonly<{
   label: string;
   value: string;
-  disabled: boolean;
+  disabled?: boolean;
   rows: ChoiceRow[];
   clampDescription?: boolean;
+  /** The description stands beside the name, and not below it. */
+  inline?: boolean;
   onChange: (next: string) => void;
 }>) {
   return (
@@ -59,7 +62,7 @@ export function ChoiceRadioGroup({
         value: r.id,
         disabled: r.disabled,
         label: (
-          <span className="flex min-w-0 flex-col">
+          <span className={cn('min-w-0', !inline && 'flex flex-col')}>
             <span>{r.name} </span>
             {r.description && (
               <span className={cn('text-caption text-muted', clampDescription && 'line-clamp-2')}>{r.description}</span>
@@ -72,20 +75,18 @@ export function ChoiceRadioGroup({
 }
 
 /**
- * A Thread's output style, as the Tools panel's Style tab: picked before the first message (its Project's,
- * else the default, unless the owner picks one here), then fixed for the Thread's life.
+ * The output style of a new Thread: its Project's, else the default, unless the owner picks one here. It is fixed for
+ * the Thread's life.
  */
 export function StyleChoices({
   settings,
   builtin = [],
   chosen,
-  reason,
   onChange,
 }: Readonly<{
   settings: Settings;
   builtin?: readonly OutputStyle[];
   chosen: string;
-  reason?: string;
   onChange: (style: string) => void;
 }>) {
   const lib = offered(settings, builtin);
@@ -112,17 +113,8 @@ export function StyleChoices({
   ];
   return (
     <div className="flex flex-col gap-1.5">
-      <ChoiceRadioGroup
-        label="Output style"
-        value={chosen}
-        disabled={!!reason}
-        rows={rows}
-        clampDescription
-        onChange={onChange}
-      />
-      <p className="text-caption text-muted">
-        {reason ?? 'Fixed when the thread starts. The Project default is in Edit project.'}
-      </p>
+      <ChoiceRadioGroup label="Output style" value={chosen} rows={rows} clampDescription onChange={onChange} />
+      <p className="text-caption text-muted">Fixed when the thread starts. The Project default is in Edit project.</p>
     </div>
   );
 }

@@ -1,9 +1,20 @@
-// The composer's Tools panel: its tabs, the context bar, the Thread's budget, its custom agent and loaded skills, and output styles.
+// The two pages that the message field opens: the context, the Thread's budget, its custom agent and loaded skills, its style and folders.
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Page } from '@playwright/test';
 import { after, delegate, script, subagentAsked } from './activity-helpers';
-import { openTool as openTools, ownForm, systemText, toolsButton, modelButton, permits } from './composer-helpers';
+import {
+  closePage,
+  contextRing,
+  modelButton,
+  openSetup,
+  openUsage,
+  ownForm,
+  permits,
+  setupPage,
+  systemText,
+  usagePage,
+} from './composer-helpers';
 import {
   conversation,
   expect,
@@ -20,15 +31,9 @@ import {
 import { mockMcpServer, openSettings, readSettings } from './settings-helpers';
 import { ownService } from './shell-helpers';
 
-const panel = (page: Page) => page.getByRole('dialog', { name: 'Tools' });
 /** The control of a new Thread for its agent, style, skills and budget, and its menu. */
 const startAgent = (page: Page) => page.getByRole('button', { name: /^Agent: / });
 const startMenu = (page: Page) => page.getByRole('dialog', { name: 'Agent, style, skills and budget' });
-
-async function closeTools(page: Page) {
-  await page.keyboard.press('Escape');
-  await expect(panel(page)).toBeHidden();
-}
 
 const writeAgent = (dir: string) => {
   fs.mkdirSync(path.join(dir, '.github/agents'), { recursive: true });
@@ -38,89 +43,66 @@ const writeAgent = (dir: string) => {
   );
 };
 
-test('the context ring opens one Tools panel of tabs that the arrow keys switch and Esc closes; the ring and its tab follow the usage', async ({
+test('the context ring opens its page in the work column and Escape goes back to it; the ring and the page follow the usage', async ({
   page,
   project,
   model,
-  workdir,
 }) => {
-  writeAgent(workdir);
   model.reply('small start', 'Ready.');
   model.reply('grow the context', 'Grown.');
   await startThread(page, project, 'small start');
   await expect(threadState(page, 'Finished')).toBeVisible();
 
-  // The ring says the share used and names what else the panel holds.
-  const button = toolsButton(page);
+  const button = contextRing(page);
   const share = async () => {
     const name = (await button.getAttribute('aria-label')) ?? '';
-    const m = /^Context (\d+)% used\. Usage, agent, style and folders$/.exec(name);
+    const m = /^Context (\d+)% used\. Context and usage$/.exec(name);
     expect(m, name).not.toBeNull();
     await expect(button).toHaveText(`${m![1]}%`);
-    return { percent: Number(m![1]) };
+    return Number(m![1]);
   };
-  // The Project's agents are read once the Thread shows, and their tab comes with them.
-  await expect(button).toHaveAccessibleName(/^Context \d+% used\. Usage, agent, style and folders$/);
   const before = await share();
-  expect(before.percent).toBeGreaterThan(0);
+  expect(before).toBeGreaterThan(0);
   // The button of the model menu says nothing of the context.
   await expect(modelButton(page)).toHaveAccessibleName(permits('Safe'));
 
-  await button.click();
-  const tools = panel(page);
-  const tabs = tools.getByRole('tablist', { name: 'Tool' }).getByRole('tab');
-  await expect(tabs).toHaveText(['Context', 'Usage', 'Agent', 'Style', 'Folders']);
-  await expect(tools.getByRole('tab', { name: 'Context' })).toHaveAttribute('aria-selected', 'true');
-  await expect(tools.getByRole('tab', { name: 'Context' })).toBeFocused();
-  const context = tools.getByRole('tabpanel', { name: 'Context' });
-  // The tab counts the conversation afresh, so its total can differ a little from the ring's last report.
+  const context = (await openUsage(page)).getByRole('region', { name: 'Context', exact: true });
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  // The page counts the conversation afresh, so its total can differ a little from the ring's last report.
   const total = async () => Number(/([\d.]+)K of 128K tokens/.exec(await context.innerText())?.[1]);
   await expect(context).toContainText(/[\d.]+K of 128K tokens/);
   const totalBefore = await total();
-  expect(Math.abs((totalBefore / 128) * 100 - before.percent)).toBeLessThan(2);
-  await expect(context).toContainText('Counted for Mock');
-  await expect(context).toContainText('Compacts at 102.4K tokens');
-  await expect(context).toContainText(/Latest prompt: [\d.,]+K? tokens/);
-  /** The token count beside `term` in the Context tab's list. */
-  const count = async (term: string) =>
-    Number(
-      (
-        await context.getByRole('term').filter({ hasText: term }).locator('xpath=following-sibling::dd[1]').innerText()
-      ).replace(/[^\d]/g, ''),
-    );
-  expect(await count('System and instructions')).toBeGreaterThan(0);
-  expect(await count('Tool definitions')).toBeGreaterThan(0);
-  const messages = await count('Messages');
-  expect(messages).toBeGreaterThan(0);
-
-  for (const name of ['Usage', 'Agent', 'Style', 'Folders', 'Context']) {
-    await page.keyboard.press('ArrowRight');
-    await expect(tools.getByRole('tab', { name, exact: true })).toHaveAttribute('aria-selected', 'true');
-    await expect(tools.getByRole('tabpanel', { name })).toBeVisible();
-    await expect(tools.getByRole('tabpanel')).toHaveCount(1);
+  expect(Math.abs((totalBefore / 128) * 100 - before)).toBeLessThan(2);
+  await expect(context).toContainText(/Compacts at 102\.4K\. Latest prompt [\d.,]+K?/);
+  /** The exact tokens beside `part`: a short number has them in its title. */
+  const count = async (part: string) => {
+    const value = context.locator('dl > *').filter({ hasText: part }).locator('dd');
+    const exact = value.locator('[title]');
+    const text = (await exact.count()) ? await exact.first().getAttribute('title') : await value.innerText();
+    return Number(text!.replace(/[^\d]/g, ''));
+  };
+  for (const part of ['System prompt', 'System tools', 'Messages']) {
+    await expect(context.locator('dl > *').filter({ hasText: part })).toBeVisible();
+    expect(await count(part)).toBeGreaterThan(0);
   }
-  await page.keyboard.press('ArrowLeft');
-  await expect(tools.getByRole('tab', { name: 'Folders', exact: true })).toHaveAttribute('aria-selected', 'true');
-  await expect(tools.getByRole('textbox', { name: 'Additional folder' })).toBeVisible();
-  await page.keyboard.press('ArrowLeft');
-  await expect(tools.getByRole('tab', { name: 'Style', exact: true })).toHaveAttribute('aria-selected', 'true');
+  const messages = await count('Messages');
+  await context.getByRole('button', { name: 'Context in detail' }).click();
+  await expect(context.locator('dl > *').filter({ hasText: 'Counted for' })).toContainText('Mock');
   await page.keyboard.press('Escape');
-  await expect(tools).toBeHidden();
+  await expect(usagePage(page)).toHaveCount(0);
   await expect(button).toBeFocused();
 
-  // A long message fills the context: the ring's share and the tab's counts move with it.
+  // A long message fills the context: the ring and the page that is open move with it.
+  await openUsage(page);
   await send(page, `grow the context ${'lorem ipsum dolor sit amet '.repeat(1500)}`);
   await expect(conversation(page).getByText('Grown.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
-  await expect.poll(async () => (await share()).percent).toBeGreaterThan(before.percent + 3);
-  // The ring opens the Context tab, whichever was shown last.
-  await openTools(page, 'Context');
+  await expect.poll(share).toBeGreaterThan(before + 3);
   await expect.poll(total).toBeGreaterThan(totalBefore + 3);
   await expect.poll(() => count('Messages')).toBeGreaterThan(messages + 3000);
-  await closeTools(page);
 });
 
-test('MCP tools are loaded on demand, not sent with every call; a server set to Always loaded is; the Context tab lists both and the instruction files', async ({
+test('MCP tools are loaded on demand, not sent with every call; a server set to Always loaded is; the page of the context lists both and the instruction files', async ({
   browser,
   uam,
   workdir,
@@ -163,15 +145,15 @@ test('MCP tools are loaded on demand, not sent with every call; a server set to 
     await expect(conversation(page).getByText('Ready.')).toBeVisible();
     await expect(threadState(page, 'Finished')).toBeVisible();
 
-    await openTools(page, 'Context');
-    const context = panel(page).getByRole('tabpanel', { name: 'Context' });
+    const context = (await openUsage(page)).getByRole('region', { name: 'Context', exact: true });
+    await context.getByRole('button', { name: 'Context in detail' }).click();
+    await context.getByRole('button', { name: 'MCP tools and instruction files' }).click();
     const count = (text: string) => Number(/([\d,]+) tokens/.exec(text)![1].replace(/,/g, ''));
     const cost = context.getByRole('region', { name: 'MCP tool cost' });
-    const server = cost.locator('[data-panel-fold]').filter({ hasText: 'pintools' });
-    const serverRow = server.getByRole('button');
-    await expect(serverRow).toHaveText(/^pintools\s*\(2\)\s*[\d,]+ tokens\s*$/);
+    const serverRow = cost.getByRole('button', { name: /^pintools/ });
+    await expect(serverRow).toHaveText(/^\s*pintools\s*\(2\)\s*[\d,]+ tokens\s*$/);
     const total = count(await serverRow.innerText());
-    const tools = server.getByRole('list', { name: 'pintools tools' });
+    const tools = cost.getByRole('list', { name: 'pintools tools' });
     await expect(tools).toBeHidden();
     await serverRow.click();
     // Most expensive first, and the tools add up to their server.
@@ -180,9 +162,8 @@ test('MCP tools are loaded on demand, not sent with every call; a server set to 
     expect(each[0]).toBeGreaterThan(each[1]);
     expect(each[0] + each[1]).toBe(total);
     // A server left to the default costs nothing up front.
-    const routed = cost.locator('[data-panel-fold]').filter({ hasText: 'packtools' });
-    await routed.getByRole('button').click();
-    await expect(routed.getByRole('list', { name: 'packtools tools' }).getByRole('listitem')).toHaveText([
+    await cost.getByRole('button', { name: /^packtools/ }).click();
+    await expect(cost.getByRole('list', { name: 'packtools tools' }).getByRole('listitem')).toHaveText([
       'pack_echoOn demand',
       'pack_manualOn demand',
     ]);
@@ -200,7 +181,7 @@ test('MCP tools are loaded on demand, not sent with every call; a server set to 
     );
     expect(names(first).filter((n) => n.startsWith('packtools'))).toEqual([]);
     expect(JSON.stringify(first.messages)).toContain('pack_manual');
-    await closeTools(page);
+    await closePage(page);
 
     // A subagent's calls leave them out too.
     delegate(
@@ -354,7 +335,7 @@ test("UAM's rarely used tools stay out of a request until the agent looks one up
   await expect(conversation(page).getByText('Pack page').first()).toBeVisible();
 });
 
-test("a Thread's budget is set, shown with what is spent, kept over a reload and removed in Tools, Usage", async ({
+test("a Thread's budget is set, shown with what is spent, kept over a reload and removed on the page Context and usage", async ({
   page,
   uam,
   project,
@@ -370,11 +351,9 @@ test("a Thread's budget is set, shown with what is spent, kept over a reload and
       }
     ).budget;
 
-  await openTools(page, 'Usage');
-  const budget = panel(page).getByRole('region', { name: 'Budget' });
-  await expect(budget).toContainText(
-    'No limit. Set how many AI credits this thread may still spend, or at what account quota it stops.',
-  );
+  await openUsage(page);
+  const budget = usagePage(page).getByRole('region', { name: 'Budget' });
+  await expect(budget.getByText('No limit', { exact: true })).toBeVisible();
   await budget.getByRole('button', { name: 'Set a budget' }).click();
   const set = budget.getByRole('button', { name: 'Set budget' });
   await expect(set).toBeDisabled();
@@ -387,21 +366,21 @@ test("a Thread's budget is set, shown with what is spent, kept over a reload and
   await expect(budget).toContainText('0 of 12.5 AI credits since set · 0%');
   await expect(budget).toContainText('stops at 12.5');
   await expect(budget).toContainText('stops at 80%');
-  await expect(budget.getByRole('button', { name: 'Change' })).toHaveAttribute('aria-expanded', 'false');
-  await expect(budget).not.toContainText('No limit.');
+  await expect(budget.getByRole('button', { name: 'Change' })).toBeFocused();
+  await expect(budget).not.toContainText('No limit');
   expect(await budgetOf()).toMatchObject({ credits: 12.5, quota_percent: 80, spent: 0 });
 
   await page.reload();
   await expect(conversation(page).getByText('Ready.')).toBeVisible();
-  await openTools(page, 'Usage');
+  await openUsage(page);
   await expect(budget).toContainText('0 of 12.5 AI credits since set · 0%');
   await budget.getByRole('button', { name: 'Change' }).click();
   await expect(budget.getByRole('textbox', { name: 'Stop after' })).toHaveValue('12.5');
   await budget.getByRole('button', { name: 'Remove' }).click();
-  await expect(budget).toContainText('No limit.');
+  await expect(budget).toContainText('No limit');
   await expect(budget.getByRole('button', { name: 'Set a budget' })).toBeVisible();
   await expect.poll(budgetOf).toBeUndefined();
-  await closeTools(page);
+  await closePage(page);
   expect(model.served()).toHaveLength(1);
 });
 
@@ -453,16 +432,15 @@ test('Set budget saves only the budget: a draft does not start and an open edit 
   // What goes away is read: from here a submit of the composer would rewind and resend.
   await expect(form.getByRole('button', { name: 'Rewind 1 message, then send' })).toBeVisible();
   await box.fill('replace this turn');
-  // The form has Tools in the menu of its foot.
+  // The form has the page in the menu of its foot.
   await page.getByRole('button', { name: 'More actions' }).click();
-  await page.getByRole('menuitem', { name: 'Tools' }).click();
-  await panel(page).getByRole('tab', { name: 'Usage', exact: true }).click();
-  const own = panel(page).getByRole('region', { name: 'Budget' });
+  await page.getByRole('menuitem', { name: 'Context and usage' }).click();
+  const own = usagePage(page).getByRole('region', { name: 'Budget' });
   await own.getByRole('button', { name: 'Change' }).click();
   await own.getByRole('textbox', { name: 'Stop after' }).fill('20');
   await own.getByRole('button', { name: 'Set budget' }).click();
   await expect(own).toContainText('stops at 20');
-  await closeTools(page);
+  await closePage(page);
   expect(sent).toHaveLength(2);
   await expect(form).toBeVisible();
   await expect(box).toHaveValue('replace this turn');
@@ -470,7 +448,7 @@ test('Set budget saves only the budget: a draft does not start and an open edit 
   expect(model.served().map((s) => s.fixture)).toEqual(['reply keep this turn']);
 });
 
-test('the Agent tab picks a Project custom agent between turns only, and lists the skills the agent loaded', async ({
+test('the page Agent and MCP servers picks a Project custom agent between turns only, and lists the skills the agent loaded', async ({
   page,
   uam,
   project,
@@ -508,30 +486,30 @@ test('the Agent tab picks a Project custom agent between turns only, and lists t
   const conv = conversation(page);
   const agentOf = async () => ((await uam.api('GET', `/api/sessions/${id}`)) as { agent?: string }).agent ?? '';
 
-  await openTools(page, 'Agent');
-  const agents = panel(page).getByRole('radiogroup', { name: 'Agent' });
+  await openSetup(page);
+  const agents = setupPage(page).getByRole('radiogroup', { name: 'Agent' });
   const reviewer = agents.getByRole('radio', { name: /^reviewer/ });
   await expect(agents.getByRole('radio', { name: 'Default' })).toBeChecked();
   await expect(reviewer).toHaveAccessibleName(/Reviews the fixture\./);
-  await expect(panel(page).getByRole('list', { name: 'Skills loaded' })).toHaveCount(0);
+  const loadedSkills = setupPage(page).getByRole('button', { name: /^Skills loaded/ });
+  await expect(loadedSkills).toHaveCount(0);
   await reviewer.click();
   await expect.poll(agentOf).toBe('reviewer');
   await expect(reviewer).toBeChecked();
-  await closeTools(page);
+  await closePage(page);
 
   // While a turn runs the choice is locked, with the reason.
   await send(page, 'hold the agent');
   const allow = page.getByRole('button', { name: 'Allow once' });
   await expect(allow).toBeVisible();
-  // A permission that waits has Tools in its menu.
+  // A permission that waits has the page in its menu.
   await page.getByRole('button', { name: 'More actions' }).click();
-  await page.getByRole('menuitem', { name: 'Tools' }).click();
-  await panel(page).getByRole('tab', { name: 'Agent', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Agent and MCP servers' }).click();
   await expect(reviewer).toBeChecked();
   await expect(reviewer).toBeDisabled();
   await expect(agents.getByRole('radio', { name: 'Default' })).toBeDisabled();
-  await expect(panel(page).getByText('The agent changes between turns.')).toBeVisible();
-  await closeTools(page);
+  await expect(setupPage(page).getByText('The agent changes between turns.')).toBeVisible();
+  await closePage(page);
   await allow.click();
   await expect(conv.getByText('Held turn done.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
@@ -545,14 +523,15 @@ test('the Agent tab picks a Project custom agent between turns only, and lists t
   await send(page, 'load the skill');
   await expect(conv.getByText('Skill loaded.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
-  await openTools(page, 'Agent');
-  const loaded = panel(page).getByRole('list', { name: 'Skills loaded' }).getByRole('listitem');
+  await openSetup(page);
+  await loadedSkills.click();
+  const loaded = setupPage(page).getByRole('list', { name: 'Skills loaded' }).getByRole('listitem');
   await expect(loaded).toHaveCount(1);
   await expect(loaded).toContainText('tidy-up');
   await expect(loaded).toContainText('Tidies the fixture.');
   await expect(reviewer).toBeChecked();
   await expect(reviewer).toBeEnabled();
-  await closeTools(page);
+  await closePage(page);
 });
 
 test('an output style added in Settings is offered to a new Thread, reaches the agent, and is fixed once the Thread starts', async ({
@@ -591,18 +570,17 @@ test('an output style added in Settings is offered to a new Thread, reaches the 
     );
 
     // Started, the Thread shows the style it began with and offers no change.
-    await openTools(page, 'Style');
-    await expect(captain).toBeChecked();
-    await expect(captain).toBeDisabled();
-    for (const radio of await styles.getByRole('radio').all()) await expect(radio).toBeDisabled();
-    await expect(panel(page).getByText('Fixed when the thread started.')).toBeVisible();
-    await closeTools(page);
+    const setup = await openSetup(page);
+    await expect(setup.locator('dl > *').filter({ hasText: 'Style of the answers' })).toContainText('Captain');
+    await expect(styles).toHaveCount(0);
+    await expect(setup.getByText('The style stays as it was when the thread started.')).toBeVisible();
+    await closePage(page);
   } finally {
     await uam.api('PATCH', '/api/settings', { output_styles: [] });
   }
 });
 
-test('revoking a Thread folder in Tools closes the conversation but not Tools, which shows the revoke notice', async ({
+test('revoking a Thread folder closes the conversation but not its page, which shows the notice', async ({
   page,
   uam,
   project,
@@ -618,17 +596,18 @@ test('revoking a Thread folder in Tools closes the conversation but not Tools, w
     ((await uam.api('GET', '/api/sessions')) as { id: string; open: boolean }[]).find((s) => s.id === id)?.open;
   expect(await isOpen()).toBe(true);
 
-  await openTools(page, 'Folders');
-  const folders = panel(page).getByRole('tabpanel', { name: 'Folders' });
+  const folders = await openSetup(page);
+  await folders.getByRole('button', { name: 'Folders', exact: true }).click();
   await folders.getByRole('textbox', { name: 'Additional folder' }).fill(extra);
   await folders.getByRole('button', { name: 'Allow for this thread' }).click();
   await expect(folders.getByText('Folder access saved.')).toBeVisible();
   await folders.getByRole('button', { name: `Revoke thread access to ${extra}` }).click();
-  // The revoke closes the conversation. Tools stays open with the notice, and its tabs follow the closed Thread.
+  // The revoke closes the conversation. The page stays with the notice, and its other parts follow the closed Thread.
   await expect.poll(isOpen).toBe(false);
   await expect(folders.getByText('Grant removed. Other grants and Copilot permissions still apply.')).toBeVisible();
   await expect(folders.getByRole('button', { name: /^Revoke thread access/ })).toHaveCount(0);
-  await panel(page).getByRole('tab', { name: 'Context', exact: true }).click();
-  await expect(panel(page).getByText('Context breakdown is unavailable for a closed thread.')).toBeVisible();
-  await closeTools(page);
+  await expect(folders.getByRole('button', { name: 'Close conversation…' })).toHaveCount(0);
+  await closePage(page);
+  await openUsage(page);
+  await expect(usagePage(page).getByText('The parts are not available for a closed conversation.')).toBeVisible();
 });

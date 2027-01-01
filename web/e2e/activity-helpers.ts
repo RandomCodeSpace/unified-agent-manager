@@ -96,10 +96,38 @@ export const agentsSection = (page: Page) => workSection(page, 'Agents');
 export const threadsSection = (page: Page) => workSection(page, 'Threads');
 export const commandsSection = (page: Page) => workSection(page, 'Commands');
 
+/** The head of the section Agents or Commands, which opens its page; `count` is what it says, such as "1 running". */
+export const agentsHead = (page: Page, count = '\\d.*') =>
+  agentsSection(page).getByRole('button', { name: new RegExp(`^Agents ${count} ?\\. Show every agent$`) });
+export const commandsHead = (page: Page, count = '\\d.*') =>
+  commandsSection(page).getByRole('button', { name: new RegExp(`^Commands ${count} ?\\. Show every command$`) });
+
+/** The page Agents of the work column. */
+export const agentsPage = (page: Page) =>
+  page.getByRole('region', { name: 'Agents', exact: true }).and(page.locator('.nd-pane-page'));
+
 /** A subagent's row in the Agents section; `status` is a word or a pattern ("running", /^(finished|stopped)$/). */
 export const agentRow = (page: Page, name: string, status: string | RegExp = /\w+/) =>
   agentsSection(page).getByRole('button', {
     name: new RegExp(
-      `^${name} ?(?: .*)?, ${typeof status === 'string' ? status : `(?:${status.source.replace(/^\^|\$$/g, '')})`}\\. Show it$`,
+      `^${name} ?(?: .*)?, ${typeof status === 'string' ? status : `(?:${status.source.replace(/^\^|\$$/g, '')})`}$`,
     ),
   });
+
+/** Opens a subagent in its row, and from there its conversation in the middle. */
+export async function openAgent(page: Page, name: string, status?: string | RegExp) {
+  const row = agentRow(page, name, status);
+  // One that was opened before is open still.
+  if ((await row.getAttribute('aria-expanded')) !== 'true') await row.click();
+  await agentsSection(page).getByRole('button', { name: 'Open the conversation' }).click();
+}
+
+/** A background command's row in the section Commands. */
+export const commandRow = (page: Page, name: string, status = 'running') =>
+  commandsSection(page).getByRole('button', { name: new RegExp(`^${name} .*background command, (?:${status})$`) });
+
+/** Opens a background command in its row, and its output in Terminal. */
+export async function openOutput(page: Page, name: string) {
+  await commandRow(page, name).click();
+  await commandsSection(page).getByRole('button', { name: 'Show the output' }).click();
+}

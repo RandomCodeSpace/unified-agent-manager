@@ -157,12 +157,21 @@ type ThreadRowsProps = Readonly<
 >;
 
 /** A list of Threads with what a person can do with each. `onOpen`: in place of opening the Thread. */
-export function ThreadRows({ projectOf, customModels, control, onButton, question, place, ...list }: ThreadRowsProps) {
+export function ThreadRows({
+  projectOf,
+  customModels,
+  control,
+  onButton,
+  question,
+  place,
+  wide,
+  ...list
+}: ThreadRowsProps) {
   const own = useRef<RowsControl>(null);
   const view = useRef<HTMLDivElement>(null);
   useRowList(control ?? own, view, place);
   const press = useThreadPress(control ?? own, projectOf, customModels, onButton);
-  const given = { ...press, ...list, control: control ?? own, ref: view };
+  const given = { ...press, ...list, wide, control: control ?? own, ref: view };
   return (
     <Translation words={WORDS}>
       {question ? <Rows cards {...given} {...question} /> : <Rows cards {...given} />}

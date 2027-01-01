@@ -13,7 +13,7 @@ import {
   toolResult,
   request,
 } from './harness';
-import { agentRow, delegate, script, subagentAsked } from './activity-helpers';
+import { agentRow, delegate, openAgent, script, subagentAsked } from './activity-helpers';
 import { lines } from './transcript-helpers';
 
 test("a request out of view stays in the waiting line: scrolled away, in a subagent's view and on a phone; Show brings it back", async ({
@@ -79,7 +79,7 @@ test("a request out of view stays in the waiting line: scrolled away, in a subag
   // While a subagent has the pane, the request is a line above the message field, which says who asked.
   const writer = agentRow(page, 'Run writer', 'running');
   await expect(writer).toHaveAccessibleName(/ Needs permission/);
-  await writer.click();
+  await openAgent(page, 'Run writer', 'running');
   await expect(page.getByRole('navigation', { name: 'Trail' })).toBeVisible();
   await expect(line).toContainText('1 request');
   await expect(line).toContainText('subagent Run writer');

@@ -1,3 +1,4 @@
+import { Code } from '@nodaic/ui';
 import { Suspense, useEffect, useId, useState } from 'react';
 import { describeError } from '../api';
 import { useApi } from '../ApiContext';
@@ -116,7 +117,9 @@ function FolderGrants({ id, pending }: AccessProps) {
           <div key={String(all) + path} className="flex items-center gap-2">
             <div className="min-w-0 flex-1">
               <p className="text-caption text-muted">{all ? 'Project' : 'Thread'}</p>
-              <code className="whitespace-pre-wrap [overflow-wrap:anywhere]">{path}</code>
+              <Code plain className="whitespace-pre-wrap">
+                {path}
+              </Code>
             </div>
             <Button
               variant="secondary"

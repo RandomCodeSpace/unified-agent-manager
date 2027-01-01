@@ -1,17 +1,15 @@
-import { ConfirmDialog, Count, Dot, Link, Row, type RowProps, StateIcon, Tag, type Tone } from '@nodaic/ui';
+import { ConfirmDialog, Count, Dot, Link, StateIcon, type Tone } from '@nodaic/ui';
 import { useApi } from '../ApiContext';
 import { awaitsUser, isSubagentCall, subagentSummary, duration, formatMs, toolLabel } from '../lib/transcript';
-import { Check, ChevronRight, CornerDownRight, Diamond, Layers, Minus, Terminal, Workflow, X } from 'lucide-react';
+import { ChevronRight, Workflow } from 'lucide-react';
 import {
   createContext,
-  memo,
   useContext,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
   useSyncExternalStore,
-  type CSSProperties,
   type ReactNode,
 } from 'react';
 import {
@@ -19,7 +17,6 @@ import {
   describeError,
   modelName,
   type Fusion,
-  type FusionPhase,
   type Interaction,
   type Item,
   type OutlineItem,
@@ -27,14 +24,12 @@ import {
   type Subagent,
   type SubagentStatus,
 } from '../api';
-import { fusionRoute, fusionStep, phaseCaption, phaseStatus } from '../lib/fusion';
+import { fusionRoute } from '../lib/fusion';
 import { cn } from '../lib/cn';
 import { isRealUserTurn } from '../lib/turnState';
 import { formatCount } from '../lib/cost';
 import {
-  RUNS_KEPT,
   backgroundCommands,
-  commandRunning,
   countParts,
   countSubagents,
   type BackgroundCommand,
@@ -53,14 +48,11 @@ import {
 } from '../lib/subagents';
 import type { AgentTranscript } from '../state';
 import { ModelIcon } from './ModelIcon';
-import { Num, WordGap, WorkingMark, clockTime, useApp, useMedia, useSecond } from './common';
-import { SubagentRetry } from './StatusLine';
+import { clockTime, useApp, useSecond } from './common';
 import { Button } from './ui/button';
 import { useConfirm } from './ui/confirm';
-import { PHONE } from '../lib/phone';
-import { shellOutput, type CommandOutput } from '../lib/commandOutput';
-import type { RowKind } from './subagents/listRows';
-import { ToolText, uamText } from './ui/uam';
+import { type CommandOutput } from '../lib/commandOutput';
+import type { WorkPage } from '../lib/workPages';
 
 /** A stop request for one subagent; the provider's SSE still owns its terminal status. */
 export interface StopState {
@@ -105,20 +97,7 @@ export const clock = (iso?: string) => {
   return at && !Number.isNaN(at.getTime()) ? clockTime(at) : '';
 };
 
-/**
- * Where the agents sheet opens (DESIGN.md subagent sheet): the list, filtered to one reply's
- * subagents with `reply` (its message's id, "start" before any), or to one `kind` of row. A subagent
- * opens in the Conversation pane instead (`show`).
- */
-export type SheetTo = { reply?: string; kind?: RowKind };
-
-/** The last request to open the agents sheet (`to`) or close it (null); `n` counts them, so asking twice still opens it. */
-export interface SheetRequest {
-  to: SheetTo | null;
-  n: number;
-}
-
-/** A run picked in the subagent's Tools: its transcript shows the run's first item. `n` counts the picks. */
+/** A run picked in the row of its subagent: its transcript shows the run's first item. `n` counts the picks. */
 export interface Seek {
   agent: string;
   time: string;
@@ -165,31 +144,29 @@ interface ScopeData {
   /** Every background command the provider reports, for the list. */
   background: readonly BackgroundCommand[];
   stops: Record<string, StopState>;
-  sheet: SheetRequest | null;
-  /** A stop waits for its confirmation: a press there is not a press away from the sheet. */
-  confirming: boolean;
+  /** The subagent in the place of the conversation, while the work is beside it. */
+  shown?: string;
   /** The last run picked to scroll its subagent's transcript to. */
   seek: Seek | null;
 }
 
 /** Stable for the life of the scope, so rows never render for a new callback. */
 interface ScopeActions {
-  /** Scroll to the row of the subagent a call spawned (else the chip holding it); the sheet makes way. */
+  /** Scroll to the row of the subagent a call spawned (else the chip holding it). */
   locate: (toolCallId: string) => void;
-  /** Scroll to the reply a user message started and flash its turn line; the sheet makes way. */
+  /** Scroll to the reply a user message started and flash its turn line. */
   jumpToReply: (key: string) => void;
   /** Asks to confirm, then stops. */
   stop: (s: Subagent) => void;
-  /** Opens the agents sheet on the list. */
-  open: (to: SheetTo) => void;
-  /** Shows a subagent in the Conversation pane, in the Thread's place; the sheet makes way. */
+  /** Opens a page of the work column. */
+  /** `from`: what gets the focus back, if it is not what has the focus now. */
+  open: (page: WorkPage, from?: HTMLElement | null) => void;
+  /** Shows a subagent in the Conversation pane, in the Thread's place. */
   show: (agentId: string) => void;
   /** Scrolls the open subagent's transcript to a run's first item. */
   seek: (run: Omit<Seek, 'n'>) => void;
   /** Opens a background command's output in the command output panel. */
   output: (output: CommandOutput) => void;
-  /** Shows the todos a turn left, by its timing's id, in the work column. */
-  todos: (turn: string) => void;
 }
 
 class ScopeStore {
@@ -243,12 +220,6 @@ export function useFusionRoute(): { text: string; hint?: string } | undefined {
 
 /** The replies of the Task and the subagents each spawned (lib/subagents `replyIndex`); undefined outside a Task. */
 export const useSubagentReplies = () => useScope((d) => d.replies);
-/** The last request to open or close the agents sheet; undefined outside a Thread. */
-export const useSheetRequest = () => useScope((d) => d.sheet);
-/** A stop confirmation is open over the sheet. */
-export const useStopConfirming = () => useScope((d) => d.confirming) ?? false;
-
-export const NO_COMMANDS: readonly BackgroundCommand[] = [];
 
 /**
  * Says once, politely, that a subagent the turn waits on failed; the column that shows it can be closed. The count
@@ -276,37 +247,37 @@ function FailuresSaid({ subagents, busy }: Readonly<{ subagents: readonly Subage
 }
 
 /**
- * The Task's subagents for everything that draws them (the reply chips, the work column, the agents
- * sheet): the session, the transcripts held, the requests to open the sheet, stop requests and their
- * one confirmation, and `locate`.
+ * The Task's subagents for everything that draws them (the reply chips, the work column and its pages): the session, the
+ * transcripts held, stop requests and their one confirmation, and `locate`.
  */
 export function SubagentScope({
   session,
   agents,
   agentSteps,
   snapshotSeq,
+  shown,
   onLocate,
   onJumpToReply,
   onShow,
   onOutput,
-  onTodos,
+  onOpen,
   children,
 }: Readonly<{
   session: SessionDetail;
   agents: Record<string, AgentTranscript>;
   agentSteps: Record<string, Item>;
   snapshotSeq: number;
+  shown?: string;
   onLocate: (toolCallId: string) => void;
   onJumpToReply: (key: string) => void;
   onShow: (agentId: string) => void;
   onOutput?: (output: CommandOutput) => void;
-  onTodos?: (turn: string) => void;
+  onOpen?: ScopeActions['open'];
   children: ReactNode;
 }>) {
   const [stops, stopNow] = useStops(session.id, session.subagents);
   // Stopping a subagent ends its work for good, so it is confirmed first (DESIGN.md Confirmations).
   const stopConfirm = useConfirm<Subagent>();
-  const [sheet, setSheet] = useState<SheetRequest | null>(null);
   const [seek, setSeek] = useState<Seek | null>(null);
   // The items and the index change with every streamed token; what is read from them (the user
   // messages and the `task` calls) only with a message or a call, so those lists are kept until then.
@@ -337,7 +308,6 @@ export function SubagentScope({
   const follow = useMemo(() => followUps(replies), [replies]);
   const fusion = session.turn_activity?.fusion;
   const background = useMemo(() => backgroundCommands(session.background_tasks), [session.background_tasks]);
-  const confirming = stopConfirm.target !== null;
   const data = useMemo<ScopeData>(
     () => ({
       task,
@@ -354,8 +324,7 @@ export function SubagentScope({
       fusion,
       background,
       stops,
-      sheet,
-      confirming,
+      shown,
       seek,
     }),
     [
@@ -373,43 +342,27 @@ export function SubagentScope({
       fusion,
       background,
       stops,
-      sheet,
-      confirming,
+      shown,
       seek,
     ],
   );
   const [store] = useState(() => new ScopeStore(data));
   useLayoutEffect(() => store.set(data), [store, data]);
-  const handlers = useRef({ onLocate, onJumpToReply, onShow, onOutput, onTodos, ask: stopConfirm.ask });
+  const handlers = useRef({ onLocate, onJumpToReply, onShow, onOutput, onOpen, ask: stopConfirm.ask });
   useLayoutEffect(() => {
-    handlers.current = { onLocate, onJumpToReply, onShow, onOutput, onTodos, ask: stopConfirm.ask };
+    handlers.current = { onLocate, onJumpToReply, onShow, onOutput, onOpen, ask: stopConfirm.ask };
   });
   const [value] = useState(() => {
-    const request = (to: SheetTo | null) => setSheet((r) => ({ to, n: (r?.n ?? 0) + 1 }));
     return {
       store,
       actions: {
-        // What it lands on is in the conversation: the sheet makes way.
-        locate: (to: string) => {
-          request(null);
-          handlers.current.onLocate(to);
-        },
-        jumpToReply: (key: string) => {
-          request(null);
-          handlers.current.onJumpToReply(key);
-        },
+        locate: (to: string) => handlers.current.onLocate(to),
+        jumpToReply: (key: string) => handlers.current.onJumpToReply(key),
         stop: (s: Subagent) => handlers.current.ask(s),
-        open: request,
-        show: (agentId: string) => {
-          request(null);
-          handlers.current.onShow(agentId);
-        },
+        open: (...asked: Parameters<ScopeActions['open']>) => handlers.current.onOpen?.(...asked),
+        show: (agentId: string) => handlers.current.onShow(agentId),
         seek: (run: Omit<Seek, 'n'>) => setSeek((x) => ({ ...run, n: (x?.n ?? 0) + 1 })),
-        output: (output: CommandOutput) => {
-          request(null);
-          handlers.current.onOutput?.(output);
-        },
-        todos: (turn: string) => handlers.current.onTodos?.(turn),
+        output: (output: CommandOutput) => handlers.current.onOutput?.(output),
       } satisfies ScopeActions,
     };
   });
@@ -490,7 +443,7 @@ export function SubagentTag({
     </Link>
   );
 }
-export const PART_TONE: Record<CountPart['tone'], string> = {
+const PART_TONE: Record<CountPart['tone'], string> = {
   muted: 'text-muted',
   success: 'text-success',
   error: 'text-error',
@@ -553,20 +506,6 @@ export function SubagentMark({
   );
 }
 
-/** The state of a background command as a glyph: the mark of work while it runs, a check, a cross, a dash. */
-function CommandMark({ status }: Readonly<{ status: SubagentStatus }>) {
-  switch (status) {
-    case 'running':
-      return <WorkingMark />;
-    case 'completed':
-      return <Check aria-hidden="true" className="size-3.5 shrink-0 text-success" strokeWidth={2.5} />;
-    case 'failed':
-      return <X aria-hidden="true" className="size-3.5 shrink-0 text-error" strokeWidth={2.5} />;
-    default:
-      return <Minus aria-hidden="true" className="size-3.5 shrink-0 text-faint" strokeWidth={2.5} />;
-  }
-}
-
 /**
  * What a subagent is doing or reported (`subagentSummary`): its row's caption. A running one whose
  * request waits on the owner says so in the Thread's state words: "Needs permission: sql", "Needs answer".
@@ -615,8 +554,7 @@ export function Took({
 
 /**
  * A reply's subagents (DESIGN.md subagent chip): the `Workflow` glyph, then "3 subagents · 1.2M tokens · 2 done · 1 failed", and "2 of 3 loaded" while some of
- * the reply's calls have no subagent here yet. It opens the agents sheet on their list, filtered
- * to the reply (`reply`; the whole list without one).
+ * the reply's calls have no subagent here yet. It opens the page Agents at them (`reply`; at its start without one).
  */
 export function SubagentChip({
   subagents,
@@ -640,11 +578,10 @@ export function SubagentChip({
       data-subagent-items={JSON.stringify(
         subagents.flatMap((s) => (s.parent_tool_call_id ? [s.parent_tool_call_id] : [])),
       )}
-      aria-haspopup="dialog"
       title={[lead, partial, ...countParts(c).map((p) => p.text)].filter(Boolean).join(' · ')}
       className="-mx-1.5 flex min-w-0 max-w-full justify-start"
       tone="neutral"
-      onClick={() => actions?.open({ reply })}
+      onClick={() => actions?.open({ kind: 'agents', message: reply })}
     >
       <Workflow aria-hidden="true" className="size-3.5 shrink-0 text-muted" />
       <span className="min-w-0 truncate tabular-nums">
@@ -666,324 +603,8 @@ export function SubagentChip({
   );
 }
 
-/** A name for comparing a subagent's own name with its Utility name: lower case, with runs of spaces, hyphens and underscores as one space. */
-const sameName = (name: string) =>
-  name
-    .trim()
-    .toLowerCase()
-    .replaceAll(/[\s_-]+/g, ' ');
-
-/** A note under a subagent row (a failed stop, a retry) starts where its name does, 18px more a level (`--depth`). */
-const UNDER_NAME = 'pl-[calc(var(--spacing)*(8.5+var(--depth)*4.5))]';
-
-/** What a row of the agents sheet says: its words beside its name, which keeps its room; on a phone on a second line. */
-function rowLines(phone: boolean, name: ReactNode, words: ReactNode) {
-  if (phone) return { children: name, detail: words || undefined };
-  return {
-    children: (
-      <span className="flex min-w-0 items-baseline gap-2">
-        {/* The name has its room first; the words take the rest, and never less than a third. */}
-        {/* `relative`: the hidden words after a cut name stay inside it. */}
-        <span className={cn('relative min-w-0 truncate', !words && 'flex-1')}>{name}</span>{' '}
-        {words && <span className="min-w-1/3 flex-1 basis-0 truncate text-caption">{words}</span>}
-      </span>
-    ),
-  };
-}
-
-/** A sheet row's marks: the sign of its indent, its state in one column, then what tells the row apart (its place, or its kind). */
-function RowMarks({
-  status,
-  model,
-  waits,
-  mark = status && <SubagentMark status={status} model={model} waits={waits} />,
-  lead,
-  children,
-}: Readonly<{
-  status?: SubagentStatus;
-  model?: string;
-  waits?: boolean;
-  /** In place of a subagent's. */ mark?: ReactNode;
-  lead?: ReactNode;
-  children?: ReactNode;
-}>) {
-  return (
-    <span className="flex items-center gap-1.5">
-      {lead}
-      <span className="flex size-4 shrink-0 items-center justify-center">{mark}</span>
-      {children}
-    </span>
-  );
-}
-
-/**
- * One subagent (DESIGN.md subagent row) in the sheet's list: its state
- * glyph, its place in its reply (of two or more), name, caption (what it is doing now, the
- * first line of its result, or its error, in `error`), duration and tokens; on a phone the caption
- * takes a second line. One spawned by another is indented under it. A press opens its reader,
- * `open` while it shows.
- * Memoised: it renders again only when what it shows changes.
- */
-export const SubagentRow = memo(function SubagentRow({
-  subagent: s,
-  place,
-  depth = 0,
-  onOpen,
-  open = false,
-}: {
-  subagent: Subagent;
-  /** Its place in its reply, from 1. */
-  place?: number;
-  depth?: number;
-  onOpen: (s: Subagent, row: HTMLElement) => void;
-  open?: boolean;
-}) {
-  const stopError = useScope((d) => d.stops[s.id]?.error) ?? null;
-  const caption = useScope((d) => rowSummary(d.summaries, s, d.task.interactions)) ?? '';
-  const phone = useMedia(PHONE);
-  const name = subagentName(s);
-  const text = caption || (s.status === 'cancelled' ? 'Stopped' : '');
-  const runs = (s.runs?.length ?? 0) > 1 ? `${s.runs!.length}${s.runs!.length >= RUNS_KEPT ? '+' : ''} runs` : '';
-  // Its own name beside the Utility name, unless they say the same apart from case, spaces, hyphens and underscores.
-  const own = s.label && s.name && sameName(s.name) !== sameName(s.label) ? s.name : '';
-  return (
-    // `--depth` indents the row's notes as `level` indents the row.
-    <div data-subagent-row={s.id} className="flex flex-col" style={{ '--depth': depth } as CSSProperties}>
-      <Row
-        {...rowLines(
-          phone,
-          <>
-            {name}
-            <WordGap />
-            {own && (
-              <span translate="no" className="ml-1.5 font-mono text-caption text-muted">
-                {own}
-              </span>
-            )}
-            {s.background && (
-              <span title="In the background" className="ml-1.5 inline-flex align-middle text-muted">
-                <Layers aria-hidden="true" className="size-3" />
-                <span className="sr-only"> in the background</span>
-              </span>
-            )}
-          </>,
-          text && (
-            <span className={s.status === 'failed' ? 'text-error' : needsYou(text) ? 'text-warning' : 'text-muted'}>
-              {s.status === 'running' ? <ToolText text={text} running={text.startsWith('Running ')} /> : uamText(text)}
-            </span>
-          ),
-        )}
-        level={Math.min(depth, 8) as RowProps['level']}
-        data-subagent-toggle=""
-        data-index-row=""
-        opens="dialog"
-        expanded={open}
-        chosen={open}
-        mark={
-          <RowMarks
-            status={s.status}
-            model={s.model}
-            waits={needsYou(caption)}
-            lead={depth > 0 && <CornerDownRight aria-hidden="true" className="size-3 shrink-0 text-faint" />}
-          >
-            {!!place && <PlaceMark place={place} />}
-          </RowMarks>
-        }
-        end={
-          <>
-            {runs && <Tag title={runs}>{runs}</Tag>} <Took subagent={s} className="w-14 text-right" />{' '}
-            <span className="w-12 shrink-0 text-right">
-              {s.tokens ? (
-                <>
-                  <Num value={s.tokens} />
-                  <span className="sr-only"> tokens</span>
-                </>
-              ) : (
-                ''
-              )}
-            </span>
-            <span className="sr-only">, {STATUS_WORD[s.status]}</span>
-          </>
-        }
-        onClick={(e) => onOpen(s, e.currentTarget)}
-      />
-      {stopError && (
-        <p role="alert" className={cn('pr-2 pb-1 text-caption text-error', UNDER_NAME)}>
-          Could not stop it: {stopError}
-        </p>
-      )}
-      {s.status === 'running' && s.retry && <SubagentRetry retry={s.retry} className={UNDER_NAME} />}
-    </div>
-  );
-});
-
-/**
- * A later reply's pointer to a subagent an earlier one spawned that ran again in it (DESIGN.md
- * subagent reference row): "↪ Follow-up to ‹name› · from turn 1", the run's state while it runs
- * and the run's own time. The subagent stays in its first reply; a press shows its row there (`onShow`).
- */
-export function FollowUpRow({ f, onShow }: Readonly<{ f: FollowUp; onShow: (f: FollowUp) => void }>) {
-  const name = subagentName(f.subagent);
-  const from = f.turn ? `from turn ${f.turn}` : '';
-  return (
-    <Row
-      look="quiet"
-      data-index-row=""
-      mark={
-        <RowMarks status={f.run.status === 'running' ? 'running' : undefined} model={f.subagent.model}>
-          <span aria-hidden="true">↪</span>
-        </RowMarks>
-      }
-      end={
-        <>
-          <Took subagent={f.run} className="w-14 text-right" />
-          <span aria-hidden="true" className="w-12 shrink-0" />
-          <span className="sr-only">, {STATUS_WORD[f.run.status]}. Show where it started</span>
-        </>
-      }
-      onClick={() => onShow(f)}
-    >
-      <span className="flex min-w-0 items-center gap-1.5 text-caption">
-        <span className="shrink-0">Follow-up to</span>{' '}
-        <SubagentTag id={f.subagent.id} name={name} still className="font-medium text-accent" />{' '}
-        {from && <span className="shrink-0 whitespace-nowrap">· {from}</span>}
-      </span>
-    </Row>
-  );
-}
-
-/**
- * A background command in the sheet's list, read like a subagent row: its
- * state glyph, the `Terminal` glyph in the identity dot's place, the command in mono and
- * "background", its description, and how long it ran; no tokens. A press opens its output in the
- * command output panel, unless the provider keeps none.
- */
-export function CommandRow({ command: c }: Readonly<{ command: BackgroundCommand }>) {
-  const actions = useActions();
-  const sessionId = useScope((d) => d.task.id);
-  const phone = useMedia(PHONE);
-  if (!actions || !sessionId) return null;
-  const status: SubagentStatus = commandRunning(c) ? 'running' : (c.status as SubagentStatus);
-  const word = STATUS_WORD[status] ?? c.status;
-  const row = {
-    ...rowLines(
-      phone,
-      <>
-        <code translate="no" className="font-mono text-caption">
-          {c.command}
-        </code>
-        <WordGap />
-        <span className="ml-1.5 text-caption text-muted">background</span>
-      </>,
-      c.description && (
-        <span className="text-muted" title={c.description}>
-          {c.description}
-        </span>
-      ),
-    ),
-    mark: (
-      <RowMarks mark={<CommandMark status={status} />}>
-        <Terminal aria-hidden="true" className="size-3 shrink-0 text-faint" />
-      </RowMarks>
-    ),
-  };
-  const took = (
-    <>
-      <Took subagent={{ status, started_at: c.started_at, ended_at: c.ended_at }} className="w-14 text-right" />
-      <span aria-hidden="true" className="w-12 shrink-0" />
-    </>
-  );
-  if (c.output_unreadable)
-    return (
-      <Row {...row} role="group" aria-label={`Background command ${c.description || c.command}, ${word}`} end={took} />
-    );
-  return (
-    <Row
-      {...row}
-      data-index-row=""
-      end={
-        <>
-          {took}
-          <span className="sr-only">, {word}. Show its output</span>
-        </>
-      }
-      onClick={() => actions.output(shellOutput(sessionId, c))}
-    />
-  );
-}
-
-/**
- * A Copilot Fusion phase in the sheet's list, read like a subagent row: its
- * state glyph, the `Diamond` glyph in the identity dot's place, the phase and its model and effort in
- * mono, what it does or its verdict, how long it ran and its tokens. A planned phase is faint, with no
- * glyph or time. It opens its reader.
- */
-export function FusionPhaseRow({
-  phase: p,
-  onOpen,
-  open = false,
-}: Readonly<{ phase: FusionPhase; onOpen: (row: HTMLElement) => void; open?: boolean }>) {
-  const provider = useScope((d) => d.task.provider) ?? '';
-  const { meta } = useApp();
-  const phone = useMedia(PHONE);
-  const mark = phaseStatus(p);
-  const caption = phaseCaption(p);
-  const model = [p.model ? modelName(meta, provider, p.model) : '', p.effort].filter(Boolean).join(' · ');
-  return (
-    <Row
-      {...rowLines(
-        phone,
-        <>
-          <span className="font-medium">{fusionStep(p.kind)}</span>
-          <WordGap />
-          {model && (
-            <span translate="no" className="ml-1.5 font-mono text-caption text-muted">
-              {model}
-            </span>
-          )}
-        </>,
-        <span className={p.status === 'failed' ? 'text-error' : 'text-muted'} title={caption}>
-          {caption}
-        </span>,
-      )}
-      look={mark ? undefined : 'quiet'}
-      data-index-row=""
-      opens="dialog"
-      expanded={open}
-      chosen={open}
-      mark={
-        <RowMarks mark={mark && <CommandMark status={mark} />}>
-          <Diamond aria-hidden="true" className="size-3 shrink-0 fill-current text-faint" />
-        </RowMarks>
-      }
-      end={
-        <>
-          {mark ? (
-            <Took
-              subagent={{ status: mark, started_at: p.started_at, ended_at: p.ended_at }}
-              className="w-14 text-right"
-            />
-          ) : (
-            <span className="w-14 shrink-0" />
-          )}{' '}
-          <span className="w-12 shrink-0 text-right">{p.tokens ? <Num value={p.tokens} /> : ''}</span>
-          <span className="sr-only">, Fusion step, {p.status}</span>
-        </>
-      }
-      onClick={(e) => onOpen(e.currentTarget)}
-    />
-  );
-}
-
 /** Whether two messages say the same once spacing is ignored. */
 export function sameText(a: string, b: string): boolean {
   const flat = (t: string) => t.replace(/\s+/g, ' ').trim();
   return flat(a) === flat(b);
-}
-
-/** The Thread's subagents for the status strip: the list, whether older ones wait in the record; undefined outside a Thread. */
-export function useSubagentIndex() {
-  const subagents = useScope((d) => d.subagents);
-  const before = useScope((d) => d.subagentsBefore);
-  return subagents ? { subagents, before } : undefined;
 }

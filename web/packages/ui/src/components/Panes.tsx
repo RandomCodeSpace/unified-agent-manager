@@ -1,4 +1,14 @@
-import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, type RefObject } from 'react';
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  type CSSProperties,
+  type ReactNode,
+  type RefObject,
+} from 'react';
 import { BEHIND, behind, leaveFocus } from '../lib/behind';
 import { cn } from '../lib/cn';
 import { BAR_BOX, BAR_ROW } from './common/status';
@@ -59,8 +69,16 @@ export function WorkspacePane({
   own = false,
   covered,
   className,
+  style,
   children,
-}: Readonly<{ stale: boolean; own?: boolean; covered: boolean; className?: string; children: React.ReactNode }>) {
+}: Readonly<{
+  stale: boolean;
+  own?: boolean;
+  covered: boolean;
+  className?: string;
+  style?: CSSProperties;
+  children: ReactNode;
+}>) {
   const pane = useRef<HTMLDivElement>(null);
   const reached = useRef(false);
   const inert = useRef<HTMLElement[]>([]);
@@ -82,6 +100,8 @@ export function WorkspacePane({
     if (!el) return;
     reached.current &&= stale;
     if (covered) leaveFocus(el);
+    // A panel over the page holds all else out of reach until its own part is: only then is this worth its price.
+    el.inert = covered && !!el.querySelector('[aria-modal="true"]');
     if (reached.current) reach();
     return () => {
       for (const part of inert.current.splice(0)) part.inert = false;
@@ -97,6 +117,7 @@ export function WorkspacePane({
     <div
       ref={pane}
       className={cn(className, BEHIND)}
+      style={style}
       {...behind(covered)}
       aria-busy={stale || undefined}
       data-stale={stale ? (own ? 'own' : 'left') : undefined}

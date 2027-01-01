@@ -1,6 +1,6 @@
 // The reader's place in each Thread: leaving one and coming back shows it where it was left, and at its end only if it was left there.
 import type { Page } from '@playwright/test';
-import { agentRow, agentsSection, delegate, script, subagentAsked } from './activity-helpers';
+import { agentsSection, delegate, openAgent, script, subagentAsked } from './activity-helpers';
 import { pickMode } from './composer-helpers';
 import {
   conversation,
@@ -137,7 +137,7 @@ test("a subagent's view comes back where it was left, after the Thread and after
   await expect(threadState(page, 'Finished')).toBeVisible();
   const open = async () => {
     await agentsSection(page).getByRole('button', { name: '1 finished' }).click();
-    await agentRow(page, 'Read', /^(finished|idle)$/).click();
+    await openAgent(page, 'Read', /^(finished|idle)$/);
   };
   const view = page.getByRole('region', { name: /^Transcript of / });
   const line = view.getByText(said(7, 30), { exact: true });
@@ -159,7 +159,7 @@ test("a subagent's view comes back where it was left, after the Thread and after
     .toBe(0);
   await page.goBack();
   await expect(view).toHaveCount(0);
-  await agentRow(page, 'Read', /^(finished|idle)$/).click();
+  await openAgent(page, 'Read', /^(finished|idle)$/);
   await expect.poll(at).toBe(place);
 
   const agent = new URL(page.url()).hash;

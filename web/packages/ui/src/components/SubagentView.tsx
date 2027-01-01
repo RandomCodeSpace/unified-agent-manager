@@ -211,10 +211,14 @@ export function SubagentView({ session, subagent: s }: Readonly<{ session: Sessi
   const parent = useScope((d) => d.summaries.calls.get(s.parent_tool_call_id ?? ''));
   const seek = useScope((d) => (d.seek?.agent === s.id ? d.seek : null));
   const root = useRef<HTMLDivElement>(null);
-  // The row that opened it is under the view now: the transcript takes the focus, so the keys scroll it at once.
+  const came = useRef(false);
+  // The transcript takes the focus as the view comes, so the keys scroll it at once. The next agent from the page beside
+  // it leaves the focus there.
   useLayoutEffect(() => {
+    const stays = came.current && !!document.activeElement?.closest('.nd-pane-page');
+    came.current = true;
     // No ring: the reader did not move there by keyboard.
-    if (!root.current?.contains(document.activeElement))
+    if (!stays && !root.current?.contains(document.activeElement))
       root.current?.querySelector<HTMLElement>('section')?.focus({ preventScroll: true, focusVisible: false });
   }, [s.id]);
   if (!task) return null;

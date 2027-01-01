@@ -5,10 +5,7 @@
 import type { Todo, TodoCounts, TodoHistory, TodoStatus, TodoView, TurnTiming, TurnTodos } from '../api';
 import { followUp } from './transcript/activity.ts';
 
-/** The meter draws one segment per row, up to this many rows; past them the words say it alone. */
-export const METER_ROWS = 12;
-
-/** The stages in the order every surface gives them: the readers' sections, and the counts on the line and a reply's foot. */
+/** The stages in the order every surface gives them: the counts of the page, and those on the line and a reply's foot. */
 const STAGES: readonly TodoStatus[] = ['in_progress', 'blocked', 'pending', 'done'];
 
 const WORD: Record<TodoStatus, string> = {
@@ -18,7 +15,7 @@ const WORD: Record<TodoStatus, string> = {
   done: 'Done',
 };
 
-/** A stage's name: its reader section, and a row's state as words for those who cannot see its glyph. */
+/** A stage's name: a row's state as words for those who cannot see its glyph. */
 export const todoWord = (status: TodoStatus) => WORD[status];
 
 /** One open stage and its rows. */
@@ -46,11 +43,11 @@ export function todoTally(counts: TodoCounts): TodoTally {
   return { done, total, stages, open: Math.max(0, open - in_progress - pending) };
 }
 
-/** "2 of 7 done, 1 in progress, 1 blocked, 3 to do"; an unsplit count reads as `openWords` ("left open"). */
-export function tallyWords(tally: TodoTally, openWords = 'open'): string {
+/** "2 of 7 done, 1 in progress, 1 blocked, 3 to do"; a count that was not split reads "open". */
+export function tallyWords(tally: TodoTally): string {
   const rest = [
     ...tally.stages.map((s) => `${s.n} ${WORD[s.status].toLowerCase()}`),
-    tally.open ? `${tally.open} ${openWords}` : '',
+    tally.open ? `${tally.open} open` : '',
   ].filter(Boolean);
   return [`${tally.done} of ${tally.total} done`, ...rest].join(', ');
 }
@@ -80,43 +77,11 @@ export function todoCue(view: TodoView, since?: string): TodoCue | undefined {
   return { key: `done ${view.counts.done ?? 0}`, words: tallyWords(todoTally(view.counts)) };
 }
 
-export interface TodoSection {
-  status: TodoStatus;
-  label: string;
-  todos: Todo[];
-}
-
-/** A reader's sections in the stages' order, empty ones left out, each in the order given; `now`, the row the work is at, first among those in progress. */
-function stageSections(todos: readonly Todo[], now?: string): TodoSection[] {
-  return STAGES.map((status) => {
-    const rows = todos.filter((t) => t.status === status);
-    const first = rows.findIndex((t) => t.id === now);
-    if (first > 0) rows.unshift(...rows.splice(first, 1));
-    return { status, label: WORD[status], todos: rows };
-  }).filter((s) => s.todos.length > 0);
-}
-
-/** Rows newest first: by their last status change, then those uam never saw change from the end of the list (the provider adds rows there). */
-function newestFirst(todos: readonly Todo[]): Todo[] {
-  const when = (t: Todo) => (t.changed_at ? Date.parse(t.changed_at) : -Infinity);
-  return todos
-    .map((t, i) => ({ t, i }))
-    .sort((a, b) => when(b.t) - when(a.t) || b.i - a.i)
-    .map(({ t }) => t);
-}
-
-/** A Done section shows its newest this many rows until "Show all". */
-export const DONE_ROWS = 8;
-
-/** The live reader's sections: In progress (the Now row first), Blocked, To do and Done, each newest first. */
-export const todoSections = (view: TodoView) => stageSections(newestFirst(view.todos), view.now);
-
-/** A row of the history reader's ledger: its latest state, when its status last changed (`at`) and in which turn (`turn`, 1-based among the Thread's timings; none for the running turn's change), the turn whose record first held it (`added`, the same way), and whether the agents removed it from the live list. */
+/** A row of the page Todos: its latest state, when its status last changed (`at`) and in which turn (`turn`, 1-based among the Thread's timings; none for the running turn's change), and whether the agents removed it from the live list. */
 export interface LedgerRow {
   todo: Todo & { agent?: string };
   at?: string;
   turn?: number;
-  added?: number;
   removed: boolean;
 }
 
@@ -126,7 +91,7 @@ export interface LedgerRow {
  * and `turn` from the record that last changed its status or first saw it; then the live list,
  * the newest state, whose rows no record holds stamp without a turn (the running turn has no
  * record yet). `removed`: the live list is known, whole, and the row is not in it. Rows come in the
- * live list's order, the one its rails follow, then the rows only the records hold.
+ * live list's order, then the rows only the records hold.
  */
 export function todoLedger(history: TodoHistory, timings: readonly TurnTiming[] = []): LedgerRow[] {
   const rows = new Map<string, LedgerRow>();
@@ -145,7 +110,6 @@ export function todoLedger(history: TodoHistory, timings: readonly TurnTiming[] 
         todo: { ...was?.todo, ...t, reopened },
         at,
         turn,
-        added: was ? was.added : turn,
         removed: false,
       });
   };
@@ -166,33 +130,6 @@ export function todoLedger(history: TodoHistory, timings: readonly TurnTiming[] 
     return [...rows.values()].sort((a, b) => (order.get(a.todo.id) ?? last) - (order.get(b.todo.id) ?? last));
   }
   return [...rows.values()];
-}
-
-const STAMP: Record<TodoStatus, string> = {
-  done: 'done',
-  in_progress: 'in progress',
-  blocked: 'blocked',
-  pending: 'added',
-};
-
-/** When a ledger row's stamp happened: a row to do was added when the provider says, else when uam first saw it so. */
-export const stampAt = (row: LedgerRow) => (row.todo.status === 'pending' && row.todo.created_at) || row.at;
-
-/** A ledger row's stamp: "done 13:58 · turn 2", "in progress since 14:03", "added 13:40 · turn 1"; `clock` is `at` as a clock time, "" without one. */
-export function ledgerStamp(row: LedgerRow, clock: string): string {
-  const state = STAMP[row.todo.status];
-  return [
-    clock ? `${state}${row.todo.status === 'in_progress' ? ' since' : ''} ${clock}` : state,
-    row.turn ? `turn ${row.turn}` : '',
-  ]
-    .filter(Boolean)
-    .join(' · ');
-}
-
-/** The ledger's sections in the stages' order, each newest change first (a change without a time, the running turn's, first). */
-export function ledgerSections(rows: readonly LedgerRow[]): TodoSection[] {
-  const when = (r: LedgerRow) => (r.at ? Date.parse(r.at) : Number.MAX_SAFE_INTEGER);
-  return stageSections([...rows].sort((a, b) => when(b) - when(a)).map((r) => r.todo));
 }
 
 /** The turn that added a row: its 1-based number among the Thread's timings (none without timings), its timing and the record uam kept for it. */
@@ -229,40 +166,26 @@ export function todoOrigins(history: TodoHistory, timings: readonly TurnTiming[]
   return (id) => first.get(id) ?? latest;
 }
 
-/** One turn's section of a reader: the rows it added, in the order given, its tallies, and `folded` when all are done. */
+/** One turn's part of the page: the rows it added, in the order given. */
 export interface TurnSection extends TurnOrigin {
-  todos: Todo[];
-  done: number;
-  open: number;
-  blocked: number;
-  folded: boolean;
+  rows: LedgerRow[];
 }
 
 /** `rows` grouped by the turn that added each (`origin`), newest turn first, each keeping the rows' order. */
-export function turnSections(rows: readonly Todo[], origin: (id: string) => TurnOrigin): TurnSection[] {
+export function turnSections(rows: readonly LedgerRow[], origin: (id: string) => TurnOrigin): TurnSection[] {
   const sections = new Map<string, TurnSection>();
-  for (const t of rows) {
-    const o = origin(t.id);
-    const s = sections.get(o.key) ?? { ...o, todos: [], done: 0, open: 0, blocked: 0, folded: false };
-    s.todos.push(t);
-    if (t.status === 'done') s.done++;
-    else if (t.status === 'blocked') s.blocked++;
-    else s.open++;
+  for (const row of rows) {
+    const o = origin(row.todo.id);
+    const s = sections.get(o.key) ?? { ...o, rows: [] };
+    s.rows.push(row);
     sections.set(o.key, s);
   }
-  for (const s of sections.values()) s.folded = s.done === s.todos.length;
   // A record whose timing is no longer held is older than every held turn; rows with no timing at all are the newest.
   const rank = (s: TurnSection) => s.turn ?? (s.record ? 0 : Infinity);
   return [...sections.values()].sort((a, b) => rank(b) - rank(a));
 }
 
-/** A turn section's tally: "1 done · 2 open · 1 blocked", stages with rows only. */
-export const turnTally = (s: Pick<TurnSection, 'done' | 'open' | 'blocked'>) =>
-  [s.done ? `${s.done} done` : '', s.open ? `${s.open} open` : '', s.blocked ? `${s.blocked} blocked` : '']
-    .filter(Boolean)
-    .join(' · ');
-
-/** The timings of the turns that changed the todo list, in order: the count the strip and both readers show. */
+/** The timings of the turns that changed the todo list, in order. */
 export const changedTurns = (timings?: readonly TurnTiming[]) => (timings ?? []).filter((t) => t.todo?.total);
 
 /** A turn of the conversation that changed the todo list: its prompt's timing, and `kept`, the timing uam kept its list with. */
@@ -287,39 +210,17 @@ export function todoTurns(timings: readonly TurnTiming[] = []): TodoTurn[] {
   return turns;
 }
 
-/** What uam kept of the list a turn left: its rows, open work first, and how many more there were. */
-export interface TurnList {
-  todos: TurnTodos['todos'];
-  omitted: number;
-  /** The rows are those the turn added or changed, and the list may have held others. */
-  partial: boolean;
-}
-
-/**
- * The list `turn` left, from the kept records; undefined without its record. uam keeps only the rows a turn added or
- * changed, so one that was there before the turn (an earlier record holds it, or it says when it came) and is not among
- * them was left as it was. It may also have been removed by then, which no record says: the list then counts as partial.
- */
-export function turnList({ timing, kept }: TodoTurn, history: TodoHistory): TurnList | undefined {
-  const record = history.turns.find((r) => r.timing_id === kept.id);
-  if (!record) return undefined;
-  const start = Date.parse(timing.started_at);
-  const own = new Set(record.todos.map((t) => t.id));
-  const left = (t: Todo, earlier = false) =>
-    !own.has(t.id) && (earlier || Date.parse(t.created_at ?? t.changed_at ?? '') < start);
-  return {
-    todos: record.todos,
-    omitted: record.counts.omitted ?? 0,
-    partial:
-      history.turns.some((r) => r.todos.some((t) => left(t, Date.parse(r.ended_at) <= start))) ||
-      !!history.live?.todos.some((t) => left(t)),
-  };
-}
-
 /** The first line of a prompt, or undefined for none. */
 export const firstLine = (text?: string) => text?.trim().split('\n', 1)[0].trim() || undefined;
 
-/** One step of a row's history: what happened ("added", "in progress", "blocked", "done", "reopened", "to do") and when, as far as the records say. */
+const STEP: Record<TodoStatus, string> = {
+  done: 'done',
+  in_progress: 'in progress',
+  blocked: 'waits',
+  pending: 'added',
+};
+
+/** One step of a row's history: what happened ("added", "in progress", "waits", "done", "opened again", "to do") and when, as far as the records say. */
 export interface RowStep {
   word: string;
   at?: string;
@@ -341,7 +242,13 @@ export function todoDetail(todo: Todo, rows: readonly Todo[], history?: TodoHist
   const take = (t: Todo | undefined, at?: string) => {
     if (!t || t.status === was) return;
     const word =
-      t.status === 'pending' ? (was === undefined ? 'added' : was === 'done' ? 'reopened' : 'to do') : STAMP[t.status];
+      t.status === 'pending'
+        ? was === undefined
+          ? 'added'
+          : was === 'done'
+            ? 'opened again'
+            : 'to do'
+        : STEP[t.status];
     // The provider's creation time, when it gives one, over the time uam first saw the row.
     steps.push({ word, at: (word === 'added' && (todo.created_at ?? t.created_at)) || at });
     was = t.status;
@@ -355,68 +262,12 @@ export function todoDetail(todo: Todo, rows: readonly Todo[], history?: TodoHist
   return { waits, unblocks, history: steps };
 }
 
-/** A dependency between two rows, by their IDs: `loop` when both wait on each other, `wait` when it holds a blocked row. */
-export interface TodoLink {
-  from: string;
-  to: string;
-  kind: 'loop' | 'wait' | 'link';
-}
-
-/** A list's dependencies: null when no row waits on another. `loops` counts the rings of rows waiting on each other. */
-export function todoLinks(todos: readonly Todo[]): { links: TodoLink[]; loops: number } | null {
-  const at = new Map(todos.map((t, i) => [t.id, i]));
-  const next: number[][] = todos.map(() => []);
-  const edges: { from: number; to: number }[] = [];
-  todos.forEach((t, to) => {
-    for (const id of t.depends_on ?? []) {
-      const from = at.get(id);
-      if (from === undefined || from === to) continue;
-      next[from].push(to);
-      edges.push({ from, to });
-    }
+/** "Added 9:45 AM, in progress 9:50 AM, waits since 10:00 AM": a step that still holds since its time. */
+export function stepsText(steps: readonly RowStep[], clock: (at: string) => string): string {
+  const said = steps.map(({ word, at }, i) => {
+    const holds = i === steps.length - 1 && (word === 'waits' || word === 'in progress');
+    return at ? `${word}${holds ? ' since' : ''} ${clock(at)}` : word;
   });
-  if (!edges.length) return null;
-  const ring = rings(next);
-  const sizes = new Map<number, number>();
-  for (const r of ring) sizes.set(r, (sizes.get(r) ?? 0) + 1);
-  const kindOf = ({ from, to }: { from: number; to: number }): TodoLink['kind'] => {
-    if (ring[from] === ring[to]) return 'loop';
-    return todos[to].status === 'blocked' && todos[from].status !== 'done' ? 'wait' : 'link';
-  };
-  return {
-    links: edges.map((e) => ({ from: todos[e.from].id, to: todos[e.to].id, kind: kindOf(e) })),
-    loops: [...sizes.values()].filter((n) => n > 1).length,
-  };
-}
-
-/** Each row's ring (Tarjan's strongly connected components) over `next`, the rows waiting on it: rows in one ring wait on each other. */
-function rings(next: readonly number[][]): number[] {
-  const index: number[] = [],
-    low: number[] = [],
-    ring: number[] = [],
-    stack: number[] = [],
-    on: boolean[] = [];
-  let n = 0,
-    rings = 0;
-  const visit = (v: number) => {
-    index[v] = low[v] = n++;
-    stack.push(v);
-    on[v] = true;
-    for (const w of next[v]) {
-      if (index[w] === undefined) {
-        visit(w);
-        low[v] = Math.min(low[v], low[w]);
-      } else if (on[w]) low[v] = Math.min(low[v], index[w]);
-    }
-    if (low[v] !== index[v]) return;
-    let w: number;
-    do {
-      w = stack.pop()!;
-      on[w] = false;
-      ring[w] = rings;
-    } while (w !== v);
-    rings++;
-  };
-  next.forEach((_, v) => index[v] === undefined && visit(v));
-  return ring;
+  const text = said.join(', ');
+  return text && text[0].toUpperCase() + text.slice(1);
 }

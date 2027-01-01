@@ -23,24 +23,26 @@ Part of [[guide/index]].
 Copilot's work costs AI credits. This page tells where you see the cost and how
 you limit it.
 
-- **To limit one Thread**, open **Tools → Usage** and set a [[#Budget]].
+- **To limit one Thread**, open **Context and usage** and set a [[#Budget]].
 - **To see what is left on your account**, look at the **Usage** button beside
   Settings.
-- **To see how full the conversation is**, open **Tools → Context**.
+- **To see how full the conversation is**, look at the ring below the message box.
 - **To limit UAM's own model calls**, see [[#Background AI]].
 
-The **Tools** panel opens from the ring below the message box, or from **…** there
-before Copilot reports the context.
+The page **Context and usage** opens in the
+[[guide/conversation#Pages of the work column|work column]], from the ring below the
+message box or from the last lines of the column. `/context` opens it too.
 
 ## Context usage
 
 The context is all that the model reads with each request: the conversation, the
 instructions and the tools. A large context costs more for each request.
 
-**Tools → Context** shows its size. **Compacts at** is the size at which Copilot
-makes it smaller. If a short conversation is already large, look at **MCP tool
-cost** and **Instruction files** there. Turn off servers that you do not need, or
-shorten your instructions. An empty meter means that Copilot reported nothing yet.
+**Context and usage** shows its size and its parts. **Compacts at** is the size at which
+Copilot makes it smaller. It is the mark in the bar. If a short conversation is already
+large, open **Context in detail** and then **MCP tools and instruction files**. Turn off
+servers that you do not need, or shorten your instructions. An empty bar means that
+Copilot reported nothing yet.
 
 ## Compacting
 
@@ -48,7 +50,7 @@ Compacting replaces the old part of the conversation with a summary. The next
 requests are smaller, but the agent can forget details. You can still read
 everything.
 
-- Run `/compact` to do it now.
+- Run `/compact` or press **Compact now** to do it now.
 - Copilot does it by itself at 80% of the context. **Settings → New threads**
   changes this value. Open Threads get it when they reopen.
 - After it, say important limits, file names and decisions again.
@@ -94,9 +96,8 @@ that matters: say the rule again.
 ## Usage and credits
 
 The **Usage** button at the bottom of the sidebar shows how much is left on your Copilot
-account, in percent. Other programs use the same account. **Tools → Usage** shows what
-this Thread spent, with its subagents. You can also open **Context and usage**
-in **Work**. **Scheduled** in **Work** lists the schedules the provider runs
+account, in percent. Other programs use the same account. **Context and usage** shows what
+this Thread spent, with its subagents. **Scheduled** in **Work** lists the schedules the provider runs
 while the conversation is open. Select the time rule to see its exact value.
 
 The estimate in the model menu is the price of the input of **one request**. One
@@ -105,7 +106,7 @@ there is no estimate.
 
 ## Budget
 
-A budget stops a Thread before it spends too much. Set it in **Tools → Usage**, also
+A budget stops a Thread before it spends too much. Set it in **Context and usage**, also
 during a turn. For a new Thread, set it in **Default agent** below the message box.
 
 - **AI credits**: the Thread can spend this many more credits from now on.
@@ -136,9 +137,9 @@ send. In a shared folder, it can list commits of others.
 
 ## Time split
 
-**Tools → Usage** also shows **Model time** and **Local time**. **Local time by
-tool** finds slow commands. The bar also shows time spent waiting for you.
-The percentages compare model and local time only.
+**Context and usage** also shows how long the **Model** and the **Tools** worked, and how
+long the Thread waited for you. The bar compares the three. **Time by tool** finds slow
+commands.
 
 ## Session stats
 

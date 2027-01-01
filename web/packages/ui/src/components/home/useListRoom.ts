@@ -12,7 +12,8 @@ const LETTER = 7.25;
 const limit = (least: number, size: number, most: number) => Math.max(least, Math.min(size, most));
 
 /** As Nodaic's `Workspace` has it: what the owner chose, within what the window allows. */
-const sideWidth = () => limit(240, readJSON<number>('uam:sidebar', 0) || 320, Math.min(560, window.innerWidth - 480));
+export const sideWidth = () =>
+  limit(240, readJSON<number>('uam:sidebar', 0) || 320, Math.min(560, window.innerWidth - 480));
 
 export function useListRoom(page: RefObject<HTMLElement | null>, rail: boolean) {
   const [width, setWidth] = useState(() => window.innerWidth - (rail ? 48 : 0));

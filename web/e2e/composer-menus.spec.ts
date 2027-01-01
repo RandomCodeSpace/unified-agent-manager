@@ -1,15 +1,18 @@
 // The composer's two buttons: who works on the next message, how hard and with which permission, and the context ring with
-// the Tools panel (composer/ModelMenu.tsx, ToolsButton.tsx).
+// its page (composer/ModelMenu.tsx, PageButtons.tsx).
 import type { Locator, Page } from '@playwright/test';
 import { axeFaults, forcedEdges, reactions } from './access-helpers';
 import {
-  toolsButton,
+  contextRing,
+  pagesButton,
   autopilotSwitch,
   closeModels,
+  closePage,
   modelButton,
   modelMenu,
   modelOption,
   openModels,
+  openUsage,
   permits,
   works,
 } from './composer-helpers';
@@ -135,7 +138,7 @@ test('the model menu sets the model and its effort in one visit, by press and by
   }
 });
 
-test('the foot of the model menu says what each permission lets through, with Autopilot as a switch; the ring opens Tools on Context', async ({
+test('the foot of the model menu says what each permission lets through, with Autopilot as a switch; the ring opens Context and usage', async ({
   page,
   uam,
   project,
@@ -148,19 +151,16 @@ test('the foot of the model menu says what each permission lets through, with Au
     await openHome(page);
     await newThread(page, project);
     await expect(page.getByRole('button', { name: /^Agent: / })).toBeVisible();
-    await expect(toolsButton(page)).toHaveCount(0);
-    const tools = page.getByRole('dialog', { name: 'Tools' });
+    await expect(contextRing(page)).toHaveCount(0);
 
     await send(page, 'warm the ring');
     await expect(conversation(page).getByText('Ready.')).toBeVisible();
     await expect(threadState(page, 'Finished')).toBeVisible();
-    await expect(toolsButton(page)).toHaveAccessibleName(/^Context \d+% used\. Usage/);
-    await expect(toolsButton(page)).toHaveText(/^\d+%$/);
-    await toolsButton(page).click();
-    await expect(tools.getByRole('tab', { name: 'Context' })).toHaveAttribute('aria-selected', 'true');
-    await page.keyboard.press('Escape');
-    await expect(tools).toBeHidden();
-    await expect(toolsButton(page)).toBeFocused();
+    await expect(contextRing(page)).toHaveAccessibleName(/^Context \d+% used\. Context and usage$/);
+    await expect(contextRing(page)).toHaveText(/^\d+%$/);
+    await openUsage(page);
+    await closePage(page);
+    await expect(contextRing(page)).toBeFocused();
 
     await openModels(page);
     const menu = modelMenu(page);
@@ -231,7 +231,7 @@ test.describe('on a phone', () => {
       await expect(modelButton(page)).toHaveAccessibleName(works('Thinker Low'));
       for (const width of [390, 320]) {
         await page.setViewportSize({ width, height: 844 });
-        await fits(attach, modelButton(page), toolsButton(page), form.getByRole('button', { name: /^Send/ }));
+        await fits(attach, modelButton(page), pagesButton(page), form.getByRole('button', { name: /^Send/ }));
       }
       // The sheet: the efforts as cells below the chosen model, by a tap; it stays open.
       await page.setViewportSize({ width: 390, height: 844 });
@@ -242,13 +242,15 @@ test.describe('on a phone', () => {
       await usable(page, sheet);
       await cells.getByRole('radio', { name: 'High', exact: true }).tap();
       await expect(cells.getByRole('radio', { name: 'High', exact: true })).toBeChecked();
-      await expect(modelButton(page)).toHaveAccessibleName(works('Thinker High'));
+      // Behind the sheet the button is out of reach, so it has its words and no name.
+      await expect(modelButton(page)).toHaveText(works('Thinker High'));
       const permissions = sheet.getByRole('radiogroup', { name: 'Permissions' });
       await permissions.getByRole('radio', { name: 'Allow all' }).tap();
-      await expect(modelButton(page)).toHaveAccessibleName(permits('Allow all'));
+      await expect(modelButton(page)).toHaveText(permits('Allow all'));
       await permissions.getByRole('radio', { name: 'Safe' }).tap();
-      await expect(modelButton(page)).toHaveAccessibleName(permits('Safe'));
+      await expect(modelButton(page)).toHaveText(permits('Safe'));
       await closeModels(page);
+      await expect(modelButton(page)).toHaveAccessibleName(works('Thinker High'));
 
       // While a turn runs with text typed, Stop, Send and its menu are on the row too.
       await send(page, 'keep it running');
@@ -257,7 +259,7 @@ test.describe('on a phone', () => {
       await fits(
         attach,
         modelButton(page),
-        toolsButton(page),
+        pagesButton(page),
         stop,
         form.getByRole('button', { name: 'Send now' }),
         more,
@@ -288,7 +290,7 @@ test.describe('on a phone', () => {
     for (const width of [390, 320]) {
       await page.setViewportSize({ width, height: 844 });
       const sends = bar.getByRole('button', { name: 'Send', exact: true });
-      for (const b of [reopen, values, toolsButton(page), sends]) await expect(b).toBeInViewport({ ratio: 1 });
+      for (const b of [reopen, values, pagesButton(page), sends]) await expect(b).toBeInViewport({ ratio: 1 });
       await usable(page, bar);
     }
     await values.tap();

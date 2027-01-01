@@ -62,12 +62,7 @@ export function Schedules({
   if (!snapshot || !count) return null;
   const { entries, known } = snapshot;
   return (
-    <section
-      data-work-section="schedules"
-      data-work-reader=""
-      aria-label={`Scheduled in this thread: ${count}`}
-      className={SECTION}
-    >
+    <section data-work-section="schedules" aria-label={`Scheduled in this thread: ${count}`} className={SECTION}>
       <Head label="Scheduled" right={count} />
       <List compact>
         {entries.map((entry) => {

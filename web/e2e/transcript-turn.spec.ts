@@ -1,6 +1,7 @@
 // A turn's foot and what it links to: the end line, receipts, file reference tags, background command output.
 import fs from 'node:fs';
 import path from 'node:path';
+import { openOutput } from './activity-helpers';
 import {
   conversation,
   expect,
@@ -195,7 +196,7 @@ test("a background command's output opens at its end in the tab Terminal, and ca
   await startYoloThread(page, project, 'count in the background');
   const conv = conversation(page);
   await expect(conv.getByText('Started the count.')).toBeVisible();
-  await page.getByRole('button', { name: /^Count to 5000 .*background command, running\. Show its output$/ }).click();
+  await openOutput(page, 'Count to 5000');
   const panel = panelShows(page, 'Terminal', /Count to 5000/);
   const out = panel.getByRole('group', { name: 'Output of seq 1 5000; sleep 20' });
   // The log draws only the lines near the view.

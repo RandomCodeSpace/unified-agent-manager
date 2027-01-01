@@ -37,12 +37,19 @@ function Early({ focusTask }: Readonly<{ focusTask: RefObject<string | null> }>)
 }
 
 /** The place of the pane: Settings and Routines cover it, and it takes no input while it still shows the thread before. */
-function Place({ children }: Readonly<{ children: ReactNode }>) {
+function Place({ beside, children }: Readonly<{ beside: number; children: ReactNode }>) {
   const stale = usePane((pane) => pane.stale);
   const own = usePane((pane) => pane.own);
   const covered = usePane((pane) => pane.covered);
+  const listShown = usePane((pane) => pane.listShown);
   return (
-    <WorkspacePane className="flex min-h-0 flex-1 flex-col" stale={stale} own={own} covered={covered}>
+    <WorkspacePane
+      className="flex min-h-0 flex-1 flex-col"
+      style={{ marginInlineStart: covered && listShown ? beside : undefined }}
+      stale={stale}
+      own={own}
+      covered={covered}
+    >
       <CoveredContext.Provider value={covered}>{children}</CoveredContext.Provider>
     </WorkspacePane>
   );
@@ -60,14 +67,20 @@ function Shown({ children }: Readonly<{ children: ReactNode }>) {
 }
 
 export const MainPane = memo(function MainPane({
+  beside,
   focusTask,
   thread,
   ...props
-}: Props & Readonly<{ focusTask: RefObject<string | null> }>) {
+}: Props &
+  Readonly<{
+    /** The width of the list beside the page, which Home takes too. */
+    beside: number;
+    focusTask: RefObject<string | null>;
+  }>) {
   return (
     <>
       <Early focusTask={focusTask} />
-      <Place>
+      <Place beside={beside}>
         {thread}
         <Shown>
           <Suspense fallback={<ViewLoading leading={props.leading} />}>

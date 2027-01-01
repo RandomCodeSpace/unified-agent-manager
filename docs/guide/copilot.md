@@ -112,7 +112,7 @@ back to **Default** when the new model does not have them.
 ## Agent
 
 A Project can have its own Copilot agents. For a new Thread, choose one in
-**Default agent** below the message box. Later, choose one in **Tools → Agent**
+**Default agent** below the message box. Later, choose one under **…** there
 while the Thread is idle. The agent can limit the tools. If its file disappears, the
 Thread cannot open: choose another agent or **Default**.
 
@@ -120,7 +120,7 @@ Thread cannot open: choose another agent or **Default**.
 
 **Edit project** decides which skills new Threads get. For one new Thread, use
 **Default agent → Skills** below the message box before the first message. The agent loads a skill when it needs
-it. **Tools → Agent** shows which ones it loaded. This list does not protect
+it. The page under **…** shows which ones it loaded. This list does not protect
 private data: if UAM cannot read the skills, an agent can get all of them.
 
 ## Copilot configuration
@@ -193,20 +193,21 @@ request. When a test, build or lint command prints more than 8 KiB, the
 agent also gets its exit code, counts and first failures. Copilot's built-in
 GitHub server starts off. Turn it on for one Thread as described below.
 
-For one Thread, open the **Tools** panel of its message box and choose
-**Agent → MCP servers…**. While a question waits, **…** beside **Decline** opens
-the panel.
+For one Thread, press **…** below its message box. While a question waits, choose
+**Agent and MCP servers** in the menu **…** beside **Decline**. What failed and what needs
+you stands first. The servers of a closed conversation show after a press, because that
+opens the conversation.
 
 - The switch of a server turns it on or off for this Thread, until the
   configuration loads again or the conversation closes.
-- **Show tools** lists its tools. **Restart** helps a failed one.
+- **show tools** lists its tools. **Restart** helps a failed one.
 - After you change the configuration, use **Apply current settings** while the
   Thread is idle.
 
 **Needs sign-in.** Open the page of the provider and approve. From another
 computer, the last page goes to `127.0.0.1` or `localhost` and does not load. This
-is expected. Copy its whole address into the dialog and choose **Finish sign-in**.
+is expected. Copy its whole address into the field and choose **Finish sign-in**.
 The address is a secret, and it works once within ten minutes.
 
-Copilot keeps the sign-in for all Threads and for the `copilot` command. **Sign in
+Copilot keeps the sign-in for all Threads and for the `copilot` command. **sign in
 again** first removes it.

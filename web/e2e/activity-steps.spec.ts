@@ -15,7 +15,7 @@ import {
   closePanel,
   panelShows,
 } from './harness';
-import { commandsSection, script } from './activity-helpers';
+import { commandRow, commandsHead, commandsSection, openOutput, script } from './activity-helpers';
 import { stopThreads } from './settings-helpers';
 
 const COUNT = 'for i in 1 2 3 4 5 6; do echo line$i; sleep 1; done';
@@ -149,27 +149,24 @@ test("a background shell is a row of the work column's Commands, streams into th
   await send(page, 'start the ticker');
   await expect(conversation(page).getByText('Ticker started.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
-  // The turn ended and the shell runs on: Commands counts it, and its row opens its output.
+  // The turn ended and the shell runs on: Commands counts it, and its row opens with the way to its output.
   const commands = commandsSection(page);
-  await expect(commands.getByRole('button', { name: /^Commands 1 running ?\. Show the commands$/ })).toBeVisible();
-  const live = commands.getByRole('button', { name: /^Ticker .*background command, running\. Show its output$/ });
+  await expect(commandsHead(page, '1 running')).toBeVisible();
+  const live = commandRow(page, 'Ticker');
   await expect(live).toContainText(ticker);
-  await live.click();
+  await openOutput(page, 'Ticker');
   const panel = panelShows(page, 'Terminal', /Ticker/);
   await expect(panel).toContainText('tick1');
   // New output keeps arriving without a click.
   await expect(panel).toContainText('tick20');
   await closePanel(page);
 
-  // Stop asks first, then the row leaves for the finished ones.
+  // Stop asks first; the row, which is open, stays in sight and says how it ended.
   await commands.getByRole('button', { name: 'Stop background command: Ticker' }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: 'Stop command' }).click();
   await expect(live).toHaveCount(0);
-  await expect(commands.getByRole('button', { name: /^Commands 1 ?\. Show the commands$/ })).toBeVisible();
-  await commands.getByRole('button', { name: /^1 (finished|stopped)$/ }).click();
-  await expect(
-    commands.getByRole('button', { name: /^Ticker .*background command, (stopped|failed)\. Show its output$/ }),
-  ).toBeVisible();
+  await expect(commandsHead(page, '1')).toBeVisible();
+  await expect(commandRow(page, 'Ticker', 'stopped|failed')).toBeVisible();
   // Stopped, nothing else is at work, and the line above the composer says how it ended.
   await expect(commands.getByRole('button', { name: /^Stop background command/ })).toHaveCount(0);
   await expect(page.getByText(/^Ticker stopped/).first()).toBeVisible();
@@ -216,11 +213,9 @@ test('the command an agent waits on is not a background command: Commands neithe
     .toEqual(['sleep 12 sync', 'sleep 40']);
 
   const commands = commandsSection(page);
-  await expect(commands.getByRole('button', { name: /^Commands 1 running ?\. Show the commands$/ })).toBeVisible();
+  await expect(commandsHead(page, '1 running')).toBeVisible();
   await expect(commands.getByRole('button', { name: / background command, / })).toHaveCount(1);
-  await expect(
-    commands.getByRole('button', { name: /^Sleeper .*background command, running\. Show its output$/ }),
-  ).toBeVisible();
+  await commandRow(page, 'Sleeper').click();
   await expect(commands.getByRole('button', { name: /^Stop background command/ })).toHaveCount(1);
   await expect(conversation(page).getByText('Waited.')).toBeVisible();
 });

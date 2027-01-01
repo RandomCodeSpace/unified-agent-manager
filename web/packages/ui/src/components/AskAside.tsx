@@ -1,23 +1,11 @@
-import { Code, Separator, ShowMore, type ReaderProps } from '@nodaic/ui';
+import { Code } from '@nodaic/ui';
 import { Hourglass, MessageCircleQuestion } from 'lucide-react';
-import {
-  Fragment,
-  useCallback,
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useRef,
-  useState,
-  useSyncExternalStore,
-  type ReactNode,
-} from 'react';
+import { Fragment, useEffect, useRef, useSyncExternalStore } from 'react';
 import { useApi } from '../ApiContext';
 import { describeError, type ApiClient, type Aside, type Command, type SessionDetail } from '../api';
 import { asideQuestion, asideTurn } from '../lib/aside';
-import { Markdown, clockTime, dateTime } from './common';
+import { useActions } from './Subagents';
 import { Button } from './ui/button';
-import { PanelSection } from './ui/panel';
-import { AnchoredReader } from './ui/reader';
 import { uamText } from './ui/uam';
 import {
   NONE,
@@ -31,7 +19,7 @@ import {
   type TaskAsides,
 } from '../lib/asides';
 
-/** `/btw <question>`: a question to the open conversation, answered by its current model, kept with the Task and never sent to the agent. A bare `/btw` shows the Task's asides. */
+/** `/btw <question>`: a question to the open conversation, answered by its current model, kept with the Task and never sent to the agent. A bare `/btw` shows the Thread's asides. */
 export const ASIDE_COMMAND = 'btw';
 const CLOSED_REASON = "Ask aside needs the thread's conversation open. Send a prompt to open it first.";
 const ASIDE: Command = {
@@ -128,37 +116,27 @@ export function useAsides(session: SessionDetail, live: boolean) {
   return { kept: t.kept, local: t.local, read: t.read, pending, ask };
 }
 
-/** One aside as a reader lists it, kept or this page's own. */
-interface Row {
+/** One aside as a list has it, kept or this page's own. */
+export interface AsideRow {
   key: string;
   question: string;
   asked_at: string;
+  /** The message that it belongs to; "" for one that has none. */
+  turn: string;
   working: boolean;
   answer?: string;
   truncated?: boolean;
   error?: string;
 }
 
-const rowOf = (a: Aside): Row => ({
-  key: a.id,
-  question: a.question,
-  asked_at: a.asked_at,
-  working: !!a.working,
-  answer: a.answer,
-  truncated: a.truncated,
-});
-const localRow = (a: LocalAside): Row => ({
-  key: 'local',
-  question: a.question,
-  asked_at: a.asked_at,
-  working: a.working,
-  answer: a.answer?.text,
-  truncated: a.answer?.truncated,
-  error: a.error,
-});
+/** The asides of a Thread, oldest first, and this page's own one. */
+export const asideRows = ({ kept, local }: Pick<TaskAsides, 'kept' | 'local'>): AsideRow[] => [
+  ...kept.map((a) => ({ ...a, key: a.id, turn: a.turn ?? '', working: !!a.working })),
+  ...(local ? [{ ...local, key: 'local', answer: local.answer?.text, truncated: local.answer?.truncated }] : []),
+];
 
 /** `code` spans in a question, the rest as typed. */
-function Question({ text }: Readonly<{ text: string }>) {
+export function Question({ text }: Readonly<{ text: string }>) {
   return (
     <>
       {text
@@ -168,164 +146,9 @@ function Question({ text }: Readonly<{ text: string }>) {
   );
 }
 
-function Entry({ row }: Readonly<{ row: Row }>) {
-  return (
-    <article aria-label="Aside">
-      <PanelSection
-        label={clockTime(row.asked_at)}
-        meta={
-          <span title={dateTime(row.asked_at)}>{row.working ? 'while the agent worked' : 'after the turn ended'}</span>
-        }
-      >
-        <ShowMore label="Show the whole question" lessLabel="Show less" height={44}>
-          <p className="break-words whitespace-pre-line text-ui font-medium text-ink">
-            <Question text={row.question} />
-          </p>
-        </ShowMore>
-        {row.error !== undefined ? (
-          <p role="status" className="text-caption text-error">
-            {row.error}
-          </p>
-        ) : row.answer !== undefined ? (
-          <>
-            <Markdown uam text={row.answer} />
-            {row.truncated && (
-              <p className="text-caption text-muted">The answer was longer; only its start is shown.</p>
-            )}
-          </>
-        ) : (
-          <p className="text-caption text-muted">Waiting for the answer…</p>
-        )}
-      </PanelSection>
-    </article>
-  );
-}
-
-/** A reader of asides: whether it is open, and what it stands beside. */
-export interface AsideReaderAt {
-  open: boolean;
-  anchor: ReaderProps['anchor'];
-  /** Not the message field: only the chip of a turn stands above the dim. */
-  showAnchor?: boolean;
-}
-
-/** The asides, oldest first, in a reader beside what opened it. `newest` scrolls to the last one, where a new question lands. */
-export function AsideReader({
-  at,
-  title,
-  facts,
-  rows,
-  empty,
-  newest = false,
-  onClose,
-  onClosed,
-  finalFocus,
-}: Readonly<{
-  at: AsideReaderAt;
-  title: string;
-  facts?: ReactNode;
-  rows: readonly Row[];
-  empty?: ReactNode;
-  newest?: boolean;
-  onClose: () => void;
-  onClosed: () => void;
-  finalFocus?: ReaderProps['finalFocus'];
-}>) {
-  const id = useId();
-  const end = useRef<HTMLDivElement>(null);
-  const last = rows.at(-1);
-  const settled = !!last && (last.answer !== undefined || last.error !== undefined);
-  // Opening, a new question and its answer land at the bottom, where the newest aside is.
-  useLayoutEffect(() => {
-    if (newest) end.current?.scrollIntoView({ block: 'end' });
-  }, [newest, at.open, rows.length, settled]);
-  // The panel takes its height once it is placed.
-  const endRef = useCallback(
-    (el: HTMLDivElement | null) => {
-      end.current = el;
-      if (!el || !newest) return;
-      const frame = requestAnimationFrame(() => el.scrollIntoView({ block: 'end' }));
-      return () => {
-        cancelAnimationFrame(frame);
-        end.current = null;
-      };
-    },
-    [newest],
-  );
-  return (
-    <AnchoredReader
-      id={id}
-      {...at}
-      title={title}
-      description={
-        <>
-          {facts && <>{facts} </>}
-          Never sent to the agent.
-        </>
-      }
-      hints={[
-        { keys: 'Esc', label: 'close' },
-        { keys: '/btw', label: 'ask another' },
-      ]}
-      finalFocus={finalFocus}
-      onClose={onClose}
-      onClosed={onClosed}
-    >
-      {rows.length
-        ? rows.map((row, n) => (
-            <Fragment key={row.key}>
-              {n > 0 && <Separator />}
-              <Entry row={row} />
-            </Fragment>
-          ))
-        : empty}
-      <div ref={endRef} />
-    </AnchoredReader>
-  );
-}
-
-const count = (n: number) => (n === 1 ? '1 aside' : `${n} asides`);
-const NOT_READ = 'Earlier asides could not be read; they show after the page reconnects.';
-
-/** Bare `/btw` and a new question: every aside of the Task, oldest first. */
-export function TaskAsideReader({
-  asides,
-  at,
-  onClose,
-  onClosed,
-  finalFocus,
-}: Readonly<{
-  asides: ReturnType<typeof useAsides>;
-  at: AsideReaderAt;
-  onClose: () => void;
-  onClosed: () => void;
-  finalFocus: ReaderProps['finalFocus'];
-}>) {
-  const rows = [...asides.kept.map(rowOf), ...(asides.local ? [localRow(asides.local)] : [])];
-  const facts = `${count(rows.length)}, oldest first. ${asides.read === 'failed' ? NOT_READ : 'Answered from this conversation with its current model, without tools.'}`;
-  const empty = (
-    <p className="py-2 text-ui text-muted">
-      {asides.read === 'no' ? 'Reading the asides…' : 'No asides yet. Type /btw and a question to ask one.'}
-    </p>
-  );
-  return (
-    <AsideReader
-      at={at}
-      title="Asides in this thread"
-      facts={facts}
-      rows={rows}
-      empty={empty}
-      newest
-      onClose={onClose}
-      onClosed={onClosed}
-      finalFocus={finalFocus}
-    />
-  );
-}
-
 /**
  * The foot chip of a turn with asides (`btw 2`): those asked while it ran or after it ended, the ring
- * while one of them waits. A press lists them in the reader beside the chip.
+ * while one of them waits. A press opens the page Asides at them.
  */
 export function AsideChip({
   task,
@@ -337,12 +160,10 @@ export function AsideChip({
   /** The ` · ` before it, where it follows other words in a foot. */ sep?: boolean;
 }>) {
   const { kept, local } = useTaskAsides(task);
-  const [at, setAt] = useState<AsideReaderAt | null>(null);
-  const mine = kept.filter((a) => a.turn === turn);
+  const actions = useActions();
   const waiting = waits(local) && local!.turn === turn;
-  const n = mine.length + (waiting ? 1 : 0);
+  const n = kept.filter((a) => a.turn === turn).length + (waiting ? 1 : 0);
   if (!n) return null;
-  const rows = [...mine.map(rowOf), ...(waiting ? [localRow(local!)] : [])];
   return (
     <>
       {/* A phone's foot is already full: there the chip is its glyph and count, so Turn actions stay in view. */}
@@ -356,10 +177,8 @@ export function AsideChip({
         variant="secondary"
         size="xs"
         data-aside-chip=""
-        aria-haspopup="dialog"
-        aria-expanded={!!at?.open}
         className="flex max-sm:px-1"
-        onClick={(e) => setAt({ open: true, anchor: e.currentTarget })}
+        onClick={() => actions?.open({ kind: 'asides', turn })}
       >
         {waiting ? (
           <Hourglass aria-hidden="true" className="size-3 text-activity" />
@@ -371,15 +190,6 @@ export function AsideChip({
           {` ${n === 1 ? 'aside' : 'asides'} in this turn${waiting ? ', one waiting for its answer' : ''}`}
         </span>
       </Button>
-      {at && (
-        <AsideReader
-          at={at}
-          title="Asides in this turn"
-          rows={rows}
-          onClose={() => setAt((a) => a && { ...a, open: false })}
-          onClosed={() => setAt(null)}
-        />
-      )}
     </>
   );
 }

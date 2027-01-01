@@ -1,21 +1,20 @@
 import { Archive, ArchiveRestore } from 'lucide-react';
-import { memo, useState, type ReactNode, type RefObject } from 'react';
+import { memo, useRef, useState, type ReactNode } from 'react';
 import type { Project } from '../../api';
 import { cn } from '../../lib/cn';
 import { sameProps, sameFacts } from '../../lib/sameProps';
-import { ComposerTools, type ToolsHandle, type ToolsTrigger } from '../ComposerTools';
 import { PlaceFoot } from '../PlacePicker';
 import { Loading } from '../common';
 import { Button } from '../ui/button';
 import { AskStart } from './AskForm';
 import { AttachButton } from './AttachButton';
 import { ModelMenu, grantsOf } from './ModelMenu';
+import { ContextRing, SetupButton } from './PageButtons';
 import { NoSendButton, SendButton, type HeldMessage, type SendHandlers } from './SendButton';
 import { ReadOnlyValues } from './ReadOnlyValues';
 import type { Ask } from './openRequest';
 import { permissionFace } from './permissionFace';
 import { StopButton } from './StopButton';
-import { ToolsButton } from './ToolsButton';
 import type { ComposerTask } from './shared';
 import type { AttachControl } from './useComposerAttachments';
 import type { ExecutionControl } from './useComposerPickers';
@@ -35,7 +34,6 @@ interface ToolbarProps {
   attach: AttachControl;
   stop: ComposerStop;
   reopen: ComposerReopen;
-  tools: RefObject<ToolsHandle | null>;
   busy: string | null;
   /** The Thread's Project: with it, the branch sits left of the actions. */
   project?: Project;
@@ -119,55 +117,52 @@ function AskRow({
   choices,
   execution,
   stop,
-  tools,
   busy,
 }: Readonly<ToolbarProps>) {
   /** The model menu is open, from its button or from "More actions". */
   const [asked, setAsked] = useState(false);
   const { risky, executionChoice } = permissionFace(task, settings, grantsOf(task, settings).length);
+  /** "More actions": the model menu that it opened gives the focus back to it. */
+  const more = useRef<HTMLButtonElement>(null);
   return (
-    <Tools task={task} settings={settings} choices={choices} tools={tools} busy={!!busy}>
-      {(trigger) => (
-        <AskStart
-          ask={ask}
-          task={task}
-          busy={busy}
-          message={message}
-          rules={rules}
-          handlers={handlers}
-          stopping={stop.stopping}
-          tools={trigger}
-          // With a risk to say, the button of the menu stands on the row.
-          onModels={
-            risky || settings.catalogPending
-              ? undefined
-              : () => {
-                  setAsked(true);
-                  execution.onOpenChange(executionChoice);
-                }
-          }
-          extra={
-            <>
-              {(risky || asked) && !settings.catalogPending && (
-                <ModelMenu
-                  task={task}
-                  settings={settings}
-                  choices={choices}
-                  execution={execution}
-                  busy={!!busy}
-                  openAtStart={asked}
-                  // It stays while it is open, also when its choice took the risk away.
-                  onOpened={() => setAsked(true)}
-                  onClosed={() => setAsked(false)}
-                  finalFocus={risky ? undefined : trigger.anchor}
-                />
-              )}
-              <ToolsButton task={task} trigger={trigger} onlyFull />
-            </>
-          }
-        />
-      )}
-    </Tools>
+    <AskStart
+      ask={ask}
+      task={task}
+      busy={busy}
+      message={message}
+      rules={rules}
+      handlers={handlers}
+      stopping={stop.stopping}
+      more={more}
+      // With a risk to say, the button of the menu stands on the row.
+      onModels={
+        risky || settings.catalogPending
+          ? undefined
+          : () => {
+              setAsked(true);
+              execution.onOpenChange(executionChoice);
+            }
+      }
+      extra={
+        <>
+          {(risky || asked) && !settings.catalogPending && (
+            <ModelMenu
+              task={task}
+              settings={settings}
+              choices={choices}
+              execution={execution}
+              busy={!!busy}
+              openAtStart={asked}
+              // It stays while it is open, also when its choice took the risk away.
+              onOpened={() => setAsked(true)}
+              onClosed={() => setAsked(false)}
+              finalFocus={risky ? undefined : more}
+            />
+          )}
+          <ContextRing task={task} onlyFull />
+        </>
+      }
+    />
   );
 }
 
@@ -187,7 +182,6 @@ function ControlRow({
   attach,
   stop,
   reopen,
-  tools,
   busy,
   project,
 }: Readonly<ToolbarProps>) {
@@ -239,19 +233,20 @@ function ControlRow({
         className={cn(
           'group/room @container/room flex min-w-11 flex-1 items-center justify-end gap-1',
           // On a phone the model's name gives way to the number beside the ring; on the narrowest one the number goes.
-          !subagent && !!session.context?.limit && '@min-[20rem]/toolbar:min-w-16',
+          !subagent &&
+            !!session.context?.limit &&
+            (session.agent ? '@min-[20rem]/toolbar:min-w-24' : '@min-[20rem]/toolbar:min-w-16'),
           // The narrowest phone then has no room for the ring: it is back once the message went.
           crowded && '@max-[20rem]/toolbar:hidden',
         )}
       >
-        <Tools task={task} settings={settings} choices={choices} tools={tools} busy={!!busy}>
-          {(trigger) => <ToolsButton task={task} trigger={trigger} />}
-        </Tools>
+        <ContextRing task={task} />
+        <SetupButton task={task} />
         <span
           data-composer-foot=""
           className={cn(
-            'flex min-w-0 items-center not-empty:min-w-11 @max-[9.5rem]/room:[&_.truncate]:sr-only',
-            session.agent ? '@max-[7rem]/room:hidden' : '@max-[5.75rem]/room:hidden',
+            'flex min-w-0 items-center not-empty:min-w-11 @max-[11.5rem]/room:[&_.truncate]:sr-only',
+            session.agent ? '@max-[9rem]/room:hidden' : '@max-[5.75rem]/room:hidden',
             settledRow && '@max-[30rem]/toolbar:hidden',
           )}
         >
@@ -278,49 +273,14 @@ function ControlRow({
   );
 }
 
-/** Beside the text in one line. The ring comes with a nearly full context, and `/context` opens at the end of the line. */
-function LineRow({ task, message, rules, handlers, settings, choices, stop, tools, busy }: Readonly<ToolbarProps>) {
+/** Beside the text in one line. The ring comes with a nearly full context. */
+function LineRow({ task, message, rules, handlers, settings, stop, busy }: Readonly<ToolbarProps>) {
   return (
     <div className="flex shrink-0 items-center gap-1">
       {(busy === 'stop' || stop.stopping) && <output className="text-caption text-muted">Stopping…</output>}
-      <Tools task={task} settings={settings} choices={choices} tools={tools} busy={!!busy}>
-        {(trigger) => (
-          <>
-            <span ref={trigger.anchor as RefObject<HTMLElement | null>} />
-            <ToolsButton task={task} trigger={trigger} onlyFull />
-          </>
-        )}
-      </Tools>
+      <ContextRing task={task} onlyFull />
       <StopButton session={task.session} stop={stop} autopilot={settings.autopilot} busy={busy} locked={task.locked} />
       <SendButton task={task} message={message} rules={rules} busy={busy} handlers={handlers} />
     </div>
-  );
-}
-
-/** The Tools panel with what opens it on the row; it also answers the composer's `/context` through `tools`. */
-function Tools({
-  task: { session, subagent, live, locked },
-  settings,
-  choices,
-  tools,
-  busy,
-  children,
-}: Readonly<
-  Pick<ToolbarProps, 'task' | 'settings' | 'choices' | 'tools'> & {
-    busy: boolean;
-    children: (trigger: ToolsTrigger) => ReactNode;
-  }
->) {
-  return (
-    <ComposerTools
-      ref={tools}
-      session={session}
-      model={settings.catalog.find((m) => m.id === session.model)}
-      agentReason={locked ? 'This thread is read-only.' : live || busy ? 'The agent changes between turns.' : undefined}
-      subagent={subagent}
-      onAgent={choices.onChooseAgent}
-    >
-      {children}
-    </ComposerTools>
   );
 }

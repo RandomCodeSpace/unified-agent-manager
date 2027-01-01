@@ -9,7 +9,6 @@ import {
   fill,
   findNewThread,
   newThreadIn,
-  openTool,
   projectRow,
   renderApp,
   rowActions,
@@ -329,11 +328,11 @@ describe('task lifecycle', () => {
     const { user } = renderApp('#task=t3');
     await waitFor(() => expect(header().textContent).toBe('Doctor: add terminal line'));
     await closeConversation(user);
-    // The focus is back at the ring, and a closed conversation has nothing to close.
-    await waitFor(() => expect(document.activeElement?.id).toBe('composer-tools'));
-    const tools = await openTool(user, 'Agent');
-    expect(tools.getByRole('button', { name: 'MCP servers…' })).toBeTruthy();
-    expect(tools.queryByRole('button', { name: 'Close conversation…' })).toBeNull();
+    // The focus is back at what asked, and a closed conversation has nothing to close.
+    const page = within(screen.getByRole('region', { name: 'Agent and MCP servers' }));
+    await waitFor(() => expect(page.queryByRole('button', { name: 'Close conversation…' })).toBeNull());
+    expect(page.getByRole('region', { name: 'MCP servers' })).toBeTruthy();
+    await waitFor(() => expect(document.activeElement?.textContent).toBe('Conversation closed'));
   });
 
   test('rename in the header saves the new name', async () => {

@@ -207,7 +207,7 @@ export async function openSearch(user: User) {
 
 /** The rows of one section of the list on Home, for example "In conversations" of a search. */
 export function sectionRows(name: string) {
-  const items = onScreen('nav[data-view][aria-label="Threads"] ul[aria-label] > li');
+  const items = onScreen('nav[data-view][aria-label="Threads"] .nd-items-list > li');
   const from = items.findIndex(
     (li) => li.matches('.nd-items-head') && li.querySelector('.nd-items-title')?.firstChild?.textContent === name,
   );
@@ -322,20 +322,25 @@ export const readIt = () =>
 /** The transcript's log region. */
 export const log = () => within(document.querySelector<HTMLElement>('[role="log"]') ?? screen.getByRole('log'));
 
-/** Opens the agents sheet (the subagent index) from the work column's Agents or Commands head and returns it. */
-export async function openSubagentIndex(user: User, from: 'Agents' | 'Commands' = 'Agents') {
-  const opens = from === 'Agents' ? 'Show the subagents' : 'Show the commands';
-  // The section's head; at the default 1024px window, in the column's sheet the count line opens.
-  const head = await screen.findByRole('button', {
-    name: (label) => label.endsWith(opens) || COUNT[from === 'Agents' ? 'agents' : 'commands'].test(label),
+/** What the head of each section that has a page says that it does. */
+const PAGE_HEAD = {
+  Agents: /(Show every agent|Show the Fusion steps)$/,
+  Commands: /Show every command$/,
+  Todos: /^(Todos|Plan) .*Show every todo$/,
+};
+
+/** Opens a page of the work column from the head of its section and returns it. In a narrow window the count line opens the column first. */
+export async function openPage(user: User, name: keyof typeof PAGE_HEAD) {
+  const [head, counted] = [PAGE_HEAD[name], COUNT[name.toLowerCase() as keyof typeof COUNT]];
+  await screen.findAllByRole('button', { name: (label) => head.test(label) || counted.test(label) });
+  if (!screen.queryByRole('button', { name: head })) await user.click(screen.getByRole('button', { name: counted }));
+  await user.click(await screen.findByRole('button', { name: head }));
+  // The code of the pages comes with the first one.
+  return waitFor(() => {
+    const page = screen.getByRole('region', { name });
+    expect(page.textContent).not.toContain('Loading the page');
+    return within(page);
   });
-  await user.click(head);
-  if (!head.textContent.trim().endsWith(opens))
-    await user.click(await screen.findByRole('button', { name: (label) => label.endsWith(opens) }));
-  const el = await screen.findByRole('dialog', { name: 'Agents and commands' });
-  const reader = within(el);
-  await reader.findByRole('searchbox', { name: 'Search agents and commands' });
-  return reader;
 }
 
 /** Opens a menu from its trigger and returns the menu. */
@@ -467,23 +472,24 @@ export async function fill(user: User, el: HTMLElement, text: string) {
   await user.paste(text);
 }
 
-/** Opens the composer's Tools panel from the ring on its row, on the tab named `tab`; returns the panel. */
-export async function openTool(user: User, tab: string) {
-  await user.click(await waitFor(() => document.getElementById('composer-tools')!));
-  const panel = within(await screen.findByRole('dialog', { name: 'Tools' }));
-  await user.click(await panel.findByRole('tab', { name: tab }));
-  return panel;
+/** Opens a page of the conversation from the buttons on the composer's row, and returns it. */
+async function openFromField(user: User, id: string, name: string) {
+  await user.click(await waitFor(() => document.getElementById(id)!));
+  // The code of the pages comes with the first one.
+  return waitFor(() => {
+    const page = screen.getByRole('region', { name });
+    expect(page.textContent).not.toContain('Loading the page');
+    return within(page);
+  });
 }
+/** "Context and usage", from the ring. */
+export const openUsage = (user: User) => openFromField(user, 'composer-context', 'Context and usage');
+/** "Agent and MCP servers", from "…". */
+export const openSetup = (user: User) => openFromField(user, 'composer-setup', 'Agent and MCP servers');
 
-/** Opens this Thread's MCP servers from the composer's Tools. */
-export async function openMcp(user: User) {
-  await user.click((await openTool(user, 'Agent')).getByRole('button', { name: 'MCP servers…' }));
-  return within(await screen.findByRole('dialog', { name: 'MCP servers' }));
-}
-
-/** Closes the conversation from the composer's Tools, and confirms. */
+/** Closes the conversation from the page "Agent and MCP servers", and confirms. */
 export async function closeConversation(user: User) {
-  await user.click((await openTool(user, 'Agent')).getByRole('button', { name: 'Close conversation…' }));
+  await user.click((await openSetup(user)).getByRole('button', { name: 'Close conversation…' }));
   const confirm = await screen.findByRole('alertdialog', { name: 'Close this conversation?' });
   await user.click(within(confirm).getByRole('button', { name: 'Close conversation' }));
   await waitFor(() => expect(document.querySelector('[role="alertdialog"]')).toBeNull());
@@ -495,9 +501,9 @@ export async function openStartAgent(user: User) {
   return within(await screen.findByRole('dialog', { name: 'Agent, style, skills and budget' }));
 }
 
-/** Saves a budget of `credits` AI credits from the form in `panel`, else in the composer's Tools; returns the Budget region. */
+/** Saves a budget of `credits` AI credits from the form in `from`, else on the page "Context and usage"; returns the Budget region. */
 export async function setBudget(user: User, credits: string, from?: ReturnType<typeof within>) {
-  const panel = from ?? (await openTool(user, 'Usage'));
+  const panel = from ?? (await openUsage(user));
   const budget = within(panel.getByRole('region', { name: 'Budget' }));
   await user.click(budget.getByRole('button', { name: 'Set a budget' }));
   await user.type(budget.getByLabelText('Stop after'), credits);

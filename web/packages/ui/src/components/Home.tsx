@@ -224,6 +224,8 @@ export const Home = memo(function Home({
   const leave = () => {
     type('');
     if (!searchOpen) return;
+    // First: whoever asks where the focus is, in a part that just went behind, makes the browser lay out all of it.
+    field.current?.blur();
     onSearchChange(false);
     requestAnimationFrame(() => inReach(rail ? 'search-rail' : 'search-threads')?.focus());
   };
@@ -325,14 +327,15 @@ export const Home = memo(function Home({
             </p>
           )}
           {back}
-          {!query && (
+          {/* It stays for the end of a search, as the list and the routines do. */}
+          <div className="contents" hidden={!!query}>
             <HomeTools
               actions={actions}
               list={list}
               read={read}
               start={loaded && !starts && !searchOpen ? !!meta : undefined}
             />
-          )}
+          </div>
         </HomeHead>
       )}
       <HomeRows

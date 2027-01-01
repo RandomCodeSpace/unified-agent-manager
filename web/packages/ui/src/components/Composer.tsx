@@ -1,15 +1,15 @@
 import { useApi } from '../ApiContext';
+import { useActions } from './Subagents';
 import { ChatTranslation, Composer as MessageComposer } from '@nodaic/chat';
-import { memo, useMemo, useRef } from 'react';
+import { memo, useMemo } from 'react';
 import { LIVE, newRequestId, readOnly, type PromptMode, type QueuedPrompt } from '../api';
 import { cn } from '../lib/cn';
 import { askedAside } from '../lib/aside';
 import { pruneFiles } from '../lib/composer';
 import { after, withQuote } from '../lib/quote';
 import { useVisit } from '../lib/visit';
+import { useAsides } from './AskAside';
 import { useApp } from './common';
-import { type ToolsHandle } from './ComposerTools';
-import { AsideCard, useAsideCard } from './composer/AsideCard';
 import { askOf } from './composer/AskForm';
 import { AttachedFiles } from './composer/AttachedFiles';
 import { CommandResultStrip } from './composer/CommandResultStrip';
@@ -124,11 +124,11 @@ function ComposerView({
   const { text, files, setFiles, textarea } = box;
   const { busy } = request;
   const settings = useNextSettings(session, newTask, box.draft?.settings);
-  const tools = useRef<ToolsHandle>(null);
-  const results = useCommandResults({ session, onCommandOutput, onRename, request, tools });
+  const pages = useActions();
+  const results = useCommandResults({ session, onCommandOutput, onRename, request });
   const risk = useRiskConfirm();
   const confirmRisk = (run: () => void) => risk.ask({ run });
-  const asides = useAsideCard(session, live);
+  const asides = useAsides(session, live);
 
   const attachments = useComposerAttachments({ task, box, settings, setNotice: request.setNotice });
   const pickers = useComposerPickers({ task, box, request, autopilotOffered: settings.autopilotOffered });
@@ -196,7 +196,7 @@ function ComposerView({
     selectionChanged: settings.selectionChanged,
     answerEmpty: answer.empty,
     atBudget: budget.reached,
-    asidePending: asides.asides.pending,
+    asidePending: asides.pending,
     tokens: tokens.names,
   });
   const issues = newTask?.issues ?? 0;
@@ -211,7 +211,11 @@ function ComposerView({
     specKit: specKit.choice,
     editing: !!editing,
     sendEdited,
-    asides,
+    onAside: (question: string) => {
+      asides.ask(question);
+      // The way back leads to the field: the button that asked goes away with the question.
+      pages?.open({ kind: 'asides' }, textarea.current);
+    },
     refuseAtBudget,
     confirmRisk,
     clearBuffer,
@@ -227,9 +231,7 @@ function ComposerView({
     onTakeTokensOut: tokens.takeOut,
     onSendPress: pickers.wakeCommands,
     onDecline: (how?: 'decline' | 'cancel') => void answer.decline(how),
-    onOpenUsage: () => {
-      if (!tools.current?.open('usage')) request.setError('The usage control is unavailable now.');
-    },
+    onOpenUsage: () => pages?.open({ kind: 'usage' }),
     onRetryCommands: () => {
       pickers.reloadCommands();
       pickers.reopen();
@@ -365,7 +367,6 @@ function ComposerView({
       attach={attachments.attach}
       stop={stop}
       reopen={reopen}
-      tools={tools}
       busy={busy}
       project={project}
       startControls={startControls}
@@ -418,12 +419,13 @@ function ComposerView({
             running,
             onStop: stop.stop,
           }
-        : shut
-          ? { field: false as const, above, bar: row }
-          : { above, bar: row };
+        : { above, bar: row };
+  // A view that takes no message has only the line of buttons.
+  const fields = shut
+    ? { label: field.label, textArea: field.textArea, field: false as const, above, bar: row }
+    : { ...field, ...foot, inline: oneLine, marks: uamMarks };
   return (
     <ChatTranslation words={words}>
-      {asides.card && <AsideCard asides={asides} card={asides.card} form={box.form} textarea={textarea} />}
       {pickers.list}
       {risk.target && <RiskDialog confirm={risk} />}
       {onCommandOutput && (
@@ -435,7 +437,6 @@ function ComposerView({
         <output className="sr-only">{busy.startsWith('answer') ? 'Answering…' : `Updating ${busy}…`}</output>
       )}
       <MessageComposer
-        {...field}
         ref={box.form}
         id={COMPOSER_FORM}
         // `data-draft` marks unsent work (text, picked files, uploads, a parked draft, ticked issues); an update waits while it is set anywhere on the page.
@@ -469,11 +470,9 @@ function ComposerView({
           busy: busy === 'stop' || stop.stopping,
           reason: session.capabilities.cancel ? undefined : NO_CANCEL,
         }}
-        inline={oneLine}
         live={head}
         value={subagent ? '' : text}
         onValueChange={(next) => updateText(next, textarea.current?.selectionStart ?? next.length)}
-        marks={uamMarks}
         // A save is short: with `busy`, the field takes no letters and does not look off.
         busy={!!busy}
         disabled={!!busy || shut}
@@ -505,7 +504,7 @@ function ComposerView({
             <AttachedFiles box={box} attachments={attachments} onText={updateText} />
           )
         }
-        {...foot}
+        {...fields}
       />
     </ChatTranslation>
   );

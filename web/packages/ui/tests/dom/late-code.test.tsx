@@ -1,6 +1,6 @@
 // Code that a part of the page asks for as it shows (lib/useLateCode.ts): one that does not come is asked for twice, takes
 // nothing else away, and is asked for again the next time.
-import { render, renderHook, screen, waitFor, within } from '@testing-library/react';
+import { render, renderHook, screen, waitFor } from '@testing-library/react';
 import { useLayoutEffect } from 'react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { api } from '../../src/api';
@@ -18,14 +18,11 @@ function missing(path: string, times: number) {
 }
 afterEach(() => vi.restoreAllMocks());
 
-test('MCP servers whose code does not come says so, leaves the thread, and opens at the next press', async () => {
-  const read = missing('../../src/components/McpTask', 2);
+test('A page of the work column whose code does not come says so, leaves the thread, and opens at the next press', async () => {
+  const read = missing('../../src/components/workColumn/pages', 2);
   const { user } = renderApp('#task=t2');
-  const press = async () => {
-    await user.click((await openMenu(user, 'More actions')).getByRole('menuitem', { name: 'Tools' }));
-    const tools = within(await screen.findByRole('dialog', { name: 'Tools' }));
-    await user.click(tools.getByRole('button', { name: 'MCP servers…' }));
-  };
+  const press = async () =>
+    user.click((await openMenu(user, 'More actions')).getByRole('menuitem', { name: 'Agent and MCP servers' }));
   const meta = vi.spyOn(api, 'meta').mockRejectedValue(new Error('the service does not answer'));
   await press();
   expect(await screen.findByText(/Could not open this: the service does not answer/)).toBeTruthy();
@@ -33,7 +30,7 @@ test('MCP servers whose code does not come says so, leaves the thread, and opens
   expect(screen.getByRole('region', { name: 'Conversation' })).toBeTruthy();
   meta.mockRestore();
   await press();
-  expect(await screen.findByRole('dialog', { name: 'MCP servers' })).toBeTruthy();
+  expect(await screen.findByRole('region', { name: 'MCP servers' })).toBeTruthy();
 });
 
 test('a long table whose code does not come shows all its rows', async () => {
@@ -76,6 +73,7 @@ test("the thread stays on screen until the code of a subagent's view is here", a
   wide();
   const { user } = renderApp('#task=t8');
   await user.click(await screen.findByRole('button', { name: /^Run the accessibility linter.*\d+m/ }));
+  await user.click(await screen.findByRole('button', { name: 'Open the conversation' }));
   // Its header and its conversation, not an empty pane.
   expect(screen.getByRole('heading', { name: 'Accessibility pass on the post template' })).toBeTruthy();
   expect(screen.getByRole('region', { name: 'Conversation' }).closest('[inert]')).toBeNull();

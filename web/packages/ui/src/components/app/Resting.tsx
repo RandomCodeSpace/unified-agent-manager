@@ -1,6 +1,6 @@
 // A part of the page that stays ready while another one has its place: the list of threads beside a thread while Home
 // shows, and Home behind a thread.
-import { memo, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { memo, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { BEHIND, behind, leaveFocus } from '../../lib/behind';
 import { cn } from '../../lib/cn';
 import { Page, useStore } from '../../lib/page';
@@ -17,12 +17,14 @@ export const Resting = memo(
     rests,
     what,
     className,
+    style,
     children,
   }: Readonly<{
     rests: boolean;
     /** Its name in the line that stands in its place when it could not be shown. */
     what: string;
     className: string;
+    style?: CSSProperties;
     children: ReactNode;
   }>) {
     const store = useStore();
@@ -37,7 +39,7 @@ export const Resting = memo(
     }, [rests]);
     if (!now.visit) return null;
     return (
-      <div ref={box} className={cn(className, BEHIND)} {...behind(rests)}>
+      <div ref={box} className={cn(className, BEHIND)} style={style} {...behind(rests)}>
         <Page value={now.page}>
           <Visit value={around + now.visit}>
             {/* One that failed is tried again at the next visit. */}
