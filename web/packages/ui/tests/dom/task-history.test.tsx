@@ -308,6 +308,17 @@ test('Jump to the end while an older page loads ends that read, and the next scr
   await waitFor(() => expect(has('older')).toBe(true));
 });
 
+test('returning to the end with the wheel cancels an earlier read without a request for a newer page', async () => {
+  const read = slowPages();
+  render(<Reader items={filled()} before="cursor" />);
+  await wheel('up');
+  await waitFor(() => expect(read).toHaveBeenCalledOnce());
+  expect(read.mock.calls[0][2]?.aborted).toBe(false);
+  await wheel('down');
+  await waitFor(() => expect(read.mock.calls[0][2]?.aborted).toBe(true));
+  expect(directions(read)).toEqual(['older']);
+});
+
 test('a page that was given up is not asked for again until the reader moves, also when its end is in view', async () => {
   const read = slowPages();
   render(<Reader items={[message('tail')]} before="cursor" />);

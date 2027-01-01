@@ -193,10 +193,8 @@ export function useTaskHistory({
   }
   const cursorOf = (direction: Direction) => (direction === 'older' ? session.history_before : session.history_after);
 
-  const scrollToBottom = useCallback(() => {
-    setSeeking(undefined);
-    takeTurnTarget(session.id);
-    // A read under way ends here, and with it a jump that waits for it: the next scroll up reads the page again.
+  // The next scroll up must be able to read this page again.
+  const cancelRead = useCallback(() => {
     if (historyAbort.current) {
       waiting.current?.();
       waiting.current = null;
@@ -204,9 +202,15 @@ export function useTaskHistory({
       historyAbort.current = null;
       dispatch({ type: 'history_cancelled', sessionId: session.id });
     }
+  }, [dispatch, session.id]);
+
+  const scrollToBottom = useCallback(() => {
+    setSeeking(undefined);
+    takeTurnTarget(session.id);
+    cancelRead();
     if (session.history_after) flushSync(() => dispatch({ type: 'history_latest', sessionId: session.id }));
     conversation.current?.toEnd();
-  }, [dispatch, session.id, session.history_after]);
+  }, [cancelRead, dispatch, session.id, session.history_after]);
 
   useLayoutEffect(() => {
     if (!waiting.current || historyRequest?.loading || historyAbort.current) return;
@@ -373,7 +377,11 @@ export function useTaskHistory({
     conversation,
     /** The reader is away from the newest message. */
     jump: !atEnd || !!session.history_after,
-    onAtEndChange: setAtEnd,
+    onAtEndChange: (now: boolean) => {
+      // When the last page is here, going back to the end does not ask for it.
+      if (now && !atEnd && !session.history_after && !seeking && !towards) cancelRead();
+      setAtEnd(now);
+    },
     seeking: !!seeking || !!towards,
     older,
     newer,
