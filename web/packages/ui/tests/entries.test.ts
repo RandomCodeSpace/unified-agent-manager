@@ -627,3 +627,45 @@ test('a step of the turn that runs has its place over the message field', () => 
   const all = conversationEntries()(items, facts({ live: true, working: true, turnTimings: [] }));
   assert.deepEqual(placeOfItem(all, 'c'), { id: 'step:c', running: true });
 });
+
+test('a change outside the finished turns keeps their answers and their work', () => {
+  const read = conversationEntries();
+  const ids = Array.from({ length: 50 }, (_, n) => n);
+  const items = ids.flatMap((n) => [
+    say(`u${n}`, 'user', n * 2, 'What changed?'),
+    say(`a${n}`, 'assistant', n * 2 + 1, `Answer ${n}`, { clipped: n === 4 }),
+  ]);
+  const drawn: string[] = [];
+  const base = facts({
+    drawn: (text) => {
+      drawn.push(text);
+      return text;
+    },
+    turnTimings: ids.map((n) => turn(`t${n}`, `u${n}`, n * 2, n * 2 + 1)),
+    sessions: [demo.tasks[0]],
+  });
+  read(items, base);
+  assert.equal(drawn.length, 50);
+  const changes: Record<string, number> = {};
+  const check = (name: string, extra: Partial<EntryFacts>, list = items) => {
+    read(items, base);
+    drawn.length = 0;
+    read(list, { ...base, ...extra });
+    changes[name] = drawn.length;
+  };
+  check('sidebar', { sessions: [{ ...demo.tasks[0], title: 'New title' }] });
+  check('copy', { turnTimings: structuredClone(base.turnTimings) });
+  check('otherAgent', { subagents: [{ id: 'new', name: 'News', status: 'completed' } as Subagent] });
+  check('whole', { whole: new Map([['a4', { text: 'The complete answer' }]]) });
+  check('working', { working: true });
+  check(
+    'start',
+    {
+      working: true,
+      live: true,
+      turnTimings: [...base.turnTimings!, { id: 't50', user_item_id: 'u50', started_at: at(100), state: 'working' }],
+    },
+    [...items, say('u50', 'user', 100, 'New turn')],
+  );
+  assert.deepEqual(changes, { sidebar: 0, copy: 0, otherAgent: 0, whole: 1, working: 0, start: 0 });
+});

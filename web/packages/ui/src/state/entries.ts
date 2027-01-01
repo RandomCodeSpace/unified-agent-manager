@@ -30,15 +30,15 @@ import {
   type Part,
 } from '../lib/transcript/conversation.ts';
 import { askedOn } from '../lib/transcript/interactions.ts';
-import { beganWords, threadName, threadNews, threadWords, type NamedThread } from '../lib/transcript/news.ts';
+import { beganWords, threadName, threadNews, threadWords } from '../lib/transcript/news.ts';
 import { CHECK_GATE, cardedNote, isUamNotice, noteParts, noticeLine } from '../lib/transcript/notes.ts';
 import { agentIdOf } from '../lib/transcript/timeline.ts';
 import { callProduct, firstLine, rerunShown } from '../lib/transcript/tools.ts';
-import { EARLY_TONE, earlyEnd, inLine, sameList, type TurnEnding } from '../lib/transcript/turns.ts';
+import { EARLY_TONE, earlyEnd, inLine, type TurnEnding } from '../lib/transcript/turns.ts';
 import { blockFolds, blockViews, filesOf, hasHead, type Shared, type TurnView } from '../lib/transcript/views.ts';
 import { joined, type Agents, type EntrySource, type Icons, type TimedStep, type Told } from './entryNews.ts';
 import { stepMaker } from './entrySteps.ts';
-import { keepSame } from './keepSame.ts';
+import { entryMemory } from './entryMemory.ts';
 import { stepTimes, type StepTurn, type TimedSteps } from './stepScale.ts';
 
 /** What only this app can draw: a rare form of the owner's message, a plan, and what a call made for the person. */
@@ -86,21 +86,16 @@ export interface EntryFacts extends Omit<Conversation, 'items'> {
 }
 
 /** What all parts of one conversation read of its facts. It is the same object while they say the same. */
-type Common = Told & Pick<EntryFacts, 'textOf' | 'drawn' | 'whole' | 'fileUrl' | 'agentId'>;
+export type Common = Told &
+  Pick<EntryFacts, 'textOf' | 'whole' | 'fileUrl' | 'agentId'> & {
+    drawn?: (text: string, item: Item) => string;
+  };
 
 /** The turn that runs. It has no line in the conversation: the message field says what it does now and has its steps. */
 export interface Running {
   /** The name of its line when it is over. `source` has the turn by it. */ id: string;
   /** Its steps at this moment, which has its place on their scale. They are made only while they are open. */
   steps: (now: number) => TimedSteps;
-}
-
-/** The entries of one part of the conversation, and what they were made of. */
-interface Made {
-  told: readonly unknown[];
-  entries: readonly ConversationEntry[];
-  sources: Map<string, EntrySource>;
-  running?: Running;
 }
 
 const ACCEPTED_STEER = 'Accepted: sent to the agent, delivery not confirmed yet';
@@ -206,7 +201,7 @@ function maker(common: Common) {
     entries.push({
       kind: 'answer',
       id,
-      text: (item.partial && !isHeld(item) && common.textOf?.(item)) || (common.drawn?.(text) ?? text),
+      text: (item.partial && !isHeld(item) && common.textOf?.(item)) || (common.drawn?.(text, item) ?? text),
       agents: spawned.length ? spawned.map(({ id, name }) => ({ id, name })) : undefined,
     });
     const rest = wholeOf(item);
@@ -526,17 +521,6 @@ function namedAgents(turns: Block['turns'], agents: Agents): Map<string, Subagen
 }
 const NONE: ReadonlyMap<string, never> = new Map<string, never>();
 
-/** A record that no line can be made of takes only its own place in the conversation. */
-function attempt(name: string, make: () => Omit<Made, 'told'>): Omit<Made, 'told'> {
-  try {
-    return make();
-  } catch (fault) {
-    console.error(fault);
-    const entry: ConversationEntry = { kind: 'line', id: name, text: 'This message cannot be shown.', tone: 'danger' };
-    return { entries: [entry], sources: new Map() };
-  }
-}
-
 /** The entries of a conversation, and what each one was made of, by its name. */
 export interface Entries {
   entries: ConversationEntry[];
@@ -550,64 +534,43 @@ export interface Entries {
  */
 export function conversationEntries(): (items: Item[], facts: EntryFacts) => Entries {
   const partsOf = conversationParts();
-  const commonOf = steady<Common>(sameFacts);
-  const namesOf = steady<readonly NamedThread[]>(sameData);
+  const remember = entryMemory();
+  const commonOf = steady<Omit<Common, 'sessions' | 'whole'>>(sameFacts);
+  const timingsOf = steady<EntryFacts['turnTimings']>(sameData);
   /** What folds in a block, as it was when the reader left the end of the conversation (`Block.hold`). */
   let folded = new Map<string, ReadonlyMap<string, boolean>>();
-  let made = new Map<string, Made>();
-  let last: Entries = { entries: [], source: () => undefined };
-  /** The steps of the running turn as they were last asked for. */
-  let ran: TimedSteps = { steps: [] };
-
   return (items, facts) => {
     const { sessionId, agentId, changedLine, onOpenChanges, claims = NONE, asides = NONE, cited } = facts;
-    const { parts, ...read } = partsOf({ ...facts, items });
+    const { parts, ...read } = partsOf({ ...facts, turnTimings: timingsOf(facts.turnTimings), items });
     const common = commonOf({
       icons: facts.icons,
       textOf: facts.textOf,
       drawn: facts.drawn,
-      whole: facts.whole,
       fileUrl: facts.fileUrl,
       workdir: facts.workdir,
       started: read.started,
       carded: read.carded,
-      sessions: namesOf(facts.sessions.map(({ id, name, title }) => ({ id, name, title }))),
       agentId,
     });
     const agents = new Map(facts.subagents.map((agent) => [agent.id, agent]));
     const shared: Shared = {
-      ...read,
+      carded: read.carded,
+      subagentOf: read.subagentOf,
+      approvals: read.approvals,
+      scratch: read.scratch,
       agentId,
       sessionId,
       peers: agentId ? undefined : read.peers,
       changedLine,
       onOpenChanges,
     };
-    const next = new Map<string, Made>();
     const holds: typeof folded = new Map();
-    /** What a part made of the same facts, or `make` now. */
-    const part = (name: string, told: readonly unknown[], make: () => Omit<Made, 'told'>) => {
-      const held = made.get(name);
-      if (held && sameList(held.told, told)) return void next.set(name, held);
-      const { entries, sources, running } = attempt(name, make);
-      next.set(name, {
-        told,
-        sources,
-        entries: keepSame(held?.entries ?? [], entries),
-        running: running && {
-          id: running.id,
-          steps: (now) => {
-            const next = running.steps(now);
-            return (ran = { ...next, steps: keepSame(ran.steps, next.steps) });
-          },
-        },
-      });
-    };
+    const { part, finish } = remember(common, facts);
     for (const one of parts) {
       if (one.kind === 'message') {
         const n = (one.asideTurn && asides.get(one.asideTurn)) || 0;
-        part(`message:${one.item.id}`, [common, one.item, one.asideTurn, n], () => {
-          const make = maker(common);
+        part(`message:${one.item.id}`, [common, one.item, one.asideTurn, n, facts.whole?.get(one.item.id)], (given) => {
+          const make = maker(given);
           make.message(one.item, one.asideTurn, n);
           return make;
         });
@@ -627,6 +590,13 @@ export function conversationEntries(): (items: Item[], facts: EntryFacts) => Ent
         holds.set(block.id, holding);
         const views = blockViews(block, shared, folds, holding, facts.origin);
         const named = namedAgents(block.turns, agents);
+        // The owner can have asked for one long text. Only its own block needs it.
+        const whole = facts.whole;
+        const shown = whole?.size
+          ? block.turns.flatMap((turn) =>
+              turn.entries.flatMap(({ item }) => (item && whole.has(item.id) ? [item.id, whole.get(item.id)] : [])),
+            )
+          : [];
         const judged = views.map(({ turn }) => (turn.end && claims.get(turn.lastReply?.id ?? '')) || undefined);
         const wrong = judged.map((one) => one?.contradicted.length ?? 0);
         const details =
@@ -639,18 +609,20 @@ export function conversationEntries(): (items: Item[], facts: EntryFacts) => Ent
             common,
             block.timing,
             block.runs,
+            block.runs ? facts.sessions : undefined,
             block.subagentsEnded,
             block.ending,
             block.away.length,
             ...block.away,
             ...views,
             ...named.values(),
+            ...shown,
             ...wrong,
             details,
             ...aside,
           ],
-          () =>
-            blockEntries(block, views, common, {
+          (given) =>
+            blockEntries(block, views, given, {
               agents: named,
               claims: wrong,
               details,
@@ -660,15 +632,7 @@ export function conversationEntries(): (items: Item[], facts: EntryFacts) => Ent
         );
       }
     }
-    const same = sameList([...made.values()], [...next.values()]);
-    made = next;
     folded = holds;
-    if (same) return last;
-    const all = [...next.values()];
-    return (last = {
-      entries: all.flatMap((one) => one.entries),
-      running: all.find((one) => one.running)?.running,
-      source: (id) => all.find((one) => one.sources.has(id))?.sources.get(id),
-    });
+    return finish();
   };
 }

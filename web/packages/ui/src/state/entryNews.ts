@@ -15,7 +15,7 @@ import {
   promptWords,
   threadName,
   type Arrival,
-  type NamedThread,
+  type ThreadLookup,
   type UamPromptTurn,
 } from '../lib/transcript/news.ts';
 import {
@@ -89,7 +89,7 @@ export type StepFacts = Omit<TimedStep, 'kind' | 'id' | 'since'> & { since?: str
 /** What the lines of one conversation read of it. */
 export interface Told extends Pick<Parts, 'started' | 'carded'> {
   icons: Icons;
-  sessions: readonly NamedThread[];
+  sessions: ThreadLookup;
   /** The folder of the Thread: a file in it opens. */
   workdir: string;
 }
@@ -120,7 +120,7 @@ export function newsMaker({ icons, sessions, carded }: Told, sources: Map<string
     stepOf(id, { ...step, opens: !!of.text || undefined }, { kind: 'words', ...of });
 
   /** The id of a thread that can be opened: a deleted one cannot. */
-  const listed = (id?: string) => (sessions.some((s) => s.id === id) ? id : undefined);
+  const listed = (id?: string) => (id && sessions(id) ? id : undefined);
   /** Something that came from another agent. */
   const arrived = (
     id: string,

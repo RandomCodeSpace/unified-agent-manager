@@ -34,11 +34,12 @@ export function Markdown({
     () => (typeof text === 'string' ? separatePictures(text, workdir, tempRoots) : text),
     [text, workdir, tempRoots],
   );
+  const about = useMemo(() => (size === 'page' ? DOCUMENT : { text: shown }), [shown, size]);
   return (
     <NdMarkdown
       text={shown}
       growing={streaming}
-      about={size === 'page' ? DOCUMENT : shown}
+      about={about}
       rules={breaks ? BREAKS : undefined}
       compact={size !== 'page'}
       size={size ? 'large' : 'medium'}

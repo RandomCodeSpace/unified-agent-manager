@@ -171,7 +171,13 @@ export function kept<Told extends { turn: BlockTurn }, Out>(of: (told: Told) => 
     if (!first) return of(told);
     const by = first.item ?? first.interaction;
     const held = made.get(by);
-    const rules = { turn: sameTurn, folded: sameList, peers: samePeers([told.turn]) };
+    const rules = {
+      turn: sameTurn,
+      folded: sameList,
+      peers: samePeers([told.turn]),
+      subagentOf: (a: (item: Item) => unknown, b: (item: Item) => unknown) =>
+        a === b || told.turn.entries.every(({ item }) => !item || a(item) === b(item)),
+    };
     if (held && sameProps(held.told, told, rules as SameRules<Told>)) return held.out;
     const out = of(told);
     made.set(by, { told, out });

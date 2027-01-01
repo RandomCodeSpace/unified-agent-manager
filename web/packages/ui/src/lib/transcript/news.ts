@@ -93,16 +93,17 @@ export const askedBy = (began: Began | undefined) =>
 
 /** What the name of a Thread is read from. */
 export type NamedThread = Pick<SessionSummary, 'id' | 'name' | 'title'>;
+export type ThreadLookup = (id: string) => NamedThread | undefined;
 /** The name of another Thread: its own while the list has it, else the one that was recorded. */
-export function threadName(sessions: readonly NamedThread[], id: string, recorded = ''): string {
-  const live = sessions.find((s) => s.id === id);
+export function threadName(sessions: ThreadLookup, id: string, recorded = ''): string {
+  const live = sessions(id);
   return live?.name || live?.title || recorded || 'New thread';
 }
 
 /** Another Thread that had news here, and what happened last: "Write the release notes finished". */
 export type ThreadNews = Pick<ThreadArrival, 'id' | 'name' | 'did'>;
 /** Its words. The reason after the colon is in the details. */
-export const threadWords = ({ id, name, did }: ThreadNews, sessions: readonly NamedThread[]) =>
+export const threadWords = ({ id, name, did }: ThreadNews, sessions: ThreadLookup) =>
   `${threadName(sessions, id, name)} ${did.split(':')[0]}`;
 
 /** The other Threads that had news in a block, from its turns here and from the records of those `away` on other pages. */
@@ -135,7 +136,7 @@ export function threadNews(
 const NO_THREAD: ThreadNews = { id: '', name: '', did: '' };
 
 /** Why the turn began, for its line: "Write the release notes finished", "UAM restarted", "Pipeline #4182 failed". */
-export function beganWords(began: Began, sessions: readonly NamedThread[]): string {
+export function beganWords(began: Began, sessions: ThreadLookup): string {
   if ('peer' in began)
     return `${threadName(sessions, began.peer.from, began.peer.from_name)} ${began.peer.reply ? 'answered' : 'asked'}`;
   if ('uam' in began) return `UAM ${UAM_PROMPTS[began.uam.at(-1)!.kind].did}`;
@@ -185,7 +186,7 @@ export function arrivalWords({ did, text, quote }: Arrival): string {
 }
 
 /** Another Thread's message, or its answer to this Thread's. */
-export function peerArrival(peer: TurnPeer, item: Item, sessions: readonly NamedThread[]): Arrival {
+export function peerArrival(peer: TurnPeer, item: Item, sessions: ThreadLookup): Arrival {
   const steer = item.steer_status;
   return {
     name: threadName(sessions, peer.from, peer.from_name),

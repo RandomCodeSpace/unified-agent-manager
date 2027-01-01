@@ -286,7 +286,11 @@ export function Transcript({
   const claims = useReceipts(sessionId, ended);
   const facts = useMemo(() => ({ source, claims }), [source, claims]);
   const cited = useCitedItems(sessionId, ended);
-  if (judged.claims !== claims || judged.cited !== cited) setJudged({ claims, cited });
+  if (
+    (judged.claims !== claims && (claims.size || judged.claims?.size)) ||
+    (judged.cited !== cited && (cited.size || judged.cited?.size))
+  )
+    setJudged({ claims, cited });
 
   /** An entry or a step in the page, or a part of it that a person can press. */
   const elementOf = (id: string, part?: string) => {
