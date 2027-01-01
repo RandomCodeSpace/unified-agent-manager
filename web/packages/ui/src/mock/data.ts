@@ -1959,7 +1959,7 @@ The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the 
         { model: 'gemini-3-pro', ai_units: 1.8, requests: 3 },
         { model: 'deepseek-v3.2', ai_units: 0.4, requests: 2 },
       ],
-      subagents_running: 2,
+      subagents_running: 3,
       // Three earlier turns changed the list (their records are in `turnTodos`); the fourth runs.
       turn_timings: [
         {

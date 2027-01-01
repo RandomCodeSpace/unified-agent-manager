@@ -68,7 +68,9 @@ function rowOf(s: SessionSummary, ask: Ask, fits: number, child: boolean): Asked
     ];
     const what = subject(s, ask, review, fits);
     const lines: AskedRow['lines'] = what ? [about, what] : [about];
-    if (!request?.buttons || child) return { request, lines, buttons: open('Review') };
+    // What cannot be taken back is not one press away in a list: the thread shows the command and its request in full.
+    if (!request?.buttons || child || risks.some((risk) => GRAVE.has(risk)))
+      return { request, lines, buttons: open('Review') };
     const { no, yes } = request.buttons;
     const answers = [no[0], yes].flatMap((button) =>
       button ? [{ value: ANSWER + button.option.id, label: button.words, primary: button.primary || undefined }] : [],

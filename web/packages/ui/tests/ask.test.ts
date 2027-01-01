@@ -46,10 +46,15 @@ test('a risky command has no blue button', () => {
       { value: 'answer:once', label: 'Allow once', primary: undefined },
       ask.detail,
     );
-  secondary({ detail: 'rm -r /work/project/a' });
   secondary({ detail: 'ls', warned: true });
-  for (const detail of ['git clean -fdx', 'git -C . reset --hard', 'git nuke', '$TOOL a', 'echo "a'])
-    secondary({ detail });
+  for (const detail of ['git nuke', '$TOOL a', 'echo "a']) secondary({ detail });
+  // What cannot be taken back is not one press away in a list.
+  for (const detail of ['rm -r /work/project/a', 'git clean -fdx', 'git -C . reset --hard'])
+    assert.deepEqual(
+      list({ detail })?.buttons.map((button) => button.label),
+      ['Review'],
+      detail,
+    );
   assert.equal(
     row({ title: 'Fetch URL', detail: 'https://example.com', unsandboxed: true })?.risk,
     'Runs outside the sandbox',

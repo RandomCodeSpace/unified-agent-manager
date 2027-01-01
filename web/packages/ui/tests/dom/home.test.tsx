@@ -98,7 +98,8 @@ describe('Home', () => {
     expect(window.location.hash).toBe('');
     expect(title()).toBe('All threads 20');
     expect(ids()).toEqual(beside);
-    await waitFor(() => expect(buttons('t6')).toEqual(['Deny', 'Allow once']));
+    // What cannot be taken back is not one press away in a list.
+    await waitFor(() => expect(buttons('t6')).toEqual(['Review']));
     // Permission: what it does, each risk of it, and the command.
     expect(lines('t6')).toEqual([
       'Run a shell command outside the project, deletes files, changes file permissions',
@@ -152,30 +153,40 @@ describe('Home', () => {
     await sidebar();
     await only(user, /need you$/);
     expect(title()).toBe('9 threads need you');
-    await user.click(await inRow('t6').findByRole('button', { name: 'Allow once: Tidy zsh startup' }));
-    await waitFor(() => expect(row('t6').textContent).toContain('Allowed once'));
-    expect(respond).toHaveBeenCalledExactlyOnceWith('t6', 'perm1', { decision: 'once' });
-    expect(buttons('t6')).toEqual([]);
+    await user.click(
+      await inRow('t14').findByRole('button', { name: 'Allow once: Launch Sky Dodge and capture the page' }),
+    );
+    await waitFor(() => expect(row('t14').textContent).toContain('Allowed once'));
+    expect(respond).toHaveBeenCalledExactlyOnceWith('t14', 'perm-c14', { decision: 'once' });
+    expect(buttons('t14')).toEqual([]);
     // It does not need the owner now, and still has its place in the list.
     await waitFor(() => expect(title()).toBe('8 threads need you'));
-    expect(taskRow('t6')).not.toBeNull();
-    fireEvent.pointerOut(row('t6'), { pointerType: 'mouse', relatedTarget: screen.getByRole('heading', { level: 1 }) });
-    await waitFor(() => expect(taskRow('t6')).toBeNull());
+    expect(taskRow('t14')).not.toBeNull();
+    fireEvent.pointerOut(row('t14'), {
+      pointerType: 'mouse',
+      relatedTarget: screen.getByRole('heading', { level: 1 }),
+    });
+    await waitFor(() => expect(taskRow('t14')).toBeNull());
     expect(window.location.hash).toBe('');
   });
 
   test('after the last answer the other threads come back when the pointer leaves', async () => {
     seedWith((state) => {
-      state.tasks = state.tasks.filter((t) => ['t1', 't6'].includes(t.id));
+      state.tasks = state.tasks.filter((t) => ['t1', 't14'].includes(t.id));
     });
     const { user } = renderApp();
     await sidebar();
     await only(user, /needs you$/);
-    await user.click(await inRow('t6').findByRole('button', { name: 'Allow once: Tidy zsh startup' }));
+    await user.click(
+      await inRow('t14').findByRole('button', { name: 'Allow once: Launch Sky Dodge and capture the page' }),
+    );
     await waitFor(() => expect(title()).toBe('Nothing needs you'));
-    expect(row('t6').textContent).toContain('Allowed once');
+    expect(row('t14').textContent).toContain('Allowed once');
     expect(taskRow('t1')).toBeNull();
-    fireEvent.pointerOut(row('t6'), { pointerType: 'mouse', relatedTarget: screen.getByRole('heading', { level: 1 }) });
+    fireEvent.pointerOut(row('t14'), {
+      pointerType: 'mouse',
+      relatedTarget: screen.getByRole('heading', { level: 1 }),
+    });
     await waitFor(() => expect(taskRow('t1')).not.toBeNull());
     expect(title()).toMatch(/^All threads/);
   });

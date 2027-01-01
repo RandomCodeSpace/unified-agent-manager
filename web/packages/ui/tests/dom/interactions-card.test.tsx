@@ -279,15 +279,14 @@ test('a risky request has no blue button', async () => {
   expect(describedBy(button('Allow in this session'))).toContain('every file read');
 });
 
-test('a path request raised by a risky shell command warns as a shell request does; its paths alone do not', async () => {
+test('a request for paths outside of the project never has the blue button, and a risky command in it says its risks', async () => {
   const paths = { ...read, title: 'Access paths outside the workspace', detail: '/home/user/x\n/home/user/y' };
   const plain = await openAsk(paths);
-  expect(answers().at(-1)).toEqual({ name: 'Allow once', weight: 'primary' });
+  expect(answers().at(-1)).toEqual({ name: 'Allow once', weight: 'neutral' });
   expect(ask().getByRole('group', { name: 'Details' }).textContent).toContain('/home/user/y');
   plain.unmount();
-  // Only the command is checked: a safe command keeps the outside paths above it from counting.
   const safe = await openAsk({ ...paths, detail: '/home/user/x\n\ntouch notes.txt' });
-  expect(answers().at(-1)).toEqual({ name: 'Allow once', weight: 'primary' });
+  expect(answers().at(-1)).toEqual({ name: 'Allow once', weight: 'neutral' });
   safe.unmount();
   await openAsk({ ...paths, detail: `${paths.detail}\n\nchmod 0644 ~/x && rm -f ~/y` });
   expect(ask().getByText('Deletes files · Changes file permissions')).toBeTruthy();

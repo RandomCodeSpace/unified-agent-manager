@@ -86,7 +86,7 @@ describe('what the conversations hold beside the names', () => {
     found('t6', 't14');
     const respond = vi.spyOn(api, 'respond');
     const { user } = renderApp();
-    await waitFor(() => expect(buttonsOf(taskRow('t6'))).toEqual(['Deny', 'Allow once']));
+    await waitFor(() => expect(buttonsOf(taskRow('t14'))).toEqual(['Deny', 'Allow once']));
     const { box } = await openSearch(user);
     await user.type(box, 'walrus');
     await waitFor(() => expect(keys('In conversations')).toEqual(['t6', 't14']));

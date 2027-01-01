@@ -281,11 +281,11 @@ test('buttons that come into a row with their code take no press that was on its
   await open(load);
   const { api } = await import('../../src/api');
   const respond = vi.spyOn(api, 'respond').mockResolvedValue(undefined as never);
-  await screen.findByRole('button', { name: 'Review: Tidy zsh startup' });
+  await screen.findByRole('button', { name: 'Review: Launch Sky Dodge and capture the page' });
   // Longer than a new row takes none.
   await act(() => new Promise((r) => setTimeout(r, 700)));
   await come();
-  const allow = () => screen.getByRole('button', { name: 'Allow once: Tidy zsh startup' });
+  const allow = () => screen.getByRole('button', { name: 'Allow once: Launch Sky Dodge and capture the page' });
   await waitFor(allow);
   fireEvent.click(allow());
   expect(respond).not.toHaveBeenCalled();
