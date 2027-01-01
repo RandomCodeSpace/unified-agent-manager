@@ -446,11 +446,17 @@ func TestCompactReasoningClosedAgentAndPreview(t *testing.T) {
 	for i := range firstPageItems {
 		m.upsertItemLocked(s, agentapi.Item{ID: fmt.Sprintf("later-%d", i), Kind: agentapi.ItemAssistant, Text: "text"}, false)
 	}
+	m.upsertInteractionLocked(s, agentapi.Interaction{ID: "ask", Kind: agentapi.InteractionQuestion, State: agentapi.InteractionPending, Title: "Which port?"})
 	m.publishHistoryLocked(s)
 	m.mu.Unlock()
 	again := frameOf(t, main, "history")
 	var items []compactItem
 	var outline []outlineItem
+	var asks []agentapi.Interaction
+	decodeField(t, again, "interactions", &asks)
+	if len(asks) != 1 || asks[0].ID != "ask" {
+		t.Fatalf("interactions = %+v", asks)
+	}
 	decodeField(t, again, "items", &items)
 	decodeField(t, again, "outline", &outline)
 	if len(outline) != 1 || outline[0].ID != "first" || outline[0].Text != "Fix it" || len(items) == 0 || items[0].ID == "first" {

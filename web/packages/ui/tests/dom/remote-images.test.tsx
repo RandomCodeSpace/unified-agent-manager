@@ -1,5 +1,5 @@
 // Web images in Markdown: trusted origins load at once, any other waits for a click.
-import { fireEvent, render, screen } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { Markdown } from '../../src/components/common';
@@ -94,13 +94,11 @@ describe('remote images', () => {
       </InThread>,
     );
     // It asks for nothing, and its name and address stand in its place.
-    const picture = screen.getByRole('img', { name: 'broken' });
-    expect(picture.getAttribute('src')).toBe('data:,');
-    fireEvent.error(picture);
     expect(view.container.querySelector('img')).toBeNull();
     expect(screen.queryByRole('button', { name: /Load image/ })).toBeNull();
     expect(screen.queryByRole('link')).toBeNull();
     expect(view.container.textContent).toContain('broken');
+    expect(view.container.textContent).toContain('https://exa%20mple.com/a.png');
   });
 });
 

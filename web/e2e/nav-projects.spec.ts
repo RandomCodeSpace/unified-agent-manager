@@ -145,7 +145,7 @@ test('all of Edit project is in view at 1280x600, and a thread comes back as it 
   await expect(page).toHaveURL(new RegExp(`#project=${project.id}$`));
   await expect(message).toBeHidden();
   if (!phone) {
-    await expect(edit.getByText(/^First archive|not archived/)).toBeInViewport({ ratio: 1 });
+    await expect(edit.getByText(/^(First archive|.*not archived)/)).toBeInViewport({ ratio: 1 });
     for (const name of ['Close', 'Icon and color', 'Browse', 'Allow for all threads'])
       await expect(edit.getByRole('button', { name, exact: true })).toBeInViewport({ ratio: 1 });
     const over = await edit.evaluate((el) =>

@@ -44,7 +44,9 @@ export const answers = () =>
   }));
 /** What a button says beyond its words, the scope of a wider yes: a text of its own, or the name of its place in the foot. */
 export function describedBy(button: Element) {
-  const id =
-    button.getAttribute('aria-describedby') ?? button.closest('[role="group"]')?.getAttribute('aria-labelledby');
+  // The group of the whole request has all buttons, so it says nothing about one of them.
+  const group = button.closest('[role="group"]');
+  const own = group && !within(group).queryByRole('button', { name: 'Deny' }) ? group : null;
+  const id = button.getAttribute('aria-describedby') ?? own?.getAttribute('aria-labelledby');
   return document.getElementById(id ?? '')?.textContent;
 }

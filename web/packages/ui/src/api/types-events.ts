@@ -105,6 +105,8 @@ export type UpdateData =
       subagents_before?: string;
       /** As in the detail; absent from older services. */
       outline?: OutlineItem[];
+      /** All that the thread has now; absent from older services. */
+      interactions?: Interaction[];
     }
   | { name: 'queue'; seq: number; session_id: string; queue: QueuedPrompt[]; paused: boolean }
   | { name: 'session'; seq: number; session: SessionSummary }

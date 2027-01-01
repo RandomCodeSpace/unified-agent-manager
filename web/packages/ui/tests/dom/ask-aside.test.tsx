@@ -55,7 +55,7 @@ function chips() {
   act(() => openDetails());
   const place = (chip: Element) => chip.closest<HTMLElement>('.nd-talk-user, .nd-talk-detail')!.dataset.id;
   return screen
-    .queryAllByRole('button', { name: /asides? in this turn|side questions?$/ })
+    .queryAllByRole('button', { name: (name) => /asides? in this turn/.test(name) || /side questions?$/.test(name) })
     .map((chip) => ({ chip, item: place(chip) }));
 }
 

@@ -966,6 +966,16 @@ test('older subagent pages go before the held list until the first recorded one,
   assert.equal(state.detail.subagents_before, 'a.d');
 });
 
+test('a history that is read again brings the requests of the thread; one without them leaves them', () => {
+  const ask = { id: 'q', kind: 'permission', state: 'answered', time: '2026-01-01T10:00:00Z', title: 'Run it' };
+  let state = loading();
+  state = { ...state, detail: { ...state.detail, interactions: [ask] } };
+  state = update(state, history(12, []));
+  assert.deepEqual(state.detail.interactions, [ask]);
+  state = update(state, history(13, [], { interactions: [] }));
+  assert.deepEqual(state.detail.interactions, []);
+});
+
 test('a summary without compacting clears it on the open Task and its row', () => {
   let state = update(loading(), {
     name: 'session',

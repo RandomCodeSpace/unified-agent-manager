@@ -20,6 +20,15 @@ const CONTROL =
 const controlOf = (target: EventTarget | null): Element | null =>
   target instanceof Element ? target.closest(CONTROL) : null;
 
+/**
+ * When a control came: the buttons of a request take no pointer at first (lib/arrivalGuard), so the browser tells of them
+ * only later. Both times together would be longer than a person waits.
+ */
+function cameAt(control: Element | null, after: number): number {
+  const at = Number(control?.closest<HTMLElement>('[data-arrived-at]')?.dataset.arrivedAt ?? Number.NaN);
+  return at > after ? at : Number.POSITIVE_INFINITY;
+}
+
 interface Press {
   control: Element;
   x: number;
@@ -48,7 +57,7 @@ export function guardPresses(): () => void {
     const under = controlOf(e.target);
     if (under === last.under) return;
     // The first control that comes starts the time. One that is only drawn again in its place does not start it once more.
-    if (!last.under || last.under === last.control) last.since = e.timeStamp;
+    if (!last.under || last.under === last.control) last.since = Math.min(e.timeStamp, cameAt(under, last.at));
     last.under = under;
   };
   function forget() {

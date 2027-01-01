@@ -35,7 +35,7 @@ export function messagesMock(query: URLSearchParams, tasks: () => MockTask[]) {
   if (broken) {
     const all = tasks();
     const thread = all.find((t) => t.id === 't-perf') ?? all.find((t) => t.id === 't1');
-    if (thread) BREAKS[broken]?.(thread);
+    if (thread) new Map(Object.entries(BREAKS)).get(broken)?.(thread);
   }
   const disk = query.get('disk');
   const full = disk === 'full';

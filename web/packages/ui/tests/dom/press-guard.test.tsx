@@ -84,3 +84,16 @@ test('a finger: a second tap at once does nothing, a later one on the same place
   at('click', 5000, 110, 'touch');
   expect(pressed).toEqual(['one', 'two']);
 });
+
+test('the buttons of a request count from when it came, not from when they take the pointer', () => {
+  const request = document.createElement('form');
+  request.dataset.arrivedAt = '1400';
+  shown.replaceWith(request);
+  request.append(shown);
+  // They took no pointer until now, so the browser tells of them only here.
+  at('mouseover', 2050);
+  at('click', 2090);
+  expect(pressed).toEqual(['one']);
+  at('click', 2101);
+  expect(pressed).toEqual(['one', 'two']);
+});

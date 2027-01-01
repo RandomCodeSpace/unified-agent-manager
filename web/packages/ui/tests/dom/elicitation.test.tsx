@@ -161,7 +161,7 @@ describe('an elicitation link', () => {
     const opened = vi.spyOn(window, 'open').mockImplementation(() => null);
     const url = 'https://example.com/device?code=ABCD';
     const { sent, user } = await openAsk(link(url));
-    const anchor = ask().getByRole('link', { name: new RegExp(`^${url.replaceAll(/[.?]/g, '\\$&')}`) });
+    const anchor = ask().getByRole('link', { name: (name) => name.startsWith(url) });
     expect(anchor.getAttribute('href')).toBe(url);
     expect(anchor.getAttribute('target')).toBe('_blank');
     expect(anchor.getAttribute('rel')).toBe('noopener noreferrer');

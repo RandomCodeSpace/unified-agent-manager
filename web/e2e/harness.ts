@@ -461,8 +461,8 @@ export const sidebar = (page: Page) =>
 /** The expanded sidebar and the collapsed rail offer the same actions. */
 const sidebarButton = (page: Page, name: string | RegExp) => sidebar(page).getByRole('button', { name, exact: true });
 
-/** The one over the list: Home has it a second time, in words beside its title. */
-const newThreadButton = (page: Page) => sidebarButton(page, 'New thread').first();
+/** The one over the list: Home has it a second time, in words beside its title. The narrow list waits behind Home, unseen. */
+const newThreadButton = (page: Page) => sidebarButton(page, 'New thread').filter({ visible: true }).first();
 
 /**
  * Makes the open page a phone's. Its styles follow the window at once, but the sidebar leaves its column, and a press
@@ -804,7 +804,7 @@ export const turnDetails = (page: Page) => conversation(page).locator('.nd-talk-
 
 /** The links of a file in a text, by the path that their tip names, with the lines when it has some: `src/app.go:12`. */
 export const fileLink = (scope: Page | Locator, file: string) =>
-  scope.locator(`.nd-file-link[title="${file.replace('\n', '\\a ')}"]`);
+  scope.locator(`.nd-file-link[title="${file.replaceAll('\n', '\\a ')}"]`);
 
 /** The end line of the newest finished turn: how it ended, its time, and what happened in it. */
 export const turnLine = (page: Page) => conversation(page).locator('.nd-talk-turn').last();

@@ -121,6 +121,7 @@ export function historyFrame(state: State, detail: SessionDetail, d: Frame<'hist
       history_before: d.history_before,
       history_truncated: d.history_truncated,
       items: d.items,
+      interactions: d.interactions ?? detail.interactions,
       subagents: d.subagents,
       subagents_before: d.subagents_before,
     }),

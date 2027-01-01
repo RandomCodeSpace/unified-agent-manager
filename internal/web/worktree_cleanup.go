@@ -451,9 +451,12 @@ func commitsSince(ctx context.Context, dir, start, branch string) string {
 // conversation of its Thread is closed first, and its next use recreates
 // the worktree from the branch.
 func (m *Manager) RemoveWorktree(ctx context.Context, path string, force bool) error {
-	if !slices.Contains(m.allWorktreeDirs(ctx), path) {
+	listed := m.allWorktreeDirs(ctx)
+	at := slices.Index(listed, path)
+	if at < 0 {
 		return newError(http.StatusNotFound, "worktree not found")
 	}
+	path = listed[at]
 	real := resolvedPath(path)
 	m.mu.Lock()
 	users := slices.Clone(m.worktreeThreadsLocked()[path])

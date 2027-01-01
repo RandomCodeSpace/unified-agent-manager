@@ -91,7 +91,7 @@ func (m *Manager) detailControlsLocked(s *webSession) SessionDetail {
 		TurnTimings:      timings,
 		SteeredPeers:     slices.Clone(s.peers.steeredItems),
 		ChildThreads:     cloneChildThreads(s.family.childThreads),
-		Interactions:     make([]agentapi.Interaction, 0, len(s.asks.all)),
+		Interactions:     s.asks.public(),
 		HistoryTruncated: s.items.truncated,
 		Queue:            s.queue.snapshot(),
 		History:          s.history.reported(),
@@ -99,9 +99,6 @@ func (m *Manager) detailControlsLocked(s *webSession) SessionDetail {
 	}
 	if s.origin.fork != nil {
 		d.ForkWakes = s.origin.fork.Wakes
-	}
-	for _, ix := range s.asks.all {
-		d.Interactions = append(d.Interactions, ix.public())
 	}
 	if s.subagents.backgroundTasks != nil {
 		snapshot := *s.subagents.backgroundTasks

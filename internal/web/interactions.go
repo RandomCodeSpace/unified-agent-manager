@@ -109,6 +109,15 @@ func (m *Manager) upsertInteractionLocked(s *webSession, in agentapi.Interaction
 	m.publishInteractionLocked(s, cur)
 }
 
+// public are the questions, permissions and plans as a browser gets them.
+func (asks *threadAsks) public() []agentapi.Interaction {
+	out := make([]agentapi.Interaction, 0, len(asks.all))
+	for _, ix := range asks.all {
+		out = append(out, ix.public())
+	}
+	return out
+}
+
 // trim forgets the oldest resolved interactions beyond the cap. Keep the
 // requests that still wait and the grants that the owner can still revoke.
 func (asks *threadAsks) trim() {
