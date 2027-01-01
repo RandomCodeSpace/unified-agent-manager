@@ -1,5 +1,6 @@
 // The asides (`/btw`) this page knows, by Thread: the event stream keeps them, and AskAside.tsx shows them.
 import type { ApiClient, Aside, AsideAnswer } from '../api';
+import { arrive } from './arrive';
 import { keptMap } from './kept';
 
 /** Its answer is still on the way. */
@@ -19,12 +20,23 @@ export interface LocalAside {
 /** A Task's kept asides, oldest first, read once per page (and again after the stream reconnects), and this page's own one. */
 export interface TaskAsides {
   kept: readonly Aside[];
-  read: 'no' | 'reading' | 'yes' | 'failed';
+  read: 'no' | 'yes' | 'failed';
   local: LocalAside | null;
 }
 
 export const NONE: TaskAsides = { kept: [], read: 'no', local: null };
-let pages = new WeakMap<object, Map<string, TaskAsides>>();
+/** What a page has: the asides of each Thread, and the read of them that is on its way. */
+interface PageAsides {
+  asides: Map<string, TaskAsides>;
+  reads: Map<string, object>;
+}
+let pages = new WeakMap<object, PageAsides>();
+function pageOf(owner: object): PageAsides {
+  let page = pages.get(owner);
+  // One the Task has not kept is the owner's own question: it stays.
+  if (!page) pages.set(owner, (page = { asides: keptMap(100, (t) => !!t.local), reads: keptMap(100) }));
+  return page;
+}
 const listeners = new Set<() => void>();
 export const subscribe = (fn: () => void) => {
   listeners.add(fn);
@@ -32,12 +44,9 @@ export const subscribe = (fn: () => void) => {
     listeners.delete(fn);
   };
 };
-export const readOf = (owner: object, task: string) => pages.get(owner)?.get(task) ?? NONE;
+export const readOf = (owner: object, task: string) => pages.get(owner)?.asides.get(task) ?? NONE;
 export function write(owner: object, task: string, change: (t: TaskAsides) => TaskAsides) {
-  let page = pages.get(owner);
-  // One the Task has not kept is the owner's own question: it stays.
-  if (!page) pages.set(owner, (page = keptMap<TaskAsides>(100, (t) => !!t.local)));
-  page.set(task, change(readOf(owner, task)));
+  pageOf(owner).asides.set(task, change(readOf(owner, task)));
   listeners.forEach((fn) => fn());
 }
 /** Forgets every page's asides, as a reload does (tests start from an empty page). */
@@ -62,10 +71,30 @@ export function keepAside(owner: ApiClient, task: string, aside: Aside) {
   }));
 }
 
-/** The event stream reconnected and may have missed asides: each Task read is read again when next shown. */
+/** Reads a Task's kept asides from the service, once. A reconnect, a sign-out and a removed Thread end the read: its answer is then dropped. */
+export function readAsides(owner: ApiClient, task: string) {
+  const { reads } = pageOf(owner);
+  if (readOf(owner, task).read !== 'no' || reads.has(task)) return;
+  const read = {};
+  reads.set(task, read);
+  const take = (change: (t: TaskAsides) => TaskAsides) =>
+    arrive(() => {
+      if (pages.get(owner)?.reads.get(task) !== read) return;
+      reads.delete(task);
+      write(owner, task, change);
+    });
+  owner.asides(task).then(
+    (list) => take((t) => ({ ...t, kept: merged(t.kept, list), read: 'yes' })),
+    () => take((t) => ({ ...t, read: 'failed' })),
+  );
+}
+
+/** The event stream reconnected and may have missed asides: each Task is read again when next shown. */
 export function rereadAsides(owner: ApiClient) {
-  const page = pages.get(owner);
-  if (!page) return;
-  for (const [task, t] of [...page]) if (t.read !== 'no') page.set(task, { ...t, read: 'no' });
+  const { asides, reads } = pageOf(owner);
+  const tasks = new Set([...asides.keys(), ...reads.keys()]);
+  reads.clear();
+  // A new object for each, also when it was not read yet: what shows one asks again.
+  for (const task of tasks) asides.set(task, { ...readOf(owner, task), read: 'no' });
   listeners.forEach((fn) => fn());
 }

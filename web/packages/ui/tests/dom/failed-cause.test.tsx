@@ -1,10 +1,13 @@
 // A failed Thread reads as one plain sentence on its last turn's end line, with the raw detail in that turn's
 // details; it uses "Error" consistently and offers the real fix before Resend for known causes.
-import { screen, waitFor, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
-import { retryText } from '../../src/lib/failure';
 import * as data from '../../src/mock/data';
-import { log, openTask, renderApp } from './render';
+import { contentOf, endWords, firstLine, openerOf } from './details';
+import { toneOf, onScreen } from './look';
+import { OneTurn } from './talk';
+import { log, openTask, renderApp, checked, wordsOf } from './render';
+import { explains, openPage, openSettings } from './settings-page';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -15,17 +18,41 @@ function withFailed(change: (task: ReturnType<typeof data.seed>['tasks'][number]
   vi.spyOn(data, 'seed').mockReturnValue(state);
 }
 
-const row = () => document.querySelector<HTMLElement>('nav[aria-label="Threads"] [data-task-row="t4"]')!;
-/** The failed turn's end line: its details hold what the provider said. */
-const endLine = (word = 'Failed') => {
-  const line = log().getByText(
-    (_, el) => !!el?.matches('[data-turn-end] span') && el.textContent.startsWith(`${word}: `),
-    {
-      ignore: '[data-turn-end] > *',
-    },
-  );
-  return within(line.closest<HTMLElement>('[data-turn-end]')!).getByRole('button', { name: /this turn's details$/ });
+const row = () => onScreen('nav[aria-label="Threads"] [data-key="t4"]')[0]!;
+/** The end line of the turn whose cause the notice above it says: its details hold what the provider said. */
+const endOf = (cause: Element) => {
+  const end = cause.nextElementSibling as HTMLElement;
+  expect(end.matches('.nd-talk-turn')).toBe(true);
+  return end;
 };
+/** The line in the conversation that says why the turn ended, in its tone. */
+const causeLine = (words: string | RegExp) => log().getByText(words).closest<HTMLElement>('.nd-talk-news')!;
+const endLine = () => openerOf(endOf(causeLine(/^Failed: /)));
+const failure = async () => (await log().findByText(/^Failed: /)).textContent.replace(/^Failed: /, '');
+
+test('a new failure is announced once and the recorded cause stays in the conversation', async () => {
+  const sentence = 'The provider stopped with an error. Send your message again.';
+  const ending = { word: 'Failed' as const, sentence };
+  const view = render(<OneTurn live liveCard items={[]} />);
+  await screen.findByText('Do it.');
+  const failed = {
+    id: 't',
+    user_item_id: 'u',
+    started_at: '2026-10-08T09:59:00Z',
+    ended_at: '2026-10-08T10:09:00Z',
+    state: 'failed' as const,
+  };
+  view.rerender(<OneTurn liveCard items={[]} turnTimings={[failed]} ending={ending} />);
+  expect(await failure()).toBe(sentence);
+  // The last words of the reply and the failure can share the same announcement.
+  await waitFor(() => {
+    const said = screen
+      .getAllByRole('status')
+      .map((el) => el.textContent)
+      .join(' ');
+    expect(said.split('Failed: ' + sentence)).toHaveLength(2);
+  });
+});
 
 test('a rate limit reads as one plain sentence, folds raw detail into Details, and keeps Resend only', async () => {
   withFailed((t) => {
@@ -34,10 +61,10 @@ test('a rate limit reads as one plain sentence, folds raw detail into Details, a
     t.items = t.items.filter((i) => i.kind !== 'notice');
   });
   const { user } = await openTask('t4');
-  const alert = await screen.findByRole('alert');
-  expect(alert.textContent).toBe('Rate limit reached; wait a moment, then send your message again.');
-  // Said once: on the last turn's end line, no notice under it.
-  expect(alert.closest('[data-turn-end]')).toBeTruthy();
+  const sentence = await failure();
+  expect(sentence).toBe('Rate limit reached; wait a moment, then send your message again.');
+  // Said once: in the line above the last turn's end line, none under it.
+  expect(causeLine(`Failed: ${sentence}`).dataset.tone).toBe('danger');
   expect(log().getAllByText(/wait a moment/)).toHaveLength(1);
   expect(screen.queryByText(/^Turn failed/)).toBeNull();
   expect(log().queryByText('429 user_weekly_rate_limited')).toBeNull();
@@ -49,16 +76,14 @@ test('a rate limit reads as one plain sentence, folds raw detail into Details, a
   // The header chip and the Thread's row say the cause on hover; the state stays "Error".
   const state = await screen.findByRole('group', { name: 'State: Error' });
   expect(within(state).getByText('Error').closest('[title]')?.getAttribute('title')).toBe('Rate limit reached');
-  await user.hover(row().querySelector('button[data-nav]')!);
-  await waitFor(() =>
-    expect(document.querySelector('[data-popup="tooltip"]')?.textContent).toContain('Rate limit reached'),
-  );
+  await user.hover(row());
+  await waitFor(() => expect(document.querySelector('[role="tooltip"]')?.textContent).toContain('Rate limit reached'));
 });
 
 test('mock t4 (401 Bad credentials) shows one sentence, folds the raw notice into Details, and offers Sign in again before Resend', async () => {
   const { user } = await openTask('t4');
-  const alert = await screen.findByRole('alert');
-  expect(alert.textContent).toBe('Sign in to your account in Settings, then send your message again.');
+  const sentence = await failure();
+  expect(sentence).toBe('Sign in to your account in Settings, then send your message again.');
   // The failed command's text is not on the line: one red line for the one failure.
   expect(log().queryByText(/HTTP 401 Bad credentials/)).toBeNull();
   // The raw provider notice is in the turn's details rather than shown inline or deleted.
@@ -79,9 +104,7 @@ test('a backend-classified authentication failure offers Sign in again and opens
     t.items = t.items.filter((i) => i.kind === 'user');
   });
   const { user } = await openTask('t4');
-  expect((await screen.findByRole('alert')).textContent).toBe(
-    'Sign in to your account in Settings, then send your message again.',
-  );
+  expect(await failure()).toBe('Sign in to your account in Settings, then send your message again.');
   const signIn = screen.getByRole('button', { name: 'Sign in again' });
   const resend = screen.getByRole('button', { name: 'Resend last prompt' });
   expect(signIn.compareDocumentPosition(resend) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -89,8 +112,8 @@ test('a backend-classified authentication failure offers Sign in again and opens
   expect(await screen.findByRole('heading', { name: 'GitHub Copilot' })).toBeTruthy();
 });
 
-test('on a custom provider model a refused key is worded for that provider, and Check provider opens Custom providers', async () => {
-  // The mock's custom model (Settings, Custom providers): openrouter serving qwen/qwen3-coder.
+test('on a custom provider model a refused key is worded for that provider, and Check provider opens Models', async () => {
+  // The mock's custom model (Settings, Models): openrouter serving qwen/qwen3-coder.
   withFailed((t) => {
     t.model = 'openrouter/qwen/qwen3-coder';
     t.failure_kind = 'authentication';
@@ -98,21 +121,21 @@ test('on a custom provider model a refused key is worded for that provider, and 
     t.items = t.items.filter((i) => i.kind === 'user');
   });
   const { user } = await openTask('t4');
-  expect((await screen.findByRole('alert')).textContent).toBe(
-    'The custom provider refused its API key; check the key in Settings, Custom providers, then send your message again.',
+  expect(await failure()).toBe(
+    'The custom provider refused its API key; check the key in Settings, Models, then send your message again.',
   );
   const state = await screen.findByRole('group', { name: 'State: Error' });
   expect(within(state).getByText('Error').closest('[title]')?.getAttribute('title')).toBe('Provider key refused');
   // The Thread's row says the same cause on hover, not the Copilot "Sign-in needed".
-  await user.hover(row().querySelector('button[data-nav]')!);
+  await user.hover(row());
   await waitFor(() =>
-    expect(document.querySelector('[data-popup="tooltip"]')?.textContent).toContain('Provider key refused'),
+    expect(document.querySelector('[role="tooltip"]')?.textContent).toContain('Provider key refused'),
   );
-  expect(document.querySelector('[data-popup="tooltip"]')?.textContent).not.toContain('Sign-in needed');
+  expect(document.querySelector('[role="tooltip"]')?.textContent).not.toContain('Sign-in needed');
   expect(screen.queryByRole('button', { name: /Sign in again|Check account/ })).toBeNull();
   await user.click(screen.getByRole('button', { name: 'Check provider' }));
-  expect(await screen.findByRole('region', { name: 'Custom providers', exact: true })).toBeTruthy();
-  expect(screen.queryByRole('heading', { name: 'GitHub Copilot' })).toBeNull();
+  const models = await openPage('Models');
+  expect(await models.findByRole('group', { name: 'openrouter' })).toBeTruthy();
 });
 
 // The CLI reports a custom provider's quota and context errors as provider (query) errors; their text says which.
@@ -143,7 +166,7 @@ test.each([
     t.items = t.items.filter((i) => i.kind === 'user');
   });
   await openTask('t4');
-  expect((await screen.findByRole('alert')).textContent).toBe(sentence);
+  expect(await failure()).toBe(sentence);
   const state = await screen.findByRole('group', { name: 'State: Error' });
   expect(within(state).getByText('Error').closest('[title]')?.getAttribute('title')).toBe(cause);
   expect(!!screen.queryByRole('button', { name: 'Check provider' })).toBe(fix);
@@ -157,19 +180,13 @@ test('Home words a custom provider failure for that provider, not as a Copilot s
     t.failure_kind = 'authentication';
     t.state_detail = '401 Unauthorized';
     title = t.name;
-    // Home lists a failed Thread under Needs you until a page shows it.
     t.unread = true;
   });
   renderApp();
-  await screen.findByRole('heading', { level: 1, name: /^Needs you/ });
-  const main = screen.getByRole('main');
-  // The Thread can be listed more than once on Home; every listing words the cause for the provider.
-  const rows = () =>
-    within(main)
-      .getAllByText(title)
-      .map((el) => el.closest('button, a, li')?.textContent ?? '');
-  await waitFor(() => expect(rows().some((text) => text.includes('Provider key refused'))).toBe(true));
-  expect(rows().some((text) => text.includes('Sign-in needed'))).toBe(false);
+  await screen.findByRole('heading', { level: 1, name: /^All threads/ });
+  const row = () => within(screen.getByRole('main')).getByText(title).closest('li')?.textContent;
+  await waitFor(() => expect(row()).toContain('Provider key refused'));
+  expect(row()).not.toContain('Sign-in needed');
 });
 
 test('a failure with no known cause uses the Error vocabulary, folds detail into Details, and keeps Resend only', async () => {
@@ -179,12 +196,15 @@ test('a failure with no known cause uses the Error vocabulary, folds detail into
     t.items = t.items.filter((i) => i.kind === 'user');
   });
   const { user } = await openTask('t4');
-  expect((await screen.findByRole('alert')).textContent).toBe('Stopped with an error.');
+  expect(await failure()).toBe('Stopped with an error.');
   expect(screen.queryByText(/^Turn failed/)).toBeNull();
   expect(log().queryByText(/Provider process exited \(code 1\)/)).toBeNull();
-  await user.click(endLine());
-  // The details hold the whole sentence the line cuts, then what the provider said.
-  expect(log().getByText(/^Stopped with an error\. Provider process exited \(code 1\)$/)).toBeTruthy();
+  // A short reason stands in the line itself.
+  expect(endWords(firstLine())).toMatch(/^Failed: Stopped with an error/);
+  await user.click(openerOf(firstLine()));
+  // The line has the whole sentence, so the details hold what the provider said alone.
+  expect(log().getByText('Provider process exited (code 1)')).toBeTruthy();
+  expect(log().getAllByText(/Stopped with an error/)).toHaveLength(1);
   expect(screen.queryByRole('button', { name: /Sign in again|Check account/ })).toBeNull();
   expect(screen.getByRole('button', { name: 'Resend last prompt' })).toBeTruthy();
 });
@@ -201,21 +221,27 @@ test('while UAM retries by itself nothing reads as an error: the row, the header
     t.queue_paused = true;
   });
   const { user } = await openTask('t4');
-  const line = (await log().findByText('Rate limit reached.')).closest<HTMLElement>('[data-turn-end]')!;
-  expect(line.textContent).toMatch(/^Rate limit reached\. Retrying in 2m \(1 of 3\)\./);
-  // No alert while it counts: the count is not read out each second.
-  expect(line.querySelector('[role="alert"]')).toBeNull();
+  await log().findByText(/^Rate limit reached\./);
+  const line = causeLine(/^Rate limit reached\./);
+  // The clock shows whole minutes until the final minute.
+  await waitFor(() => expect(line.textContent).toBe('Rate limit reached. Retrying in 1m (1 of 3).'));
+  expect(within(line).getByRole('timer').textContent).toBe('1m');
+  const end = endOf(line);
+  expect(line.dataset.tone).toBe('warning');
+  // No alert: it goes on by itself.
+  expect(screen.queryByRole('alert')).toBeNull();
   expect(screen.queryByText(/send your message again/)).toBeNull();
   const head = await screen.findByRole('group', { name: 'State: Retrying' });
   const word = within(head).getByText('Retrying');
   expect(word.title).toBe('Rate limit reached');
-  expect(word.className).toContain('text-warning');
-  expect(within(row()).getByText('Retrying').className).toContain('text-warning');
+  expect(toneOf(word)).toBe('warning');
+  // It goes on by itself, so its row asks for nothing.
+  expect(row().dataset.tone).toBeUndefined();
+  expect(within(row()).getByText('Retrying: Rate limit reached')).toBeTruthy();
   // Red is for what is lost.
-  for (const el of [line, head, row()]) expect(el.querySelector('.text-error')).toBeNull();
-  await user.click(within(line).getByRole('button', { name: /this turn's details$/ }));
-  const details = line.parentElement!.querySelector<HTMLElement>('[data-turn-details]')!;
-  expect(within(details).getByText(/^Rate limit reached\. Retrying in/).className).toContain('text-warning');
+  for (const el of [line, end, head, row()]) expect(el.querySelector('.text-error, [data-tone="danger"]')).toBeNull();
+  await user.click(openerOf(end));
+  expect(contentOf(end)!.textContent).toContain('429 too many requests');
   expect(screen.queryByRole('button', { name: 'Resend last prompt' })).toBeNull();
 });
 
@@ -231,10 +257,8 @@ test('a due retry that waits for a place says why in place of the time, and leav
     t.waiting = { reason: 'limit', limit: 1, retry: true };
   });
   await openTask('t4');
-  const notice = (await log().findByText(/^Rate limit reached\./)).closest('[data-turn-end]')!;
-  expect(notice.textContent).toMatch(/^Retrying: Rate limit reached\. Waiting to start: 1 of 1 thread works\./);
-  expect(notice.textContent).not.toMatch(/Retrying in/);
-  expect(notice.querySelector('[role="alert"]')).toBeNull();
+  expect(await log().findByText('Retrying: Rate limit reached. Waiting to start: 1 of 1 thread works.')).toBeTruthy();
+  expect(screen.queryByRole('alert')).toBeNull();
   // The queue's message is not what waits: no Start now, and why is said once.
   expect(screen.queryByRole('button', { name: 'Start now' })).toBeNull();
   expect(screen.getByRole('button', { name: 'Resume' })).toBeTruthy();
@@ -242,14 +266,10 @@ test('a due retry that waits for a place says why in place of the time, and leav
 });
 
 test('Retry failed turns is on by default and saves off', async () => {
-  const { user } = renderApp('#settings');
-  await screen.findByRole('heading', { level: 1, name: 'Settings' });
-  await user.click(screen.getByRole('button', { name: 'Conversation', exact: true }));
+  const { user } = await openSettings('Conversation');
   const toggle = await screen.findByRole('switch', { name: 'Retry failed turns' });
-  expect(toggle.getAttribute('aria-checked')).toBe('true');
-  expect(document.getElementById(toggle.getAttribute('aria-describedby')!)?.textContent).toMatch(
-    /never sends your message again/,
-  );
+  expect(checked(toggle)).toBe('true');
+  expect(await explains(user, 'failure-retry')).toMatch(/never sends your message again/);
   const fetch = vi.spyOn(window, 'fetch');
   await user.click(toggle);
   await waitFor(() =>
@@ -259,15 +279,13 @@ test('Retry failed turns is on by default and saves off', async () => {
       ),
     ).toBe(true),
   );
-  await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('false'));
+  await waitFor(() => expect(checked(toggle)).toBe('false'));
 });
 
 test('Offer Fusion when a model is rate-limited is off by default and saves on', async () => {
-  const { user } = renderApp('#settings');
-  await screen.findByRole('heading', { level: 1, name: 'Settings' });
-  await user.click(screen.getByRole('button', { name: 'Conversation', exact: true }));
+  const { user } = await openSettings('Conversation');
   const toggle = await screen.findByRole('switch', { name: 'Offer Fusion when a model is rate-limited' });
-  expect(toggle.getAttribute('aria-checked')).toBe('false');
+  expect(checked(toggle)).toBe('false');
   expect(document.getElementById(toggle.getAttribute('aria-describedby')!)?.textContent).toMatch(
     /UAM asks you first, every time/,
   );
@@ -281,17 +299,19 @@ test('Offer Fusion when a model is rate-limited is off by default and saves on',
       ),
     ).toBe(true),
   );
-  await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('true'));
+  await waitFor(() => expect(checked(toggle)).toBe('true'));
 });
 
 test('Resume interrupted turns is Never, In Allow all or Always, with In Allow all as the default', async () => {
-  const { user } = renderApp('#settings');
-  await screen.findByRole('heading', { level: 1, name: 'Settings' });
-  await user.click(screen.getByRole('button', { name: 'Conversation', exact: true }));
+  const { user } = await openSettings('Conversation');
   const choices = within(await screen.findByRole('radiogroup', { name: 'Resume interrupted turns' }));
-  expect(choices.getAllByRole('radio').map((r) => r.textContent)).toEqual(['Never', 'In Allow all', 'Always']);
+  expect(choices.getAllByRole('radio').map(wordsOf)).toEqual(['Never', 'In Allow all', 'Always']);
   const chosen = () =>
-    choices.getAllByRole('radio').find((r) => r.getAttribute('aria-checked') === 'true')?.textContent;
+    choices
+      .getAllByRole('radio')
+      .filter((r) => checked(r) === 'true')
+      .map(wordsOf)
+      .join();
   expect(chosen()).toBe('In Allow all');
   const fetch = vi.spyOn(window, 'fetch');
   for (const [name, value] of [
@@ -308,20 +328,6 @@ test('Resume interrupted turns is Never, In Allow all or Always, with In Allow a
   }
 });
 
-test('retryText counts seconds under a minute, whole minutes above, the time of day from an hour on, and "now" once due', () => {
-  const at = Date.parse('2026-12-10T09:00:00Z');
-  const retry = { at: new Date(at).toISOString(), attempt: 2, of: 3 };
-  expect(retryText(retry, at - 28_500)).toBe('Retrying in 29s (2 of 3)');
-  expect(retryText(retry, at - 120_000)).toBe('Retrying in 2m (2 of 3)');
-  expect(retryText(retry, at - 61_000)).toBe('Retrying in 2m (2 of 3)');
-  expect(retryText(retry, at + 1)).toBe('Retrying now (2 of 3)');
-  // A long wait names the time of day instead.
-  const clock = new Date(at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
-  expect(retryText(retry, at - 3 * 3_600_000)).toBe(`Retrying at ${clock} (2 of 3)`);
-  expect(retryText(retry, at - 60 * 60_000)).toBe(`Retrying at ${clock} (2 of 3)`);
-  expect(retryText(retry, at - 59 * 60_000)).toBe('Retrying in 59m (2 of 3)');
-});
-
 test.each([
   ['the turn alone', 'the uam web service stopped while this turn was running', /it was not resumed or resent\.$/],
   [
@@ -335,10 +341,10 @@ test.each([
   Object.assign(t, { state: 'interrupted', state_detail: detail, failure_kind: undefined });
   t.items = t.items.filter((i) => i.kind !== 'notice');
   vi.spyOn(data, 'seed').mockReturnValue(state);
-  const { user } = await openTask('t4');
-  // Once, on the last turn's end line, and whole in that turn's details.
-  await log().findByText(/^UAM stopped/);
-  await user.click(endLine('Interrupted'));
-  expect(log().getAllByText(sentence).length).toBeGreaterThan(0);
+  await openTask('t4');
+  // Once, in a line of its own over the end of the turn.
+  const causes = () => [...document.querySelectorAll('.nd-talk-news')].map((line) => line.textContent);
+  await waitFor(() => expect(causes().join('\n')).toMatch(/^Interrupted: UAM stopped/m));
+  expect(causes().filter((cause) => sentence.test(cause.replace(/^Interrupted: /, '')))).toHaveLength(1);
   expect(screen.queryByText(/the uam web service stopped/)).toBeNull();
 });

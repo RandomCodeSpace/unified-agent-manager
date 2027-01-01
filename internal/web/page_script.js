@@ -113,13 +113,16 @@
 
   // Only the app's own frames have these names. The sandbox keeps the app from looking into
   // the page, so the page tells it what it must know.
-  const [kind, scheme] = window.name.split(" ");
+  const [kind, scheme, look] = window.name.split(" ");
   if (kind !== "uam-inline" && kind !== "uam-page") return;
-  // The theme on UAM's screen, which can be another one than the computer's (artifact_theme.css).
-  const show = (scheme) => document.documentElement.setAttribute("data-uam-scheme", scheme);
-  show(scheme);
+  // The theme and the look on UAM's screen; the theme can be another one than the computer's (artifact_theme.css).
+  const show = (scheme, look) => {
+    document.documentElement.setAttribute("data-uam-scheme", scheme);
+    document.documentElement.setAttribute("data-uam-look", look);
+  };
+  show(scheme, look);
   addEventListener("message", (event) => {
-    if (event.source === parent && event.data?.type === "uam:scheme") show(event.data.scheme);
+    if (event.source === parent && event.data?.type === "uam:scheme") show(event.data.scheme, event.data.look);
   });
   tell({ type: "uam:page-ready" });
 

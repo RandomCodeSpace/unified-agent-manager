@@ -1,11 +1,11 @@
 // What the conversation and the composer keep in sight: a turn's own clock, the whole reason a turn failed, the second
 // way to send a file, a permission's reach beside a question, and streamed text on a page that goes to the background.
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import type { SessionDetail } from '../../src/api';
 import { liveNow } from '../../src/components/transcript/liveLine';
 import * as data from '../../src/mock/data';
-import { composer, log, openMenu, openTask, readIt } from './render';
+import { atRest, composer, log, modelButton, openModels, openTask, wordsOf } from './render';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -25,13 +25,13 @@ test("a turn whose timing has not come yet shows no clock, not the last turn's",
   expect(liveNow(next as unknown as SessionDetail, false)?.since).toBe(running.started_at);
 });
 
-test('an interrupted turn opens its whole reason, which the one line may cut', async () => {
-  const { user } = await openTask('t5');
-  const line = (await log().findByText(/^UAM stopped while this turn was running/)).closest<HTMLElement>(
-    '[data-turn-end]',
-  )!;
-  await user.click(within(line).getByRole('button', { name: /this turn's details$/ }));
-  expect(log().getAllByText(/^UAM stopped while this turn was running/)).toHaveLength(2);
+test('an interrupted turn says its whole reason, in a line of its own that wraps', async () => {
+  await openTask('t5');
+  const reason = 'Interrupted: UAM stopped while this turn was running; it was not resumed or resent.';
+  // The product's name in it is its mark's word, an element of its own.
+  const lines = () => [...document.querySelectorAll('.nd-talk-news')].map((line) => line.textContent);
+  await waitFor(() => expect(lines()).toContain(reason));
+  expect(log().getAllByText(/stopped while this turn was running/)).toHaveLength(1);
 });
 
 test('a file alone keeps both ways to send while a turn runs', async () => {
@@ -45,17 +45,18 @@ test('a file alone keeps both ways to send while a turn runs', async () => {
   expect(mock.received.find((r) => r.route === 'prompt')!.body).toMatchObject({ text: '', mode: 'queue' });
 });
 
-test('each permission says what it lets through, in one line', async () => {
+test('behind its mark, each permission says what it lets through', async () => {
   const { user } = await openTask('t1');
-  const menu = await openMenu(user, /^Permissions:/);
-  expect(menu.getAllByRole('menuitemradio').map((i) => i.textContent)).toEqual([
-    'SafeAsks before risky actions',
-    'AssistedA small model approves; the rest ask you',
-    'Allow allApproves by itself, within spending limits; in threads you start, the agent can also work in other projects and start threads',
-  ]);
+  const menu = await openModels(user);
+  expect(menu.getAllByRole('radio').map((radio) => wordsOf(radio))).toEqual(['Safe', 'Assisted', 'Allow all']);
+  await user.click(menu.getByRole('button', { name: 'About Permissions' }));
+  expect(screen.getByRole('tooltip').textContent).toBe(
+    'Safe asks before risky actions. With Assisted a small model approves, and the rest ask you. ' +
+      'Allow all approves by itself, within spending limits. In threads you start, the agent can also work in other projects and start threads.',
+  );
 });
 
-test('beside a question a Safe Thread has no permission button, and its budget still opens', async () => {
+test('beside a question a Safe Thread has no button of the model menu, and its budget still opens', async () => {
   const state = data.seed();
   const task = state.tasks.find((t) => t.id === 't17')!;
   task.capabilities = { ...task.capabilities, usage: true };
@@ -63,9 +64,9 @@ test('beside a question a Safe Thread has no permission button, and its budget s
   vi.spyOn(data, 'seed').mockReturnValue(state);
   const { user } = await openTask('t17');
   await screen.findByRole('button', { name: /^Answer/ });
-  expect(screen.queryByRole('button', { name: /^Permissions:/ })).toBeNull();
+  expect(document.getElementById('composer-model')).toBeNull();
   await user.click(screen.getByRole('button', { name: 'Change budget' }));
-  expect(await screen.findByRole('dialog', { name: 'Tools' })).toBeTruthy();
+  expect(await screen.findByRole('region', { name: 'Context and usage' })).toBeTruthy();
 });
 
 test('Assisted stays in sight beside a question', async () => {
@@ -74,14 +75,13 @@ test('Assisted stays in sight beside a question', async () => {
   vi.spyOn(data, 'seed').mockReturnValue(state);
   await openTask('t17');
   await screen.findByRole('button', { name: /^Answer/ });
-  expect(screen.getByRole('button', { name: /^Permissions: .*Assisted/ })).toBeTruthy();
+  expect(await modelButton(/, Permissions: Assisted$/)).toBeTruthy();
 });
 
 test('Decline gives the focus back to the message box', async () => {
   const { user } = await openTask('t17');
   const decline = await screen.findByRole('button', { name: 'Decline' });
   decline.focus();
-  await readIt();
   await user.keyboard('{Enter}');
   await waitFor(() => expect(screen.queryByRole('button', { name: 'Decline' })).toBeNull());
   await waitFor(() => expect(document.activeElement).toBe(composer()));
@@ -99,6 +99,7 @@ test('streamed text waits for its batch, and a page that goes to the background 
   await log().findByText('One');
   say(' two');
   await log().findByText('One two');
+  await atRest();
   // The next words come inside the batch: not on screen yet.
   say(' three');
   await wait(30);

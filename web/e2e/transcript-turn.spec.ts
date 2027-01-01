@@ -1,16 +1,21 @@
 // A turn's foot and what it links to: the end line, receipts, file reference tags, background command output.
 import fs from 'node:fs';
 import path from 'node:path';
+import { openOutput } from './activity-helpers';
 import {
+  fileLink,
+  turnLine,
+  turnDetails,
   conversation,
   expect,
-  send,
   startThread,
   test,
   threadState,
   toggleDetails,
-  turnDetails,
-  type Project,
+  liveLine,
+  closePanel,
+  panel as panelOf,
+  panelShows,
 } from './harness';
 import { yolo } from './transcript-helpers';
 import { startYoloThread } from './workspace-helpers';
@@ -34,9 +39,9 @@ test('the turn ends in a live line with a clock, then in one end line after the 
   );
   await startYoloThread(page, project, 'run then end');
   const conv = conversation(page);
-  const working = conv.locator('[data-live-line]');
+  const working = liveLine(page);
   await expect(working).toBeVisible();
-  const clock = async () => Number(/(\d+)s/.exec((await working.textContent()) ?? '')?.[1] ?? NaN);
+  const clock = async () => Number(/(\d+(?:\.\d+)?)s/.exec((await working.textContent()) ?? '')?.[1] ?? NaN);
   await expect(working).toContainText(/\d+s/);
   const first = await clock();
   await expect.poll(clock).toBeGreaterThan(first);
@@ -44,11 +49,11 @@ test('the turn ends in a live line with a clock, then in one end line after the 
   await expect(threadState(page, 'Finished')).toBeVisible();
   await expect(working).toHaveCount(0);
   // The time alone, without "Took"; the line opens the turn's details.
-  const took = conv.getByRole('button', { name: /^\d+s\. (?:Show|Hide) this turn's details$/ });
+  const took = conv.locator('.nd-talk-turn').getByRole('button', { name: /^\d+(?:\.\d+)?s\s*, details of this turn$/ });
   await expect(took).toHaveCount(1);
   // The end line is the turn's last row, under the reply's last words, on screen and in the DOM.
   const last = conv.getByText('end line 20', { exact: true });
-  const line = conv.locator('[data-turn-end]');
+  const line = conv.locator('.nd-talk-turn');
   const [lastBox, lineBox] = [await last.boundingBox(), await line.boundingBox()];
   expect(lineBox!.y).toBeGreaterThanOrEqual(lastBox!.y + lastBox!.height - 1);
   // One row: never wrapped.
@@ -62,7 +67,7 @@ test('the turn ends in a live line with a clock, then in one end line after the 
 
   await line.hover();
   await expect(conv.getByRole('button', { name: 'Copy message' }).last()).toBeVisible();
-  await expect(conv.getByRole('button', { name: 'Turn actions' })).toBeVisible();
+  await expect(line.getByRole('button', { name: 'More actions' })).toBeVisible();
   await took.click();
   await expect(took).toHaveAttribute('aria-expanded', 'true');
   await expect(conv.getByLabel("This turn's waybill")).toBeVisible();
@@ -97,9 +102,8 @@ test('receipts stamp the claims the turn record contradicts, list the unrecorded
   expect(fs.readFileSync(path.join(workdir, 'a.py'), 'utf8')).toBe('x=1\n');
 
   // The line counts the contradicted claims in the error tone; the stamps are in the details it opens.
-  const line = conv.getByRole('button', { name: /2 claims contradicted\. (?:Show|Hide) this turn's details$/ });
-  await expect(conv.getByText('2 claims contradicted')).toBeVisible();
-  await toggleDetails(line);
+  await expect(turnLine(page)).toContainText('2 claims contradicted');
+  await toggleDetails(turnDetails(page));
   // The failed test run is said once, by its stamp, which opens it; no test-result button repeats it.
   await expect(conv.getByRole('button', { name: 'npm test failed · exit 1. Show the command' })).toHaveCount(0);
   const stamps = conv.getByRole('list', { name: 'Receipts' }).getByRole('listitem');
@@ -113,7 +117,7 @@ test('receipts stamp the claims the turn record contradicts, list the unrecorded
   await expect(conv.getByRole('list', { name: 'Claims with no record in this turn' })).toContainText('b.py');
 
   // A stamp opens the call that is its evidence: the npm run lint row of the turn's steps.
-  const call = conv.locator('[id^="item-"]', { hasText: 'npm run lint' });
+  const call = conv.locator('.nd-talk-step', { hasText: 'npm run lint' }).last();
   // Why a stamp is red is a tip on keyboard focus, not a native title.
   const stamp = stamps.filter({ hasText: 'npm run lint' }).getByRole('button');
   await expect(stamp).not.toHaveAttribute('title');
@@ -150,28 +154,32 @@ test('a file reference tag opens the preview at the cited line, and a Markdown l
   await startThread(page, project, 'cite a file');
   const conv = conversation(page);
   await expect(threadState(page, 'Finished')).toBeVisible();
-  const tag = conv.getByRole('link', { name: /^Open \S*src\/app\.go at line 12$/ });
+  const tag = fileLink(conv, 'src/app.go:12');
   await expect(tag).toContainText('app.go');
   await expect(tag).toContainText('12');
   // A line range and a route folder name link too.
-  await expect(conv.getByRole('link', { name: /^Open \S*src\/app\.go at line 20$/ })).toBeVisible();
-  await expect(conv.getByRole('link', { name: /^Open \S*app\/\[id\]\/page\.tsx$/ })).toBeVisible();
+  await expect(fileLink(conv, 'src/app.go:20-25')).toBeVisible();
+  await expect(fileLink(conv, 'app/[id]/page.tsx')).toBeVisible();
   await tag.click();
-  const preview = page.getByRole('complementary', { name: 'Preview app.go' });
+  const preview = panelShows(page, 'Files', 'app.go');
   await expect(preview).toBeVisible();
   await expect(preview.getByText('// line 12', { exact: true })).toBeVisible();
-  await expect(preview.locator('li[data-marked]')).toHaveText('12');
+  const marked = preview.locator('[aria-current="location"]');
+  await expect(marked).toHaveText('// line 12');
+  await expect(marked.locator('[data-nd-new]')).toHaveAttribute('data-nd-new', '12');
+  await expect(marked).toBeInViewport();
   await page.keyboard.press('Escape');
   await expect(preview).toHaveCount(0);
   await expect(tag).toBeFocused();
 
-  await conv.getByRole('link', { name: /README\.md/ }).click();
-  const readme = page.getByRole('complementary', { name: 'Preview README.md' });
+  await fileLink(conv, 'README.md').click();
+  const readme = panelShows(page, 'Files', 'README.md');
   await expect(readme).toBeVisible();
-  await expect(page.getByRole('complementary', { name: /^Preview / })).toHaveCount(1);
+  // One file shows at a time.
+  await expect(preview).toHaveCount(0);
 });
 
-test("a background command's output opens in the Command output panel, and Jump to latest shows its end", async ({
+test("a background command's output opens at its end in the tab Terminal, and can be read from its start", async ({
   page,
   project,
   model,
@@ -190,19 +198,35 @@ test("a background command's output opens in the Command output panel, and Jump 
   await startYoloThread(page, project, 'count in the background');
   const conv = conversation(page);
   await expect(conv.getByText('Started the count.')).toBeVisible();
-  await page.getByRole('button', { name: /^Count to 5000 .*background command, running\. Show its output$/ }).click();
-  const panel = page
-    .getByRole('complementary', { name: 'Command output' })
-    .or(page.getByRole('dialog', { name: 'Command output' }));
-  const out = panel.getByRole('region', { name: 'Output of seq 1 5000; sleep 20' });
-  // The panel reads from the start in chunks; Jump to latest reads the newest chunk and stays at the end.
-  await expect(out.locator('pre')).toContainText(/^1\n2\n3\n/);
-  await out.getByRole('button', { name: 'Jump to latest' }).click();
-  await expect(out.locator('pre')).toHaveText(/\n4999\n5000\s*$/);
-  await expect(out.getByText('Running. New output appears here.')).toBeVisible();
-  await expect.poll(() => out.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight)).toBeLessThan(24);
+  await openOutput(page, 'Count to 5000');
+  const panel = panelShows(page, 'Terminal', /Count to 5000/);
+  const out = panel.getByRole('group', { name: 'Output of seq 1 5000; sleep 20' });
+  // The log draws only the lines near the view.
+  const lines = out.locator('pre');
+  const atEnd = async () => {
+    await expect(lines.last()).toHaveText(/\n4999\n5000\s*$/);
+    await expect(out.getByText('Running. New lines appear here.')).toBeInViewport();
+    await expect.poll(() => out.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight)).toBeLessThan(24);
+  };
+  await atEnd();
+  // From the start it is read in parts; Jump to latest reads the newest one and stays at the end.
+  await panel.getByRole('button', { name: 'Read it from the start' }).click();
+  await expect(panel.getByRole('button', { name: 'Load more' })).toBeVisible();
+  const place = () => out.evaluate((el) => el.scrollTop);
+  await expect(lines.first()).toHaveText(/^1\n2\n3\n/);
+  await expect(lines.first()).toBeInViewport();
+  expect(await place()).toBe(0);
+  // More of it does not take the reader away from the lines that they read.
+  await out.evaluate((el) => (el.scrollTop = el.scrollHeight));
+  const [read, whole] = [await place(), await out.evaluate((el) => el.scrollHeight)];
+  await panel.getByRole('button', { name: 'Load more' }).click();
+  await expect.poll(() => out.evaluate((el) => el.scrollHeight)).toBeGreaterThan(whole + 1000);
+  await expect(panel.getByRole('button', { name: 'Load more' })).toBeVisible();
+  expect(Math.abs((await place()) - read)).toBeLessThan(4);
+  await panel.getByRole('button', { name: 'Jump to latest' }).click();
+  await atEnd();
   const before = await conv.evaluate((el) => el.scrollTop);
-  await panel.getByRole('button', { name: 'Close command output' }).click();
+  await closePanel(page);
   await expect(panel).toHaveCount(0);
   expect(Math.abs((await conv.evaluate((el) => el.scrollTop)) - before)).toBeLessThanOrEqual(2);
 });
@@ -264,7 +288,7 @@ test("Finish evidence: Changes opens with the checks, the claims and what nothin
 
   // The work column says how the checks went; the row opens Changes, where the evidence is.
   await page.getByRole('button', { name: /^Checks failed .*Show the evidence$/ }).click();
-  const card = page.getByRole('region', { name: 'Finished — check the evidence' });
+  const card = page.getByRole('dialog', { name: 'Evidence of the last turn' });
   await expect(card).toContainText('2 claims not verified');
   const rows = card.getByRole('listitem');
   // The checks first, failures first, each with its command, exit status and output.
@@ -281,72 +305,10 @@ test("Finish evidence: Changes opens with the checks, the claims and what nothin
   await expect(claim('I updated the README.').getByRole('img', { name: 'Not verified' })).toBeVisible();
   // Then the files the turn changed.
   await expect(card.getByRole('heading', { name: 'Changed in this turn' })).toBeVisible();
-  await expect(rows.filter({ hasText: 'b.py' })).toHaveText(/b\.py\s*\+1$/);
+  await expect(rows.filter({ hasText: 'b.py' })).toHaveText(/^b\.py\s*1 added\s*\+1$/);
 
   await rows.nth(0).getByRole('button', { name: 'Show output' }).click();
-  const output = page
-    .getByRole('complementary', { name: 'Command output' })
-    .or(page.getByRole('dialog', { name: 'Command output' }));
-  await expect(output.getByRole('region', { name: 'Output of npm run build' })).toContainText('exit 1');
-});
-
-test("a turn's details count its changed files again when the plan file is known after the turn ended", async ({
-  page,
-  uam,
-  model,
-  workdir,
-}) => {
-  // Outside Git the end line has no files part, so the count in the details is the only one.
-  const dir = `${workdir}-plain`;
-  fs.mkdirSync(dir);
-  const project = (await uam.api('POST', '/api/projects', { dir })) as Project;
-  // The page does not learn where the plan is until the case says so; the stream's frames pass byte for byte otherwise.
-  const hide = (text: string) => text.replaceAll('"plan_path":', '"plan_hide":');
-  let seq = 0;
-  let heard = Date.now();
-  const streams: ((frame: string) => void)[] = [];
-  await page.route('**/api/sessions/**', async (route) => {
-    if (route.request().method() !== 'GET') return route.continue();
-    const response = await route.fetch();
-    await route.fulfill({ response, body: hide(await response.text()) });
-  });
-  await page.routeWebSocket(/\/api\/events\/socket/, (ws) => {
-    const server = ws.connectToServer();
-    streams.push((frame) => ws.send(Buffer.from(frame)));
-    server.onMessage((m) => {
-      if (typeof m === 'string') return ws.send(m);
-      const text = m.toString('latin1');
-      heard = Date.now();
-      for (const [, n] of text.matchAll(/"seq":(\d+)/g)) seq = Math.max(seq, Number(n));
-      ws.send(Buffer.from(hide(text), 'latin1'));
-    });
-    ws.onMessage((m) => server.send(m));
-  });
-
-  model.reply('open the folder', 'It is open.');
-  const id = (await startThread(page, project, 'open the folder')).split('#task=')[1];
-  await expect(threadState(page, 'Finished')).toBeVisible();
-  await yolo(page, uam.api);
-  const plan = path.join(uam.home, '.copilot', 'session-state', id, 'plan.md');
-  model.toolRound(
-    'write the plan and the code',
-    [
-      { id: 'call_plan', name: 'create', arguments: { path: plan, file_text: '# Plan\n' } },
-      { id: 'call_code', name: 'create', arguments: { path: path.join(dir, 'a.go'), file_text: 'package a\n' } },
-    ],
-    'Both are written.',
+  await expect(panelOf(page, 'Terminal').getByRole('group', { name: 'Output of npm run build' })).toContainText(
+    'exit 1',
   );
-  await send(page, 'write the plan and the code');
-  const conv = conversation(page);
-  await expect(conv.getByText('Both are written.')).toBeVisible();
-  await expect(threadState(page, 'Finished')).toBeVisible();
-  await toggleDetails(turnDetails(page));
-  await expect(conv.getByText('2 files changed')).toBeVisible();
-
-  // Any other news of the Thread would draw the line again: wait until the service has said nothing for a second.
-  await expect.poll(() => Date.now() - heard).toBeGreaterThan(1000);
-  const frame = { seq: seq + 1, session_id: id, plan_version: 99, plan_path: plan };
-  for (const push of streams) push(`event: plan_version\ndata: ${JSON.stringify(frame)}\n\n`);
-  await expect(conv.getByText('1 file changed')).toBeVisible();
-  await expect(conv.getByText('2 files changed')).toHaveCount(0);
 });

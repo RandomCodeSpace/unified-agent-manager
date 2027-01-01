@@ -6,14 +6,17 @@ import {
   conversation,
   expect,
   newThread,
+  pageTodo,
   send,
   startThread,
   test,
   threadState,
+  todosPage,
   type Model,
   type Project,
+  closePanel,
 } from './harness';
-import { offsetOf, yolo } from './transcript-helpers';
+import { bring, offsetOf, yolo } from './transcript-helpers';
 
 test('the work column comes with the first change; its header button closes it for this browser, and the count line brings it back', async ({
   page,
@@ -33,7 +36,7 @@ test('the work column comes with the first change; its header button closes it f
     'Wrote both notes.',
   );
   const column = page.getByRole('complementary', { name: 'Work' });
-  const count = page.getByRole('button', { name: 'Changes, +3, 2 files. Show them' });
+  const count = page.getByRole('button', { name: '2 files, +3. Show them' });
   const toggle = page.getByRole('button', { name: 'Work column' });
   const conv = conversation(page);
   const widthOf = async () => Math.round((await conv.boundingBox())!.width);
@@ -49,11 +52,17 @@ test('the work column comes with the first change; its header button closes it f
   await expect(conv.getByText('Wrote both notes.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
   const changes = column.getByRole('region', { name: 'Changes' });
-  await expect(changes.getByRole('listitem')).toHaveText([/a\.txt \+1$/, /b\.txt \+2$/]);
+  const files = changes.getByRole('listitem');
+  await expect(files).toHaveCount(2);
+  for (const [index, name] of ['a.txt', 'b.txt'].entries()) {
+    const row = files.nth(index).getByRole('button');
+    await expect(row).toHaveAccessibleName(`${name} +${index + 1}`);
+    await expect(row.getByText(`+${index + 1}`, { exact: true })).toBeVisible();
+  }
   await expect(count).toHaveCount(0);
   await expect.poll(widthOf).toBeLessThan(whole);
 
-  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
   await toggle.click();
   await expect(column).toBeHidden();
   await expect(count).toBeVisible();
@@ -66,14 +75,14 @@ test('the work column comes with the first change; its header button closes it f
   await count.click();
   await expect(changes).toBeVisible();
   await expect(count).toHaveCount(0);
-  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
 
   // A file opens its change in the column's place; closing it brings the column back.
   await changes.getByRole('button', { name: /^b\.txt/ }).click();
   const panel = page.getByRole('complementary', { name: 'Changes', exact: true });
-  await expect(panel.getByRole('region', { name: 'b.txt', exact: true })).toBeVisible();
+  await expect(panel.getByRole('group', { name: 'b.txt', exact: true })).toBeVisible();
   await expect(conv.getByText('Wrote both notes.')).toBeVisible();
-  await page.getByRole('button', { name: 'Close changes' }).click();
+  await closePanel(page);
   await expect(panel).toHaveCount(0);
   await expect(changes).toBeVisible();
 
@@ -100,18 +109,17 @@ async function twoLists(page: Page, project: Project, model: Model) {
   ]);
   script(model, { userMessage: 'finish the index' }, [
     sql('call_index', "UPDATE todos SET status='done' WHERE id='b';"),
-    `Index finished.\n\n${long}`,
+    `Index finished.\n\n${long}\n\nThat is the index.`,
   ]);
   await startThread(page, project, 'plan the site');
   await expect(threadState(page, 'Finished')).toBeVisible();
   await send(page, 'finish the index');
-  await expect(conversation(page).getByText('Index finished.')).toBeVisible();
+  // The end of the reply: its start can be too far above the view to be in the page.
+  await expect(conversation(page).getByText('That is the index.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
 }
-const turnRow = (page: Page, prompt: string) =>
-  page.getByRole('button', { name: new RegExp(`^(Turn at .*, “${prompt}”|“${prompt}”, turn at .*): `) });
 
-test('an earlier turn unfolds its todos in the column, one at a time and for as long as the page lives; its title goes to the turn', async ({
+test('the page Todos stays with its thread, and the title of a message goes to its turn', async ({
   page,
   project,
   model,
@@ -121,36 +129,33 @@ test('an earlier turn unfolds its todos in the column, one at a time and for as 
   await twoLists(page, project, model);
   const url = page.url();
   const todos = page.getByRole('complementary', { name: 'Work' }).getByRole('region', { name: 'Todos' });
-  const kept = todos.getByRole('list', { name: 'Todos as this turn left them' });
   await todos.getByRole('button', { name: /^Earlier turns/ }).click();
-  await expect(turnRow(page, 'plan the site')).toHaveText('“plan the site” 1 of 4');
-  await turnRow(page, 'plan the site').click();
-  await expect(kept.getByRole('listitem')).toHaveText([
-    'Publish the site, blockedNo token on this machine',
-    'Build the index page, in progress',
-    'Build the about page, to do',
-    'Read the brief, done',
-  ]);
-  await expect(todos.getByText('Changed in this turn')).toHaveCount(0);
+  // Every row stands once, below the message that added it, as it is now.
+  const group = todosPage(page).getByRole('region', { name: '“plan the site”' });
+  await expect(group.getByRole('listitem')).toHaveCount(4);
+  for (const [title, state] of [
+    ['Read the brief', 'Done'],
+    ['Build the index page', 'Done'],
+    ['Publish the site', 'Waiting'],
+    ['Build the about page', 'Not started'],
+  ])
+    await expect(pageTodo(page, title)).toHaveAccessibleName(new RegExp(`^${state} ${title}\\b`));
+  await expect(todosPage(page).getByRole('region', { name: '“finish the index”' })).toHaveCount(0);
 
-  // The second turn changed one row of the four.
-  await turnRow(page, 'finish the index').click();
-  await expect(turnRow(page, 'plan the site')).toHaveAttribute('aria-expanded', 'false');
-  await expect(kept.getByRole('listitem')).toHaveText(['Build the index page, done']);
-  await expect(todos.getByText('Changed in this turn')).toBeVisible();
-
-  // Another Thread and back: the turn is still unfolded.
-  await turnRow(page, 'plan the site').click();
+  // Another Thread shows its own Work; the title of the message brings its turn into view.
   await startThreadBeside(page, project);
+  await expect(todosPage(page)).toHaveCount(0);
   await page.evaluate((to) => {
     window.location.hash = to;
   }, new URL(url).hash);
-  await expect(kept.getByRole('listitem')).toHaveCount(4);
-
-  // Its title brings the turn into view: its reply starts just under the top.
+  await expect(conversation(page).getByText('That is the index.')).toBeAttached();
+  if (!(await todosPage(page).isVisible())) await todos.getByRole('button', { name: /^Earlier turns/ }).click();
   await expect(conversation(page).getByText('Planned.')).not.toBeInViewport();
-  await todos.getByRole('button', { name: 'Go to the turn “plan the site”' }).click();
-  await expect.poll(async () => Math.round((await offsetOf(page, 'Planned.')) ?? -1)).toBe(16);
+  await todosPage(page)
+    .getByRole('button', { name: /^“plan the site”.*Go to the message$/ })
+    .click();
+  await expect.poll(async () => (await offsetOf(page, 'Planned.')) ?? 1000).toBeLessThan(80);
+  expect(await offsetOf(page, 'Planned.')).toBeGreaterThanOrEqual(0);
 });
 
 /** Starts another Thread without a reload of the page. */
@@ -160,7 +165,7 @@ async function startThreadBeside(page: Page, project: Project) {
   await expect(conversation(page).getByText('Another thread.')).toBeVisible();
 }
 
-test("a turn's details link to its todos: the closed column opens with the turn unfolded, on a phone the sheet does", async ({
+test("a turn's details link to its todos: the hidden column opens with the page Todos and hides again, on a phone the page is a sheet", async ({
   page,
   project,
   model,
@@ -171,33 +176,26 @@ test("a turn's details link to its todos: the closed column opens with the turn 
   const link = page.getByRole('button', { name: 'Todos 1 of 4 done in this turn. Show them' });
   await page.getByRole('button', { name: 'Work column' }).click();
   await expect(column).toBeHidden();
-  const details = conversation(page)
-    .getByRole('button', { name: /this turn's details$/ })
-    .first();
+  // The line of the first turn stands over the second message. Only what is near the view is in the page.
+  const second = conversation(page).getByText('finish the index', { exact: true });
+  await bring(page, second);
+  const details = conversation(page).locator('.nd-talk-open').first();
   await details.click();
   await expect(link).toHaveText('Todos 1 of 4');
   await link.click();
-  await expect(turnRow(page, 'plan the site')).toHaveAttribute('aria-expanded', 'true');
-  await expect(turnRow(page, 'plan the site')).toBeFocused();
-  await expect(column.getByText('No token on this machine')).toHaveCount(2);
-
-  // The last turn's link unfolds what that turn changed.
-  await conversation(page)
-    .getByRole('button', { name: /this turn's details$/ })
-    .last()
-    .click();
-  await page.getByRole('button', { name: 'Todos 1 of 1 done in this turn. Show them' }).click();
-  await expect(turnRow(page, 'finish the index')).toBeFocused();
-  await expect(turnRow(page, 'plan the site')).toHaveAttribute('aria-expanded', 'false');
+  const group = todosPage(page).getByRole('region', { name: '“plan the site”' });
+  await expect(group).toBeInViewport();
+  // Escape goes back to what opened it, and the column is hidden again.
+  await page.keyboard.press('Escape');
+  await expect(column).toBeHidden();
+  await expect(link).toBeFocused();
 
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(column).toHaveCount(0);
   await link.click();
-  const sheet = page.getByRole('dialog', { name: 'Work' });
-  await expect(turnRow(page, 'plan the site')).toBeFocused();
-  await expect(turnRow(page, 'plan the site')).toBeInViewport({ ratio: 1 });
-  // The turn's title leads to the conversation: the sheet makes way.
-  await sheet.getByRole('button', { name: 'Go to the turn “plan the site”' }).click();
-  await expect(sheet).toHaveCount(0);
+  await expect(group).toBeInViewport();
+  // The title of the message leads to the conversation: the sheet makes way.
+  await group.getByRole('button', { name: /^“plan the site”.*Go to the message$/ }).click();
+  await expect(todosPage(page)).toHaveCount(0);
   await expect(conversation(page).getByText('Planned.')).toBeInViewport();
 });

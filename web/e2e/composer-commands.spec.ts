@@ -5,17 +5,23 @@ import type { Page } from '@playwright/test';
 import {
   aside,
   isSuggestion,
+  ownForm,
+  pressForm,
   SECOND_MODEL,
   sidebarRow,
   suggest,
   useMockUtility,
   useSecondModel,
+  modelButton,
+  permits,
+  works,
 } from './composer-helpers';
 import {
   conversation,
   expect,
   lastUserText,
   newThread,
+  newThreadPage,
   openHome,
   send,
   startThread,
@@ -23,6 +29,10 @@ import {
   threadState,
   toggleDetails,
   turnDetails,
+  closePanel,
+  panel,
+  panelShows,
+  explained,
 } from './harness';
 
 /** The message box: a combobox while one of its lists is open. */
@@ -45,7 +55,7 @@ test('/ lists the real CLI catalogue; unsupported commands are dimmed with the r
   await startThread(page, project, 'before commands');
   await expect(threadState(page, 'Finished')).toBeVisible();
   const conv = conversation(page);
-  await expect(conv.getByText('You:')).toHaveCount(1);
+  await expect(conv.getByRole('article', { name: 'Your message' })).toHaveCount(1);
 
   const box = page.getByRole('textbox', { name: 'Message' }).or(page.getByRole('combobox', { name: 'Message' }));
   await box.click();
@@ -81,20 +91,32 @@ test('/ lists the real CLI catalogue; unsupported commands are dimmed with the r
     await page.keyboard.press('Enter');
   };
   await run('/context');
-  const output = page.getByRole('complementary', { name: 'Command output' });
-  await expect(output.getByRole('region', { name: 'Output of /context' })).toContainText('mock/mock-1');
+  const terminal = panel(page, 'Terminal');
+  const context = terminal.getByRole('group', { name: 'Output of /context' });
+  await expect(context).toContainText('mock/mock-1');
   await expect(box).toHaveValue('');
 
   await run('/env');
-  const env = output.getByRole('region', { name: 'Output of /env' });
+  const env = terminal.getByRole('region', { name: 'Output of /env' });
   await expect(env.getByText('Custom Instructions', { exact: true })).toBeVisible();
   await expect(env.getByRole('listitem').first()).toBeVisible();
-  // Each output has a tab of its own.
-  await output.getByRole('button', { name: 'Close all tabs' }).click();
-  await expect(output).toBeHidden();
+  // The name at the top has the other outputs, and the owner's terminal.
+  const pick = async (from: string, to: string) => {
+    await panelShows(page, 'Terminal', from)
+      .getByRole('button', { name: /, choose another output$/ })
+      .click();
+    await page.getByRole('menuitemradio', { name: to }).click();
+  };
+  await pick('/env', '/context');
+  await expect(context).toContainText('mock/mock-1');
+  await expect(env).toBeHidden();
+  await pick('/context', 'Your terminal');
+  await expect(terminal.getByRole('textbox', { name: 'Command' })).toBeVisible();
+  await closePanel(page);
+  await expect(terminal).toBeHidden();
 
   // Commands add nothing to the conversation and ask the model nothing.
-  await expect(conv.getByText('You:')).toHaveCount(1);
+  await expect(conv.getByRole('article', { name: 'Your message' })).toHaveCount(1);
   expect(model.served().map((s) => s.fixture)).toEqual(['reply before commands']);
 });
 
@@ -116,7 +138,7 @@ test('a suggested reply shows as ghost text after a turn; Right Arrow takes it w
     await answered;
 
     const box = page.getByRole('textbox', { name: 'Message' });
-    const ghost = 'Suggestion: Run the tests now, press Right Arrow to use it';
+    const ghost = 'Suggestion: Run the tests now Press the right arrow key to take it.';
     await expect(box).toHaveAccessibleDescription(ghost);
     await expect(box).toHaveValue('');
     await box.press('ArrowRight');
@@ -130,7 +152,7 @@ test('a suggested reply shows as ghost text after a turn; Right Arrow takes it w
     await expect(box).not.toHaveAccessibleDescription(/Suggestion/);
     await box.press('Backspace');
     await expect(box).toHaveAccessibleDescription(ghost);
-    await page.getByRole('button', { name: 'Use suggestion' }).click();
+    await page.getByRole('button', { name: 'Take the suggestion' }).click();
     await expect(box).toHaveValue('Run the tests now');
     await box.fill('');
     // The draft is written shortly after the last change; reload once it no longer holds the suggestion.
@@ -223,7 +245,7 @@ test("@ lists the repository's files and directories, untracked included and ign
   await page.keyboard.press('Enter');
   await expect(list).toBeHidden();
   await expect(box).toHaveValue('please read @src/deep/widget.ts ');
-  const chip = page.getByRole('button', { name: 'Remove file reference src/deep/widget.ts' });
+  const chip = page.getByRole('button', { name: 'Remove src/deep/widget.ts' });
   await expect(chip).toBeVisible();
 
   await page.keyboard.press('Enter');
@@ -292,23 +314,23 @@ test('/rename, /model and /yolo change the Thread; the changes are saved', async
     await expect(sidebarRow(page, 'Renamed by command')).toBeVisible();
 
     await runCommand(page, `/model mock/${SECOND_MODEL.modelId}`);
-    await expect(page.getByRole('button', { name: `Model: ${SECOND_MODEL.displayName}` })).toBeVisible();
+    await expect(modelButton(page)).toHaveAccessibleName(works(SECOND_MODEL.displayName));
 
-    const mode = page.getByRole('button', { name: /^Permissions: / });
+    const mode = modelButton(page);
     await runCommand(page, '/yolo on', '/allow-all');
-    await expect(mode).toHaveAccessibleName(/^Permissions: (.+ · )?Allow all$/);
+    await expect(mode).toHaveAccessibleName(permits('Allow all'));
     expect(await uam.api('GET', `/api/sessions/${id}`)).toMatchObject({
       name: 'Renamed by command',
       model: `mock/${SECOND_MODEL.modelId}`,
       mode: 'yolo',
     });
     await runCommand(page, '/yolo off', '/allow-all');
-    await expect(mode).toHaveAccessibleName(/^Permissions: (.+ · )?Safe$/);
+    await expect(mode).toHaveAccessibleName(permits('Safe'));
 
     await page.reload();
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Renamed by command');
-    await expect(page.getByRole('button', { name: `Model: ${SECOND_MODEL.displayName}` })).toBeVisible();
-    await expect(mode).toHaveAccessibleName(/^Permissions: (.+ · )?Safe$/);
+    await expect(modelButton(page)).toHaveAccessibleName(works(SECOND_MODEL.displayName));
+    await expect(mode).toHaveAccessibleName(permits('Safe'));
     // No command asked the model anything.
     expect(
       model
@@ -330,8 +352,8 @@ test("/plan as a new Thread's first message starts the Thread in Plan with its t
   await openHome(page);
   await newThread(page, project);
   const box = messageBox(page);
-  const mode = page.getByRole('button', { name: /^Permissions: / });
-  await expect(mode).toHaveAccessibleName(/^Permissions: (.+ · )?Safe/);
+  const mode = modelButton(page);
+  await expect(mode).toHaveAccessibleName(permits('Safe'));
 
   // Another command the draft cannot run is refused with the reason and kept; nothing starts and the mode stays.
   await box.fill('/allow-all on');
@@ -342,14 +364,14 @@ test("/plan as a new Thread's first message starts the Thread in Plan with its t
   await refused.click({ force: true });
   await box.press('Enter');
   await expect(box).toHaveValue('/allow-all on');
-  await expect(page.getByText(`New thread in ${project.name}`, { exact: true })).toBeVisible();
-  await expect(mode).toHaveAccessibleName(/^Permissions: (.+ · )?Safe/);
+  await expect(newThreadPage(page, project)).toBeVisible();
+  await expect(mode).toHaveAccessibleName(permits('Safe'));
 
   await box.fill('/plan add a draft script');
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   await expect(page).toHaveURL(/#task=[0-9a-f-]{36}$/);
   await expect(conversation(page).getByText('Planning the draft script.')).toBeVisible();
-  await expect(mode).toHaveAccessibleName(/^Permissions: (.+ · )?Safe · Plan$/);
+  await expect(mode).toHaveAccessibleName(permits('Safe, Plan'));
   expect(
     model
       .served()
@@ -358,7 +380,7 @@ test("/plan as a new Thread's first message starts the Thread in Plan with its t
   ).toEqual(['reply My request: add a draft script']);
 });
 
-test('/btw asks an aside: tagged as not sent to the agent, answered in a reader over the composer, nothing added to the conversation', async ({
+test('/btw asks an aside: in a form that says the agent never gets it, answered on the page Asides beside the conversation, nothing added to it', async ({
   page,
   uam,
   project,
@@ -369,36 +391,32 @@ test('/btw asks an aside: tagged as not sent to the agent, answered in a reader 
   await startThread(page, project, 'main topic');
   await expect(threadState(page, 'Finished')).toBeVisible();
   const conv = conversation(page);
-  await expect(conv.getByText('You:')).toHaveCount(1);
+  await expect(conv.getByRole('article', { name: 'Your message' })).toHaveCount(1);
 
   const box = messageBox(page);
-  const tag = page.getByText('Aside · not sent to the agent', { exact: true });
-  await expect(tag).toHaveCount(0);
-  const composer = (await page.locator('form').filter({ has: box }).boundingBox())!;
+  const form = ownForm(page, 'Ask aside');
+  await expect(form).toHaveCount(0);
   await box.fill('/btw what was the topic?');
-  await expect(tag).toBeVisible();
-  await page.getByRole('button', { name: 'Ask aside', exact: true }).click();
+  await expect(form).toHaveAccessibleName('Ask aside: never sent to the agent');
+  await pressForm(form, 'Ask aside');
 
-  const reader = page.getByRole('dialog', { name: 'Asides in this thread' });
-  await expect(reader.getByText('The topic was the main one.')).toBeVisible();
-  await expect(reader.getByText('what was the topic?')).toBeVisible();
-  await expect(reader.getByText('after the turn ended')).toBeVisible();
-  await expect(reader).toContainText('Never sent to the agent.');
-  // Over the composer: the reader stands on the composer's top edge, in its column.
-  const r = (await reader.boundingBox())!;
-  expect(r.x).toBeGreaterThanOrEqual(composer.x - 1);
-  expect(r.x + r.width).toBeLessThanOrEqual(composer.x + composer.width + 1);
-  expect(r.y + r.height).toBeLessThanOrEqual(composer.y + composer.height);
-  expect(r.y + r.height).toBeGreaterThan(composer.y - 120);
+  const asides = page.getByRole('region', { name: 'Asides', exact: true });
+  await expect(asides.getByText('The topic was the main one.')).toBeVisible();
+  await expect(asides.getByRole('button', { name: 'what was the topic?', expanded: true })).toBeVisible();
+  await expect(asides.getByText(/after the turn ended$/)).toBeVisible();
+  expect(await explained(page, 'Asides', asides)).toContain('Never sent to the agent.');
+  // The field stays in view beside it, and the way back leads there.
+  await expect(box).toBeInViewport({ ratio: 1 });
   await page.keyboard.press('Escape');
-  await expect(reader).toBeHidden();
+  await expect(asides).toBeHidden();
+  await expect(box).toBeFocused();
   await expect(box).toHaveValue('');
-  await expect(tag).toHaveCount(0);
+  await expect(form).toHaveCount(0);
 
   // The turn's details carry a chip; the conversation has no new message and the agent was asked nothing.
   await toggleDetails(turnDetails(page));
   await expect(conv.getByRole('button', { name: '1 aside in this turn' })).toBeVisible();
-  await expect(conv.getByText('You:')).toHaveCount(1);
+  await expect(conv.getByRole('article', { name: 'Your message' })).toHaveCount(1);
   await expect(conv.getByText('what was the topic?')).toHaveCount(0);
   await expect(threadState(page, 'Finished')).toBeVisible();
   expect(model.served().map((s) => s.fixture)).toEqual(['reply main topic', 'aside what was the topic?']);
@@ -409,7 +427,7 @@ test('/btw asks an aside: tagged as not sent to the agent, answered in a reader 
   await expect(conv.getByText('The main answer.')).toBeVisible();
   await box.fill('/btw');
   await page.getByRole('button', { name: 'Show asides', exact: true }).click();
-  await expect(reader.getByText('The topic was the main one.')).toBeVisible();
+  await expect(asides.getByText('The topic was the main one.')).toBeVisible();
   await page.keyboard.press('Escape');
   model.reply('next question', 'The next answer.');
   await send(page, 'next question');
@@ -455,11 +473,11 @@ test('at a reached budget /btw with a question is blocked with the reason and th
   // With room in the budget an aside is asked, and kept with the Thread.
   const box = messageBox(page);
   await box.fill('/btw asked under the budget');
-  await page.getByRole('button', { name: 'Ask aside', exact: true }).click();
-  const reader = page.getByRole('dialog', { name: 'Asides in this thread' });
-  await expect(reader.getByText('Answered under the budget.')).toBeVisible();
+  await pressForm(ownForm(page, 'Ask aside'), 'Ask aside');
+  const asides = page.getByRole('region', { name: 'Asides', exact: true });
+  await expect(asides.getByText('Answered under the budget.')).toBeVisible();
   await page.keyboard.press('Escape');
-  await expect(reader).toBeHidden();
+  await expect(asides).toBeHidden();
 
   const asked: string[] = [];
   page.on('request', (r) => {
@@ -482,13 +500,13 @@ test('at a reached budget /btw with a question is blocked with the reason and th
   await ask.click({ force: true });
   await box.press('Enter');
   await expect(box).toHaveValue('/btw what is left?');
-  await expect(reader).toBeHidden();
+  await expect(asides).toBeHidden();
   expect(asked).toEqual([]);
 
   // A bare /btw asks nothing: it lists the asides kept so far.
   await box.fill('/btw');
   await page.getByRole('button', { name: 'Show asides', exact: true }).click();
-  await expect(reader.getByText('Answered under the budget.')).toBeVisible();
+  await expect(asides.getByText('Answered under the budget.')).toBeVisible();
   expect(asked).toEqual([]);
   expect(model.served().map((s) => s.fixture)).toEqual(['reply main topic', 'aside asked under the budget']);
 });
@@ -520,7 +538,7 @@ test('a command list that fails to load holds slash input and offers Retry comma
   await page.keyboard.press('Enter');
   await page.keyboard.press('Enter');
   await expect(box).toHaveValue('/compact');
-  await expect(conv.getByText('You:')).toHaveCount(1);
+  await expect(conv.getByRole('article', { name: 'Your message' })).toHaveCount(1);
 
   fail = false;
   await retry.click();
@@ -530,6 +548,6 @@ test('a command list that fails to load holds slash input and offers Retry comma
     page.getByRole('listbox', { name: 'Commands' }).getByRole('option', { name: /^\/compact\. / }),
   ).toBeVisible();
   await expect(box).toHaveValue('/compact');
-  await expect(conv.getByText('You:')).toHaveCount(1);
+  await expect(conv.getByRole('article', { name: 'Your message' })).toHaveCount(1);
   expect(model.served()).toHaveLength(1);
 });

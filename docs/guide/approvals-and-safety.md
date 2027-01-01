@@ -1,7 +1,7 @@
 ---
 id: guide/approvals-and-safety
 kind: guide
-summary: Approvals, questions, Allow all, Assisted, Autopilot, execution modes, git guard, and docked Terminal.
+summary: Approvals, questions, Allow all, Assisted, Autopilot, execution modes, git guard, and the Terminal.
 status: current
 topics: [approvals, safety, allow-all, assisted, autopilot, git-guard, terminal]
 covers:
@@ -21,8 +21,8 @@ covers:
 Part of [[guide/index]].
 
 Copilot works with the rights of your user account. The permission mode decides
-who approves what it wants to do. You choose the mode with the shield below the
-message box, and for new Threads in **Settings → Threads → New threads**.
+who approves what it wants to do. You choose the mode at the foot of the
+model menu below the message box, and for new Threads in **Settings → New threads**.
 
 | Mode | Who approves | Use it when |
 |---|---|---|
@@ -36,28 +36,40 @@ command that runs as your user.
 ## Approvals and questions
 
 New Threads start in **Safe** unless you change the default in **Settings
-→ Threads → New threads**. In Safe, Copilot decides what needs your permission,
+→ New threads**. In Safe, Copilot decides what needs your permission,
 and in [[#Assisted]] its reviewer answers some of these requests. UAM only adds
 the question for [[#Commands that use UAM|its own commands]]. UAM and
-provider rules can also refuse an action before you see a card.
+provider rules can also refuse an action before you see a request.
 
-A Thread that waits shows **Permission** or **Answer** in the sidebar.
+A Thread that waits shows an orange point with the command or question in the sidebar,
+and **Needs permission** or **Needs answer** above its name. The request itself
+is on the message box, and its head says what it is and who asks.
 
 **A permission.** Read the command, the path or the address, and the reason. Then
-choose **Allow once** or **Deny**. A button such as **Allow all touch commands in
-this session** also covers later actions. The text above the buttons names all that
-it allows, so read it first. The menu of the shield lists what you allowed in this
-way. **Revoke** there ends all of it. In Assisted, a model can write the summary of a
-command, so read the command itself.
+choose **Allow once** or **Deny**. **Allow in this session** also covers later actions.
+The text beside the buttons names all that it allows, so read it first. The model menu
+tells how many you allowed in this way: **Show** there lists them, and **Revoke** (or
+**Revoke all**) ends all of them. In Assisted, a model can write the summary of a command, so read the command itself.
+
+A long command has a list of what is dangerous in it. Press a line number to see that
+line. The panel button shows the command in **Terminal**, in the right column. The text
+box still takes a message, which guides the turn and does not answer the request. A
+form takes no answer in the first moment, so a click for something else answers nothing.
 
 **A question.** Select an option or type your own answer, then choose **Answer**.
-**Decline** gives no answer. When the agent asks more than one question, each has
-a tab above the message box, and **Answer** sends all of them. You can add images
-if Copilot accepts them.
+**Decline** gives no answer. When the agent asks more than one question, all of them
+are below each other, and **Answer** sends all of them. You can add images if Copilot
+accepts them.
+
+**More than one request.** One is open, and each other one has a line below it. Press a
+line to open that request first. After an answer, the next one opens at the same
+place. What you picked or typed for another one stays.
 
 - A request waits while you are away. The first answer from any browser counts.
 - A request that just appeared ignores Enter for a moment, so that a key you
   pressed for something else does not answer it.
+- A request that comes while you type does not take the message box. A line above your
+  text names it, and **Answer it** opens it. Your text comes back after the answer.
 - UAM never answers a question for you, also not in Allow all. There is one
   exception: a **Fusion fallback** question in a Thread or routine that runs
   alone is declined after ten minutes at the latest.
@@ -66,11 +78,9 @@ if Copilot accepts them.
 
 Give a password or a token to one command without writing it in a message.
 
-1. Turn on **Settings → Threads → Conversation → Type secrets for agents'
-   commands**. It is off by default. Threads get it when they next open.
-2. When a command needs the value, the message box becomes a masked field. It
+1. When a command needs the value, the message box becomes a masked field. It
    shows the exact command.
-3. **Read the command.** Then type the value, or choose **Decline**.
+2. **Read the command.** Then type the value, or choose **Decline**.
 
 This works for Git, SSH and sudo, and for one command that the agent proposes,
 such as `npm publish`. Only the main agent of a Thread can ask, but not in the Thread of
@@ -87,11 +97,10 @@ Use a token that ends soon and has only the rights that the command needs. A
 command that the agent proposes stops after 30 minutes, and its value needs at
 least four characters.
 
-**Warn before you send a token**, on the same page and also off by default, checks the
-text in the message box. It holds a token, a private key or a password in a URL until you
+UAM also checks the text in the message box, in your browser. It holds a token, a private key or a password in a URL until you
 choose **Take it out** or **Send anyway**. It finds known forms only, not plain passwords
 or the secret part of an AWS key. It does not check attached files, the prompt of a
-routine, a form in the conversation or a comment in **Changes**.
+routine or a comment in **Changes**.
 
 ## Native planning
 
@@ -135,22 +144,22 @@ browser only if you [[guide/agents-and-automation#Routines|turn this on in the r
 ### Launch confirmations
 
 In Allow all, the main agent of a Thread that you started starts new Threads without a
-card: those that you ask for, and those that it finds necessary. It can have
+question: those that you ask for, and those that it finds necessary. It can have
 [[guide/agents-and-automation#Threads started by an agent|five active children]].
 **Stop** ends this at once, and so does another mode.
 
-UAM still shows you a card in these cases:
+UAM still asks you in these cases:
 
 - The Thread has a budget. The new Thread spends outside it.
 - Another Thread started or joined the turn, with a message or with its result. This
   stays so until your next message starts a turn.
-- You turned off **Settings → Threads → Conversation → High risk → Start threads
-  without confirmation in Allow all**. It is on by default.
+- You turned off **Settings → Features → Start threads without confirmation**. It is on
+  by default.
 
 The same is true when the agent creates, changes or starts a
 [[guide/agents-and-automation#Routines|routine]].
 
-When a card also adds a Project, it covers both. If you decline, the folder and the list
+When the question also adds a Project, it covers both. If you decline, the folder and the list
 of Projects do not change.
 
 ## Assisted
@@ -193,15 +202,15 @@ is on, an agent can ask to work outside it.
 
 The execution mode decides whether Copilot stops after its reply.
 
-- **Interactive** stops after each turn. This is the usual mode, so the shield does not
+- **Interactive** stops after each turn. This is the usual mode, so UAM does not
   name it.
 - **Plan** makes a plan first. See [[#Native planning]].
 - **Autopilot** continues turn after turn until the work is done or a limit
   stops it. In Safe, it still waits for your permissions. UAM also ends a run when
   Copilot continues without a reply and without a tool call.
 
-The shield shows the mode after the permission, such as **Safe · Autopilot**.
-**was Autopilot** means that UAM read the mode before the conversation closed.
+A mark beside the shield shows the mode. Point at the button to read it, such as
+**Permissions: Safe · Autopilot**. **was Autopilot** means that UAM read the mode before the conversation closed.
 **Execution unknown** means that UAM could not read it. **Allow all · Autopilot** works
 without any question, so UAM asks you to confirm it.
 
@@ -209,7 +218,7 @@ without any question, so UAM asks you to confirm it.
 
 1. Turn on **Settings → Features → Autopilot**. When this is off, UAM refuses
    `/autopilot` and `/goal`.
-2. Select the shield and turn on **Autopilot** under the permissions. In a new Thread,
+2. Open the model menu and turn on **Autopilot** under the permissions. In a new Thread,
    it starts with the first message. If you cannot change the switch, its line tells
    why.
 
@@ -251,7 +260,7 @@ automatic investigation, the main agent can ask you to allow one of these:
   one that another Thread works on;
 - remove a linked worktree with changes.
 
-The card shows what gets lost. **View command and affected work** lists the files
+The question shows what gets lost. **View command and affected work** lists the files
 or commits. **Allow once** counts for this command in this turn only. If the
 files or the branch change before it runs, the approval ends.
 
@@ -270,7 +279,8 @@ past it.
 Copilot asks when it needs a folder outside the Thread's folder. **Allow once**
 covers one request. To give access for longer:
 
-1. Open **Tools → Folders**, or **Manage folder access** on the request.
+1. Open **… → Folders** below the message box (on a phone, open **Work** and choose
+   **Agent and MCP servers → Folders**), or **Manage folder access** on the request.
 2. Enter or select the folder.
 3. Choose **Allow for this thread** or **Allow for this Project**. The second
    covers all its Threads and routines.
@@ -284,24 +294,24 @@ in Assisted the reviewer judges it. Changes there can be missing from **Changes*
 
 ## Terminal
 
-**Off by default. Enabling Terminal gives everyone signed in a shell
-as the service user, with that user's credentials and without agent
-approval checks.** Turn it on only if each person with the access token may have
-that.
+**The Terminal gives everyone signed in a shell as the service user, with
+that user's credentials and without agent approval checks.** Give the access
+token only to people who may have that.
 
-1. Turn on **Settings → Features → Terminal**.
-2. Open the Terminal from the header of a Thread, on a phone from its menu.
-3. Check the folder that it shows. Then type a command.
+1. Open **Terminal** from the header of a Thread, from the **Terminal** tab of the
+   right column, or on a phone from **Thread actions**.
+2. Check the folder that it shows. Then type a command.
 
 Each command runs in a new shell. The folder stays, but variables do not.
 Commands that ask for input do not work.
 
-**When you open another Thread, the panel stays in the earlier folder.** Press the
-Terminal button of the new Thread to change to its folder.
+Threads that work in the same folder of a Project have the same terminal. A Thread
+with its own worktree has its own one.
 
-**Stop** or Ctrl+C ends a command. It also ends when you close the panel, reload
-the page, lose the connection, sign out, turn Terminal off or stop UAM. You cannot
-get it back.
+**A command goes on when you close the panel or open another Thread.** The Terminal
+button of the Thread is teal while it runs. **Stop** or Ctrl+C ends it. It also ends
+when you reload the page, lose the connection, sign out or stop UAM. You cannot get
+it back.
 
 A command does not see the `UAM_*` variables of the service, because they can
 hold model keys. Set the variable in the command if it needs one.

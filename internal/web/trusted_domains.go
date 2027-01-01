@@ -55,20 +55,10 @@ func artifactPolicyWithDomains(mime string, domains []string) string {
 	return withTrustedDomains(policy, domains, "default-src", "script-src", "style-src", "img-src", "font-src", "connect-src")
 }
 
-// framePolicyWithDomains composes the Mermaid frame CSP with domains on
-// img-src, style-src and font-src. script-src stays hash-only.
-func framePolicyWithDomains(policy string, domains []string) string {
-	return withTrustedDomains(policy, domains, "img-src", "style-src", "font-src")
-}
-
 func (s *Server) viewPolicy(mime string) string {
 	return viewPolicyWithDomains(mime, s.m.Settings().TrustedDomains)
 }
 
 func (s *Server) artifactPolicy(mime string) string {
 	return artifactPolicyWithDomains(mime, s.m.Settings().TrustedDomains)
-}
-
-func (s *Server) diagramFramePolicy() string {
-	return framePolicyWithDomains(s.frameSecurity, s.m.Settings().TrustedDomains)
 }

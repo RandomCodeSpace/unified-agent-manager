@@ -10,10 +10,9 @@ import {
   type PromptMode,
 } from '../../api';
 import { entersRiskiest } from '../../lib/composer';
-import { NO_DRAFT, draftSent, sentWith, writeDraft } from '../../lib/drafts';
+import { NO_DRAFT, draftSent, sentWith, storeDraft } from '../../lib/drafts';
 import { ASIDE_COMMAND } from '../AskAside';
 import { useApp } from '../common';
-import type { ComposerAsides } from './AsideCard';
 import { BUDGET_REACHED, type ComposerTask } from './shared';
 import type { ComposerAnswer } from './useAnswer';
 import type { CommandResults } from './useCommandResults';
@@ -45,7 +44,8 @@ export function useSend(parts: {
   specKit: SpecKitChoice | null;
   editing: boolean;
   sendEdited: (cannotSubmit: boolean) => Promise<void>;
-  asides: ComposerAsides;
+  /** Asks aside, or with no question shows what was asked. */
+  onAside: (question: string) => void;
   results: CommandResults;
   request: ComposerRequest;
   refuseAtBudget: () => void;
@@ -122,7 +122,7 @@ export function useSend(parts: {
     if (cannotSubmit) return;
     if (!cmd && promptMode === 'send' && live) return;
     if (cmd?.name === ASIDE_COMMAND && pickers.asideOK) {
-      parts.asides.ask(cmd.args);
+      parts.onAside(cmd.args);
       kept.asideAsked();
       pickers.reopen();
       return;
@@ -150,7 +150,7 @@ export function useSend(parts: {
     const message = kept.sending({ id, text: t, with: what });
     const ended = draftSent(box.storageKey, message);
     // At once, not after the debounce: a reload during the send keeps the ID. A draft that waits stays what is stored.
-    if (!kept.parked) writeDraft(box.storageKey, message);
+    if (!kept.parked) storeDraft(box.storageKey, message);
     try {
       const sub = cmd
         ? await api.command(session.id, cmd.name, cmd.args, id, extras)

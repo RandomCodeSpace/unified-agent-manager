@@ -1,3 +1,4 @@
+import { Heading as NdHeading } from '@nodaic/ui';
 // What the parts of the Backups page share.
 import { Check, TriangleAlert } from 'lucide-react';
 import type { ReactNode } from 'react';
@@ -33,5 +34,9 @@ export function Mark({ ok, children }: Readonly<{ ok: boolean; children: ReactNo
 }
 
 export function Heading({ children }: Readonly<{ children: ReactNode }>) {
-  return <h3 className="text-ui font-semibold text-ink">{children}</h3>;
+  return (
+    <NdHeading level={3} size="s">
+      {children}
+    </NdHeading>
+  );
 }

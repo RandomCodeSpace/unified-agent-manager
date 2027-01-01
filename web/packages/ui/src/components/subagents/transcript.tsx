@@ -1,32 +1,29 @@
-import { HistoryAnchor } from '../HistoryAnchor';
-import { BodyNotice } from '../Details';
-import { Check, Copy, CornerUpLeft } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { Card, CopyButton } from '@nodaic/ui';
+import { CornerUpLeft } from 'lucide-react';
+import { use, useLayoutEffect, useRef, type ReactNode } from 'react';
 import type { Interaction, Item, Subagent } from '../../api';
-import { useCopied } from '../../lib/clipboard';
-import { cn } from '../../lib/cn';
+import { GrowingTexts } from '../../lib/growing';
 import type { AgentTranscript } from '../../state';
-import { Markdown, Note, Skeleton, Spinner } from '../common';
-import { AgentItems } from '../Transcript';
-import { LiveNowContext, agentNow } from '../transcript/liveLine';
+import { BodyNotice } from '../Details';
+import { Markdown, Note, Skeleton } from '../common';
+import { Transcript } from '../Transcript';
+import { SaysLive, agentNow } from '../transcript/liveLine';
 import { Button } from '../ui/button';
 import { PanelSection } from '../ui/panel';
-import { Tip } from '../ui/tooltip';
 import { clock, rowSummary, useScope, type Seek } from '../Subagents';
 import { useTranscript } from './useTranscript';
-import { WaitingMessages } from './waiting';
+import { useWaitingMessages } from './waiting';
 
 /**
  * One subagent's transcript as a conversation, in the Conversation pane (DESIGN.md subagent view):
  * what it was asked (by whom, when), its work, then its Result (or Error) as returned to its
- * spawner; a running one follows its end. A scroller filling the pane that keeps its scrolling to
- * itself. Mounting loads it from the subagent route, after which live frames tagged with this
+ * spawner; a running one follows its end. Mounting loads it from the subagent route, after which live frames tagged with this
  * agent_id keep it current (frames during the fetch are buffered and replayed, see state/subagents.ts).
  * Reloads on every fresh snapshot to close any gap.
  */
 export function AgentTranscriptView({
+  onShow,
   sessionId,
-  provider,
   workdir,
   subagent,
   interactions,
@@ -38,8 +35,8 @@ export function AgentTranscriptView({
   spawner,
   seek,
 }: Readonly<{
+  onShow?: (view: HTMLElement | null) => void;
   sessionId: string;
-  provider: string;
   workdir: string;
   subagent: Subagent;
   /** The Task's requests; this subagent's are those with its agent_id. */
@@ -57,23 +54,25 @@ export function AgentTranscriptView({
 }>) {
   const {
     scroller,
+    conversation,
+    memory,
+    ready,
     detail,
     transcript,
-    items,
     work,
+    items,
     prompt,
     result,
     live,
-    returning,
     lost,
-    windowReset,
     visibleInteractions,
     readsParent,
     parentBody,
     parentAttach,
     parentRetry,
-    onScroll,
-    onWheel,
+    older,
+    newer,
+    handlers,
     latest,
     reload,
   } = useTranscript({
@@ -86,52 +85,18 @@ export function AgentTranscriptView({
     parent,
     seek,
   });
-  // Its live line names the step in the words its row in Agents shows.
-  const step = agentNow(useScope((d) => rowSummary(d.summaries, subagent, d.task.interactions)) ?? '');
+  // A compact transcript gets its words from the detail stream. Only the older stream fills the page's text sources.
+  const texts = use(GrowingTexts);
+  const root = useRef<HTMLDivElement>(null);
+  // A fresh conversation takes the place of the one that showed the loading message.
+  useLayoutEffect(() => {
+    onShow?.(root.current?.querySelector('section') ?? null);
+  }, [ready, onShow]);
 
-  // The transcript: a skeleton until it is here, the failure with Retry, or the rows.
-  let body: ReactNode;
-  if ((!transcript || transcript.loading) && items.length === 0) {
-    body = <Skeleton label="Loading the transcript…" rows={5} />;
-  } else if (transcript?.error) {
-    body = (
-      <Note tone="error" role="alert" className="flex flex-wrap items-center gap-2">
-        <span className="min-w-0 flex-1">Could not load the transcript: {transcript.error}</span>
-        <Button size="sm" variant="secondary" onClick={reload}>
-          Retry
-        </Button>
-      </Note>
-    );
-  } else {
-    body = (
-      <>
-        <HistoryAnchor
-          scroller={scroller}
-          firstItem={items[0]?.id ?? ''}
-          lastItem={items.at(-1)?.id}
-          itemIds={detail.compact ? items.map((item) => item.id) : undefined}
-          knownIds={detail.agent?.index?.map((item) => item.id)}
-          resetKey={`${detail.store?.value.epoch}:${windowReset}`}
-          className={cn('flex flex-col gap-4', returning && 'invisible')}
-        >
-          <LiveNowContext value={step}>
-            <AgentItems
-              sessionId={sessionId}
-              provider={provider}
-              workdir={workdir}
-              agentId={subagent.id}
-              items={work}
-              identityItems={detail.agent?.index}
-              historyItemSeq={detail.agent?.itemSeq}
-              interactions={visibleInteractions}
-              live={live && !detail.agent?.after}
-            />
-          </LiveNowContext>
-        </HistoryAnchor>
-        {items.length === 0 && <Note>Nothing recorded yet.</Note>}
-      </>
-    );
-  }
+  // Its live line names the step in the words its row in Agents shows.
+  const summary = useScope((d) => rowSummary(d.summaries, subagent, d.task.interactions)) ?? '';
+  const step = subagent.status === 'running' ? agentNow(summary) : null;
+  const waiting = useWaitingMessages({ subagent, items, spawner, active: live && !detail.agent?.after });
 
   // Result: what went back, or how it ended without one; a failure's error is said here once, under Error.
   let outcome: ReactNode = null;
@@ -140,7 +105,7 @@ export function AgentTranscriptView({
   else if (result)
     outcome = (
       <div className="text-ui text-body">
-        <Markdown uam text={result} />
+        <Markdown size="reading" text={result} />
       </div>
     );
   // The notice belongs to a body on its way: a call never read (a background launch, a run not finished) has none.
@@ -150,69 +115,90 @@ export function AgentTranscriptView({
     </div>
   );
   const ended = clock(subagent.ended_at);
+  const pageError = older?.state === 'failed' || newer?.state === 'failed' ? undefined : detail.agent?.pageError;
+  const start =
+    pageError || lost || prompt ? (
+      <div className="-mb-3 flex flex-col gap-4">
+        {pageError && <Note tone="error">{pageError}</Note>}
+        {lost && <Note role="status">That run is not in the retained transcript.</Note>}
+        {prompt && (
+          <p className="self-end text-caption text-muted">
+            Asked by {spawner}
+            {clock(prompt.time) && ` · ${clock(prompt.time)}`}
+          </p>
+        )}
+      </div>
+    ) : undefined;
+  const nothing = !items.length && <Note>Nothing recorded yet.</Note>;
+  const card = (outcome || parentNotice) && (
+    <Card>
+      <PanelSection
+        label={subagent.status === 'failed' ? 'Error' : 'Result'}
+        icon={<CornerUpLeft aria-hidden="true" className="size-3.5 text-muted" />}
+        meta={
+          subagent.status === 'cancelled'
+            ? ended
+            : [`${subagent.status === 'failed' ? 'to' : 'returned to'} ${spawner}`, ended].filter(Boolean).join(' · ')
+        }
+        action={result && <CopyButton text={result} label="Copy result" size="tiny" tone="neutral" />}
+      >
+        {outcome}
+        {parentNotice}
+      </PanelSection>
+    </Card>
+  );
+  const end =
+    nothing || waiting || card ? (
+      <div className="flex flex-col gap-4 wrap-anywhere">
+        {nothing}
+        {waiting}
+        {card}
+      </div>
+    ) : undefined;
+  // Until it is here: the place of it, or the failure with Retry. Another element than the conversation, which starts at
+  // the place of the last visit.
+  const wait = transcript?.error ? (
+    <>
+      <Note tone="error" role="alert" className="flex flex-wrap items-center gap-2">
+        <span className="min-w-0 flex-1">Could not load the transcript: {transcript.error}</span>
+        <Button size="sm" variant="secondary" onClick={reload}>
+          Retry
+        </Button>
+      </Note>
+      {card}
+    </>
+  ) : (
+    <Skeleton label="Loading the transcript…" rows={5} />
+  );
 
   return (
-    // Sideways it never scrolls: wide content scrolls in its own box; a touch hit area at the edge must not widen it.
-    // Its foot clears the dock's 40px overlap and the switcher floating above it.
-    <div
-      className="flex min-h-0 flex-1 flex-col gap-4 overflow-x-hidden overflow-y-auto overscroll-contain px-3 pt-4 pb-28 [overflow-wrap:anywhere] sm:px-4 md:px-6 pointer-coarse:pb-32"
-      ref={scroller}
-      onScroll={onScroll}
-      role="region"
-      aria-label={`Transcript of ${name}`}
-      // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- The transcript scroll region accepts keyboard paging at both boundaries.
-      tabIndex={0}
-      aria-busy={(!transcript || transcript.loading) && items.length === 0 ? true : undefined}
-      onWheelCapture={onWheel}
-    >
-      {detail.agent?.page && (
-        <Note role="status">
-          <Spinner /> Loading {detail.agent.page.direction === 'newer' ? 'newer' : 'earlier'} messages…
-        </Note>
-      )}
-      {detail.agent?.after && (
-        <Button className="sticky top-0 z-10 self-center" size="sm" variant="secondary" onClick={latest}>
-          Jump to latest
-        </Button>
-      )}
-      {detail.agent?.pageError && <Note tone="error">{detail.agent.pageError}</Note>}
-      {lost && <Note role="status">That run is not in the retained transcript.</Note>}
-      {prompt && (
-        <p className="-mb-4 self-end text-caption text-muted">
-          Asked by {spawner}
-          {clock(prompt.time) && ` · ${clock(prompt.time)}`}
-        </p>
-      )}
-      {body}
-      {live && !detail.agent?.after && <WaitingMessages subagent={subagent} items={items} spawner={spawner} />}
-      {(outcome || parentNotice) && (
-        <PanelSection
-          label={subagent.status === 'failed' ? 'Error' : 'Result'}
-          icon={<CornerUpLeft aria-hidden="true" className="size-3.5 text-muted" />}
-          meta={
-            subagent.status === 'cancelled'
-              ? ended
-              : [`${subagent.status === 'failed' ? 'to' : 'returned to'} ${spawner}`, ended].filter(Boolean).join(' · ')
-          }
-          action={result && <CopyText text={result} label="Copy result" />}
-          className="rounded-md bg-tint-well px-4 pt-2 pb-3"
-        >
-          {outcome}
-          {parentNotice}
-        </PanelSection>
-      )}
+    <div ref={root} className="grid min-h-0" {...handlers}>
+      <SaysLive now={ready ? step : null} />
+      <GrowingTexts value={detail.compact ? null : texts}>
+        <Transcript
+          key={ready ? 'here' : 'wait'}
+          control={conversation}
+          scroller={scroller}
+          label={`Transcript of ${name}`}
+          memory={ready ? memory : undefined}
+          sessionId={sessionId}
+          agentId={subagent.id}
+          workdir={workdir}
+          items={ready ? work : NO_ITEMS}
+          identityItems={detail.agent?.index}
+          interactions={visibleInteractions}
+          subagents={NO_SUBAGENTS}
+          live={live && !detail.agent?.after}
+          working={live && !detail.agent?.after}
+          older={ready ? older : undefined}
+          newer={ready ? newer : undefined}
+          start={ready ? start : <div className="flex flex-col gap-4">{wait}</div>}
+          end={ready ? end : undefined}
+          onLatest={detail.agent?.after ? latest : undefined}
+        />
+      </GrowingTexts>
     </div>
   );
 }
-
-/** An icon button that copies `text`, saying so in its tip once done. */
-function CopyText({ text, label }: Readonly<{ text: string; label: string }>) {
-  const [copied, copy] = useCopied();
-  return (
-    <Tip label={copied ? 'Copied' : label}>
-      <Button size="icon-sm" aria-label={label} className="text-muted" onClick={() => copy(text)}>
-        {copied ? <Check className="animate-glyph-in" /> : <Copy />}
-      </Button>
-    </Tip>
-  );
-}
+const NO_ITEMS: Item[] = [];
+const NO_SUBAGENTS: Subagent[] = [];

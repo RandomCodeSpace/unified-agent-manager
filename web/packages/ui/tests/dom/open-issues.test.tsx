@@ -4,7 +4,8 @@ import { screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { api } from '../../src/api';
 import * as data from '../../src/mock/data';
-import { composer, fill, pickInSubmenu, renderApp, sidebar } from './render';
+import { openSettings } from './settings-page';
+import { checked, composer, fill, findNewThread, newThreadIn, off, pickInSubmenu, renderApp, sidebar } from './render';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -26,6 +27,9 @@ const inFolder = () => {
 
 const list = async () => within(await screen.findByRole('region', { name: 'Open issues' }));
 const box = async (name: RegExp) => (await list()).findByRole('checkbox', { name });
+/** What the control says of the place of the new Threads. */
+const place = () => screen.getByRole('button', { name: /^Place: / }).getAttribute('aria-label');
+const IN_FOLDER = /^Place: Project folder on /;
 const prompts = (mock: ReturnType<typeof renderApp>['mock']) => mock.received.filter((r) => r.route === 'prompt');
 
 describe('the list', () => {
@@ -41,9 +45,10 @@ describe('the list', () => {
     expect(issues.getByRole('link', { name: '#412' }).getAttribute('href')).toBe(
       'https://github.com/RandomCodeSpace/unified-agent-manager/issues/412',
     );
-    const pane = issues.getByRole('heading', { name: 'Open issues' }).closest('.animate-rise')!.parentElement!;
+    let pane: HTMLElement = issues.getByRole('heading', { name: 'Open issues' });
+    while (!pane.querySelector('h1')) pane = pane.parentElement!;
     const main = document.querySelector('main') ?? pane;
-    expect(within(main).getByRole('heading', { level: 1 }).textContent).toBe('New thread in unified-agent-manager');
+    expect(newThreadIn()).toBe('unified-agent-manager');
     expect(within(main).getAllByText(/New thread/)).toHaveLength(1);
   });
 
@@ -73,11 +78,11 @@ describe('the list', () => {
   test('is absent with the switch off or without a remote, and says why a read failed until it works', async () => {
     const read = vi.spyOn(api, 'openIssues');
     const off = await openPage('p1', '');
-    expect(await screen.findByText('New thread in unified-agent-manager')).toBeTruthy();
+    await findNewThread('unified-agent-manager');
     expect(screen.queryByRole('region', { name: 'Open issues' })).toBeNull();
     off.unmount();
     const none = await openPage('p2');
-    expect(await screen.findByText('New thread in dotfiles')).toBeTruthy();
+    await findNewThread('dotfiles');
     expect(read).not.toHaveBeenCalled();
     none.unmount();
 
@@ -96,7 +101,7 @@ describe('the list', () => {
     const read = vi.spyOn(api, 'openIssues').mockResolvedValue({ issues: [] });
     const { unmount } = await openPage();
     await waitFor(() => expect(read).toHaveBeenCalled());
-    expect(await screen.findByText('New thread in unified-agent-manager')).toBeTruthy();
+    await findNewThread('unified-agent-manager');
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Open issues' })).toBeNull());
     unmount();
     read.mockResolvedValue({ host: 'github', issues: [] });
@@ -118,19 +123,28 @@ describe('starting Threads', () => {
     await waitFor(() => expect(prompts(mock)).toHaveLength(1));
     const text = String(prompts(mock)[0].body.text);
     expect(text).toMatch(/^Fix this\. Open a pull request\.\n\n## GitHub issue #412\n/);
-    const opened = vi.spyOn(window, 'open').mockReturnValue(null);
-    await pickInSubmenu(user, 'Open on the web', 'Issue #412');
-    expect(opened.mock.calls[0][0]).toBe('https://github.com/RandomCodeSpace/unified-agent-manager/issues/412');
+    expect(await pickInSubmenu(user, 'Open on the web', 'Issue #412')).toEqual({
+      href: 'https://github.com/RandomCodeSpace/unified-agent-manager/issues/412',
+      target: '_blank',
+      rel: 'noopener noreferrer',
+    });
+  });
+
+  test('a press on the title ticks the issue, and its row is no label in a label', async () => {
+    const { user } = await openPage();
+    const tick = await box(/^#412 /);
+    await user.click(screen.getByText(/^Login fails after the session cookie expires/));
+    expect(tick).toHaveProperty('checked', true);
+    expect(document.querySelector('label label, label a')).toBeNull();
   });
 
   test('several start one after the other in worktrees with the composer settings, and the page stays', async () => {
     const create = vi.spyOn(api, 'createSession');
     const { user, mock } = await openPage('p1', 'openissues=1', inFolder());
     await user.click(await box(/^#412 /));
-    expect(screen.queryByText('Each thread gets its own worktree.')).toBeNull();
+    expect(place()).toMatch(IN_FOLDER);
     await user.click(await box(/^#398 /));
-    expect(screen.getByText('Each thread gets its own worktree.')).toBeTruthy();
-    expect(screen.getByRole('radio', { name: 'New worktree' }).getAttribute('aria-checked')).toBe('true');
+    expect(place()).toBe('Place: 2 new worktrees from origin/main');
     await user.click(screen.getByRole('button', { name: 'Start 2 threads' }));
     await waitFor(() => expect(prompts(mock)).toHaveLength(2));
     expect(create.mock.calls.map(([b]) => [b.name, b.issue?.iid, b.place?.mode, b.mode])).toEqual([
@@ -144,7 +158,7 @@ describe('starting Threads', () => {
     const issues = await list();
     await waitFor(() => expect(issues.getAllByRole('button', { name: /^In a thread/ })).toHaveLength(2));
     expect(issues.queryByRole('checkbox', { name: /^#412 / })).toBeNull();
-    expect(screen.getByRole('radio', { name: 'Project folder' }).getAttribute('aria-checked')).toBe('true');
+    expect(place()).toMatch(IN_FOLDER);
     await waitFor(() => expect(screen.getByRole('button', { name: 'Send' })).toBeTruthy());
     const side = await sidebar();
     expect(side.getByRole('button', { name: /#412 Login fails/ })).toBeTruthy();
@@ -152,13 +166,14 @@ describe('starting Threads', () => {
     expect(await screen.findByRole('heading', { level: 1, name: /^#398 / })).toBeTruthy();
   });
 
-  test('where new Threads start in worktrees anyway, ticking a second issue changes nothing', async () => {
+  test('where new Threads start in worktrees anyway, ticking a second issue changes only their number', async () => {
     const { user } = await openPage();
     await user.click(await box(/^#412 /));
-    expect(screen.getByRole('radio', { name: 'New worktree' }).getAttribute('aria-checked')).toBe('true');
+    expect(place()).toBe('Place: New worktree from origin/main');
     await user.click(await box(/^#398 /));
-    expect(screen.getByRole('radio', { name: 'New worktree' }).getAttribute('aria-checked')).toBe('true');
-    expect(screen.queryByText('Each thread gets its own worktree.')).toBeNull();
+    expect(place()).toBe('Place: 2 new worktrees from origin/main');
+    await user.click(await box(/^#398 /));
+    expect(place()).toBe('Place: New worktree from origin/main');
   });
 
   test('says in one line how many wait with a limit of working Threads', async () => {
@@ -177,9 +192,7 @@ describe('starting Threads', () => {
     await user.click(await box(/^#398 /));
     await user.click(await box(/^#77 /));
     expect(
-      screen.getByText(
-        `Each thread gets its own worktree. At most ${seed.settings.thread_limit} threads work at a time, so 2 of these wait to start.`,
-      ),
+      screen.getByText(`At most ${seed.settings.thread_limit} threads work at a time, so 2 of these wait to start.`),
     ).toBeTruthy();
     // After another Thread, each of them waits: the choice says so.
     await user.click(screen.getByRole('button', { name: 'Start: now' }));
@@ -198,9 +211,9 @@ describe('starting Threads', () => {
     expect(failed.getByText(/#77 did not start: gh could not read the issue: HTTP 500\./)).toBeTruthy();
     expect(prompts(mock)).toHaveLength(2);
     expect(composer().value).toBe('Fix this.');
-    expect((await box(/^#77 /)).getAttribute('aria-checked')).toBe('true');
+    expect(checked(await box(/^#77 /))).toBe('true');
     expect(screen.getByRole('button', { name: 'Start thread' })).toBeTruthy();
-    expect(screen.getByRole('radio', { name: 'New worktree' }).getAttribute('aria-checked')).toBe('true');
+    expect(place()).toMatch(/^Place: (2 n|N)ew worktrees? from origin\/main$/);
 
     read.mockResolvedValueOnce({
       name: '#77 Private: rotate the signing keys',
@@ -261,7 +274,7 @@ describe('starting Threads', () => {
     await user.click(screen.getByRole('button', { name: 'Start 2 threads' }));
     const alert = await screen.findByRole('alert');
     expect(within(alert).getByRole('button', { name: 'Try again' })).toBeTruthy();
-    expect(screen.getByRole('radio', { name: 'New worktree' }).getAttribute('aria-checked')).toBe('true');
+    expect(place()).toMatch(/^Place: (2 n|N)ew worktrees? from origin\/main$/);
     const sent = prompts(mock).length;
 
     // Another browser starts it.
@@ -275,7 +288,7 @@ describe('starting Threads', () => {
     await (await list()).findByRole('button', { name: 'In a thread, open #77' });
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
-    expect(screen.getByRole('radio', { name: 'Project folder' }).getAttribute('aria-checked')).toBe('true');
+    expect(place()).toMatch(IN_FOLDER);
     expect(composer().value).toBe('Fix this.');
     expect(prompts(mock)).toHaveLength(sent);
   });
@@ -287,7 +300,7 @@ describe('starting Threads', () => {
     for (const b of issues.getAllByRole('checkbox').slice(0, 10)) await user.click(b);
     expect(screen.getByRole('button', { name: 'Start 10 threads' })).toBeTruthy();
     expect(screen.getByText(/At most 10 at once\./)).toBeTruthy();
-    for (const b of issues.getAllByRole('checkbox').slice(10)) expect(b.getAttribute('aria-disabled')).toBe('true');
+    for (const b of issues.getAllByRole('checkbox').slice(10)) expect(off(b)).toBe(true);
   });
 
   test('the owner can put several in the Project folder, and one tick again needs no worktree', async () => {
@@ -296,12 +309,12 @@ describe('starting Threads', () => {
     await user.click(await box(/^#412 /));
     await user.click(await box(/^#398 /));
     await user.click(await box(/^#398 /));
-    expect(screen.getByRole('radio', { name: 'Project folder' }).getAttribute('aria-checked')).toBe('true');
+    expect(place()).toMatch(IN_FOLDER);
     await user.click(await box(/^#398 /));
-    await user.click(screen.getByRole('radio', { name: 'Project folder' }));
-    expect(screen.queryByText('Each thread gets its own worktree.')).toBeNull();
+    await user.click(screen.getByRole('button', { name: /^Place: / }));
+    await user.click(await screen.findByRole('option', { name: /^Project folder / }));
     await user.click(await box(/^#391 /));
-    expect(screen.getByRole('radio', { name: 'Project folder' }).getAttribute('aria-checked')).toBe('true');
+    expect(place()).toMatch(IN_FOLDER);
     await user.click(screen.getByRole('button', { name: 'Start 3 threads' }));
     await waitFor(() => expect(create).toHaveBeenCalledTimes(3));
     expect(create.mock.calls.every(([b]) => !b.place)).toBe(true);
@@ -330,11 +343,9 @@ describe('starting Threads', () => {
 });
 
 test('Settings has the switch with the new threads, off by default', async () => {
-  const { user } = renderApp('#settings');
-  await user.click(await screen.findByRole('button', { name: 'New threads', exact: true }));
-  const section = within(await screen.findByRole('region', { name: 'New threads' }));
+  const { user, page: section } = await openSettings('New threads');
   const toggle = section.getByRole('switch', { name: 'Open issues on the new thread page' });
-  expect(toggle.getAttribute('aria-checked')).toBe('false');
+  expect(checked(toggle)).toBe('false');
   await user.click(toggle);
-  await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('true'));
+  await waitFor(() => expect(checked(toggle)).toBe('true'));
 });

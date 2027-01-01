@@ -1,147 +1,142 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { waitFor, within } from '@testing-library/react';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { api } from '../../src/api';
-import { pipelinesSummary } from '../../src/components/settings/pipelines';
+import { gitState } from '../../src/components/settings/git';
 import * as data from '../../src/mock/data';
-import { renderApp } from './render';
+import { checked } from './render';
+import { explains, lastPatch, openSettings, savedSettings, setting } from './settings-page';
 
-/** Opens Settings › Pipelines & reviews and returns its section. */
-async function opened() {
-  const view = renderApp('#settings');
-  await view.user.click(await screen.findByRole('button', { name: 'Pipelines & reviews', exact: true }));
-  return { ...view, section: within(await screen.findByRole('region', { name: 'Pipelines & reviews' })) };
+const watch = () => {
+  const fetch = vi.spyOn(window, 'fetch');
+  onTestFinished(() => fetch.mockRestore());
+  return fetch;
+};
+
+/** The threads that the page starts with, each with the Ship of `ships`, in their order. */
+function threadsThatShip(ships: (object | undefined)[]) {
+  const state = data.seed();
+  state.settings.ship = true;
+  ships.forEach((ship, i) => Object.assign(state.tasks[i]!, { ship }));
+  const seed = vi.spyOn(data, 'seed').mockReturnValue(state);
+  onTestFinished(() => seed.mockRestore());
 }
 
-describe('Pipelines & reviews', () => {
-  test('Send failed pipelines back to the thread is off by default, saves on, and shows a stored on', async () => {
-    const { user, section, unmount } = await opened();
-    const toggle = section.getByRole('switch', { name: 'Send failed pipelines back to the thread' });
-    expect(toggle.getAttribute('aria-checked')).toBe('false');
+describe('Git and pipelines', () => {
+  test.each([
+    [
+      [
+        { state: 'checks', base: 'main' },
+        { state: 'waiting', base: 'main' },
+      ],
+      '2 threads ship now. Off ends that.',
+    ],
+    // One that is merged does not ship any more.
+    [
+      [
+        { state: 'fixing', base: 'main' },
+        { state: 'merged', base: 'main' },
+      ],
+      '1 thread ships now. Off ends that.',
+    ],
+  ])('Ship says what turning it off ends now, and no more once it is off', async (ships, words) => {
+    threadsThatShip(ships);
+    const { user } = await openSettings('Git and pipelines');
+    const row = within(setting('ship'));
+    expect(await row.findByText(words)).toBeTruthy();
+    await user.click(row.getByRole('switch', { name: 'Ship' }));
+    await waitFor(() => expect(row.queryByText(/Off ends that/)).toBeNull());
+  });
+
+  test('Ship says nothing about turning it off while no thread ships', async () => {
+    threadsThatShip([{ state: 'merged', base: 'main' }]);
+    await openSettings('Git and pipelines');
+    const row = within(setting('ship'));
+    expect(checked(row.getByRole('switch', { name: 'Ship' }))).toBe('true');
+    expect(row.queryByText(/ship now|ships now|Off ends/)).toBeNull();
+  });
+
+  test('Failed pipelines go back to the thread: off by default, saves on, and shows a stored on', async () => {
+    const { user, page, unmount } = await openSettings('Git and pipelines');
+    const toggle = page.getByRole('switch', { name: 'Failed pipelines' });
+    expect(checked(toggle)).toBe('false');
     expect(document.getElementById(toggle.getAttribute('aria-describedby')!)?.textContent).toMatch(
       /At most 2 rounds before your next message/,
     );
-    const fetch = vi.spyOn(window, 'fetch');
-    onTestFinished(() => fetch.mockRestore());
+    const fetch = watch();
     await user.click(toggle);
-    await waitFor(() =>
-      expect(
-        fetch.mock.calls.some(
-          ([url, init]) => url === '/api/settings' && init?.method === 'PATCH' && init.body === '{"ci_fix_loop":true}',
-        ),
-      ).toBe(true),
-    );
-    await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('true'));
-    fetch.mockRestore();
+    await waitFor(() => expect(lastPatch(fetch)).toBe('{"ci_fix_loop":true}'));
+    await waitFor(() => expect(checked(toggle)).toBe('true'));
     unmount();
 
-    const state = data.seed();
-    state.settings.ci_fix_loop = true;
-    const seed = vi.spyOn(data, 'seed').mockReturnValue(state);
-    onTestFinished(() => seed.mockRestore());
-    const again = await opened();
-    expect(
-      again.section
-        .getByRole('switch', { name: 'Send failed pipelines back to the thread' })
-        .getAttribute('aria-checked'),
-    ).toBe('true');
+    savedSettings({ ci_fix_loop: true });
+    const again = await openSettings('Git and pipelines');
+    expect(checked(again.page.getByRole('switch', { name: 'Failed pipelines' }))).toBe('true');
   });
 
-  test('Send review comments back, Merge when green and Ship are off by default and save on, each alone', async () => {
-    const { user, section } = await opened();
-    const fetch = vi.spyOn(window, 'fetch');
-    onTestFinished(() => fetch.mockRestore());
-    for (const [name, body] of [
-      ['Send review comments back to the thread', '{"review_feedback":true}'],
-      ['Merge when green', '{"merge_when_green":true}'],
-      ['Ship', '{"ship":true}'],
-    ]) {
-      const toggle = section.getByRole('switch', { name });
-      expect(toggle.getAttribute('aria-checked')).toBe('false');
-      await user.click(toggle);
-      await waitFor(() =>
-        expect(
-          fetch.mock.calls.some(
-            ([url, init]) => url === '/api/settings' && init?.method === 'PATCH' && init.body === body,
-          ),
-        ).toBe(true),
-      );
-      await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('true'));
-    }
-    expect(
-      document.getElementById(
-        section.getByRole('switch', { name: 'Merge when green' }).getAttribute('aria-describedby')!,
-      )?.textContent,
-    ).toMatch(/never forced, never as an admin, never past a rule/);
-    const ship = section.getByRole('switch', { name: 'Ship' });
-    expect(document.getElementById(ship.getAttribute('aria-describedby')!)?.textContent).toMatch(
-      /Turned off, it ends the Ships that run/,
-    );
-    await user.click(ship);
-    await waitFor(() => expect(ship.getAttribute('aria-checked')).toBe('false'));
+  test.each([
+    ['Git and pipelines', 'Review comments', '{"review_feedback":true}'],
+    ['Git and pipelines', 'Ship', '{"ship":true}'],
+    ['Git and pipelines', 'Investigate failed GitLab pipelines', '{"gitlab_auto_investigate":true}'],
+    ['Features', 'Merge when green', '{"merge_when_green":true}'],
+  ])('%s: %s is off by default, saves on alone, and off again', async (name, title, body) => {
+    const { user, page } = await openSettings(name);
+    const fetch = watch();
+    const toggle = page.getByRole('switch', { name: title });
+    expect(checked(toggle)).toBe('false');
+    await user.click(toggle);
+    await waitFor(() => expect(lastPatch(fetch)).toBe(body));
+    await waitFor(() => expect(checked(toggle)).toBe('true'));
+    await user.click(toggle);
+    await waitFor(() => expect(lastPatch(fetch)).toBe(body.replace('true', 'false')));
+    await waitFor(() => expect(checked(toggle)).toBe('false'));
+  });
+
+  test('Merge when green and Ship say what they never do and what they end', async () => {
+    const { user } = await openSettings('Features');
+    expect(await explains(user, 'merge-when-green')).toMatch(/never forced, never as an admin, never past a rule/);
+    await openSettings('Git and pipelines');
+    expect(await explains(user, 'ship')).toMatch(/Turned off, it ends the ones that run/);
   });
 
   test('Review by a second model is offered only while Ship is on, and is off by default', async () => {
-    const { user, section } = await opened();
-    const ship = section.getByRole('switch', { name: 'Ship' });
-    const review = () => section.queryByRole('switch', { name: 'Review by a second model' });
+    const { user, page } = await openSettings('Git and pipelines');
+    const ship = page.getByRole('switch', { name: 'Ship' });
+    const review = () => page.queryByRole('switch', { name: 'Review by a second model' });
     expect(review()).toBeNull();
     await user.click(ship);
-    await waitFor(() => expect(review()?.getAttribute('aria-checked')).toBe('false'));
-
-    const fetch = vi.spyOn(window, 'fetch');
-    onTestFinished(() => fetch.mockRestore());
-    await waitFor(() => expect(review()!.hasAttribute('data-disabled')).toBe(false));
+    await waitFor(() => expect(checked(review())).toBe('false'));
+    const fetch = watch();
     await user.click(review()!);
-    await waitFor(() =>
-      expect(
-        fetch.mock.calls.some(
-          ([url, init]) => url === '/api/settings' && init?.method === 'PATCH' && init.body === '{"ship_review":true}',
-        ),
-      ).toBe(true),
-    );
-    await waitFor(() => expect(review()!.getAttribute('aria-checked')).toBe('true'));
-    await waitFor(() => expect(ship.hasAttribute('data-disabled')).toBe(false));
+    await waitFor(() => expect(lastPatch(fetch)).toBe('{"ship_review":true}'));
+    await waitFor(() => expect(checked(review())).toBe('true'));
     await user.click(ship);
     await waitFor(() => expect(review()).toBeNull());
-
-    expect(pipelinesSummary({ ship: true, ship_review: true })).toBe('2 of 6 on');
-    expect(pipelinesSummary({ ship_review: true })).toBe('0 of 5 on');
+    // A phone reads the state in the list: the review is a part of Ship.
+    expect(gitState({ ship: true, ship_review: true })).toBe('1 of 4 on');
+    expect(gitState({ ship_review: true })).toBe('0 of 4 on');
   });
 
-  test('Investigate failed GitLab pipelines saves on and off', async () => {
-    const save = vi.spyOn(api, 'updateWebSettings');
-    try {
-      const { user } = renderApp('#settings');
-      const rail = within(await screen.findByRole('navigation', { name: 'Settings sections' }));
-      await user.click(rail.getByRole('button', { name: 'Pipelines & reviews' }));
-      const toggle = await screen.findByRole('switch', { name: 'Investigate failed GitLab pipelines' });
-      expect(toggle.getAttribute('aria-checked')).toBe('false');
-      await user.click(toggle);
-      await waitFor(() => expect(save).toHaveBeenLastCalledWith({ gitlab_auto_investigate: true }));
-      await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('true'));
-      await waitFor(() => expect(toggle.hasAttribute('data-disabled')).toBe(false));
-      await user.click(toggle);
-      await waitFor(() => expect(save).toHaveBeenLastCalledWith({ gitlab_auto_investigate: false }));
-      await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('false'));
-    } finally {
-      save.mockRestore();
-    }
+  test('a change that is refused is taken back and says why at its row; Try again sends it once more', async () => {
+    const save = vi.spyOn(api, 'updateWebSettings').mockRejectedValueOnce(new Error('The disk is full.'));
+    onTestFinished(() => save.mockRestore());
+    const { user, page } = await openSettings('Git and pipelines');
+    const toggle = page.getByRole('switch', { name: 'Investigate failed GitLab pipelines' });
+    await user.click(toggle);
+    const row = within(setting('gitlab-auto'));
+    expect(await row.findByText('Not saved. The disk is full.')).toBeTruthy();
+    expect(checked(toggle)).toBe('false');
+    await user.click(row.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(checked(toggle)).toBe('true'));
+    expect(row.queryByText(/The disk is full/)).toBeNull();
+    expect(save).toHaveBeenCalledTimes(2);
   });
 
-  test('a rejected automatic setting restores its saved value and explains the failure', async () => {
-    const save = vi
-      .spyOn(api, 'updateWebSettings')
-      .mockRejectedValueOnce(new Error('The setting could not be persisted.'));
-    try {
-      const { user } = renderApp('#settings');
-      const rail = within(await screen.findByRole('navigation', { name: 'Settings sections' }));
-      await user.click(rail.getByRole('button', { name: 'Pipelines & reviews' }));
-      const toggle = await screen.findByRole('switch', { name: 'Investigate failed GitLab pipelines' });
-      await user.click(toggle);
-      expect((await screen.findByRole('alert')).textContent).toContain('The setting could not be persisted.');
-      expect(toggle.getAttribute('aria-checked')).toBe('false');
-    } finally {
-      save.mockRestore();
-    }
+  test('a saved change offers Undo at its place, which puts the setting back', async () => {
+    const { user, page } = await openSettings('Git and pipelines');
+    const toggle = page.getByRole('switch', { name: 'Review comments' });
+    await user.click(toggle);
+    await waitFor(() => expect(checked(toggle)).toBe('true'));
+    await user.click(await within(setting('review-feedback')).findByRole('button', { name: /^Undo/ }));
+    await waitFor(() => expect(checked(toggle)).toBe('false'));
   });
 });

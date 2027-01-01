@@ -1,8 +1,23 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
-import { api, ApiError, readOnly } from '../../src/api';
+import { api, ApiError } from '../../src/api';
 import * as data from '../../src/mock/data';
-import { closeConversation, fill, openTool, renderApp, sidebar, suggestTitle } from './render';
+import { keysTaken } from '../../src/lib/overlays';
+import {
+  checked,
+  closeConversation,
+  fill,
+  findNewThread,
+  newThreadIn,
+  projectRow,
+  renderApp,
+  rowActions,
+  sidebar,
+  suggestTitle,
+  taskRow,
+  wide,
+} from './render';
+import { onScreen } from './look';
 
 const header = () => document.querySelector<HTMLElement>('main h1') ?? screen.getByRole('heading', { level: 1 });
 
@@ -10,17 +25,16 @@ describe('new task', () => {
   test('New task picks a project, and the first Send creates the task and opens it', async () => {
     const { user } = renderApp();
     const side = await sidebar();
-    await user.click(side.getByRole('button', { name: 'New thread' }));
-    const palette = await screen.findByRole('dialog');
-    await user.click(within(palette).getByRole('option', { name: /notes-site/ }));
-    await waitFor(() => expect(header().textContent).toBe('New thread in notes-site'));
-    expect(screen.getByText('New thread in notes-site')).toBeTruthy();
+    await user.click(side.getAllByRole('button', { name: 'New thread' })[0]);
+    await user.click(await projectRow(/notes-site/));
+    await findNewThread('notes-site');
+    expect(newThreadIn()).toBe('notes-site');
     const box = screen.getByRole('textbox', { name: 'Message' });
     await waitFor(() => expect(document.activeElement).toBe(box));
     await fill(user, box, 'Add a sitemap');
     await user.click(screen.getByRole('button', { name: 'Send' }));
     await waitFor(() => expect(window.location.hash).toMatch(/^#task=t\d+$/));
-    const log = within(await screen.findByRole('log'));
+    const log = within(await screen.findByRole('region', { name: 'Conversation' }));
     expect(await log.findByText('Add a sitemap')).toBeTruthy();
   });
 
@@ -35,36 +49,34 @@ describe('new task', () => {
     vi.spyOn(api, 'meta').mockImplementation(() => held.then(real));
     return (error?: Error) => act(async () => answer(error));
   }
-  async function pickEarly() {
-    const { user } = renderApp();
+  async function pressEarly() {
+    const { user } = renderApp('#task=t8');
     const side = await sidebar();
-    await user.click(side.getByRole('button', { name: 'New thread' }));
-    await user.click(within(await screen.findByRole('dialog')).getByRole('option', { name: /notes-site/ }));
-    await waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
-    expect(screen.queryByText('New thread in notes-site')).toBeNull();
-    return { user, side };
+    await user.click(side.getAllByRole('button', { name: 'New thread' })[0]);
+    expect(newThreadIn()).toBeNull();
+    return { user };
   }
 
   test('a Project picked before the providers load opens its draft once they have', async () => {
     const answer = holdProviders();
-    await pickEarly();
+    await pressEarly();
     await answer();
-    expect(await screen.findByText('New thread in notes-site')).toBeTruthy();
+    await findNewThread('notes-site');
     expect(screen.queryByText(/^Could not start a thread/)).toBeNull();
   });
 
   test('a Project picked early gives way to a Thread opened meanwhile', async () => {
     const answer = holdProviders();
-    const { user, side } = await pickEarly();
-    await user.click(side.getByRole('button', { name: /Fix re-attach redraw regression/ }));
+    const { user } = await pressEarly();
+    await user.click((await sidebar()).getByRole('button', { name: /Fix re-attach redraw regression/ }));
     await answer();
     await waitFor(() => expect(header().textContent).toContain('Fix re-attach redraw regression'));
-    expect(screen.queryByText('New thread in notes-site')).toBeNull();
+    expect(newThreadIn()).toBeNull();
   });
 
   test('a Project picked early says why when the providers do not load', async () => {
     const answer = holdProviders();
-    await pickEarly();
+    await pressEarly();
     await answer(new Error('offline'));
     expect(await screen.findByText(/^Could not start a thread: The provider list has not loaded yet\./)).toBeTruthy();
   });
@@ -84,9 +96,9 @@ describe('new task', () => {
     const { user, mock } = renderApp();
     const side = await sidebar();
     expect(await screen.findByText(reason)).toBeTruthy();
-    await user.click(side.getByRole('button', { name: 'New thread' }));
-    await user.click(within(await screen.findByRole('dialog')).getByRole('option', { name: /notes-site/ }));
-    await screen.findByText('New thread in notes-site');
+    await user.click(side.getAllByRole('button', { name: 'New thread' })[0]);
+    await user.click(await projectRow(/notes-site/));
+    await findNewThread('notes-site');
     const box = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Message' });
     await fill(user, box, 'Add a sitemap');
     await user.click(screen.getByRole('button', { name: 'Send' }));
@@ -110,18 +122,17 @@ describe('new task', () => {
   test('a first message of only an attachment creates the task and sends it without text', async () => {
     const { user, mock } = renderApp();
     const side = await sidebar();
-    await user.click(side.getByRole('button', { name: 'New thread' }));
-    const palette = await screen.findByRole('dialog');
-    await user.click(within(palette).getByRole('option', { name: /notes-site/ }));
-    await waitFor(() => expect(header().textContent).toBe('New thread in notes-site'));
+    await user.click(side.getAllByRole('button', { name: 'New thread' })[0]);
+    await user.click(await projectRow(/notes-site/));
+    await findNewThread('notes-site');
     expect(screen.getByRole('button', { name: 'Send' }).getAttribute('aria-disabled')).toBe('true');
     const input = document.querySelector<HTMLInputElement>('form input[type="file"]')!;
     await user.upload(input, new File(['hello from a log\n'], 'build.log', { type: 'text/plain' }));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Send' }).getAttribute('aria-disabled')).toBeNull());
     await user.click(screen.getByRole('button', { name: 'Send' }));
     await waitFor(() => expect(window.location.hash).toMatch(/^#task=t\d+$/));
-    const log = within(await screen.findByRole('log'));
-    expect(await log.findByTitle('Open build.log')).toBeTruthy();
+    const log = within(await screen.findByRole('region', { name: 'Conversation' }));
+    expect((await log.findByRole('link', { name: /^build\.log/ })).getAttribute('href')).toBeTruthy();
     const sent = mock.received.filter((r) => r.route === 'prompt');
     expect(sent).toHaveLength(1);
     expect(sent[0].body.text).toBe('');
@@ -138,10 +149,9 @@ describe('new task', () => {
         : real(id, file, progress, model),
     );
     const side = await sidebar();
-    await user.click(side.getByRole('button', { name: 'New thread' }));
-    const palette = await screen.findByRole('dialog');
-    await user.click(within(palette).getByRole('option', { name: /notes-site/ }));
-    await waitFor(() => expect(header().textContent).toBe('New thread in notes-site'));
+    await user.click(side.getAllByRole('button', { name: 'New thread' })[0]);
+    await user.click(await projectRow(/notes-site/));
+    await findNewThread('notes-site');
     const input = document.querySelector<HTMLInputElement>('form input[type="file"]')!;
     await user.upload(input, [
       new File(['first\n'], 'a.log', { type: 'text/plain' }),
@@ -159,50 +169,110 @@ describe('new task', () => {
     expect(mock.received.filter((r) => r.route === 'prompt')).toHaveLength(0);
   });
 
-  test('Alt+N opens the palette; Escape closes it', async () => {
-    const { user } = renderApp();
+  test('Alt+N opens the page in the project of the open thread, and Alt with a number takes another one', async () => {
+    const { user } = renderApp('#task=t1');
     await sidebar();
+    await screen.findByRole('textbox', { name: /^(Message|Guide)/ });
     await user.keyboard('{Alt>}n{/Alt}');
-    const palette = await screen.findByRole('dialog');
-    expect(within(palette).getAllByRole('option').length).toBeGreaterThanOrEqual(3);
-    await user.keyboard('{Escape}');
-    await waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
+    await findNewThread('unified-agent-manager');
+    const rows = within(screen.getByRole('list', { name: 'Projects' })).getAllByText(/^Alt\+\d$/);
+    expect(rows.map((key) => key.textContent)).toEqual(['Alt+1', 'Alt+2', 'Alt+3']);
+    await user.keyboard('{Alt>}[Digit1]{/Alt}');
+    await findNewThread('dotfiles');
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Message' })));
+    expect((await projectRow(/dotfiles/)).getAttribute('aria-pressed')).toBe('true');
   });
 
-  test("the palette opens on a highlighted Project; arrows move it and Enter opens that Project's draft", async () => {
-    const { user } = renderApp();
-    await sidebar();
-    await user.keyboard('{Alt>}n{/Alt}');
-    const palette = within(await screen.findByRole('dialog'));
-    const search = palette.getByRole('combobox', { name: 'Search projects' });
-    await waitFor(() => expect(document.activeElement).toBe(search));
-    const options = palette.getAllByRole('option');
-    const at = () => options.findIndex((o) => o.id === search.getAttribute('aria-activedescendant'));
-    await waitFor(() => expect(at()).toBeGreaterThanOrEqual(0));
-    const next = Math.min(at() + 1, options.length - 1);
-    await user.keyboard('{ArrowDown}');
-    expect(at()).toBe(next);
-    const name = options[next].querySelector('[title]')!.previousElementSibling!.textContent!;
-    await user.keyboard('{Enter}');
-    await waitFor(() => expect(header().textContent).toBe('New thread in notes-site'));
-    expect(screen.getByText(`New thread in ${name}`)).toBeTruthy();
+  test('a project change keeps the field and its text when the new draft cannot be stored', async () => {
+    const { user } = renderApp('#new=p3');
+    await findNewThread('notes-site');
+    const box = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Message' });
+    await fill(user, box, 'Add a sitemap');
+    await waitFor(() => expect(localStorage.getItem('uam.draft.new.p3')).toContain('Add a sitemap'));
+    const write = localStorage.setItem.bind(localStorage);
+    const spy = vi.spyOn(localStorage, 'setItem').mockImplementation((key, value) => {
+      if (key === 'uam.draft.new.p2') throw new DOMException('Storage full', 'QuotaExceededError');
+      write(key, value);
+    });
+    onTestFinished(() => spy.mockRestore());
+    await user.click(await projectRow(/dotfiles/));
+    expect(spy).toHaveBeenCalledWith('uam.draft.new.p2', expect.stringContaining('Add a sitemap'));
+    expect(newThreadIn()).toBe('notes-site');
+    expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Message' }).value).toBe('Add a sitemap');
+    expect(localStorage.getItem('uam.draft.new.p3')).toContain('Add a sitemap');
+    expect(screen.getByText(/Could not save the draft/)).toBeTruthy();
   });
 
-  test('palette numbers stay with their project while searching, and no match offers Add project', async () => {
-    const { user } = renderApp();
-    await sidebar();
-    await user.keyboard('{Alt>}n{/Alt}');
-    const palette = within(await screen.findByRole('dialog'));
-    const last = palette.getAllByRole('option').at(-1)!;
-    const name = last.querySelector('[title]')!.previousElementSibling!.textContent!;
-    const key = within(last).getByText(/^Alt\+\d$/).textContent;
-    const search = palette.getByRole('combobox', { name: 'Search projects' });
-    await fill(user, search, name);
-    expect(palette.getAllByRole('option')).toHaveLength(1);
-    expect(within(palette.getByRole('option')).getByText(/^Alt\+\d$/).textContent).toBe(key);
-    await fill(user, search, 'zzzz');
-    await user.click(palette.getByRole('button', { name: 'Add project' }));
-    expect(await screen.findByRole('dialog', { name: 'Choose a project folder' })).toBeTruthy();
+  test('changing project with an empty field leaves the draft of another window in its project', async () => {
+    const { user } = renderApp('#new=p3');
+    await findNewThread('notes-site');
+    const other = JSON.stringify({ text: 'Change the blog', files: [], attachments: [] });
+    localStorage.setItem('uam.draft.new.p3', other);
+    await user.click(await projectRow(/dotfiles/));
+    await findNewThread('dotfiles');
+    expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Message' }).value).toBe('');
+    expect(localStorage.getItem('uam.draft.new.p3')).toBe(other);
+  });
+
+  test('another project takes the text and the files along, and one with a draft of its own keeps that', async () => {
+    const { user } = renderApp('#new=p3');
+    const box = () => screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Message' });
+    await screen.findByRole('textbox', { name: 'Message' });
+    await fill(user, box(), 'Add a sitemap');
+    const input = document.querySelector<HTMLInputElement>('form input[type="file"]')!;
+    await user.upload(input, new File(['a line'], 'notes.txt', { type: 'text/plain' }));
+    expect(await screen.findByRole('button', { name: 'Remove notes.txt' })).toBeTruthy();
+    await user.click(await projectRow(/dotfiles/));
+    await findNewThread('dotfiles');
+    expect(box().value).toBe('Add a sitemap');
+    expect(screen.getByRole('button', { name: 'Remove notes.txt' })).toBeTruthy();
+    expect(within(await projectRow(/notes-site/)).queryByText('Draft')).toBeNull();
+
+    // A second text in the first project: each project keeps its own from here on.
+    act(() => void (window.location.hash = '#new=p3'));
+    await findNewThread('notes-site');
+    expect(box().value).toBe('');
+    expect(within(await projectRow(/dotfiles/)).getByText('Draft')).toBeTruthy();
+    await fill(user, box(), 'Fix the feed');
+    await user.click(await projectRow(/dotfiles/));
+    await findNewThread('dotfiles');
+    expect(box().value).toBe('Add a sitemap');
+    await user.click(await projectRow(/notes-site/));
+    await findNewThread('notes-site');
+    expect(box().value).toBe('Fix the feed');
+  });
+
+  test('with many projects the ones used last come first, a field finds the others, and one row shows all', async () => {
+    const state = data.seed();
+    const [first] = state.projects;
+    for (let i = 1; i <= 12; i++)
+      state.projects.push({
+        ...first,
+        id: `more${i}`,
+        name: `More ${i}`,
+        dir: `/srv/more-${i}`,
+        created_at: '2020-01-01T00:00:00Z',
+      });
+    const seed = vi.spyOn(data, 'seed').mockReturnValue(state);
+    onTestFinished(() => seed.mockRestore());
+    const { user } = renderApp('#new=p3');
+    await findNewThread('notes-site');
+    const list = within(screen.getByRole('list', { name: 'Projects' }));
+    expect(list.getAllByRole('button')).toHaveLength(8 + 2);
+    expect(list.getAllByRole('button')[0].textContent).not.toMatch(/^More/);
+    expect(list.queryByRole('button', { name: /^More 12/ })).toBeNull();
+    const find = screen.getByRole('searchbox', { name: 'Find a project' });
+    await fill(user, find, 'more 12');
+    expect(list.getByRole('button', { name: /^More 12/ })).toBeTruthy();
+    await user.clear(find);
+    await user.click(list.getByRole('button', { name: `${state.projects.length - 8} more` }));
+    expect(list.getByRole('button', { name: /^More 12/ })).toBeTruthy();
+  });
+
+  test('Add a project is the last row of the projects', async () => {
+    const { user } = renderApp('#new=p3');
+    await user.click(await projectRow(/^Add a project/));
+    expect(await screen.findByRole('region', { name: 'Add a project' })).toBeTruthy();
   });
 
   test('Alt+N in the terminal stays with the shell', async () => {
@@ -260,11 +330,11 @@ describe('task lifecycle', () => {
     const suggest = settle.getByRole('switch', { name: 'Suggest settling' });
     // Off, the settle check skips the thread, so there is no check to start either.
     await user.click(suggest);
-    await waitFor(() => expect(suggest.getAttribute('aria-checked')).toBe('false'));
+    await waitFor(() => expect(checked(suggest)).toBe('false'));
     expect(now.disabled).toBe(true);
     await user.click(suggest);
     await waitFor(() => expect(now.disabled).toBe(false));
-    expect(suggest.getAttribute('aria-checked')).toBe('true');
+    expect(checked(suggest)).toBe('true');
     await user.click(now);
     await waitFor(() => expect(check).toHaveBeenCalledWith('t3'));
   });
@@ -278,7 +348,7 @@ describe('task lifecycle', () => {
     await user.click(within(await openMenu(user)).getByRole('menuitem', { name: 'Delete' }));
     const del = await screen.findByRole('alertdialog', { name: /Delete “Bump dependencies”\?/ });
     await user.click(within(del).getByRole('button', { name: 'Delete thread' }));
-    expect(await screen.findByRole('heading', { level: 1, name: /^Needs you/ })).toBeTruthy();
+    expect(await screen.findByRole('heading', { level: 1, name: /^All threads/ })).toBeTruthy();
     expect(window.location.hash).toBe('');
     expect(screen.queryByRole('button', { name: /Bump dependencies/ })).toBeNull();
     // The open composer's last write on the way out does not bring the deleted Thread's draft back.
@@ -289,11 +359,11 @@ describe('task lifecycle', () => {
     const { user } = renderApp('#task=t3');
     await waitFor(() => expect(header().textContent).toBe('Doctor: add terminal line'));
     await closeConversation(user);
-    // The focus is back at the ring, and a closed conversation has nothing to close.
-    await waitFor(() => expect(document.activeElement?.id).toBe('composer-tools'));
-    const tools = await openTool(user, 'Agent');
-    expect(tools.getByRole('button', { name: 'MCP servers…' })).toBeTruthy();
-    expect(tools.queryByRole('button', { name: 'Close conversation…' })).toBeNull();
+    // The focus is back at what asked, and a closed conversation has nothing to close.
+    const page = within(screen.getByRole('region', { name: 'Agent and MCP servers' }));
+    await waitFor(() => expect(page.queryByRole('button', { name: 'Close conversation…' })).toBeNull());
+    expect(page.getByRole('region', { name: 'MCP servers' })).toBeTruthy();
+    await waitFor(() => expect(document.activeElement?.textContent).toBe('Conversation closed'));
   });
 
   test('rename in the header saves the new name', async () => {
@@ -341,7 +411,7 @@ describe('task lifecycle', () => {
         await api.rename('t3', 'Name changed elsewhere');
       });
       await waitFor(() =>
-        expect(document.querySelector('[data-task-row="t3"]')?.textContent).toContain('Name changed elsewhere'),
+        expect(document.querySelector('[data-key="t3"]')?.textContent).toContain('Name changed elsewhere'),
       );
       expect(input).toHaveProperty('value', 'Doctor: add terminal line');
       fetch.mockClear();
@@ -384,24 +454,16 @@ describe('task lifecycle', () => {
     const { user } = renderApp('#task=t3');
     await waitFor(() => expect(header().textContent).toBe('Doctor: add terminal line'));
     const regenerate = () => suggestTitle(user);
-    const region = () => document.querySelector('[data-title-toast]')!;
-    const toast = () => region().textContent;
-    // One live region stays mounted and its text changes in place.
-    expect(region().getAttribute('role')).toBe('status');
-    expect(region().getAttribute('aria-live')).toBe('polite');
-    expect(region().getAttribute('aria-atomic')).toBe('true');
-    const mounted = region();
     await regenerate();
     // Nothing is said while the title is made.
-    expect(toast()).toBe('');
-    await waitFor(() => expect(toast()).toBe('Title updated: Regenerated title'), { timeout: 3000 });
-    expect(region()).toBe(mounted);
+    expect(screen.queryByText(/^Title updated/)).toBeNull();
+    // The new title stands where the old one was: only a screen reader is told.
+    const told = await screen.findByText('Title updated: Regenerated title', undefined, { timeout: 3000 });
+    expect(told.closest('output, [role=status]')).toBeTruthy();
     expect(header().textContent).toBe('Regenerated title');
-    // The toast hides after 5 seconds.
-    await waitFor(() => expect(toast()).toBe(''), { timeout: 7000 });
     // The mock's model gives no title the second time, so the one the Thread has stays.
     await regenerate();
-    await waitFor(() => expect(toast()).toBe('Title kept: Regenerated title'), { timeout: 3000 });
+    expect(await screen.findByText('Title kept: Regenerated title', undefined, { timeout: 3000 })).toBeTruthy();
     expect(header().textContent).toBe('Regenerated title');
   });
 
@@ -417,10 +479,10 @@ describe('task lifecycle', () => {
       await api.stage('t3', 'archive', { force: true });
       await api.deleteSession('t3');
     });
-    await waitFor(() => expect(document.querySelector('[data-task-row="t3"]')).toBeNull());
+    await waitFor(() => expect(document.querySelector('[data-key="t3"]')).toBeNull());
     // Longer than the mock takes to make the title.
     await act(() => new Promise((done) => setTimeout(done, 1600)));
-    expect(document.querySelector('[data-title-toast]')?.textContent).toBe('');
+    expect(screen.queryByText(/^Title (updated|kept)/)).toBeNull();
   });
 
   test('Suggest a title leaves title_pending to the stream: a reply that lands after the job ended does not undo it', async () => {
@@ -435,10 +497,7 @@ describe('task lifecycle', () => {
       return { ...s, title_pending: true, updated_at: '2999-01-01T00:00:00Z' };
     });
     await suggestTitle(user);
-    await waitFor(
-      () => expect(document.querySelector('[data-title-toast]')?.textContent).toBe('Title updated: Regenerated title'),
-      { timeout: 4000 },
-    );
+    await screen.findByText('Title updated: Regenerated title', undefined, { timeout: 4000 });
     await user.click(await screen.findByRole('button', { name: 'Rename thread' }));
     await waitFor(() =>
       expect(screen.getByRole('button', { name: 'Suggest a title' }).getAttribute('aria-disabled')).toBeNull(),
@@ -455,7 +514,7 @@ describe('task lifecycle', () => {
         .getByRole('menuitem', { name: /^Settle/ })
         .getAttribute('aria-disabled'),
     ).toBe('true');
-    expect(document.querySelector('[data-task-row="t1"] [data-settle]')).toBeNull();
+    expect(await rowActions(user, 't1')).not.toContain('Settle');
     // Settle and Archive are disabled for the same reason: the menu says it in a few words, a resting pointer and a
     // screen reader get the sentence.
     for (const name of ['Settle when it is done', 'Archive']) {
@@ -464,7 +523,8 @@ describe('task lifecycle', () => {
         description: /^To settle or archive this thread, stop the turn or let it end/,
       });
       expect(item.title).toMatch(/^To settle or archive this thread, stop the turn/);
-      expect(document.getElementById(item.getAttribute('aria-describedby')!)!.textContent).toBe(item.title);
+      // The whole sentence is what a screen reader says after the name.
+      expect(within(menu).getByRole('menuitem', { name, description: item.title })).toBe(item);
     }
   });
 
@@ -487,74 +547,28 @@ describe('task lifecycle', () => {
           })
           .getAttribute('aria-disabled'),
       ).toBe('true');
-    expect(document.querySelector('[data-task-row="t3"] [data-settle]')).toBeNull();
+    expect(await rowActions(user, 't3')).not.toContain('Settle');
   });
 });
 
-describe('phone drawer', () => {
-  test('mounts its first rows while closed once the page is idle, the rest once open, then keeps the list while closed: skipped, out of reach and unread', async () => {
-    const width = window.innerWidth;
-    onTestFinished(() => {
-      window.innerWidth = width;
-    });
-    window.innerWidth = 390;
-    const state = data.seed();
-    const base = state.tasks.find((t) => t.id === 't3')!;
-    for (let i = 0; i < 60; i++) state.tasks.push({ ...structuredClone(base), id: `more-${i}`, name: `More ${i}` });
-    vi.spyOn(data, 'seed').mockReturnValue(state);
-    onTestFinished(() => {
-      vi.restoreAllMocks();
-    });
-    const { user } = renderApp();
-    await screen.findByRole('heading', { level: 1, name: /^Needs you/ });
-    const toggle = screen.getByRole('button', { name: /^Show sidebar/ });
-    // Once the page is idle the closed drawer mounts the rows that fill it, so the first opening only slides it in;
-    // the rest wait for it to open, or the opening would style and lay them all out at once.
-    const listed = () => document.querySelectorAll('ul[aria-label="Unsettled threads"] [data-task-row]').length;
-    await waitFor(() => expect(listed()).toBeGreaterThan(0), { timeout: 3000 });
-    await new Promise((resolve) => setTimeout(resolve, 100));
-    expect(listed()).toBeLessThan(60);
-    await user.click(toggle);
-    const drawer = await screen.findByRole('dialog', { name: 'Threads' });
-    const rows = () => drawer.querySelectorAll('ul[aria-label="Unsettled threads"] [data-task-row]').length;
-    await waitFor(() => expect(drawer.querySelectorAll('[data-task-row^="more-"]')).toHaveLength(60));
-    // Rows mount in batches of 16, so the clones can all be in before the last batch of the rest.
-    await waitFor(() => expect(rows()).toBe(state.tasks.filter((t) => !readOnly(t)).length));
-    const all = rows();
-    expect(all).toBeGreaterThan(60);
-    await user.click(within(drawer).getByRole('button', { name: /^Hide sidebar/ }));
-    await waitFor(() =>
-      expect(document.querySelector('[role="dialog"][aria-label="Threads"]:not([aria-hidden="true"])')).toBeNull(),
-    );
-    expect(drawer.isConnected).toBe(true);
-    expect(drawer.getAttribute('aria-hidden')).toBe('true');
-    // Closed, it is no open popup: the page's shortcuts work again.
-    expect(drawer.hasAttribute('data-popup')).toBe(false);
-    expect(rows()).toBe(all);
-    await user.click(toggle);
-    expect(await screen.findByRole('dialog', { name: 'Threads' })).toBe(drawer);
-    expect(drawer.hasAttribute('aria-hidden')).toBe(false);
-  });
-
-  test('Esc closes it every time and focus goes back to its toggle', async () => {
-    const width = window.innerWidth;
-    onTestFinished(() => {
-      window.innerWidth = width;
-    });
-    window.innerWidth = 390;
-    const { user } = renderApp();
-    await screen.findByRole('heading', { level: 1, name: /^Needs you/ });
-    const toggle = screen.getByRole('button', { name: /^Show sidebar/ });
-    for (let i = 0; i < 3; i++) {
-      await user.click(toggle);
-      const drawer = await screen.findByRole('dialog', { name: 'Threads' });
-      // The drawer holds focus, not its Hide button: a tip shown there would take the first Esc.
-      await waitFor(() => expect(document.activeElement).toBe(drawer));
-      await user.keyboard('{Escape}');
-      await waitFor(() =>
-        expect(document.querySelector('[role="dialog"][aria-label="Threads"]:not([aria-hidden="true"])')).toBeNull(),
-      );
-      await waitFor(() => expect(document.activeElement).toBe(toggle));
-    }
-  });
+test('on a phone the logo of a thread opens the list, which draws only the rows near its view and leaves the keys free', async () => {
+  wide(390, 844);
+  const state = data.seed();
+  const base = state.tasks.find((t) => t.id === 't3')!;
+  for (let i = 0; i < 60; i++) state.tasks.push({ ...structuredClone(base), id: `more-${i}`, name: `More ${i}` });
+  vi.spyOn(data, 'seed').mockReturnValue(state);
+  onTestFinished(() => vi.restoreAllMocks());
+  const { user } = renderApp('#task=t8');
+  await screen.findByRole('region', { name: 'Conversation' });
+  const listed = () => onScreen('ul[aria-label="Unsettled threads"] [data-key]').length;
+  for (let i = 0; i < 2; i++) {
+    expect(listed()).toBe(0);
+    await user.click(await screen.findByRole('button', { name: /^Home, \d+ need you$/ }));
+    await waitFor(() => expect(listed()).toBeGreaterThan(10));
+    expect(listed()).toBeLessThan(80);
+    // It is a page, no open popup: the shortcuts of the page work.
+    expect(keysTaken()).toBe(false);
+    await user.click(taskRow('t8')!);
+    await screen.findByRole('region', { name: 'Conversation' });
+  }
 });

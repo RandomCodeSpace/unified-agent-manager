@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"net/http"
+	"time"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 )
@@ -14,6 +15,11 @@ import (
 // a closed one keeps its name. A title job running meanwhile leaves the Task
 // alone.
 func (m *Manager) Rename(id, name string) (SessionSummary, error) {
+	return m.rename(id, name, m.now())
+}
+
+// rename sets the name; by is when the owner did it, zero for an agent.
+func (m *Manager) rename(id, name string, by time.Time) (SessionSummary, error) {
 	clean, err := cleanTaskName(name)
 	if err != nil {
 		return SessionSummary{}, err
@@ -30,6 +36,9 @@ func (m *Manager) Rename(id, name string) (SessionSummary, error) {
 		return SessionSummary{}, err
 	}
 	before := m.summaryLocked(s)
+	if !by.IsZero() {
+		s.ownerAt = by
+	}
 	s.name = clean
 	s.titles.renames++
 	m.changedLocked(s, before)

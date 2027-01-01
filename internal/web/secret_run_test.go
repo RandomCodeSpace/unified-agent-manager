@@ -5,7 +5,6 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
-	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -17,23 +16,14 @@ import (
 	"time"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
-	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi/agenttest"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
 
 const testSecret = `Zq7/"Fake+Value"&31x`
 
-func secretOn(t *testing.T, m *Manager) {
-	t.Helper()
-	on := true
-	_, err := m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"secret_input": on}})
-	noErr(t, err)
-}
-
 func newSecretFixture(t *testing.T) approvalFixture {
 	t.Helper()
 	m, prov, _ := newTestManager(t)
-	secretOn(t, m)
 	dir := t.TempDir()
 	sum, err := m.Create(CreateRequest{ProjectID: addProject(t, m, dir), Provider: prov.Name(), Mode: "yolo"})
 	noErr(t, err)
@@ -176,13 +166,6 @@ func TestRunWithSecretRefusals(t *testing.T) {
 	if ix, done := f.secretCall(t, "echo two"); ix.ID != "" || !strings.Contains(awaitResult(t, done).Text, "an automated run cannot") {
 		t.Fatal("a routine's run asked for a secret")
 	}
-
-	off := false
-	_, err = f.m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"secret_input": off}})
-	noErr(t, err)
-	if ix, done := f.secretCall(t, "echo three"); ix.ID != "" || !strings.Contains(awaitResult(t, done).Text, "turned secret input off") {
-		t.Fatal("asked for a secret with the setting off")
-	}
 }
 
 func TestStopAndShutdownEndASecretCommand(t *testing.T) {
@@ -305,41 +288,18 @@ func TestChildAnswerNoteLeavesOutASecret(t *testing.T) {
 	}
 }
 
-func TestSecretInputSetting(t *testing.T) {
+func TestWhoCanAskForASecret(t *testing.T) {
 	t.Parallel()
-	m, prov, st := newTestManager(t)
-	project := addProject(t, m, t.TempDir())
-	open := func() agentapi.OpenRequest {
-		sum, err := m.Create(CreateRequest{ProjectID: project, Provider: prov.Name()})
-		noErr(t, err)
-		return taskConv(t, prov, sum.ID).Request()
-	}
-	if req := open(); m.Settings().SecretInput || req.SecretPrompts || slices.Contains(toolNames(req.Tools), secretTool.Name) {
-		t.Fatalf("on by default: prompts %v, tools %v", req.SecretPrompts, toolNames(req.Tools))
-	}
-	secretOn(t, m)
-	if req := open(); !req.SecretPrompts || !slices.Contains(toolNames(req.Tools), secretTool.Name) {
-		t.Fatalf("turned on: prompts %v, tools %v", req.SecretPrompts, toolNames(req.Tools))
-	}
-	if cfg, err := st.Load(); err != nil || !cfg.WebSettings.SecretInput {
-		t.Fatalf("stored %v, %v", cfg.WebSettings.SecretInput, err)
-	}
-	if !startManager(t, st, agenttest.NewProvider("fake", allCaps)).Settings().SecretInput {
-		t.Fatal("the setting did not survive a restart")
+	m, prov, _ := newTestManager(t)
+	sum, err := m.Create(CreateRequest{ProjectID: addProject(t, m, t.TempDir()), Provider: prov.Name()})
+	noErr(t, err)
+	if req := taskConv(t, prov, sum.ID).Request(); !req.SecretPrompts || !slices.Contains(toolNames(req.Tools), secretTool.Name) {
+		t.Fatalf("prompts %v, tools %v", req.SecretPrompts, toolNames(req.Tools))
 	}
 	// An automated run gets neither.
 	tools, call := m.taskToolsLocked("run", false, true, ownerDevices{})
 	if slices.Contains(toolNames(tools), secretTool.Name) || !call(context.Background(), agentapi.HostToolCall{Name: secretTool.Name}).Failed {
 		t.Fatal("an automated run can ask for a secret")
-	}
-	srv, err := NewServer(ServerConfig{Manager: m, Token: testToken, Version: "test"})
-	noErr(t, err)
-	t.Cleanup(srv.Close)
-	ts := &testServer{srv: srv, m: m}
-	for body, want := range map[string]int{`{"secret_input":null}`: http.StatusBadRequest, `{"secret_input":"on"}`: http.StatusBadRequest, `{"secret_input":false}`: http.StatusOK} {
-		if w := ts.do(http.MethodPatch, "/api/settings", body, withCookie(ts)); w.Code != want {
-			t.Errorf("PATCH %s = %d %s, want %d", body, w.Code, w.Body, want)
-		}
 	}
 	if validateSecretAnswer(&agentapi.SecretRequest{}, [][]string{{"one"}, {"two"}}) == nil {
 		t.Fatal("two answers were taken")

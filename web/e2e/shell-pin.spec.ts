@@ -23,8 +23,11 @@ test('Pin from the row menu puts the Thread in the Pinned section on top; Unpin 
   await newThread(page, project);
   await send(page, 'write the other note');
   await expect(threadState(page, 'Finished')).toBeVisible();
-  const pinned = page.getByRole('list', { name: 'Pinned threads' });
+  const pinned = page.getByRole('list', { name: 'Pinned', exact: true });
   const unsettled = page.getByRole('list', { name: 'Unsettled threads' });
+  // The tray stands in that list: a row that is only in the list is one outside the tray.
+  const unpinned = (title: string) =>
+    row(unsettled, project, title).and(page.locator('button:not([aria-label="Pinned"] *)'));
   await expect(pinned).toHaveCount(0);
 
   // Pin is the first item of the row menu and of the Thread header's menu (the same list).
@@ -38,7 +41,7 @@ test('Pin from the row menu puts the Thread in the Pinned section on top; Unpin 
 
   // The older Thread now sits in the Pinned section, above the newer one.
   await expect(row(pinned, project, 'Pinned note')).toBeVisible();
-  await expect(row(unsettled, project, 'Pinned note')).toHaveCount(0);
+  await expect(unpinned('Pinned note')).toHaveCount(0);
   await expect(page.getByText('Pinned', { exact: true })).toBeVisible();
   const top = async (list: Locator) => (await list.boundingBox())?.y ?? Number.NaN;
   expect(await top(pinned)).toBeLessThan(await top(row(unsettled, project, 'Other note')));
@@ -55,7 +58,9 @@ test('Pin from the row menu puts the Thread in the Pinned section on top; Unpin 
   await expect(row(pinned, project, 'Pinned note')).toBeVisible();
   await row(pinned, project, 'Pinned note').click({ button: 'right' });
   await page.getByRole('menuitem', { name: /^Settle\b/ }).click();
+  // Its row says Undo for some seconds, and as long as the pointer is on it.
+  await page.mouse.move(900, 400);
   await expect(pinned).toHaveCount(0);
-  await expect(row(unsettled, project, 'Pinned note')).toHaveCount(0);
+  await expect(unpinned('Pinned note')).toHaveCount(0);
   await expect(page.getByRole('button', { name: /^Settled \d+/ })).toBeVisible();
 });

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useApi } from '../../ApiContext';
 import type { Changes, SessionDetail, SpecFeature } from '../../api';
+import { same } from '../../state/same';
 import { useSettings } from '../common';
 
 /** The feature that the Thread builds with Spec Kit, read again when a turn ends and when its changes were read again. */
@@ -12,7 +13,7 @@ export function useSpecFeature(session: SessionDetail, live: boolean, changes: C
     if (!on) return;
     const controller = new AbortController();
     api.specFeature(session.id, controller.signal).then(
-      (feature) => setRead({ id: session.id, feature }),
+      (feature) => setRead((was) => same(was, { id: session.id, feature })),
       () => {}, // The block stays as it was; the next turn reads again.
     );
     return () => controller.abort();

@@ -523,6 +523,22 @@ func TestSinceYouLeftCountsWhatHappenedAfterTheMark(t *testing.T) {
 	}
 }
 
+// An agent that asks without a reason is refused and asks again: the owner
+// saw one question, not two.
+func TestSinceYouLeftLeavesOutARefusedQuestion(t *testing.T) {
+	t.Parallel()
+	e := newEvidenceTurn()
+	mark := e.at
+	ask := func(id string, status agentapi.ToolStatus) {
+		e.note(agentapi.Item{ID: id, Kind: agentapi.ItemTool, Tool: &agentapi.ToolCall{Name: "ask_user", Status: status}})
+	}
+	ask("q1", agentapi.ToolFailed)
+	ask("q2", agentapi.ToolCompleted)
+	if got := e.s.sinceYouLeft(mark, e.at.Add(time.Hour)); got == nil || got.Text != "asked you a question" {
+		t.Fatalf("since = %+v", got)
+	}
+}
+
 // An output over Copilot's cap reaches the item as a note with a 500-character
 // preview: the counts come from the file the provider names with the call, or
 // say they are unavailable. A path in the text alone opens nothing: any

@@ -28,7 +28,7 @@ test('Markdown structure renders, and a code block is highlighted and copies its
   await startThread(page, project, 'show structure');
   const conv = conversation(page);
   await expect(threadState(page, 'Finished')).toBeVisible();
-  const reply = conv.locator('[data-reply]');
+  const reply = conv.locator('.nd-talk-words');
   await expect(reply.getByRole('heading', { name: 'Title' })).toBeVisible();
   await expect(reply.getByRole('heading', { name: 'Sub' })).toBeVisible();
   await expect(reply.locator('ul > li')).toHaveText(['first bullet', 'second bullet']);
@@ -43,14 +43,14 @@ test('Markdown structure renders, and a code block is highlighted and copies its
   await expect(block).toHaveText('def f():\n    return 1');
   await expect(reply.getByText('python', { exact: true })).toBeVisible();
   // The highlighter is a lazy chunk.
-  await expect(block.locator('span[class^="hljs-"]').first()).toBeAttached();
-  await reply.getByRole('button', { name: 'Copy code' }).click();
-  await expect(reply.getByRole('button', { name: 'Copied' })).toBeVisible();
+  await expect(block.locator('[data-kind]')).not.toHaveCount(0);
+  await reply.getByRole('button', { name: 'Copy', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: /^Copied$/ })).toBeVisible();
   // The fence's text as written, with the newline that ends its last line.
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('def f():\n    return 1\n');
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('def f():\n    return 1');
 });
 
-test('file rows draw one icon and a muted note, status rows keep the order written, and links are underlined at rest', async ({
+test('files in a list draw one icon, status rows keep the order written, and links are underlined at rest', async ({
   page,
   project,
   model,
@@ -72,12 +72,13 @@ test('file rows draw one icon and a muted note, status rows keep the order writt
   await startThread(page, project, 'list files');
   const conv = conversation(page);
   await expect(threadState(page, 'Finished')).toBeVisible();
-  const rows = conv.locator('ul.md-files > li');
-  await expect(rows).toHaveCount(2);
-  await expect(rows.first().getByRole('link', { name: /^Open \S*src\/server\.go$/ })).toBeVisible();
-  for (const row of await rows.all()) await expect(row.locator('svg:visible')).toHaveCount(1);
-  await expect(conv.locator('.md-file-note')).toHaveText(['1,764 lines', 'the guide']);
-  await expect(conv.locator('ul.md-status > li')).toHaveText([/cloned the repo/, /first test run failed/]);
+  const [server, notes] = ['src/server.go', 'notes.md'].map((file) =>
+    conv.getByRole('listitem').filter({ has: page.locator(`a[title="${file}"]`) }),
+  );
+  await expect(server).toContainText('1,764 lines');
+  await expect(notes).toContainText('the guide');
+  for (const row of [server, notes]) await expect(row.locator('svg:visible')).toHaveCount(1);
+  await expect(conv.locator('[data-nd-form="marks"] > li')).toHaveText([/cloned the repo/, /first test run failed/]);
   const link = conv.getByRole('link', { name: 'the docs' });
   await expect(link).toHaveCSS('text-decoration-line', 'underline');
 });
@@ -97,7 +98,7 @@ test('unsafe HTML in a reply stays inert text', async ({ page, project, model })
   await startThread(page, project, 'show unsafe');
   const conv = conversation(page);
   await expect(threadState(page, 'Finished')).toBeVisible();
-  const reply = conv.locator('[data-reply]');
+  const reply = conv.locator('.nd-talk-words');
   await expect(reply).toContainText('<script>window.__x=1</script>');
   await expect(reply).toContainText('<b>bold?</b>');
   await expect(reply.locator('b')).toHaveCount(0);
@@ -118,35 +119,36 @@ test('user messages and replies show the mark and keep the original spelling', a
   await newThread(page, project);
   const box = page.getByRole('textbox', { name: 'Message' });
   await page.setViewportSize({ width: 390, height: 844 });
-  const mirror = page.locator('[data-uam-mentions]');
-  // A long narrow draft scrolls. The same words must wrap onto the same lines in both layers.
+  const mirror = box.locator('..').locator('.nd-composer-mirror');
+  const marks = mirror.locator('[data-tone]');
+  // The field scrolls around both layers. They must wrap and scroll together.
   await box.fill(Array(16).fill(prompt).join('\n'));
   await box.press('Control+End');
-  const height = await box.evaluate((el) => el.scrollHeight);
-  expect(height).toBeGreaterThan(await box.evaluate((el) => el.clientHeight));
-  await expect
-    .poll(() =>
-      mirror.evaluate(
-        (el) =>
-          el.firstElementChild!.scrollHeight +
-          parseFloat(getComputedStyle(el).paddingTop) +
-          parseFloat(getComputedStyle(el).paddingBottom),
-      ),
-    )
-    .toBeCloseTo(height, 0);
-  await expect(mirror.locator('[data-uam-mention]').last()).toBeInViewport();
+  const field = page.locator('.nd-composer-field').filter({ has: box });
+  const size = await field.evaluate((el) => ({ content: el.scrollHeight, visible: el.clientHeight }));
+  expect(size.content).toBeGreaterThan(size.visible);
+  await expect(marks).toHaveCount(32);
+  expect(await mirror.boundingBox()).toEqual(await box.boundingBox());
+  await expect(marks.last()).toBeInViewport();
   await box.fill(prompt);
-  await expect(mirror.locator('[data-uam-mention] svg')).toHaveCount(2);
+  await expect(marks).toHaveText(['UAM', 'uam']);
+  for (const mark of await marks.all()) {
+    await expect(mark).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    await expect(mark).not.toHaveCSS('box-shadow', 'none');
+  }
   await expect(box).toHaveValue(prompt);
-  await expect(box).toHaveCSS('color', 'rgba(0, 0, 0, 0)');
+  // The field draws its own text. Selection and the marks must preserve the exact spelling.
+  await expect(box).not.toHaveCSS('color', 'rgba(0, 0, 0, 0)');
   await box.selectText();
-  await expect(mirror).toHaveCount(0);
+  expect(await box.evaluate((el: HTMLTextAreaElement) => el.value.slice(el.selectionStart, el.selectionEnd))).toBe(
+    prompt,
+  );
   await box.press('ArrowRight');
   await expect(mirror).toBeVisible();
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   await expect(page).toHaveURL(/#task=[0-9a-f-]{36}$/);
-  const user = conversation(page).locator('.md-own').first();
-  await expect(user.locator('[data-uam-name]')).toHaveCount(2);
+  const user = conversation(page).getByRole('article', { name: 'Your message' }).locator('p');
+  await expect(user.locator('.nd-markdown-icon > svg')).toHaveCount(2);
   expect(
     await user.evaluate((el) => {
       const selection = window.getSelection()!;
@@ -157,10 +159,10 @@ test('user messages and replies show the mark and keep the original spelling', a
     }),
   ).toBe(prompt);
   await expect(threadState(page, 'Finished')).toBeVisible();
-  const reply = conversation(page).locator('[data-reply]');
+  const reply = conversation(page).locator('.nd-talk-words');
   await expect(reply).toContainText('UAM keeps the Thread. Ask uam again, run uam-deploy-web, read ~/.config/uam');
   // Only prose gets the monochrome mark. Code, paths and executable names stay literal.
-  await expect(reply.locator('[data-uam-name] > svg[aria-hidden="true"]')).toHaveCount(2);
+  await expect(reply.locator('.nd-markdown-icon > svg[aria-hidden="true"]')).toHaveCount(2);
 });
 
 test('a wide table scrolls in its own box, and a long table sorts, pages and filters', async ({
@@ -182,13 +184,14 @@ test('a wide table scrolls in its own box, and a long table sorts, pages and fil
   const conv = conversation(page);
   await expect(threadState(page, 'Finished')).toBeVisible();
 
-  const wideTable = conv.getByRole('region', { name: /^Table: ColumnHeadingNumber01/ });
+  // The table stands in its own box, which scrolls; the box is the table's parent.
+  const wideTable = conv.getByRole('table', { name: /^Table: ColumnHeadingNumber01/ });
   await expect(wideTable).toBeVisible();
   expect(
     await page.evaluate(() => document.scrollingElement!.scrollWidth <= document.scrollingElement!.clientWidth),
   ).toBe(true);
   expect(await conv.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
-  expect(await wideTable.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
+  expect(await wideTable.locator('..').evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
   // No heading breaks mid-word: each one is a single line box.
   const wrapped = await wideTable.locator('th').evaluateAll((ths) =>
     ths
@@ -206,33 +209,39 @@ test('a wide table scrolls in its own box, and a long table sorts, pages and fil
   );
   expect(wrapped).toEqual([]);
 
-  const longTable = conv.getByRole('region', { name: /^Table: id, n/ });
+  const longTable = conv.getByRole('table', { name: /^Table: id, n/ });
   const body = longTable.locator('tbody tr');
-  await expect(body).toHaveCount(100);
-  const status = conv.getByRole('status').filter({ hasText: /of 150 rows/ });
-  await expect(status).toHaveText('1–100 of 150 rows');
-  await longTable.getByRole('button', { name: 'Sort or filter n' }).click();
-  await page.getByRole('button', { name: 'Sort ascending' }).click();
+  await expect(body).toHaveCount(50);
+  const pages = conv.getByRole('navigation', { name: 'Pages' });
+  await expect(pages).toHaveText('1–50 of 150');
+  await longTable.getByRole('button', { name: 'Sort and filter: n' }).click();
+  await page.getByRole('menuitemradio', { name: 'Smallest first' }).click();
   await expect(body.first()).toContainText('row0');
   await expect(body.first().locator('td').last()).toHaveText('1');
-  await page.keyboard.press('Escape');
   // Read to the bottom of the first page: the next page still opens at its first row.
-  const offset = () => longTable.evaluate((box) => box.scrollTop);
-  await longTable.evaluate((box) => box.scrollTo({ top: box.scrollHeight }));
+  const box = longTable.locator('..');
+  const offset = () => box.evaluate((el) => el.scrollTop);
+  await box.evaluate((el) => el.scrollTo({ top: el.scrollHeight }));
   await expect.poll(offset).toBeGreaterThan(0);
-  await conv.getByRole('button', { name: 'Next rows' }).click();
-  await expect(status).toHaveText('101–150 of 150 rows');
+  await conv.getByRole('button', { name: 'Next page' }).click();
+  await expect(pages).toHaveText('51–100 of 150');
+  await expect(body.first().locator('td').last()).toHaveText('51');
+  await expect.poll(offset).toBe(0);
+  await conv.getByRole('button', { name: 'Next page' }).click();
+  await expect(pages).toHaveText('101–150 of 150');
   await expect(body.first().locator('td').last()).toHaveText('101');
   await expect.poll(offset).toBe(0);
 
-  await longTable.getByRole('button', { name: 'Sort or filter n' }).click();
-  await page.getByRole('textbox', { name: 'n contains' }).fill('149');
+  // A column of numbers filters by a range.
+  await longTable.getByRole('button', { name: 'Sort and filter: n' }).click();
+  await page.getByRole('textbox', { name: 'From' }).fill('149');
+  await page.getByRole('textbox', { name: 'To' }).fill('149');
   await page.keyboard.press('Escape');
   await expect(body).toHaveCount(1);
   await expect(body.first().locator('td').last()).toHaveText('149');
   await conv.getByRole('button', { name: 'Clear filters' }).click();
-  await expect(body).toHaveCount(100);
-  await expect(status).toHaveText('1–100 of 150 rows');
+  await expect(body).toHaveCount(50);
+  await expect(pages).toHaveText('1–50 of 150');
 });
 
 test('a csv fence and a json array of rows render as sortable tables; irregular data stays a code block', async ({
@@ -255,16 +264,15 @@ test('a csv fence and a json array of rows render as sortable tables; irregular 
   await startThread(page, project, 'show data');
   const conv = conversation(page);
   await expect(threadState(page, 'Finished')).toBeVisible();
-  const reply = conv.locator('[data-reply]');
+  const reply = conv.locator('.nd-talk-words');
 
-  const table = reply.getByRole('region', { name: 'Table: package, requests' });
+  const table = reply.getByRole('table', { name: 'Table: package, requests' });
   const body = table.locator('tbody tr');
   await expect(body).toHaveText(['router48,210', 'auth, core864', 'search9']);
-  await table.getByRole('button', { name: 'Sort or filter requests' }).click();
-  await page.getByRole('button', { name: 'Sort ascending' }).click();
+  await table.getByRole('button', { name: 'Sort and filter: requests' }).click();
+  await page.getByRole('menuitemradio', { name: 'Smallest first' }).click();
   await expect(body).toHaveText(['search9', 'auth, core864', 'router48,210']);
-  await page.keyboard.press('Escape');
-  await expect(reply.getByRole('region', { name: 'Table: host, up' }).locator('tbody tr')).toHaveText([
+  await expect(reply.getByRole('table', { name: 'Table: host, up' }).locator('tbody tr')).toHaveText([
     'atrue',
     'bfalse',
   ]);

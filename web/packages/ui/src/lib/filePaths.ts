@@ -209,18 +209,6 @@ export function nameTails(files: readonly string[]): FileTails {
   return tails;
 }
 
-/** Whether two sets of tails say the same, so a reply that streams keeps the one its links have. */
-export function sameTails(a: FileTails, b: FileTails): boolean {
-  if (a === b) return true;
-  if (a.size !== b.size) return false;
-  for (const [name, paths] of a) {
-    const other = b.get(name);
-    if (other?.size !== paths.size) return false;
-    for (const [path, tail] of paths) if (other.get(path) !== tail) return false;
-  }
-  return true;
-}
-
 /** The tail `tails` gives the file at `path` (relative to the Task's folder): the longest written path it ends with. */
 export function tailOf(tails: FileTails | null, path: string): string | undefined {
   let best: string | undefined;

@@ -1,7 +1,17 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Page } from '@playwright/test';
-import { editProject, expect, openHome, openNewThread, openSearch, test, type Project, rowName } from './harness';
+import {
+  editProject,
+  expect,
+  openAddProject,
+  openHome,
+  openProjects,
+  rowName,
+  sidebar,
+  test,
+  type Project,
+} from './harness';
 import { git } from './workspace-helpers';
 
 /** The mock model as the provider lists it. */
@@ -9,72 +19,69 @@ const MOCK_MODEL_ID = 'mock/mock-1';
 
 const unsettled = (page: Page) => page.getByRole('list', { name: 'Unsettled threads' });
 
-/** Opens Add project with the folder picker showing `dir`. */
-async function pickerAt(page: Page, dir: string) {
-  const palette = await openNewThread(page);
-  await palette.getByRole('button', { name: 'Add project', exact: true }).click();
-  const picker = page.getByRole('dialog', { name: 'Choose a project folder' });
-  await picker.getByRole('textbox', { name: 'Folder path' }).fill(dir);
-  await picker.getByRole('button', { name: 'Open folder path' }).click();
-  return picker;
+/** Opens the page that adds a Project, with the folders of `dir`. */
+async function addAt(page: Page, dir: string) {
+  const add = await openAddProject(page);
+  await add.getByRole('textbox', { name: 'Folder path' }).fill(dir);
+  await add.getByRole('button', { name: 'Open', exact: true }).click();
+  return add;
 }
 
-test('a folder past the listing cap shows the first 1,000 and Filter folders finds the rest', async ({
+test('a folder past the listing cap shows the first 1,000, and letters in the path field find the rest', async ({
   page,
   workdir,
 }) => {
   const many = path.join(workdir, 'many');
   for (let i = 0; i < 1100; i++) fs.mkdirSync(path.join(many, `d${String(i).padStart(4, '0')}`), { recursive: true });
   await openHome(page);
-  const picker = await pickerAt(page, many);
-  const folders = picker.getByRole('listbox', { name: 'Folders' }).getByRole('option');
-  await expect(picker.getByText('Showing the first 1,000. Filter folders to search them all.')).toBeVisible();
+  const add = await addAt(page, many);
+  const folders = add.getByRole('listbox', { name: 'Folders' }).getByRole('option');
+  await expect(add.getByText('Showing the first 1,000. Type a name to search them all.')).toBeVisible();
   await expect(folders).toHaveCount(1000);
   await expect(folders.filter({ hasText: 'd1099' })).toHaveCount(0);
   const asked = page.waitForRequest(
     (r) => r.url().includes('/api/fs/dirs') && new URL(r.url()).searchParams.get('filter') === 'd1099',
   );
-  await picker.getByRole('textbox', { name: 'Filter folders' }).fill('d1099');
+  // The list has the keyboard: its letters go to the path field.
+  await expect(add.getByRole('listbox', { name: 'Folders' })).toBeFocused();
+  await page.keyboard.type('d1099');
   await asked;
   await expect(folders).toHaveCount(1);
   await expect(folders).toHaveAccessibleName(/^d1099/);
 });
 
-test('adding a folder that already has a Project opens that Project; a relative path is refused', async ({
+test('adding a folder that already has a Project opens that Project; a path that is not there cannot be added', async ({
   page,
   uam,
   project,
 }) => {
   await openHome(page);
-  const picker = await pickerAt(page, path.dirname(project.dir));
-  await picker
+  const add = await addAt(page, path.dirname(project.dir));
+  await add
     .getByRole('listbox', { name: 'Folders' })
-    .getByRole('option', { name: `${project.name} git` })
+    .getByRole('option', { name: `${project.name} is a project` })
     .click();
-  await picker.getByRole('button', { name: 'Continue' }).click();
-  const review = page.getByRole('dialog', { name: 'Add a project' });
-  await review.getByRole('button', { name: 'Add project' }).click();
-  await expect(review).toBeHidden();
-  const show = page.getByRole('button', { name: /^Show sidebar/ });
-  if (await show.isVisible()) await show.click();
-  await expect(page.getByRole('button', { name: `Search threads in ${project.name}`, exact: true })).toHaveText(
-    project.name,
-  );
+  await add.getByRole('button', { name: 'Add project' }).click();
+  await expect(add).toBeHidden();
+  // The list is filtered to it, on Home and beside a view.
+  await expect(
+    sidebar(page)
+      .getByRole('button', { name: `Search threads in ${project.name}`, exact: true })
+      .or(sidebar(page).getByRole('button', { name: `Projects: ${project.name}`, exact: true })),
+  ).toBeVisible();
   const projects = ((await uam.api('GET', '/api/projects')) as { projects: Project[] }).projects;
   expect(projects.filter((p) => p.dir === project.dir)).toHaveLength(1);
 
-  const again = await pickerAt(page, path.dirname(project.dir));
-  const field = again.getByRole('textbox', { name: 'Folder path' });
-  await field.fill('relative/path');
-  await expect(field).toHaveAttribute('aria-invalid', 'true');
-  await expect(
-    again.getByRole('textbox', { name: 'Folder path', description: 'Enter an absolute folder path.' }),
-  ).toBeVisible();
-  await expect(again.getByRole('button', { name: 'Open folder path' })).toBeDisabled();
-  await expect(again.getByRole('button', { name: 'Continue' })).toBeDisabled();
+  await addAt(page, path.dirname(project.dir));
+  await expect(add.getByRole('button', { name: 'Add project' })).toBeEnabled();
+  await add.getByRole('textbox', { name: 'Folder path' }).fill('relative/path');
+  await expect(add.getByRole('button', { name: 'Add project' })).toBeDisabled();
+  await page.keyboard.press('Enter');
+  await expect(add.getByText('This folder does not exist')).toBeVisible();
+  await expect(add.getByRole('button', { name: 'Add project' })).toBeDisabled();
 });
 
-test('the Project filter opens a Project on the web in a new tab; a Project without an origin has no link', async ({
+test('the projects of Home open a Project on the web in a new tab; a Project without an origin has no link', async ({
   page,
   context,
   uam,
@@ -88,8 +95,8 @@ test('the Project filter opens a Project on the web in a new tab; a Project with
   // The new tab is answered here: the test never reaches the real host.
   await context.route('https://github.com/**', (route) => route.fulfill({ contentType: 'text/html', body: 'site' }));
   await openHome(page);
-  const { dialog: list } = await openSearch(page);
-  await expect(list.getByRole('button', { name: `Edit ${bare.name}`, exact: true })).toBeVisible();
+  const list = await openProjects(page);
+  await expect(list.getByRole('button', { name: `Settings of ${bare.name}`, exact: true })).toBeVisible();
   await expect(list.getByRole('link', { name: `Open ${bare.name} on the web`, exact: true })).toHaveCount(0);
   const link = list.getByRole('link', { name: `Open ${linked.name} on the web`, exact: true });
   await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
@@ -108,12 +115,80 @@ test('Detect from git remote says the branch link was built from origin only whi
   await openHome(page);
   const edit = await editProject(page, linked.name);
   const field = edit.getByRole('textbox', { name: 'Branch link' });
+  await field.fill('');
   await edit.getByRole('button', { name: 'Detect from git remote' }).click();
-  await expect(field).toHaveAccessibleDescription(
-    'An https address with {branch} where the branch name goes. Built from the origin remote.',
-  );
+  await expect(edit.getByText('Saved. Built from the origin remote.')).toBeVisible();
+  await expect(field).toHaveValue('https://github.com/example/site/tree/{branch}');
   await field.fill('https://git.example.org/team/site/-/tree/{branch}');
-  await expect(field).toHaveAccessibleDescription('An https address with {branch} where the branch name goes.');
+  await expect(edit.getByText(/Built from the origin remote/)).toHaveCount(0);
+  await page.keyboard.press('Enter');
+  await expect(edit.getByText('Saved', { exact: true })).toBeVisible();
+});
+
+test('all of Edit project is in view at 1280x600, and a thread comes back as it was after it', async ({
+  page,
+  uam,
+  project,
+}) => {
+  const phone = page.viewportSize()!.width < 640;
+  if (!phone) await page.setViewportSize({ width: 1280, height: 600 });
+  const thread = (await uam.api('POST', '/api/sessions', {
+    project_id: project.id,
+    provider: 'copilot',
+    model: MOCK_MODEL_ID,
+    name: 'Stays behind',
+  })) as { id: string };
+  await page.goto(`/#task=${thread.id}`);
+  const message = page.getByRole('textbox', { name: 'Message' });
+  await message.fill('not sent yet');
+  const edit = await editProject(page, project.name);
+  await expect(page).toHaveURL(new RegExp(`#project=${project.id}$`));
+  await expect(message).toBeHidden();
+  if (!phone) {
+    await expect(edit.getByText(/^(First archive|.*not archived)/)).toBeInViewport({ ratio: 1 });
+    for (const name of ['Close', 'Icon and color', 'Browse', 'Allow for all threads'])
+      await expect(edit.getByRole('button', { name, exact: true })).toBeInViewport({ ratio: 1 });
+    const over = await edit.evaluate((el) =>
+      [...el.querySelectorAll('*')].some(
+        (one) => /auto|scroll/.test(getComputedStyle(one).overflowY) && one.scrollHeight > one.clientHeight,
+      ),
+    );
+    expect(over).toBe(false);
+  }
+  await page.goBack();
+  await expect(edit).toBeHidden();
+  await expect(page).toHaveURL(new RegExp(`#task=${thread.id}$`));
+  await expect(message).toHaveValue('not sent yet');
+});
+
+test('Browse in Edit project gives a folder to the access of the Project, and Escape closes only the list', async ({
+  page,
+  uam,
+  project,
+  workdir,
+}) => {
+  const shared = path.join(workdir, 'shared');
+  fs.mkdirSync(shared);
+  await openHome(page);
+  const edit = await editProject(page, project.name);
+  const browse = edit.getByRole('button', { name: 'Browse' });
+  const folders = edit.getByRole('listbox', { name: 'Folders' });
+  await browse.click();
+  await expect(folders).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(folders).toHaveCount(0);
+  await expect(browse).toBeFocused();
+  const dir = edit.getByRole('textbox', { name: 'Path of one more folder' });
+  await dir.fill(workdir);
+  await browse.click();
+  await folders.getByRole('option', { name: 'shared' }).click();
+  await edit.getByRole('button', { name: 'Use this folder' }).click();
+  await expect(dir).toHaveValue(shared);
+  await edit.getByRole('button', { name: 'Allow for all threads' }).click();
+  await expect(edit.getByRole('button', { name: `Revoke access to ${shared}` })).toBeVisible();
+  await expect(dir).toHaveValue('');
+  const access = (await uam.api('GET', `/api/projects/${project.id}/directories`)) as { directories: string[] };
+  expect(access.directories).toEqual([shared]);
 });
 
 test('Edit project renames it everywhere, kept after a reload; Remove waits until every Thread is archived', async ({
@@ -132,35 +207,37 @@ test('Edit project renames it everywhere, kept after a reload; Remove waits unti
   await expect(row).toHaveAccessibleName(rowName({ project: project.name }));
 
   const renamed = `${project.name}-renamed`;
-  let dialog = await editProject(page, project.name);
-  await dialog.getByRole('textbox', { name: 'Name' }).fill(renamed);
-  await dialog.getByRole('button', { name: 'Save' }).click();
-  await expect(dialog).toBeHidden();
+  let edit = await editProject(page, project.name);
+  const name = edit.getByRole('textbox', { name: 'Name' });
+  await name.fill(renamed);
+  await page.keyboard.press('Enter');
+  await expect(edit.getByRole('heading', { level: 1 })).toHaveText(renamed);
+  await edit.getByRole('button', { name: 'Undo' }).click();
+  await expect(edit.getByRole('heading', { level: 1 })).toHaveText(project.name);
+  // What is written is saved as the page closes.
+  await name.fill(renamed);
+  await edit.getByRole('button', { name: 'Close' }).click();
+  await expect(edit).toBeHidden();
   await expect(row).toHaveAccessibleName(rowName({ project: renamed }));
   await page.reload();
   await expect(row).toHaveAccessibleName(rowName({ project: renamed }));
 
-  dialog = await editProject(page, renamed);
-  await dialog.getByRole('button', { name: 'Remove project' }).click();
-  let confirm = page.getByRole('alertdialog', { name: `Remove ${renamed}?` });
-  await expect(
-    confirm.getByText('One thread is not archived. Archive every thread before removing this project.'),
-  ).toBeVisible();
-  await expect(confirm.getByRole('button', { name: 'Remove project' })).toBeDisabled();
-  await confirm.getByRole('button', { name: 'Cancel' }).click();
-  await expect(confirm).toBeHidden();
-  await page
-    .getByRole('dialog', { name: /Edit project/ })
-    .getByRole('button', { name: 'Cancel' })
-    .click();
+  edit = await editProject(page, renamed);
+  const remove = edit.getByRole('button', { name: 'Remove project', exact: true });
+  await expect(edit.getByText(/First archive its threads: 1 of 1 is not archived\./)).toBeVisible();
+  await expect(remove).toHaveCount(0);
 
   await uam.api('POST', `/api/sessions/${created.id}/archive`, {});
+  await remove.click();
+  const question = edit.getByRole('group', { name: `Remove ${renamed} and its one thread from UAM?` });
+  await expect(question.getByRole('button', { name: /^Keep it/ })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(question).toBeHidden();
+  await expect(edit).toBeVisible();
+  await remove.click();
+  await question.getByRole('button', { name: 'Remove project' }).click();
+  await expect(edit).toBeHidden();
   await expect(row).toHaveCount(0);
-  dialog = await editProject(page, renamed);
-  await dialog.getByRole('button', { name: 'Remove project' }).click();
-  confirm = page.getByRole('alertdialog', { name: `Remove ${renamed}?` });
-  await confirm.getByRole('button', { name: 'Remove project' }).click();
-  await expect(confirm).toBeHidden();
   const projects = ((await uam.api('GET', '/api/projects')) as { projects: Project[] }).projects;
   expect(projects.some((p) => p.id === project.id)).toBe(false);
   expect(fs.readFileSync(path.join(project.dir, 'README.md'), 'utf8')).toBe('# Fixture\n');

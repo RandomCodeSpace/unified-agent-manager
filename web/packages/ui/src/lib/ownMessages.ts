@@ -1,5 +1,5 @@
-// The user's messages, for the rail beside the conversation (components/task/MessageRail.tsx), and where the rail's
-// marks stand: pure, so the unit tests run in node.
+// The user's messages, for the rail beside the conversation (components/task/OwnMessagesRail.tsx): pure, so the unit
+// tests run in node.
 import type { Item, OutlineItem, SessionDetail, TurnTiming } from '../api';
 import { splitSpecKit } from './specKit.ts';
 import { mergeOutline } from './subagents.ts';
@@ -10,12 +10,6 @@ export interface OwnMessage {
   time: string;
   /** How it starts; empty when it has no text. */
   text: string;
-}
-
-export interface OwnMessages {
-  list: readonly OwnMessage[];
-  /** For each turn, by its message's id, the place in `list` of the user's last message up to it: -1 before the first. */
-  place: ReadonlyMap<string, number>;
 }
 
 /** What UAM sent on its own, by its first words: its note after a restart in every wording it has had, the failures of the check gate, the next try of a failed turn, and the end of a budget. */
@@ -45,32 +39,23 @@ export function ownMessages(
   loaded: readonly Item[],
   others: readonly string[] = [],
   said: readonly Item[] = loaded,
-): OwnMessages {
+): OwnMessage[] {
   const sent = new Set(others);
   const texts = new Map(said.map((item) => [item.id, item.text]));
   const list: OwnMessage[] = [];
-  const place = new Map<string, number>();
   for (const item of mergeOutline(outline?.filter(isRealUserTurn), loaded.filter(isRealUserTurn))) {
-    if (!sent.has(item.id) && !uamSaid(item.text || texts.get(item.id)))
+    // A damaged message has its own line in the conversation. It has no preview on the rail.
+    const text = item.text || texts.get(item.id);
+    if (text !== undefined && typeof text !== 'string') continue;
+    if (!sent.has(item.id) && !uamSaid(text))
       list.push({
         id: item.id,
         time: item.time,
         text: item.text || (startOf(texts.get(item.id))?.slice(0, 160) ?? ''),
       });
-    place.set(item.id, list.length - 1);
   }
-  return { list, place };
+  return list;
 }
-
-/** The drawn turns, in order: each message by its id, and "reply" where something stands under it. */
-export function drawnTurns(items: readonly Item[]): string[] {
-  const turns: string[] = [];
-  for (const item of items)
-    if (isRealUserTurn(item)) turns.push(item.id);
-    else if (item.kind !== 'notice' && turns.at(-1) !== REPLY) turns.push(REPLY);
-  return turns;
-}
-const REPLY = 'reply';
 
 /**
  * The start of a message and of the reply that ends its turn, from the items that are loaded; undefined for what they
@@ -93,20 +78,3 @@ const startOf = (text: string | undefined) =>
     .replace(/[*`]+/g, '')
     .replace(/\s+/g, ' ')
     .trim() || undefined;
-
-/** The most px between two marks, and the fewest: below it, neighbours share one. */
-const PITCH = 10;
-const TIGHT = 4;
-
-/** How many marks stand for `count` messages in `room` px, and the px from one to the next. */
-export function railMarks(count: number, room: number): { marks: number; pitch: number } {
-  const pitch = Math.max(TIGHT, Math.min(PITCH, Math.floor(room / Math.max(1, count))));
-  return { marks: Math.min(count, Math.max(0, Math.floor(room / pitch))), pitch };
-}
-
-/** The mark message `index` of `count` shares with its neighbours. */
-export const markOf = (index: number, count: number, marks: number) => Math.floor((index * marks) / count);
-
-/** The message at `y` px of a rail `length` px long: each has its own part of it, however few marks there are. */
-export const messageAt = (y: number, count: number, length: number) =>
-  Math.max(0, Math.min(count - 1, Math.floor((y / length) * count)));

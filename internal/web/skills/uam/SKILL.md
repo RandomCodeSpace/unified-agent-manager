@@ -25,6 +25,8 @@ Read the relevant files relative to this skill with the file viewer.
 - `references/notes.md` covers concurrent edits, compaction, denials and budgets.
 - `references/commands.md` covers commands and autopilot.
 
+Call `uam_browser` before you use a browser. It names the browser to use and its command.
+
 A steer changes the current turn. Queued messages wait for the next one.
 When a paste or attachment arrives as a path, read the relevant parts.
 Use the skills the owner selected.

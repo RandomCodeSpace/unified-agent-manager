@@ -1,5 +1,5 @@
 import type { BackgroundTasks, Fusion, Item, OutlineItem, Subagent, SubagentStatus, TurnTiming } from '../api';
-import { duration, toolKind } from './transcript.ts';
+import { toolKind } from './transcript.ts';
 import { isRealUserTurn } from './turnState.ts';
 
 // Subagents in the conversation (DESIGN.md Subagents): which reply spawned which, their identity
@@ -102,7 +102,7 @@ export function mergeOutline(
 }
 
 /** One reply: from a user message (steers stay in it) to the next. */
-export interface Reply {
+interface Reply {
   /** The user message's id; "start" before the first one. */
   key: string;
   /** When that message was sent. */
@@ -181,10 +181,14 @@ export function replyIndex(
  * its exact name, shared by no other of them; in code also its full id or the id's first 8 characters.
  * Never a name inside more words.
  */
-export function namedSubagent(text: string, subagents: readonly Subagent[], code: boolean): Subagent | undefined {
+export function namedSubagent<Of extends Pick<Subagent, 'id' | 'name'>>(
+  text: string,
+  subagents: readonly Of[],
+  code: boolean,
+): Of | undefined {
   const t = text.trim();
   if (!t) return undefined;
-  const one = (hits: readonly Subagent[]) => (hits.length === 1 ? hits[0] : undefined);
+  const one = (hits: readonly Of[]) => (hits.length === 1 ? hits[0] : undefined);
   const named = subagents.filter((s) => s.name === t);
   if (named.length || !code) return one(named);
   return one(subagents.filter((s) => s.id === t || (t.length === 8 && s.id.startsWith(t))));
@@ -230,6 +234,10 @@ export type BackgroundCommand = BackgroundTasks['tasks'][number];
 export const commandRunning = (c: Pick<BackgroundCommand, 'status'>) =>
   c.status !== 'completed' && c.status !== 'failed' && c.status !== 'cancelled';
 
+/** How a background command is, in the words of a subagent. */
+export const commandStatus = (c: Pick<BackgroundCommand, 'status'>): SubagentStatus =>
+  commandRunning(c) ? 'running' : (c.status as SubagentStatus);
+
 /** The background commands among the provider's shells, leaving out the ones an agent waits on; none while unknown. */
 export const backgroundCommands = (tasks: BackgroundTasks | undefined): BackgroundCommand[] =>
   tasks?.known ? tasks.tasks.filter((c) => !c.sync) : [];
@@ -255,54 +263,6 @@ export const ms = (iso?: string) => (iso ? Date.parse(iso) : NaN);
 export const RUNS_KEPT = 50;
 
 export type Run = NonNullable<Subagent['runs']>[number];
-const TRIGGER: Record<Run['trigger'], string> = {
-  spawn: 'started by the agent',
-  user: 'your follow-up',
-  agent: 'resumed by the agent',
-};
-
-export interface RunLine {
-  /** Its place among the runs; null after the gap where the record dropped runs. */
-  n: number | null;
-  /** The record dropped runs between the first and this one. */
-  gapBefore: boolean;
-  started_at?: string;
-  /** "started by the agent", "your follow-up", "resumed by the agent". */
-  trigger: string;
-  /** "✓ 2m 40s", "✗ failed · 1m 0s", "stopped", "running". */
-  outcome: string;
-  tone: 'muted' | 'success' | 'error' | 'accent';
-  running: boolean;
-}
-
-/**
- * A subagent's runs as lines for its expanded row; empty with fewer than two. At `RUNS_KEPT` the
- * record holds the first run and the newest ones: the lines after the first carry no number and
- * the second says runs before it are gone.
- */
-export function runLines(s: Subagent): RunLine[] {
-  const runs = s.runs ?? [];
-  if (runs.length < 2) return [];
-  const gap = runs.length >= RUNS_KEPT;
-  return runs.map((r, i) => {
-    const took = r.started_at && r.ended_at ? duration(r.started_at, r.ended_at) : null;
-    let outcome = 'running',
-      tone: RunLine['tone'] = 'accent';
-    if (r.status === 'failed') [outcome, tone] = [took ? `✗ failed · ${took}` : '✗ failed', 'error'];
-    else if (r.status === 'cancelled') [outcome, tone] = ['stopped', 'muted'];
-    else if (r.status !== 'running') [outcome, tone] = [took ? `✓ ${took}` : '✓', 'success'];
-    return {
-      n: gap && i > 0 ? null : i + 1,
-      gapBefore: gap && i === 1,
-      started_at: r.started_at || undefined,
-      trigger: TRIGGER[r.trigger] ?? r.trigger,
-      outcome,
-      tone,
-      running: r.status === 'running',
-    };
-  });
-}
-
 export interface Family {
   /** A subagent no other one in the list spawned. */
   head: Subagent;
@@ -310,14 +270,13 @@ export interface Family {
   rows: { subagent: Subagent; depth: number }[];
 }
 
-const RANK: Partial<Record<SubagentStatus, number>> = { running: 0, failed: 1, cancelled: 3 };
+const RANK: Partial<Record<SubagentStatus, number>> = { failed: 0, running: 1, cancelled: 3 };
 
 /**
- * A list's rows, each subagent followed by the ones it spawned: the families with a running
- * member first, then those with a failed one, then done, then stopped, each in spawn order.
- * Without `ranked` the families stay in spawn order.
+ * A list's rows, each subagent followed by the ones it spawned: the families with a failed
+ * member first, then those with a running one, then done, then stopped, each in spawn order.
  */
-export function families(subagents: readonly Subagent[], ranked = true): Family[] {
+export function families(subagents: readonly Subagent[]): Family[] {
   const ids = new Set(subagents.map((s) => s.id));
   const children = new Map<string, Subagent[]>();
   for (const s of subagents) {
@@ -336,7 +295,7 @@ export function families(subagents: readonly Subagent[], ranked = true): Family[
       walk(head, 0);
       return { head, rows, at, rank: Math.min(...rows.map((r) => RANK[r.subagent.status] ?? 2)) };
     });
-  if (ranked) list.sort((a, b) => a.rank - b.rank || a.at - b.at);
+  list.sort((a, b) => a.rank - b.rank || a.at - b.at);
   return list.map(({ head, rows }) => ({ head, rows }));
 }
 
@@ -352,15 +311,6 @@ export function matches(s: Subagent, summary: string, query: string): boolean {
   return (
     !q || s.name.toLowerCase().includes(q) || !!s.label?.toLowerCase().includes(q) || summary.toLowerCase().includes(q)
   );
-}
-
-export type IndexFilter = 'all' | 'running' | 'failed' | 'done' | 'stopped';
-
-export function inFilter(s: Pick<Subagent, 'status'>, filter: IndexFilter): boolean {
-  if (filter === 'all') return true;
-  if (filter === 'done') return isDone(s);
-  if (filter === 'stopped') return s.status === 'cancelled';
-  return s.status === filter;
 }
 
 export interface IndexGroup {
@@ -454,6 +404,21 @@ export function indexGroups(
   for (const f of timed.fusions ?? [])
     at(f.started_at ?? f.phases.find((p) => p.started_at)?.started_at, true).fusions.push(f);
   return [...groups.values()].sort((a, b) => b.at - a.at).map(({ at: _at, ...g }) => g);
+}
+
+/** The agents by message, newest first, each one time: below the message that it worked for last. */
+export function agentGroups(
+  index: readonly OutlineItem[],
+  items: readonly Item[],
+  subagents: readonly Subagent[],
+  follow?: ReadonlyMap<string, FollowUp[]>,
+): IndexGroup[] {
+  const placed = new Set<Subagent>();
+  return indexGroups(index, items, subagents, follow).flatMap((g) => {
+    const own = new Set([...g.refs.map((f) => f.subagent), ...g.subagents].filter((s) => !placed.has(s)));
+    for (const s of own) placed.add(s);
+    return own.size ? [{ ...g, subagents: [...own] }] : [];
+  });
 }
 
 const firstLineOf = (text: string) =>

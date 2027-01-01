@@ -169,7 +169,7 @@ async function gitlabService(browser: Browser, mockURL: string, dir: string, tra
   };
 }
 
-test('Settings → GitLab saves a personal access token for a host, shows it only as Saved, and Check access signs in with it', async ({
+test('Settings → Accounts saves a personal access token for a host, says only that it is saved, and signs in with it', async ({
   browser,
   uam,
   workdir,
@@ -177,18 +177,17 @@ test('Settings → GitLab saves a personal access token for a host, shows it onl
   const own = await gitlabService(browser, uam.mock.url, workdir);
   try {
     const { page } = own;
-    await openSettings(page, 'GitLab');
+    await openSettings(page, 'Accounts');
     await page.getByRole('button', { name: 'Add host' }).click();
     await page.getByRole('textbox', { name: 'Host' }).fill(own.gitlab.host);
-    await page.getByRole('combobox', { name: 'Sign in with' }).click();
-    await page.getByRole('option', { name: 'Personal access token' }).click();
-    const field = page.getByLabel('Personal access token');
+    await page.getByRole('combobox', { name: 'Sign in with' }).selectOption({ label: 'Personal access token' });
+    const field = page.getByRole('textbox', { name: 'Personal access token' });
     await expect(field).toHaveAttribute('type', 'password');
     await field.fill(TOKEN);
-    await page.getByRole('button', { name: 'Save hosts' }).click();
-    const host = page.getByRole('region', { name: own.gitlab.host });
-    await expect(host.getByText('Saved', { exact: true })).toBeVisible();
-    await expect(host.locator('input[type="password"]')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Save host' }).click();
+    const gitlab = page.getByRole('group', { name: 'GitLab', exact: true });
+    await expect(gitlab.getByText('Personal access token, token saved')).toBeVisible();
+    await expect(gitlab.locator('input[type="password"]')).toHaveCount(0);
     // The token goes to the server once and never comes back, to the page or the API.
     const settings = (await (await page.request.get('/api/settings')).json()) as { gitlab_hosts?: unknown[] };
     expect(settings.gitlab_hosts).toEqual([
@@ -197,10 +196,9 @@ test('Settings → GitLab saves a personal access token for a host, shows it onl
     expect(JSON.stringify(settings)).not.toContain(TOKEN);
     expect(await page.content()).not.toContain(TOKEN);
 
-    await page.getByRole('button', { name: 'Check access' }).click();
-    await expect(page.getByRole('region', { name: 'GitLab' }).getByRole('status')).toContainText('Authenticated');
+    await page.getByRole('button', { name: 'Check again' }).click();
     await expect(page.getByRole('definition').filter({ hasText: '@tester' })).toHaveText('Test Er @tester');
-    await expect(page.getByText('Signed in with personal access token')).toBeVisible();
+    await expect(page.getByRole('definition').filter({ hasText: /^personal access token$/ })).toBeVisible();
     await expect(page.getByText(/glab not installed/i)).toHaveCount(0);
     expect(own.gitlab.requests.some((r) => r.path === '/api/v4/user' && r.authorized)).toBe(true);
   } finally {
@@ -248,7 +246,7 @@ test("a branch's HEAD pipeline and merge request show in the work column as dire
 
     // A link of the reply asks GitLab for the state of its item once somebody points at it.
     const named = conversation(page)
-      .locator('a[data-gitlab-link]')
+      .locator('.nd-talk-words a[href*="/-/"]')
       .filter({ hasNotText: /^commit / });
     await expect(named).toHaveText([`MR !${MR_IID}`, 'issue shop/warehouse#57']);
     const asked = (path: string) => own.gitlab.requests.filter((r) => r.path.endsWith(path)).length;
@@ -285,17 +283,21 @@ test("a branch's HEAD pipeline and merge request show in the work column as dire
     const mr = column.getByRole('link', { name: new RegExp(`^Merge request !${MR_IID} `) });
     await expect(mr).toHaveAttribute('href', `${WEB}/merge_requests/${MR_IID}`);
     await expect(mr).toHaveAttribute('target', '_blank');
-    await column.getByRole('button', { name: `Pipeline #${PIPELINE_ID} Failed` }).click();
-    const panel = page.getByRole('dialog', { name: `Pipeline #${PIPELINE_ID}` });
-    await expect(panel.getByRole('link', { name: `Pipeline #${PIPELINE_ID}` })).toHaveAttribute(
+    // It opens in its row, not in a window.
+    const row = page.getByRole('button', { name: `Pipeline #${PIPELINE_ID} 1 of 1 job failed` });
+    await row.click();
+    await expect(row).toHaveAttribute('aria-expanded', 'true');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    const panel = column.getByRole('listitem').filter({ has: row });
+    await expect(panel.getByRole('link', { name: 'Open in GitLab' })).toHaveAttribute(
       'href',
       `${WEB}/pipelines/${PIPELINE_ID}`,
     );
-    await expect(panel.getByText(/^Latest commit on/)).toBeVisible();
+    await expect(panel.getByText(/, its latest commit/)).toBeVisible();
     await expect(panel.getByRole('link', { name: 'unit' })).toHaveAttribute('href', `${WEB}/jobs/${JOB_ID}`);
 
     await panel.getByRole('button', { name: 'unit log' }).click();
-    await expect(panel.getByRole('region', { name: 'unit log' })).toContainText('--- FAIL: TestWidget');
+    await expect(panel.getByRole('group', { name: /^unit log/ })).toContainText('--- FAIL: TestWidget');
     expect(own.gitlab.requests.some((r) => r.path.endsWith(`/jobs/${JOB_ID}/trace`) && r.authorized)).toBe(true);
 
     if (state.can_investigate) {
@@ -340,13 +342,14 @@ test("a runner's stamped job log counts the failed tests and shows the failing l
     await page.reload();
 
     const column = page.getByRole('complementary', { name: 'Work' });
-    await column.getByRole('button', { name: `Pipeline #${PIPELINE_ID} Failed` }).click();
-    const panel = page.getByRole('dialog', { name: `Pipeline #${PIPELINE_ID}` });
-    await expect(panel.getByText('Tests failed · 2 tests')).toBeVisible();
+    const row = page.getByRole('button', { name: `Pipeline #${PIPELINE_ID} 1 of 1 job failed` });
+    await row.click();
+    const panel = column.getByRole('listitem').filter({ has: row });
+    await expect(panel.getByText('Tests failed, 2 tests')).toBeVisible();
     await panel.getByRole('button', { name: 'unit log' }).click();
-    const log = panel.getByRole('region', { name: 'unit log' });
+    const log = panel.getByRole('group', { name: /^unit log/ });
     for (const name of ['TestGreet', 'TestFarewell'])
-      await expect(log.getByText(`--- FAIL: ${name} (0.00s)`, { exact: true })).toHaveClass(/\btext-error\b/);
+      await expect(log.getByText(`--- FAIL: ${name} (0.00s)`, { exact: true })).toHaveAttribute('data-tone', 'danger');
     await expect(log).not.toContainText('2026-12-15T');
   } finally {
     await own.stop();
@@ -373,8 +376,9 @@ test('a GitLab Thread on a detached HEAD shows a No pipeline note in the work co
 
     const column = page.getByRole('complementary', { name: 'Work' });
     await expect(column.getByRole('button', { name: /^Pipeline #/ })).toHaveCount(0);
-    await column.getByRole('button', { name: 'No pipeline' }).click();
-    await expect(page.getByText('Check out a branch to follow its pipelines.')).toBeVisible();
+    await expect(column.getByRole('listitem').filter({ hasText: 'No pipeline' })).toContainText(
+      'Check out a branch to follow its pipelines.',
+    );
   } finally {
     await own.stop();
   }

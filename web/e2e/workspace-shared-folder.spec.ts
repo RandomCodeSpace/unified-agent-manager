@@ -1,8 +1,16 @@
 // In a shared folder, Rewind with files is refused and Revert file is refused for a file another Thread also edited; worktrees keep both working.
 import fs from 'node:fs';
 import path from 'node:path';
-import { conversation, expect, send, test, threadState } from './harness';
-import { capturedTurn, changedFile, changesPanel, startWorktreeThread, startYoloThread } from './workspace-helpers';
+import { ownForm, pressForm, rewindResult } from './composer-helpers';
+import { turnsWithActions, openTurnMenu, conversation, expect, send, test, threadState, closePanel } from './harness';
+import {
+  capturedTurn,
+  changedFile,
+  changesPanel,
+  fileAction,
+  startWorktreeThread,
+  startYoloThread,
+} from './workspace-helpers';
 
 test('shared folder refuses Rewind with files and whole-file Revert of a file another Thread edited, while a worktree Thread keeps both working', async ({
   page,
@@ -50,24 +58,23 @@ test('shared folder refuses Rewind with files and whole-file Revert of a file an
   await expect(threadState(page, 'Finished')).toBeVisible();
   expect(fs.readFileSync(readme, 'utf8')).toBe('# Both edited\n');
 
-  // Back in Thread A, Rewind disables "Conversation and files" and explains why.
+  // Back in Thread A, Rewind takes back the conversation only and explains why.
   await page.goto(threadA);
   await expect(conv.getByText('Shared folder edited.')).toBeVisible();
-  await conv.getByRole('button', { name: 'Turn actions' }).first().click();
+  await openTurnMenu(turnsWithActions(page).first());
   await page.getByRole('menuitem', { name: 'Rewind to before this prompt…' }).click();
-  const rewindPanel = page.getByRole('dialog', { name: 'Undo this turn?' });
-  await expect(rewindPanel).toContainText('Another active thread shares this folder');
-  await expect(rewindPanel.getByRole('radio', { name: 'Conversation and files' })).toHaveCount(0);
-  await rewindPanel.getByRole('button', { name: 'Cancel' }).click();
-  await expect(rewindPanel).toBeHidden();
+  const rewind = ownForm(page, 'Rewind');
+  await expect(rewind).toContainText('Another active thread shares this folder');
+  await expect(rewind.getByRole('radio', { name: 'Conversation and files' })).toHaveCount(0);
+  await expect(rewind.getByRole('button', { name: 'Rewind 1 message', exact: true })).toBeVisible();
+  await pressForm(rewind, 'Cancel');
+  await expect(rewind).toHaveCount(0);
 
   // Whole-file Revert of README.md, which Thread B also edited, is refused with the reason and leaves it untouched.
-  await page.getByRole('button', { name: /^Changes .*2 files ?\. Show them$/ }).click();
+  await page.getByRole('button', { name: /^Changes 2 files\b.*Show them$/ }).click();
   const panel = await changesPanel(page);
   const revertFile = async (name: string) => {
-    await (await changedFile(panel, name)).getByRole('button', { name: `Actions for ${name}` }).click();
-    await page.getByRole('menuitem', { name: 'Revert file…' }).click();
-    await page.getByRole('alertdialog').getByRole('button', { name: 'Revert file' }).click();
+    await fileAction(page, await changedFile(panel, name), name, 'Revert file');
   };
   await revertFile('README.md');
   await expect(panel.getByRole('alert')).toContainText('another thread in this folder also edited it');
@@ -76,7 +83,7 @@ test('shared folder refuses Rewind with files and whole-file Revert of a file an
   // The file only Thread A touched reverts, although Thread B shares the folder.
   await revertFile('only-a.txt');
   await expect.poll(() => fs.existsSync(onlyA)).toBe(false);
-  await panel.getByRole('button', { name: 'Close changes' }).click();
+  await closePanel(page);
 
   // A Thread in its own worktree keeps both whole-file Revert and Rewind with files working.
   model.reply('start isolated worktree', 'Worktree ready.');
@@ -103,14 +110,11 @@ test('shared folder refuses Rewind with files and whole-file Revert of a file an
   await capturedTurn(page, 0);
 
   // Rewind with files is offered and restores the worktree file without touching the shared folder.
-  await conv.getByRole('button', { name: 'Turn actions' }).nth(1).click();
+  await openTurnMenu(turnsWithActions(page).nth(1));
   await page.getByRole('menuitem', { name: 'Rewind to before this prompt…' }).click();
-  const wtRewind = page.getByRole('dialog', { name: 'Undo this turn?' });
-  await expect(wtRewind.getByRole('radio', { name: 'Conversation and files' })).toBeChecked();
-  await wtRewind.getByRole('button', { name: 'Undo turn' }).click();
-  const done = page.getByRole('dialog', { name: 'Rewind', exact: true });
-  await expect(done.getByRole('status')).toHaveText('Rewound.');
-  await done.getByRole('button', { name: 'Close' }).click();
+  await expect(rewind.getByRole('radio', { name: 'Conversation and files' })).toBeChecked();
+  await pressForm(rewind, /^Rewind 1 message and 1 file$/);
+  await expect(rewindResult(page)).toBeVisible();
   expect(fs.readFileSync(wtReadme, 'utf8')).toBe('# Fixture\n');
   expect(fs.readFileSync(readme, 'utf8')).toBe('# Both edited\n');
 });

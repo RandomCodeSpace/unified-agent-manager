@@ -18,6 +18,7 @@ import {
   type Badge,
   type Interaction,
   type Item,
+  type Doing,
   type ModelCalls,
   type Project,
   type QueuedPrompt,
@@ -28,13 +29,16 @@ import {
   type SubagentStatus,
   type Submission,
   type TaskDefaults,
+  type Uncommitted,
 } from '../api';
 import { itemCursor } from '../lib/historyWindow';
+import { CHANGE_TOOLS } from '../lib/transcript';
 import { stripInlineMarkdown } from '../lib/words';
 import { gitMock } from './git';
 import { issuesMock } from './issues';
 import { specKitMock } from './specKit';
 import { worktreesMock } from './worktrees';
+import { revertsMock } from './reverts';
 import { chartRoute } from './charts';
 import { routinesMock } from './routines';
 import { accountMock } from './account';
@@ -45,6 +49,7 @@ import { mockHealth, mockReport } from './health';
 import { mockAlerts } from './alerts';
 import { mockBrowser } from './browser';
 import { mockComputer } from './computer';
+import { messagesMock } from './messages';
 import { mcpMock } from './mcp';
 import { terminalMock } from './terminal';
 import { assistMock } from './assist';
@@ -64,22 +69,27 @@ import {
 } from './data';
 import { seedAsides } from './asides';
 import { seedUtility, utilityLog } from './utility';
+import { manyChanges } from './manyChanges';
+import { publishedPages } from './pages';
+import { ARRIVED, homeState, putHomeState } from './home';
 import { cleanPath } from '../lib/folders';
 import { tokenPriceFixture, tokenUsageFixture } from './token-usage';
 
 /** The settings PATCH takes that are not switches: a value, on by default, or always in the answer. */
 const VALUE_SETTINGS: ReadonlySet<string> = new Set([
+  'hidden_models',
+  'title_model',
   'default_project_dir',
   'token_prices',
   'send_default',
   'custom_models',
   'decision_model',
   'task_defaults',
-  'terminal',
   'utility_daily_limit',
   'suggest_replies',
   'suggest_settle',
   'compact_threshold',
+  'settle_check_minutes',
   'browser_port',
   'thread_limit',
   'spec_kit_constitution',
@@ -263,6 +273,9 @@ awk -F';' '{ split($2, w, " "); n[w[1]]++ } END { for (k in n) print n[k], k }' 
 
 Want me to remove them from \`.zshrc\`?`;
 
+/** The names in the archive folder of the folder tree: many, and some of them long. */
+const oldFolder = (i: number) =>
+  `${2018 + (i % 8)}-${String(i).padStart(3, '0')}-${i % 25 ? 'site' : 'a-website-with-a-very-long-name-that-does-not-fit-on-one-line-of-a-narrow-window-or-of-a-phone'}`;
 const now = () => new Date().toISOString();
 let counter = 1000;
 const nextId = (prefix: string) => `${prefix}${++counter}`;
@@ -381,6 +394,7 @@ export function install(): {
   const gen = ++generation;
   const current = () => gen === generation;
   const st: MockState = seed();
+  const servedSince = new Date().toISOString();
   // `?mock&openissues=1` starts with Open issues on the new thread page on (mock/issues.ts).
   if (new URLSearchParams(window.location.search).has('openissues'))
     st.settings = { ...st.settings, open_issues: true };
@@ -394,22 +408,27 @@ export function install(): {
     st.settings = { ...st.settings, spec_kit: true };
     st.tasks.push(specKit.seed(st.tasks.find((t) => t.id === 't10')!));
   }
+  putHomeState(st);
   const received: Received[] = [];
   // Each Task's kept asides, oldest first; a new one is kept and sent as the service does.
   const asides = seedAsides();
   // `?mock&slow=1500` holds every reply and the first snapshot that long, to look at the loading states.
   const slow = Math.max(0, Number(new URLSearchParams(window.location.search).get('slow')) || 0);
-  // `?mock&manychanges` adds 40 uncommitted files from no Task, to check Changes and Commit with a long list.
-  if (new URLSearchParams(window.location.search).has('manychanges')) {
-    for (let i = 1; i <= 40; i++)
-      st.changes.p1.push({
-        path: `web/src/generated/module-${i}.ts`,
-        status: 'M',
-        additions: i,
-        deletions: 1,
-        patch: '',
-      });
-  }
+  // `?mock&manychanges` gives Thread t8 a change of 42 files, to look at Changes with a long list.
+  if (new URLSearchParams(window.location.search).has('manychanges'))
+    st.changes.p3 = [...st.changes.p3.filter((f) => !f.by?.includes('t8')), ...manyChanges()];
+  // `?mock&largechange` adds a file of Thread t1 that is too large for an undo of its revert.
+  if (new URLSearchParams(window.location.search).has('largechange'))
+    st.changes.p1.push({
+      path: 'internal/vterm/testdata/session.log',
+      status: 'modified',
+      additions: 2,
+      deletions: 0,
+      patch:
+        '--- a/internal/vterm/testdata/session.log\n+++ b/internal/vterm/testdata/session.log\n@@ -1,1 +1,3 @@\n start\n+redraw\n+end\n',
+      by: ['t1'],
+      large: true,
+    });
   if (new URLSearchParams(window.location.search).has('budget'))
     st.tasks.push(...budgetTasks(st.projects.find((p) => p.id === 'p1')!.dir));
   // `?mock&talk`: a Thread where news of subagents and other Threads arrives.
@@ -432,6 +451,7 @@ export function install(): {
   if (perf > 0) st.tasks.push(perfTask(st.projects.find((p) => p.id === 'p1')!.dir, perf));
   const many = Number(new URLSearchParams(window.location.search).get('threads')) || 0;
   if (many > 0) st.tasks.push(...manyTasks(st.projects.find((p) => p.id === 'p1')!.dir, many));
+  const messages = messagesMock(new URLSearchParams(window.location.search), () => st.tasks);
   // Background AI: today's limit (40 here) is reached, so Settings shows the paused notice.
   st.settings.utility_daily_limit = 40;
   const utility = seedUtility(40);
@@ -469,8 +489,7 @@ export function install(): {
   // A compact Task's detail carries its newest page and a cursor for the rest.
   const detail = (t: MockTask): SessionDetail => {
     const { agentItems: _a, ...rest } = t;
-    const whole = { ...rest, ...branchLink(t) };
-    if (t.representation !== 'compact-v1') return whole;
+    const whole = { files_at: servedSince, ...rest, ...branchLink(t) };
     const start = Math.max(0, t.items.length - PAGE);
     const older =
       t.recordSubagents?.length && t.subagents.length ? { subagents_before: `a.${itemCursor(t.subagents[0].id)}` } : {};
@@ -478,6 +497,7 @@ export function install(): {
       ...whole,
       ...older,
       epoch,
+      representation: 'compact-v1',
       items: t.items.slice(start),
       history_before: start > 0 ? itemCursor(t.items[start].id) : '',
       outline: t.items
@@ -534,6 +554,17 @@ export function install(): {
             local_threads: [],
           },
         );
+  /** What each Thread at work does now, as the service says it in one frame for all of them. */
+  const doing = (): Record<string, Doing> =>
+    Object.fromEntries(
+      st.tasks.flatMap(({ id, state, turn_activity: a }) => {
+        if (!a || !LIVE.includes(state)) return [];
+        const { kind, by, tool, detail, calls, subagents } = a.phase ?? {};
+        const own = kind && kind !== 'waiting' ? { kind, by, tool, detail } : {};
+        const all = kind === 'model' && calls === subagents ? { by: 'subagent' as const } : {};
+        return [[id, { ...own, ...(!by && all), todos: a.todos.counts }]];
+      }),
+    );
   /**
    * One history page the way the service pages: the `held` newest items come from memory; older
    * ones from Copilot's record, as pages marked `archive` whose cursors survive a restart. Neither
@@ -582,7 +613,6 @@ export function install(): {
   });
   // A worktree Thread's commands start in its folder, any other in the Project's.
   const terminal = terminalMock(
-    () => !!st.settings.terminal,
     (projectId, taskId) =>
       st.tasks.find((t) => t.id === taskId && t.project_id === projectId)?.worktree?.path ??
       st.projects.find((p) => p.id === projectId)?.dir,
@@ -597,6 +627,18 @@ export function install(): {
     summary: (t) => summary(t),
   });
   const worktrees = worktreesMock();
+  const reverts = revertsMock(() => st.changes);
+  /** The files that are in no commit: the thread's uncommitted changes when listed, else the folder's unsaved count. */
+  const uncommittedOf = (t: MockTask): Uncommitted => {
+    const all = st.changes[t.project_id] ?? [];
+    const mine = all.filter((f) => f.by?.includes(t.id));
+    const files = mine.length
+      ? mine.filter((f) => f.committed !== 'committed')
+      : t.worktree || t.git_pending?.uncommitted
+        ? all.slice(0, t.git_pending?.uncommitted)
+        : [];
+    return { total: files.length, files: files.slice(0, 200).map(({ path, status }) => ({ path, status })) };
+  };
   // The commit panel's routes; a Task's files are the ones its edit tools name.
   const git = gitMock({
     projects: () => st.projects,
@@ -696,9 +738,32 @@ export function install(): {
   };
   const touch = (t: MockTask, patch: Partial<MockTask> = {}) => {
     Object.assign(t, patch, { updated_at: now() });
-    if (patch.state === 'completed' && t.id !== viewing) t.unread = true;
+    if (patch.state === 'completed') {
+      if (t.id !== viewing) t.unread = true;
+      filesChanged(t.workdir);
+    }
     broadcast('session', { session: summary(t) });
   };
+  /** The Threads whose files changed since the last `files` frames: they go out 500 ms after the first (files_event.go). */
+  const changed = new Set<MockTask>();
+  const filesChanged = (dir: string) => {
+    if (!changed.size)
+      later(() => {
+        for (const t of changed) broadcast('files', { session_id: t.id, files_at: t.files_at }, t.id);
+        changed.clear();
+      }, 500);
+    for (const t of st.tasks)
+      if (t.workdir === dir) {
+        t.files_at = now();
+        changed.add(t);
+      }
+  };
+  if (homeState() === 'arrives')
+    later(() => {
+      const t = st.tasks.find((one) => one.id === 't8')!;
+      t.interactions.push(ARRIVED);
+      touch(t, { pending: t.interactions.length, state: 'awaiting_permission' });
+    }, 2000);
   const pushItem = (t: MockTask, item: Item) => {
     const list = item.agent_id ? (t.agentItems[item.agent_id] ??= []) : t.items;
     const i = list.findIndex((x) => x.id === item.id);
@@ -715,6 +780,9 @@ export function install(): {
       },
       t.id,
     );
+    // The demo's commands change no file, and the service sends no frame for such a one.
+    if ((item.tool?.status === 'completed' || item.tool?.status === 'failed') && CHANGE_TOOLS.includes(item.tool.name))
+      filesChanged(t.workdir);
   };
   const delta = (
     t: MockTask,
@@ -729,7 +797,7 @@ export function install(): {
     else {
       // As the service does, the first delta of an item creates it: an appended item frame, not a delta a compact
       // Thread would drop for an item it does not hold.
-      pushItem(t, { id: itemId, kind, text, time: now(), ...(agentId ? { agent_id: agentId } : {}) });
+      pushItem(t, { id: itemId, kind, text, partial: true, time: now(), ...(agentId ? { agent_id: agentId } : {}) });
       return;
     }
     broadcast(
@@ -748,11 +816,20 @@ export function install(): {
     alive = () => busy(t) && current(),
   ) => {
     const id = nextId(kind === 'reasoning' ? 'r' : 'm');
+    /** The item comes once more, whole, as the service ends it. */
+    const end = () => {
+      const { partial, ...item } = (agentId ? t.agentItems[agentId] : t.items)?.find((x) => x.id === id) ?? {};
+      if (partial) pushItem(t, item as Item);
+    };
     for (const word of text.split(' ')) {
-      if (!alive()) return false;
+      if (!alive()) {
+        end();
+        return false;
+      }
       delta(t, id, `${word} `, kind, agentId);
       await wait(msPerWord);
     }
+    end();
     return true;
   };
   /** Running may end any way; idle may go running (a follow-up) or completed (conversation closed). The rest are final. */
@@ -941,6 +1018,8 @@ export function install(): {
       sources.add(src);
       const t = src.session ? find(src.session) : undefined;
       if (src.session && !t) {
+        // The service answers 404, and the browser does not try again.
+        src.readyState = FakeEventSource.CLOSED;
         src.onerror?.(new Event('error'));
         return () => sources.delete(src);
       }
@@ -992,9 +1071,11 @@ export function install(): {
             stale: false,
           },
           model_calls: modelCalls(),
+          doing: doing(),
           next_runs: routines.nextRuns(),
           sessions: st.tasks.map(summary),
           session: t ? detail(t) : null,
+          disk_low: messages.diskLow,
         });
       if (slow) later(emitSnapshot, slow);
       else emitSnapshot();
@@ -1145,7 +1226,9 @@ export function install(): {
     `${HOME}/.config`,
     `${HOME}/.cache`,
     `${HOME}/projects/unified-agent-manager/.git`,
+    ...Array.from({ length: 200 }, (_, i) => `${HOME}/projects/archive/${oldFolder(i)}`),
   ]);
+  const access = new Map<string, string[]>([['projects/p3', [`${HOME}/shared/assets`]]]);
   const gitFolders = new Set(st.meta.recent_workdirs);
   const parentDir = (p: string) => (p === '/' ? undefined : p.slice(0, p.lastIndexOf('/')) || '/');
   const cleanDir = (p: string) =>
@@ -1188,7 +1271,12 @@ export function install(): {
     const m = (re: RegExp) => path.match(re);
     let r: RegExpMatchArray | null;
 
-    if (path === '/api/auth') return json(200, { authenticated: true, required: false });
+    if (path === '/api/auth') return json(200, { authenticated: !messages.signedOut, required: messages.signedOut });
+    if (path === '/api/login') {
+      if (body.token !== 'right') return fail(401, 'invalid access token');
+      messages.signedOut = false;
+      return json(200, {});
+    }
     if (path === '/api/logout') return json(204);
     if (path === '/api/meta') return json(200, { ...st.meta, disk: worktrees.disk });
     if (path === '/api/health') return json(200, mockHealth());
@@ -1456,6 +1544,15 @@ export function install(): {
         st.settings = (value ? { ...rest, [key]: true } : rest) as Settings;
         broadcast('settings', { settings: st.settings });
       }
+      for (const key of ['hidden_models', 'title_model'] as const) {
+        if (body[key] === undefined) continue;
+        // As the service: only the providers that are named change, and an empty choice is absent.
+        const all = { ...st.settings[key], ...(body[key] as Record<string, string | string[]>) };
+        const { [key]: _, ...rest } = st.settings;
+        const chosen = Object.entries<string | string[]>(all).filter(([, choice]) => choice.length);
+        st.settings = chosen.length ? ({ ...rest, [key]: Object.fromEntries(chosen) } as Settings) : rest;
+        broadcast('settings', { settings: st.settings });
+      }
       if (typeof body.decision_model === 'string') {
         st.settings = { ...st.settings, decision_model: body.decision_model };
         broadcast('settings', { settings: st.settings });
@@ -1509,6 +1606,12 @@ export function install(): {
         st.settings = t === null || t === 80 ? rest : { ...rest, compact_threshold: t };
         broadcast('settings', { settings: st.settings });
       }
+      if (body.settle_check_minutes !== undefined) {
+        const { settle_check_minutes: _, ...rest } = st.settings;
+        const minutes = body.settle_check_minutes as number | null;
+        st.settings = minutes ? { ...rest, settle_check_minutes: minutes } : rest;
+        broadcast('settings', { settings: st.settings });
+      }
       if (body.browser_port !== undefined) {
         const port = Number(body.browser_port ?? 9222);
         if (!Number.isInteger(port) || port < 1024 || port > 65535)
@@ -1523,11 +1626,6 @@ export function install(): {
           return fail(400, 'thread_limit must be 1 to 20, or 0 for no limit');
         const { thread_limit: _, ...rest } = st.settings;
         st.settings = n ? { ...rest, thread_limit: n } : rest;
-        broadcast('settings', { settings: st.settings });
-      }
-      if (body.terminal !== undefined) {
-        if (typeof body.terminal !== 'boolean') return fail(400, 'terminal must be true or false');
-        st.settings = { ...st.settings, terminal: body.terminal };
         broadcast('settings', { settings: st.settings });
       }
       if (body.allow_all_launch !== undefined) {
@@ -1562,12 +1660,19 @@ export function install(): {
         const hosts = body.gitlab_hosts as GitLabHostPatch[];
         if (hosts.some((h) => !h.host?.trim()) || new Set(hosts.map((h) => h.host.trim())).size < hosts.length)
           return fail(400, 'every GitLab host must be named once');
-        const had = (host: string) => !!st.settings.gitlab_hosts?.some((h) => h.host === host && h.token_present);
-        const saved = hosts.map((h) => ({
-          host: h.host.trim(),
-          auth_source: (h.auth_source || 'auto') as GitLabAuthSource,
-          token_present: !h.clear_token && (!!h.token || had(h.host.trim())),
-        }));
+        const before = (host: string) => st.settings.gitlab_hosts?.find((h) => h.host === host);
+        const saved = hosts.map((h) => {
+          const was = before(h.host.trim());
+          const next = {
+            host: h.host.trim(),
+            auth_source: (h.auth_source || 'auto') as GitLabAuthSource,
+            token_present: !h.clear_token && (!!h.token || !!was?.token_present),
+          };
+          const same =
+            was && !h.token && was.auth_source === next.auth_source && was.token_present === next.token_present;
+          const changed = new Date(Math.max(Date.now(), Date.parse(was?.changed_at ?? '') + 1 || 0)).toISOString();
+          return { ...next, changed_at: same ? was.changed_at : changed };
+        });
         st.settings = { ...st.settings, gitlab_hosts: saved.length ? saved : undefined };
         broadcast('settings', { settings: st.settings });
       }
@@ -1797,7 +1902,7 @@ export function install(): {
       const p = st.projects.find((x) => x.id === decodeURIComponent(r![1]));
       if (!p) return fail(404, 'project not found');
       if (p.badge.image) return json(200, { icon: p.badge.icon ?? '', image: p.badge.image, local: true });
-      const icon = body.exclude === '🚀' ? '📦' : '🚀';
+      const icon = body.exclude === 'rocket' ? 'package' : 'rocket';
       if (body.assign && !p.badge.icon) {
         p.badge = { ...p.badge, icon };
         broadcast('project', { project: p });
@@ -1885,6 +1990,22 @@ export function install(): {
     // Recorded CLI conversations that are not Tasks yet; importing one makes it a completed Task with its history.
     const notLinked = (p: Project) =>
       (st.previous[p.id] ?? []).filter((s) => !st.tasks.some((t) => t.conversation_id === s.conversation_id));
+    if ((r = m(/^\/api\/((projects|sessions)\/([^/]+))\/directories$/))) {
+      const [, key, scope, id] = r;
+      const dirs = access.get(key) ?? [];
+      if (method === 'POST') {
+        const dir = String(body.dir ?? '');
+        if (!dir.startsWith('/')) return fail(400, 'dir must be an absolute path');
+        const next = dirs.filter((d) => d !== dir);
+        access.set(key, body.action === 'grant' ? [...next, dir] : next);
+        return json(200, { directories: access.get(key) });
+      }
+      const of = scope === 'sessions' && st.tasks.find((t) => t.id === id)?.project_id;
+      return json(200, {
+        directories: dirs,
+        ...(of ? { project_id: of, project_directories: access.get(`projects/${of}`) ?? [] } : {}),
+      });
+    }
     if ((r = m(/^\/api\/projects\/([^/]+)\/previous$/)) && method === 'GET') {
       const p = st.projects.find((x) => x.id === decodeURIComponent(r![1]));
       return p ? json(200, notLinked(p)) : fail(404, 'project not found');
@@ -2171,6 +2292,10 @@ export function install(): {
       return json(200, summary(t));
     }
 
+    if ((r = m(/^\/api\/sessions\/([^/]+)\/uncommitted$/)) && method === 'GET') {
+      const t = find(decodeURIComponent(r[1]));
+      return t ? json(200, uncommittedOf(t)) : fail(404, 'session not found');
+    }
     // Lifecycle: archived Tasks can be restored as Finished or deleted; busy Tasks cannot be put away.
     // GET .../archive is Archive's dry run: the same refusal, else 204, and nothing moves.
     if (
@@ -2196,6 +2321,7 @@ export function install(): {
           code: 'unsaved_work',
           git_pending: { ...p },
           refs: (st.changes[t.project_id] ?? []).slice(0, 3).map((c) => c.path),
+          uncommitted: uncommittedOf(t),
         });
       }
       if (method === 'GET') return json(204);
@@ -2332,6 +2458,11 @@ export function install(): {
         },
       });
     }
+    if ((r = m(/^\/api\/sessions\/([^/]+)\/artifacts$/)) && method === 'GET') {
+      const t = find(decodeURIComponent(r[1]));
+      if (!t) return fail(404, 'session not found');
+      return json(200, { artifacts: t.artifacts ? publishedPages(t.updated_at) : [] });
+    }
     // One folder of a Task's directory for the Files panel: folders first, then files.
     if ((r = m(/^\/api\/sessions\/([^/]+)\/files\/tree$/)) && method === 'GET') {
       const t = find(decodeURIComponent(r[1]));
@@ -2343,7 +2474,11 @@ export function install(): {
       const prefix = dir ? `${dir}/` : '';
       const names = new Set(tree.filter((f) => f.startsWith(prefix)).map((f) => f.slice(prefix.length).split('/')[0]));
       const files = [...names]
-        .map((name) => ({ path: prefix + name, type: isDir(t.project_id, prefix + name) ? 'directory' : 'file' }))
+        .map((name) =>
+          isDir(t.project_id, prefix + name)
+            ? { path: prefix + name, type: 'directory' }
+            : { path: prefix + name, type: 'file', size: 180 * (name.length ** 2 % 57) + 40 },
+        )
         .sort((a, b) => (a.type === b.type ? (a.path < b.path ? -1 : 1) : a.type === 'directory' ? -1 : 1));
       return json(200, { files, reason: '' });
     }
@@ -2729,7 +2864,7 @@ export function install(): {
               : "Files this thread's agent edited, compared with HEAD. Changes made to them by anything else show too.",
         supported: true,
         counts: { task: mine.length, turn: turn.length, workspace: all.length },
-        files: files.map(({ path: fp, status, additions, deletions, patch, committed, only_whitespace }) => ({
+        files: files.map(({ path: fp, status, additions, deletions, patch, committed, only_whitespace, large }) => ({
           path: fp,
           status,
           additions,
@@ -2737,6 +2872,7 @@ export function install(): {
           digest: `${patch.length}`,
           ...(scope !== 'workspace' && committed ? { committed } : {}),
           ...(only_whitespace ? { only_whitespace } : {}),
+          ...(large ? {} : { undoable: true }),
         })),
         ...(scope !== 'workspace' && files.some((f) => f.committed)
           ? {
@@ -2750,15 +2886,15 @@ export function install(): {
     }
     if ((r = m(/^\/api\/sessions\/([^/]+)\/changes\/revert$/)) && method === 'POST') {
       const t = find(decodeURIComponent(r[1]));
-      const { path, hunk } = body as { path: string; hunk?: string };
-      const list = t ? (st.changes[t.project_id] ?? []) : [];
-      const f = list.find((x) => x.path === path && x.by?.includes(t!.id));
-      if (!t || !f) return fail(400, 'path is not among the files this thread edited');
-      // A hunk leaves the patch; the last one, or the whole file, takes the file off the list.
-      const at = hunk ? f.patch.indexOf(hunk.split('\n')[0]) : -1;
-      if (at >= 0) f.patch = f.patch.slice(0, at) + f.patch.slice(at + hunk!.length);
-      if (!hunk || !f.patch.includes('\n@@')) st.changes[t.project_id] = list.filter((x) => x !== f);
-      return json(200, { ok: true });
+      if (!t) return fail(404, 'session not found');
+      filesChanged(t.workdir);
+      return json(...reverts.revert(t.id, t.project_id, body as { path: string; hunk?: string; undo?: boolean }));
+    }
+    if ((r = m(/^\/api\/sessions\/([^/]+)\/changes\/undo$/)) && method === 'POST') {
+      const t = find(decodeURIComponent(r[1]));
+      if (!t) return fail(404, 'session not found');
+      filesChanged(t.workdir);
+      return json(...reverts.undoRevert(t.id, String(body.undo)));
     }
     if ((r = m(/^\/api\/sessions\/([^/]+)\/changes\/file$/))) {
       const t = find(decodeURIComponent(r[1]));
@@ -2996,21 +3132,80 @@ export function install(): {
     return next;
   }
 
-  return { received, broadcast };
+  return {
+    received,
+    broadcast: (name, payload) => {
+      // The service marks an item that the thread did not have.
+      const { item, session_id, agent_id } = payload as { item?: Item; session_id?: string; agent_id?: string };
+      const has = st.tasks.find((t) => t.id === session_id)?.items.some((one) => one.id === item?.id);
+      broadcast(name, name === 'item' && !agent_id && !has ? { append: true, ...payload } : payload);
+    },
+  };
 }
 
-/** Mirrors the server's pendingAsk: the first pending permission, else the first pending question, yolo's own left out. */
+/** Mirrors the server's askOf (ask.go): the first pending permission, else the first pending question, yolo's own left out. */
 function askOf(interactions: readonly Interaction[]): Ask | undefined {
   const waiting = interactions.filter((i) => i.state === 'pending' && !i.auto);
   const i = waiting.find((x) => x.kind === 'permission') ?? waiting[0];
   if (!i) return undefined;
+  const { id, kind } = i;
+  const MAX = 200;
+  const COMMAND = 2000;
+  const clip = (text: string) => (text.length > MAX ? `${text.slice(0, MAX)}…` : text);
   const line = (text = '') => text.trim().split('\n')[0] ?? '';
-  if (i.kind === 'permission') return { kind: i.kind, title: i.title };
+  const cut = (is: boolean) => (is ? { cut: true } : {});
+  const text = i.detail?.trim() ?? '';
+  if (kind === 'permission') {
+    // The marks that the adapter writes behind a command or an address.
+    const marks = /\n\n(?:Warning: |Requests to run outside the sandbox\.)/.exec(text);
+    const about = marks ? text.slice(0, marks.index) : text;
+    const whole = i.title === 'Run shell command' && about.length <= COMMAND;
+    const detail = whole ? about : /^[{[]/.test(about) ? '' : clip(about.split('\n\n')[0]);
+    return {
+      id,
+      kind,
+      title: i.title,
+      detail: detail || undefined,
+      ...cut(detail !== about),
+      ...(text.includes('\n\nWarning: ') ? { warned: true } : {}),
+      ...(text.includes('\n\nRequests to run outside the sandbox.') ? { unsandboxed: true } : {}),
+      options: i.options,
+    };
+  }
   // Copilot's own ask_user form (no source) with one field reads as a question.
   const askUser = i.elicitation?.mode === 'form' && !i.elicitation.source && i.questions?.length === 1;
-  if (i.elicitation && !askUser) return { kind: i.kind, title: line(i.detail) || i.title };
+  if (i.elicitation && !askUser) {
+    const title = line(i.detail) || i.title;
+    return {
+      id,
+      kind,
+      title: clip(title),
+      ...cut(!!text && text !== clip(title)),
+      fields: i.questions?.length || undefined,
+    };
+  }
   const q = i.questions?.[0];
-  return { kind: i.kind, title: line(q?.text) || q?.header || i.title };
+  const title = clip(line(q?.text) || q?.header || i.title);
+  if (!q || i.secret) return { id, kind, title };
+  const reason = askUser ? clip(text) : '';
+  const about = {
+    id,
+    kind,
+    title,
+    reason: reason || undefined,
+    ...cut((q.text.trim() || title) !== title || reason !== text),
+  };
+  if (i.questions!.length > 1 || i.options?.length) return { ...about, fields: i.questions!.length };
+  const choices = q.choices ?? [];
+  const long = choices.findIndex((c) => c.length > MAX);
+  const shown = choices.slice(0, Math.min(6, long < 0 ? choices.length : long));
+  return {
+    ...about,
+    ...(shown.length ? { choices: shown } : {}),
+    ...(shown.length < choices.length ? { more_choices: choices.length - shown.length } : {}),
+    ...(q.multiple ? { multiple: true } : {}),
+    ...(q.custom ? { custom: true } : {}),
+  };
 }
 
 /** Mirrors the server's svgRoot: after a BOM, whitespace, `<?…?>`, `<!--…-->` and `<!…>`, does the text start with `<svg`? */

@@ -22,10 +22,14 @@ vi.mock('../../src/mock/data', async (importOriginal) => {
 // The native Todo's saved progress is the work column's now: the transcript draws no todo card.
 test('a reply that repeats the todo titles shows no saved progress of its own, and no todo card stands in the turn', async () => {
   await openTask('t3');
-  await waitFor(() => expect(document.querySelectorAll('.md .task-list-item')).toHaveLength(3));
+  const boxes = () => [...document.querySelectorAll('.nd-talk-words li [role="img"]')];
+  await waitFor(() => expect(boxes()).toHaveLength(3));
   expect(screen.queryByRole('region', { name: 'Todo at the end of this turn' })).toBeNull();
-  const checklist = document.querySelectorAll<HTMLElement>('.md .task-list-item');
-  expect([...checklist].map((li) => li.dataset.state)).toEqual(['pending', 'pending', 'pending']);
-  expect(document.querySelectorAll('.md-steps > li')).toHaveLength(2);
-  expect(document.querySelector('.md-steps > li[data-state], .md progress, .md [data-live]')).toBeNull();
+  expect(boxes().map((box) => box.getAttribute('aria-label'))).toEqual(['Not done', 'Not done', 'Not done']);
+  expect(document.querySelectorAll('.nd-talk-words ol > li')).toHaveLength(2);
+  expect(
+    document.querySelector(
+      '.nd-talk-words ol [role="img"], .nd-talk-words input, .nd-talk-words progress, .nd-talk-words [data-live]',
+    ),
+  ).toBeNull();
 });

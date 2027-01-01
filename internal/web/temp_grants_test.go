@@ -41,7 +41,7 @@ func newGrantFixture(t *testing.T, configure ...func(string, string) (string, st
 	if len(configure) != 0 {
 		tempPath, runtimePath = configure[0](dir, runtime)
 	}
-	ts := newTestServer(t, ServerConfig{Assets: frameAssets(), grantTempDir: tempPath, grantRuntimeDir: runtimePath})
+	ts := newTestServer(t, ServerConfig{Assets: staticAssets(), grantTempDir: tempPath, grantRuntimeDir: runtimePath})
 	task, _ := createSession(t, ts.m, ts.prov)
 	return grantFixture{ts: ts, task: task, dir: dir, runtime: runtime, file: file, auth: ts.login(t, "127.0.0.1:8260")}
 }

@@ -1,5 +1,7 @@
-import { useEffect, useId, useState } from 'react';
-import { ChevronRight, CircleDashed, X } from 'lucide-react';
+import { useEffect, useId, useRef, useState } from 'react';
+import { Row } from '@nodaic/ui';
+import { CircleDashed, X } from 'lucide-react';
+import { arrive } from '../lib/arrive';
 import { cn } from '../lib/cn';
 import { useApi } from '../ApiContext';
 import type { Receipt, TurnReceipts } from '../api';
@@ -18,31 +20,36 @@ import { Tip } from './ui/tooltip';
 
 /** Stamps shown at first; the rest wait behind "Show N more" rather than crowd the reply. */
 const MAX_STAMPS = 12;
-const NONE: TurnReceipts = { contradicted: [], unrecorded: [] };
+const NONE: ReadonlyMap<string, TurnReceipts> = new Map();
 
-/** The receipts of the replies that ended turns, read once they ended and again when `version` changes; none until then, nor
- * when the last read failed or did not judge a reply. Until a next read answers, the marks of the one before it stay. */
-export function useReceipts(session: string | undefined, replies: readonly string[], version: string): TurnReceipts {
+/**
+ * The receipts of the replies that ended turns, by reply, read once they ended and again when `version` of one changes;
+ * none until then, nor when the last read failed. Until a next read answers, the marks of the one before it stay.
+ */
+export function useReceipts(
+  session: string,
+  replies: readonly { id: string; version: string }[],
+): ReadonlyMap<string, TurnReceipts> {
   const api = useApi();
-  const ids = replies.join('\n');
-  const [read, setRead] = useState<{ session: string; ids: string; receipts: TurnReceipts } | null>(null);
+  const [read, setRead] = useState<ReadonlyMap<string, TurnReceipts>>(NONE);
+  const asked = useRef(new Map<string, string>());
   useEffect(() => {
-    if (!session || !ids) return;
-    let current = true;
-    void Promise.all(ids.split('\n').map((id) => askReceipts(api, session, id))).then((all) => {
-      if (!current) return;
-      const receipts = {
-        contradicted: all.flatMap((one) => one?.contradicted ?? []),
-        unrecorded: all.flatMap((one) => one?.unrecorded ?? []),
-      };
-      setRead({ session, ids, receipts });
-    });
-    return () => {
-      current = false;
-    };
-  }, [api, session, ids, version]);
-  return (read?.session === session && read?.ids === ids && read?.receipts) || NONE;
+    const versions = asked.current;
+    for (const { id, version } of replies) {
+      if (versions.get(id) === version) continue;
+      versions.set(id, version);
+      void askReceipts(api, session, id).then((one) =>
+        arrive(() => {
+          if (versions.get(id) !== version) return;
+          const some = one && one.contradicted.length + one.unrecorded.length > 0;
+          setRead((now) => (some ? new Map(now).set(id, one) : now.has(id) ? without(now, id) : now));
+        }),
+      );
+    }
+  }, [api, session, replies]);
+  return read;
 }
+const without = <T,>(map: ReadonlyMap<string, T>, id: string) => new Map([...map].filter(([key]) => key !== id));
 
 /** The contradicted claims, each stamped with what the record shows and opening its evidence; the first MAX_STAMPS, the rest on request. */
 export function Receipts({ stamps: shown }: Readonly<{ stamps: readonly Receipt[] }>) {
@@ -65,12 +72,11 @@ export function Receipts({ stamps: shown }: Readonly<{ stamps: readonly Receipt[
           ) : (
             <>
               <X aria-hidden="true" className="size-3 shrink-0 text-error" strokeWidth={2.5} />
-              <span className="min-w-0 truncate font-mono text-code-sm">{s.claim}</span>
+              <span className="min-w-0 truncate font-mono text-caption">{s.claim}</span>
               <span className="shrink-0 text-muted">{note}</span>
             </>
           );
-        const className =
-          'flex h-6 max-w-full items-center gap-1.5 rounded-sm bg-error-tint px-1.5 text-meta tabular-nums text-error';
+        const className = 'flex h-6 max-w-full items-center gap-1.5 text-meta tabular-nums text-error';
         return (
           <li key={`${s.kind}:${s.claim}`} className="min-w-0 max-w-full">
             {s.agent_id && show ? (
@@ -78,7 +84,7 @@ export function Receipts({ stamps: shown }: Readonly<{ stamps: readonly Receipt[
                 <Button
                   variant="danger"
                   size="xs"
-                  className={cn(className, 'justify-start font-normal pointer-coarse:min-h-11 [&_svg]:size-3')}
+                  className={cn(className, 'justify-start')}
                   onClick={() => show(s.agent_id!)}
                 >
                   {body}
@@ -89,7 +95,7 @@ export function Receipts({ stamps: shown }: Readonly<{ stamps: readonly Receipt[
                 <Button
                   variant="danger"
                   size="xs"
-                  className={cn(className, 'justify-start font-normal pointer-coarse:min-h-11 [&_svg]:size-3')}
+                  className={cn(className, 'justify-start')}
                   onClick={() => void locate(s.item_id!)}
                 >
                   {body}
@@ -98,11 +104,7 @@ export function Receipts({ stamps: shown }: Readonly<{ stamps: readonly Receipt[
             ) : (
               // Nothing to open: a press only shows the reason, so it reaches a touch screen and the keyboard too.
               <Tip label="Contradicted by the record" openOnClick>
-                <Button
-                  variant="danger"
-                  size="xs"
-                  className={cn(className, 'justify-start font-normal pointer-coarse:min-h-11 [&_svg]:size-3')}
-                >
+                <Button variant="danger" size="xs" className={cn(className, 'justify-start')}>
                   {body}
                 </Button>
               </Tip>
@@ -112,7 +114,7 @@ export function Receipts({ stamps: shown }: Readonly<{ stamps: readonly Receipt[
       })}
       {more > 0 && (
         <li>
-          <Button variant="link" className="px-1.5 text-meta" onClick={() => setAll(true)}>
+          <Button variant="link" onClick={() => setAll(true)}>
             {`Show ${more} more`}
           </Button>
         </li>
@@ -130,43 +132,37 @@ export function NoRecord({ stamps, className }: Readonly<{ stamps: readonly Rece
   const glyph = <CircleDashed aria-hidden="true" className="size-3 shrink-0 text-faint" />;
   return (
     <div className={cn('text-caption text-muted', className)}>
-      <button
-        type="button"
-        aria-expanded={open}
+      <Row
+        size="tiny"
+        look="quiet"
+        className="w-fit max-w-full"
         aria-controls={open ? id : undefined}
-        className="flex h-6 max-w-full items-center gap-1.5 transition-colors duration-100 hover:text-ink pointer-coarse:min-h-11"
-        onClick={() => setOpen((o) => !o)}
+        expanded={open}
+        onExpandedChange={setOpen}
+        foldPlace="end"
+        mark={glyph}
       >
-        {glyph}
-        <span className="min-w-0 truncate">{`${n} ${n === 1 ? 'claim has' : 'claims have'} no record in this turn`}</span>
-        <ChevronRight aria-hidden="true" className={cn('size-3 shrink-0 text-faint', open && 'rotate-90')} />
-      </button>
+        {`${n} ${n === 1 ? 'claim has' : 'claims have'} no record in this turn`}
+      </Row>
       {open && (
         <ul id={id} aria-label="Claims with no record in this turn" className="order-last basis-full">
           {stamps.map((s) => {
-            const body = (
+            const words = (
               <>
-                {glyph}
-                <span className={cn('min-w-0 truncate text-ink', s.kind === 'tests' ? '' : 'font-mono text-code-sm')}>
-                  {s.claim}
-                </span>
-                <span className="shrink-0">{`· ${s.note}`}</span>
+                <span className={cn('text-ink', s.kind === 'tests' ? '' : 'font-mono text-caption')}>{s.claim}</span>
+                <span className="text-muted">{` · ${s.note}`}</span>
               </>
             );
-            const className = 'flex h-6 max-w-full items-center gap-1.5';
             return (
               <li key={`${s.kind}:${s.claim}`} className="min-w-0 max-w-full">
                 {s.item_id && locate ? (
-                  <button
-                    type="button"
-                    className={cn(className, 'hover:text-ink pointer-coarse:min-h-11')}
-                    title="Show the call."
-                    onClick={() => void locate(s.item_id!)}
-                  >
-                    {body}
-                  </button>
+                  <Row size="tiny" className="w-fit max-w-full" mark={glyph} onClick={() => void locate(s.item_id!)}>
+                    {words}
+                  </Row>
                 ) : (
-                  <span className={className}>{body}</span>
+                  <Row size="tiny" className="w-fit max-w-full" mark={glyph}>
+                    {words}
+                  </Row>
                 )}
               </li>
             );

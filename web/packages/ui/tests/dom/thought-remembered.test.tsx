@@ -2,20 +2,22 @@
 // through a reload and a Thread switch (session storage).
 import { cleanup, waitFor } from '@testing-library/react';
 import { expect, test } from 'vitest';
-import { log, openTask, type User } from './render';
+import { firstLine, openerOf, stepsIn, titleOf } from './details';
+import { openTask, type User } from './render';
+import { onScreen } from './look';
 
-const thought = () => log().getByRole('button', { name: /^Thought/ });
+const thought = () => openerOf(stepsIn().find((step) => titleOf(step).startsWith('Thought'))!);
 
 /** Opens the first turn's steps on t3 when they are closed, and returns its Thought row. */
 async function thoughtRow(user: User) {
-  const head = (await log().findAllByRole('button', { name: /this turn's details$/ }))[0];
+  await waitFor(() => expect(firstLine()).toBeTruthy());
+  const head = openerOf(firstLine());
   if (head.getAttribute('aria-expanded') !== 'true') await user.click(head);
   await waitFor(() => expect(head.getAttribute('aria-expanded')).toBe('true'));
   return thought();
 }
 
-const row = (id: string) =>
-  document.querySelector<HTMLElement>(`nav[aria-label="Threads"] [data-task-row="${id}"] button[data-nav]`)!;
+const row = (id: string) => onScreen(`nav[aria-label="Threads"] [data-key="${id}"]`)[0]!;
 
 test('an open Thought row stays open after a reload', async () => {
   const { user } = await openTask('t3');

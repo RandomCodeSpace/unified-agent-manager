@@ -1,9 +1,11 @@
+import { about } from './about';
 import { withUam } from './render';
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { shownText } from './details';
 import { afterEach, expect, test, vi } from 'vitest';
 import { api, type SessionDetail, type TaskUsageMetrics, type TimeSplit, type UsageMetricModel } from '../../src/api';
-import { drawTools } from './tools';
+import { drawPage } from './pages';
 
 afterEach(() => {
   vi.useRealTimers();
@@ -56,63 +58,58 @@ const split: TimeSplit = {
   ],
 };
 
-/** Opens Tools on its Usage tab; the panel keeps the last tab, so a reopen lands there too. */
-async function openUsage() {
-  await userEvent.click(screen.getByRole('button', { name: /^Tools/ }));
-  const tab = await screen.findByRole('tab', { name: 'Usage' });
-  if (tab.getAttribute('aria-selected') !== 'true') await userEvent.click(tab);
-}
+/** A summary row's whole text: its label, figure and sub line. */
+const tile = (label: string) => screen.getByText(label, { selector: 'dt' }).parentElement!.textContent;
 
-/** A tile's whole text: its label, figure and sub line. */
-const tile = (label: string) => screen.getByText(label, { selector: 'p' }).parentElement!.textContent;
+const draw = (selected = session, client = api) => drawPage('usage', selected, client);
+/** The words of a control, one space between two. */
+const words = (el: Element) => shownText(el).replaceAll(/\s+/g, ' ').trim();
+const part = () => screen.getByRole('region', { name: 'This thread' });
+const fold = (name: RegExp) => within(part()).getByRole('button', { name });
+/** The page has the native numbers: the row that opens the table of the models stands only then. */
+const tablesReady = () => screen.findByRole('button', { name: /^By model/ });
+const rows = (table: string) =>
+  within(screen.getByRole('table', { name: table }))
+    .getAllByRole('row')
+    .map((row) => [...row.children].map((c) => c.textContent));
 
-const draw = (selected = session, client = api) => drawTools(selected, client);
-
-test('native usage reads on open, on pushed usage changes and on Refresh, preserving recorded and overlapping counter scopes', async () => {
+test('the numbers are read as the page opens, at each new report and at Refresh; what is reported is not added to what is counted', async () => {
   const read = vi.spyOn(api, 'taskUsageMetrics').mockResolvedValue(metrics);
   vi.spyOn(api, 'taskTimeSplit').mockResolvedValue(split);
   const view = draw();
-  expect(read).not.toHaveBeenCalled();
-  await openUsage();
-  expect(await screen.findByRole('dialog', { name: 'Tools' })).toBeTruthy();
-  // The chosen route, then the model it ran; the raw id stays in the tooltip.
-  expect((await screen.findByText('Current model: auto → native-current')).title).toBe('native-current');
-  // The recorded figure is the tile; the native one stays apart in the caption, never added to it.
-  expect(tile('AI credits')).toBe('AI credits9.01 request');
-  expect(screen.getByText(/^Native AI credits 2\.0 · Premium request cost 0\.5 · Model API time 700 ms$/)).toBeTruthy();
-  expect(screen.getAllByText('2.0').length).toBe(1); // the agent's row; the model's AI credits are not reported
-  await userEvent.click(screen.getByText('By model'));
-  // The cost unit is the premium column's tip; the counter caveats live in docs/guide/usage-and-budgets.md.
+  // The model that runs is on the fold, the choice that led to it inside, and the raw id is the tip.
+  expect(words(await tablesReady())).toBe('By model native-current');
+  expect(within(part()).getByText('native-current').title).toBe('native-current');
+  expect(shownText(part())).toContain('9.0 AI credits, 1 request');
+  await userEvent.click(fold(/^By model/));
+  expect(screen.getByText('auto, now native-current')).toBeTruthy();
   expect(
-    screen.getByRole('button', { name: 'About Premium request cost', description: 'A multiplier, not USD.' }),
+    screen.getByText(
+      (_, el) => el?.textContent === 'Native AI credits 2.0, premium request cost 0.5, model API time 700 ms ',
+    ),
   ).toBeTruthy();
-  expect(screen.queryByText(/Do not add the two views together|not added to input or output here/)).toBeNull();
-  expect(screen.getAllByText('Not reported').length).toBe(2); // the model's AI credits and its reasoning remain unknown
+  // What the model did not report stays unknown.
+  expect(rows('Usage by model')).toEqual([
+    ['Model', 'Requests', 'Premium', 'AI credits', 'In', 'Out'],
+    ['model-a', '3', '0.5', 'Not reported', '100', '20'],
+  ]);
   expect(read).toHaveBeenCalledTimes(1);
   expect(read.mock.calls[0][0]).toBe('task-1');
-  // A pushed usage report reads the snapshot again while the reader stays open; nothing polls.
+  // A new report reads again while the page stays open; no clock does.
   view.select({ ...session, usage: { ai_units: 10 }, context: { used: 60, limit: 200 } });
-  expect(tile('AI credits')).toBe('AI credits101 request');
+  expect(shownText(part())).toContain('10 AI credits, 1 request');
   await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
-  expect(screen.getByText('Current model: auto → native-current')).toBeTruthy();
   vi.useFakeTimers();
   act(() => vi.advanceTimersByTime(60_000));
   expect(read).toHaveBeenCalledTimes(2);
   vi.useRealTimers();
-  await userEvent.click(screen.getByText('By agent'));
+  await userEvent.click(fold(/^By agent/));
   expect(read).toHaveBeenCalledTimes(2);
   await userEvent.click(screen.getByRole('button', { name: 'Refresh' }));
-  await screen.findByText('Current model: auto → native-current');
-  expect(read).toHaveBeenCalledTimes(3);
-  await userEvent.click(screen.getByRole('button', { name: 'Close' }));
-  expect(screen.queryByText('Current model: auto → native-current')).toBeNull();
-  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: /^Tools/ })));
-  await openUsage();
-  await screen.findByText('Current model: auto → native-current');
-  expect(read).toHaveBeenCalledTimes(4);
+  await waitFor(() => expect(read).toHaveBeenCalledTimes(3));
 });
 
-test('the tab leads with the budget, then six figures for this Thread, then four folded tables', async () => {
+test('the budget comes first, then the numbers of this thread, then four folded tables', async () => {
   const rich: UsageMetricModel = {
     model: 'model-b',
     requests: 40,
@@ -143,10 +140,10 @@ test('the tab leads with the budget, then six figures for this Thread, then four
     state: 'working',
     budget: { credits: 20, spent: 12.4, quota_percent: 80, quota_used: 41 },
   } as SessionDetail);
-  await openUsage();
-  await screen.findByText('Current model: auto → native-current');
-  const panel = screen.getByRole('tabpanel');
-  expect([...panel.children].map((el) => el.getAttribute('aria-label'))).toEqual(['Budget', 'This thread', null]);
+  await tablesReady();
+  // The first region is the page, named by its title.
+  const parts = screen.getAllByRole('region').map((r) => r.querySelector('h3')?.textContent);
+  expect(parts.slice(1)).toEqual(['Context', 'Budget', 'This thread']);
   // The budget is a meter with its line, and the form waits behind Change.
   const budget = within(screen.getByRole('region', { name: 'Budget' }));
   expect(budget.getByText('stops at 20').parentElement!.textContent).toBe(
@@ -157,67 +154,58 @@ test('the tab leads with the budget, then six figures for this Thread, then four
   await userEvent.click(budget.getByRole('button', { name: 'Change' }));
   expect((budget.getByLabelText(/Stop after/) as HTMLInputElement).value).toBe('20');
   expect(budget.getByRole('button', { name: 'Set budget' })).toBeTruthy();
-  // Six tiles, in order, with token counts in the one format and the code delta in two tones (css.test.ts).
-  const tiles = [
-    ...within(panel).getByText('Model time', { selector: 'p' }).parentElement!.parentElement!.children,
-  ].map((el) => el.textContent);
-  expect(tiles).toEqual([
-    'AI credits9.012 requests',
-    'Model time4m 12s47 calls · 38%',
-    'Local time6m 51s112 runs · 62%',
-    'Tokens in1.2M900.1K from cache',
-    'Tokens out41.9K12K reasoning',
-    'Code4 files+120 −33',
+  // The counts, in order, with token counts in the one format and the code delta in two tones (css.test.ts).
+  expect([...part().querySelectorAll('dl > *')].map(shownText)).toEqual([
+    'Model47 calls 4m 12s',
+    'Tools112 runs 6m 51s',
+    'Waited for you3 requests 2m 58s',
+    'Tokens in900.1K from cache 1.2M',
+    'Tokens out12K reasoning 41.9K',
+    'Code4 files +120−33',
   ]);
-  expect(screen.getByRole('region', { name: 'This thread' }).textContent).toContain(
-    '2m 58s waiting on you (3 requests), not counted',
-  );
-  // Four native details, closed, each with its table.
-  const folds = [...panel.querySelectorAll(':scope > div > details')] as HTMLDetailsElement[];
-  expect(folds.map((d) => [d.querySelector('summary')!.textContent, d.open])).toEqual([
-    ['By model2 models', false],
-    ['By agent2 agents', false],
-    ['Local time by tool2 tools', false],
-    ['Tokensby model and type', false],
+  const folds = within(part()).getAllByRole('button');
+  expect(folds.map((d) => [words(d), d.getAttribute('aria-expanded')])).toEqual([
+    ['Time by tool runs, time', 'false'],
+    ['By model native-current', 'false'],
+    ['By agent 2 agents', 'false'],
+    ['Tokens by model and type', 'false'],
   ]);
-  const rows = (d: HTMLElement) =>
-    [...d.querySelectorAll('tr')].map((tr) => [...tr.children].map((c) => c.textContent));
-  expect(rows(folds[0])).toEqual([
-    ['Model', 'Requests', 'PremiumA multiplier, not USD.', 'AI credits', 'In', 'Out'],
+  // A closed fold draws no table.
+  expect(screen.queryByRole('table')).toBeNull();
+  for (const head of folds) await userEvent.click(head);
+  expect(rows('Usage by model')).toEqual([
+    ['Model', 'Requests', 'Premium', 'AI credits', 'In', 'Out'],
     ['model-a', '3', '0.5', 'Not reported', '100', '20'],
     ['model-b', '40', '1.5', '7.5', '1.2M', '41.9K'],
   ]);
-  expect(folds[0].textContent).toContain('model-b: last reported prompt cache expiry');
-  expect(rows(folds[1])).toEqual([
+  expect(part().textContent).toContain('model-b: last reported prompt cache expiry');
+  expect(rows('Usage by agent')).toEqual([
     ['Agent', 'AI credits', 'Model time', 'Model'],
     ['Main agent', '2.0', '58s', 'model-a'],
     ['explore(agent-1)', '7.5', '5s', 'model-b'],
   ]);
-  expect(folds[2].textContent).toContain('bash');
-  expect(rows(folds[3])).toEqual([
+  expect(rows('Tokens by model and type')).toEqual([
     ['Model', 'In', 'Out', 'Cache read', 'Cache write', 'Reasoning'],
     ['model-a', '100', '20', '80', '10', 'Not reported'],
     ['model-b', '1.2M', '41.9K', '900K', '20K', '12K'],
   ]);
   // Compact counts keep their exact value in the title.
-  expect(folds[3].querySelector('[title="1,180,000"]')?.textContent).toBe('1.2M');
-  expect([...folds[3].querySelectorAll('dl > div')].map((el) => el.textContent)).toEqual([
+  expect(part().querySelector('[title="1,180,000"]')?.textContent).toBe('1.2M');
+  expect([...part().querySelectorAll('dl > *')].slice(6).map((el) => el.textContent)).toEqual([
     'prompt1.2M',
-    'model-a · future11',
-    'model-b · image4,321',
+    'model-a, future11',
+    'model-b, image4,321',
     'Latest main input tokens100',
     'Latest main output tokens20',
   ]);
 });
 
-test('requests answered at once (auto-approved, under a second in all) put no waiting line on This thread', async () => {
+test('requests answered at once (approved by themselves, under a second in all) put no waiting line on This thread', async () => {
   vi.spyOn(api, 'taskUsageMetrics').mockResolvedValue(metrics);
   vi.spyOn(api, 'taskTimeSplit').mockResolvedValue({ ...split, waiting_ms: 400, waits: 8 });
   draw();
-  await openUsage();
-  await screen.findByText('Current model: auto → native-current');
-  await waitFor(() => expect(tile('Local time')).toContain('112 runs'));
-  expect(screen.getByRole('region', { name: 'This thread' }).textContent).not.toContain('waiting on you');
+  await waitFor(() => expect(tile('Tools')).toContain('112 runs'));
+  expect(part().textContent).not.toContain('Waited for you');
 });
 
 test('a subagent row is named by what it was asked to do, with its kind, not its ID', async () => {
@@ -232,11 +220,14 @@ test('a subagent row is named by what it was asked to do, with its kind, not its
     ...session,
     subagents: [{ id: 'agent-1', name: 'general-purpose', description: 'Explore the auth flow', status: 'completed' }],
   } as unknown as SessionDetail);
-  await openUsage();
-  const named = await screen.findByText('Explore the auth flow');
-  expect(named.closest('td')!.textContent).toBe('Explore the auth flow(general-purpose)');
+  await tablesReady();
+  await userEvent.click(fold(/^By agent/));
   // Without a recorded subagent the reported name and ID stay the only identity.
-  expect(screen.getByText('explore').closest('td')!.textContent).toBe('explore(agent-2)');
+  expect(rows('Usage by agent').map(([name]) => name)).toEqual([
+    'Agent',
+    'Explore the auth flow(general-purpose)',
+    'explore(agent-2)',
+  ]);
 });
 
 test('a row Copilot keys by subagent type is named once by its type, and a note says the type is grouped', async () => {
@@ -254,44 +245,41 @@ test('a row Copilot keys by subagent type is named once by its type, and a note 
       { id: 'sub-2', name: 'general-purpose', description: 'List them again', status: 'completed' },
     ],
   } as unknown as SessionDetail);
-  await openUsage();
-  const grouped = await screen.findByText('general-purpose');
-  expect(grouped.closest('td')!.textContent).toBe('general-purpose');
-  expect(screen.getByText('explore').closest('td')!.textContent).toBe('explore(agent-2)');
-  expect(screen.getByText('Copilot reports all subagents of one type together, in one row.')).toBeTruthy();
+  await tablesReady();
+  await userEvent.click(fold(/^By agent/));
+  expect(rows('Usage by agent').map(([name]) => name)).toEqual(['Agent', 'general-purpose', 'explore(agent-2)']);
+  expect(await about(userEvent.setup(), 'subagents by type')).toBe(
+    'Copilot reports all subagents of one type together, in one row.',
+  );
 });
 
-test('a draft Thread is not closed: its native metrics wait for the Thread to start', async () => {
-  const read = vi.spyOn(api, 'taskUsageMetrics').mockResolvedValue(metrics);
-  draw({ ...session, id: '', conversation_id: '', open: false, usage: undefined });
-  await openUsage();
-  expect(await screen.findByText('Native usage metrics are reported once the thread starts.')).toBeTruthy();
-  expect(screen.queryByText(/closed or inactive/)).toBeNull();
-  expect(read).not.toHaveBeenCalled();
-});
-
-test('closed and inactive Tasks never read or resume, while unsupported services keep the existing quick report', async () => {
+test('closed and settled threads read no native numbers and open nothing; a provider without them keeps the quick report', async () => {
   const read = vi.spyOn(api, 'taskUsageMetrics').mockResolvedValue(metrics);
   vi.spyOn(api, 'taskTimeSplit').mockResolvedValue(split);
   const view = draw({ ...session, open: false });
-  await openUsage();
-  expect(await screen.findByText('Native usage metrics are unavailable for a closed or inactive thread.')).toBeTruthy();
-  // The grid never collapses: the tiles that need the native read say so, the others keep their figures.
-  expect(screen.getAllByText('Not available').length).toBe(3);
-  expect(tile('AI credits')).toBe('AI credits9.0');
-  expect(tile('Local time')).toBe('Local time6m 51s112 runs · 62%');
-  expect(screen.queryByText('By model')).toBeNull();
-  expect(read).not.toHaveBeenCalled();
+  expect(await screen.findByText('The provider reports no usage of a closed thread.')).toBeTruthy();
+  // The rows that need the native read say so, the others keep their numbers.
+  await waitFor(() => expect(tile('Tools')).toBe('Tools112 runs 6m 51s'));
+  expect(screen.getAllByText('Not available')).toHaveLength(3);
+  expect(shownText(part())).toContain('9.0 AI credits');
+  expect(screen.queryByRole('button', { name: /^By model/ })).toBeNull();
   view.select({ ...session, stage: 'settled' });
-  await openUsage();
-  await screen.findByText('Native usage metrics are unavailable for a closed or inactive thread.');
-  expect(read).not.toHaveBeenCalled();
+  await screen.findByText('The provider reports no usage of a closed thread.');
+  // A settled thread takes no budget.
+  expect(screen.queryByRole('region', { name: 'Budget' })).toBeNull();
   view.select({ ...session, capabilities: { ...session.capabilities, usage_metrics: undefined } });
-  // Without native metrics the Usage tab keeps the recorded report alone.
-  await openUsage();
-  await waitFor(() => expect(tile('AI credits')).toBe('AI credits9.0'));
-  expect(screen.queryByText(/Native usage metrics|Loading native/)).toBeNull();
+  await waitFor(() => expect(screen.queryByText(/The provider reports no usage/)).toBeNull());
+  expect(shownText(part())).toContain('9.0 AI credits');
   expect(read).not.toHaveBeenCalled();
+});
+
+test('numbers read while the thread was open do not stay once it closes', async () => {
+  vi.spyOn(api, 'taskUsageMetrics').mockResolvedValue(metrics);
+  const view = draw();
+  await tablesReady();
+  view.select({ ...session, open: false });
+  expect(await screen.findByText('The provider reports no usage of a closed thread.')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: /^By model/ })).toBeNull();
 });
 
 test('a closed Thread takes its tokens from the session log, with cache and reasoning only where recorded; Code stays unavailable', async () => {
@@ -301,13 +289,10 @@ test('a closed Thread takes its tokens from the session log, with cache and reas
     tokens: { input: 1_500_000, output: 42_000, cache_read: 900_000 },
   });
   draw({ ...session, open: false });
-  await openUsage();
   expect(
-    await screen.findByText(
-      'Native usage metrics are unavailable for a closed or inactive thread; tokens are from the session log.',
-    ),
+    await screen.findByText('The provider reports no usage of a closed thread. The tokens are from the session log.'),
   ).toBeTruthy();
-  expect(tile('Tokens in')).toBe('Tokens in1.5M900K from cache');
+  expect(tile('Tokens in')).toBe('Tokens in900K from cache 1.5M');
   expect(tile('Tokens out')).toBe('Tokens out42K');
   expect(tile('Code')).toBe('CodeNot available');
   expect(read).not.toHaveBeenCalled();
@@ -322,113 +307,67 @@ test('native optional counters remain unknown and failures never become zero tot
     truncated: true,
   });
   // Models that report no AI units leave the Thread's AI units not reported.
-  draw({ ...session, usage: undefined, models_used: [{ model: 'ollama/qwen3', requests: 3 }] });
-  await openUsage();
-  await screen.findByText(/^Native AI credits Not reported · Premium request cost 0\.000001 · /);
-  expect(tile('AI credits')).toBe('AI creditsNot reported yet1 request');
+  const view = draw({ ...session, usage: undefined, models_used: [{ model: 'ollama/qwen3', requests: 3 }] });
+  await userEvent.click(await tablesReady());
+  expect(screen.getByText(/^Native AI credits Not reported, premium request cost 0\.000001, /)).toBeTruthy();
+  expect(shownText(part())).toContain('No AI credits reported yet, 1 request');
   expect(screen.queryByText('0')).toBeNull();
-  expect(screen.getByText(/Some breakdown rows are not shown/)).toBeTruthy();
-  await userEvent.click(screen.getByRole('button', { name: 'Close' }));
+  expect(screen.getByText(/^Some rows of the tables are not shown/)).toBeTruthy();
+  view.unmount();
   read.mockRejectedValue(new Error('Native metrics unavailable'));
-  await openUsage();
+  draw({ ...session, usage: undefined });
   expect(await screen.findByText('Native metrics unavailable')).toBeTruthy();
-  expect(screen.queryByText(/Native AI credits/)).toBeNull();
+  expect(screen.queryByRole('button', { name: /^By model/ })).toBeNull();
 });
 
-test('Task selection and close abort native reads and ignore late snapshots', async () => {
+test('another selection and the end of the page end the read; a late answer shows nothing', async () => {
   let deliver!: (data: TaskUsageMetrics) => void;
   const read = vi
     .spyOn(api, 'taskUsageMetrics')
-    .mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          deliver = resolve;
-        }),
-    )
+    .mockImplementationOnce(() => new Promise((resolve) => (deliver = resolve)))
     .mockResolvedValue(metrics);
   const view = draw();
-  await openUsage();
   await waitFor(() => expect(read).toHaveBeenCalledTimes(1));
-  const signal = read.mock.calls[0][1]!;
   view.select({ ...session, model: 'next' });
-  expect(signal.aborted).toBe(true);
+  expect(read.mock.calls[0][1]!.aborted).toBe(true);
   await act(async () => deliver({ ...metrics, current_model: 'obsolete-snapshot' }));
-  expect(screen.queryByText('Current model: next → obsolete-snapshot')).toBeNull();
-  expect(screen.queryByRole('dialog', { name: 'Tools' })).toBeNull();
-  await openUsage();
-  await screen.findByText('Current model: next → native-current');
-  const secondSignal = read.mock.calls[1][1]!;
-  await userEvent.click(screen.getByRole('button', { name: 'Close' }));
-  expect(secondSignal.aborted).toBe(true);
+  expect(screen.queryByText('obsolete-snapshot')).toBeNull();
+  expect((await tablesReady()).textContent).toContain('native-current');
+  view.unmount();
+  expect(read.mock.calls[1][1]!.aborted).toBe(true);
 });
 
-test('phone reader uses the owning API and returns focus after Escape', async () => {
-  const media = { matches: true, addEventListener: () => {}, removeEventListener: () => {} };
-  vi.spyOn(window, 'matchMedia').mockReturnValue(media as unknown as MediaQueryList);
+test('the numbers come from the service that has the thread', async () => {
   const local = vi.spyOn(api, 'taskUsageMetrics');
   const remote = vi.fn(async () => metrics);
   draw(session, { ...api, taskUsageMetrics: remote });
-  await openUsage();
-  await screen.findByRole('dialog', { name: 'Tools' });
-  await screen.findByText('Current model: auto → native-current');
+  await tablesReady();
   expect(remote).toHaveBeenCalledTimes(1);
   expect(local).not.toHaveBeenCalled();
-  await userEvent.keyboard('{Escape}');
-  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Tools' })).toBeNull());
-  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: /^Tools/ })));
 });
 
-test('changing API owner disposes the reader before a new native read', async () => {
-  const local = vi.spyOn(api, 'taskUsageMetrics').mockResolvedValue(metrics);
-  const remote = vi.fn(async () => ({ ...metrics, current_model: 'remote-model' }));
-  const view = draw();
-  await openUsage();
-  await screen.findByText('Current model: auto → native-current');
-  const signal = local.mock.calls[0][1]!;
-  view.selectOwner({ ...api, taskUsageMetrics: remote });
-  expect(signal.aborted).toBe(true);
-  expect(screen.queryByRole('dialog', { name: 'Tools' })).toBeNull();
-  await openUsage();
-  await screen.findByText('Current model: auto → remote-model');
-  expect(remote).toHaveBeenCalledTimes(1);
-  expect(local).toHaveBeenCalledTimes(1);
-});
-
-test('an active wire Task with omitted stage reads native metrics', async () => {
-  const read = vi.spyOn(api, 'taskUsageMetrics').mockResolvedValue(metrics);
-  expect(Object.hasOwn(session, 'stage')).toBe(false);
-  draw();
-  await openUsage();
-  await screen.findByText('Current model: auto → native-current');
-  expect(read).toHaveBeenCalledTimes(1);
-});
-
-test('oversized connected errors are bounded and closing disposes the reader error', async () => {
+test('a very long error of the service is cut, and the next read takes it away', async () => {
   const message = 'Connected failure: ' + 'x'.repeat(2_000_000);
   const read = vi.spyOn(api, 'taskUsageMetrics').mockRejectedValueOnce(new Error(message)).mockResolvedValue(metrics);
-  draw({ ...session, stage: 'active' }); // independently exercises the error bound before the stage correction
-  await openUsage();
-  await waitFor(() => expect(screen.getByRole('status').textContent?.startsWith('Connected failure: ')).toBe(true));
-  expect(screen.getByRole('status').textContent?.length).toBe(512);
+  draw({ ...session, stage: 'active' });
+  const error = await screen.findByText(/^Connected failure: /);
+  expect(error.getAttribute('role')).toBe('status');
+  expect(error.textContent).toHaveLength(512);
   expect(read).toHaveBeenCalledTimes(1);
-  const signal = read.mock.calls[0][1]!;
-  await userEvent.click(screen.getByRole('button', { name: 'Close' }));
-  expect(signal.aborted).toBe(true);
-  expect(screen.queryByRole('status')).toBeNull();
-  await openUsage();
-  await screen.findByText('Current model: auto → native-current');
-  expect(screen.queryByRole('status')).toBeNull();
+  await userEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+  await tablesReady();
+  expect(screen.queryByText(/^Connected failure: /)).toBeNull();
 });
 
 test('a running Thread takes a budget in AI credits and quota percent, shows what is spent, and can drop it', async () => {
   vi.spyOn(api, 'taskUsageMetrics').mockResolvedValue(metrics);
   const settings = vi.spyOn(api, 'settings').mockResolvedValue(session);
   const view = draw({ ...session, state: 'working' } as SessionDetail);
-  await openUsage();
-  // Without a budget: one line and Set a budget, which opens the form; a saved budget closes it again.
-  expect(await screen.findByText(/^No limit\./)).toBeTruthy();
+  // Without a budget: one line and Set a budget, which opens the form at its first field; a saved budget closes it again.
+  expect(await screen.findByText('No limit')).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Set budget' })).toBeNull();
   await userEvent.click(screen.getByRole('button', { name: 'Set a budget' }));
+  expect(document.activeElement).toBe(screen.getByLabelText(/Stop after/));
   const setBudget = screen.getByRole('button', { name: 'Set budget' }) as HTMLButtonElement;
   expect(setBudget.disabled).toBe(true);
   await userEvent.type(screen.getByLabelText(/Stop after/), '2.5');
@@ -436,6 +375,7 @@ test('a running Thread takes a budget in AI credits and quota percent, shows wha
   await userEvent.click(setBudget);
   expect(settings).toHaveBeenCalledWith('task-1', { budget: { credits: 2.5, quota_percent: 80 } });
   await waitFor(() => expect(screen.queryByRole('button', { name: 'Set budget' })).toBeNull());
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Set a budget' }));
 
   // At the limit a running turn wraps up first, then its handoff ends the conversation.
   view.select({

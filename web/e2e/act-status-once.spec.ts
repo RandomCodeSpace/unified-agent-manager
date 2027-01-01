@@ -11,6 +11,8 @@ import {
   threadState,
   type Project,
   rowName,
+  liveLine,
+  request,
 } from './harness';
 
 const row = (page: Page, project: Project, title: string) =>
@@ -18,10 +20,8 @@ const row = (page: Page, project: Project, title: string) =>
     .getByRole('list', { name: 'Unsettled threads' })
     .getByRole('button', { name: rowName({ project: project.name }) })
     .filter({ hasText: title });
-/** The running turn's live line: a turn that waits on the owner has none. */
-const liveLine = (page: Page) => page.getByRole('main').locator('[data-live-line]');
 
-test('a permission card: the header keeps its Needs permission pill, no live line repeats the wait, and Finished returns once answered', async ({
+test('a permission: the header keeps its Needs permission pill, no live line repeats the wait, and Finished returns once answered', async ({
   page,
   project,
   model,
@@ -34,15 +34,18 @@ test('a permission card: the header keeps its Needs permission pill, no live lin
     )
     .title('needs a permission', 'Waiting thread');
   await startThread(page, project, 'needs a permission');
-  // The header is still named for the state; the card's title says what is asked.
+  // The header is still named for the state; the head of the message field says what is asked.
   await expect(threadState(page, 'Needs permission')).toBeVisible();
-  const card = conversation(page).getByRole('group', { name: 'Run shell command' });
-  await expect(card.getByRole('heading', { name: 'Run shell command' })).toBeVisible();
-  await expect(row(page, project, 'Waiting thread').getByText('Needs permission')).toBeVisible();
-  // The header keeps its pill; the card does not repeat it, and the turn has no live line while it waits.
+  const card = request(page, 'Run a shell command');
+  await expect(card.getByText('Run a shell command')).toBeVisible();
+  await expect(row(page, project, 'Waiting thread')).toHaveAccessibleName(
+    / Needs permission, Allow, printf hi > hi\.txt, /,
+  );
+  // The header keeps its pill; the form does not repeat it.
   await expect(threadState(page, 'Needs permission').getByText('Needs permission')).toHaveCount(1);
   await expect(card.getByText('Needs permission')).toHaveCount(0);
-  await expect(liveLine(page)).toHaveCount(0);
+  // The line over the field is the head of the request.
+  await expect(liveLine(page)).toHaveText(/^Permission/);
   await expect(page.getByRole('main').getByText('Waiting on you')).toHaveCount(0);
   await expect(page.getByRole('main').getByText('Needs permission', { exact: true })).toHaveCount(1);
   await expect(page.getByRole('main').getByText('approve bash')).toHaveCount(0);
@@ -72,12 +75,12 @@ test('a question in the composer: the header keeps its Needs answer pill, the co
     .title('ask the colour', 'Asking thread');
   await startThread(page, project, 'ask the colour');
   await expect(threadState(page, 'Needs answer')).toBeVisible();
-  await expect(page.getByRole('group', { name: 'Which colour?' })).toBeVisible();
-  await expect(row(page, project, 'Asking thread').getByText('Needs answer')).toBeVisible();
-  // The header keeps its pill: the question can scroll out of view with the conversation. The composer's card has no chip.
+  await expect(page.getByRole('radiogroup', { name: 'Which colour?' })).toBeVisible();
+  await expect(row(page, project, 'Asking thread')).toHaveAccessibleName(/ Needs answer, Which colour\?, /);
+  // The header keeps its pill: the question can scroll out of view with the conversation. The form has no chip.
   await expect(threadState(page, 'Needs answer').getByText('Needs answer')).toHaveCount(1);
   await expect(page.getByRole('main').getByText('Needs answer', { exact: true })).toHaveCount(1);
-  await expect(liveLine(page)).toHaveCount(0);
+  await expect(liveLine(page)).toHaveText(/^Question/);
   await expect(page.getByRole('main').getByText('Waiting on you')).toHaveCount(0);
 
   await page.getByRole('radio', { name: 'Blue' }).click();

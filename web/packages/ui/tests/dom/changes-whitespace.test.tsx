@@ -1,8 +1,9 @@
 // "Hide whitespace changes" in Changes: what stays on screen, and that no revert undoes a change it hides.
-import { act, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { api, type ChangeFile, type FileDiff } from '../../src/api';
-import { openChanges, openMenu, openTask, type User } from './render';
+import { screen, waitFor } from '@testing-library/react';
+import { afterEach, expect, test } from 'vitest';
+import type { ChangeFile, FileDiff } from '../../src/api';
+import { bar, changed, changedFile, codeOf, linesOf, listing, renderChanges } from './changesSheet';
+import { openMenu, type User } from './render';
 
 const context = (from: number, to: number) =>
   Array.from({ length: to - from + 1 }, (_, i) => ` line ${from + i}`).join('\n');
@@ -28,284 +29,246 @@ const diffs: Record<string, FileDiff> = {
     patch: '--- a/src/zed.ts\n+++ b/src/zed.ts\n@@ -1 +1 @@\n-a\n+b\n',
   },
 };
-const files: ChangeFile[] = Object.values(diffs).map(({ path, additions, deletions }) => ({
-  path,
-  additions,
-  deletions,
-  status: 'modified',
-  digest: '1',
-  ...(path === 'src/tabs.ts' ? { only_whitespace: true } : {}),
-}));
+const files: ChangeFile[] = Object.values(diffs).map(({ path, additions, deletions }) =>
+  changed(path, { additions, deletions, undoable: true, ...(path === 'src/tabs.ts' ? { only_whitespace: true } : {}) }),
+);
+const HIDE = 'uam.changes.hideWhitespace';
 
-beforeEach(() => {
-  vi.spyOn(api, 'changes').mockResolvedValue({ scope: 'task', label: '', supported: true, files });
-  vi.spyOn(api, 'changeFile').mockImplementation((_id, _scope, path) => Promise.resolve(diffs[path]));
-});
-afterEach(() => {
-  vi.restoreAllMocks();
-  localStorage.clear();
-});
+afterEach(() => localStorage.clear());
 
-type Sheet = ReturnType<typeof within>;
-async function changes() {
-  const { user } = await openTask('t1');
-  await openChanges(user);
-  return { user, sheet: within(await screen.findByRole('dialog', { name: 'Changes' })) };
+function changes() {
+  const page = renderChanges(files, diffs);
+  const { client, again } = page;
+  return {
+    ...page,
+    revert: client.revertChange,
+    /** The agent changes src/zed.ts, or takes its changes back (no patch). */
+    become(digest: string, patch?: string) {
+      if (patch) client.changeFile.mockResolvedValue({ ...diffs['src/zed.ts'], patch: `--- a/z\n+++ b/z\n${patch}` });
+      const now = files.flatMap((f) => (f.path !== 'src/zed.ts' ? [f] : patch ? [{ ...f, digest }] : []));
+      again({ changes: listing(now) });
+    },
+  };
 }
-/** A file's row in the list: its name begins with the file's own, and ends with its state and folder. */
-const row = (sheet: Sheet, path: string) => {
-  const [dir, name] = path.split('/');
-  return sheet.findByRole('button', { name: new RegExp(`^${name} .*, modified, in ${dir}`) });
-};
-const open = async (user: User, sheet: Sheet, path: string) => {
-  await user.click(await row(sheet, path));
-  const view = within(await sheet.findByRole('region', { name: path }));
-  await waitFor(() => expect(view.queryByLabelText('Loading the diff…')).toBeNull());
-  return view;
-};
-async function toggle(user: User, path: string) {
-  const menu = await openMenu(user, `Actions for ${path}`);
+const app = () => linesOf('src/app.ts');
+const zed = () => linesOf('src/zed.ts');
+async function toggle(user: User) {
+  const menu = await openMenu(user, 'More for Changes');
   await user.click(menu.getByRole('menuitemcheckbox', { name: 'Hide whitespace changes' }));
   await user.keyboard('{Escape}');
 }
-const lines = () => [...document.querySelectorAll('.diff .code-cell')].map((c) => c.textContent);
+const revertFile = async (user: User, path: string) => {
+  const menu = await openMenu(user, `Actions for ${path}`);
+  const item = menu.getByRole('menuitem', { name: /Revert file/ });
+  const off = item.getAttribute('aria-disabled') === 'true' ? item.closest('[role="menu"]')!.textContent : null;
+  await user.keyboard('{Escape}');
+  return off;
+};
+const comment = async (user: User, path: string, line: number) =>
+  user.click(await (await changedFile(path)).findByRole('button', { name: `Comment on line ${line}` }));
+const box = (line: number) => screen.getByRole<HTMLTextAreaElement>('textbox', { name: `Comment on line ${line}` });
 
 test('hidden, a whitespace change reads as unchanged; the counts stay, and a file with nothing else says so', async () => {
-  const { user, sheet } = await changes();
-  await open(user, sheet, 'src/app.ts');
-  expect(lines()).toContain('-  one');
-  expect(within(await row(sheet, 'src/tabs.ts')).queryByText(/Only whitespace/)).toBeNull();
-  await toggle(user, 'src/app.ts');
-  await waitFor(() => expect(lines()).not.toContain('-  one'));
-  expect(lines()).toEqual([' one', '-two', '+TWO', ' line 3', ' line 4', ' line 20', '-old', '+new', ' line 22']);
-  expect(sheet.getByText('Whitespace changes hidden')).toBeTruthy();
-  expect(sheet.getByText('15 lines, whitespace changes hidden')).toBeTruthy();
-  expect((await row(sheet, 'src/app.ts')).textContent).toContain('+4');
-  expect((await row(sheet, 'src/tabs.ts')).textContent).toContain('Only whitespace');
-  const tabs = await open(user, sheet, 'src/tabs.ts');
-  expect(await tabs.findByText('Only whitespace changed in src/tabs.ts.')).toBeTruthy();
-  expect(localStorage.getItem('uam.changes.hideWhitespace')).toBe('true');
+  const { user } = changes();
+  await waitFor(() => expect(app()).toContain('-  one'));
+  await toggle(user);
+  await waitFor(() => expect(app()).not.toContain('-  one'));
+  expect(app()).toEqual([' one', '-two', '+TWO', ' line 3', ' line 4', ' line 20', '-old', '+new', ' line 22']);
+  await bar(/^15 unchanged lines · whitespace changes hidden/);
+  expect((await changedFile('src/app.ts')).getByRole('img', { name: '4 added, 4 removed' })).toBeTruthy();
+  expect(await screen.findByText('Only whitespace changed in src/tabs.ts.')).toBeTruthy();
+  expect(localStorage.getItem(HIDE)).toBe('true');
 });
 
 test('hidden, only what shows whole can be reverted, and a comment goes to the real line', async () => {
-  localStorage.setItem('uam.changes.hideWhitespace', 'true');
-  const revert = vi.spyOn(api, 'revertChange').mockResolvedValue({ ok: true } as never);
-  const { user, sheet } = await changes();
-  const view = await open(user, sheet, 'src/app.ts');
-  const buttons = view.getAllByRole('button', { name: /^Revert/ });
+  localStorage.setItem(HIDE, 'true');
+  const { user, revert } = changes();
+  await waitFor(() => expect(app()).toContain('+TWO'));
+  const [mixed, clean] = (await changedFile('src/app.ts')).getAllByRole('button', { name: /^Revert/ });
   // The part with a hidden change says why it does not revert; a press on it does nothing.
-  expect(buttons.map((b) => b.getAttribute('aria-disabled'))).toEqual(['true', null]);
-  expect(buttons[0].getAttribute('aria-label')).toBe(
-    'Revert. This part has whitespace changes that are hidden. Show them to revert it.',
-  );
-  await user.click(buttons[0]);
+  expect([mixed, clean].map((b) => b.getAttribute('aria-disabled'))).toEqual(['true', null]);
+  await user.click(mixed);
+  expect(
+    (await screen.findAllByText('This part has whitespace changes that are hidden. Show them to revert it.')).length,
+  ).toBeGreaterThan(0);
   expect(revert).not.toHaveBeenCalled();
-  await user.click(buttons[1]);
-  expect(revert.mock.calls).toEqual([['t1', 'src/app.ts', `${CLEAN}\n`]]);
+  await user.click(clean);
+  expect(revert.mock.calls.map((call) => call[2])).toEqual([`${CLEAN}\n`]);
   // Nor does the whole file, which would take the hidden changes too.
-  let menu = await openMenu(user, 'Actions for src/app.ts');
-  expect(menu.getByRole('menuitem', { name: /Revert file/ }).getAttribute('aria-disabled')).toBe('true');
-  expect(menu.getByText('Whitespace changes are hidden. Show them to revert the file.')).toBeTruthy();
-  await user.keyboard('{Escape}');
-  await user.click(view.getByRole('button', { name: 'Comment on line 21' }));
-  await user.type(view.getByRole('textbox', { name: 'Comment on line 21' }), 'Why?');
-  await user.click(view.getByRole('button', { name: 'Add comment' }));
-  expect(sheet.getByText('app.ts:21')).toBeTruthy();
+  expect(await revertFile(user, 'src/app.ts')).toContain(
+    'Whitespace changes are hidden. Show them to revert the file.',
+  );
+  expect(await revertFile(user, 'src/tabs.ts')).toContain('Whitespace changes are hidden.');
   // A file that hides nothing reverts as ever.
-  await open(user, sheet, 'src/zed.ts');
-  menu = await openMenu(user, 'Actions for src/zed.ts');
-  expect(menu.getByRole('menuitem', { name: /Revert file/ }).getAttribute('aria-disabled')).not.toBe('true');
+  expect(await revertFile(user, 'src/zed.ts')).toBeNull();
+  await comment(user, 'src/app.ts', 21);
+  await user.type(box(21), 'Why?');
+  await user.click(screen.getByRole('button', { name: 'Add to the comments' }));
+  expect(JSON.parse(localStorage.getItem('uam.review.own')!).comments).toMatchObject([{ line: 21, code: 'new' }]);
 });
 
 test('shown again, each part reverts whole, and what is written of a comment stays', async () => {
-  localStorage.setItem('uam.changes.hideWhitespace', 'true');
-  const revert = vi.spyOn(api, 'revertChange').mockResolvedValue({ ok: true } as never);
-  const { user, sheet } = await changes();
-  const view = await open(user, sheet, 'src/app.ts');
-  await user.click(view.getByRole('button', { name: 'Comment on line 21' }));
-  await user.type(view.getByRole('textbox'), 'Half a thought');
-  await user.click(view.getByRole('button', { name: 'Comment on line 21' })); // the same line again
-  await toggle(user, 'src/app.ts');
-  await waitFor(() => expect(lines()).toContain('-  one'));
-  expect(view.getByRole<HTMLTextAreaElement>('textbox').value).toBe('Half a thought');
-  expect(document.querySelector('[data-draft]')).toBe(view.getByRole('textbox')); // an update still waits for it
-  await user.click(view.getAllByRole('button', { name: 'Revert' })[0]);
-  expect(revert.mock.calls).toEqual([['t1', 'src/app.ts', `${MIXED}\n`]]);
+  localStorage.setItem(HIDE, 'true');
+  const { user, revert } = changes();
+  await comment(user, 'src/app.ts', 21);
+  await user.type(box(21), 'Half a thought');
+  await comment(user, 'src/app.ts', 21); // the same line again
+  await toggle(user);
+  await waitFor(() => expect(app()).toContain('-  one'));
+  expect(box(21).value).toBe('Half a thought');
+  expect(document.querySelector('[data-draft=""]')!.contains(box(21))).toBe(true); // an update still waits for it
+  // The part that was hidden is there, with a Revert of its own.
+  await user.click((await bar(/^5 unch/)).getByRole('button', { name: 'Revert' }));
+  expect(revert.mock.calls.map((call) => call[2])).toEqual(['@@ -10,1 +10,1 @@\n-\tx\n+  x\n']);
 });
 
 test('hidden, a new version of the file that cannot be read keeps Revert file off', async () => {
-  localStorage.setItem('uam.changes.hideWhitespace', 'true');
-  const { user, sheet } = await changes();
-  await open(user, sheet, 'src/zed.ts');
-  const revertFile = async () => {
-    const menu = await openMenu(user, 'Actions for src/zed.ts');
-    const off = menu.getByRole('menuitem', { name: /Revert file/ }).getAttribute('aria-disabled') === 'true';
-    await user.keyboard('{Escape}');
-    return off;
-  };
-  expect(await revertFile()).toBe(false);
+  localStorage.setItem(HIDE, 'true');
+  const { user, client, again } = changes();
+  await waitFor(() => expect(zed()).toEqual(['-a', '+b']));
+  expect(await revertFile(user, 'src/zed.ts')).toBeNull();
   // The agent changes it again, and the read of its diff fails.
-  vi.mocked(api.changeFile).mockRejectedValue(new Error('git did not finish in time'));
-  vi.mocked(api.changes).mockResolvedValue({
-    scope: 'task',
-    label: '',
-    supported: true,
-    files: files.map((f) => (f.path === 'src/zed.ts' ? { ...f, digest: '2' } : f)),
-  });
-  await user.click(sheet.getByRole('button', { name: /^Refresh/ }));
-  expect(await sheet.findByText(/git did not finish in time/)).toBeTruthy();
-  expect(await revertFile()).toBe(true);
+  client.changeFile.mockRejectedValue(new Error('git did not finish in time'));
+  again({ changes: listing(files.map((f) => (f.path === 'src/zed.ts' ? { ...f, digest: '2' } : f))) });
+  expect(await screen.findByText(/git did not finish in time/)).toBeTruthy();
+  expect(zed()).toEqual(['-a', '+b']);
+  expect(await revertFile(user, 'src/zed.ts')).toContain('Whitespace changes are hidden.');
 });
 
 test('hidden, a diff is parsed once', async () => {
-  localStorage.setItem('uam.changes.hideWhitespace', 'true');
-  const { user, sheet } = await changes();
-  const parses = async (path: string) => {
-    let reads = 0;
-    const { patch, ...rest } = diffs[path];
-    vi.mocked(api.changeFile).mockResolvedValue({
-      ...rest,
-      get patch() {
-        reads++;
-        return patch;
-      },
-    });
-    await open(user, sheet, path);
-    await waitFor(() => expect(lines().length).toBeGreaterThan(0));
-    return reads;
+  localStorage.setItem(HIDE, 'true');
+  let reads = 0;
+  const { patch, ...rest } = diffs['src/zed.ts'];
+  const file = {
+    ...rest,
+    get patch() {
+      reads++;
+      return patch;
+    },
   };
+  const { user } = renderChanges(files.slice(2), { 'src/zed.ts': file });
+  await waitFor(() => expect(zed()).toEqual(['-a', '+b']));
+  await toggle(user);
+  await user.click(screen.getByRole('checkbox', { name: 'Viewed src/zed.ts' }));
   // One parse asks whether there is a patch, and takes it.
-  expect(await parses('src/zed.ts')).toBe(2);
+  expect(reads).toBe(2);
 });
 
 test('a comment on a hidden line keeps the whole diff on screen until it is sent or gone', async () => {
-  const { user, sheet } = await changes();
-  const view = await open(user, sheet, 'src/app.ts');
-  await user.click(view.getByRole('button', { name: 'Comment on line 10' }));
-  const box = () => view.getByRole<HTMLTextAreaElement>('textbox', { name: 'Comment on line 10' });
-  await user.type(box(), 'Keep the tab');
-  await toggle(user, 'src/app.ts');
-  await waitFor(() => expect(localStorage.getItem('uam.changes.hideWhitespace')).toBe('true'));
-  expect(box().value).toBe('Keep the tab');
-  expect(lines()).toContain('-\tx');
-  expect(sheet.queryByText('Whitespace changes hidden')).toBeNull();
+  const { user } = changes();
+  await comment(user, 'src/app.ts', 10);
+  await user.type(box(10), 'Keep the tab');
+  await toggle(user);
+  await waitFor(() => expect(localStorage.getItem(HIDE)).toBe('true'));
+  expect(box(10).value).toBe('Keep the tab');
+  expect(app()).toContain('-\tx');
   // All that a revert takes is on screen.
-  const menu = await openMenu(user, 'Actions for src/app.ts');
-  expect(menu.getByRole('menuitem', { name: /Revert file/ }).getAttribute('aria-disabled')).not.toBe('true');
-  await user.keyboard('{Escape}');
+  expect(await revertFile(user, 'src/app.ts')).toBeNull();
   // Written to its end it waits for the others, still under its line.
-  await user.click(view.getByRole('button', { name: 'Add comment' }));
-  expect(view.getByText('Keep the tab')).toBeTruthy();
-  expect(lines()).toContain('-\tx');
-  await user.click(view.getByRole('button', { name: 'Remove' }));
-  await waitFor(() => expect(lines()).not.toContain('-\tx'));
-  expect(sheet.getByText('Whitespace changes hidden')).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: 'Add to the comments' }));
+  expect(screen.getByText('Keep the tab')).toBeTruthy();
+  expect(app()).toContain('-\tx');
+  await user.click(screen.getByRole('button', { name: 'Remove the comment' }));
+  await waitFor(() => expect(app()).not.toContain('-\tx'));
+  await bar(/whitespace changes hidden/);
 });
 
-/** The agent changes src/zed.ts, or takes its changes back (no patch). */
-async function become(digest: string, patch?: string) {
-  vi.mocked(api.changeFile).mockImplementation((_id, _scope, path) =>
-    Promise.resolve(path === 'src/zed.ts' ? { ...diffs[path], patch: `--- a/z\n+++ b/z\n${patch}` } : diffs[path]),
-  );
-  const now = files.flatMap((f) => (f.path !== 'src/zed.ts' ? [f] : patch ? [{ ...f, digest }] : []));
-  vi.mocked(api.changes).mockResolvedValue({ scope: 'task', label: '', supported: true, files: now });
-  act(() => void document.dispatchEvent(new Event('visibilitychange')));
-}
-
 test('each line keeps the comment that is written for it, and the list says which files have one', async () => {
-  const { user, sheet } = await changes();
-  const text = (line: number) => sheet.getByRole<HTMLTextAreaElement>('textbox', { name: `Comment on line ${line}` });
-  const unfinished = async (path: string) => (await row(sheet, path)).textContent!.includes('Unfinished comment');
-  let view = await open(user, sheet, 'src/zed.ts');
-  await user.click(view.getByRole('button', { name: 'Comment on line 1' }));
-  expect(await unfinished('src/zed.ts')).toBe(false);
+  const { user } = changes();
+  const noted = async () => {
+    await user.click(screen.getByRole('button', { name: '3 files' }));
+    const names = screen.queryAllByRole('button', { name: /^(app|tabs|zed)\.ts$/ }).map((b) => b.textContent);
+    await user.click(screen.getByRole('button', { name: '3 files' }));
+    return names;
+  };
+  await comment(user, 'src/zed.ts', 1);
   await user.keyboard('For b');
-  expect(await unfinished('src/zed.ts')).toBe(true);
-  view = await open(user, sheet, 'src/app.ts');
-  await user.click(view.getByRole('button', { name: 'Comment on line 2' }));
+  expect(await noted()).toEqual(['zed.ts']);
+  await comment(user, 'src/app.ts', 2);
   await user.keyboard('For TWO');
-  await user.click(view.getByRole('button', { name: 'Comment on line 3' }));
+  await comment(user, 'src/app.ts', 3);
   // Nothing is written there, so the next line takes its place.
-  await user.click(view.getByRole('button', { name: 'Comment on line 4' }));
-  expect(view.getAllByRole('textbox').map((box) => box.getAttribute('aria-label'))).toEqual([
-    'Comment on line 2',
-    'Comment on line 4',
+  await comment(user, 'src/app.ts', 4);
+  const boxes = () =>
+    screen.getAllByRole<HTMLTextAreaElement>('textbox').map((b) => [b.getAttribute('aria-label'), b.value]);
+  expect(boxes()).toEqual([
+    ['Comment on line 2', 'For TWO'],
+    ['Comment on line 4', ''],
+    ['Comment on line 1', 'For b'],
   ]);
-  expect(document.activeElement).toBe(text(4));
-  expect(text(2).value).toBe('For TWO');
-  await open(user, sheet, 'src/zed.ts');
-  expect(text(1).value).toBe('For b');
-  expect(document.activeElement).not.toBe(text(1));
-  await user.click(sheet.getByRole('button', { name: 'Add comment' }));
-  expect(await unfinished('src/zed.ts')).toBe(false);
-  expect(await unfinished('src/app.ts')).toBe(true);
-  await open(user, sheet, 'src/app.ts');
-  await user.clear(text(2));
-  expect(await unfinished('src/app.ts')).toBe(false);
+  expect(document.activeElement).toBe(box(4));
+  await user.click((await changedFile('src/zed.ts')).getByRole('button', { name: 'Add to the comments' }));
+  expect(await noted()).toEqual(['zed.ts', 'app.ts']);
+  await user.clear(box(2));
   await user.keyboard('{Escape}');
-  expect(sheet.queryByRole('textbox', { name: 'Comment on line 2' })).toBeNull();
+  expect(screen.queryByRole('textbox', { name: 'Comment on line 2' })).toBeNull();
 });
 
 test('a comment goes with its line as lines come above it, and is saved there', async () => {
-  const { user, sheet } = await changes();
-  const view = await open(user, sheet, 'src/zed.ts');
-  await become('2', '@@ -9,2 +9,3 @@\n first()\n+added()\n last()\n');
-  await waitFor(() => expect(lines()).toContain('+added()'));
-  await user.click(view.getByRole('button', { name: 'Comment on line 9' }));
+  const { user, become } = changes();
+  become('2', '@@ -9,2 +9,3 @@\n first()\n+added()\n last()\n');
+  await waitFor(() => expect(zed()).toContain('+added()'));
+  await comment(user, 'src/zed.ts', 9);
   await user.keyboard('The first?');
-  await user.click(view.getByRole('button', { name: 'Add comment' }));
-  await user.click(view.getByRole('button', { name: 'Comment on line 10' }));
+  await user.click(screen.getByRole('button', { name: 'Add to the comments' }));
+  await comment(user, 'src/zed.ts', 10);
   await user.keyboard('Why');
-  await become('3', '@@ -9,2 +9,5 @@\n+one\n+two\n first()\n+added()\n last()\n');
-  const box = await view.findByRole<HTMLTextAreaElement>('textbox', { name: 'Comment on line 12' });
-  expect(document.activeElement).toBe(box);
+  become('3', '@@ -9,2 +9,5 @@\n+one\n+two\n first()\n+added()\n last()\n');
+  const moved = await screen.findByRole<HTMLTextAreaElement>('textbox', { name: 'Comment on line 12' });
+  expect(document.activeElement).toBe(moved);
   await user.keyboard(' here?');
-  expect(box.value).toBe('Why here?');
-  const at = (el: Element) => el.closest('tr')!.previousElementSibling!.querySelector('.code-cell')!.textContent;
-  expect(at(box)).toBe('+added()');
-  expect(at(view.getByText('The first?'))).toBe(' first()');
+  expect(moved.value).toBe('Why here?');
+  const at = (el: Element) => {
+    let piece = el.closest('.nd-listing-place')!.previousElementSibling!;
+    while (!piece.querySelector('.nd-listing-line')) piece = piece.previousElementSibling!;
+    return codeOf([...piece.querySelectorAll('.nd-listing-line')].at(-1)!);
+  };
+  expect(at(moved)).toBe('+added()');
+  expect(at(screen.getByText('The first?'))).toBe(' first()');
   // The box is there already.
-  await user.click(view.getByRole('button', { name: 'Comment on line 12' }));
-  expect(view.getAllByRole('textbox')).toEqual([box]);
-  await user.click(view.getByRole('button', { name: 'Add comment' }));
-  expect(JSON.parse(localStorage.getItem('uam.review.t1')!).comments[1]).toMatchObject({ line: 12, code: 'added()' });
+  await comment(user, 'src/zed.ts', 12);
+  expect(screen.getAllByRole('textbox')).toEqual([moved]);
+  await user.click(screen.getByRole('button', { name: 'Add to the comments' }));
+  expect(JSON.parse(localStorage.getItem('uam.review.own')!).comments[1]).toMatchObject({ line: 12, code: 'added()' });
   // Now two lines have that text: nothing says which one it was.
-  await user.click(view.getByRole('button', { name: 'Comment on line 13' }));
+  await comment(user, 'src/zed.ts', 13);
   await user.keyboard('And this?');
-  await become('4', '@@ -9,2 +9,3 @@\n last()\n last()\n+more()\n');
-  const alone = within(await view.findByRole('region', { name: 'Unfinished comment' }));
-  expect(alone.getByRole<HTMLTextAreaElement>('textbox').value).toBe('And this?');
-  expect(view.getAllByRole('textbox')).toHaveLength(1);
+  become('4', '@@ -9,2 +9,3 @@\n last()\n last()\n+more()\n');
+  await waitFor(() => expect(zed()).toContain('+more()'));
+  expect(screen.getByText(/^Line 13: it changed, or it is not in the changes any more\.$/)).toBeTruthy();
+  expect(screen.getByRole<HTMLTextAreaElement>('textbox').value).toBe('And this?');
 });
 
 test('a comment outlives new versions of its file: the box keeps the reader in it, and stands by itself once its line is gone', async () => {
-  const { user, sheet } = await changes();
-  const view = await open(user, sheet, 'src/zed.ts');
-  await user.click(view.getByRole('button', { name: 'Comment on line 1' }));
+  const { user, become } = changes();
+  await comment(user, 'src/zed.ts', 1);
   await user.keyboard('Why b');
   await user.keyboard('{ArrowLeft}');
   // The line moves to another row of the diff.
-  await become('2', '@@ -1,2 +1,1 @@\n-0\n-a\n+b\n');
-  await waitFor(() => expect(lines()).toContain('-0'));
-  expect(document.activeElement).toBe(view.getByRole('textbox', { name: 'Comment on line 1' }));
+  become('2', '@@ -1,2 +1,1 @@\n-0\n-a\n+b\n');
+  await waitFor(() => expect(zed()).toContain('-0'));
+  expect(document.activeElement).toBe(box(1));
   await user.keyboard('not ');
-  expect((document.activeElement as HTMLTextAreaElement).value).toBe('Why not b');
+  expect(box(1).value).toBe('Why not b');
 
-  await become('3', '@@ -7 +7 @@\n-x\n+y\n');
-  const alone = within(await view.findByRole('region', { name: 'Unfinished comment' }));
-  expect(
-    alone.getByText('Line 1 of src/zed.ts changed or is not in the diff any more. Your comment stays here.'),
-  ).toBeTruthy();
-  expect(document.activeElement).toBe(alone.getByRole('textbox'));
-  // Beside the diff that scrolls: the reader can be far down in it.
-  expect(alone.getByRole('textbox').closest('[data-diff-scroller]')).toBeNull();
+  become('3', '@@ -7 +7 @@\n-x\n+y\n');
+  expect((await screen.findByText(/it changed, or it is not in the changes any more\./)).textContent).toMatch(
+    /^Line 1:/,
+  );
+  expect(document.activeElement).toBe(screen.getByRole('textbox'));
+  // It stands at the head of its file, before the lines.
+  const first = document.querySelector('[data-nd-file$="src/zed.ts"] .nd-listing-line')!;
+  expect(screen.getByRole('textbox').compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   await user.keyboard('{End}?');
-  await become('4');
-  await sheet.findByText(/^Line 1 of src\/zed\.ts has no changes any more\./);
-  const left = within(sheet.getByRole('region', { name: 'Unfinished comment' }));
+  become('4');
+  const left = await changedFile('src/zed.ts');
+  expect(await left.findByText('It has no changes any more.')).toBeTruthy();
+  expect(left.getByText(/it is not in the changes any more\./).textContent).toMatch(/^Line 1:/);
   expect(left.getByRole<HTMLTextAreaElement>('textbox').value).toBe('Why not b?');
-  await user.click(left.getByRole('button', { name: 'Add comment' }));
-  expect(sheet.queryByRole('region', { name: 'Unfinished comment' })).toBeNull();
-  expect(sheet.getByText('zed.ts:1')).toBeTruthy();
-  expect(sheet.getByTitle('Why not b?')).toBeTruthy();
+  // It can go out with the others, or away.
+  await user.click(left.getByRole('button', { name: 'Add to the comments' }));
+  expect(screen.getByText('Why not b?')).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Send 1 comment' })).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: 'Remove the comment' }));
+  await waitFor(() => expect(screen.queryByRole('group', { name: 'src/zed.ts' })).toBeNull());
 });

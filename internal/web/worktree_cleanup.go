@@ -93,7 +93,8 @@ type worktreeState struct {
 // one whose commits would go with it (commitsAtRisk); branch is "" for a
 // worktree of no Thread. Without force git refuses one with changed or
 // untracked files, and this one with ignored files to keep, those not in
-// prepared.
+// prepared. The caller holds the worktree (beginWrite), from before its last look
+// at the files.
 func removeWorktree(ctx context.Context, path, branch string, force bool, prepared map[store.WebPreparedFile]bool) error {
 	git, err := lookGit()
 	if err != nil {
@@ -112,9 +113,9 @@ func removeWorktree(ctx context.Context, path, branch string, force bool, prepar
 	args := []string{"worktree", "remove"}
 	if force {
 		args = append(args, "--force")
-	} else if n, err := ignoredToKeep(ctx, git, path, prepared); err != nil {
+	} else if ignored, err := ignoredToKeep(ctx, git, path, prepared); err != nil {
 		return err
-	} else if n > 0 {
+	} else if n := len(ignored); n > 0 {
 		return newError(http.StatusConflict, "%d ignored %s would be lost", n, feature.Plural(n, "file or folder", "files or folders"))
 	}
 	if _, err := runGitWrite(ctx, strings.TrimSpace(string(common)), nil, append(args, path)...); err != nil {
@@ -398,7 +399,12 @@ func (m *Manager) kickForkWorktreesRemoveLocked(forks []store.WebFork) {
 			if inUse {
 				return
 			}
-			if err := removeWorktree(m.ctx, path, branch, false, prepared); err != nil {
+			end, err := m.beginWrite(path)
+			if err == nil {
+				defer end()
+				err = removeWorktree(m.ctx, path, branch, false, prepared)
+			}
+			if err != nil {
 				log.Info("branch request worktree kept", "path", path, "error", err)
 				return
 			}
@@ -445,9 +451,12 @@ func commitsSince(ctx context.Context, dir, start, branch string) string {
 // conversation of its Thread is closed first, and its next use recreates
 // the worktree from the branch.
 func (m *Manager) RemoveWorktree(ctx context.Context, path string, force bool) error {
-	if !slices.Contains(m.allWorktreeDirs(ctx), path) {
+	listed := m.allWorktreeDirs(ctx)
+	at := slices.Index(listed, path)
+	if at < 0 {
 		return newError(http.StatusNotFound, "worktree not found")
 	}
+	path = listed[at]
 	real := resolvedPath(path)
 	m.mu.Lock()
 	users := slices.Clone(m.worktreeThreadsLocked()[path])
@@ -492,6 +501,11 @@ func (m *Manager) RemoveWorktree(ctx context.Context, path string, force bool) e
 			m.closeConversation(conv)
 		}
 	}
+	end, err := m.beginWrite(path)
+	if err != nil {
+		return err
+	}
+	defer end()
 	// Before the files, also with force: the owner's word on those does not
 	// cover commits that are on no branch.
 	if err := commitsAtRisk(ctx, path, branch); err != nil {
@@ -499,9 +513,16 @@ func (m *Manager) RemoveWorktree(ctx context.Context, path string, force bool) e
 	}
 	var common, left string
 	if !force {
-		if _, uncommitted, _ := worktreePending(ctx, path, prepared); uncommitted > 0 {
-			return &Error{Status: http.StatusConflict, Code: codeWorktreeUnsaved, Refs: []string{strconv.Itoa(uncommitted)},
-				Message: strconv.Itoa(uncommitted) + " " + feature.Plural(uncommitted, "file is", "files are") + " not committed and would be lost."}
+		if _, uncommitted, _ := worktreePending(ctx, path, prepared); uncommitted.Total > 0 || uncommitted.Incomplete {
+			n := strconv.Itoa(uncommitted.Total)
+			message := n + " " + feature.Plural(uncommitted.Total, "file is", "files are") + " not committed and would be lost."
+			switch {
+			case uncommitted.Total == 0:
+				message = "UAM could not read what is not committed in this worktree. All of its files would be lost."
+			case uncommitted.Incomplete:
+				message = "At least " + message + " UAM could not read all of them."
+			}
+			return &Error{Status: http.StatusConflict, Code: codeWorktreeUnsaved, Refs: []string{n}, Uncommitted: uncommitted, Message: message}
 		}
 		// A worktree no Thread has leaves a branch nothing will use again.
 		if len(users) == 0 {

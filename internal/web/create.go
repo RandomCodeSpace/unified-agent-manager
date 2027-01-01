@@ -520,6 +520,9 @@ func (m *Manager) register(s *webSession, conv agentapi.Conversation, rec store.
 		s.persisted.place = *rec.Web.Place
 	}
 	m.sessions[s.id] = s
+	if parent := m.sessions[s.origin.spawnedBy]; parent != nil {
+		s.ownerAt = parent.ownerAt // an agent started it, not the owner
+	}
 	m.lineUsed = m.lineUsed || s.limit.startAfter != nil
 	m.joinWorktreeLocked(s)
 	if s.history.recordOnly {

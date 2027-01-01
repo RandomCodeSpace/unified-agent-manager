@@ -98,6 +98,8 @@ export interface Model {
   efforts: string[];
   /** Efforts the account cannot select now, each with the provider's reason (a Fusion level the plan lacks). */
   unavailable_efforts?: { effort: string; reason?: string }[];
+  /** The effort of a Thread that names none; absent when the provider does not say. */
+  default_effort?: string;
   context_sizes: { id: string; tokens: number }[];
   media?: Media;
   /** The provider's relative cost of the model; absent when it reports none. */
@@ -373,6 +375,8 @@ export interface FileEntry {
   type: 'file' | 'directory';
   /** Tree listings only: a file's git status as Changes names it (`modified`, `untracked`, `deleted`, ...), or `changed` for a folder holding changed files. */
   status?: string;
+  /** Tree listings only: a file's bytes; absent from older services and for an empty file. */
+  size?: number;
 }
 
 export interface FileList {
@@ -525,6 +529,7 @@ export interface OutputStyle {
 
 /** The name a Thread or Project picks for the provider's own style; absent (or '') inherits instead. */
 export const PROVIDER_STYLE = 'Copilot';
+export const PROVIDER_LABEL = "Copilot's own";
 
 /** One busy Thread that holds back a service restart until idle, or that a forced restart stops. */
 export interface BusyThread {
@@ -580,6 +585,8 @@ export interface Meta {
   disk?: DiskInfo;
   /** When the service started: a change means it restarted. Absent from older servers. */
   started?: string;
+  /** How far the clock of the service is ahead of UTC, in minutes: routines run by it. */
+  utc_offset: number;
 }
 
 /** One worktree folder uam made and the Thread it was made for, while one still has it. */
@@ -595,6 +602,8 @@ export interface WorktreeEntry {
   size_partial?: boolean;
   /** Changed files, untracked ones included, that removing it loses; commits on no remote. */
   uncommitted: number;
+  /** The service could not read all of those files: there are at least `uncommitted`. */
+  incomplete?: boolean;
   unpushed: number;
   /** `remove` while Remove would be refused whatever is confirmed: its Thread is working, it is off its Thread's branch, git has it locked, or it is no longer a git worktree. */
   unavailable?: Unavailable[];
@@ -1005,6 +1014,8 @@ export interface GitLabHostSetting {
   auth_source?: GitLabAuthSource;
   token_present: boolean;
   token_error?: string;
+  /** When its sign-in was saved last; absent for one from an older version. */
+  changed_at?: string;
 }
 /** `token` omitted or `''` keeps the saved one; `clear_token` drops it. A host left out of the list loses its token. */
 export interface GitLabHostPatch {
@@ -1035,8 +1046,6 @@ export interface Settings {
   custom_models?: CustomModel[];
   /** What a new Task starts with, shared by every browser; omitted until set, and the provider's own defaults apply then. */
   task_defaults?: TaskDefaults;
-  /** Whether a Task's header offers a shell in its Project folder; off by default. Turning it off ends every open shell. */
-  terminal: boolean;
   /** `false` when replies to send next are not offered after a turn; absent while they are (the default). */
   suggest_replies?: boolean;
   /** `false` when Threads are not marked as ready to settle; absent while they are (the default). */
@@ -1067,18 +1076,12 @@ export interface Settings {
   auto_mode_recovery?: boolean;
   /** Whose turns, interrupted by the last service stop, UAM asks the agents to continue; absent for those of Threads in Allow all, the default. PATCH takes `'allow_all'` for it. */
   resume_turns?: 'never' | 'allow_all' | 'always';
-  /** Whether the owner can give a command a password or a token the agent does not see (`Interaction.secret`); absent while off, the default. It changes for conversations opened or reopened afterwards. */
-  secret_input?: boolean;
   /** Whether agents can use the browser on the owner's computer (`uam_browser`); absent while off, the default. It changes for conversations opened or reopened afterwards; turning it off disconnects at once. */
   my_browser?: boolean;
-  /** Whether agents can use the Chrome that UAM runs on the server (`uam_browser` too); absent while off, the default. It changes for conversations opened or reopened afterwards; turning it off closes it at once. */
-  server_browser?: boolean;
   /** Whether that Chrome starts without its sandbox, for a server on which it cannot make one; absent while off, the default. A change ends a Chrome that runs. */
   server_browser_no_sandbox?: boolean;
   /** Whether agents can run PowerShell commands on the owner's Windows computer (`uam_powershell`); absent while off, the default. It changes for conversations opened or reopened afterwards; turning it off ends the commands at once. */
   my_computer?: boolean;
-  /** Whether the composer holds a message with a token of a known form (`lib/tokens.ts`) until the owner takes it out or sends it anyway; absent while off, the default. Only the browser reads the text. */
-  token_warning?: boolean;
   /** Whether a Thread's failed pipeline (GitHub Actions through gh, GitLab through the GitLab monitor) is sent back to it as a uam turn, at most twice before the owner's next message; absent while off, the default. */
   ci_fix_loop?: boolean;
   /** Whether new comments of unresolved review threads on a Thread's open pull or merge request are sent back to it as a uam turn, each comment once; absent while off, the default. */
@@ -1103,12 +1106,6 @@ export interface Settings {
   backups?: boolean;
   /** Whether Threads can message each other with `uam_send`; absent while off, the default. A Thread gets the tool when its conversation next opens. */
   thread_messages?: boolean;
-  /** Whether UAM sends a very small message shortly before the prompt cache of a Thread that waits for its subagents expires; absent while off, the default. */
-  keep_cache?: boolean;
-  /** Whether child Threads' end notes include outcome, failed or unverified checks, commits ahead, and a read-only merge check; absent while off, the default. */
-  handoff_evidence?: boolean;
-  /** Whether each Thread's sidebar row shows the brands of the models it used (`usage.models`); absent while off, the default. */
-  provider_icons?: boolean;
   /** Whether a Thread can be put in Autopilot (`autopilot-setting-v1`); absent while off, the default. A routine's own Autopilot choice does not depend on it. */
   autopilot?: boolean;
   /** An unbudgeted Allow all Thread starts the Threads it asks for without a confirmation. */

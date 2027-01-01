@@ -10,15 +10,26 @@ const MODEL = `${MOCK_MODEL.name}/${MOCK_MODEL.modelId}`;
 
 /** Settings of earlier releases that this version removed on purpose: only these may go. */
 const REMOVED = [
+  'handoff_evidence',
+  'keep_cache',
   'openspec_enabled',
+  'provider_icons',
   'sdd_openspec_first_existing',
   'sdd_openspec_first_new',
   'sdd_speckit_first_existing',
   'sdd_speckit_first_new',
+  'secret_input',
+  'server_browser',
   'spec_auto_run',
   'spec_tools',
   'speckit_enabled',
+  'terminal',
+  'token_warning',
 ];
+
+/** The settings that a move to this version leaves. */
+const left = (settings: object) =>
+  Object.fromEntries(Object.entries(settings).filter(([name]) => !REMOVED.includes(name)));
 
 type Api = <T = unknown>(method: string, route: string, body?: unknown) => Promise<T>;
 type Thread = Record<string, unknown> & { id: string; name: string; state: string };
@@ -240,10 +251,7 @@ for (const old of older.length ? older : ['an older release']) {
       let after!: Awaited<ReturnType<typeof kept>>;
       await service(binary(), root, async (api) => {
         // This version may add settings; none of the older ones may change or go, but for those it removed.
-        const settings = Object.fromEntries(
-          Object.entries(before.settings).filter(([name]) => !REMOVED.includes(name)),
-        );
-        expect(await kept(api)).toMatchObject({ ...before, settings });
+        expect(await kept(api)).toMatchObject({ ...before, settings: left(before.settings) });
         await turn(api, 'prompt three', { id: first });
         await turn(api, 'prompt four', { project_id: project.id });
         await api('PATCH', '/api/settings', { thread_limit: 3, resume_turns: 'always', ship: true });
@@ -260,7 +268,7 @@ for (const old of older.length ? older : ['an older release']) {
       else
         await service(old, root, async (api) => {
           const back = await kept(api);
-          expect(back.settings).toMatchObject(before.settings);
+          expect(back.settings).toMatchObject(left(before.settings));
           expect({ ...back, settings: 0, routines: 0 }).toEqual({ ...after, settings: 0, routines: 0 });
           // This version may have added fields to a routine; what the older one says of it is the same.
           expect(after.routines).toMatchObject(back.routines);

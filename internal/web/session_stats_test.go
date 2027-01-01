@@ -162,7 +162,6 @@ func TestSessionStatsAddsUAMsOwnCounts(t *testing.T) {
 		"config.uam_version":      "test",
 		"config.threads":          "0",
 		"config.suggest_replies":  "on",
-		"config.hidden_input":     "off",
 		"config.ci_fix_loop":      "off",
 		"config.merge_when_green": "off",
 		"config.review_feedback":  "off",
@@ -170,7 +169,6 @@ func TestSessionStatsAddsUAMsOwnCounts(t *testing.T) {
 		"config.ship_review":      "off",
 		"config.routine_events":   "off",
 		"config.open_issues":      "off",
-		"config.handoff_evidence": "off",
 		"uam.routines":            "0",
 	})
 }

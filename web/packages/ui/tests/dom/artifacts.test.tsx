@@ -1,13 +1,13 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { useRef } from 'react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import type { Artifact } from '../../src/api';
-import { ArtifactCard, ArtifactsPanel } from '../../src/components/Artifacts';
-import { PublishedHead } from '../../src/components/PublishedHead';
-import { PanelWidth } from '../../src/components/ui/side-panel';
+import type { Artifact, SessionDetail } from '../../src/api';
+import { ArtifactCard } from '../../src/components/Artifacts';
+import { FileIndex } from '../../src/components/panel/FileIndex';
+import { PublishedBar } from '../../src/components/PublishedBar';
 import { LinksSection } from '../../src/components/workColumn/links';
 import { ArtifactsRevisionContext, PreviewContext, type PreviewTarget } from '../../src/lib/previewContext';
+import { checked } from './render';
 
 const version = (n: number, call: string) => ({
   version: n,
@@ -93,7 +93,7 @@ test('the page is a still picture that exists only near the reader', async () =>
   expect(frame.getAttribute('src')).toBe('/api/sessions/task/artifacts/0123456789abcdef/v/2/');
   expect(frame.getAttribute('sandbox')).toBe('allow-scripts');
   expect(frame.getAttribute('referrerpolicy')).toBe('no-referrer');
-  expect(frame.getAttribute('name')).toBe('uam-inline light');
+  expect(frame.getAttribute('name')).toBe('uam-inline light paper');
   expect(frame.getAttribute('scrolling')).toBe('no');
   expect(frame.getAttribute('tabindex')).toBe('-1');
   expect(frame.hasAttribute('inert')).toBe(true);
@@ -133,8 +133,8 @@ test('the card keeps the height of its first draw; the measured height of a shor
   expect(slot().style.maxHeight).toBe('');
   first.unmount();
   const next = render(<ArtifactCard sessionId="task" callId="call-2" />);
-  // Its placeholder, with the head of 44px, is as high.
-  expect((next.container.firstChild as HTMLElement).style.maxHeight).toBe('164px');
+  // Its placeholder, with the head of 44px and the edge of 1px on each side, is as high.
+  expect((next.container.firstChild as HTMLElement).style.maxHeight).toBe('166px');
   await screen.findByRole('region', { name: PUBLISHED });
   expect(slot().style.maxHeight).toBe('120px');
 });
@@ -147,7 +147,7 @@ test('an older version and a file that is no page are one row', async () => {
   old.unmount();
   // The next time its placeholder is one row as well.
   const again = render(<ArtifactCard sessionId="task" callId="call-1" />);
-  expect((again.container.firstChild as HTMLElement).style.maxHeight).toBe('44px');
+  expect((again.container.firstChild as HTMLElement).style.maxHeight).toBe('46px');
   await screen.findByRole('region', { name: PUBLISHED });
   again.unmount();
   artifacts[0].versions[1].entry = 'report.pdf';
@@ -161,14 +161,13 @@ test('a deleted version says it is gone', async () => {
   expect(await screen.findByText('This published version is no longer kept.')).toBeTruthy();
 });
 
-/** The head of the panel for version 2, with what it was asked to do. */
-function showHead() {
+/** The line above version 2 in the panel, with what it was asked to do. */
+function showBar() {
   const opened: PreviewTarget[] = [];
   const asked = { reload: vi.fn(), source: vi.fn(), phone: vi.fn(), close: vi.fn() };
-  const Head = ({ version = 2, open = true }: { version?: number; open?: boolean }) => {
-    const close = useRef<HTMLButtonElement>(null);
+  const Bar = ({ version = 2, open = true }: { version?: number; open?: boolean }) => {
     return (
-      <PublishedHead
+      <PublishedBar
         sessionId="task"
         target={{ url: `/api/sessions/task/artifacts/0123456789abcdef/v/${version}/`, name: 'Demo site' }}
         published={{ artifact: '0123456789abcdef', version }}
@@ -178,30 +177,29 @@ function showHead() {
         onSource={asked.source}
         phone={false}
         onPhone={asked.phone}
-        closeButton={close}
         onClose={asked.close}
       />
     );
   };
   const head = (now: { version?: number; open?: boolean }) => (
     <PreviewContext.Provider value={(target) => opened.push(target)}>
-      <Head {...now} />
+      <Bar {...now} />
     </PreviewContext.Provider>
   );
   const view = render(head({}));
   return { opened, asked, now: (state: { version?: number; open?: boolean }) => view.rerender(head(state)) };
 }
 
-test("the panel's head opens another version and has the rare actions in its menu", async () => {
+test("the page's line opens another version and has the rare actions in its menu", async () => {
   const user = userEvent.setup();
-  const { opened, asked, now } = showHead();
+  const { opened, asked, now } = showBar();
   expect(screen.getByRole('link', { name: 'Open in new tab' }).getAttribute('href')).toBe(
     '/api/sessions/task/artifacts/0123456789abcdef/v/2/',
   );
   await user.click(await screen.findByRole('button', { name: 'Version 2, choose another' }));
   const versions = await screen.findAllByRole('menuitemradio');
   expect(versions.map((v) => v.textContent?.slice(0, 9))).toEqual(['Version 2', 'Version 1']);
-  expect(versions[0].getAttribute('aria-checked')).toBe('true');
+  expect(checked(versions[0])).toBe('true');
   await user.click(versions[1]);
   expect(opened.map((t) => t.published)).toEqual([{ artifact: '0123456789abcdef', version: 1 }]);
   // The keyboard stays at the menu of the versions.
@@ -217,14 +215,14 @@ test("the panel's head opens another version and has the rare actions in its men
   );
   await user.click(screen.getByRole('menuitemcheckbox', { name: 'Source' }));
   await user.click(screen.getByRole('menuitemcheckbox', { name: 'Phone width' }));
-  await user.click(screen.getByRole('menuitem', { name: 'Reload' }));
+  await user.click(screen.getByRole('menuitem', { name: 'Read again' }));
   expect([asked.source, asked.phone, asked.reload].map((f) => f.mock.calls.length)).toEqual([1, 1, 1]);
   expect(asked.source.mock.calls[0][0]).toBe(true);
 });
 
 test('deleting a version asks first, then shows the newest one that is left, or closes', async () => {
   const user = userEvent.setup();
-  const { opened, asked } = showHead();
+  const { opened, asked } = showBar();
   await screen.findByRole('button', { name: 'Version 2, choose another' });
   const remove = async () => {
     await user.click(screen.getByRole('button', { name: 'Page actions' }));
@@ -238,7 +236,7 @@ test('deleting a version asks first, then shows the newest one that is left, or 
   expect(asked.close).not.toHaveBeenCalled();
   cleanup();
   artifacts[0].versions.shift();
-  const only = showHead();
+  const only = showBar();
   await remove();
   await waitFor(() => expect(only.asked.close).toHaveBeenCalledOnce());
   expect(only.opened).toEqual([]);
@@ -254,7 +252,7 @@ test('a deletion that ends late does nothing to a panel that shows another versi
     await new Promise<void>((done) => answer.push(done));
     return refuse ? Response.json({ error: 'no' }, { status: 500 }) : plain(input, init);
   });
-  const { opened, asked, now } = showHead();
+  const { opened, asked, now } = showBar();
   const remove = async () => {
     await screen.findByRole('button', { name: 'Version 2, choose another' });
     await user.click(screen.getByRole('button', { name: 'Page actions' }));
@@ -295,10 +293,10 @@ test('a deletion that ends late does nothing to a panel that shows another versi
 test('a version that was deleted elsewhere says so, and the others are still there', async () => {
   const user = userEvent.setup();
   artifacts[0].versions.pop();
-  const { opened } = showHead();
-  expect((await screen.findByRole('status')).textContent).toBe('This version is no longer kept.');
+  const { opened } = showBar();
+  expect(await screen.findByText('This version is no longer kept.')).toBeTruthy();
   await user.click(screen.getByRole('button', { name: 'Page actions' }));
-  await screen.findByRole('menuitem', { name: 'Reload' });
+  await screen.findByRole('menuitem', { name: 'Read again' });
   expect(screen.queryByRole('menuitem', { name: 'Delete this version' })).toBeNull();
   await user.keyboard('{Escape}');
   await user.click(screen.getByRole('button', { name: 'Version 2, choose another' }));
@@ -306,37 +304,64 @@ test('a version that was deleted elsewhere says so, and the others are still the
   expect(opened.map((t) => t.published?.version)).toEqual([1]);
 });
 
-test('the published pages panel lists versions newest first, opens one and deletes one after confirming', async () => {
+/** The start of the tab Files of a Thread that published pages. */
+const index = (opened: PreviewTarget[] = [], revision = 1) => (
+  <FileIndex
+    session={{ id: 'task', workdir: '/w/shop', artifacts: 2, artifacts_revision: revision } as unknown as SessionDetail}
+    dir=""
+    open={[]}
+    onShow={() => {}}
+    onOpen={(target) => opened.push(target)}
+  />
+);
+
+test('Files keeps one row per page when two pages share a version number and one advances', async () => {
+  artifacts.push({ ...artifacts[0], id: '1234567890abcdef', title: 'Second page' });
+  const { rerender } = render(index());
+  const pages = within(await screen.findByRole('region', { name: 'Published pages' }));
+  expect(pages.getAllByRole('listitem')).toHaveLength(2);
+  artifacts[0] = { ...artifacts[0], versions: [...artifacts[0].versions, version(3, 'call-3')] };
+  rerender(index([], 2));
+  await pages.findByRole('button', { name: '3 versions of Demo site' });
+  expect(pages.getAllByRole('listitem')).toHaveLength(2);
+  expect(pages.getByRole('button', { name: '2 versions of Second page' })).toBeTruthy();
+});
+
+test('Files lists the pages with their newest version, the older ones below, and deletes one after a question at its place', async () => {
+  const user = userEvent.setup();
   const opened: PreviewTarget[] = [];
-  render(
-    <ArtifactsPanel
-      sessionId="task"
-      revision={1}
-      inline
-      open
-      onClose={() => {}}
-      onClosed={() => {}}
-      onOpen={(target) => opened.push(target)}
-    />,
-    { wrapper: PanelWidth },
-  );
-  const versions = await screen.findByRole('list', { name: 'Versions of Demo site' });
-  expect(
-    within(versions)
-      .getAllByRole('listitem')
-      .map((li) => li.textContent?.slice(0, 9)),
-  ).toEqual(['Version 2', 'Version 1']);
-  fireEvent.click(screen.getByRole('button', { name: /^Version 1 .*\. Open Demo site$/ }));
-  expect(opened[0].url).toBe('/api/sessions/task/artifacts/0123456789abcdef/v/1/');
-  expect(screen.getByRole('link', { name: 'Open version 2 of Demo site in a new tab' }).getAttribute('href')).toBe(
+  render(index(opened));
+  const pages = within(await screen.findByRole('region', { name: 'Published pages' }));
+  const rows = () => pages.getAllByRole('listitem').map((li) => within(li).getAllByRole('button')[0].textContent);
+  expect(rows()).toEqual(['Demo site']);
+  await user.click(pages.getByRole('button', { name: '2 versions of Demo site' }));
+  expect(rows()).toEqual(['Demo site', 'Version 1 of Demo site']);
+  await user.click(pages.getByRole('button', { name: 'Version 1 of Demo site' }));
+  await user.click(pages.getByRole('button', { name: 'Demo site' }));
+  expect(opened.map((t) => t.url)).toEqual([
+    '/api/sessions/task/artifacts/0123456789abcdef/v/1/',
+    '/api/sessions/task/artifacts/0123456789abcdef/v/2/',
+  ]);
+  const act = async (row: string, item: string) => {
+    await user.click(pages.getByRole('button', { name: `Actions for ${row}` }));
+    return screen.findByRole('menuitem', { name: item });
+  };
+  expect((await act('Demo site', 'Open in new tab')).getAttribute('href')).toBe(
     '/api/sessions/task/artifacts/0123456789abcdef/v/2/',
   );
-
-  fireEvent.click(screen.getByRole('button', { name: 'Delete version 1 of Demo site' }));
-  const dialog = await screen.findByRole('alertdialog', { name: 'Delete version 1?' });
-  fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
+  await user.keyboard('{Escape}');
+  await user.click(await act('version 1 of Demo site', 'Delete version 1…'));
+  // Nothing goes without the answer.
+  await user.click(await screen.findByRole('button', { name: /^Cancel: Delete version 1/ }));
+  expect(deleted).toEqual([]);
+  await user.click(await act('version 1 of Demo site', 'Delete version 1…'));
+  expect(screen.getByText('Delete version 1 of “Demo site”? The other versions stay.')).toBeTruthy();
+  await user.click(await screen.findByRole('button', { name: 'Delete version' }));
   await waitFor(() => expect(deleted).toEqual(['/api/sessions/task/artifacts/0123456789abcdef/versions/1']));
-  await waitFor(() => expect(within(versions).getAllByRole('listitem')).toHaveLength(1));
+  await waitFor(() => expect(rows()).toEqual(['Demo site']));
+  // With one version left the page goes as a whole.
+  await user.click(await act('Demo site', 'Delete page…'));
+  expect(screen.getByText('Delete “Demo site”? The files in the thread folder stay.')).toBeTruthy();
 });
 
 test("a card reads the list again when the Thread's artifacts change: a newer version makes it a row", async () => {
@@ -363,25 +388,16 @@ test("a card reads the list again when the Thread's artifacts change: a newer ve
   expect(await screen.findByText('This published version is no longer kept.')).toBeTruthy();
 });
 
-test('the cards and the panel of one Thread share one list request per revision', async () => {
+test('the cards and the list of one Thread share one request per revision', async () => {
   render(
     <ArtifactsRevisionContext.Provider value={7}>
       <ArtifactCard sessionId="task" callId="call-1" />
       <ArtifactCard sessionId="task" callId="call-2" />
-      <ArtifactsPanel
-        sessionId="task"
-        revision={7}
-        inline
-        open
-        onClose={() => {}}
-        onClosed={() => {}}
-        onOpen={() => {}}
-      />
+      {index([], 7)}
     </ArtifactsRevisionContext.Provider>,
-    { wrapper: PanelWidth },
   );
   expect(await screen.findAllByRole('region', { name: PUBLISHED })).toHaveLength(2);
-  await screen.findByRole('list', { name: 'Versions of Demo site' });
+  await screen.findByRole('region', { name: 'Published pages' });
   expect(vi.mocked(fetch).mock.calls.filter(([input]) => String(input).endsWith('/artifacts'))).toHaveLength(1);
 });
 
@@ -401,13 +417,13 @@ test('the work column names the newest five pages with their versions, and a pre
         actions={{
           openChanges: noop,
           openEvidence: noop,
-          toggleArtifacts: list,
+          openPages: list,
         }}
       />
     </PreviewContext.Provider>,
   );
   const row = await screen.findByRole('button', { name: /^Demo site v2 ?\. Open the page$/ });
-  expect(row.textContent).toBe('Demo site v2. Open the page');
+  expect(row.textContent!.replace(/\s+/g, ' ').trim()).toBe('Demo site v2. Open the page');
   expect(screen.getAllByRole('button', { name: /\. Open the page$/ })).toHaveLength(5);
   fireEvent.click(row);
   expect(opened.map((t) => t.published)).toEqual([{ artifact: '0123456789abcdef', version: 2 }]);

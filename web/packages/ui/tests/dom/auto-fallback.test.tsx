@@ -1,7 +1,8 @@
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor } from '@testing-library/react';
 import { expect, test } from 'vitest';
 import type { Answer, Interaction, SnapshotData } from '../../src/api';
-import { composer, readIt, renderApp } from './render';
+import { ask } from './ask';
+import { composer, renderApp, checked } from './render';
 
 const warning = 'Switch to Fusion for this request? Copilot will choose the models; usage and cost may differ.';
 
@@ -69,13 +70,14 @@ async function fallback() {
 
 test('Auto fallback stages neither answer in Yolo, and a second request needs a new explicit Yes choice', async () => {
   const { user, replies, request } = await fallback();
-  const box = () => within(composer().form!);
-  expect(box().getByText(warning)).toBeTruthy();
+  // Neither answer is typed, so the message field is away.
+  const box = ask;
+  expect(composer()).toBeNull();
+  expect(box().getAllByText(warning).length).toBeGreaterThan(0);
   expect(box().getAllByRole('radio')).toHaveLength(2);
-  expect(box().getByRole('radio', { name: 'No' }).getAttribute('aria-checked')).toBe('false');
-  expect(box().getByRole('radio', { name: 'Yes' }).getAttribute('aria-checked')).toBe('false');
+  expect(checked(box().getByRole('radio', { name: 'No' }))).toBe('false');
+  expect(checked(box().getByRole('radio', { name: 'Yes' }))).toBe('false');
   // Nothing is staged, so Enter sends nothing.
-  await readIt();
   await user.keyboard('{Enter}');
   expect(replies).toEqual([]);
   await user.click(box().getByRole('radio', { name: 'Yes' }));
@@ -83,10 +85,9 @@ test('Auto fallback stages neither answer in Yolo, and a second request needs a 
   await user.click(box().getByRole('button', { name: 'Answer' }));
   await waitFor(() => expect(replies).toEqual([{ answers: [['Yes']] }]));
   request('auto-second');
-  await waitFor(() => expect(box().getByRole('radio', { name: 'No' }).getAttribute('aria-checked')).toBe('false'));
-  expect(box().getByRole('radio', { name: 'Yes' }).getAttribute('aria-checked')).toBe('false');
+  await waitFor(() => expect(checked(box().getByRole('radio', { name: 'No' }))).toBe('false'));
+  expect(checked(box().getByRole('radio', { name: 'Yes' }))).toBe('false');
   await user.click(box().getByRole('radio', { name: 'No' }));
-  await readIt();
   await user.keyboard('{Enter}');
   await waitFor(() => expect(replies).toEqual([{ answers: [['Yes']] }, { answers: [['No']] }]));
 });

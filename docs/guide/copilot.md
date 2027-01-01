@@ -63,18 +63,18 @@ The package source of a company can hold back a new version for some days. If np
 tells which version it can install, UAM offers that one. If not, UAM says that the
 source does not give out the version yet. Your version stays in use: try again later.
 
-**No answers.** **Restart Copilot runtime** makes new connections. **It stops all
+**No answers.** **Restart runtime** makes new connections. **It stops all
 Threads that work or wait.** Look at what they did before you send again.
 
 ## Models
 
 Choose the model in the message box, between turns. **Fusion** is not one model:
 Copilot chooses the models itself, and can use more than one in a turn. **Settings →
-Threads → New threads** sets the model for new Threads.
+New threads** sets the model for new Threads.
 
 ## Model visibility
 
-**Settings → Models & AI → Models** hides models from the menus, and from the agents: a
+**Settings → Models** hides models from the menus, and from the agents: a
 subagent does not run on a hidden model. If the default of its agent is hidden, it runs
 on the model of the Thread. **That model can cost more** than a small one that you hid.
 
@@ -83,8 +83,8 @@ model that you hid later. Copilot then takes the first visible one in the alphab
 
 These uses stay:
 
-- A Thread keeps a hidden model and can still spend with it, also in its subagents. The
-  top of its model menu then says **You hid this model** and opens this page.
+- A Thread keeps a hidden model and can still spend with it, also in its subagents. Its
+  model menu then has **Hidden** beside the model. **Manage** at the foot of the menu opens this page.
 - A Thread on Fusion has no limit: Copilot chooses the models itself, also for the
   subagents.
 - In **Assisted**, GPT-6 Luna reviews the approvals. If you hide it, a Thread in Assisted
@@ -95,32 +95,30 @@ model if Fusion is hidden too. The **New threads** page tells which one.
 
 ## Effort
 
-The effort is how long a model thinks. A higher effort costs more. The
-[[guide/usage-and-budgets#Usage and credits|estimate]] in the model menu helps you to
-compare.
+The effort is how long a model thinks. A higher effort costs more.
 
-Open the model menu. The track under the list has one stop for each level of the
-chosen model, from **Faster** to **More thorough**. Select a stop. **Default** takes
-your choice back and leaves the level to Copilot. If your plan does not have a level,
-the menu tells why.
+Open the model menu. Beside the list are the levels of the chosen model. **Default**
+marks the one that Copilot uses if you choose none. If your plan does not have a level,
+the menu tells why. On a phone, the levels are below the chosen model.
 
 ## Context size
 
 Some models can read a longer conversation. Choose this under the effort in the model
-menu. **Long context can cost more.** A change of the model sets the effort and the size
+menu. A long context can cost more. A change of the model sets the effort and the size
 back to **Default** when the new model does not have them.
 
 ## Agent
 
-A Project can have its own Copilot agents. Choose one in **Tools → Agent** while
-the Thread is idle. The agent can limit the tools. If its file disappears, the
+A Project can have its own Copilot agents. For a new Thread, choose one in
+**Default agent** below the message box. Later, choose one under **…** there
+while the Thread is idle. The agent can limit the tools. If its file disappears, the
 Thread cannot open: choose another agent or **Default**.
 
 ## Skills
 
 **Edit project** decides which skills new Threads get. For one new Thread, use
-**Tools → Skills** before the first message. The agent loads a skill when it needs
-it. **Tools → Agent** shows which ones it loaded. This list does not protect
+**Default agent → Skills** below the message box before the first message. The agent loads a skill when it needs
+it. The page under **…** shows which ones it loaded. This list does not protect
 private data: if UAM cannot read the skills, an agent can get all of them.
 
 ## Copilot configuration
@@ -131,7 +129,7 @@ of the Project. UAM does not edit them. Reopen a Thread after a change.
 **Hooks can run commands without asking for approval.** Look in `.github/hooks/`
 before you use a Project of somebody else.
 
-**Settings → Threads → Commits & pull requests** has your rules for commit
+**Settings → Git and pipelines → Texts** has your rules for commit
 messages and pull requests, for all Projects. By default a commit message is one
 line in the Conventional Commits pattern, and a pull request description explains
 the problem, the result and the checks. **Co-author** adds a line for the AI
@@ -149,14 +147,14 @@ OpenAI API, or System One for decisions: a small API that picks one of the given
 answers. **The endpoint gets your prompts, and its owner can charge you.** UAM calls it
 from the server.
 
-1. Open **Settings → Models & AI → Custom providers**. Choose **Add provider**.
+1. Open **Settings → Models** and choose **Add provider**.
 2. Enter a name and the base URL.
 3. Enter an **API key**. UAM stores it encrypted. Or choose **Environment
    variable** and enter a name that starts with `UAM_BYOM_`. Set the variable
    where UAM starts, then restart UAM. Agents do not get it.
 4. Set **Chat API** to **Chat Completions** or **Responses**.
 5. Check the address. Then choose **Load models**: this sends your key there.
-   Select models, or enter an ID.
+   Select models, or choose **Add an ID**.
 6. For each model, choose **Chat**, **Chat and decision** or **Decision only**.
    Turn on **Vision** only if it reads images. Under **Reasoning effort**, select
    the levels that it accepts.
@@ -171,13 +169,13 @@ Thread. Copilot CLI 1.0.129 sends an empty one for **Default** with Responses.
 ## Decision model
 
 UAM asks this model small questions: does a title still fit, is a Thread finished,
-what failed in a GitLab pipeline, which icon fits a Project. Choose it in **Settings → Models & AI → Background AI → Decision model**.
+what failed in a GitLab pipeline, which icon fits a Project. Choose it in **Settings → Background AI → Decision model**.
 
 **It gets parts of your conversations, CI logs and Project names.** Choose a
 provider that may read them.
 
 Your own model can do this too. Give it the role **Decision only** or **Chat and
-decision** under **Custom providers**. **Decision API** is **System One** by
+decision** in the form of its provider. **Decision API** is **System One** by
 default: UAM adds `/systemone` to the base URL. If your model answers in chat,
 choose the chat API. **Test** sends one example question, which can cost money.
 Save the provider, then choose the model under **Background AI**.
@@ -193,20 +191,22 @@ request. When a test, build or lint command prints more than 8 KiB, the
 agent also gets its exit code, counts and first failures. Copilot's built-in
 GitHub server starts off. Turn it on for one Thread as described below.
 
-For one Thread, open the **Tools** panel of its message box and choose
-**Agent → MCP servers…**. While a question waits, **…** beside **Decline** opens
-the panel.
+For one Thread, press **…** below its message box (or open **Agent and MCP servers** at
+the foot of **Work** on a phone). While a question waits, choose **Agent and MCP servers**
+in the **…** menu at the left of the row. What failed and what needs you stands first. The
+servers of a closed conversation show after you choose **Open the conversation and show
+them**, because that opens the conversation.
 
 - The switch of a server turns it on or off for this Thread, until the
   configuration loads again or the conversation closes.
-- **Show tools** lists its tools. **Restart** helps a failed one.
+- **show tools** lists its tools. **Restart** helps a failed one.
 - After you change the configuration, use **Apply current settings** while the
   Thread is idle.
 
 **Needs sign-in.** Open the page of the provider and approve. From another
 computer, the last page goes to `127.0.0.1` or `localhost` and does not load. This
-is expected. Copy its whole address into the dialog and choose **Finish sign-in**.
+is expected. Copy its whole address into the field and choose **Finish sign-in**.
 The address is a secret, and it works once within ten minutes.
 
-Copilot keeps the sign-in for all Threads and for the `copilot` command. **Sign in
+Copilot keeps the sign-in for all Threads and for the `copilot` command. **sign in
 again** first removes it.

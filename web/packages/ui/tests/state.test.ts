@@ -61,6 +61,21 @@ test("skills loaded replace the selected Thread's list and ignore older frames",
   assert.equal(update(state, { ...event, seq: 10, skills_loaded: [] }), state);
 });
 
+test('a files event says when the files of the open Thread changed; older frames and other Threads change nothing', () => {
+  let state = {
+    ...initialState,
+    selectedId: 'task',
+    snapshotSeq: 10,
+    detailSeq: 10,
+    detail: { id: 'task', open: true, items: [] },
+  };
+  const event = { name: 'files', seq: 11, session_id: 'task', files_at: '2026-12-31T00:00:01Z' };
+  assert.equal(update(state, { ...event, session_id: 'other' }), state);
+  state = update(state, event);
+  assert.equal(state.detail.files_at, event.files_at);
+  assert.equal(update(state, { ...event, seq: 9, files_at: '2026-12-31T00:00:00Z' }), state);
+});
+
 test('a gitlab event has the selected Thread read its pipeline again; older frames and other Threads change nothing', () => {
   let state = {
     ...initialState,
@@ -344,6 +359,24 @@ test('a new snapshot keeps equal workspace fields, so a Thread switch does not w
   assert.notEqual(changed.usage, next.usage);
   assert.equal(changed.usage.stale, true);
   assert.equal(changed.settings, first.settings);
+});
+
+test('what the threads do comes in one frame, and a thread that does the same keeps its object', () => {
+  const snapshot = (seq, doing) => ({
+    type: 'snapshot',
+    data: { seq, projects: [], sessions: [], session: null, ...(doing && { doing }) },
+  });
+  const a = () => ({ kind: 'local', tool: 'bash', detail: 'npm test' });
+  let state = reducer(initialState, snapshot(10, { a: a(), b: { kind: 'model' } }));
+  const first = state.doing;
+  assert.equal(update(state, { name: 'doing', seq: 11, doing: { a: a(), b: { kind: 'model' } } }).doing, first);
+  state = update(state, { name: 'doing', seq: 12, doing: { a: a() } });
+  assert.deepEqual(Object.keys(state.doing), ['a']);
+  assert.equal(state.doing.a, first.a);
+  state = reducer(state, { type: 'connection', status: 'reconnecting' });
+  assert.deepEqual(state.doing, {});
+  // An older service says nothing of it.
+  assert.deepEqual(reducer(state, snapshot(20)).doing, {});
 });
 
 test('a failed save follows snapshots and save_status frames until one clears it', () => {
@@ -807,7 +840,11 @@ test("a subagent's latest step is kept from live frames before its transcript is
   const steps = state.agentSteps;
   state = update(state, delta(13, 'b'));
   assert.equal(state.agentSteps, steps, 'more deltas of the same item leave the step alone');
+  // The thread stays on screen with its steps until the chosen one comes.
   state = reducer(state, { type: 'select', id: 'other' });
+  assert.equal(state.agentSteps, steps);
+  const session = { id: 'other', items: [], interactions: [], subagents: [] };
+  state = reducer(state, { type: 'thread', data: { seq: 14, session } });
   assert.deepEqual(state.agentSteps, {});
 });
 
@@ -927,6 +964,16 @@ test('older subagent pages go before the held list until the first recorded one,
     ['d'],
   );
   assert.equal(state.detail.subagents_before, 'a.d');
+});
+
+test('a history that is read again brings the requests of the thread; one without them leaves them', () => {
+  const ask = { id: 'q', kind: 'permission', state: 'answered', time: '2026-01-01T10:00:00Z', title: 'Run it' };
+  let state = loading();
+  state = { ...state, detail: { ...state.detail, interactions: [ask] } };
+  state = update(state, history(12, []));
+  assert.deepEqual(state.detail.interactions, [ask]);
+  state = update(state, history(13, [], { interactions: [] }));
+  assert.deepEqual(state.detail.interactions, []);
 });
 
 test('a summary without compacting clears it on the open Task and its row', () => {

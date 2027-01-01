@@ -259,7 +259,9 @@ func (m *Manager) publishHistoryLocked(s *webSession) {
 			Subagents       []compactSubagent `json:"subagents"`
 			SubagentsBefore string            `json:"subagents_before,omitempty"`
 			Outline         []outlineItem     `json:"outline,omitempty"`
-		}{historyEvent{Seq: seq, SessionID: s.id, History: s.history.reported(), HistoryReason: s.history.reason, Truncated: v.truncated(s), Before: &page.Before}, m.epoch, compactRepresentation, page.Items, s.compactSubagents(), m.subagentsBeforeLocked(s), s.compactOutline(v.items)}
+			// A rewind forgets the requests of what it took away.
+			Interactions []agentapi.Interaction `json:"interactions"`
+		}{historyEvent{Seq: seq, SessionID: s.id, History: s.history.reported(), HistoryReason: s.history.reason, Truncated: v.truncated(s), Before: &page.Before}, m.epoch, compactRepresentation, page.Items, s.compactSubagents(), m.subagentsBeforeLocked(s), s.compactOutline(v.items), s.asks.public()}
 	})
 	m.broadcastFilteredLocked("detail_reset", s.id, func(sub *Subscriber) bool { return sub.detail }, func(seq uint64) any { return detailBarrier{seq, m.epoch, s.id} })
 }

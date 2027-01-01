@@ -20,7 +20,7 @@ export function AttachedFiles({
     onText(next, Math.min(caret, next.length));
   }
   return (
-    <div className="flex flex-wrap items-center gap-1.5 px-3.5 pt-3">
+    <>
       {uploads.map((u) => (
         <UploadChip
           key={u.key}
@@ -32,6 +32,6 @@ export function AttachedFiles({
       {files.map((f) => (
         <FileRefChip key={f} path={f} onRemove={() => removeFile(f)} />
       ))}
-    </div>
+    </>
   );
 }

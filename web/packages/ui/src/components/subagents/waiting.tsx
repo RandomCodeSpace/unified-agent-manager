@@ -1,8 +1,10 @@
+import { Message } from '@nodaic/chat';
+import type { ReactNode } from 'react';
 import type { Item, Subagent } from '../../api';
 import { agentIdOf } from '../../lib/transcript';
+import { Markdown } from '../common';
 import { useItemBody } from '../Details';
 import { clock, useScope } from '../Subagents';
-import { UserBubble } from '../transcript/messages';
 
 /** What a `write_agent` call says to its subagent; '' while the call's input is not here or cannot be read. */
 function messageOf(call: Item | undefined): string {
@@ -28,7 +30,9 @@ function Waiting({ call, items, spawner }: Readonly<{ call: Item; items: Item[];
           <p className="mb-1 self-end text-caption text-muted">
             {[`From ${spawner}`, clock(call.time), 'waits for its next step'].filter(Boolean).join(' · ')}
           </p>
-          <UserBubble item={{ id: `waits:${call.id}`, kind: 'user', time: call.time, text }} />
+          <Message from="user">
+            <Markdown size="reading" breaks text={text} />
+          </Message>
         </>
       )}
     </div>
@@ -39,15 +43,18 @@ function Waiting({ call, items, spawner }: Readonly<{ call: Item; items: Item[];
  * What the main agent wrote to this running subagent (`write_agent`) and it has not read yet: Copilot hands it over
  * only at the subagent's next step, and only then is it in the subagent's own transcript.
  */
-export function WaitingMessages({
+export function useWaitingMessages({
   subagent,
   items,
   spawner,
-}: Readonly<{ subagent: Subagent; items: Item[]; spawner: string }>) {
+  active,
+}: Readonly<{ subagent: Subagent; items: Item[]; spawner: string; active: boolean }>): ReactNode {
   const sent = useScope((d) => d.sent);
   const since = Date.parse(subagent.runs?.at(-1)?.started_at ?? subagent.started_at ?? '') || 0;
-  return sent
+  if (!active) return undefined;
+  const all = sent
     ?.filter((call) => agentIdOf(call.tool) === subagent.id && Date.parse(call.time) >= since)
     .filter((call, i, all) => all.findIndex((c) => c.id === call.id) === i) // the window and the live tail can share one
     .map((call) => <Waiting key={call.id} call={call} items={items} spawner={spawner} />);
+  return all?.length ? all : undefined;
 }

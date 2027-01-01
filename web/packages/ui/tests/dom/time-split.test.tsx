@@ -1,11 +1,8 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test, vi } from 'vitest';
-import { ApiContext } from '../../src/ApiContext';
 import { api, type SessionDetail, type TaskUsageMetrics, type TimeSplit } from '../../src/api';
-import { AppProvider, type AppContextValue } from '../../src/components/common';
-import { ComposerTools } from '../../src/components/ComposerTools';
-import { toolsButton } from './tools';
+import { drawPage } from './pages';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -21,7 +18,6 @@ const session = {
   context: { used: 50, limit: 200 },
   capabilities: { usage: true, usage_metrics: true },
 } as unknown as SessionDetail;
-const app = { settings: {} } as unknown as AppContextValue;
 const metrics: TaskUsageMetrics = {
   started_at: '2026-10-09T00:00:00Z',
   user_requests: 1,
@@ -48,43 +44,40 @@ const split: TimeSplit = {
     { name: 'uam_receipts', ms: 12_000, runs: 6 },
     { name: 'glob', ms: 4_000, runs: 3 },
     { name: 'web_fetch', ms: 2_000, runs: 1 },
+    { name: 'web_search', ms: 1_000, runs: 1 },
   ],
 };
 
-/** A tile's whole text: its label, figure and sub line. */
-const tile = (label: string) => screen.getByText(label, { selector: 'p' }).parentElement!.textContent;
+/** A summary row's whole text: its label, figure and sub line. */
+const tile = (label: string) => screen.getByText(label, { selector: 'dt' }).parentElement!.textContent;
 
-test('the Usage tab shows the split as the model and local tiles, the waiting in the section line, and each tool folded', async () => {
+test('the time of the thread: the model, the tools and the waiting, in a bar and as rows, and each tool in a fold', async () => {
   const read = vi.spyOn(api, 'taskTimeSplit').mockResolvedValue(split);
   vi.spyOn(api, 'taskUsageMetrics').mockResolvedValue(metrics);
-  render(
-    <ApiContext.Provider value={api}>
-      <AppProvider value={app}>
-        <ComposerTools session={session} onAgent={() => {}}>
-          {toolsButton}
-        </ComposerTools>
-      </AppProvider>
-    </ApiContext.Provider>,
-  );
-  await userEvent.click(screen.getByRole('button', { name: /^Tools/ }));
-  await userEvent.click(await screen.findByRole('tab', { name: 'Usage' }));
-  const time = await screen.findByRole('region', { name: 'This thread' });
-  await waitFor(() => expect(tile('Model time')).toBe('Model time4m 12s47 calls · 38%'));
+  drawPage('usage', session);
+  const part = await screen.findByRole('region', { name: 'This thread' });
+  await waitFor(() => expect(tile('Model')).toBe('Model47 calls 4m 12s'));
   expect(read).toHaveBeenCalledWith('task-1', expect.any(AbortSignal));
-  expect(tile('Local time')).toBe('Local time6m 51s112 runs · 62%');
-  expect(time.textContent).toContain('2m 58s waiting on you (3 requests), not counted');
-  const tools = screen.getByText('Local time by tool').closest('details')!;
-  expect(tools.open).toBe(false);
-  expect(tools.querySelector('summary')!.textContent).toBe('Local time by tool6 tools');
-  expect(within(tools).getByText('bash')).toBeTruthy();
-  expect(within(tools).getByText('5m 40s')).toBeTruthy();
-  expect(within(tools).getByText('38 runs')).toBeTruthy();
-  expect(within(tools).getByText('1 more tool')).toBeTruthy();
-  expect(within(tools).getByText('web_fetch').closest('details')).not.toBe(tools);
-  expect(within(tools).getByText('glob').closest('details')).toBe(tools);
+  expect(tile('Tools')).toBe('Tools112 runs 6m 51s');
+  expect(tile('Waited for you')).toBe('Waited for you3 requests 2m 58s');
+  expect(
+    within(part)
+      .getByRole('img', { name: /Time in this thread/ })
+      .getAttribute('aria-label'),
+  ).toMatch(/Model 4m 12s, Tools 6m 51s, Waited for you 2m 58s/);
+  // What a fold holds is not drawn while it is closed.
+  const fold = within(part).getByRole('button', { name: /^Time by tool/ });
+  expect(fold.getAttribute('aria-expanded')).toBe('false');
+  expect(screen.queryByText('bash')).toBeNull();
+  await userEvent.click(fold);
+  expect(screen.getByText('bash').closest('li')!.textContent).toBe('bash38 runs5m 40s');
+  expect(screen.getByText('web_fetch').closest('li')!.textContent).toBe('web_fetch1 run2s');
+  expect(screen.queryByText('web_search')).toBeNull();
+  await userEvent.click(screen.getByRole('button', { name: '1 more tool' }));
+  expect(screen.getByText('web_search')).toBeTruthy();
 });
 
-test('a journal without model call records still shows local time and says model time is not recorded', async () => {
+test('a journal without model call records still shows the time of the tools and says that the one of the model is not recorded', async () => {
   vi.spyOn(api, 'taskTimeSplit').mockResolvedValue({
     ...split,
     model_ms: null,
@@ -94,21 +87,11 @@ test('a journal without model call records still shows local time and says model
     tools: [],
   });
   vi.spyOn(api, 'taskUsageMetrics').mockResolvedValue(metrics);
-  render(
-    <ApiContext.Provider value={api}>
-      <AppProvider value={app}>
-        <ComposerTools session={session} onAgent={() => {}}>
-          {toolsButton}
-        </ComposerTools>
-      </AppProvider>
-    </ApiContext.Provider>,
-  );
-  await userEvent.click(screen.getByRole('button', { name: /^Tools/ }));
-  await userEvent.click(await screen.findByRole('tab', { name: 'Usage' }));
-  const time = await screen.findByRole('region', { name: 'This thread' });
-  await waitFor(() => expect(tile('Model time')).toBe('Model timeNot recorded0 calls'));
-  expect(tile('Local time')).toBe('Local time6m 51s112 runs');
-  expect(time.textContent).not.toContain('%');
-  expect(time.textContent).not.toContain('waiting on you');
-  expect(screen.queryByText('Local time by tool')).toBeNull();
+  drawPage('usage', session);
+  const part = await screen.findByRole('region', { name: 'This thread' });
+  await waitFor(() => expect(tile('Model')).toBe('Model0 calls Not recorded'));
+  expect(tile('Tools')).toBe('Tools112 runs 6m 51s');
+  expect(within(part).queryByRole('img')).toBeNull();
+  expect(part.textContent).not.toContain('Waited for you');
+  expect(screen.queryByRole('button', { name: /^Time by tool/ })).toBeNull();
 });

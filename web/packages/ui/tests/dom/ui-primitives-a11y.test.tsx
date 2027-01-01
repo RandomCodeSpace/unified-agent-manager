@@ -2,9 +2,11 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { useState } from 'react';
 import userEvent from '@testing-library/user-event';
 import { expect, onTestFinished, test, vi } from 'vitest';
-import { AlertDialog, Sheet } from '../../src/components/ui/dialog';
-import { Menu } from '../../src/components/ui/menu';
+import { BackProvider, ConfirmDialog, Menu, MenuItem, Popover, Workspace } from '@nodaic/ui';
+import { Button } from '../../src/components/ui/button';
+import { Select } from '../../src/components/ui/select';
 import { Tip, TooltipProvider } from '../../src/components/ui/tooltip';
+import { wide, withMouse } from './render';
 
 test('an open tip describes its trigger, so text the accessible name lacks reaches a screen reader', async () => {
   render(
@@ -64,6 +66,7 @@ test('a tip that only repeats the accessible name adds no description', async ()
 
 test('a tip whose press-to-open turns on and off keeps opening both ways', async () => {
   const errors = vi.spyOn(console, 'error');
+  const user = withMouse(userEvent.setup());
   const tip = (blocked: boolean) => (
     <TooltipProvider>
       <Tip label={blocked ? 'Wait for the turn' : 'Edit message'} openOnClick={blocked}>
@@ -75,20 +78,25 @@ test('a tip whose press-to-open turns on and off keeps opening both ways', async
   );
   const { rerender } = render(tip(true));
   // A press shows the reason, and a second press hides it.
-  await userEvent.click(screen.getByRole('button', { name: 'Edit' }));
+  await user.click(screen.getByRole('button', { name: 'Edit' }));
   expect((await screen.findByRole('tooltip')).textContent).toBe('Wait for the turn');
-  await userEvent.click(screen.getByRole('button', { name: 'Edit' }));
+  await user.click(screen.getByRole('button', { name: 'Edit' }));
   await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
   (document.activeElement as HTMLElement).blur();
   rerender(tip(false));
-  await userEvent.tab();
+  await user.tab();
   expect((await screen.findByRole('tooltip')).textContent).toBe('Edit message');
   (document.activeElement as HTMLElement).blur();
   await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
   rerender(tip(true));
-  await userEvent.hover(screen.getByRole('button', { name: 'Edit' }));
+  // The pointer is on the button since the press; it goes away and comes back.
+  await user.unhover(screen.getByRole('button', { name: 'Edit' }));
+  await user.hover(screen.getByRole('button', { name: 'Edit' }));
   expect((await screen.findByRole('tooltip')).textContent).toBe('Wait for the turn');
-  await userEvent.click(screen.getByRole('button', { name: 'Edit' }));
+  // A press keeps the reason that the pointer opened, and the next one hides it.
+  await user.click(screen.getByRole('button', { name: 'Edit' }));
+  expect(screen.getByRole('tooltip').textContent).toBe('Wait for the turn');
+  await user.click(screen.getByRole('button', { name: 'Edit' }));
   await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
   expect(errors.mock.calls.filter((c) => /controlled/.test(String(c[0])))).toEqual([]);
   errors.mockRestore();
@@ -114,30 +122,36 @@ test('a press closes the tip, and the pointer coming back as the pressed button 
   }
   render(<Queue />);
   const queue = screen.getByRole('button', { name: 'Queue' });
-  fireEvent.pointerEnter(queue);
-  await act(async () => vi.advanceTimersByTime(500));
+  const at = { clientX: 40, clientY: 20 };
+  fireEvent.pointerEnter(queue, at);
+  await act(async () => vi.advanceTimersByTime(600));
   expect(screen.getByRole('tooltip')).toBeTruthy();
-  fireEvent.pointerDown(queue);
-  fireEvent.click(queue);
+  fireEvent.pointerDown(queue, at);
+  fireEvent.click(queue, at);
   // Chrome moves the pointer out of a button that turns disabled, and back in once it is enabled, without a move.
   fireEvent.pointerLeave(queue);
   fireEvent.click(screen.getByRole('button', { name: 'Done' }));
-  fireEvent.pointerEnter(queue);
+  fireEvent.pointerEnter(queue, at);
   await act(async () => vi.advanceTimersByTime(1000));
   expect(screen.queryByRole('tooltip')).toBeNull();
   // A real leave and return shows it again.
+  fireEvent.pointerMove(queue, { clientX: 41, clientY: 20 });
   fireEvent.pointerLeave(queue);
-  fireEvent.pointerEnter(queue);
-  await act(async () => vi.advanceTimersByTime(500));
+  fireEvent.pointerEnter(queue, { clientX: 42, clientY: 20 });
+  await act(async () => vi.advanceTimersByTime(600));
   expect(screen.getByRole('tooltip')).toBeTruthy();
 });
 
 test('the anchored confirmation is a modal alert dialog', async () => {
   const anchor = document.createElement('button');
   document.body.append(anchor);
-  anchor.getClientRects = () => [new DOMRect(0, 0, 10, 10)] as unknown as DOMRectList;
+  // happy-dom lays nothing out: the control gets a place, in a window with a size.
+  anchor.getBoundingClientRect = () => new DOMRect(10, 10, 20, 20);
+  vi.spyOn(document.documentElement, 'clientWidth', 'get').mockReturnValue(1024);
+  vi.spyOn(document.documentElement, 'clientHeight', 'get').mockReturnValue(768);
+  onTestFinished(() => void vi.restoreAllMocks());
   render(
-    <AlertDialog
+    <ConfirmDialog
       open
       onOpenChange={() => {}}
       title="Settle?"
@@ -147,9 +161,12 @@ test('the anchored confirmation is a modal alert dialog', async () => {
     />,
   );
   const dialog = await screen.findByRole('alertdialog', { name: 'Settle?' });
-  // The anchored popover, not the centred dialog: no backdrop sits behind it.
-  expect(dialog.className).toContain('max-w-80');
-  await waitFor(() => expect(dialog.getAttribute('aria-modal')).toBe('true'));
+  // Beside its control, not in the middle of the window; the focus starts on the safe answer and stays in it.
+  await waitFor(() => expect(dialog.getAttribute('data-beside')).toBe('question'));
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Cancel' })));
+  await userEvent.tab();
+  await userEvent.tab();
+  expect(dialog.contains(document.activeElement)).toBe(true);
   anchor.remove();
 });
 
@@ -175,43 +192,108 @@ test('programmatic focus without :focus-visible does not open a tooltip, while k
   expect((await screen.findByRole('tooltip')).textContent).toBe('All changed files');
   trigger.blur();
   await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
-
-  // Safe fallback when matches(':focus-visible') throws in an unsupported engine.
-  matches.mockImplementation(() => {
-    throw new Error('unsupported');
-  });
-  trigger.focus();
-  expect((await screen.findByRole('tooltip')).textContent).toBe('All changed files');
   matches.mockRestore();
 });
 
-test('a phone confirmation sheet backdrop stacks above an open side-panel Sheet', async () => {
-  const view = (confirmOpen: boolean) => (
-    <Sheet open onOpenChange={() => {}} side="right" label="Changes">
-      <div>Changes content</div>
-      <AlertDialog
-        open={confirmOpen}
-        onOpenChange={() => {}}
-        title="Revert file?"
-        confirmLabel="Revert"
-        onConfirm={() => {}}
-        anchor={null}
-      />
-    </Sheet>
+test('a confirmation opened in a panel over the page is above it and usable, and Esc closes it alone', async () => {
+  wide(700);
+  const panelChange = vi.fn();
+  const confirmChange = vi.fn();
+  const view = () => (
+    <Workspace panel={{ id: 'panel', label: 'Changes', content: <Asks />, open: true, onOpenChange: panelChange }}>
+      <p>Conversation</p>
+    </Workspace>
   );
-  const { rerender } = render(view(false));
-  const sheet = await screen.findByRole('dialog', { name: 'Changes' });
-  rerender(view(true));
+  function Asks() {
+    const [open, setOpen] = useState(false);
+    return (
+      <>
+        <button type="button" onClick={() => setOpen(true)}>
+          Revert
+        </button>
+        <ConfirmDialog
+          open={open}
+          onOpenChange={(next) => {
+            confirmChange(next);
+            setOpen(next);
+          }}
+          title="Revert file?"
+          confirmLabel="Revert file"
+          onConfirm={() => {}}
+          anchor={null}
+        />
+      </>
+    );
+  }
+  render(view());
+  const panel = await screen.findByRole('dialog', { name: 'Changes' });
+  await userEvent.click(screen.getByRole('button', { name: 'Revert' }));
   const confirm = await screen.findByRole('alertdialog', { name: 'Revert file?' });
-  const sheetZ = Number(/\bz-(\d+)\b/.exec(sheet.className)?.[1] ?? 0);
-  const confirmViewport = confirm.parentElement!;
-  const confirmBackdrop = confirmViewport.parentElement!.querySelector<HTMLElement>('.bg-backdrop');
-  expect(confirmBackdrop).not.toBeNull();
-  const backdropZ = Number(/\bz-(\d+)\b/.exec(confirmBackdrop!.className)?.[1] ?? 0);
-  const viewportZ = Number(/\bz-(\d+)\b/.exec(confirmViewport.className)?.[1] ?? 0);
-  expect(sheetZ).toBeGreaterThan(0);
-  expect(backdropZ).toBeGreaterThan(sheetZ);
-  expect(viewportZ).toBeGreaterThan(sheetZ);
+  // The panel makes the rest of the page inert, and the confirmation is no part of that rest.
+  expect(confirm.closest('[inert]')).toBeNull();
+  await waitFor(() => expect(confirm.contains(document.activeElement)).toBe(true));
+  // Both stand on the same layer (index.css raises Nodaic's), so the later one in the page is on top.
+  expect(panel.compareDocumentPosition(confirm) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(panel.contains(confirm)).toBe(false);
+  expect(confirm.parentElement!.querySelector(':scope > .nd-backdrop')).not.toBeNull();
+  await userEvent.keyboard('{Escape}');
+  await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+  expect(confirmChange).toHaveBeenLastCalledWith(false);
+  expect(panelChange).not.toHaveBeenCalled();
+});
+
+test("on a phone Back closes one of UAM's own popovers before it leaves the view", async () => {
+  const real = window.matchMedia.bind(window);
+  vi.spyOn(window, 'matchMedia').mockImplementation((query) =>
+    query.includes('pointer: coarse')
+      ? ({ matches: true, addEventListener() {}, removeEventListener() {} } as unknown as MediaQueryList)
+      : real(query),
+  );
+  onTestFinished(() => void vi.restoreAllMocks());
+  // As the tools of a chart and the menu of a table column.
+  render(
+    <BackProvider>
+      <Popover aria-label="Chart tools" trigger={<button type="button">Chart tools</button>}>
+        Show the table
+      </Popover>
+    </BackProvider>,
+  );
+  await userEvent.click(screen.getByRole('button', { name: 'Chart tools' }));
+  await screen.findByRole('dialog', { name: 'Chart tools' });
+  await waitFor(() => expect(history.state).toMatchObject({ ndPopups: { depth: 1 } }), { timeout: 1000 });
+  await act(async () => {
+    history.replaceState(null, '');
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  });
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+});
+
+// A select is the browser's own, and Back closes its list there; no entry of the app's history stands for it.
+test('on a phone a press on a select takes no history entry', async () => {
+  const real = window.matchMedia.bind(window);
+  vi.spyOn(window, 'matchMedia').mockImplementation((query) =>
+    query.includes('pointer: coarse')
+      ? ({ matches: true, addEventListener() {}, removeEventListener() {} } as unknown as MediaQueryList)
+      : real(query),
+  );
+  onTestFinished(() => void vi.restoreAllMocks());
+  const push = vi.spyOn(history, 'pushState');
+  render(
+    <BackProvider>
+      <Select
+        aria-label="Permissions"
+        value="safe"
+        onValueChange={() => {}}
+        items={[
+          { value: 'safe', label: 'Safe' },
+          { value: 'all', label: 'Allow all' },
+        ]}
+      />
+    </BackProvider>,
+  );
+  await userEvent.click(screen.getByRole('combobox', { name: 'Permissions' }));
+  await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+  expect(push).not.toHaveBeenCalled();
 });
 
 test('an open tip does not follow its list while it scrolls, so a scrolled sidebar does not reposition it per event', async () => {
@@ -236,12 +318,9 @@ test('an open tip does not follow its list while it scrolls, so a scrolled sideb
 test('an open menu does not follow its trigger while its list scrolls', async () => {
   const { container } = render(
     <div style={{ overflow: 'auto', height: '40px' }}>
-      <Menu.Root>
-        <Menu.Trigger>Actions</Menu.Trigger>
-        <Menu.Content>
-          <Menu.Item>Rename</Menu.Item>
-        </Menu.Content>
-      </Menu.Root>
+      <Menu trigger={<Button>Actions</Button>}>
+        <MenuItem>Rename</MenuItem>
+      </Menu>
     </div>,
   );
   const list = container.querySelector('div')!;

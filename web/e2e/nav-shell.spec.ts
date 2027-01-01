@@ -1,19 +1,21 @@
 import path from 'node:path';
 import type { Page } from '@playwright/test';
-import { openTool, toolsButton } from './composer-helpers';
+import { closePage, openSetup } from './composer-helpers';
 import {
   conversation,
   expect,
   type Project,
   send,
+  sidebar,
   startThread,
   test,
   threadState,
   toggleDetails,
   turnDetails,
   rowName,
+  newThreadPage,
 } from './harness';
-import { stopThreads } from './settings-helpers';
+import { closeSettings, settingsPages, stopThreads } from './settings-helpers';
 
 /** The mock model as the Copilot provider lists it, for Threads made through the API. */
 const MOCK_MODEL_ID = 'mock/mock-1';
@@ -31,12 +33,14 @@ const idleThread = async (api: Api, project: Project, name: string) =>
   ).id;
 
 const threads = (page: Page) => page.getByRole('navigation', { name: 'Threads' });
-/** Closes the open Thread's conversation from the composer's Tools, and confirms. */
+/** Closes the open Thread's conversation from its page, and confirms. */
 const closeConversation = async (page: Page) => {
-  await (await openTool(page, 'Agent')).getByRole('button', { name: 'Close conversation…' }).click();
+  await (await openSetup(page)).getByRole('button', { name: 'Close conversation…' }).click();
   const confirm = page.getByRole('alertdialog', { name: 'Close this conversation?' });
   await confirm.getByRole('button', { name: 'Close conversation' }).click();
   await expect(confirm).toBeHidden();
+  // On a phone the page covers the thread.
+  await closePage(page);
   await expect(threadState(page, 'Idle')).toBeVisible();
 };
 
@@ -53,7 +57,7 @@ test('Settings opens over the Thread; Esc and × bring it back with its scroll p
     long,
   );
   await startThread(page, project, 'write and talk long');
-  await conversation(page).getByRole('button', { name: 'Allow once' }).click();
+  await page.getByRole('button', { name: 'Allow once' }).click();
   await expect(conversation(page).getByText('scroll line 120', { exact: true })).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
 
@@ -73,8 +77,9 @@ test('Settings opens over the Thread; Esc and × bring it back with its scroll p
   const at = await scroller.evaluate((el) => el.scrollTop);
   expect(at).toBeGreaterThan(200);
 
-  const gear = threads(page).getByRole('button', { name: 'Settings', exact: true });
-  const sections = page.getByRole('navigation', { name: 'Settings sections' });
+  // Beside an open panel a window of this width has the sidebar as its rail.
+  const gear = sidebar(page).getByRole('button', { name: 'Settings', exact: true }).filter({ visible: true });
+  const sections = settingsPages(page);
   for (const close of ['Escape', 'button']) {
     await gear.click();
     await expect(sections).toBeVisible();
@@ -82,17 +87,16 @@ test('Settings opens over the Thread; Esc and × bring it back with its scroll p
     // The Thread stays mounted under Settings, out of reach.
     await expect(conversation(page)).toBeHidden();
     if (close === 'Escape') await page.keyboard.press('Escape');
-    else
-      await page
-        .getByRole('dialog', { name: 'Settings', exact: true })
-        .getByRole('button', { name: 'Close settings' })
-        .click();
+    else await closeSettings(page);
     await expect(sections).toBeHidden();
     await expect(page).toHaveURL(/#task=/);
     await expect(gear).toBeFocused();
-    await expect(fold).toHaveAttribute('aria-expanded', 'true');
     await expect(changes).toBeVisible();
     expect(Math.abs((await scroller.evaluate((el) => el.scrollTop)) - at)).toBeLessThanOrEqual(2);
+    // The line of the turn is below the long reply: only what is near the view is drawn.
+    await scroller.evaluate((el) => (el.scrollTop = el.scrollHeight));
+    await expect(fold).toHaveAttribute('aria-expanded', 'true');
+    await scroller.evaluate((el, top) => (el.scrollTop = top), at);
   }
 });
 
@@ -123,19 +127,20 @@ test('Ctrl+B folds the sidebar to the rail, kept per browser, with the same Thre
   await expect(rail.getByRole('button')).toHaveCount(7);
   await expect(rail.getByRole('button', { name: 'All threads', exact: true })).toHaveText('');
   await rail.getByRole('button', { name: 'Search threads', exact: true }).click();
-  const search = page.getByRole('dialog', { name: 'Search threads' });
-  await expect(search.getByRole('searchbox', { name: 'Search threads' })).toBeFocused();
+  // The list comes in the full width beside the rail, and Esc goes back to the button.
+  await expect(threads(page).getByRole('searchbox', { name: 'Search threads' })).toBeFocused();
   await page.keyboard.press('Escape');
-  await expect(search).toBeHidden();
+  await expect(threads(page).getByRole('searchbox', { name: 'Search threads' })).toHaveCount(0);
+  await expect(rail.getByRole('button', { name: 'Search threads', exact: true })).toBeFocused();
+  // The search stays ready over the thread, and takes none of its presses.
+  await title.click({ trial: true });
   await rail.getByRole('button', { name: 'Settings', exact: true }).click();
-  await expect(page.getByRole('navigation', { name: 'Settings sections' })).toBeVisible();
+  await expect(settingsPages(page)).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(title).toBeVisible();
   await rail.getByRole('button', { name: 'New thread', exact: true }).click();
-  const palette = page.getByRole('dialog', { name: 'New thread' });
-  await expect(palette).toBeVisible();
-  await page.keyboard.press('Escape');
-  await expect(palette).toBeHidden();
+  await expect(newThreadPage(page, project)).toBeVisible();
+  await page.goBack();
   await expect(page).toHaveURL(new RegExp(`#task=${id}$`));
   await expect(title).toBeVisible();
 
@@ -161,13 +166,11 @@ test('Close conversation asks first, closes the CLI session, and the next messag
   await expect(threadState(page, 'Finished')).toBeVisible();
 
   await closeConversation(page);
-  await expect(toolsButton(page)).toBeFocused();
   // A closed one has nothing to close; its MCP servers stay.
-  const tools = await openTool(page, 'Agent');
-  await expect(tools.getByRole('button', { name: 'MCP servers…' })).toBeVisible();
-  await expect(tools.getByRole('button', { name: 'Close conversation…' })).toHaveCount(0);
-  await page.keyboard.press('Escape');
-  await expect(tools).toBeHidden();
+  const setup = await openSetup(page);
+  await expect(setup.getByRole('region', { name: 'MCP servers' })).toBeVisible();
+  await expect(setup.getByRole('button', { name: 'Close conversation…' })).toHaveCount(0);
+  await closePage(page);
 
   await send(page, 'which colour was it');
   await expect(conversation(page).getByText('It was teal.')).toBeVisible();

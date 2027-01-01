@@ -5,10 +5,12 @@ import {
   expect,
   newThread,
   openHome,
-  openNewThread,
+  newThreadPage,
+  openAddProject,
   send,
   startThread,
   test,
+  threadList,
   threadState,
 } from './harness';
 
@@ -25,21 +27,16 @@ test('a Project picked before the provider list has loaded opens its draft once 
     await route.continue();
   });
   await openHome(page);
-  const palette = await openNewThread(page);
-  await palette.getByRole('option', { name: new RegExp(`^${project.name} `) }).click();
-  await expect(palette).toBeHidden();
-  const draft = page.getByText(`New thread in ${project.name}`, { exact: true });
+  await page.goto(`/#new=${project.id}`);
+  const draft = newThreadPage(page, project);
+  await expect(threadList(page)).toBeVisible();
   await expect(draft).toHaveCount(0);
   answer();
   await expect(draft).toBeVisible();
   await expect(page.getByText(/^Could not start a thread/)).toHaveCount(0);
 });
 
-test('a Project added with the folder picker gets its first Thread on the first Send', async ({
-  page,
-  workdir,
-  model,
-}) => {
+test('a Project added by its folder gets its first Thread on the first Send', async ({ page, workdir, model }) => {
   const name = path.basename(workdir);
   fs.writeFileSync(path.join(workdir, 'logo.svg'), projectLogo);
   const suggestions: string[] = [];
@@ -51,20 +48,17 @@ test('a Project added with the folder picker gets its first Thread on the first 
     .title('first message here', 'Mock title for the first thread');
 
   await openHome(page);
-  const palette = await openNewThread(page);
-  await palette.getByRole('button', { name: 'Add project', exact: true }).click();
-  const picker = page.getByRole('dialog', { name: 'Choose a project folder' });
-  await picker.getByRole('textbox', { name: 'Folder path' }).fill(path.dirname(workdir));
-  await picker.getByRole('button', { name: 'Open folder path' }).click();
-  await picker
+  const add = await openAddProject(page);
+  await add.getByRole('textbox', { name: 'Folder path' }).fill(path.dirname(workdir));
+  await expect(add.getByRole('button', { name: 'Add project' })).toBeDisabled();
+  await add.getByRole('button', { name: 'Open', exact: true }).click();
+  await add
     .getByRole('listbox', { name: 'Folders' })
-    .getByRole('option', { name: `${name} git` })
+    .getByRole('option', { name: `${name} git repository` })
     .click();
-  await picker.getByRole('button', { name: 'Continue' }).click();
-  const review = page.getByRole('dialog', { name: 'Add a project' });
-  await expect(review.getByRole('heading', { name: `Ready to add ${name}?` })).toBeVisible();
-  await review.getByRole('button', { name: 'Add project' }).click();
-  await expect(review).toBeHidden();
+  await expect(add.getByRole('textbox', { name: 'Name' })).toHaveAttribute('placeholder', name);
+  await add.getByRole('button', { name: 'Add project' }).click();
+  await expect(add).toBeHidden();
 
   await newThread(page, { id: '', name, dir: workdir });
   const rows = page.getByRole('list', { name: 'Unsettled threads', exact: true }).getByRole('listitem');
@@ -79,7 +73,7 @@ test('a Project added with the folder picker gets its first Thread on the first 
   const row = rows.filter({ hasText: 'Mock title for the first thread' });
   await expect(row).toHaveCount(1);
   await expect(row).toContainText(name);
-  await expect(row.locator('[data-project-icon="project"] img')).toHaveJSProperty('naturalWidth', 24);
+  await expect(row.locator('.nd-tile img')).toHaveJSProperty('naturalWidth', 24);
   expect(suggestions).toEqual([]);
   await expect(page.getByRole('heading', { level: 1, name: 'Mock title for the first thread' })).toBeVisible();
 });
@@ -112,7 +106,7 @@ test("Suggest a title, in the name's field, asks the model again from the conver
     .getByRole('list', { name: 'Unsettled threads', exact: true })
     .getByRole('listitem')
     .filter({ hasText: project.name })
-    .locator('[data-project-icon]');
+    .locator('.nd-tile');
   await expect(badge).toBeVisible();
   await expect(badge.locator('img')).toHaveCount(0);
   fs.mkdirSync(path.join(project.dir, 'public'));

@@ -1,20 +1,24 @@
+import { ViewerPlace } from '@nodaic/ui';
+import userEvent from '@testing-library/user-event';
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { api, ApiError } from '../../src/api';
-import { Lightbox } from '../../src/components/Attachments';
+import { ImageThumbs } from '../../src/components/Attachments';
 import { Button } from '../../src/components/ui/button';
 import * as data from '../../src/mock/data';
-import { composer, log, openTask, renderApp, sidebar } from './render';
-
-// The sandboxed diagram frame does not run here: every block draws as Mermaid draws A --> B, 110 by 160.
-vi.mock('../../src/lib/diagram', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../src/lib/diagram')>()),
-  renderDiagram: async () => ({
-    svg: '<svg xmlns="http://www.w3.org/2000/svg" width="110" height="160"></svg>',
-    width: 110,
-    height: 160,
-  }),
-}));
+import {
+  composer,
+  findNewThread,
+  log,
+  modelButton,
+  openTask,
+  projectRow,
+  renderApp,
+  rowAction,
+  sidebar,
+} from './render';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -22,13 +26,15 @@ const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0];
 
 describe('sidebar shelves', () => {
   test("Settled sits under the Task list's scroller and scrolls on its own within 40% of the screen; there is no Done section", async () => {
-    renderApp();
+    const { user } = renderApp();
     const side = await sidebar();
     // Each list scrolls in its own box, and a settled row is quiet by colour, not opacity (css.test.ts).
     const tasks = document.querySelector('ul[aria-label="Unsettled threads"]')!.parentElement!;
-    expect(tasks.contains(side.getByRole('button', { name: /^Settled/ }))).toBe(false);
+    const settled = side.getByRole('button', { name: /^Settled/ });
+    expect(tasks.contains(settled)).toBe(false);
     expect(side.queryByRole('button', { name: /^Done/ })).toBeNull();
-    expect(document.querySelector('nav[aria-label="Threads"] [data-task-row="t11"] button')).not.toBeNull();
+    await user.click(settled);
+    expect(side.getByRole('list', { name: 'Settled threads' }).querySelector('[data-key="t11"]')).not.toBeNull();
   });
 });
 
@@ -48,13 +54,20 @@ describe('buttons', () => {
 });
 
 describe('tooltips', () => {
-  test('a tip never takes the pointer: the permissions tip over the message box lets a press through to it', async () => {
+  test('a tip never takes the pointer: the tip of the model button over the message box lets a press through to it', async () => {
     const { user } = await openTask('t3');
-    await user.hover(screen.getByRole('button', { name: /^Permissions:/ }));
-    await waitFor(() => expect(document.querySelector('[data-popup="tooltip"]')).not.toBeNull());
-    const tip = document.querySelector<HTMLElement>('[data-popup="tooltip"]')!;
+    await user.hover(await modelButton());
+    await waitFor(() => expect(document.querySelector('[role="tooltip"]')).not.toBeNull());
+    const tip = document.querySelector<HTMLElement>('[role="tooltip"]')!;
     expect(tip.textContent).toContain('Permissions: Safe');
-    expect(tip.closest('.pointer-events-none')).not.toBeNull();
+    expect(tip.closest('[data-by]')!.getAttribute('data-by')).toBe('pointer');
+    // The design system's style sheet lets a press through a tip that the pointer opened.
+    const css = readFileSync(createRequire(import.meta.url).resolve('@nodaic/ui/css/tooltip.css'), 'utf8');
+    expect(css).toMatch(
+      /\.nd-tooltip-place:not\(\[data-by=['"]?press['"]?\](,\s*\[data-explains\])?\)\s*\{\s*pointer-events:\s*none/,
+    );
+    // Only the text behind an info mark can be reached with the pointer.
+    expect(tip.closest('[data-explains]')).toBeNull();
   });
 });
 
@@ -63,9 +76,9 @@ describe('log out', () => {
     vi.spyOn(api, 'auth').mockResolvedValue({ authenticated: true, required: true });
     vi.spyOn(api, 'logout').mockResolvedValue(undefined);
     const { user } = renderApp('#settings');
-    await screen.findByRole('heading', { level: 1, name: 'Settings' });
+    await screen.findByRole('heading', { level: 1, name: 'Features' });
     await waitFor(() => expect(document.title).toMatch(/UAM · 4 working - Settings$/));
-    await user.click(await screen.findByRole('button', { name: 'UAM and access', exact: true }));
+    await user.click(await screen.findByRole('link', { name: 'Access' }));
     await user.click(await screen.findByRole('button', { name: 'Log out' }));
     expect(await screen.findByRole('heading', { name: 'Sign in to UAM' })).toBeTruthy();
     await waitFor(() => expect(document.title).toBe('UAM'));
@@ -74,8 +87,8 @@ describe('log out', () => {
 
   test('a session that ends under an open view shows the sign-in screen with the plain title', async () => {
     renderApp('#settings');
-    await screen.findByRole('heading', { level: 1, name: 'Settings' });
-    await waitFor(() => expect(document.title).toBe('(7) UAM · 4 working - Settings'));
+    await screen.findByRole('heading', { level: 1, name: 'Features' });
+    await waitFor(() => expect(document.title).toBe('(9) UAM · 4 working - Settings'));
     vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response('{}', { status: 401 }));
     await api.listDirs().catch(() => {});
     expect(await screen.findByRole('heading', { name: 'Sign in to UAM' })).toBeTruthy();
@@ -127,9 +140,9 @@ describe('composer attachments', () => {
     vi.spyOn(api, 'prompt').mockRejectedValue(new Error('the service is busy'));
     const { user } = renderApp();
     const side = await sidebar();
-    await user.click(side.getByRole('button', { name: 'New thread' }));
-    await user.click(within(await screen.findByRole('dialog')).getByRole('option', { name: /notes-site/ }));
-    await waitFor(() => expect(screen.getByRole('heading', { level: 1 }).textContent).toMatch(/^New thread in /));
+    await user.click(side.getAllByRole('button', { name: 'New thread' })[0]);
+    await user.click(await projectRow(/notes-site/));
+    await findNewThread('notes-site');
     const input = document.querySelector<HTMLInputElement>('form input[type="file"]')!;
     await user.upload(input, new File(['not really a png\n'], 'fake.png', { type: 'image/png' }));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Send' }).getAttribute('aria-disabled')).toBeNull());
@@ -145,9 +158,9 @@ describe('composer attachments', () => {
     vi.spyOn(api, 'prompt').mockRejectedValueOnce(new ApiError(413, 'prompt is too large'));
     const { user } = renderApp();
     const side = await sidebar();
-    await user.click(side.getByRole('button', { name: 'New thread' }));
-    await user.click(within(await screen.findByRole('dialog')).getByRole('option', { name: /notes-site/ }));
-    await waitFor(() => expect(screen.getByRole('heading', { level: 1 }).textContent).toMatch(/^New thread in /));
+    await user.click(side.getAllByRole('button', { name: 'New thread' })[0]);
+    await user.click(await projectRow(/notes-site/));
+    await findNewThread('notes-site');
     await user.type(composer(), 'Summarize the build log');
     await user.keyboard('{Enter}');
     await waitFor(() => expect(window.location.hash).toMatch(/^#task=t\d+$/));
@@ -162,7 +175,8 @@ describe('composer attachments', () => {
   test('a message the Thread takes leaves a notice about something else', async () => {
     const { user } = await openTask('t10');
     vi.spyOn(api, 'stage').mockRejectedValueOnce(new ApiError(409, 'stop the turn first'));
-    await user.click((await sidebar()).getByRole('button', { name: 'Settle Bump dependencies' }));
+    await sidebar();
+    await user.click(await rowAction(user, 't10', 'Settle'));
     expect(await screen.findByText(/Could not settle the thread: stop the turn first/)).toBeTruthy();
     await user.type(composer(), 'Run the build again');
     await user.keyboard('{Enter}');
@@ -172,7 +186,7 @@ describe('composer attachments', () => {
 });
 
 describe('diagrams', () => {
-  test('Open diagram in a Task shows the drawing scaled up to fill the lightbox', async () => {
+  test('the large view of a diagram in a Task shows the drawing scaled up to fill the lightbox', async () => {
     const state = data.seed();
     const t3 = state.tasks.find((t) => t.id === 't3')!;
     t3.items = [
@@ -185,40 +199,61 @@ describe('diagrams', () => {
       },
     ];
     vi.spyOn(data, 'seed').mockReturnValue(state);
+    // Nodaic draws a diagram that is near the view, and happy-dom reports no place: all of the page is near.
+    vi.stubGlobal(
+      'IntersectionObserver',
+      class {
+        constructor(private readonly tell: (entries: { target: Element; isIntersecting: boolean }[]) => void) {}
+        observe(target: Element) {
+          this.tell([{ target, isIntersecting: true }]);
+        }
+        unobserve() {}
+        disconnect() {}
+      },
+    );
     const { user } = await openTask('t3');
-    // A flowchart opens in React Flow; the lightbox belongs to the Mermaid view.
-    await user.click(await log().findByRole('button', { name: 'Static' }));
-    await user.click(await log().findByRole('button', { name: 'Open diagram' }));
-    const image = within(await screen.findByRole('dialog')).getByRole('img', { name: 'Diagram' });
-    expect(image.style.getPropertyValue('--fit')).toBe('53.625dvh');
+    const large = await log().findByRole('button', { name: 'Large view' });
+    await waitFor(() =>
+      expect(large.hasAttribute('disabled') || large.getAttribute('aria-disabled') === 'true').toBe(false),
+    );
+    await user.click(large);
+    // The drawing opens in the content and keeps the controls that change its scale.
+    const viewer = await screen.findByRole('dialog', { name: 'Flowchart' });
+    await waitFor(() => expect(viewer.querySelector('.nd-graph-picture svg')).not.toBeNull());
+    expect(viewer.closest('.nd-viewer-place')).toBeTruthy();
+    expect(within(viewer).getByRole('button', { name: 'Zoom in' })).toBeTruthy();
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(document.activeElement).toBe(large));
   });
 });
 
-describe('lightbox', () => {
-  const svg =
-    'data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22110%22%20height%3D%22160%22%2F%3E';
+test('one picture alone shows larger than some in a row', () => {
+  const images = ['a', 'b'].map((id) => ({ id, mime: 'image/png', name: `${id}.png` }));
+  const sizes = () => screen.getAllByRole('button').map((picture) => picture.getAttribute('data-size'));
+  const { rerender } = render(<ImageThumbs sessionId="s" images={images} />);
+  expect(sizes()).toEqual(['strip', 'strip']);
+  rerender(<ImageThumbs sessionId="s" images={images.slice(1)} />);
+  expect(sizes()).toEqual([null]);
+  expect(screen.getByRole('button', { name: 'Open b.png' })).toBeTruthy();
+});
 
-  test('a drawing with its own size scales up to fill the room, keeping its shape', () => {
-    render(
-      <Lightbox
-        open
-        onOpenChange={() => {}}
-        title="Diagram"
-        src={svg}
-        alt="Diagram"
-        size={{ width: 110, height: 160 }}
-      />,
-    );
-    // As wide as the room allows, and no wider than 78dvh tall at its aspect ratio.
-    const image = screen.getByRole('img', { name: 'Diagram' });
-    // The box's width follows --fit, and a short window squeezes its height first, keeping the shape (css.test.ts).
-    expect(image.style.getPropertyValue('--fit')).toBe('53.625dvh');
-  });
-
-  test('a picture without a size shows at most at its own size, so it never blurs', () => {
-    render(<Lightbox open onOpenChange={() => {}} title="shot.png" src="/shot.png" alt="shot.png" />);
-    const image = screen.getByRole('img', { name: 'shot.png' });
-    // No --fit: its own width (css.test.ts).
-    expect(image.style.getPropertyValue('--fit')).toBe('');
-  });
+test('a group opens at the pressed picture, and returns to the last picture that was read', async () => {
+  const user = userEvent.setup();
+  const images = ['a', 'b'].map((id) => ({ id, mime: 'image/png', name: `${id}.png` }));
+  render(
+    <ViewerPlace>
+      <ImageThumbs sessionId="s" images={images} />
+    </ViewerPlace>,
+  );
+  const first = screen.getByRole('button', { name: 'a.png' });
+  await user.click(screen.getByRole('button', { name: 'b.png' }));
+  const viewer = await screen.findByRole('dialog', { name: 'b.png' });
+  expect(within(viewer).getByRole('link', { name: 'Download' }).getAttribute('download')).toBe('b.png');
+  await user.keyboard('{ArrowLeft}');
+  await screen.findByRole('dialog', { name: 'a.png' });
+  expect(within(viewer).getByRole('link', { name: 'Open original' }).getAttribute('href')).toBe(
+    api.attachmentUrl('s', 'a'),
+  );
+  await user.click(within(viewer).getByRole('button', { name: 'Close' }));
+  await waitFor(() => expect(document.activeElement).toBe(first));
 });

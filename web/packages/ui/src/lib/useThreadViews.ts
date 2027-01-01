@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
 
 export type ThreadViews = typeof import('../components/behindHome');
 let here: ThreadViews | null = null;
+/** Whether it is here already. */
+export const codeHere = () => !!here;
 const loadThreadViews = (): Promise<ThreadViews> => import('../components/behindHome').then((m) => (here = m));
 
 /**
@@ -32,7 +34,9 @@ export function useThreadViews(
   const [press, setPress] = useState({ cause: '', n: 0 });
   const presses = press.cause === cause ? press.n : 0;
   const attempt = cause && `${cause} ${presses}`;
-  const [failedAttempt, setFailedAttempt] = useState('');
+  const [tried, setTried] = useState({ attempt, failed: false });
+  // The same view can wait another time: what an older try for it said is over.
+  if (tried.attempt !== attempt) setTried({ attempt, failed: false });
   useEffect(() => {
     if (views || !attempt) return;
     let over = false;
@@ -40,7 +44,7 @@ export function useThreadViews(
       void (dialog ? load().catch(() => load()) : load()).then(setViews, () => {
         // A newer try speaks for itself.
         if (over) return;
-        setFailedAttempt(attempt);
+        setTried({ attempt, failed: true });
         if (dialog || (presses && connected)) onLost();
       });
     if (waits) {
@@ -58,12 +62,12 @@ export function useThreadViews(
     };
   }, [views, attempt, waits, dialog, presses, connected, onLost, load]);
   const retry = useCallback(() => setPress((p) => ({ cause: cause || '', n: p.n + 1 })), [cause]);
-  return { views, failed: !!wanted && failedAttempt === attempt, retry };
+  return { views, failed: !!wanted && tried.failed, retry };
 }
 
 /**
- * A dialog whose code is still on its way was asked for where the page was then: a move to another `place` drops it, and
- * so does Esc, which does nothing else meanwhile. `here`: the code is there, and the dialog on screen closes by itself.
+ * A dialog or a list whose code is still on its way was asked for where the page was then: a move to another `place` drops
+ * it, and so does Esc, which does nothing else meanwhile. `here`: the code is there, and the dialog on screen closes by itself.
  */
 export function useDropWaiting({
   waits,
@@ -76,18 +80,23 @@ export function useDropWaiting({
   place: string;
   drop: () => void;
 }) {
+  const end = useEffectEvent(drop);
+  // The code can come in the same picture as the move: what waited before it was asked for at the old place.
+  const before = useRef({ waits, here, place });
   useEffect(() => {
-    if (!here) drop();
-  }, [place, here, drop]);
+    const was = before.current;
+    before.current = { waits, here, place };
+    if (was.place !== place && !was.here && (was.waits || !here)) end();
+  }, [waits, here, place]);
   useEffect(() => {
     if (!waits || here) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
       e.preventDefault();
       e.stopPropagation();
-      drop();
+      end();
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [waits, here, drop]);
+  }, [waits, here]);
 }

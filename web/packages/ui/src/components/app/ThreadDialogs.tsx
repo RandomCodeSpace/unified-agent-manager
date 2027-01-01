@@ -1,87 +1,46 @@
 // The dialogs about one thread: Delete, Close conversation, unsaved work before Settle or Archive, Ship, and Try
 // another model.
-import { useCallback, useMemo, useState, type Dispatch, type RefObject } from 'react';
-import type { SessionSummary } from '../../api';
+import { ConfirmDialog } from '@nodaic/ui';
+import { memo } from 'react';
 import { useApi } from '../../ApiContext';
+import { lastPrompt } from '../../lib/history';
 import { sessionsUpdate } from '../../lib/overlays';
+import { usePage, useStore } from '../../lib/page';
 import type { useRunTask } from '../../lib/useRunTask';
-import { useShipConfirm } from '../../lib/useShipConfirm';
-import type { ThreadViews } from '../../lib/useThreadViews';
-import { useUnsavedGuard } from '../../lib/useUnsavedGuard';
-import type { Action, State } from '../../state';
-import { AlertDialog } from '../ui/dialog';
+import { TryModelDialog } from '../Assist';
+import { SettleGuard } from '../SettleGuard';
+import { ShipDialog } from '../ShipDialog';
+import { useOpenAnchor } from '../ui/confirm';
+import type { useThreadDialogs } from './useThreadDialogs';
 
-type TaskDialog = { kind: 'delete' | 'close'; id: string } | null;
-
-/** Which of them is open, for which thread; `askActions` are the thread's actions that open one. */
-export function useThreadDialogs(latestSessions: RefObject<SessionSummary[]>) {
-  const [taskDialog, setTaskDialog] = useState<TaskDialog>(null);
-  const [taskDialogOpen, setTaskDialogOpen] = useState(false);
-  const [tryModel, setTryModel] = useState<string | null>(null);
-  const unsaved = useUnsavedGuard();
-  const { askShip, shipConfirm } = useShipConfirm();
-  const { dropUnsaved } = unsaved;
-  const setShipOpen = shipConfirm.onOpenChange;
-  /** Closes those whose code comes later. */
-  const dropThreadDialogs = useCallback(() => {
-    setTryModel(null);
-    dropUnsaved();
-    setShipOpen(false);
-  }, [dropUnsaved, setShipOpen]);
-  const openTaskDialog = useCallback((d: Exclude<TaskDialog, null>) => {
-    setTaskDialog(d);
-    setTaskDialogOpen(true);
-  }, []);
-  const askActions = useMemo(
-    () => ({
-      ship: (id: string) => {
-        const session = latestSessions.current.find((s) => s.id === id);
-        if (session) askShip(session);
-      },
-      remove: (id: string) => openTaskDialog({ kind: 'delete', id }),
-      close: (id: string) => openTaskDialog({ kind: 'close', id }),
-      tryModel: setTryModel,
-    }),
-    [latestSessions, askShip, openTaskDialog],
-  );
-  return {
-    question: { taskDialog, taskDialogOpen, setTaskDialog, setTaskDialogOpen },
-    tryModel,
-    setTryModel,
-    unsaved,
-    askShip,
-    shipConfirm,
-    askActions,
-    dropThreadDialogs,
-  };
-}
-
-export function ThreadDialogs({
-  dialogs: { question, tryModel, setTryModel, unsaved, askShip, shipConfirm },
-  views,
-  state,
-  dispatch,
+export const ThreadDialogs = memo(function ThreadDialogs({
+  dialogs: { question, tryModel, setTryModel, unsaved, shipConfirm },
   tasks: { busyTasks, runTask },
   rerun,
   onDeleted,
 }: Readonly<{
   dialogs: ReturnType<typeof useThreadDialogs>;
-  /** The code of the dialogs, once it is here. */
-  views: ThreadViews | null;
-  state: State;
-  dispatch: Dispatch<Action>;
   tasks: ReturnType<typeof useRunTask>;
   rerun: (id: string, model?: string) => Promise<void>;
   /** What this page keeps of the Thread goes. */
   onDeleted: (id: string) => void;
 }>) {
   const api = useApi();
+  const { dispatch } = useStore();
   const { taskDialog, taskDialogOpen, setTaskDialog, setTaskDialogOpen } = question;
-  const { TryModelDialog, SettleGuard, ShipDialog } = views ?? {};
-  const dialogTask = taskDialog ? state.sessions.find((s) => s.id === taskDialog.id) : undefined;
+  const dialogTask = usePage((s) => (taskDialog ? s.sessions.find(({ id }) => id === taskDialog.id) : undefined));
   const dialogBusy = !!taskDialog && !!busyTasks[taskDialog.id];
   const dialogTaskName = dialogTask ? `“${dialogTask.name || dialogTask.title || 'this thread'}”` : 'this thread';
-  const dialogScratch = state.projects.some((p) => p.scratch && p.id === dialogTask?.project_id);
+  const dialogScratch = usePage((s) => s.projects.some((p) => p.scratch && p.id === dialogTask?.project_id));
+  const { target: ship, ...shipDialog } = shipConfirm;
+  const shipped = usePage((s) => (ship ? s.sessions.find(({ id }) => id === ship.id) : undefined));
+  const tried = usePage((s) => (tryModel ? s.sessions.find(({ id }) => id === tryModel) : undefined));
+  // The files of its last message, which a second run does not send: known for the thread that is open.
+  const triedFiles = usePage((s) =>
+    tryModel && s.detail?.id === tryModel ? (lastPrompt(s.detail.items)?.attachments?.length ?? 0) : 0,
+  );
+
+  const anchor = useOpenAnchor(taskDialogOpen);
 
   async function confirmTaskDialog() {
     if (!taskDialog) return;
@@ -101,8 +60,9 @@ export function ThreadDialogs({
 
   return (
     <>
-      <AlertDialog
+      <ConfirmDialog
         open={taskDialogOpen && taskDialog?.kind === 'delete'}
+        anchor={anchor}
         onOpenChange={(o) => !o && setTaskDialogOpen(false)}
         onClosed={() => setTaskDialog(null)}
         title={`Delete ${dialogTaskName}?`}
@@ -112,41 +72,29 @@ export function ThreadDialogs({
             : 'This removes the thread from UAM and cannot be undone; the provider conversation on the host is untouched.'
         }
         confirmLabel="Delete thread"
-        busy={dialogBusy}
-        onConfirm={() => void confirmTaskDialog()}
+        variant="danger"
+        disabled={dialogBusy}
+        onConfirm={confirmTaskDialog}
       />
-      <AlertDialog
+      <ConfirmDialog
         open={taskDialogOpen && taskDialog?.kind === 'close'}
+        anchor={anchor}
         onOpenChange={(o) => !o && setTaskDialogOpen(false)}
         onClosed={() => setTaskDialog(null)}
         title="Close this conversation?"
-        description="Closing disconnects the provider conversation. The thread and its conversation ID are kept, so nothing is deleted; sending another prompt reopens the same conversation. To interrupt the current turn without closing, use Stop instead."
+        description="Nothing is deleted: your next message opens the same conversation again. To end only the current turn, use Stop."
         confirmLabel="Close conversation"
-        danger={false}
-        busy={dialogBusy}
-        onConfirm={() => void confirmTaskDialog()}
+        disabled={dialogBusy}
+        onConfirm={confirmTaskDialog}
       />
-      {SettleGuard && <SettleGuard {...unsaved.guard} />}
-      {ShipDialog && (
-        <ShipDialog
-          {...shipConfirm}
-          onShip={(id, merge, accept) =>
-            void runTask(id, () => api.ship(id, merge, accept), 'ship the thread').catch(async () => {
-              if (!accept) return;
-              // The question was older than the Ship: it is asked again as things are now.
-              const now = await api.session(id).catch(() => null);
-              if (now && now.ship?.accept_review !== accept) askShip(now);
-            })
-          }
-        />
-      )}
-      {TryModelDialog && (
-        <TryModelDialog
-          session={state.sessions.find((s) => s.id === tryModel) ?? null}
-          onClose={() => setTryModel(null)}
-          onRun={(model) => rerun(tryModel ?? '', model)}
-        />
-      )}
+      <SettleGuard {...unsaved.guard} />
+      <ShipDialog {...shipDialog} session={shipped} anchor={ship?.anchor ?? null} />
+      <TryModelDialog
+        session={tried ?? null}
+        files={triedFiles}
+        onClose={() => setTryModel(null)}
+        onRun={(model) => rerun(tryModel ?? '', model)}
+      />
     </>
   );
-}
+});

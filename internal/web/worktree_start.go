@@ -127,7 +127,7 @@ func (m *Manager) worktreeSource(ctx context.Context, repo *gitRepo, req *PlaceR
 				here, _ := readBranch(ctx, repo.top)
 				return worktreeSource{start: "HEAD", base: here, note: fmt.Sprintf("UAM could not fetch origin/%s and has no copy of it. This worktree starts from the commit of the Project folder.", base)}, nil
 			}
-			return worktreeSource{}, gitFailed("Could not fetch origin/"+base+", so no worktree was made. Pick Local to start from the branch of the project's folder, or fix what git reports and send again", err)
+			return worktreeSource{}, gitFailed("Could not fetch origin/"+base+", so no worktree was made. Choose a new worktree from the branch of the project's folder, or fix what git reports and send again", err)
 		}
 		log.Warn("new worktree starts from the last copy of its base", "base", base, "error", err)
 		at, _ := gitAnswer(ctx, repo)("log", "-1", "--format=%h of %cs", source.start)

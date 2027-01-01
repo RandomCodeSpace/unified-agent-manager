@@ -2,7 +2,9 @@ package web
 
 import (
 	"net/http"
+	"slices"
 	"strings"
+	"time"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/codehost"
@@ -49,22 +51,31 @@ func checkGitLabHosts(list []GitLabHostPatch) error {
 
 // mergeGitLabHosts is the stored list a checked change makes: a host keeps
 // its saved token, even one this process cannot decrypt, unless the change
-// brings a new one or clears it.
-func mergeGitLabHosts(list []GitLabHostPatch, saved []store.WebGitLabHost) []store.WebGitLabHost {
+// brings a new one or clears it. A host whose sign-in changes is marked with
+// now, or a later time than its last mark.
+func mergeGitLabHosts(list []GitLabHostPatch, saved []store.WebGitLabHost, now time.Time) []store.WebGitLabHost {
 	out := make([]store.WebGitLabHost, 0, len(list))
 	for _, h := range list {
 		next := store.WebGitLabHost{Host: codehost.CleanHost(h.Host), AuthSource: strings.ToLower(strings.TrimSpace(h.AuthSource))}
 		if next.AuthSource == "auto" {
 			next.AuthSource = ""
 		}
-		switch tok := strings.TrimSpace(h.Token); {
+		var old store.WebGitLabHost
+		if i := slices.IndexFunc(saved, func(s store.WebGitLabHost) bool { return s.Host == next.Host }); i >= 0 {
+			old = saved[i]
+		}
+		tok := strings.TrimSpace(h.Token)
+		switch {
 		case tok != "":
 			next.Token = tok
 		case !h.ClearToken:
-			for _, old := range saved {
-				if old.Host == next.Host {
-					next.Token, next.SealedToken, next.TokenError = old.Token, old.SealedToken, old.TokenError
-				}
+			next.Token, next.SealedToken, next.TokenError = old.Token, old.SealedToken, old.TokenError
+		}
+		next.ChangedAt = old.ChangedAt
+		if tok != "" || next != old {
+			next.ChangedAt = now.UTC()
+			if !next.ChangedAt.After(old.ChangedAt) {
+				next.ChangedAt = old.ChangedAt.Add(time.Nanosecond)
 			}
 		}
 		out = append(out, next)
@@ -76,7 +87,7 @@ func mergeGitLabHosts(list []GitLabHostPatch, saved []store.WebGitLabHost) []sto
 func gitLabHostsView(list []store.WebGitLabHost) []GitLabHostSetting {
 	var out []GitLabHostSetting
 	for _, h := range list {
-		out = append(out, GitLabHostSetting{Host: h.Host, AuthSource: h.AuthSource, TokenPresent: h.Token != "", TokenError: h.TokenError})
+		out = append(out, GitLabHostSetting{Host: h.Host, AuthSource: h.AuthSource, TokenPresent: h.Token != "", TokenError: h.TokenError, ChangedAt: h.ChangedAt})
 	}
 	return out
 }

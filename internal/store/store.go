@@ -655,6 +655,9 @@ type WebState struct {
 	CommandResult      json.RawMessage `json:"command_result,omitempty"`
 	CommandSubmissions json.RawMessage `json:"command_submissions,omitempty"`
 	UpdatedAt          time.Time       `json:"updated_at"`
+	// OwnerAt is when the owner last did something in the session: its place
+	// in the list. Records of older versions have none.
+	OwnerAt time.Time `json:"owner_at,omitzero"`
 	// Detail is a sanitized, short explanation of the state (usually an error).
 	Detail string `json:"detail,omitempty"`
 	// ProjectID is the WebProject the session (a Task) belongs to.
@@ -1103,9 +1106,6 @@ type WebSettings struct {
 	SendDefault string `json:"send_default,omitempty"`
 	// DefaultProjectDir is where project folder browsing starts on this instance. Empty uses home.
 	DefaultProjectDir string `json:"default_project_dir,omitempty"`
-	// Terminal turns on the web terminal: a shell as the service user for
-	// anyone signed in. Off when absent.
-	Terminal bool `json:"terminal,omitempty"`
 	// HiddenModels lists, by provider, the model IDs the browser does not
 	// offer: sorted, without duplicates, at most MaxHiddenModels each. The
 	// agents may not use them either; the owner's own request for one is
@@ -1247,6 +1247,9 @@ type WebGitLabHost struct {
 	Token       string `json:"token,omitempty"`
 	SealedToken string `json:"-"`
 	TokenError  string `json:"-"`
+	// ChangedAt is when the owner last saved another way to sign in, such as
+	// a new token; zero for a host saved by an older version.
+	ChangedAt time.Time `json:"changed_at,omitzero"`
 }
 
 // WebComputer is the owner's Windows computer (internal/web/computer).
@@ -1534,7 +1537,9 @@ var knownWebSettingsFields = knownKeys[WebSettings](
 	// The per-purpose Utility limits, the removed planner's switch (ADR 0007),
 	// the removed draw.io editor's setting, the removed subagent model
 	// allowlist, the settings of the removed first Spec Kit and OpenSpec
-	// integration and the tool settings that now have one fixed value.
+	// integration and the tool settings that now have one fixed value. The
+	// switches of what is always on now are not here: they stay in the file as
+	// they are, for a version that reads them.
 	"utility_purpose_limits", "planner", "drawio", "subagent_models",
 	"spec_tools_off", "speckit_off", "openspec_off", "spec_auto_run", "sdd_step_agent_map",
 	"sdd_speckit_constitution", "sdd_speckit_catalogs", "sdd_openspec_config",

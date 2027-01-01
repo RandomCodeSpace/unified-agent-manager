@@ -144,6 +144,9 @@ func (m *Manager) restageLocked(s *webSession, to, by string) (agentapi.Conversa
 		}
 	}
 	now := m.now()
+	if by == "" {
+		s.ownerAt = now
+	}
 	switch to {
 	case StageSettled:
 		s.settle.at, s.settle.by = now, by

@@ -1,102 +1,95 @@
 // What the sections of the work column share: their classes, their head, their folds and the way to a row.
-import { ChevronRight } from 'lucide-react';
-import { useId, type ReactNode } from 'react';
-import { cn } from '../../lib/cn';
+import { Row, InfoTip } from '@nodaic/ui';
+import { useCallback, useId, useState, type ReactNode } from 'react';
 import { useDisclosure } from '../Details';
-import { rowClass } from '../ui/button';
 
 export const SECTION = 'flex min-w-0 flex-col pb-4';
-const HEAD = 'flex h-7 min-w-0 items-center gap-2 rounded-sm text-caption font-semibold text-ink';
-export const ROW = cn(
-  rowClass,
-  '-mx-2 w-[calc(100%+--spacing(4))] items-start py-1 text-ui pointer-coarse:py-3 pointer-coarse:has-[.text-meta]:py-1',
-);
-export const RIGHT = 'ml-auto shrink-0 pl-2 text-caption font-normal tabular-nums text-muted';
-export const GLYPH = 'mt-[3px] size-3.5 shrink-0';
+/** A row reaches past the section's text on both sides, so its words stand under the head's. */
+export const ROW = '-mx-2.5';
+export const RIGHT = 'shrink-0 font-normal tabular-nums';
+export const GLYPH = 'size-3.5 shrink-0';
 
 /** A section's head: its name in ink, its count quiet at the right; a button when it opens something. */
 export function Head({
   label,
+  info,
   right,
   onOpen,
   title,
-  popup,
   action,
 }: Readonly<{
   label: string;
+  /** What the section is for, behind an info icon after its name. Only without `onOpen`. */
+  info?: ReactNode;
   right?: ReactNode;
   onOpen?: (e: HTMLElement) => void;
   title?: string;
-  /** The head opens a dialog (the agents sheet) rather than a panel. */
-  popup?: 'dialog';
   /** What the head button opens, read after its words. */
   action?: string;
 }>) {
-  const inner = (
-    <>
-      <span className="min-w-0 truncate">{label}</span>{' '}
-      {right !== undefined && <span className="ml-auto shrink-0 font-normal tabular-nums text-muted">{right}</span>}
-    </>
-  );
-  if (!onOpen) return <h3 className={cn(HEAD, 'mb-0.5')}>{inner}</h3>;
+  const press = onOpen && {
+    'data-work-head': '',
+    title,
+    onClick: (e: { currentTarget: HTMLElement }) => onOpen(e.currentTarget),
+  };
   return (
     <h3 className="mb-0.5">
-      <button
-        type="button"
-        data-work-head=""
-        aria-haspopup={popup}
-        title={title}
-        className={cn(
-          HEAD,
-          rowClass,
-          '-mx-2 w-[calc(100%+--spacing(4))] px-2 text-caption font-semibold pointer-coarse:h-11',
-        )}
-        onClick={(e) => onOpen(e.currentTarget)}
+      <Row
+        size="small"
+        look="strong"
+        className={ROW}
+        end={
+          (right !== undefined || action) && (
+            <>
+              {right !== undefined && <span className={RIGHT}>{right}</span>}
+              {action && <span className="sr-only">. {action}</span>}
+            </>
+          )
+        }
+        {...press}
       >
-        {inner}
-        {action && <span className="sr-only">. {action}</span>}
-      </button>
+        {label} {info && <InfoTip label={label}>{info}</InfoTip>}
+      </Row>
     </h3>
   );
 }
 
-/** A fold: its chevron, its words, and what it holds under it while `open`. */
+/** A fold: its chevron, or its mark with the chevron at the end, its words, and what it holds under it while `open`. */
 export function Fold({
   label,
+  mark,
   right,
   children,
   name,
   open,
   onOpen,
-  className,
 }: Readonly<{
   label: string;
+  mark?: ReactNode;
   right?: ReactNode;
   children: ReactNode;
   /** The button's name, when its words alone do not say what it unfolds. */
   name?: string;
   open: boolean;
   onOpen: (open: boolean) => void;
-  className?: string;
 }>) {
   const id = useId();
   return (
     <>
-      <button
-        type="button"
-        aria-expanded={open}
+      <Row
+        size="small"
+        look="quiet"
+        mark={mark}
+        foldPlace={mark ? 'end' : 'start'}
+        expanded={open}
+        onExpandedChange={onOpen}
         aria-controls={open ? id : undefined}
         aria-label={name}
-        className={cn(ROW, 'items-center text-muted', className)}
-        onClick={() => onOpen(!open)}
+        className={ROW}
+        end={right !== undefined && <span className={RIGHT}>{right}</span>}
       >
-        <ChevronRight
-          aria-hidden="true"
-          className={cn('size-3.5 shrink-0 text-faint transition-transform duration-100', open && 'rotate-90')}
-        />
-        <span className="min-w-0 truncate">{label}</span>
-        {right !== undefined && <span className={RIGHT}>{right}</span>}
-      </button>
+        {label}
+      </Row>
       {open && (
         <div id={id} className="flex flex-col">
           {children}
@@ -110,10 +103,34 @@ export function Fold({
 export function KeptFold({
   storageKey,
   ...fold
-}: Readonly<{ label: string; children: ReactNode; storageKey: string }>) {
+}: Readonly<{ label: string; mark?: ReactNode; children: ReactNode; storageKey: string }>) {
   const [open, setOpen] = useDisclosure(`work:${storageKey}`);
   return <Fold {...fold} open={open} onOpen={setOpen} />;
 }
+
+/** The row of a list that is open in its place, one at a time, and what a row says as it opens or closes. */
+export function useOpened(first?: string) {
+  const [opened, setOpened] = useState(first ?? null);
+  const onOpen = useCallback(
+    (id: string, open: boolean) => setOpened((was) => (open ? id : was === id ? null : was)),
+    [],
+  );
+  return [opened, onOpen] as const;
+}
+
+/** The open row that a fold does not take away as it ends: it had not ended as it opened, or the page opened at it. */
+export function useStays(opened: string | null, ended: boolean) {
+  const [at, setAt] = useState({ opened, stays: true });
+  if (at.opened !== opened) setAt({ opened, stays: !ended });
+  return at.opened === opened && at.stays ? opened : null;
+}
+
+/** What a row holds while it is open. Over the page, a press in it keeps Work: what leads away says so itself. */
+export const RowContent = ({ children }: Readonly<{ children: ReactNode }>) => (
+  <div data-row-content="" className="flex flex-col gap-2">
+    {children}
+  </div>
+);
 
 /** Brings a row or a section into view and moves the focus to its first control. */
 export function showRow(el?: HTMLElement | null) {

@@ -1,18 +1,6 @@
-import { Combobox } from '@base-ui/react/combobox';
-import { Popover as BasePopover } from '@base-ui/react/popover';
-import {
-  Check,
-  ChevronDown,
-  Cloud,
-  Folder,
-  FolderGit2,
-  GitBranch,
-  GitBranchPlus,
-  Laptop,
-  Lock,
-  Search,
-} from 'lucide-react';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { ChoiceList, Popover, SearchInput, type Choice } from '@nodaic/ui';
+import { ChevronDown, Folder, FolderGit2, GitBranch, GitBranchPlus, Lock } from 'lucide-react';
+import { useContext, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { useApi } from '../ApiContext';
 import {
   describeError,
@@ -25,70 +13,23 @@ import {
   type ThreadPlace,
 } from '../api';
 import { cn } from '../lib/cn';
-import { localWorktree, newWorktree, remoteWorktree } from '../lib/places';
-import { useBackCloses } from '../lib/sheetHistory';
+import { localWorktree, remoteWorktree } from '../lib/places';
+import { plural } from '../lib/plural';
 import { timeAgo } from './common';
-import { Button, coarseHit } from './ui/button';
-import { Segmented } from './ui/segmented';
+import { TaskList } from './taskActions';
+import { Button } from './ui/button';
 import { Tip } from './ui/tooltip';
-import { itemClass, labelClass, popupClass, separatorClass } from './ui/floating';
 
 const TEXT = 'flex h-7 min-w-0 items-center gap-1.5 px-2 text-caption text-body [&_svg]:size-3.5 [&_svg]:shrink-0';
+/** A line of the branch menu that is not a row, level with the rows' text. */
+const LINE = 'flex items-start gap-1.5 px-2.5';
 
 type Branch = BranchList['branches'][number];
-/** A row of the branch menu: a new branch from the folder's branch, or an existing one. */
-type Pick = { kind: 'new' } | { kind: 'existing'; branch: Branch };
 
-/**
- * The branch menu above its button, as light as the model picker: a search field, then a New branch row, then the Local
- * and Remote branches with their last commit's age and a check on `value`. A branch the service says cannot be switched
- * to, or checked out in a new worktree, is not listed (`offers`): one checked out in another worktree, or a remote one
- * whose name a local branch has. To switch, the
- * folder's guard is mirrored from the service the same way: while a Thread has not finished there the menu lists no row,
- * and one line names the Thread; while tracked files are changed it lists only New branch, which takes the changes
- * along, and one line says how many. Rows are off only while the list is read or a switch is being made.
- */
-function BranchMenu({
-  anchor,
-  open,
-  onClose,
-  projectId,
-  from,
-  switching,
-  existing,
-  noNew,
-  value,
-  self,
-  busy,
-  error,
-  onPick,
-}: Readonly<{
-  anchor: HTMLElement | null;
-  open: boolean;
-  onClose: () => void;
-  projectId: string;
-  /** The folder's branch, which a new branch starts from. */
-  from: string;
-  /** Switch the folder's branch (guard); otherwise choose a new worktree's branch. */
-  switching: boolean;
-  /** Existing branches can be chosen (a switch needs `branch-switch-v1`; a routine's worktree never takes one). */
-  existing: boolean;
-  /** No New branch row: the folder cannot get a new branch. */
-  noNew?: boolean;
-  /** The checked row: 'new', or a branch (any branch of that name when `remote` is absent). */
-  value: { name: string; remote?: boolean } | 'new';
-  /** The started Thread that switches its own folder: it must have finished too. */
-  self?: SessionSummary;
-  /** A switch is being made. */
-  busy?: boolean;
-  error?: string;
-  onPick: (pick: Pick) => void;
-}>) {
+/** The Project's branches with what keeps its folder on its branch, read again at each opening; the last list stays while it is. */
+function useBranches(open: boolean, projectId: string) {
   const api = useApi();
-  const input = useRef<HTMLInputElement>(null);
-  const [query, setQuery] = useState('');
   const [list, setList] = useState<{ data?: BranchList; error?: string } | null>(null);
-  // Each opening reads the branches and the guard again; the last list stays while it does.
   useEffect(() => {
     if (!open) return;
     const ctl = new AbortController();
@@ -100,205 +41,200 @@ function BranchMenu({
     );
     return () => ctl.abort();
   }, [open, api, projectId]);
+  return list;
+}
 
+/** What keeps the folder on its branch, as the service has it: `busy`, no row can change it; changed files, only a new branch, which takes them along. */
+function folderGuard(data: BranchList | undefined, self?: SessionSummary): { busy: boolean; why?: ReactNode } {
+  if (!data) return { busy: false };
+  if (self && (LIVE.includes(self.state) || data.busy?.id === self.id))
+    return { busy: true, why: 'This thread is working. The branch can change when it finishes.' };
+  if (data.busy)
+    return {
+      busy: true,
+      why: (
+        <>
+          <span className="font-medium text-ink">{data.busy.name}</span> is working. The branch can change when it
+          finishes.
+        </>
+      ),
+    };
+  const { uncommitted: n } = data;
+  return {
+    busy: false,
+    why: n
+      ? `${plural(n, 'file')} not committed. Commit ${n === 1 ? 'it' : 'them'} to switch to another branch.`
+      : undefined,
+  };
+}
+
+const NEW = '+new';
+
+/**
+ * The branch menu of a Thread in the Project folder, above its button: a search field, then a New branch row, then the
+ * Local and Remote branches with their last commit's age and a check on the folder's. A branch the service says cannot be
+ * switched to is not listed (`offers`): one checked out in another worktree, or a remote one whose name a local branch
+ * has. While a Thread has not finished in the folder the menu lists no row, and one line names the Thread; while tracked
+ * files are changed it lists only New branch, which takes the changes along, and one line says how many. Rows are off
+ * only while the list is read or a switch is being made.
+ */
+function BranchMenu({
+  anchor,
+  open,
+  onClose,
+  projectId,
+  branch,
+  canSwitch,
+  canNew,
+  self,
+  busy,
+  error,
+  onPick,
+}: Readonly<{
+  anchor: RefObject<HTMLButtonElement | null>;
+  open: boolean;
+  onClose: () => void;
+  projectId: string;
+  /** The folder's branch, which a new branch starts from. */
+  branch: string;
+  /** Existing branches can be chosen (`branch-switch-v1`). */
+  canSwitch: boolean;
+  /** The folder can get a new branch. */
+  canNew: boolean;
+  /** The Thread that switches its own folder: it must have finished too. */
+  self: SessionSummary;
+  /** A switch is being made. */
+  busy: boolean;
+  error: string;
+  /** A branch, or null for a new one. */
+  onPick: (branch: Branch | null) => void;
+}>) {
+  const input = useRef<HTMLInputElement>(null);
+  const [query, setQuery] = useState('');
+  const list = useBranches(open, projectId);
   const data = list?.data;
-  const selfWorking = !!self && LIVE.includes(self.state);
-  const reason: ReactNode =
-    !switching || !data ? null : selfWorking || (data.busy && data.busy.id === self?.id) ? (
-      'This thread is working. The branch can change when it finishes.'
-    ) : data.busy ? (
-      <>
-        <span className="font-medium text-ink">{data.busy.name}</span> is working. The branch can change when it
-        finishes.
-      </>
-    ) : data.uncommitted ? (
-      `${data.uncommitted} ${data.uncommitted === 1 ? 'file' : 'files'} not committed. Commit ${data.uncommitted === 1 ? 'it' : 'them'} to switch to another branch.`
-    ) : null;
-  // No row can be chosen; with changed files, no existing one.
-  const locked = switching && !!data && (selfWorking || !!data.busy);
-  const listed = existing && !locked && !(switching && data?.uncommitted);
-  const off = switching && (!data || !!busy);
+  const guard = folderGuard(data, self);
+  const listed = canSwitch && !guard.busy && !data?.uncommitted;
   const q = query.trim().toLowerCase();
   const shown = useMemo(() => {
     const all = listed
-      ? (data?.branches ?? []).filter(
-          (b) => offers(b, switching ? 'switch' : 'worktree') && b.name.toLowerCase().includes(q),
-        )
+      ? (data?.branches ?? []).filter((b) => offers(b, 'switch') && b.name.toLowerCase().includes(q))
       : [];
     return [...all.filter((b) => !b.remote), ...all.filter((b) => b.remote)];
-  }, [data, q, listed, switching]);
-  const newRow = !q && !noNew && !locked;
-  const rows: { key: string; off: boolean; pick: Pick }[] = [
-    ...(newRow ? [{ key: '+new', off, pick: { kind: 'new' } as Pick }] : []),
-    ...shown.map((b) => ({
-      key: `${b.remote ? 'r' : 'l'}:${b.name}`,
-      off,
-      pick: { kind: 'existing', branch: b } as Pick,
-    })),
-  ];
-  const isOn = (b: Branch) =>
-    value !== 'new' && value.name === b.name && (value.remote === undefined || value.remote === b.remote);
-  const checked =
-    value === 'new'
-      ? newRow
-        ? '+new'
-        : null
-      : (rows.find((r) => r.pick.kind === 'existing' && isOn(r.pick.branch))?.key ?? null);
-  const row = (r: (typeof rows)[number], content: ReactNode, on: boolean) => (
-    <Combobox.Item
-      key={r.key}
-      value={r.key}
-      disabled={r.off}
-      className={cn(itemClass, 'text-left')}
-      onClick={() => !r.off && onPick(r.pick)}
-    >
-      {content}
-      <Check aria-hidden="true" className={cn('!size-3.5 !text-accent', !on && 'invisible')} strokeWidth={2.5} />
-    </Combobox.Item>
-  );
-  const branchRow = (b: Branch) => {
-    const on = isOn(b);
-    return row(
-      rows.find((r) => r.key === `${b.remote ? 'r' : 'l'}:${b.name}`)!,
-      <>
-        <GitBranch aria-hidden="true" className="!size-3.5" />
-        {/* The composer cuts a long name, so the branch in use has all of it here. */}
-        <span
-          title={b.name}
-          className={cn('min-w-0 flex-1', on ? 'font-medium text-ink [overflow-wrap:anywhere]' : 'truncate')}
-        >
+  }, [data, q, listed]);
+  const isOn = (b: Branch) => !b.remote && b.name === branch;
+  const keyOf = (b: Branch) => `${b.remote ? 'r' : 'l'}:${b.name}`;
+  const current = shown.find(isOn);
+  const reading = !data && !list?.error ? 'Reading branches…' : undefined;
+  // A row that is off says why, on the line under the list while it has the highlight.
+  const rowState =
+    !data || busy
+      ? { disabled: true, reason: busy ? 'Switching the branch…' : (reading ?? 'The branches could not be read.') }
+      : {};
+  const options: Choice[] = shown.map((b) => {
+    const age = ageOf(b);
+    return {
+      value: keyOf(b),
+      label: age ? `${b.name} ${age}` : b.name,
+      group: b.remote ? 'Remote' : 'Local',
+      mark: <GitBranch aria-hidden="true" />,
+      // The composer cuts a long name, so the branch in use has all of it here.
+      content: (
+        <span title={b.name} className={cn('block', isOn(b) ? 'font-medium [overflow-wrap:anywhere]' : 'truncate')}>
           {b.name}
         </span>
-        {b.updated_at && <span className="shrink-0 text-caption text-muted">{timeAgo(b.updated_at)}</span>}
-      </>,
-      on,
-    );
-  };
-  const local = shown.filter((b) => !b.remote);
-  const remote = shown.filter((b) => b.remote);
-  const label = switching ? 'Switch the branch' : 'Worktree branch';
-  useBackCloses(open, onClose);
+      ),
+      end: age,
+      ...rowState,
+    };
+  });
+  if (!q && canNew && !guard.busy)
+    options.unshift({
+      value: NEW,
+      label: `New branch from ${branch}`,
+      mark: <GitBranchPlus aria-hidden="true" />,
+      content: (
+        <span className="block truncate">
+          New branch <span className="text-muted">from {branch}</span>
+        </span>
+      ),
+      ...rowState,
+    });
+  // What is typed can take the last row away, and the field stays for it.
+  const showSearch = !data || listed || options.length > 0 || !!query;
   return (
-    <BasePopover.Root
+    <Popover
+      anchor={anchor}
       open={open}
-      onOpenChange={(o, d) => {
-        // A press on the button toggles it itself. Esc closes it also from there: just after it opened, the focus is still
-        // on the button.
-        const onButton = d.event?.target instanceof Node && anchor?.contains(d.event.target);
-        if (!o && (d.reason === 'escape-key' || !onButton)) onClose();
+      // A press on the button toggles it itself: the popover does not take that press as one outside.
+      onOpenChange={(o) => {
+        if (!o) onClose();
       }}
-      onOpenChangeComplete={(o) => {
-        if (!o) setQuery('');
+      onClosed={() => setQuery('')}
+      aria-label="Switch the branch"
+      side="top"
+      align="start"
+      initialFocus={showSearch ? input : undefined}
+      className="w-80"
+      onKeyDown={(e) => {
+        // Find a branch is the menu's only stop: Tab closes the menu and focus goes back to the Branch button, as with Esc.
+        if (e.key !== 'Tab') return;
+        e.preventDefault();
+        onClose();
+        anchor.current?.focus();
       }}
     >
-      <BasePopover.Portal>
-        <BasePopover.Positioner
-          anchor={anchor}
-          side="top"
-          align="start"
-          sideOffset={6}
-          collisionPadding={8}
-          className="z-50 outline-hidden"
-        >
-          <BasePopover.Popup
-            data-popup=""
-            initialFocus={input}
-            aria-label={label}
-            className={cn(popupClass, 'flex w-80 max-w-(--available-width) flex-col')}
-            onKeyDown={(e) => {
-              // Find a branch is the menu's only stop: Tab closes the menu and focus goes back to the Branch button, as with Esc.
-              if (e.key !== 'Tab') return;
-              e.preventDefault();
-              onClose();
-              anchor?.focus();
-            }}
-          >
-            {/* Inline: the popover is the surface, so Esc bubbles to it. The checked row is the selection, which holds the highlight on open. */}
-            <Combobox.Root
-              inline
-              open
-              autoHighlight
-              value={checked}
-              inputValue={query}
-              onInputValueChange={(v, d) => d.reason !== 'item-press' && setQuery(v)}
-            >
-              <div className="flex h-8 items-center gap-2 px-2">
-                <Search aria-hidden="true" className="size-3.5 shrink-0 text-muted" />
-                <Combobox.Input
-                  ref={input}
-                  placeholder="Find a branch"
-                  aria-label="Find a branch"
-                  className="min-w-0 flex-1 bg-transparent text-ui text-ink outline-hidden placeholder:text-muted"
-                />
-              </div>
-              <div className={separatorClass} />
-              {switching && !!data && !listed && (
-                <p className="flex items-start gap-1.5 px-2 pt-1 text-ui font-medium text-ink">
-                  <GitBranch aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-muted" />
-                  <span className="min-w-0 [overflow-wrap:anywhere]">{from}</span>
-                </p>
-              )}
-              {reason && (
-                <p className="flex items-start gap-1.5 px-2 pt-1 pb-1.5 text-caption text-muted">
-                  <Lock aria-hidden="true" className="mt-0.5 size-3 shrink-0" />
-                  <span className="min-w-0">{reason}</span>
-                </p>
-              )}
-              <Combobox.List
-                aria-label="Branches"
-                className="flex max-h-72 flex-col overflow-y-auto overscroll-contain"
-              >
-                {newRow &&
-                  row(
-                    rows[0],
-                    <>
-                      <GitBranchPlus aria-hidden="true" className="!size-3.5" />
-                      <span className="min-w-0 flex-1 truncate">
-                        New branch <span className="text-muted">from {from}</span>
-                      </span>
-                    </>,
-                    value === 'new',
-                  )}
-                {local.length > 0 && (
-                  <>
-                    <p className={labelClass}>Local</p>
-                    {local.map(branchRow)}
-                  </>
-                )}
-                {remote.length > 0 && (
-                  <>
-                    <p className={labelClass}>Remote</p>
-                    {remote.map(branchRow)}
-                  </>
-                )}
-                {listed && data && !shown.length && q && (
-                  <p className="px-2 py-2 text-caption text-muted">No branch matches “{query.trim()}”.</p>
-                )}
-                {!data && !list?.error && <p className="px-2 py-2 text-caption text-muted">Reading branches…</p>}
-                {data?.reason && <p className="px-2 py-2 text-caption text-muted">{data.reason}</p>}
-              </Combobox.List>
-            </Combobox.Root>
-            {(error || list?.error) && (
-              <p role="alert" className="px-2 py-2 text-caption text-warning">
-                {error || `Could not read the branches: ${list?.error}`}
-              </p>
-            )}
-          </BasePopover.Popup>
-        </BasePopover.Positioner>
-      </BasePopover.Portal>
-    </BasePopover.Root>
+      {showSearch && (
+        <SearchInput
+          ref={input}
+          label="Find a branch"
+          placeholder="Find a branch"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+        />
+      )}
+      {!!data && !listed && (
+        <p className={cn(LINE, 'font-medium text-ink')}>
+          <GitBranch aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-muted" />
+          <span className="min-w-0 [overflow-wrap:anywhere]">{branch}</span>
+        </p>
+      )}
+      {guard.why && (
+        <p className={cn(LINE, 'text-caption text-muted')}>
+          <Lock aria-hidden="true" className="mt-0.5 size-3 shrink-0" />
+          <span className="min-w-0">{guard.why}</span>
+        </p>
+      )}
+      <ChoiceList
+        label="Branches"
+        className="max-h-72"
+        field={input}
+        options={options}
+        // The highlight starts on the checked row; a search starts it on the first match.
+        start={q ? undefined : current && keyOf(current)}
+        current={current && keyOf(current)}
+        onTake={(key) => onPick(key === NEW ? null : shown.find((b) => keyOf(b) === key)!)}
+        empty={listed && data && q ? `No branch matches “${query.trim()}”.` : (reading ?? data?.reason ?? null)}
+        note={options.length ? (reading ?? data?.reason) : undefined}
+      />
+      {(error || list?.error) && (
+        <p role="alert" className="px-2.5 text-caption text-warning">
+          {error || `Could not read the branches: ${list?.error}`}
+        </p>
+      )}
+    </Popover>
   );
 }
 
 /** `⑂ main ▾`: opens the branch menu. */
 function BranchButton({
-  refFn,
+  ref,
   open,
   onClick,
   children,
   name,
 }: Readonly<{
-  refFn: (el: HTMLButtonElement | null) => void;
+  ref: RefObject<HTMLButtonElement | null>;
   open: boolean;
   onClick: () => void;
   children: ReactNode;
@@ -308,167 +244,252 @@ function BranchButton({
     // The face is the bare branch name; the tooltip says what it is, as the toolbar's pickers do.
     <Tip label={`Branch: ${name}`} disabled={open}>
       <Button
-        ref={refFn}
+        ref={ref}
         size="sm"
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-label={`Branch ${name}`}
-        className="min-w-0 shrink text-caption font-normal aria-expanded:bg-fill-strong aria-expanded:text-ink pointer-coarse:h-9 [&_svg]:size-3.5"
+        className="min-w-0 shrink"
         onClick={onClick}
       >
         {children}
-        <ChevronDown aria-hidden="true" className="!size-3 text-faint" />
+        <ChevronDown aria-hidden="true" className="!size-3 text-faint @max-[6.5rem]/room:hidden" />
       </Button>
     </Tip>
   );
 }
 
+/** Quiet words, then the branch or the folder that they are about. */
+interface PlaceFace {
+  words: string;
+  what: string;
+}
+
+/** What `place` says on its button: where `count` new Threads will run. */
+function placeFace(project: Project, place: ThreadPlace, count = 1): PlaceFace {
+  const from = project.branch ?? 'HEAD';
+  const { mode, branch = '', base, remote } = place;
+  if (mode === 'branch') return { words: 'New branch in the folder, from', what: from };
+  if (mode === 'switch') return { words: 'Project folder, switched to', what: branch };
+  if (mode === 'current') return { words: 'Project folder on', what: from };
+  if (branch) return { words: 'New worktree on', what: branch };
+  // Only a routine has a worktree without a base: it starts from the folder's branch, or from origin's default one when
+  // Copilot's worktreeBaseRef says so.
+  const source = base || (project.worktree_from_default && project.default_branch) || from;
+  return {
+    words: count > 1 ? `${count} new worktrees from` : 'New worktree from',
+    what: remote && !source.startsWith('origin/') ? `origin/${source}` : source,
+  };
+}
+
+/** A place without a choice, as text. */
+const PlaceText = ({ words, what }: PlaceFace) => (
+  <span data-place="" className={cn(TEXT, 'text-muted')} title={`${words} ${what}`.trim()}>
+    <Folder aria-hidden="true" />
+    <span className="truncate">
+      {words} {what && <span className="font-medium text-ink">{what}</span>}
+    </span>
+  </span>
+);
+
 /**
- * A draft Thread's place under the composer: the segmented Project folder | New worktree, then the branch dropdown. In
- * the Project folder it switches the folder's branch (New branch from the folder's branch, or an existing branch,
- * `branch-switch-v1`); in New worktree it makes a new branch from origin's default branch (Remote) or from the folder's
- * branch (Local), or checks out an existing branch. Nothing is made before the first message, which carries the choice;
- * the new branch's own name shows only once it exists.
+ * Where a new Thread runs, as one control whose words say what will happen: a new worktree with a new branch, from origin
+ * or from the folder's branch; a new worktree on a branch that exists; or the Project folder, as it is, with a new branch
+ * or switched to another one (`branch-switch-v1`). Nothing is made before the first message, which carries the choice.
+ * The branches of the place that is not chosen show once a name is searched. While a Thread has not finished in the
+ * folder, or files there are changed, the menu lists only what the service would do, and a line says why.
  *
- * A `routine` chooses the same for each of its runs, which nobody watches: the Project folder is taken as it is (no branch
- * menu there, since a run never switches the folder the other Threads share), and a worktree always gets a new branch (a
- * run never takes over an existing one).
+ * A `routine` chooses the same for each of its runs, which nobody watches: the folder is taken as it is (a run never
+ * switches the folder that the other Threads share), and a worktree always gets a new branch.
  *
- * What the Project cannot do is not shown (`offers`): no New worktree choice where none can be made, no Local/Remote
- * where there is no origin's copy to start from, no branch menu where the folder's branch cannot change. The caller
- * shows no place at all for a Project that offers none of it (`placeable`).
+ * What the Project cannot do is not shown (`offers`); without any choice the place is text.
  */
-export function DraftPlaceFoot({
+export function PlaceChoice({
   project,
   place,
   onPlace,
-  routine,
-}: Readonly<{ project: Project; place: ThreadPlace; onPlace: (place: ThreadPlace) => void; routine?: boolean }>) {
-  const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
+  count = 1,
+  routine = false,
+}: Readonly<{
+  project: Project;
+  place: ThreadPlace;
+  onPlace: (place: ThreadPlace) => void;
+  /** So many new Threads start, each in its own worktree. */
+  count?: number;
+  routine?: boolean;
+}>) {
+  const anchor = useRef<HTMLButtonElement>(null);
+  const input = useRef<HTMLInputElement>(null);
   const [open, setOpen] = useState(false);
-  const worktree = place.mode === 'worktree';
-  const canNew = offers(project, 'branch');
-  const canSwitch = offers(project, 'switch');
+  const [query, setQuery] = useState('');
+  const list = useBranches(open, project.id);
+  const { sessions } = useContext(TaskList);
+  if (project.scratch) return <PlaceText words="In a new folder of its own" what="" />;
+  if (project.no_git) return <PlaceText words="In the folder, no Git" what="" />;
+  const canTree = offers(project, 'worktree');
+  const canNew = !routine && offers(project, 'branch');
+  const canSwitch = !routine && offers(project, 'switch');
+  const face = placeFace(project, place, count);
+  if (!canTree && !canNew && !canSwitch) return project.branch ? <PlaceText {...face} /> : null;
+
   const from = project.branch ?? 'HEAD';
-  // A worktree on an existing branch checks it out; without one it makes a new branch.
-  const onBranch = worktree && !!place.branch;
-  const remote = worktree && !!place.remote;
-  // Only a routine has a worktree without a base: it starts from the folder's branch, or from origin's default one when
-  // Copilot's worktreeBaseRef says so.
-  const source = (!onBranch && place.base) || (project.worktree_from_default && project.default_branch) || from;
-  // A new branch from the remote starts from origin's copy of the branch, so the button names that copy.
-  const newFrom = remote && !onBranch && !source.startsWith('origin/') ? `origin/${source}` : source;
-  const value: { name: string; remote?: boolean } | 'new' =
-    place.mode === 'branch' || (worktree && !onBranch)
-      ? 'new'
-      : place.mode === 'switch' || onBranch
-        ? { name: place.branch ?? '', remote: !!place.remote }
-        : { name: from, remote: false };
-  const pick = (p: Pick) => {
-    setOpen(false);
-    if (worktree) {
-      if (p.kind === 'existing')
-        onPlace({ mode: 'worktree', branch: p.branch.name, ...(p.branch.remote ? { remote: true } : {}) });
-      else if (onBranch) onPlace(newWorktree(project));
-    } else if (p.kind === 'new') onPlace({ mode: 'branch' });
-    else if (!p.branch.remote && p.branch.name === project.branch) onPlace({ mode: 'current' });
-    else onPlace({ mode: 'switch', branch: p.branch.name, ...(p.branch.remote ? { remote: true } : {}) });
+  const data = list?.data;
+  const guard = folderGuard(data);
+  const q = query.trim().toLowerCase();
+  const inTree = place.mode === 'worktree';
+  const branches = (option: 'switch' | 'worktree') => {
+    const all = (data?.branches ?? []).filter((b) => offers(b, option) && b.name.toLowerCase().includes(q));
+    return [...all.filter((b) => !b.remote), ...all.filter((b) => b.remote)];
   };
-  const name = value !== 'new' ? value.name : worktree ? `New branch from ${newFrom}` : 'New branch';
+  const rows: PlaceRow[] = [];
+  const add = (group: string, take: ThreadPlace, branch: string, more: PlaceRow['more'] = {}) => {
+    if (branch.toLowerCase().includes(q)) rows.push({ take, group, branch, more });
+  };
+  if (canTree) {
+    const group = 'New worktree with a new branch, from';
+    if (offers(project, 'worktree_remote')) {
+      const take = remoteWorktree(project);
+      add(group, take, placeFace(project, take).what, { end: 'the newest commit there' });
+    }
+    add(group, localWorktree(project), from, { end: 'as the folder has it' });
+    if (!routine && (inTree || q))
+      for (const b of branches('worktree'))
+        add('New worktree on a branch that exists', existing('worktree', b), b.name, { end: ageOf(b) });
+  }
+  // The folder stands for itself: it has no title over it, only a place of its own after the worktrees.
+  const folder = canTree ? 'Project folder' : 'Branches';
+  add(folder, { mode: 'current' }, from, {
+    mark: <Folder aria-hidden="true" />,
+    words: 'As it is, on',
+  });
+  if (canNew && !guard.busy)
+    add(folder, { mode: 'branch' }, from, {
+      mark: <GitBranchPlus aria-hidden="true" />,
+      words: 'New branch, from',
+    });
+  if (canSwitch && !guard.busy && !data?.uncommitted && (!inTree || q))
+    for (const b of branches('switch'))
+      if (b.remote || b.name !== project.branch)
+        add('Switch the folder to', existing('switch', b), b.name, { end: ageOf(b) });
+
+  const checked = rows.find((r) => samePlace(r.take, place));
+  const reading = !data && !list?.error ? 'Reading branches…' : undefined;
+  const others = sessions.filter((s) => s.project_id === project.id && !s.worktree && !readOnly(s)).length;
+  const shared =
+    place.mode !== 'worktree' && others > 0
+      ? `${plural(others, 'other thread')} ${others === 1 ? 'uses' : 'use'} this folder and its branch.`
+      : undefined;
+  const name = `Place: ${face.words} ${face.what}`;
   return (
-    <div data-place="" className="flex min-w-0 items-center gap-1 text-caption">
-      {offers(project, 'worktree') && (
-        <Segmented
-          aria-label={routine ? 'Where each run works' : 'Where this thread runs'}
-          value={worktree ? 'worktree' : 'current'}
-          className={routine ? undefined : 'ml-1'}
-          onValueChange={(v) => {
-            if ((v === 'worktree') !== worktree) onPlace(v === 'worktree' ? newWorktree(project) : { mode: 'current' });
-          }}
-          items={[
-            {
-              value: 'current',
-              label: (
-                <span className="flex items-center gap-1.5">
-                  <Folder aria-hidden="true" className="size-3.5 shrink-0" />
-                  Project folder
-                </span>
-              ),
-            },
-            {
-              value: 'worktree',
-              label: (
-                <span className="flex items-center gap-1.5">
-                  <FolderGit2 aria-hidden="true" className="size-3.5 shrink-0" />
-                  New worktree
-                </span>
-              ),
-            },
-          ]}
-        />
-      )}
-      {(worktree || (!routine && (canNew || canSwitch))) && (
-        <>
-          <BranchButton refFn={setAnchor} open={open} onClick={() => setOpen((o) => !o)} name={name}>
-            {/* On a phone a new worktree's branch drops its glyph (New worktree already says it) for the branch it starts from. */}
-            {value === 'new' ? (
-              <GitBranchPlus aria-hidden="true" className={cn('text-muted', worktree && 'max-sm:hidden')} />
-            ) : (
-              <GitBranch aria-hidden="true" className="text-muted" />
-            )}
-            <span className="truncate font-medium text-ink">{worktree && value === 'new' ? newFrom : name}</span>
-          </BranchButton>
-          <BranchMenu
-            anchor={anchor}
-            open={open}
-            onClose={() => setOpen(false)}
-            projectId={project.id}
-            from={worktree && !onBranch ? newFrom : from}
-            switching={!worktree}
-            existing={worktree ? !routine : canSwitch}
-            noNew={!worktree && !canNew}
-            value={value}
-            onPick={pick}
-          />
-        </>
-      )}
-      {worktree && !onBranch && offers(project, 'worktree_remote') && (
-        <Tip
-          label={
-            remote
-              ? "From origin, fetched first. Press for the Project folder's branch."
-              : "From the Project folder's branch. Press for origin, fetched first."
-          }
+    <div data-place="" className="flex min-w-0 items-center">
+      <Tip label={`${face.words} ${face.what}`} disabled={open}>
+        <Button
+          ref={anchor}
+          size="sm"
+          tone="neutral"
+          aria-haspopup="dialog"
+          aria-expanded={open}
+          aria-label={name}
+          className="min-w-0 shrink"
+          onClick={() => setOpen((o) => !o)}
         >
-          <Button
-            size="sm"
-            aria-label={remote ? 'Remote: start from origin' : "Local: start from the Project folder's branch"}
-            className={cn(
-              'shrink-0 text-caption font-normal pointer-coarse:h-9 [&_svg]:size-3.5',
-              remote ? 'text-ink' : 'text-muted',
-            )}
-            onClick={() => onPlace(remote ? localWorktree(project) : remoteWorktree(project))}
-          >
-            {remote ? <Cloud aria-hidden="true" /> : <Laptop aria-hidden="true" />}
-            {/* A phone keeps the glyph alone, so the branch button beside it has room to name its branch. */}
-            <span className="max-sm:sr-only">{remote ? 'Remote' : 'Local'}</span>
-          </Button>
-        </Tip>
-      )}
+          {inTree ? <FolderGit2 aria-hidden="true" /> : <Folder aria-hidden="true" />}
+          <span className="flex min-w-0 gap-1">
+            <span className="truncate">{routine && !inTree ? 'Project folder' : face.words}</span>
+            {(!routine || inTree) && <span className="max-w-60 truncate font-medium text-ink">{face.what}</span>}
+          </span>
+          <ChevronDown aria-hidden="true" className="!size-3 text-faint" />
+        </Button>
+      </Tip>
+      <Popover
+        anchor={anchor}
+        open={open}
+        onOpenChange={(o) => !o && setOpen(false)}
+        onClosed={() => setQuery('')}
+        aria-label={routine ? 'Where each run works' : 'Where the thread runs'}
+        side="bottom"
+        align="start"
+        initialFocus={input}
+        className="w-[32.5rem] max-w-[calc(100vw-1.5rem)]"
+        onKeyDown={(e) => {
+          // Find a branch is the menu's only stop: Tab closes the menu and focus goes back to the button, as with Esc.
+          if (e.key !== 'Tab') return;
+          e.preventDefault();
+          setOpen(false);
+          anchor.current?.focus();
+        }}
+      >
+        <SearchInput
+          ref={input}
+          label="Find a branch"
+          placeholder="Find a branch"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+        />
+        <ChoiceList
+          label="Places"
+          className="max-h-[min(26rem,calc(100dvh-16rem))]"
+          field={input}
+          options={rows.map(({ take, group, branch, more: { words, ...more } }) => ({
+            value: placeKey(take),
+            label: [group, words, branch, typeof more.end === 'string' ? more.end : ''].filter(Boolean).join(' '),
+            group,
+            mark: <GitBranch aria-hidden="true" />,
+            content: (
+              <span title={branch} className="block truncate">
+                {words && `${words} `}
+                {words ? <span className="font-medium">{branch}</span> : branch}
+              </span>
+            ),
+            ...more,
+          }))}
+          // The highlight starts on the checked row; a search starts it on the first match.
+          start={q ? undefined : checked && placeKey(checked.take)}
+          current={checked && placeKey(checked.take)}
+          onTake={(key) => {
+            setOpen(false);
+            onPlace(rows.find((r) => placeKey(r.take) === key)!.take);
+          }}
+          empty={reading ?? `No branch matches “${query.trim()}”.`}
+          note={reading ?? data?.reason ?? (inTree ? undefined : guard.why) ?? shared}
+        />
+        {list?.error && (
+          <p role="alert" className="px-2.5 text-caption text-warning">
+            Could not read the branches: {list.error}
+          </p>
+        )}
+      </Popover>
     </div>
   );
 }
 
+interface PlaceRow {
+  take: ThreadPlace;
+  group: string;
+  branch: string;
+  /** `words` stand before the branch, and say what happens to the folder. */
+  more: Partial<Pick<Choice, 'mark' | 'end'>> & { words?: string };
+}
+
+const existing = (mode: 'worktree' | 'switch', b: Branch): ThreadPlace => ({
+  mode,
+  branch: b.name,
+  ...(b.remote ? { remote: true } : {}),
+});
+const ageOf = (b: Branch) => (b.updated_at ? timeAgo(b.updated_at) : undefined);
+const placeKey = ({ mode, branch = '', remote }: ThreadPlace) => `${mode} ${remote ? 'origin' : ''} ${branch}`;
+/** One row stands for both: a kept worktree can have an older base, which the button names. */
+const samePlace = (a: ThreadPlace, b: ThreadPlace) => placeKey(a) === placeKey(b);
+
 /**
  * A Thread's place on the composer's control row once it exists. In its own worktree: one read-only run, the worktree icon and the
  * Thread's branch, with the branch it started from and the path in a tooltip. In the Project folder: the branch
- * dropdown alone, which switches the folder at once under the same rule as a draft (the Thread itself must have
- * finished too); read-only text when the Thread is settled or archived, or the service cannot switch. A draft on a
+ * dropdown alone, which switches the folder at once (the Thread itself must have finished too); read-only text when the Thread is settled or archived, or the service cannot switch. A draft on a
  * service without places shows its branch. The row caps its width (Composer), so the whole name is also in its tip or title.
  */
 export function PlaceFoot({ session, project }: Readonly<{ session: SessionSummary; project: Project | undefined }>) {
   const api = useApi();
-  const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
+  const anchor = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -488,12 +509,12 @@ export function PlaceFoot({ session, project }: Readonly<{ session: SessionSumma
               {base && <span className="block">Worktree from {base}</span>}
               {worktree.existing && <span className="block">Worktree on</span>}
               {branch}
-              <span className="block text-on-primary/70">{worktree.path}</span>
+              <span className="block text-muted">{worktree.path}</span>
             </span>
           }
         >
-          <button
-            type="button"
+          <Button
+            size="sm"
             aria-label={
               base
                 ? `Worktree from ${base}, branch ${branch}`
@@ -501,7 +522,7 @@ export function PlaceFoot({ session, project }: Readonly<{ session: SessionSumma
                   ? `Worktree on ${branch}`
                   : `Worktree, branch ${branch}`
             }
-            className={cn(TEXT, "relative cursor-default rounded-sm after:absolute after:content-['']", coarseHit)}
+            className="min-w-0 shrink"
           >
             <FolderGit2 aria-hidden="true" className="text-muted" />
             {shown ? (
@@ -512,7 +533,7 @@ export function PlaceFoot({ session, project }: Readonly<{ session: SessionSumma
                 <span className="min-w-0 truncate font-medium text-ink">{branch}</span>
               </>
             )}
-          </button>
+          </Button>
         </Tip>
       </div>
     );
@@ -532,8 +553,8 @@ export function PlaceFoot({ session, project }: Readonly<{ session: SessionSumma
   const canNew = offers(project, 'branch');
   const canSwitch = offers(project, 'switch');
   const switchable = !readOnly(session) && (canNew || canSwitch);
-  const pick = async (p: Pick) => {
-    if (p.kind === 'existing' && !p.branch.remote && p.branch.name === branch) {
+  const pick = async (b: Branch | null) => {
+    if (b && !b.remote && b.name === branch) {
       setOpen(false);
       return;
     }
@@ -542,9 +563,7 @@ export function PlaceFoot({ session, project }: Readonly<{ session: SessionSumma
     try {
       await api.switchBranch(
         session.id,
-        p.kind === 'new'
-          ? { mode: 'branch' }
-          : { mode: 'switch', branch: p.branch.name, ...(p.branch.remote ? { remote: true } : {}) },
+        b ? { mode: 'switch', branch: b.name, ...(b.remote ? { remote: true } : {}) } : { mode: 'branch' },
       );
       setOpen(false);
     } catch (e) {
@@ -558,7 +577,7 @@ export function PlaceFoot({ session, project }: Readonly<{ session: SessionSumma
       {switchable ? (
         <>
           <BranchButton
-            refFn={setAnchor}
+            ref={anchor}
             open={open}
             onClick={() => {
               setError('');
@@ -574,15 +593,13 @@ export function PlaceFoot({ session, project }: Readonly<{ session: SessionSumma
             open={open}
             onClose={() => setOpen(false)}
             projectId={project.id}
-            from={branch}
-            switching
-            existing={canSwitch}
-            noNew={!canNew}
-            value={{ name: branch, remote: false }}
+            branch={branch}
+            canSwitch={canSwitch}
+            canNew={canNew}
             self={session}
             busy={busy}
             error={error}
-            onPick={(p) => void pick(p)}
+            onPick={(b) => void pick(b)}
           />
         </>
       ) : (

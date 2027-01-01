@@ -38,7 +38,6 @@ var valueSettings = []valueSetting{
 		return cleanOutputStyles(v)
 	}),
 	value("coauthor", "be an object with enabled and name", cleanCoAuthor),
-	value[bool]("terminal", beTrueOrFalse, nil),
 	// On by default: nil while on.
 	valueAs[bool]("suggest_replies", beTrueOrFalse, suggestSetting, loadedSuggestion, nil),
 	valueAs[bool]("suggest_settle", beTrueOrFalse, suggestSetting, loadedSuggestion, nil),

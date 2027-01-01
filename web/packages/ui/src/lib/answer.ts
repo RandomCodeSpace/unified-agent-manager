@@ -1,6 +1,7 @@
 // Answering an agent's question from the composer (DESIGN.md Composer, answer mode). The
 // provider takes a plain string per question, so the answer is exactly one of the staged
-// options or the typed text, never both, and nothing goes along with it. Pure rules; the
+// options or the typed text, never both, and nothing goes along with it. The composer keeps
+// the other one, and hands over here only what counts (usePicks). Pure rules; the
 // Composer owns the requests.
 
 import type { FormField, Question } from '../api';
@@ -44,44 +45,35 @@ export function choiceParts(choice: string): ChoiceParts {
 /** A form field the user may leave empty. */
 const optional = (question: Pick<Question, 'field'>): boolean => !!question.field && !question.field.required;
 
-/** The textarea's invitation: typed text is the answer, replacing a staged option; a question without free text takes only an option. */
-export function answerPlaceholder(question: Pick<Question, 'custom' | 'field' | 'choices'>, staged: boolean): string {
-  if (!question.custom) return 'Choose an option above…';
-  if (staged) return 'Or type your own answer…';
-  // A custom question with choices (a legacy question, or Copilot's own ask_user form) takes either.
-  if (question.choices?.length) return 'Choose an option above, or type your answer…';
+/** The invitation of the message field while it takes the answer: the options of the question stand above it. */
+export function answerPlaceholder(question: Pick<Question, 'field' | 'choices'>): string {
+  if (question.choices?.length) return 'Or type your own answer…';
   const number = question.field?.type === 'number' || question.field?.type === 'integer';
   const ask = number ? 'Type a number' : 'Type your answer';
   return optional(question) ? `${ask}, or leave it empty…` : `${ask}…`;
 }
 
-/** What a form field takes, in a few words: whether it is optional, and its type and bounds. Null for any other question. */
-export function fieldHint(field: FormField | undefined): string | null {
-  if (!field) return null;
-  const parts = [field.required ? 'Required' : 'Optional'];
-  const range = (lo: number | undefined, hi: number | undefined, unit: string) => {
-    if (lo !== undefined && hi !== undefined) parts.push(`${lo} to ${hi}${unit}`);
-    else if (lo !== undefined) parts.push(`at least ${lo}${unit}`);
-    else if (hi !== undefined) parts.push(`at most ${hi}${unit}`);
+/** What a form field takes, beside its label: whether it must have an answer, and its limits. Empty when neither needs a word. */
+export function fieldHint(field: FormField | undefined): string {
+  if (!field) return '';
+  const range = (lo: number | undefined, hi: number | undefined, unit = '') => {
+    if (lo !== undefined && hi !== undefined) return lo === hi ? `${lo}${unit}` : `${lo} to ${hi}${unit}`;
+    if (lo !== undefined) return `at least ${lo}${unit}`;
+    return hi === undefined ? '' : `at most ${hi}${unit}`;
   };
-  if (field.type === 'integer') parts.push('whole number');
-  else if (field.type === 'number') parts.push('number');
-  if (field.format)
-    parts.push(
-      { email: 'email address', uri: 'URL', date: 'date (YYYY-MM-DD)', 'date-time': 'date and time (RFC 3339)' }[
-        field.format
-      ],
-    );
-  range(field.minimum, field.maximum, '');
-  range(field.min_length, field.max_length, ' characters');
-  range(field.min_items, field.max_items, ' choices');
-  return parts.join(' · ');
+  const limits = [
+    range(field.minimum, field.maximum) || { integer: 'whole number', number: 'number' }[field.type as string],
+    // The control of the browser takes no other text for the other formats.
+    field.format === 'date-time' && 'date and time (RFC 3339)',
+    range(field.min_length, field.max_length, ' characters'),
+    range(field.min_items, field.max_items, ' choices'),
+  ];
+  return [field.required && 'required', ...limits].filter(Boolean).join(', ');
 }
 
 /**
  * The answer for one question, or null when nothing can be sent: the typed text where the
  * question takes free text, else the staged options, else nothing for an optional form field.
- * The composer clears one when the other is set, so both never stand.
  */
 export function answerFromComposer(
   question: Pick<Question, 'custom' | 'field'>,

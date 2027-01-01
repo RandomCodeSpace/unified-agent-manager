@@ -179,7 +179,7 @@ func TestAPIRequiresLoginAndCookieWorks(t *testing.T) {
 func TestServerRejectsInvalidTokens(t *testing.T) {
 	t.Parallel()
 	for _, token := range []string{"", "too-short", strings.Repeat("x", 257), strings.Repeat("x", 24) + " ", strings.Repeat("x", 24) + "\x01"} {
-		if srv, err := NewServer(ServerConfig{Manager: &Manager{}, Token: token, Assets: frameAssets()}); err == nil || srv != nil {
+		if srv, err := NewServer(ServerConfig{Manager: &Manager{}, Token: token, Assets: staticAssets()}); err == nil || srv != nil {
 			t.Fatal("invalid token created a server")
 		} else if token != "" && strings.Contains(err.Error(), token) {
 			t.Fatal("validation error disclosed the token")
@@ -457,6 +457,25 @@ func TestMetaSaysWhenTheServiceStarted(t *testing.T) {
 	}
 	if again := read(); !again.Equal(first) {
 		t.Fatalf("started changed between reads: %v, then %v", first, again)
+	}
+}
+
+// Meta says how far the clock of the service is ahead of UTC, which the
+// schedules of routines go by.
+func TestUTCOffsetIsInMinutes(t *testing.T) {
+	t.Parallel()
+	for name, want := range map[string]int{"UTC": 0, "Asia/Singapore": 480, "Asia/Kolkata": 330, "America/New_York": -300} {
+		zone, err := time.LoadLocation(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := utcOffset(time.Date(2026, 12, 31, 9, 0, 0, 0, zone)); got != want {
+			t.Fatalf("offset of %s = %d, want %d", name, got, want)
+		}
+	}
+	ts := newTestServer(t, ServerConfig{})
+	if body := ts.do(http.MethodGet, "/api/meta", "", withCookie(ts)).Body.String(); !strings.Contains(body, `"utc_offset":`) {
+		t.Fatalf("meta has no offset: %s", body)
 	}
 }
 

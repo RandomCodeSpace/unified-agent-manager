@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
 	"net/http"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -29,10 +31,6 @@ import (
 
 // GitPending is a repository's unsaved work.
 type GitPending = feature.GitPending
-
-// maxPendingStatus bounds the status output a count reads; past it the
-// count is of the files read.
-const maxPendingStatus = 4 << 20
 
 // pendingDirsLocked returns the directories whose unsaved work is read with
 // the Projects ids: each Project's directory and the directory of each of
@@ -110,7 +108,7 @@ func (m *Manager) refreshGitPending(ctx context.Context, dirs ...string) {
 	reads := make(map[string]*GitPending, len(unique))
 	for _, top := range unique {
 		wg.Go(func() {
-			p, _ := readGitPending(ctx, git, top, 0)
+			p := readGitPending(ctx, git, top)
 			mu.Lock()
 			reads[top] = p
 			mu.Unlock()
@@ -176,64 +174,40 @@ func repoTop(ctx context.Context, git, dir string) string {
 	return ""
 }
 
-// readGitPending counts top's unsaved work and keeps the paths of the
-// first keep changed files, nil when git fails.
-func readGitPending(ctx context.Context, git, top string, keep int) (*GitPending, []string) {
-	status, code, _, err := runGit(ctx, git, top, maxPendingStatus, "status", "--porcelain=v2", "-z", "--untracked-files=no")
-	if err != nil || code != 0 {
-		return nil, nil
-	}
-	n, paths := trackedChanges(status, keep)
-	p := &GitPending{Uncommitted: n}
-	remotes, code, _, err := runGit(ctx, git, top, 64<<10, "remote")
-	if err != nil || code != 0 {
-		return nil, nil
-	}
-	if len(strings.Fields(string(remotes))) == 0 {
-		return p, paths
-	}
-	// Before the first commit there is no HEAD and nothing to push.
-	count, code, _, err := runGit(ctx, git, top, 4096, "rev-list", "--count", "HEAD", "--not", "--remotes")
+// readGitPending counts top's unsaved work, nil when git fails.
+func readGitPending(ctx context.Context, git, top string) *GitPending {
+	changed, err := folderUncommitted(ctx, &gitRepo{git: git, top: top})
 	if err != nil {
-		return nil, nil
+		return nil
 	}
-	if code == 0 {
-		p.Unpushed, _ = strconv.Atoi(strings.TrimSpace(string(count)))
+	unpushed, ok := readUnpushed(ctx, git, top)
+	if !ok {
+		return nil
 	}
-	return p, paths
+	return &GitPending{Uncommitted: changed, Unpushed: unpushed}
 }
 
-// trackedChanges counts the changed tracked files in git status
-// --porcelain=v2 -z output, ordinary, renamed or copied, and unmerged
-// entries, and returns the paths of the first keep, made safe to show. A
-// rename's or copy's source path is its own NUL-ended field.
-func trackedChanges(status []byte, keep int) (int, []string) {
-	n := 0
-	var paths []string
-	fields := strings.Split(string(status), "\x00")
-	for i := 0; i < len(fields); i++ {
-		// The fields before the path: 8 for an ordinary entry, 9 for a
-		// rename or copy, 10 for an unmerged one.
-		var before int
-		switch {
-		case strings.HasPrefix(fields[i], "1 "):
-			before = 8
-		case strings.HasPrefix(fields[i], "2 "):
-			before = 9
-		case strings.HasPrefix(fields[i], "u "):
-			before = 10
-		default:
-			continue
-		}
-		n++
-		if parts := strings.SplitN(fields[i], " ", before+1); len(paths) < keep && len(parts) == before+1 {
-			paths = append(paths, clipRunes(displaytext.Sanitize(parts[before]), maxNameRunes))
-		}
-		if before == 9 {
-			i++ // the source path
-		}
+// readUnpushed counts the commits of top that are on no remote: none without a
+// remote, as there is nowhere to push. It is not ok when git fails.
+func readUnpushed(ctx context.Context, git, top string) (n int, ok bool) {
+	remotes, code, _, err := runGit(ctx, git, top, 64<<10, "remote")
+	if err != nil || code != 0 {
+		return 0, false
 	}
-	return n, paths
+	if len(strings.Fields(string(remotes))) == 0 {
+		return 0, true
+	}
+	count, code, _, err := runGit(ctx, git, top, 4096, "rev-list", "--count", "HEAD", "--not", "--remotes")
+	if err != nil {
+		return 0, false
+	}
+	if code != 0 {
+		// Before the first commit there is no HEAD and nothing to push.
+		_, head, _, err := runGit(ctx, git, top, 4096, "rev-parse", "--verify", "--quiet", "HEAD")
+		return 0, err == nil && head != 0
+	}
+	n, _ = strconv.Atoi(strings.TrimSpace(string(count)))
+	return n, true
 }
 
 // maxUnsavedPaths is how many changed files a refusal over unsaved work
@@ -264,22 +238,37 @@ func (m *Manager) checkUnsaved(ctx context.Context, id string) (err error) {
 	if err := m.strayed(ctx, s); err != nil {
 		return err
 	}
-	p, paths, own := m.putAwayWork(ctx, s)
+	p, files, own := m.putAwayWork(ctx, s)
 	if p == nil {
 		return nil
 	}
+	var paths []string
+	for _, f := range files.Files {
+		if len(paths) < maxUnsavedPaths && (!own || f.Status != "untracked") {
+			paths = append(paths, clipRunes(displaytext.Sanitize(f.Path), maxNameRunes))
+		}
+	}
 	var parts []string
-	if p.Uncommitted > 0 {
+	switch {
+	case files.Incomplete && p.Uncommitted > 0:
+		parts = append(parts, fmt.Sprintf("at least %d not committed", p.Uncommitted))
+	case p.Uncommitted > 0:
 		parts = append(parts, fmt.Sprintf("%d not committed", p.Uncommitted))
 	}
+	unread := files.Incomplete && p.Uncommitted == 0
 	if p.Unpushed > 0 {
 		parts = append(parts, fmt.Sprintf("%d not pushed", p.Unpushed))
 	}
-	message := "This thread's own changes (" + strings.Join(parts, ", ") + ") are not saved anywhere else."
-	if own {
+	var message string
+	switch {
+	case unread:
+		message = strings.Join(append([]string{"UAM could not read what is not committed here"}, parts...), "; ") + "."
+	case own:
 		message = "This thread's worktree has unsaved git work (" + strings.Join(parts, ", ") + ") that is not saved anywhere else."
+	default:
+		message = "This thread's own changes (" + strings.Join(parts, ", ") + ") are not saved anywhere else."
 	}
-	return &Error{Status: http.StatusConflict, Code: codeUnsavedWork, Pending: p, Refs: paths, Message: message}
+	return &Error{Status: http.StatusConflict, Code: codeUnsavedWork, Pending: p, Refs: paths, Uncommitted: files, Message: message}
 }
 
 // strayed is offBranch for s's own worktree: nil for a Thread without one.
@@ -294,65 +283,135 @@ func (m *Manager) strayed(ctx context.Context, s *webSession) error {
 }
 
 // putAwayWork is the unsaved git work that keeps s from being settled or
-// archived without force, read now, with its first changed files; nil when
-// there is none or git cannot tell. own reports that s runs in its own
-// worktree: all the work there is its own, so the whole worktree counts,
-// changed tracked files and commits on no remote. In a folder Threads share
-// only s's own files count: those its native session diff lists, where the
-// provider keeps one, and those its edit tools touched, still changed
-// against HEAD, new untracked files included. Commits there are no one
-// Thread's and do not count.
-func (m *Manager) putAwayWork(ctx context.Context, s *webSession) (p *GitPending, paths []string, own bool) {
+// archived without force, read now, with its files that are in no commit; nil
+// when there is none. When it cannot be read, files says so (Incomplete). own
+// reports that s runs in its own worktree: all the work there is its own, so the
+// whole worktree counts, changed tracked files and commits on no remote. In a
+// folder Threads share only s's own files count (uncommitted). Commits there are
+// no one Thread's and do not count.
+func (m *Manager) putAwayWork(ctx context.Context, s *webSession) (p *GitPending, files *feature.Uncommitted, own bool) {
+	dir, own := m.gitFolder(s)
+	if !own {
+		if files = m.uncommitted(ctx, s); files.Total == 0 && !files.Incomplete {
+			return nil, nil, own
+		}
+		return &GitPending{Uncommitted: files.Total}, files, own
+	}
+	git, err := execpath.Resolve("git")
+	if err != nil || folderGone(dir) {
+		return nil, nil, own
+	}
+	p, files = &GitPending{}, &feature.Uncommitted{Files: []feature.UncommittedFile{}}
+	var commits sync.WaitGroup
+	var known bool
+	commits.Go(func() { p.Unpushed, known = readUnpushed(ctx, git, dir) })
+	err = (&gitRepo{git: git, top: dir}).eachStatus(ctx, func(e statusEntry) {
+		addUncommitted(files, e)
+		if e.status != "untracked" {
+			p.Uncommitted++
+		}
+	}, "all")
+	commits.Wait()
+	files.Incomplete = err != nil || !known
+	if *p == (GitPending{}) && !files.Incomplete {
+		return nil, nil, own
+	}
+	return p, files, own
+}
+
+// gitFolder is the folder to read the git work of s in: the root of its own
+// worktree, as recorded, else the folder it shares with other Threads. A folder
+// in the worktree can have another name by now.
+func (m *Manager) gitFolder(s *webSession) (dir string, own bool) {
 	m.mu.Lock()
-	dir := s.workdir
-	own = s.folder.place != nil && s.folder.place.Worktree != ""
-	m.mu.Unlock()
-	if own {
-		git, err := execpath.Resolve("git")
-		if err != nil {
-			return nil, nil, own
-		}
-		top := repoTop(ctx, git, dir)
-		if top == "" {
-			return nil, nil, own
-		}
-		if p, paths = readGitPending(ctx, git, top, maxUnsavedPaths); p == nil || *p == (GitPending{}) {
-			return nil, nil, own
-		}
-		return p, paths, own
+	defer m.mu.Unlock()
+	if s.folder.place != nil && s.folder.place.Worktree != "" {
+		return s.folder.place.Worktree, true
 	}
-	mine := m.threadPaths(ctx, s)
-	if len(mine) == 0 {
-		return nil, nil, own
+	return s.workdir, false
+}
+
+func folderGone(dir string) bool {
+	_, err := os.Stat(dir)
+	return errors.Is(err, fs.ErrNotExist)
+}
+
+// uncommitted are the files of s that are in no commit, read now, new ones that
+// git does not track included. In its own worktree that is every one; in a
+// folder Threads share those its native session diff lists, where the provider
+// keeps one, and those its edit tools touched.
+func (m *Manager) uncommitted(ctx context.Context, s *webSession) *feature.Uncommitted {
+	out := &feature.Uncommitted{Files: []feature.UncommittedFile{}}
+	dir, own := m.gitFolder(s)
+	if _, err := execpath.Resolve("git"); err != nil {
+		return out
 	}
-	repo, _, err := openRepo(ctx, dir)
-	if err != nil || repo == nil {
-		return nil, nil, own
+	if !own && m.knowsEdits(s) && len(m.threadPaths(ctx, s)) == 0 {
+		return out
 	}
-	entries, _, err := repo.status(ctx)
-	if err != nil {
-		return nil, nil, own
+	repo, reason, err := openRepo(ctx, dir)
+	if err == nil && reason == noWorkTree || folderGone(dir) {
+		return out
 	}
-	names := newRepoPaths(repo.top, dir)
-	set := make(map[string]bool, len(mine))
-	for _, path := range mine {
-		for _, rel := range names.written(path) {
-			set[rel] = true
-		}
-	}
-	n := 0
-	for _, e := range entries {
-		if set[e.path] || e.orig != "" && set[e.orig] {
-			n++
-			if len(paths) < maxUnsavedPaths {
-				paths = append(paths, clipRunes(displaytext.Sanitize(e.path), maxNameRunes))
+	var shared []statusEntry
+	if repo != nil {
+		err = repo.eachStatus(ctx, func(e statusEntry) {
+			if own {
+				addUncommitted(out, e)
+			} else {
+				shared = append(shared, e)
 			}
+		}, "all")
+	}
+	if repo == nil || err != nil {
+		out.Incomplete = true
+		log.Info("the files that are not committed could not be read", "thread", s.id, "reason", reason, "error", err)
+	}
+	// In a folder without changes it does not matter whose they would be.
+	if len(shared) == 0 {
+		return out
+	}
+	// What the provider tracked is saved at the end of each turn.
+	if !m.readEdits(ctx, s) && !m.tracksFiles(s) {
+		out.Incomplete = true
+	}
+	mine := map[string]bool{}
+	names := newRepoPaths(repo.top, dir)
+	for _, path := range m.threadPaths(ctx, s) {
+		for _, name := range names.written(path) {
+			mine[name] = true
 		}
 	}
-	if n == 0 {
-		return nil, nil, own
+	for _, e := range shared {
+		if mine[e.path] || e.orig != "" && mine[e.orig] {
+			addUncommitted(out, e)
+		}
 	}
-	return &GitPending{Uncommitted: n}, paths, own
+	return out
+}
+
+// maxUncommittedFiles is how many files that are in no commit an answer names.
+const maxUncommittedFiles = 200
+
+// addUncommitted counts e, and names it when it is one of the first.
+func addUncommitted(out *feature.Uncommitted, e statusEntry) {
+	if out.Total++; len(out.Files) < maxUncommittedFiles {
+		out.Files = append(out.Files, feature.UncommittedFile{Path: e.path, OldPath: e.orig, Status: e.status})
+	}
+}
+
+// Uncommitted names the files of the Thread id that are in no commit, as Ship
+// has the agent commit them and Settle leaves them behind.
+func (m *Manager) Uncommitted(ctx context.Context, id string) (*feature.Uncommitted, error) {
+	s, err := m.lookup(id)
+	if err != nil {
+		return nil, err
+	}
+	return m.uncommitted(ctx, s), nil
+}
+
+func (s *Server) handleUncommitted(w http.ResponseWriter, r *http.Request) {
+	respond(w, http.StatusOK)(s.m.Uncommitted(r.Context(), r.PathValue("id")))
 }
 
 // threadPaths lists the files s changed, as given: those its edit tools

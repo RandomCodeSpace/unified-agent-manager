@@ -18,14 +18,14 @@ func TestLoadQuarantinesWronglyTypedNestedField(t *testing.T) {
 		"session record": `{"schema_version":4,"sessions":{"copilot:0f0e0d0c":{"id":1}}}`,
 		"web state":      `{"schema_version":4,"sessions":{"copilot:0f0e0d0c":{` + record + `,"surface":"web","web":{"turn":1}}}}`,
 		"web project":    `{"schema_version":4,"web_projects":{"p":{"id":"p","dir":1}}}`,
-		"web settings":   `{"schema_version":4,"web_settings":{"terminal":"yes"}}`,
+		"web settings":   `{"schema_version":4,"web_settings":{"backups":"yes"}}`,
 	}
 	for name, raw := range cases {
 		t.Run(name, func(t *testing.T) {
 			s := openTestStore(t)
 			ok(t, os.WriteFile(s.Path(), []byte(raw), 0o600))
 			cfg, err := s.Load()
-			if err != nil || len(cfg.Sessions) != 0 || len(cfg.WebProjects) != 0 || cfg.WebSettings.Terminal {
+			if err != nil || len(cfg.Sessions) != 0 || len(cfg.WebProjects) != 0 || cfg.WebSettings.Backups {
 				t.Fatalf("Load = %+v, %v; want a fresh default config", cfg, err)
 			}
 			if _, err := os.Stat(s.Path()); !os.IsNotExist(err) {

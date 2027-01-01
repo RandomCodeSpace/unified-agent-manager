@@ -105,7 +105,8 @@ export function assistMock(host: AssistHost) {
     if ((r = path.match(/^\/api\/sessions\/([^/]+)\/suggestions$/)) && method === 'POST') {
       const t = host.task(decodeURIComponent(r[1]));
       if (!t) return fail(404, 'session not found');
-      const last = t.items.filter((i) => !i.agent_id).at(-1);
+      // As the service does: a thought or a kept cache after the answer is not the end of the turn.
+      const last = t.items.filter((i) => !i.agent_id && i.kind !== 'reasoning' && !i.kept_cache).at(-1);
       const on = host.settings().suggest_replies !== false && t.state === 'completed' && last?.kind === 'assistant';
       return json(
         200,

@@ -1,77 +1,126 @@
-// What is open over or in place of the selected thread: Settings and where in it, Routines, one of the thread's
-// subagents, or the draft of a new thread. useViewOpeners.ts has what a press does.
-import { useCallback, useMemo, useRef, useState, type SetStateAction } from 'react';
-import type { SettingsPage } from '../components/SettingsNav';
-import { SETTINGS_HASH, hashAgent, hashRoutines } from './useHashRoute';
+// What is open over or in place of the selected thread: one page (Settings and where in it, Usage, Routines, the page of a
+// project), one of the thread's subagents, or the draft of a new thread. useViewOpeners.ts has what a press does.
+import { useCallback, useMemo, useRef, useState } from 'react';
+import { same } from '../state/same';
+import { readJSON } from './storage';
+import { hashAgent, hashPage } from './useHashRoute';
 import type { NewTaskDraft } from './useNewTask';
 
-/** Where Settings opens; nothing named is its usual page. */
-interface SettingsPlace {
-  tokenPrices?: boolean;
-  account?: string;
-  models?: boolean;
-  page?: { page: SettingsPage; setting?: string };
+/** Room for the list of the pages of Settings beside the open page. A smaller window shows the list first, then a page. */
+export const SETTINGS_WIDE = '(min-width: 821px)';
+/** The page of Settings that was open last in this browser. */
+export const SETTINGS_PAGE_KEY = 'uam.settingsPage';
+
+/** Where Settings is open. */
+export interface SettingsPlace {
+  /** The last part of its address, which can be the name of a page from before (SettingsNav.tsx `settingsPlace`); '' for the list on a phone. */
+  page: string;
+  /** The setting that is shown and gets the focus. */
+  setting?: string;
 }
 
-export function useViewState(selectedId: string | null) {
-  const [settingsOpen, setSettingsOpen] = useState(() => window.location.hash === SETTINGS_HASH);
-  // The subagent open in the selected Thread's Conversation pane; it belongs to that Thread, so selecting another leaves it.
+/** Without a page, the one that was open last; a phone starts with the list. */
+function placeIn({ page, setting }: SettingsPlace): SettingsPlace {
+  if (page || !window.matchMedia(SETTINGS_WIDE).matches) return { page, setting };
+  const last = readJSON<unknown>(SETTINGS_PAGE_KEY, '');
+  return { page: typeof last === 'string' && last ? last : 'features' };
+}
+
+/** A page over the Thread, the draft of a new Thread or Home, which stays as it is behind it. */
+export type OpenPage =
+  | { kind: 'settings'; at: SettingsPlace }
+  | { kind: 'usage' }
+  | {
+      kind: 'routines';
+      /** The Project's id, or ALL_ROUTINES. */
+      project: string;
+      /** Another number for each press that asks for a new routine; 0 for none. */
+      request: number;
+    }
+  | {
+      kind: 'project';
+      /** The Project's id, or ADD_PROJECT. */
+      project: string;
+    };
+
+/** The Project that the page is of, or what stands for none (ALL_ROUTINES, ADD_PROJECT). */
+export const projectOf = (page: OpenPage | null) => (page && 'project' in page ? page.project : null);
+
+const placed = (page: OpenPage | null): OpenPage | null =>
+  page?.kind === 'settings' ? { ...page, at: placeIn(page.at) } : page;
+
+export function useViewState() {
+  const [page, setPage] = useState(() => placed(hashPage()));
+  // The next two are beside the page: each stays behind it and shows again as it closes.
+  // The subagent open in the Conversation pane of a Thread; it belongs to that Thread, so selecting another leaves it (`agentOf`).
   const [agentView, setAgentView] = useState(() => hashAgent());
-  const shownAgent = agentView?.task === selectedId ? agentView.agent : null;
-  const [tokenPricesRequest, setTokenPricesRequest] = useState(0);
-  // The provider whose account Settings opens on (the blocked app's Open Settings), or null.
-  const [accountFocus, setAccountFocus] = useState<string | null>(null);
-  // Settings opens on Models (the model menu's Manage), else on its usual page.
-  const [modelsFocus, setModelsFocus] = useState(false);
-  // Settings opens on this page (the full disk line's link), at a setting the search found, or null.
-  const [pageFocus, setPageFocus] = useState<{ page: SettingsPage; setting?: string } | null>(null);
-  const [routinesFor, setRoutinesFor] = useState<string | null>(() => hashRoutines());
-  const [newRoutineRequest, setNewRoutineRequest] = useState(0);
   // New task opens a draft for a Project on its defaults; nothing exists on the service until its first Send.
   // `tick` refocuses its composer when New task is chosen again.
   const [newTask, setNewTask] = useState<NewTaskDraft | null>(null);
-  // Settings or Routines over the selected Task: the owner is not looking at it, as if the page were hidden.
-  const viewOpen = settingsOpen || !!routinesFor;
+  // A page over the selected Task: the owner is not looking at it, as if the browser's page were hidden.
+  const viewOpen = !!page;
   const viewShown = useRef(false);
+  const covered = useRef(false);
+  const requests = useRef(0);
 
-  const putSettings = useCallback((at: SettingsPlace, open: SetStateAction<boolean>) => {
-    setTokenPricesRequest((request) => (at.tokenPrices ? request + 1 : 0));
-    setAccountFocus(at.account ?? null);
-    setModelsFocus(!!at.models);
-    setPageFocus(at.page ?? null);
-    setSettingsOpen(open);
-    setRoutinesFor(null);
+  const putPage = useCallback((next: OpenPage) => {
+    const to = placed(next);
+    // Settings that open once more at the same place show the setting again; the others have nothing new to draw.
+    setPage((now) => (to?.kind === 'settings' ? to : same(now, to)));
   }, []);
-  const putRoutines = useCallback((projectId: string, create: boolean) => {
-    setRoutinesFor(projectId);
-    setNewRoutineRequest((request) => (create ? request + 1 : 0));
-    setSettingsOpen(false);
-    setNewTask(null);
+  const toggleSettings = useCallback(() => {
+    const open = placed({ kind: 'settings', at: { page: '' } });
+    setPage((now) => (now?.kind === 'settings' ? null : open));
   }, []);
+  const putRoutines = useCallback(
+    (project: string, create: boolean) =>
+      putPage({ kind: 'routines', project, request: create ? ++requests.current : 0 }),
+    [putPage],
+  );
+  /** The open Routines turn to another Project, or to ALL_ROUTINES. */
+  const turnRoutines = useCallback(
+    (project: string) => setPage((now) => (now?.kind === 'routines' ? same(now, { ...now, project }) : now)),
+    [],
+  );
+  /** Closes `gone`, and not a page that opened meanwhile. */
+  const dropPage = useCallback((gone: OpenPage | null) => setPage((now) => (now === gone ? null : now)), []);
+  const closePage = useCallback(() => setPage(null), []);
   /** Everything here gives way to the Thread `id`, or to Home. */
   const leaveFor = useCallback((id: string | null) => {
     // Another Thread leaves the subagent for good: coming back shows the Thread. A click on its own row keeps it.
     setAgentView((view) => (view?.task === id ? view : null));
-    setSettingsOpen(false);
-    setRoutinesFor(null);
+    setPage(null);
     setNewTask(null);
   }, []);
   const set = useMemo(
-    () => ({ setSettingsOpen, setRoutinesFor, setAgentView, setNewTask, putSettings, putRoutines, leaveFor }),
-    [putSettings, putRoutines, leaveFor],
+    () => ({
+      setAgentView,
+      setNewTask,
+      putPage,
+      toggleSettings,
+      putRoutines,
+      turnRoutines,
+      dropPage,
+      closePage,
+      leaveFor,
+    }),
+    [putPage, toggleSettings, putRoutines, turnRoutines, dropPage, closePage, leaveFor],
   );
   return {
-    settingsOpen,
-    settingsAt: { tokenPricesRequest, accountFocus, modelsFocus, pageFocus },
-    routinesFor,
-    newRoutineRequest,
-    shownAgent,
+    page,
+    agentView,
     newTask,
-    /** Settings or Routines is open; `viewShown` is the same, as of the last commit. */
+    /** A page is open; `viewShown` is the same, as of the last commit. */
     viewOpen,
     viewShown,
+    /** Whether anything hides the Thread, as of the last commit: one of these, the search or the wrong account. */
+    covered,
     set,
   };
 }
 
 export type ViewState = ReturnType<typeof useViewState>;
+
+/** The subagent that stands in the place of the conversation of the Thread `id`. */
+export const agentOf = ({ agentView }: Pick<ViewState, 'agentView'>, id: string | null) =>
+  agentView?.task === id ? agentView.agent : null;

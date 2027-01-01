@@ -1,13 +1,15 @@
 // Settings → Models: which models the menus offer, token prices, and a refused save.
 import { type Page } from '@playwright/test';
-import { conversation, expect, newThread, openHome, send, test, threadState } from './harness';
+import { closeModels, modelButton, modelMenu, modelOption, openModels, pickModel, works } from './composer-helpers';
+import { switchTarget, conversation, expect, explained, newThread, openHome, send, test, threadState } from './harness';
 import {
   addMockModels,
+  closeSettings,
   keepSettings,
   openSettings,
-  pickModel,
   quietBackground,
   readSettings,
+  settingsPage,
   tag,
   withUsage,
 } from './settings-helpers';
@@ -19,11 +21,10 @@ type Meta = { providers: { name: string; models: { id: string }[] }[] };
 const showAll = (uam: Api) => uam.api('PATCH', '/api/settings', { hidden_models: { copilot: [] } });
 const hidden = async (uam: Api) =>
   ((await readSettings(uam)).hidden_models as Record<string, string[]> | undefined)?.copilot ?? [];
-const settingsError = (page: Page) =>
-  page
-    .getByRole('dialog', { name: 'Settings', exact: true })
-    .getByRole('alert')
-    .filter({ hasText: 'Could not save the setting:' });
+const settingsError = (page: Page) => page.getByText('Not saved. at least one GitHub Copilot model must stay visible');
+/** The switch in Models that offers a model of the mock's provider in the menus. */
+const showSwitch = (page: Page, name: string) =>
+  page.getByRole('list', { name: 'mock models' }).getByRole('switch', { name: `Show ${name}`, exact: true });
 
 test('a save the service refuses puts the old value back and says why', async ({ page, uam }) => {
   try {
@@ -35,14 +36,10 @@ test('a save the service refuses puts the old value back and says why', async ({
     await uam.api('PATCH', '/api/settings', { hidden_models: { copilot: others } });
 
     await openSettings(page, 'Models');
-    const show = page
-      .getByRole('group', { name: 'mock models' })
-      .getByRole('switch', { name: 'Show Mock', exact: true });
+    const show = showSwitch(page, 'Mock');
     await expect(show).toBeChecked();
-    await show.click();
-    await expect(settingsError(page)).toHaveText(
-      'Could not save the setting: at least one GitHub Copilot model must stay visible',
-    );
+    await switchTarget(show).click();
+    await expect(settingsError(page)).toBeVisible();
     await expect(show).toBeChecked();
     await expect(show).toBeEnabled();
     expect(await hidden(uam)).toEqual(others);
@@ -78,9 +75,9 @@ test('a model hidden in Settings leaves the model menu; a Thread already on it k
     const thread = page.url();
 
     await openSettings(page, 'Models');
-    const show = page.getByRole('group', { name: 'mock models' }).getByRole('switch', { name: `Show ${name}` });
+    const show = showSwitch(page, name);
     await expect(show).toBeChecked();
-    await show.click();
+    await switchTarget(show).click();
     await expect(show).not.toBeChecked();
     await expect.poll(() => hidden(uam)).toEqual([`mock/${id}`]);
     await page.reload();
@@ -88,42 +85,30 @@ test('a model hidden in Settings leaves the model menu; a Thread already on it k
     await expect(show).not.toBeChecked();
     // The defaults for new Threads no longer offer it either.
     await openSettings(page, 'New threads');
-    await page
-      .getByRole('region', { name: 'New threads' })
-      .getByRole('combobox', { name: 'Model', exact: true })
-      .click();
-    await expect(page.getByRole('option', { name: 'Mock', exact: true })).toBeVisible();
-    await expect(page.getByRole('option', { name })).toHaveCount(0);
-    await page.keyboard.press('Escape');
+    const offered = page.getByRole('combobox', { name: 'Model', exact: true });
+    await expect(offered.getByRole('option', { name: 'Mock', exact: true })).toHaveCount(1);
+    await expect(offered.getByRole('option', { name })).toHaveCount(0);
 
     await page.goto(thread);
-    await expect(page.getByRole('button', { name: `Model: ${name}` })).toBeVisible();
-    // The model menu says why no row of it is checked.
-    const notice = page.getByRole('menuitem', { name: /^You hid this model/ });
-    await page.getByRole('button', { name: `Model: ${name}` }).click();
-    await expect(notice).toBeVisible();
-    await page.keyboard.press('Escape');
+    await expect(modelButton(page)).toHaveAccessibleName(works(name));
+    // The menu of this thread keeps it, and says that it is hidden.
+    await openModels(page);
+    await expect(modelOption(page, name)).toHaveAttribute('aria-selected', 'true');
+    await expect(modelOption(page, name)).toContainText('Hidden');
+    await closeModels(page);
     await send(page, 'after it is hidden');
     await expect(conversation(page).getByText('Answered while hidden.')).toBeVisible();
     await expect(threadState(page, 'Finished')).toBeVisible();
     expect(model.served().map((s) => s.request.model)).toEqual([id, id]);
 
     await newThread(page, project);
-    await page.getByRole('button', { name: /^Model:/ }).click();
-    await expect(page.getByRole('menu')).toBeVisible();
-    await expect(notice).toHaveCount(0);
-    await expect(
-      page
-        .getByRole('menu')
-        .getByRole('menuitemradio')
-        .filter({ has: page.getByText('Mock', { exact: true }) }),
-    ).toBeVisible();
-    await expect(page.getByRole('menu').getByRole('menuitemradio', { name })).toHaveCount(0);
-    // The menu's last row counts the models Settings hides and opens Settings on Models.
-    await page.getByRole('menu').getByRole('menuitem', { name: '1 hidden model · Manage' }).click();
-    await expect(
-      page.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: 'Models', exact: true }),
-    ).toHaveAttribute('aria-current', 'page');
+    await openModels(page);
+    await expect(modelOption(page, 'Mock')).toBeVisible();
+    await expect(modelOption(page, name)).toHaveCount(0);
+    // The foot of the list counts the models Settings hides, and Manage opens Settings on Models.
+    await expect(modelMenu(page).getByText(/^1 hidden model/)).toBeVisible();
+    await modelMenu(page).getByRole('button', { name: 'Manage' }).click();
+    await expect(settingsPage(page, 'Models')).toHaveAttribute('aria-current', 'page');
   } finally {
     await showAll(uam);
     await restore();
@@ -151,22 +136,20 @@ test('hiding the New threads default model keeps it saved, and a change to anoth
     await openSettings(page, 'New threads');
     const threads = page.getByRole('region', { name: 'New threads' });
     const pick = threads.getByRole('combobox', { name: 'Model', exact: true });
-    await expect(pick).toHaveText(name);
-    // A list opened once stays mounted, so the select sees it change.
-    await pick.click();
-    await expect(page.getByRole('option', { name })).toBeVisible();
-    await page.keyboard.press('Escape');
+    await expect(pick.locator('option:checked')).toHaveText(name);
+    await expect(pick.getByRole('option', { name, exact: true })).toBeEnabled();
 
     await openSettings(page, 'Models');
-    const show = page.getByRole('group', { name: 'mock models' }).getByRole('switch', { name: `Show ${name}` });
-    await show.click();
+    const show = showSwitch(page, name);
+    await switchTarget(show).click();
     await expect.poll(() => hidden(uam)).toEqual([`mock/${id}`]);
 
-    // The page shows a fallback for the hidden default, as before; Mode is the only change saved.
+    // The page shows a fallback for the hidden default and says so; the approval mode is the only change saved.
     await openSettings(page, 'New threads');
-    await expect(pick).not.toHaveText(name);
-    await threads.getByRole('combobox', { name: 'Mode', exact: true }).click();
-    await page.getByRole('option', { name: 'Allow all' }).click();
+    await expect(pick.getByRole('option', { name, exact: true })).toHaveCount(0);
+    await expect(pick.locator('option:checked')).not.toHaveText(name);
+    await expect(threads.getByText(`You hid your default model, ${name}`)).toBeVisible();
+    await threads.getByRole('radio', { name: 'Allow all' }).click();
     await expect.poll(saved).toEqual({ ...defaults, mode: 'yolo' });
     expect(sent).toEqual([{ ...defaults, mode: 'yolo' }]);
   } finally {
@@ -175,7 +158,7 @@ test('hiding the New threads default model keeps it saved, and a change to anoth
   }
 });
 
-test('Token costs: an unpriced model says so and has no cost; saved input and output prices give its usage an estimated cost', async ({
+test('Prices: a model without a price has no cost in Usage, and Models says that it has none; saved input and output prices give its usage an estimated cost', async ({
   page,
   uam,
   project,
@@ -196,75 +179,63 @@ test('Token costs: an unpriced model says so and has no cost; saved input and ou
     await expect(conversation(page).getByText('Tokens spent.')).toBeVisible();
     await expect(threadState(page, 'Finished')).toBeVisible();
 
-    const usage = page.getByRole('dialog', { name: 'Usage' });
-    // The model's line in the popover's All models view: its cost, tokens and cache hit in full.
-    const costLine = async (cost: string) => {
+    const usage = page.getByRole('region', { name: 'Usage' });
+    // The model's row in the table: its cost, its tokens and their split in full.
+    const costLine = async (cost: string | null) => {
       await page
-        .getByRole('complementary')
+        .getByRole('region', { name: 'Threads' })
         .getByRole('button', { name: /^Usage/ })
         .click();
-      await usage
-        .getByRole('group', { name: 'Usage view' })
-        .getByRole('button', { name: /^All models/ })
-        .click();
+      const row = usage.getByRole('table', { name: 'Model usage' }).getByRole('row').filter({ hasText: name });
       await expect(
-        usage.getByRole('img', { name: `${name} token split: Input 1,234; Output 66; Cache 0` }),
+        row.getByRole('img', { name: `${name} token split: Input 1,234, Output 66, Cache 0` }),
       ).toBeVisible();
-      await expect(usage.getByTitle(`Estimated cost ${cost} in USD · 1,300 tokens`, { exact: false })).toBeVisible();
-      await usage.getByRole('button', { name: 'Close usage' }).click();
+      await expect(row.getByTitle('1,300 tokens')).toBeVisible();
+      if (cost) await expect(row.getByRole('cell').last()).toHaveText(cost);
+      else await expect(row).not.toContainText(/\$|No price/);
+      await usage.getByRole('button', { name: 'Close usage', exact: true }).click();
       await expect(usage).toBeHidden();
     };
-    await costLine('—');
+    await costLine(null);
 
     await openSettings(page, 'Models');
-    const costs = page.getByRole('region', { name: 'Token costs' });
-    const pick = async () => {
-      await costs.getByRole('combobox', { name: 'Model' }).click();
-      await page.getByRole('option', { name: `copilot · mock/${id}` }).click();
-    };
-    await pick();
-    await expect(costs.getByText('Unpriced. Add input and output prices to estimate cost.')).toBeVisible();
-    const save = costs.getByRole('button', { name: 'Save token prices' });
+    const price = (words: string) => page.getByRole('button', { name: `Price of ${name}: ${words}`, exact: true });
+    const form = page.getByRole('form', { name: `Prices of ${name}` });
+    const input = form.getByRole('spinbutton', { name: 'Input', exact: true });
+    const output = form.getByRole('spinbutton', { name: 'Output', exact: true });
+    const saved = async () =>
+      ((await readSettings(uam)).token_prices as Record<string, Record<string, unknown>> | undefined)?.copilot?.[
+        `mock/${id}`
+      ];
+    await price('No price').click();
+    await expect(form.getByText('No price yet.')).toBeVisible();
+    expect(await explained(page, 'these prices', form)).toBe(
+      'For the estimates in Usage only. Input and output are necessary for an estimate.',
+    );
+    const save = form.getByRole('button', { name: 'Save prices' });
     await expect(save).toBeDisabled();
-    await costs.getByRole('spinbutton', { name: 'Input' }).fill('1000');
+    await input.fill('1000');
     await expect(save).toBeDisabled();
-    await costs.getByRole('spinbutton', { name: 'Output' }).fill('2000');
+    await output.fill('2000');
     await save.click();
-    await expect
-      .poll(
-        async () =>
-          ((await readSettings(uam)).token_prices as Record<string, Record<string, unknown>> | undefined)?.copilot?.[
-            `mock/${id}`
-          ],
-      )
-      .toEqual({ input: 1000, output: 2000 });
-    // Priced now, it is listed with the other priced models.
-    await costs.getByRole('checkbox', { name: 'Show all models' }).check();
-    await pick();
-    await expect(costs.getByText('Manual prices', { exact: true })).toBeVisible();
-    await expect(costs.getByRole('spinbutton', { name: 'Input' })).toHaveValue('1000');
-    await expect(costs.getByRole('spinbutton', { name: 'Output' })).toHaveValue('2000');
+    await expect.poll(saved).toEqual({ input: 1000, output: 2000 });
+    // The row has the price now, and its form reads it back.
+    await price('1,000.00 in, 2,000.00 out').click();
+    await expect(form.getByText('These prices are yours.')).toBeVisible();
+    await expect(input).toHaveValue('1000');
+    await expect(output).toHaveValue('2000');
 
     // 1,234 input tokens at $1,000 and 66 output tokens at $2,000 per million.
-    await page.getByRole('button', { name: 'Close settings' }).click();
+    await closeSettings(page);
     await costLine('$1.37');
 
+    // The form is open as it was.
     await openSettings(page, 'Models');
-    await costs.getByRole('checkbox', { name: 'Show all models' }).check();
-    await pick();
-    await costs.getByRole('button', { name: 'Remove override' }).click();
-    await expect
-      .poll(
-        async () =>
-          ((await readSettings(uam)).token_prices as Record<string, Record<string, unknown>> | undefined)?.copilot?.[
-            `mock/${id}`
-          ],
-      )
-      .toBeUndefined();
-    await pick();
-    await expect(costs.getByText('Unpriced. Add input and output prices to estimate cost.')).toBeVisible();
-    await page.getByRole('button', { name: 'Close settings' }).click();
-    await costLine('—');
+    await form.getByRole('button', { name: 'Remove my prices' }).click();
+    await expect.poll(saved).toBeUndefined();
+    await expect(price('No price')).toBeVisible();
+    await closeSettings(page);
+    await costLine(null);
     expect(model.served()).toHaveLength(1);
   } finally {
     await uam.api('PATCH', '/api/settings', { token_prices: {} });

@@ -1,11 +1,10 @@
 import { render, waitFor } from '@testing-library/react';
 import { expect, test } from 'vitest';
-import { Markdown } from '../../src/components/common';
-import { proseOnly } from '../../src/lib/richMarkdown';
+import { Markdown, TextRules } from '../../src/components/common';
 
-/** The LaTeX source KaTeX keeps in each formula's MathML (what a copy of the formula gives back). */
+/** The LaTeX source that KaTeX keeps in each formula (what a copy of the formula gives back). */
 const sources = (root: Element) =>
-  [...root.querySelectorAll('annotation[encoding="application/x-tex"]')].map((a) => a.textContent);
+  [...root.querySelectorAll('annotation[encoding="application/x-tex"]')].map((a) => a.textContent?.trim());
 
 test('display math in $$ and \\[ \\] is typeset as a block; inline \\( \\) and $$ in a line stay in the line', async () => {
   const { container } = render(
@@ -15,13 +14,12 @@ test('display math in $$ and \\[ \\] is typeset as a block; inline \\( \\) and $
       }
     />,
   );
-  await waitFor(() => expect(container.querySelectorAll('.katex')).toHaveLength(4));
-  const blocks = [...container.querySelectorAll('.md-math-block')];
-  expect(blocks.map((b) => sources(b))).toEqual([['x = \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}'], ['\\sum_{k=1}^{n} k']]);
-  expect(blocks.every((b) => b.querySelector('.katex-display'))).toBe(true);
-  const inline = [...container.querySelectorAll('p .md-math')];
-  expect(inline.flatMap((m) => sources(m))).toEqual(['e^{i\\pi} + 1 = 0', 'a^2']);
-  expect(container.querySelector('p .katex-display')).toBeNull();
+  await waitFor(() => expect(container.querySelectorAll('math')).toHaveLength(4));
+  const inLine = [...container.querySelectorAll('p')].filter((p) => p.querySelector('math'));
+  expect(inLine.flatMap((p) => sources(p))).toEqual(['e^{i\\pi} + 1 = 0', 'a^2']);
+  const blocks = [...container.querySelectorAll('math[display="block"]')];
+  expect(blocks.flatMap((b) => sources(b))).toEqual(['x = \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}', '\\sum_{k=1}^{n} k']);
+  expect(blocks.some((b) => b.closest('p'))).toBe(false);
   // No backslash lost, no raw delimiter left.
   expect(container.textContent).not.toMatch(/\$\$|\\\(|\(e\^/);
 });
@@ -34,25 +32,19 @@ test('a single $ is prose: prices stay text; code keeps its delimiters as writte
       }
     />,
   );
-  await waitFor(() => expect(container.querySelector('.katex')).not.toBeNull());
-  expect(container.querySelectorAll('.md-math')).toHaveLength(1);
+  await waitFor(() => expect(container.querySelector('math')).not.toBeNull());
+  expect(sources(container)).toEqual(['n']);
   expect(container.querySelector('p')?.textContent).toBe('It costs $5 and $10 a month.');
   expect([...container.querySelectorAll('p code')].map((c) => c.textContent)).toEqual(['\\(x\\)', '$$x$$']);
-  expect(container.querySelector('pre')?.textContent).toBe('\\[ y \\]\n$$z$$\n');
+  expect(container.querySelector('pre')?.textContent?.trim()).toBe('\\[ y \\]\n$$z$$');
 });
 
-test('a reply with display math is more than prose; one with prices is prose', () => {
-  expect(proseOnly('$$\nx^2\n$$')).toBe(false);
-  expect(proseOnly('\\[ x^2 \\]')).toBe(false);
-  expect(proseOnly('It costs $5 and $10.')).toBe(true);
-});
-
-test('text shown as typed keeps a math fence as code; a reply typesets it', async () => {
-  const fence = 'The fence:\n\n```math\nx+1\n```';
-  const own = render(<Markdown text={fence} rich={false} breaks tally={false} />);
-  const reply = render(<Markdown text={fence} />);
-  await waitFor(() => expect(reply.container.querySelector('.katex')).not.toBeNull());
-  expect(sources(reply.container).map((s) => s?.trim())).toEqual(['x+1']);
-  expect(own.container.querySelector('.katex, .md-math, .md-math-block')).toBeNull();
-  expect(own.container.querySelector('pre')?.textContent).toBe('x+1\n');
+test('a math fence of a reply is typeset', async () => {
+  const { container } = render(
+    <TextRules>
+      <Markdown text={'The fence:\n\n```math\nx+1\n```'} />
+    </TextRules>,
+  );
+  await waitFor(() => expect(container.querySelector('math')).not.toBeNull());
+  expect(sources(container)).toEqual(['x+1']);
 });

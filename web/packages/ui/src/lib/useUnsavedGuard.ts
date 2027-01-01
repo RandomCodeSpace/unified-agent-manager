@@ -1,10 +1,12 @@
+import type { OpenDetails } from '@nodaic/ui';
 import { useCallback, useRef, useState } from 'react';
-import { unsavedRefusal, type Changes as ChangesData, type GitPending } from '../api';
-import { rowAnchor } from '../components/ui/dialog';
+import { uncommittedRefusal, unsavedRefusal, type GitPending, type Uncommitted } from '../api';
+import { rowAnchor } from '../components/ui/confirm';
+import { codeHere } from './useThreadViews';
 
 /**
  * A Settle or Archive the service refused over unsaved git work (`unsaved_work`): the Thread's own changes, or all its own worktree's work.
- * One that asks for another reason (a Ship, a dry run that failed) has no `pending`: the same popover asks plainly, and a refusal fills it in place.
+ * One that asks for another reason (a Ship, a dry run that failed) has no `pending`: the same question asks plainly, and a refusal fills it in place.
  */
 export interface UnsavedTarget {
   /** The Thread. */
@@ -17,51 +19,92 @@ export interface UnsavedTarget {
   ships: boolean;
   /** The first changed files, as the service named them. */
   paths: string[];
+  /** Every file that is in no commit, new ones that `pending` does not count included; absent until the service named them. */
+  uncommitted?: Uncommitted | null;
   /** Puts the Thread away anyway (`force`); without `pending`, the plain request, whose refusal fills this target in. */
   force: () => Promise<unknown>;
   /** Opens the Thread's Changes. */
   openChanges?: () => void;
 }
 
+export const SETTLE_WORDS = {
+  settle: { verb: 'Settle', back: 'Reopen' },
+  archive: { verb: 'Archive', back: 'Unarchive' },
+} as const;
+
+/** What the questions say when Git could not read all files that are in no commit. `some`: it read a part of them. */
+export const unreadWords = (some: boolean) => `UAM could not read ${some ? 'all that' : 'what'} is not committed here.`;
+
+/** Marks a list whose rows open the question in their own place (components/Home.tsx). */
+export const ASKS_IN_ROW = 'data-asks-in-row';
+
+/** What a refusal, or the read in its place, fills in. */
+export type Refused = Pick<UnsavedTarget, 'pending' | 'paths' | 'uncommitted' | 'anchor'>;
+
 /**
  * The state behind `SettleGuard` (components/SettleGuard.tsx). `askUnsaved` and `askPutAway` open the confirmation when a Settle or an Archive
- * meets unsaved work; `guard` is what the popover takes.
+ * meets unsaved work; `guard` is what the question takes. Until its code is here it is the only one that waits:
+ * `dropOthers` takes the other dialogs away.
  */
-export function useUnsavedGuard() {
+export function useUnsavedGuard(dropOthers: () => void) {
   // Settle and Archive of a Thread whose folder has unsaved git work ask first (SettleGuard): the service refuses
   // without `force`, naming the counts and the first files. `changesRequest` asks the Thread's view to open its Changes.
   const [unsaved, setUnsaved] = useState<UnsavedTarget | null>(null);
   const [unsavedOpen, setUnsavedOpen] = useState(false);
-  const [forcing, setForcing] = useState(false);
+  /** The row of the thread asks, and no window. */
+  const [inRow, setInRow] = useState(false);
   const [changesRequest, setChangesRequest] = useState<{ id: string; at: number } | null>(null);
-  // Counts openings: a confirm whose request reopened the popover with a refusal leaves it open.
+  // Counts openings: a confirm whose request filled the question again with a refusal leaves it open.
   const unsavedAsked = useRef(0);
   /** The Thread whose question is on the screen: that of another Thread waits for it. */
   const asking = useRef<string | null>(null);
   const waiting = useRef<Parameters<typeof openUnsaved>[]>([]);
-  /** The newest dry run of each Thread: an older one asks nothing, and neither does one that a question overtook. */
-  const checks = useRef(new Map<string, object>());
-  /** Opens the confirmation; `list` reads the folder's first changed files when no refusal named them. */
-  const openUnsaved = useCallback((t: UnsavedTarget, list?: () => Promise<ChangesData>) => {
-    checks.current.delete(t.id);
-    if (asking.current && asking.current !== t.id) {
-      waiting.current.push([t, list]);
-      return;
-    }
-    asking.current = t.id;
-    unsavedAsked.current += 1;
-    setUnsaved(t);
-    setUnsavedOpen(true);
-    list?.()
-      .then((c) => {
-        const paths = c.files
-          .filter((f) => f.status !== 'untracked')
-          .slice(0, 3)
-          .map((f) => f.path);
-        setUnsaved((u) => (u === t ? { ...t, paths } : u));
-      })
-      .catch(() => {});
+  /**
+   * The presses, counted. Of each Thread only the newest one counts, and none from before `since`: the answer to an older
+   * one, such as its dry run, does nothing and asks nothing.
+   */
+  const presses = useRef(0);
+  const newest = useRef(new Map<string, number>());
+  const since = useRef(0);
+  const pressOn = useCallback((id: string) => {
+    newest.current.set(id, ++presses.current);
+    return presses.current;
   }, []);
+  const isOver = useCallback(
+    (id: string, press: number) => press < since.current || press !== newest.current.get(id),
+    [],
+  );
+  /** Opens the confirmation that `press` asked for; `list` reads the files that are in no commit when no refusal named them. */
+  const openUnsaved = useCallback(
+    (press: number, t: UnsavedTarget, list?: () => Promise<Uncommitted>) => {
+      if (!codeHere()) {
+        since.current = press;
+        dropOthers();
+        asking.current = null;
+        waiting.current = [];
+      }
+      if (asking.current && asking.current !== t.id) {
+        waiting.current.push([press, t, list]);
+        return;
+      }
+      // A refusal while the question is open fills it in where it is.
+      if (asking.current !== t.id) setInRow(!!t.anchor?.closest(`[${ASKS_IN_ROW}]`));
+      asking.current = t.id;
+      unsavedAsked.current += 1;
+      setUnsaved(t);
+      setUnsavedOpen(true);
+      list?.()
+        .then((uncommitted) => {
+          const paths = uncommitted.files
+            .filter((f) => f.status !== 'untracked')
+            .slice(0, 3)
+            .map((f) => f.path);
+          setUnsaved((u) => (u === t ? { ...t, paths, uncommitted } : u));
+        })
+        .catch(() => {});
+    },
+    [dropOthers],
+  );
   /**
    * Settle or Archive a Thread. Unsaved work the summary knows will stop it (`known`, see `putAwayWork`) opens the
    * confirmation at once, with no request; otherwise `request` runs, and a refusal over work the summary did not know
@@ -71,28 +114,30 @@ export function useUnsavedGuard() {
    */
   const askUnsaved = useCallback(
     async <T>(
+      id: string,
       known: GitPending | null,
       request: () => Promise<T>,
-      target: (refused: Pick<UnsavedTarget, 'pending' | 'paths' | 'anchor'>) => UnsavedTarget,
-      list: () => Promise<ChangesData>,
-      // Read now; a refusal while the plain question is open keeps that popover and its anchor.
+      target: (refused: Refused) => UnsavedTarget,
+      list: () => Promise<Uncommitted>,
+      // Read now; a refusal while the plain question is open keeps that question and its anchor.
       anchor: Element | null = rowAnchor(),
     ): Promise<T | void> => {
-      if (known) return openUnsaved(target({ pending: known, paths: [], anchor }), list);
+      const press = pressOn(id);
+      if (known) return openUnsaved(press, target({ pending: known, paths: [], anchor }), list);
       try {
         return await request();
       } catch (e) {
         const refused = unsavedRefusal(e);
         if (!refused) throw e;
-        openUnsaved(target({ ...refused, anchor }));
+        if (!isOver(id, press)) openUnsaved(press, target({ ...refused, uncommitted: uncommittedRefusal(e), anchor }));
       }
     },
-    [openUnsaved],
+    [openUnsaved, pressOn, isOver],
   );
   /**
    * Archive, and Settle of a Thread that ships, ask only where something can get lost: the dry run (`check`) reads the
-   * Thread's unsaved work. Without any the Thread is put away at once (`go`), and a line offers Undo (UndoLine). With
-   * some the popover opens with the files. `ask`, read once the dry run is over, and any other failure of the dry run
+   * Thread's unsaved work. Without any the Thread is put away at once (`go`), and Undo stands in its place (lib/usePutAway.ts). With
+   * some the question opens with the files. `ask`, read once the dry run is over, and any other failure of the dry run
    * (a running turn, an older instance's 405), opens it as the plain question, whose request still meets the service's
    * refusal in place.
    */
@@ -100,28 +145,33 @@ export function useUnsavedGuard() {
     (
       id: string,
       check: () => Promise<unknown>,
-      target: (refused: Pick<UnsavedTarget, 'pending' | 'paths' | 'anchor'>) => UnsavedTarget,
+      target: (refused: Refused) => UnsavedTarget,
       go: (anchor?: Element | null) => Promise<unknown>,
       ask: () => boolean,
     ) => {
       const anchor = rowAnchor();
-      const run = {};
-      checks.current.set(id, run);
+      const press = pressOn(id);
       const question = (e?: unknown) => {
-        if (checks.current.get(id) !== run) return;
+        if (isOver(id, press)) return;
         const refused = unsavedRefusal(e);
         openUnsaved(
+          press,
           refused
-            ? target({ ...refused, anchor })
+            ? target({ ...refused, uncommitted: uncommittedRefusal(e), anchor })
             : { ...target({ pending: null, paths: [], anchor }), force: () => go() },
         );
       };
-      void check().then(() => (ask() ? question() : void go(anchor).catch(() => {})), question);
+      void check().then(() => {
+        if (isOver(id, press)) return;
+        if (ask()) return question();
+        void go(anchor).catch(() => {});
+      }, question);
     },
-    [openUnsaved],
+    [openUnsaved, pressOn, isOver],
   );
-  /** Drops the questions, for a popover whose code is not here: nothing closes on the screen. */
+  /** Drops the questions, and all that could still ask one, for a question whose code is not here: nothing closes on the screen. */
   const dropUnsaved = useCallback(() => {
+    since.current = ++presses.current;
     asking.current = null;
     waiting.current = [];
     setUnsaved(null);
@@ -130,26 +180,52 @@ export function useUnsavedGuard() {
   const guard = {
     target: unsaved,
     open: unsavedOpen,
-    onOpenChange: (o: boolean) => !o && setUnsavedOpen(false),
+    // The request closes it itself (`done`): a refusal that fills it in place keeps it open.
+    onOpenChange: (o: boolean, details: OpenDetails) => {
+      if (details.reason === 'done') details.cancel();
+      else if (!o) setUnsavedOpen(false);
+    },
     onClosed: () => {
       setUnsaved(null);
       asking.current = null;
+      waiting.current = waiting.current.filter(([press, t]) => !isOver(t.id, press));
       const next = waiting.current.shift();
       if (next) openUnsaved(...next);
     },
-    busy: forcing,
     onConfirm: () => {
       if (!unsaved) return;
       const asked = unsavedAsked.current;
-      setForcing(true);
-      void unsaved
+      return unsaved
         .force()
         .catch(() => {})
         .finally(() => {
-          setForcing(false);
           if (unsavedAsked.current === asked) setUnsavedOpen(false);
         });
     },
   };
-  return { guard, askUnsaved, askPutAway, changesRequest, setChangesRequest, setUnsavedOpen, dropUnsaved };
+  /** The same question for the row that asks; none where it is a window. It closes without a movement. */
+  const rowGuard = {
+    target: inRow && unsavedOpen ? unsaved : null,
+    onClose: () => {
+      setUnsavedOpen(false);
+      guard.onClosed();
+    },
+    onConfirm: async () => {
+      const asked = unsavedAsked.current;
+      await guard.onConfirm();
+      if (unsavedAsked.current === asked) guard.onClosed();
+    },
+  };
+  return {
+    guard: { ...guard, open: unsavedOpen && !inRow },
+    asks: unsavedOpen,
+    rowGuard,
+    askUnsaved,
+    askPutAway,
+    changesRequest,
+    setChangesRequest,
+    setUnsavedOpen,
+    pressOn,
+    dropUnsaved,
+  };
 }

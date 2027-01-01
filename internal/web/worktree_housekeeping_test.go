@@ -23,7 +23,7 @@ func TestRemoveProjectRefusedWhileItsWorktreesAreOnDisk(t *testing.T) {
 		t.Fatal(err)
 	}
 	err := ts.m.RemoveProject(project)
-	if statusOf(err) != http.StatusConflict || !strings.Contains(err.Error(), "1 worktree of this project is still on disk ("+wt+")") || !strings.Contains(err.Error(), "Settings → Projects & worktrees") {
+	if statusOf(err) != http.StatusConflict || !strings.Contains(err.Error(), "1 worktree of this project is still on disk ("+wt+")") || !strings.Contains(err.Error(), "Settings → Projects and worktrees") {
 		t.Fatalf("remove with a worktree on disk = %v", err)
 	}
 	if err := ts.m.RemoveWorktree(t.Context(), wt, true); err != nil {

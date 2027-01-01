@@ -1,6 +1,14 @@
-// Settings → Worktrees in mock mode: the Thread worktrees under ~/.uam/worktrees, the disk, and the removal log.
-// `?mock&disk=low` drops free space under the 10% line.
-import type { CleanResult, DiskInfo, KeptBranch, RemovedWorktree, WorktreeEntry, Worktrees } from '../api';
+// Settings → Projects and worktrees in mock mode: the Thread worktrees under ~/.uam/worktrees, the disk, and the removal log.
+// `?mock&disk=low` drops free space under the 10% line; `?mock&worktree=unread` has one whose files cannot be read.
+import type {
+  CleanResult,
+  DiskInfo,
+  KeptBranch,
+  RemovedWorktree,
+  UncommittedFile,
+  WorktreeEntry,
+  Worktrees,
+} from '../api';
 
 const GB = 1024 ** 3;
 const MB = 1024 ** 2;
@@ -16,9 +24,16 @@ const row = (project: string, slug: string, size: number, rest: Partial<Worktree
   ...rest,
 });
 
+/** What is in no commit in a worktree of the demo. */
+const LEFT: UncommittedFile[] = [
+  { path: 'internal/vterm/redraw.go', status: 'modified' },
+  { path: 'notes/redraw.md', status: 'untracked' },
+];
+
 /** `dir` is Settings' folder for new worktrees, absent for the default. */
 export function worktreesMock() {
-  const low = new URLSearchParams(window.location.search).get('disk') === 'low';
+  const query = new URLSearchParams(window.location.search);
+  const low = query.get('disk') === 'low';
   const disk: DiskInfo = low
     ? { total_bytes: 387 * GB, free_bytes: 31 * GB, low: true }
     : { total_bytes: 387 * GB, free_bytes: 64 * GB, low: false };
@@ -36,6 +51,7 @@ export function worktreesMock() {
       task_id: 't3',
       thread: 'Doctor: add terminal line',
       stage: 'active',
+      incomplete: query.get('worktree') === 'unread' || undefined,
     }),
     row('unified-agent-manager', 'pin-actions-node-24', 1.4 * GB, {
       project_id: 'p1',
@@ -125,12 +141,19 @@ export function worktreesMock() {
       if (path === '/api/worktrees/remove' && method === 'POST') {
         const w = rows.find((r) => r.path === body.path);
         if (!w) return new Response(JSON.stringify({ error: 'worktree not found' }), { status: 404 });
-        if (w.uncommitted && !body.force) {
+        if ((w.uncommitted || w.incomplete) && !body.force) {
           return new Response(
             JSON.stringify({
-              error: `${w.uncommitted} files are not committed and would be lost.`,
+              error: w.incomplete
+                ? 'UAM could not read what is not committed in this worktree. All of its files would be lost.'
+                : `${w.uncommitted} files are not committed and would be lost.`,
               code: 'worktree_unsaved',
               refs: [String(w.uncommitted)],
+              uncommitted: {
+                total: w.uncommitted,
+                files: LEFT.slice(0, w.uncommitted),
+                incomplete: w.incomplete,
+              },
             }),
             { status: 409 },
           );

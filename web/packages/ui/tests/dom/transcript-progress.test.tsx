@@ -1,10 +1,10 @@
-import { fireEvent, render, waitFor, within } from '@testing-library/react';
-import { expect, test, vi } from 'vitest';
+import { fireEvent, render } from '@testing-library/react';
+import { expect, test } from 'vitest';
 import { ApiContext } from '../../src/ApiContext';
-import { api, type Interaction, type Item, type SessionDetail, type TurnTiming } from '../../src/api';
-import { InteractionCard } from '../../src/components/Interactions';
-import { Transcript } from '../../src/components/Transcript';
+import { api, type Interaction, type Item, type TurnTiming } from '../../src/api';
 import { mergeItems } from '../../src/lib/historyWindow';
+import { contentOf, countsOf, endWords, firstLine, openerOf, resultOf, stepCalled, stepsIn } from './details';
+import { Talk } from './talk';
 
 const at = (s: number) => new Date(Date.UTC(2026, 11, 18, 12, 0, s)).toISOString();
 const user: Item = { id: 'u', kind: 'user', text: 'Check the build.', time: at(0) };
@@ -22,35 +22,36 @@ const props = {
   provider: 'copilot',
   interactions: [],
   subagents: [],
-  liveCard: true,
 };
-/** The control that opens a turn's steps: its live line while it runs, else its end line. */
-const activity = /the steps so far$|this turn's details$/;
+/** The button over the message field that opens the steps of the running turn. */
+const STEPS = { name: 'Show the steps' };
+const called = (id: string) => document.querySelectorAll(`[data-id="step:${id}"]:not(.nd-talk-detail)`);
 
-test('the live line keeps its place through parallel events and replay, and its steps hold each open call once', () => {
+test('the open steps of a running turn stay open through parallel events and replay, and hold each open call once', () => {
   const build = run('build', 1, 'build project');
   const check = run('check', 2, 'check project');
   const items = [user, build, check, say('note', 'The preview still uses the old cache.')];
-  const draw = (list: Item[]) => <Transcript {...props} items={list} turnTimings={[timing]} working live />;
+  const draw = (list: Item[]) => <Talk {...props} items={list} turnTimings={[timing]} working live />;
   const view = render(draw(items));
-  const progress = view.container.querySelector('[data-turn-progress]');
-  // No row for either call and no count of open calls: the live line alone.
-  expect(progress?.textContent).not.toMatch(/open calls|check project|build project/);
-  const button = view.getByRole('button', { name: activity });
-  expect(progress?.contains(button)).toBe(true);
+  // No row for either call and no count of open calls in the conversation.
+  expect(view.container.querySelector('section')!.textContent).not.toMatch(/open calls|check project|build project/);
+  const button = view.getByRole('button', STEPS);
   fireEvent.click(button);
-  expect(view.container.querySelectorAll('#item-check')).toHaveLength(1);
-  expect(view.getByText('Running build project')).toBeTruthy();
-  expect(view.getByText('Running check project')).toBeTruthy();
+  expect(called('check')).toHaveLength(1);
+  const building = stepCalled('Running build project');
+  expect(building).toBeTruthy();
+  expect(stepCalled('Running check project')).toBeTruthy();
+  expect(countsOf()).toBe('2 steps');
   const failure: Item = { ...check, tool: { ...check.tool!, status: 'failed', output: 'error: missing config' } };
   const settled = [user, build, failure, items[3]];
   view.rerender(draw(mergeItems(settled, items, 'older')));
-  expect(view.container.querySelector('[data-turn-progress]')).toBe(progress);
-  expect(view.getByRole('button', { name: activity })).toBe(button);
+  expect(view.getByRole('button', STEPS)).toBe(button);
   expect(button.getAttribute('aria-expanded')).toBe('true');
-  expect(view.getByText('1 failed: error: missing config')).toBeTruthy();
-  expect(view.queryByText('Running check project')).toBeNull();
-  expect(view.container.querySelectorAll('#item-build')).toHaveLength(1);
+  expect(countsOf()).toBe('2 steps, 1 failed');
+  expect(stepCalled('Ran check project')!.textContent).toContain('error: missing config');
+  expect(stepCalled('Running check project')).toBeNull();
+  expect(called('build')).toHaveLength(1);
+  expect(stepCalled('Running build project')).toBe(building);
   expect(view.getByText('The preview still uses the old cache.')).toBeTruthy();
 });
 
@@ -58,15 +59,15 @@ test('a new background call does not restart a cut-off call, including in the st
   const stopped: TurnTiming = { ...timing, state: 'cancelled', ended_at: at(4) };
   const follow: TurnTiming = { id: 'background', started_at: at(6), state: 'working' };
   const items = [user, run('old', 1, 'old build'), say('prior', 'A report is available.'), run('next', 7, 'new build')];
-  const view = render(<Transcript {...props} items={items} turnTimings={[stopped, follow]} working live />);
-  // Neither call is a row in the words: the live line opens them.
+  const view = render(<Talk {...props} items={items} turnTimings={[stopped, follow]} working live />);
+  // Neither call is a row in the words: they are in the steps.
   expect(view.queryByText(/new build|old build/)).toBeNull();
-  fireEvent.click(view.getByRole('button', { name: activity }));
-  expect(view.getByText('no result')).toBeTruthy();
-  expect(view.queryByText('Running old build')).toBeNull();
-  expect(view.getByText('Running new build')).toBeTruthy();
+  fireEvent.click(view.getByRole('button', STEPS));
+  expect(stepsIn().map(resultOf)).toContain('No result');
+  expect(stepCalled('Running old build')).toBeNull();
+  expect(stepCalled('Running new build')).toBeTruthy();
   view.rerender(
-    <Transcript
+    <Talk
       {...props}
       items={items}
       turnTimings={[stopped, { ...follow, state: 'cancelled', ended_at: at(11) }]}
@@ -74,9 +75,11 @@ test('a new background call does not restart a cut-off call, including in the st
       live={false}
     />,
   );
-  expect(view.container.querySelector('[data-turn-end]')!.textContent).toMatch(/^Stopped·11s/);
-  expect(view.queryByText('Running new build')).toBeNull();
-  expect(view.getByRole('button', { name: activity }).getAttribute('aria-expanded')).toBe('true');
+  const line = view.container.querySelector('.nd-talk-turn')!;
+  expect(endWords(line)).toMatch(/^Stopped 11s/);
+  fireEvent.click(openerOf(line));
+  expect(stepsIn().length).toBeGreaterThan(0);
+  expect(stepCalled('Running new build')).toBeNull();
 });
 
 test('pending permission A and answered question B survive replay with the same agent-local tool ID', async () => {
@@ -104,17 +107,9 @@ test('pending permission A and answered question B survive replay with the same 
     questions: [{ text: 'Which folder?', choices: ['docs', 'src'], custom: false }],
     resolution: 'Answered: docs',
   };
-  const session = {
-    id: props.sessionId,
-    workdir: props.workdir,
-    capabilities: { permissions: true },
-    subagents: [],
-  } as SessionDetail;
-  const respond = vi.fn(async () => ({ ...pending, state: 'rejected' as const }));
-  const update = vi.fn();
   const draw = (interactions: Interaction[]) => (
-    <ApiContext.Provider value={{ ...api, respond }}>
-      <Transcript
+    <ApiContext.Provider value={api}>
+      <Talk
         {...props}
         items={[user, say('m', 'The deploy key has expired.')]}
         interactions={interactions}
@@ -122,18 +117,16 @@ test('pending permission A and answered question B survive replay with the same 
         working={false}
         turnTimings={[timing]}
       />
-      {interactions
-        .filter((ix) => ix.state === 'pending')
-        .map((ix) => (
-          <InteractionCard key={ix.id} interaction={ix} session={session} onUpdate={update} />
-        ))}
       <textarea aria-label="Draft" />
     </ApiContext.Provider>
   );
   const view = render(draw([pending, question]));
-  const answer = within(view.getByRole('region', { name: 'Question' })).getByRole('button', { name: /Which folder/ });
+  const asked = () => document.querySelectorAll('[data-id="asked:q"]:not(.nd-talk-detail)');
+  const answer = openerOf(asked()[0]);
+  expect(answer.textContent).toContain('Which folder?');
   fireEvent.click(answer);
-  fireEvent.click(view.getByRole('button', { name: activity }));
+  const line = openerOf(firstLine());
+  fireEvent.click(line);
   const draft = view.getByRole('textbox') as HTMLTextAreaElement;
   draft.value = 'Keep my draft';
   draft.focus();
@@ -141,18 +134,15 @@ test('pending permission A and answered question B survive replay with the same 
   expect(document.activeElement).toBe(draft);
   expect(draft.value).toBe('Keep my draft');
   expect(answer.getAttribute('aria-expanded')).toBe('true');
-  expect(view.getByRole('button', { name: activity }).getAttribute('aria-expanded')).toBe('true');
-  expect(view.getAllByRole('region', { name: 'Question' })).toHaveLength(1);
-  expect(view.getByRole('button', { name: 'Allow once' })).toBeTruthy();
+  expect(openerOf(firstLine())).toBe(line);
+  expect(line.getAttribute('aria-expanded')).toBe('true');
+  expect(asked()).toHaveLength(1);
   expect(view.getByText('The deploy key has expired.')).toBeTruthy();
-  expect(respond).not.toHaveBeenCalled();
-  fireEvent.click(view.getByRole('button', { name: 'Deny' }));
-  await waitFor(() => expect(update).toHaveBeenCalledTimes(1));
-  expect(respond).toHaveBeenCalledTimes(1);
-  expect(respond).toHaveBeenCalledWith(props.sessionId, pending.id, { decision: 'deny' });
-  view.rerender(draw([question, { ...pending, state: 'rejected' }]));
-  expect(view.queryByRole('button', { name: 'Allow once' })).toBeNull();
-  expect(respond).toHaveBeenCalledTimes(1);
+  // The open one is on the message field alone.
+  expect(view.queryByText('Publish report')).toBeNull();
+  view.rerender(draw([question, { ...pending, state: 'rejected', resolution: 'Deny' }]));
+  expect(document.activeElement).toBe(draft);
+  expect(answer.getAttribute('aria-expanded')).toBe('true');
 });
 
 test('test failures stay in the steps while work continues, and the end line is no place for them', () => {
@@ -168,14 +158,15 @@ test('test failures stay in the steps while work continues, and the end line is 
       tests: { passed: 2, failed: 3 },
     },
   };
-  const draw = (items: Item[]) => <Transcript {...props} items={items} turnTimings={[timing]} live working />;
+  const draw = (items: Item[]) => <Talk {...props} items={items} turnTimings={[timing]} live working />;
   const view = render(draw([user, failure]));
   expect(view.queryByText(/3 failed/)).toBeNull();
-  fireEvent.click(view.getByRole('button', { name: activity }));
-  expect(view.getByText('2 passed · 3 failed')).toBeTruthy();
+  fireEvent.click(view.getByRole('button', STEPS));
+  const results = () => stepsIn().map(resultOf);
+  expect(results()).toEqual([expect.stringMatching(/^3 failed/)]);
   // A new attempt starts: the failed run stays a step.
   view.rerender(draw([user, failure, run('retry', 4, 'go test ./...')]));
-  expect(view.getByText('2 passed · 3 failed')).toBeTruthy();
+  expect(results()).toEqual([expect.stringMatching(/^3 failed/), undefined]);
   expect(view.queryByRole('button', { name: /3 failed\. Show the command/ })).toBeNull();
 });
 
@@ -188,7 +179,7 @@ test('a native continuation keeps the first checkpoint inspectable and the last 
     say('answer', 'Both passes done.'),
   ];
   const view = render(
-    <Transcript
+    <Talk
       {...props}
       items={items}
       turnTimings={[{ ...timing, state: 'completed', ended_at: at(8) }]}
@@ -198,38 +189,10 @@ test('a native continuation keeps the first checkpoint inspectable and the last 
   );
   expect(view.queryByText('First pass done.')).toBeNull();
   expect(view.getByText('Both passes done.')).toBeTruthy();
-  fireEvent.click(view.getByRole('button', { name: activity }));
-  // The details count it and hold it in the timeline, as the agent wrote it.
-  expect(view.container.querySelector('[data-turn-details]')!.textContent).toContain('Progress update');
-  expect(view.getByText('First pass done.')).toBeTruthy();
-});
-
-test("a turn's details count its changed files anew when the plan file is known after the turn ended", () => {
-  const edit = (id: string, s: number, path: string): Item => ({
-    id,
-    kind: 'tool',
-    time: at(s),
-    tool: { name: 'edit', status: 'completed', path, display_arg: path },
-  });
-  const items = [user, edit('plan', 1, '/state/plan.md'), edit('code', 2, '/w/a.go'), say('done', 'Both are written.')];
-  const ended: TurnTiming = { ...timing, state: 'completed', ended_at: at(4) };
-  // Outside Git the end line has no files part of its own, so the count in the details is the only one.
-  const draw = (planPath?: string) => (
-    <Transcript
-      {...props}
-      items={items}
-      turnTimings={turnTimings}
-      live={false}
-      working={false}
-      changedLine={false}
-      planPath={planPath}
-    />
-  );
-  const turnTimings = [ended];
-  const view = render(draw());
-  fireEvent.click(view.getByRole('button', { name: activity }));
-  expect(view.getByText('2 files changed')).toBeTruthy();
-  view.rerender(draw('/state/plan.md'));
-  expect(view.queryByText('2 files changed')).toBeNull();
-  expect(view.getByText('1 file changed')).toBeTruthy();
+  fireEvent.click(openerOf(view.container.querySelector('.nd-talk-turn')!));
+  // The steps count it and hold it, as the agent wrote it.
+  expect(countsOf()).toBe('1 step');
+  const step = stepCalled('First pass done.')!;
+  fireEvent.click(openerOf(step));
+  expect(contentOf(step)!.textContent).toBe('First pass done.');
 });

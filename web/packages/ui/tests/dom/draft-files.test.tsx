@@ -4,7 +4,8 @@ import { act, createEvent, fireEvent, screen, waitFor } from '@testing-library/r
 import { afterEach, expect, test, vi } from 'vitest';
 import { api, type Attachment } from '../../src/api';
 import { filesWait } from '../../src/lib/filesAway';
-import { composer, openTask, renderApp } from './render';
+import { seed } from '../../src/mock/data';
+import { composer, findNewThread, openTask, renderApp } from './render';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -14,10 +15,13 @@ const T3 = 'uam.draft.t3';
 
 async function goTo(hash: string, title: string) {
   act(() => void (window.location.hash = hash));
-  await waitFor(() => expect(document.querySelector('main h1')?.textContent).toBe(title));
+  await waitFor(() => expect(document.querySelector('main h1')?.textContent).toBe(title), { timeout: 4000 });
 }
 const away = () => goTo('#task=t4', 'Bump GitHub Actions pins');
-const toNew = () => goTo('#new=p3', 'New thread in notes-site');
+async function toNew() {
+  act(() => void (window.location.hash = '#new=p3'));
+  await findNewThread('notes-site');
+}
 const toT3 = () => goTo('#task=t3', 'Doctor: add terminal line');
 
 function paste(text: string) {
@@ -31,7 +35,7 @@ const remove = (name: string) => screen.queryByRole('button', { name: `Remove ${
 /** A new thread's draft with a paste that became a file. */
 async function pasted() {
   const view = renderApp('#new=p3');
-  await screen.findByText('New thread in notes-site');
+  await findNewThread('notes-site');
   await view.user.type(composer(), 'Look at this');
   paste(PASTE);
   await screen.findByRole('button', { name: 'Remove pasted-text.txt' });
@@ -59,6 +63,26 @@ function slowUploads() {
   });
   return { ups, abort };
 }
+test('Queue it waits for the upload that finishes while a question has the field', async () => {
+  const { mock, user, up } = await uploading();
+  await user.type(composer(), 'Check the log');
+  composer().blur();
+  const interaction = seed().tasks.find((t) => t.id === 't17')!.interactions[0];
+  act(() => mock.broadcast('interaction', { session_id: 't3', interaction }));
+  const queue = await screen.findByRole('button', { name: /^Queue it/ });
+  await user.click(queue);
+  expect(mock.received.filter((r) => r.route === 'prompt')).toHaveLength(0);
+  await act(async () => up.end({ id: 'log-file' }));
+  await user.click(queue);
+  await waitFor(() =>
+    expect(mock.received.find((r) => r.route === 'prompt')?.body).toMatchObject({
+      text: 'Check the log',
+      mode: 'queue',
+      attachments: ['log-file'],
+    }),
+  );
+});
+
 /** Thread t3 with an upload under way. */
 async function uploading() {
   const { ups, abort } = slowUploads();
@@ -67,7 +91,7 @@ async function uploading() {
     document.querySelector<HTMLInputElement>('form input[type="file"]')!,
     new File(['hello\n'], 'build.log', { type: 'text/plain' }),
   );
-  await screen.findByText('Uploading… 0%');
+  await screen.findByText('Uploading…');
   return { ...view, up: ups[0], abort };
 }
 
@@ -81,7 +105,7 @@ test('a long paste in a new thread is there again after another thread, and goes
   await away();
   expect(filesWait()).toBe(true);
   await toNew();
-  expect(screen.getByRole('button', { name: 'Keep pasted-text.txt as text' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: /^Keep pasted-text\.txt as text/ })).toBeTruthy();
   const { ups } = slowUploads();
   await user.click(screen.getByRole('button', { name: 'Send' }));
   await waitFor(() => expect(ups).toHaveLength(1));
@@ -136,7 +160,7 @@ test('an upload goes on while another thread shows, and its file is in the draft
   expect(abort).not.toHaveBeenCalled();
   act(() => up.progress(0.4));
   await toT3();
-  expect(await screen.findByText('Uploading… 40%')).toBeTruthy();
+  expect(await screen.findByText('40%')).toBeTruthy();
   await away();
   await act(async () => up.end({ id: 'up-1', size: 6 }));
   expect(JSON.parse(localStorage.getItem(T3)!)).toEqual({

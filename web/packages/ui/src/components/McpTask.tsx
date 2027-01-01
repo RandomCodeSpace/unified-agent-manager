@@ -1,5 +1,6 @@
+import { Group, Card, Code, IconButton, Link, List, ListItem } from '@nodaic/ui';
 import { useApi } from '../ApiContext';
-import { ExternalLink } from 'lucide-react';
+import { ExternalLink, RotateCw } from 'lucide-react';
 import { useEffect, useState, type ReactNode, type SubmitEvent } from 'react';
 import {
   describeError,
@@ -10,16 +11,16 @@ import {
   type McpTool,
 } from '../api';
 import { Dot, Note, Skeleton, type Tone } from './common';
-import { Collapse, usePresence } from './ui/collapse';
-import { Dialog } from './ui/dialog';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
 import { Switch } from './ui/switch';
+import { serversText } from '../lib/mcp';
+import { plural } from '../lib/plural';
 
 const STATE: Record<string, { label: string; tone: Tone }> = {
   connected: { label: 'Connected', tone: 'success' },
   failed: { label: 'Failed', tone: 'error' },
-  'needs-auth': { label: 'Needs sign-in', tone: 'warning' },
+  'needs-auth': { label: 'Needs sign-in', tone: 'attention' },
   pending: { label: 'Starting…', tone: 'muted' },
   disabled: { label: 'Off for this thread', tone: 'faint' },
   stopped: { label: 'Stopped', tone: 'faint' },
@@ -51,72 +52,71 @@ function SignInPanel({
   onCancel,
 }: Readonly<{ s: SigningIn; onPaste: (v: string) => void; onFinish: (e: SubmitEvent) => void; onCancel: () => void }>) {
   return (
-    <form
-      aria-label={`Sign in to ${s.name}`}
-      className="mt-2 flex flex-col gap-2 rounded-md bg-tint-well p-3"
-      onSubmit={onFinish}
-    >
-      <ol className="flex list-decimal flex-col gap-2 pl-5 text-ui text-body">
-        <li>
-          <a
-            href={s.url}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-1 font-medium text-link underline-offset-2 hover:underline"
-          >
-            Open the sign-in page
-            <ExternalLink aria-hidden="true" className="size-3.5" />
-          </a>{' '}
-          and approve access.
-        </li>
-        {s.callback ? (
+    <Card>
+      <form aria-label={`Sign in to ${s.name}`} className="flex flex-col gap-2" onSubmit={onFinish}>
+        <ol className="flex list-decimal flex-col gap-2 pl-5 text-ui text-body">
           <li>
-            Finish in that tab, then return to this thread. Its server status updates when sign-in completes; use
-            Refresh if needed.
+            <Link href={s.url!} target="_blank">
+              Open the sign-in page
+              <ExternalLink aria-hidden="true" className="ml-1 inline size-3.5" />
+            </Link>{' '}
+            and approve access.
           </li>
-        ) : s.relay ? (
-          <li>
-            The browser then goes to an address on 127.0.0.1 or localhost. From another computer that page does not
-            load; that is expected. Copy the whole address from the address bar and paste it here. (On the server's own
-            desktop it finishes by itself.)
-          </li>
-        ) : (
-          <li>
-            Finish in that tab. If it ends on a page that does not load, sign in on the server machine instead: run
-            copilot there and use /mcp.
-          </li>
+          {s.callback ? (
+            <li>
+              Finish in that tab, then return to this thread. Its server status updates when sign-in completes; use
+              Refresh if needed.
+            </li>
+          ) : s.relay ? (
+            <li>
+              The browser then goes to an address on 127.0.0.1 or localhost. From another computer that page does not
+              load; that is expected. Copy the whole address from the address bar and paste it here. (On the server's
+              own desktop it finishes by itself.)
+            </li>
+          ) : (
+            <li>
+              Finish in that tab. If it ends on a page that does not load, sign in on the server machine instead: run
+              copilot there and use /mcp.
+            </li>
+          )}
+        </ol>
+        {s.relay && !s.sent && (
+          <div className="flex flex-wrap items-center gap-2">
+            <Input
+              aria-label="Address the browser ended on"
+              code
+              className="min-w-0 flex-1"
+              spellCheck={false}
+              autoComplete="off"
+              placeholder="http://127.0.0.1:…/?code=…&state=…"
+              disabled={s.busy}
+              value={s.pasted}
+              onChange={(e) => onPaste(e.target.value)}
+            />
+            <Button type="submit" size="md" variant="primary" loading={s.busy} disabled={!s.pasted.trim()}>
+              Finish sign-in
+            </Button>
+          </div>
         )}
-      </ol>
-      {s.relay && !s.sent && (
-        <div className="flex flex-wrap items-center gap-2">
-          <Input
-            aria-label="Address the browser ended on"
-            size="md"
-            className="min-w-0 flex-1 font-mono text-code-sm"
-            spellCheck={false}
-            autoComplete="off"
-            placeholder="http://127.0.0.1:…/?code=…&state=…"
-            disabled={s.busy}
-            value={s.pasted}
-            onChange={(e) => onPaste(e.target.value)}
-          />
-          <Button type="submit" size="md" variant="primary" loading={s.busy} disabled={!s.pasted.trim()}>
-            Finish sign-in
-          </Button>
-        </div>
-      )}
-      {s.sent && <Note role="status">Sent. The server connects in a moment.</Note>}
-      {s.error && (
-        <Note tone="error" role="alert">
-          {s.error}
-        </Note>
-      )}
-      <Button size="sm" className="self-start" disabled={s.busy} onClick={onCancel}>
-        {s.sent ? 'Close' : 'Cancel'}
-      </Button>
-    </form>
+        {s.sent && <Note role="status">Sent. The server connects in a moment.</Note>}
+        {s.error && (
+          <Note tone="error" role="alert">
+            {s.error}
+          </Note>
+        )}
+        <Button size="sm" className="self-start" disabled={s.busy} onClick={onCancel}>
+          {s.sent ? 'Close' : 'Cancel'}
+        </Button>
+      </form>
+    </Card>
   );
 }
+
+/** "Built in, off for this thread": where it is from, and its state. */
+const words = (source: string | undefined, state: string) => {
+  const from = source && SOURCE[source];
+  return from ? `${from[0].toUpperCase()}${from.slice(1)}, ${state[0].toLowerCase()}${state.slice(1)}` : state;
+};
 
 function ServerRow({
   sessionId,
@@ -144,7 +144,7 @@ function ServerRow({
   const [tools, setTools] = useState<McpTool[] | null>(null);
   const [toolsError, setToolsError] = useState<string | null>(null);
   const state = s.needs_reconnect
-    ? { label: 'Reconnect needed', tone: 'warning' as Tone }
+    ? { label: 'Reconnect needed', tone: 'attention' as Tone }
     : (STATE[s.status] ?? { label: s.status, tone: 'muted' as Tone });
   const connected = s.status === 'connected';
   // A server switched off (or lost) folds its tools away and forgets them: connected again, Show tools reads them afresh.
@@ -158,7 +158,6 @@ function ServerRow({
     }
   }
   const toolsShown = toolsOpen && connected;
-  const toolsPresence = usePresence(toolsShown);
   useEffect(() => {
     if (!toolsOpen || s.status !== 'connected') return;
     let current = true;
@@ -183,24 +182,45 @@ function ServerRow({
       current = false;
     };
   }, [api, sessionId, legacyService, s.name, s.status, s.needs_reconnect, toolsOpen]);
-  const on = s.status !== 'disabled';
+  const down = s.status === 'failed' || s.status === 'stopped' || s.needs_reconnect;
   return (
-    <li className="flex flex-col py-2">
-      <div className="flex min-h-11 items-center gap-3">
-        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span className="flex min-w-0 flex-wrap items-center gap-x-2">
-            <span className="min-w-0 break-all text-ui font-medium text-ink">{s.name}</span>
-            {s.source && SOURCE[s.source] && <span className="text-meta text-muted">{SOURCE[s.source]}</span>}
-          </span>
-          <span className="flex items-center gap-1.5 text-meta text-muted">
-            <Dot tone={state.tone} />
-            {state.label}
-            {s.status === 'connected' && (
+    <>
+      <ListItem
+        mark={<Dot tone={state.tone} />}
+        title={<span className="break-all">{s.name}</span>}
+        actions={
+          <>
+            {s.status === 'needs-auth' && (
+              <Button size="sm" variant="secondary" disabled={busy || signingIn} onClick={() => onSignIn(false)}>
+                Sign in
+              </Button>
+            )}
+            {down && (
+              <Button size="sm" variant="secondary" loading={busy} onClick={onRestart}>
+                Restart
+              </Button>
+            )}
+            <Switch
+              aria-label={`Use ${s.name} in this thread`}
+              checked={s.status !== 'disabled'}
+              disabled={busy}
+              onCheckedChange={onToggle}
+            />
+          </>
+        }
+      >
+        {/* What went wrong says that it failed. */}
+        {!(s.error && !s.source && s.status === 'failed') && (
+          <span className="text-caption">
+            {words(s.source, state.label)}
+            {connected && (
               <>
-                <span aria-hidden="true">·</span>
-                <button
-                  type="button"
-                  className="rounded-xs text-meta text-muted underline-offset-2 hover:text-ink hover:underline pointer-coarse:min-h-11"
+                ,{' '}
+                <Button
+                  size="xs"
+                  variant="link"
+                  tone="neutral"
+                  quiet
                   aria-expanded={toolsOpen}
                   onClick={() => {
                     if (!toolsOpen) {
@@ -211,64 +231,76 @@ function ServerRow({
                   }}
                 >
                   {/* The count is known once listed: reading a server's tools is left to this button. */}
-                  {tools === null ? 'Show tools' : tools.length === 1 ? '1 tool' : `${tools.length} tools`}
-                </button>
+                  {tools === null ? 'show tools' : plural(tools.length, 'tool')}
+                </Button>
+                {s.sign_in && (
+                  <>
+                    ,{' '}
+                    <Button
+                      size="xs"
+                      variant="link"
+                      tone="neutral"
+                      quiet
+                      disabled={busy || signingIn}
+                      onClick={() => onSignIn(true)}
+                    >
+                      sign in again
+                    </Button>
+                  </>
+                )}
               </>
             )}
           </span>
-        </div>
-        {s.status === 'needs-auth' && (
-          <Button size="sm" variant="secondary" disabled={busy || signingIn} onClick={() => onSignIn(false)}>
-            Sign in
-          </Button>
         )}
-        {s.status === 'connected' && s.sign_in && (
-          <Button size="sm" disabled={busy || signingIn} onClick={() => onSignIn(true)}>
-            Sign in again
-          </Button>
+        {s.error && (
+          <span className="block text-caption break-words text-error">
+            {!s.source && s.status === 'failed' && <span className="sr-only">Failed: </span>}
+            {s.error}
+          </span>
         )}
-        {(s.status === 'failed' || s.status === 'stopped' || s.needs_reconnect) && (
-          <Button size="sm" variant="secondary" loading={busy} onClick={onRestart}>
-            Restart
-          </Button>
-        )}
-        <Switch aria-label={`Use ${s.name} in this thread`} checked={on} disabled={busy} onCheckedChange={onToggle} />
-      </div>
-      {s.error && <p className="text-caption break-words text-error">{s.error}</p>}
-      {children}
-      {/* Mounted while listed, through its fold: a closed list leaves the row, rather than staying in it hidden. */}
-      {toolsPresence.mounted && (
-        <Collapse open={toolsShown} onClosed={toolsPresence.onClosed}>
+      </ListItem>
+      {children && <li>{children}</li>}
+      {toolsShown && (
+        <li className="pl-6">
           {!tools && !toolsError && <Skeleton label={`Reading ${s.name} tools…`} rows={2} />}
           {toolsError && (
             <Note tone="error" role="alert">
               {toolsError}
             </Note>
           )}
-          {tools && tools.length === 0 && <Note>This server offers no tools.</Note>}
-          {tools && tools.length > 0 && (
-            <ul aria-label={`${s.name} tools`} className="mt-1 flex flex-col gap-1 rounded-md bg-tint-well px-3 py-2">
+          {tools?.length === 0 && <Note>This server offers no tools.</Note>}
+          {!!tools?.length && (
+            <ul aria-label={`${s.name} tools`} className="flex flex-col gap-1">
               {tools.map((t) => (
                 <li key={t.name} className="flex min-w-0 flex-col">
-                  <code className="font-mono text-code-sm break-all text-ink">{t.name}</code>
+                  <Code plain>{t.name}</Code>
                   {t.description && <span className="line-clamp-2 text-caption text-muted">{t.description}</span>}
                 </li>
               ))}
             </ul>
           )}
-        </Collapse>
+        </li>
       )}
-    </li>
+    </>
   );
 }
 
-/**
- * A Task's MCP servers (task menu → MCP servers): each server's state as this Task's
- * conversation sees it, its tools, a switch that turns it off or on for this Task only,
- * Restart for one that failed, and the sign-in of a remote server that needs one, finished
- * from a remote browser at the configured HTTPS origin or by pasting its callback. Applying settings
- * reloads the conversation's configuration for its next turn.
- */
+/** What needs a look is first. */
+const RANK = ['failed', 'needs-auth', 'stopped', 'pending', 'connected'];
+const rank = (s: McpServerStatus) => {
+  if (s.needs_reconnect) return 1;
+  const at = RANK.indexOf(s.status);
+  return at < 0 ? RANK.length : at;
+};
+
+/** The servers in the order that they had when first seen, so that a row does not move from below a press. */
+function useSteady(servers: readonly McpServerStatus[] | null) {
+  const [order, setOrder] = useState<readonly string[]>([]);
+  const added = servers?.filter((s) => !order.includes(s.name)) ?? [];
+  if (added.length) setOrder([...order, ...added.sort((a, b) => rank(a) - rank(b)).map((s) => s.name)]);
+  return servers && [...servers].sort((a, b) => order.indexOf(a.name) - order.indexOf(b.name));
+}
+
 function snapshotOf(result: McpTaskStatus): McpStatusSnapshot {
   return (
     result.mcp_status ?? {
@@ -287,20 +319,21 @@ function snapshotOf(result: McpTaskStatus): McpStatusSnapshot {
   );
 }
 
-export function McpTaskDialog({
-  sessionId,
-  snapshot,
-  onClose,
-}: Readonly<{ sessionId: string; snapshot?: McpStatusSnapshot; onClose: () => void }>) {
+/**
+ * The MCP servers of a Thread, each with its state as this Thread's conversation sees it, its tools, a switch for this
+ * Thread alone, Restart for one that failed, and the sign-in of a remote server that needs one, finished from a remote
+ * browser at the configured HTTPS origin or by pasting its callback. Applying settings reloads the conversation's
+ * configuration for its next turn.
+ */
+export function McpServers({ sessionId, snapshot }: Readonly<{ sessionId: string; snapshot?: McpStatusSnapshot }>) {
   const api = useApi();
-  const [open, setOpen] = useState(true);
   const [initialStatus, setInitialStatus] = useState<McpStatusSnapshot | null>(null);
   const [legacyService, setLegacyService] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [signIn, setSignIn] = useState<SigningIn | null>(null);
   const status = snapshot ?? initialStatus;
-  const servers = status?.servers ?? null;
+  const servers = useSteady(status?.servers ?? null);
   const activeSignIn =
     signIn &&
     !servers?.some(
@@ -380,27 +413,17 @@ export function McpTaskDialog({
   }
 
   return (
-    <Dialog
-      open={open}
-      onOpenChange={setOpen}
-      onClosed={onClose}
+    <Group
+      size="pane"
+      level={3}
+      role="region"
       title="MCP servers"
-      description="The tool servers this thread's agent can use. Switches here last until configuration reloads or the conversation closes. Apply current settings to refresh configuration for the next turn."
-      footer={
-        <>
-          <Button size="lg" loading={busy === 'refresh'} disabled={!!busy} onClick={() => void refresh()}>
-            Refresh
-          </Button>
-          <Button
-            size="lg"
-            loading={busy === 'reconnect'}
-            disabled={!!busy || !!activeSignIn}
-            onClick={() => void run('reconnect', () => api.reconnectTaskMcp(sessionId))}
-          >
-            Apply current settings
-          </Button>
-        </>
+      info={
+        status?.ready && servers?.length === 0
+          ? 'Add a server with Copilot on the server, then apply current settings.'
+          : 'A switch holds until the conversation closes or its settings are applied again.'
       }
+      aside={serversText(servers)}
     >
       {!status?.ready && !error && <Skeleton label="Reading this thread's MCP servers…" rows={3} />}
       {status?.truncated && (
@@ -409,11 +432,9 @@ export function McpTaskDialog({
       {status && !status.supported && (
         <Note>Live status is unavailable from this provider. Use Refresh to read it again.</Note>
       )}
-      {status?.ready && servers?.length === 0 && (
-        <Note>This thread has no MCP servers. Add one with Copilot on the server, then apply current settings.</Note>
-      )}
+      {status?.ready && servers?.length === 0 && <Note>No MCP servers.</Note>}
       {servers && servers.length > 0 && (
-        <ul aria-label="This thread's MCP servers" className="flex flex-col">
+        <List compact aria-label="This thread's MCP servers">
           {servers.map((s) => (
             <ServerRow
               key={s.name}
@@ -436,13 +457,28 @@ export function McpTaskDialog({
               )}
             </ServerRow>
           ))}
-        </ul>
+        </List>
       )}
       {error && (
-        <Note tone="error" role="alert" className="mt-2">
+        <Note tone="error" role="alert">
           {error}
         </Note>
       )}
-    </Dialog>
+      <div className="flex items-center gap-1 pointer-coarse:gap-4">
+        <Button
+          size="sm"
+          variant="secondary"
+          loading={busy === 'reconnect'}
+          disabled={!!busy || !!activeSignIn}
+          title="Reads the configuration again, for the next turn"
+          onClick={() => void run('reconnect', () => api.reconnectTaskMcp(sessionId))}
+        >
+          Apply current settings
+        </Button>
+        <IconButton label="Refresh" size="small" tone="neutral" disabled={!!busy} onClick={() => void refresh()}>
+          <RotateCw />
+        </IconButton>
+      </div>
+    </Group>
   );
 }

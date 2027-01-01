@@ -2,8 +2,8 @@
 // A message of only attachments is in composer-attachment-only.spec.ts.
 import type { ChatCompletionRequest } from '@copilotkit/aimock';
 import type { Locator, Page } from '@playwright/test';
-import { attach, uploadsDone, PNG, useVisionMock, type Upload } from './composer-helpers';
-import { conversation, expect, startThread, test, threadState } from './harness';
+import { attach, ownForm, pressForm, uploadsDone, PNG, useVisionMock, type Upload } from './composer-helpers';
+import { conversation, expect, startThread, test, threadState, freshPointer } from './harness';
 
 const text = (name: string, body = `${name} body\n`): Upload => ({
   name,
@@ -54,6 +54,8 @@ test('the service types an upload by its bytes; SVG and archives go as files for
     const id = (await startThread(page, project, 'upload rules')).split('#task=')[1];
     await expect(threadState(page, 'Finished')).toBeVisible();
     const drop = async (name: string) => {
+      // The next file comes to the place of this one.
+      await freshPointer(page);
       await chip(page, name).click();
       await expect(chip(page, name)).toHaveCount(0);
     };
@@ -203,14 +205,16 @@ test('dragging files over the composer shows what can be attached; dropping uplo
     await expect(threadState(page, 'Finished')).toBeVisible();
 
     const dt = await transfer(page, [text('dropped.txt'), { name: 'dropped.png', mimeType: 'image/png', buffer: PNG }]);
-    await expect(page.getByText('Drop to attach', { exact: true })).toHaveCount(0);
+    await expect(page.getByText(/^Drop to attach/)).toHaveCount(0);
     await form(page).dispatchEvent('dragenter', { dataTransfer: dt });
-    await expect(page.getByText('Drop to attach', { exact: true })).toBeVisible();
+    // The browser sends this one again and again while the files are over the page.
+    await form(page).dispatchEvent('dragover', { dataTransfer: dt });
+    await expect(page.getByText(/^Drop to attach/)).toBeVisible();
     // The overlay's second line is the model's gate when it narrows the kinds, else the limits (the paper clip's tip has those).
-    await expect(page.getByText('Mock does not accept PDF files', { exact: true })).toBeVisible();
+    await expect(page.getByText(/^Drop to attach/)).toContainText('Mock does not accept PDF files');
     await form(page).dispatchEvent('dragover', { dataTransfer: dt });
     await form(page).dispatchEvent('drop', { dataTransfer: dt });
-    await expect(page.getByText('Drop to attach', { exact: true })).toHaveCount(0);
+    await expect(page.getByText(/^Drop to attach/)).toHaveCount(0);
     await expect(chip(page, 'dropped.txt')).toBeVisible();
     await expect(chip(page, 'dropped.png')).toBeVisible();
     await expect(form(page).getByText('17 B · Text', { exact: true })).toBeVisible();
@@ -273,32 +277,33 @@ test('Edit and resend fills the past prompt and its upload under the editing str
   await expect(threadState(page, 'Finished')).toBeVisible();
 
   await box.fill('a draft set aside');
-  await conv.getByRole('button', { name: 'Edit message' }).nth(1).click();
-  const strip = page.getByRole('group', { name: 'Editing a past prompt' });
-  await expect(strip).toContainText('Editing your prompt from');
-  await expect(strip).toContainText('Removes this prompt and its reply');
-  await expect(strip).toContainText(
-    'Nothing changes until you send. Your other draft comes back when you finish editing.',
-  );
+  const second = conv.getByRole('article', { name: 'Your message' }).filter({ hasText: 'second question' });
+  await second.hover();
+  await second.getByRole('button', { name: 'Edit message', exact: true }).click();
+  const form = ownForm(page, 'Edit');
+  await expect(form).toHaveAccessibleName(/^Edit: your message from /);
+  await expect(form.getByRole('button', { name: 'Rewind 1 message, then send' })).toBeVisible();
+  await expect(form).toContainText('Your other draft comes back after this');
   await expect(box).toHaveValue('second question');
   await expect(chip(page, 'context.txt')).toBeVisible();
 
-  // Stopping changes nothing and brings the draft back.
-  await strip.getByRole('button', { name: 'Stop editing' }).click();
-  await expect(strip).toHaveCount(0);
+  // Cancel changes nothing and brings the draft back.
+  await pressForm(form, 'Cancel');
+  await expect(form).toHaveCount(0);
   await expect(box).toHaveValue('a draft set aside');
   await expect(chip(page, 'context.txt')).toHaveCount(0);
   await expect(conv.getByText('Second answer.')).toBeVisible();
 
-  await conv.getByRole('button', { name: 'Edit message' }).nth(1).click();
+  await second.hover();
+  await second.getByRole('button', { name: 'Edit message', exact: true }).click();
   await expect(box).toHaveValue('second question');
   await box.fill('second question, revised');
-  await page.getByRole('button', { name: 'Rewind and send' }).click();
+  await pressForm(form, 'Rewind 1 message, then send');
   await expect(conv.getByText('Revised answer.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
   await expect(conv.getByText('Second answer.')).toHaveCount(0);
   await expect(conv.getByText('Opening answer.')).toBeVisible();
-  await expect(strip).toHaveCount(0);
+  await expect(form).toHaveCount(0);
   await expect(box).toHaveValue('a draft set aside');
 
   expect(model.served().map((s) => s.fixture)).toEqual([

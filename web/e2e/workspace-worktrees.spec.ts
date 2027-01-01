@@ -2,10 +2,33 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { type Page } from '@playwright/test';
-import { conversation, expect, newThread, openHome, send, test, threadState } from './harness';
-import { useMockUtility } from './composer-helpers';
+import {
+  turnsWithActions,
+  openTurnMenu,
+  conversation,
+  expect,
+  freshPointer,
+  newThread,
+  openHome,
+  send,
+  test,
+  threadState,
+  openPlaces,
+  placeButton,
+} from './harness';
+import { ownForm, pressForm, useMockUtility } from './composer-helpers';
 import { keepSettings, openSettings } from './settings-helpers';
-import { allowEach, bash, capturedTurn, commit, git, startWorktreeThread, worktrees } from './workspace-helpers';
+import {
+  allowEach,
+  bash,
+  capturedTurn,
+  changeList,
+  changesPanel,
+  commit,
+  git,
+  startWorktreeThread,
+  worktrees,
+} from './workspace-helpers';
 
 /** Settles the open Thread from its header menu. */
 async function settle(page: Page) {
@@ -47,14 +70,11 @@ test("a Thread in a new worktree works on its own uam/ branch, and the Project f
   const chip = page.getByRole('button', { name: `Worktree from main, branch ${tree.branch}`, exact: true });
   await expect(chip).toBeVisible();
   await expect(chip).toHaveText(tree.branch);
-  await page.getByRole('button', { name: /^Changes .*2 files ?\. Show them$/ }).click();
-  const files = page
-    .getByRole('complementary', { name: 'Changes' })
-    .getByRole('navigation', { name: 'Changed files' })
-    .getByRole('button');
+  await page.getByRole('button', { name: /^Changes 2 files\b.*Show them$/ }).click();
+  const files = (await changeList(await changesPanel(page))).getByRole('button', { name: /\.txt/ });
   await expect(files).toHaveCount(2);
-  await expect(files.nth(0)).toHaveAccessibleName(/^b\.txt /);
-  await expect(files.nth(1)).toHaveAccessibleName(/^where\.txt /);
+  await expect(files.nth(0)).toHaveAccessibleName(/^b\.txt/);
+  await expect(files.nth(1)).toHaveAccessibleName(/^where\.txt/);
 });
 
 test('a long first message names the branch and its folder by its key words; one in another alphabet gets the name the Utility model writes', async ({
@@ -135,17 +155,12 @@ test('New worktree on an existing branch checks that branch out: its commits lan
   );
   await openHome(page);
   await newThread(page, project);
-  await page
-    .getByRole('radiogroup', { name: 'Where this thread runs' })
-    .getByRole('radio', { name: 'New worktree' })
-    .click();
-  await page.getByRole('button', { name: 'Branch New branch from main', exact: true }).click();
-  const menu = page.getByRole('dialog', { name: 'Worktree branch' });
-  await expect(menu.getByRole('option').first()).toHaveText('New branch from main');
-  await menu.getByRole('option', { name: /^feature\/x/ }).click();
+  // The branches for a worktree of their own show once a name is searched, or a worktree is chosen.
+  const menu = await openPlaces(page);
+  await menu.getByRole('combobox', { name: 'Find a branch' }).fill('feature/x');
+  await menu.getByRole('option', { name: /^New worktree on a branch that exists feature\/x/ }).click();
   await expect(menu).toBeHidden();
-  // Local/Remote is about a new branch only.
-  await expect(page.getByRole('button', { name: /^(Local|Remote): / })).toHaveCount(0);
+  await expect(placeButton(page)).toHaveAccessibleName('Place: New worktree on feature/x');
   await send(page, 'work on feature x');
   await expect(page).toHaveURL(/#task=[0-9a-f-]{36}$/);
   await allowEach(page, 1);
@@ -266,20 +281,23 @@ test('settling keeps a worktree that holds an ignored file, and Settings counts 
   await settleClean(page);
   await expect(threadState(page, 'Settled')).toBeVisible();
 
-  await openSettings(page, 'Projects & worktrees');
+  await openSettings(page, 'Projects and worktrees');
   const row = page
-    .getByRole('list', { name: 'Worktrees and branches' })
+    .getByRole('list', { name: 'Worktrees', exact: true })
     .getByRole('listitem')
     .filter({ hasText: tree.branch });
   // out/ counts; node_modules/ is made again by an install and does not.
-  await expect(row).toContainText('1 not committed');
+  await expect(row).toContainText('1 file not committed');
   expect(fs.readFileSync(path.join(tree.path, 'out/report.csv'), 'utf8')).toBe('r\n');
   expect(worktrees(project.dir)).toEqual([tree]);
 
   await row.getByRole('button', { name: `Remove worktree ${tree.branch}` }).click();
-  const confirm = page.getByRole('alertdialog');
-  await expect(confirm).toContainText('1 file is not committed and will be lost.');
-  await confirm.getByRole('button', { name: 'Cancel' }).click();
+  // The question in the row names what git ignores as a whole: here the folder with the file.
+  const confirm = row.getByRole('group', { name: '1 file is not committed. It will be lost:' });
+  await expect(confirm).toContainText('out/ ignored');
+  // The safe button takes the place of the one that was pressed.
+  await freshPointer(page);
+  await row.getByRole('button', { name: /^Cancel/ }).click();
   expect(fs.existsSync(path.join(tree.path, 'out/report.csv'))).toBe(true);
 });
 
@@ -359,10 +377,9 @@ test('Branch from here on a worktree Thread makes a new worktree on a new branch
   // Branching while uam still reads the finished turn is refused ("the thread changed while reading its record").
   await capturedTurn(page, 0);
 
-  await conv.getByRole('button', { name: 'Turn actions' }).first().click();
+  await openTurnMenu(turnsWithActions(page).first());
   await page.getByRole('menuitem', { name: 'Branch from here' }).click();
-  const fork = page.getByRole('dialog', { name: 'Branch from here' });
-  await fork.getByRole('button', { name: 'Branch thread' }).click();
+  await pressForm(ownForm(page, 'Branch'), 'Branch thread');
   await expect(page).not.toHaveURL(url);
   await expect.poll(() => worktrees(project.dir).length).toBe(2);
   const branched = worktrees(project.dir).find((w) => w.path !== source.path)!;
@@ -404,17 +421,17 @@ test('Settings lists the worktrees biggest first, with each Thread, its stage an
     .click();
   await expect(threadState(page, 'Settled')).toBeVisible();
 
-  await openSettings(page, 'Projects & worktrees');
-  const rows = page.getByRole('list', { name: 'Worktrees and branches' }).getByRole('listitem');
+  await openSettings(page, 'Projects and worktrees');
+  const rows = page.getByRole('list', { name: 'Worktrees', exact: true }).getByRole('listitem');
   const bigRow = rows.filter({ hasText: big.branch });
   const smallRow = rows.filter({ hasText: small.branch });
   await expect(bigRow).toContainText('Big tree');
-  await expect(bigRow).toContainText('1 not committed');
+  await expect(bigRow).toContainText('1 file not committed');
   await expect(bigRow).toContainText('3 MB');
-  await expect(bigRow).not.toContainText('Settled');
+  await expect(bigRow).not.toContainText('settled');
   await expect(smallRow).toContainText('Small tree');
-  await expect(smallRow).toContainText('Settled');
-  await expect(smallRow).toContainText('1 not committed');
+  await expect(smallRow).toContainText('settled');
+  await expect(smallRow).toContainText('1 file not committed');
   // Other tests of this worker may have left worktrees; these two keep their order among them.
   const order = await rows.evaluateAll(
     (items, branches) => branches.map((b) => items.findIndex((li) => li.textContent?.includes(b))),
@@ -462,10 +479,7 @@ test('a new Thread starts in a new worktree from the newest commit on the remote
   model.reply('start without a choice', 'Started without a choice.');
   await openHome(page);
   await newThread(page, project);
-  const place = page.getByRole('radiogroup', { name: 'Where this thread runs' });
-  await expect(place.getByRole('radio', { name: 'New worktree' })).toBeChecked();
-  await expect(page.getByRole('button', { name: /^Remote: / })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Branch New branch from origin/main', exact: true })).toBeVisible();
+  await expect(placeButton(page)).toHaveAccessibleName('Place: New worktree from origin/main');
   await send(page, 'start without a choice');
   await expect(conversation(page).getByText('Started without a choice.')).toBeVisible();
   const [tree] = worktrees(workdir);
@@ -475,7 +489,7 @@ test('a new Thread starts in a new worktree from the newest commit on the remote
 
   const restore = await keepSettings(uam, ['threads_in_folder']);
   try {
-    await openSettings(page, 'Projects & worktrees');
+    await openSettings(page, 'Projects and worktrees');
     await page
       .getByRole('radiogroup', { name: 'New threads start in' })
       .getByRole('radio', { name: 'Project folder' })
@@ -485,7 +499,7 @@ test('a new Thread starts in a new worktree from the newest commit on the remote
       .toBe(true);
     await openHome(page);
     await newThread(page, project);
-    await expect(place.getByRole('radio', { name: 'Project folder' })).toBeChecked();
+    await expect(placeButton(page)).toHaveAccessibleName('Place: Project folder on topic');
   } finally {
     await restore();
   }
@@ -520,36 +534,42 @@ test('Settings says why a branch stays, deletes one only after it named what is 
   const branches = () => git(workdir, 'branch', '--format=%(refname:short)').split('\n').sort();
   expect(branches()).toEqual(['main', tree.branch, left].sort());
 
-  await openSettings(page, 'Projects & worktrees');
-  const rows = page.getByRole('list', { name: 'Worktrees and branches' }).getByRole('listitem');
+  await openSettings(page, 'Projects and worktrees');
+  const rows = page.getByRole('list', { name: 'Branches without a worktree' }).getByRole('listitem');
   const row = rows.filter({ hasText: tree.branch });
   await expect(row).toContainText('Not merged');
   await expect(row).toContainText('1 commit only here');
-  await expect(row).toContainText('Settled');
+  await expect(row).toContainText('settled');
 
   // Nothing is merged yet: the clean-up leaves both.
-  const clean = page.getByRole('button', { name: 'Clean up merged' });
+  const clean = page.getByRole('button', { name: 'Clean up merged…' });
+  const cleanUp = page.getByRole('group', { name: 'Worktrees', exact: true });
   await clean.click();
+  await expect(cleanUp.getByText('UAM knows of nothing that is merged now.')).toBeVisible();
+  await cleanUp.getByRole('button', { name: 'Look and clean up' }).click();
   await expect(page.getByRole('status').filter({ hasText: / stays?\.$/ })).toBeVisible();
   expect(branches()).toEqual(['main', tree.branch, left].sort());
 
   await rows.getByRole('button', { name: `Delete branch ${left}` }).click();
-  const confirm = page.getByRole('alertdialog', { name: 'Delete this branch?' });
-  await expect(confirm).toContainText('1 commit is on no other branch and will be lost.');
-  await confirm.getByRole('button', { name: 'Cancel' }).click();
+  const confirm = rows.getByRole('group', { name: '1 commit is on no other branch. It will be lost.' });
+  await expect(confirm).toBeVisible();
+  await freshPointer(page);
+  await rows.getByRole('button', { name: /^Cancel/ }).click();
   await expect(confirm).toBeHidden();
   expect(branches()).toContain(left);
+  await freshPointer(page);
   await rows.getByRole('button', { name: `Delete branch ${left}` }).click();
+  await expect(confirm).toBeVisible();
+  await freshPointer(page);
   await confirm.getByRole('button', { name: 'Delete branch' }).click();
-  // It closes once the branch is gone; until then the list behind it is hidden.
-  await expect(confirm).toBeHidden();
-  await expect(rows.first()).toBeVisible();
-  await expect(rows.filter({ hasText: left })).toHaveCount(0);
+  // The row stays at its place and says what became of it.
+  await expect(rows.filter({ hasText: left })).toContainText('Deleted.');
   expect(branches()).toEqual(['main', tree.branch].sort());
 
   git(workdir, 'push', '-q', 'origin', `${tree.branch}:main`);
   await clean.click();
+  await cleanUp.getByRole('button', { name: /^(Look and clean up|Delete )/ }).click();
   await expect(page.getByRole('status').filter({ hasText: /^Removed .*branch/ })).toBeVisible();
-  await expect(row).toHaveCount(0);
+  await expect(row).toContainText('Merged and deleted');
   expect(branches()).toEqual(['main']);
 });

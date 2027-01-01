@@ -36,17 +36,16 @@ const (
 )
 
 var (
-	errOff       = feature.Errorf(http.StatusConflict, "My browser is turned off in Settings")
-	errServerOff = feature.Errorf(http.StatusConflict, "The browser on the server is turned off in Settings")
-	errNewSetup  = errors.New("the owner changed the settings of the browser. Call uam_browser again if you still need it")
-	errCut       = errors.New("the owner disconnected the browser. Do not connect again unless the owner asks for it")
-	errClosed    = errors.New("the owner closed the browser on the server. The next call starts it again, without your tabs and sign-ins")
-	errEnded     = errors.New("the session ended")
+	errOff      = feature.Errorf(http.StatusConflict, "My browser is turned off in Settings")
+	errNewSetup = errors.New("the owner changed the settings of the browser. Call uam_browser again if you still need it")
+	errCut      = errors.New("the owner disconnected the browser. Do not connect again unless the owner asks for it")
+	errClosed   = errors.New("the owner closed the browser on the server. The next call starts it again, without your tabs and sign-ins")
+	errEnded    = errors.New("the session ended")
 )
 
-// Offer says which browsers a conversation got with its tool: the owner's own one
-// and the one on the server.
-type Offer struct{ Owner, Server bool }
+// Offer says whether a conversation got the owner's own browser with its tool,
+// besides the one on the server, which each has.
+type Offer struct{ Owner bool }
 
 // Tool is uam_browser as a Thread's conversation registers it. Only an agent that
 // has both browsers gets the argument that chooses one.
@@ -55,13 +54,10 @@ func (o Offer) Tool() agentapi.HostTool {
 		owner  = "the Edge or Chrome on the owner's own computer, where the owner is signed in, for pages that need the owner's account"
 		server = "a Chrome on this server, without the owner's sign-ins, for public pages and for a page that you build"
 	)
-	use, props := owner, map[string]any{}
-	switch {
-	case o.Owner && o.Server:
-		use = server + ", or with `browser` = owner " + owner
+	use, props := server, map[string]any{}
+	if o.Owner {
+		use += ", or with `browser` = owner " + owner
 		props["browser"] = feature.EnumProp("server is the default. Use owner only for a page that needs the owner's sign-in.", onServer, onOwner)
-	case o.Server:
-		use = server
 	}
 	return agentapi.HostTool{
 		Name: ToolName, MainAgentOnly: true,
@@ -70,14 +66,12 @@ func (o Offer) Tool() agentapi.HostTool {
 	}
 }
 
-// choose gives the browser of a call that names it, or else the one that the tool
-// was described with: a switch that changed since then must not send the call to
-// the other one.
+// choose gives the browser of a call that names it, or else the one on the server.
 func (o Offer) choose(name string) (owner bool, err error) {
 	switch {
-	case o.Server && (name == "" || name == onServer):
+	case name == "" || name == onServer:
 		return false, nil
-	case o.Owner && (name == onOwner || name == "" && !o.Server):
+	case o.Owner && name == onOwner:
 		return true, nil
 	}
 	return false, fmt.Errorf("you have no browser %q", clip(name, 40))
@@ -85,12 +79,11 @@ func (o Offer) choose(name string) (owner bool, err error) {
 
 // Core is what the browsers need of the service.
 type Core interface {
-	// BrowserOn and ServerBrowserOn are the two switches, as last saved,
-	// BrowserPort the port on this server that leads to the owner's browser, and
+	// BrowserOn is the switch of the owner's browser, as last saved,
+	// BrowserPort the port on this server that leads to it, and
 	// ServerBrowserNoSandbox whether the other one starts without its sandbox.
 	BrowserOn() bool
 	BrowserPort() int
-	ServerBrowserOn() bool
 	ServerBrowserNoSandbox() bool
 	// BrowserFor is why the Thread id cannot use the owner's browser now, the
 	// switch aside, and nil when it can.
@@ -251,13 +244,10 @@ func (f *Feature) call(ctx context.Context, offer Offer, id string, call agentap
 	return answer(s, cli, again), nil
 }
 
-// off is the refusal while the switch of a browser is off.
+// off is the refusal while the switch of the owner's browser is off.
 func (f *Feature) off(owner bool) error {
-	switch {
-	case owner && !f.core.BrowserOn():
+	if owner && !f.core.BrowserOn() {
 		return errOff
-	case !owner && !f.core.ServerBrowserOn():
-		return errServerOff
 	}
 	return nil
 }
@@ -488,7 +478,7 @@ func (f *Feature) EndOwner(id string, why error) {
 	}
 }
 
-// SettingsChanged ends the sessions in a browser that is off now, and those in one
+// SettingsChanged ends the sessions in the owner's browser when it is off now, and those in a browser
 // whose port or way to start is not the same. The service calls it after each
 // save, in the order of the saves.
 func (f *Feature) SettingsChanged(samePort, sameStart bool) {

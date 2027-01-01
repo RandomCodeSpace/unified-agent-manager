@@ -1,57 +1,57 @@
 // What the settings answer to a search: Find a setting in Settings, and the search of the sidebar.
-import type { Settings } from '../../api';
-import { SETTINGS_PAGES, settingSearch, type SettingResult } from '../SettingsNav';
-import { searchAlerts } from './alerts';
-import { searchBackgroundAI } from './background-ai';
-import { searchBackups } from './backups';
-import { searchBrowser } from './browser';
-import { searchComposer } from './composer';
-import { accountProviders } from './copilot';
-import { featureHidden, searchFeatures } from './features';
-import { searchGit } from './git';
-import { searchMyBrowser } from './my-browser';
-import { searchMyComputer } from './my-computer';
-import { searchModels } from './models';
-import { searchNewTasks } from './new-tasks';
-import { searchOutputStyles } from './output-styles';
-import type { Catalog, SearchSources } from './parts';
-import { searchPipelines } from './pipelines';
-import { searchUam } from './uam';
-import { searchWorktrees } from './worktrees';
+import { matchSettings, settingEntries, type SettingResult } from '../SettingsNav';
+import {
+  searchAccess,
+  searchAccounts,
+  searchAlerts,
+  searchBackgroundAI,
+  searchBackups,
+  searchComputer,
+  searchConversation,
+  searchFeatures,
+  searchGit,
+  searchHealth,
+  searchLook,
+  searchModels,
+  searchNewThreads,
+  searchWorktrees,
+} from './names';
+import type { SearchSources } from './parts';
 
 /** What a search looks through, in the order it lists the settings. Each page names its own. */
 const SEARCHES = [
-  searchNewTasks,
-  searchComposer,
-  searchWorktrees,
   searchFeatures,
+  searchNewThreads,
+  searchConversation,
+  searchWorktrees,
+  searchGit,
   searchModels,
   searchBackgroundAI,
-  searchPipelines,
-  searchGit,
-  searchOutputStyles,
-  searchUam,
+  searchAccounts,
+  searchComputer,
+  searchHealth,
+  searchAccess,
   searchAlerts,
-  searchMyBrowser,
-  searchMyComputer,
   searchBackups,
-  searchBrowser,
+  searchLook,
 ];
 
-/** The pages this server can fill; the others are left out of the rail and of a search. */
-export function offeredPages(meta: Catalog, settings: Settings): readonly (typeof SETTINGS_PAGES)[number][] {
-  return SETTINGS_PAGES.filter((p) => {
-    if (p.id === 'copilot') return !meta || accountProviders(meta).length > 0;
-    return !featureHidden(p.id, settings);
-  });
+/**
+ * All that a search can find. Only public labels and options are looked through: reading mounted fields would miss
+ * unvisited pages and index private drafts.
+ */
+export function collectSettings(sources: SearchSources) {
+  const { add, entries } = settingEntries();
+  for (const search of SEARCHES) search(add, sources);
+  return entries;
 }
 
-/**
- * The settings that match every word of `query`. Only public labels and options are looked through: reading mounted
- * fields would miss unvisited pages and index private drafts.
- */
-export function findSettings(query: string, sources: SearchSources): SettingResult[] {
-  const { results, add } = settingSearch(query, offeredPages(sources.meta, sources.settings));
-  if (query.trim()) for (const search of SEARCHES) search(add, sources);
-  return results;
+/** The settings that match every word of `query`, first those that have more of the words in their names. */
+export function findAmong(entries: ReturnType<typeof collectSettings>, query: string): SettingResult[] {
+  const words = query.toLowerCase().split(/\s+/);
+  const named = ({ label }: SettingResult) => words.filter((word) => label.toLowerCase().includes(word)).length;
+  return matchSettings(entries, query).sort((a, b) => named(b) - named(a));
 }
+
+export const findSettings = (query: string, sources: SearchSources) =>
+  query.trim() ? findAmong(collectSettings(sources), query) : [];

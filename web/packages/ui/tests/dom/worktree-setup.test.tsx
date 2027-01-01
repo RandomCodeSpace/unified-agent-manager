@@ -2,7 +2,8 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import * as mockData from '../../src/mock/data';
-import { composer, fill, openTask, renderApp } from './render';
+import { composer, fill, liveLines, openTask } from './render';
+import { openSettings } from './settings-page';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -35,10 +36,11 @@ test('Settings has a setup command for each Project that can have a worktree, of
   const state = mockData.seed();
   state.projects.find((p) => p.id === 'p2')!.unavailable = ['worktree'];
   vi.spyOn(mockData, 'seed').mockReturnValue(state);
-  const { user } = renderApp('#settings');
-  await screen.findByRole('heading', { level: 1, name: 'Settings' });
-  await user.click(screen.getByRole('button', { name: 'Projects & worktrees', exact: true }));
-  const card = within(await screen.findByRole('region', { name: 'Worktree setup' }));
+  const { user, page } = await openSettings('Projects and worktrees');
+  const closed = page.getByText('Setup command of each project').closest('summary')!;
+  expect(closed.textContent).toContain('0 of ');
+  await user.click(closed);
+  const card = within(page.getByRole('list', { name: 'Setup commands' }));
   const names = card.getAllByRole('button').map((b) => b.getAttribute('aria-label'));
   expect(names).toContain('Set the setup command of notes-site');
   expect(names).toHaveLength(state.projects.filter((p) => !p.scratch).length - 1);
@@ -66,17 +68,17 @@ test('Settings has a setup command for each Project that can have a worktree, of
 
 test('while the setup runs, the live line says so with its time, the message waits for it, and Stop is there', async () => {
   const { task, mock } = await openSettingUp();
-  const conversation = await screen.findByRole('region', { name: 'Conversation' });
-  const line = (await within(conversation).findByText('Setting up the worktree')).closest('[data-live-line]')!;
-  expect(line.textContent).toMatch(/1[2-9]s/);
-  expect(conversation.querySelectorAll('[data-live-line]')).toHaveLength(1);
+  await waitFor(() => expect(liveLines()).toHaveLength(1));
+  const [line] = liveLines();
+  expect(line!.textContent).toMatch(/^Setting up the worktree/);
+  expect(line!.textContent).toMatch(/1[2-9]s/);
   expect(await screen.findByText('Sent after the setup')).toBeTruthy();
   expect(screen.getByTitle('Add dark mode')).toBeTruthy();
   expect(within(composer().form!).getByRole('button', { name: /^Stop/ })).toBeTruthy();
   // It ends: the line goes with it.
   Object.assign(task, { state: 'working', setup_started_at: undefined });
   mock.broadcast('session', { session: task });
-  await waitFor(() => expect(within(conversation).queryByText('Setting up the worktree')).toBeNull());
+  await waitFor(() => expect(screen.queryAllByText(/Setting up the worktree/)).toEqual([]));
 });
 
 test('a message sent while the setup runs waits behind the first, with one Send and no turn to join', async () => {

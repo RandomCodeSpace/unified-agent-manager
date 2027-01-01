@@ -121,7 +121,7 @@ func TestCustomModelsStoredListedAndRedacted(t *testing.T) {
 
 func TestCustomModelsRoute(t *testing.T) {
 	t.Setenv("UAM_BYOM_TEST_ACME", "acme-secret")
-	ts := newTestServer(t, ServerConfig{Assets: frameAssets()})
+	ts := newTestServer(t, ServerConfig{Assets: staticAssets()})
 	auth := withCookie(ts)
 	patch := func(body string, want int) string {
 		t.Helper()
@@ -139,7 +139,7 @@ func TestCustomModelsRoute(t *testing.T) {
 	}
 	// key_present is output only: a browser sending it back changes nothing.
 	body := `{"custom_models":[{"name":"acme","display_name":"Acme Coder","base_url":"https://llm.example/v1","model_id":"coder","api_key_env":"UAM_BYOM_TEST_ACME","key_present":false}]}`
-	want := `{"send_default":"steer","terminal":false,"custom_models":[{"name":"acme","display_name":"Acme Coder","base_url":"https://llm.example/v1","model_id":"coder","api_key_env":"UAM_BYOM_TEST_ACME","key_present":true}],"utility_daily_limit":400,"allow_all_launch":true}`
+	want := `{"send_default":"steer","custom_models":[{"name":"acme","display_name":"Acme Coder","base_url":"https://llm.example/v1","model_id":"coder","api_key_env":"UAM_BYOM_TEST_ACME","key_present":true}],"utility_daily_limit":400,"allow_all_launch":true}`
 	if got := patch(body, http.StatusOK); got != want {
 		t.Fatalf("PATCH = %s", got)
 	}
@@ -155,7 +155,7 @@ func TestCustomModelsRoute(t *testing.T) {
 	if got := patch(body, http.StatusOK); got != want {
 		t.Fatalf("disable vision = %s", got)
 	}
-	if got := patch(`{"custom_models":[]}`, http.StatusOK); got != `{"send_default":"steer","terminal":false,"utility_daily_limit":400,"allow_all_launch":true}` {
+	if got := patch(`{"custom_models":[]}`, http.StatusOK); got != `{"send_default":"steer","utility_daily_limit":400,"allow_all_launch":true}` {
 		t.Fatalf("remove = %s", got)
 	}
 }
@@ -461,7 +461,7 @@ func TestCustomModelsDirectKeyLifecycle(t *testing.T) {
 
 func TestCustomModelsDirectKeyRoute(t *testing.T) {
 	t.Parallel()
-	ts := newTestServer(t, ServerConfig{Assets: frameAssets()})
+	ts := newTestServer(t, ServerConfig{Assets: staticAssets()})
 	auth := withCookie(ts)
 	body := `{"custom_models":[{"name":"direct","base_url":"https://llm.example/v1","model_id":"m","api_key":"fixture-route-key"}]}`
 	for _, method := range []string{http.MethodPatch, http.MethodGet} {

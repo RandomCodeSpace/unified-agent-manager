@@ -26,6 +26,8 @@ export function useThreadRequests({
           on ? 'turn settle suggestions on' : 'turn settle suggestions off',
         ).catch(() => {}),
       reopen: (id: string) => void runTask(id, () => api.stage(id, 'reopen'), 'reopen the thread').catch(() => {}),
+      shipNow: (id: string, merge: boolean, accept?: string) =>
+        runTask(id, () => api.ship(id, merge, accept), 'ship the thread'),
       stopShip: (id: string) => void runTask(id, () => api.stopShip(id), 'stop shipping').catch(() => {}),
       pin: (id: string, pinned: boolean) =>
         void runTask(id, () => api.stage(id, pinned ? 'pin' : 'unpin'), `${pinned ? 'pin' : 'unpin'} the thread`).catch(

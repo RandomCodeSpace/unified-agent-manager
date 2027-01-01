@@ -5,6 +5,7 @@ import type {
   AccountUsage,
   DiskLow,
   HistoryPage,
+  Doing,
   ModelCalls,
   NextRun,
   Interaction,
@@ -19,7 +20,9 @@ import type {
   SubagentPage,
   UpdateData,
 } from './api';
+import { NO_VERSIONS } from './state/bodies.ts';
 import { DEFAULT_SETTINGS, connectionChanged, snapshotArrived } from './state/connection.ts';
+import type { KeptThread } from './lib/recentTasks.ts';
 import type { HeldFrame } from './state/heldFrames.ts';
 import { historyCancelled, historyFailed, historyLatest, historyLoaded, historyLoading } from './state/historyPages.ts';
 import { removeProject, removeSession, sessionFrame, upsertProject, upsertSession } from './state/lists.ts';
@@ -33,6 +36,7 @@ import {
   subagentsOlder,
   withAgentFrame,
 } from './state/subagents.ts';
+import { sameEntries } from './state/same.ts';
 import { textRun } from './state/textRuns.ts';
 import {
   detailLoaded,
@@ -44,7 +48,7 @@ import {
   upsertInteraction,
   withFacts,
 } from './state/thread.ts';
-import { deltaFrame, itemFrame, itemsTrimmedFrame, toolOutputFrame } from './state/transcript.ts';
+import { itemsTrimmedFrame, textFrame } from './state/transcript.ts';
 
 export type Connection = 'connecting' | 'connected' | 'reconnecting' | 'offline';
 /** Whether this browser is signed in to the service: unknown until its first answer. */
@@ -84,11 +88,20 @@ export interface State {
   previous: SessionDetail | null;
   /** A cache hit can remain visible through a slow refresh; it never confirms detail or permits actions. */
   previousCached: boolean;
+  /** What the pane shows until the chosen thread has come: `previous` as it was at the choice, also when that is dropped before. */
+  held: SessionDetail | null;
+  /** When the owner last had the selected thread on screen, before this visit: "Since you left" counts from it. */
+  since: string | undefined;
+  /** How often a thread was chosen, also the one on screen: its message box takes the focus each time. */
+  chosen: number;
   /** seq of the latest snapshot; updates with seq <= this are ignored. -1 before any snapshot. */
   snapshotSeq: number;
   /** Newest selected-task frame or detail response, used to reject stale reloads. */
   detailSeq: number;
+  /** The number of the record on screen: with another one, what was read for it before is void. */
   detailGeneration: number;
+  /** The numbers given so far. */
+  generations: number;
   bodyVersions: Record<string, number>;
   historyRequest: HistoryRequest | null;
   /** Older-page items already include frames through their HTTP snapshot. */
@@ -105,6 +118,8 @@ export interface State {
   usage: AccountUsage | null;
   /** Model calls in flight across the service's Threads, from the snapshot and `model_calls` frames; null until a snapshot carries them. */
   modelCalls: ModelCalls | null;
+  /** What each Thread at work does now, by its ID; a Thread that does the same keeps its object. */
+  doing: Readonly<Record<string, Doing>>;
   /** Why the service's latest save of the Threads failed, from the snapshot and `save_status` frames; "" while saves succeed. */
   saveError: string;
   /** Saved entries this UAM version keeps but cannot use, counted for the owner, from the snapshot; "" for none. */
@@ -123,10 +138,14 @@ export const initialState: State = {
   detail: null,
   previous: null,
   previousCached: false,
+  held: null,
+  since: undefined,
+  chosen: 0,
   snapshotSeq: -1,
   detailSeq: -1,
   detailGeneration: 0,
-  bodyVersions: {},
+  generations: 0,
+  bodyVersions: NO_VERSIONS,
   historyRequest: null,
   historyItemSeq: {},
   itemSeq: -1,
@@ -136,6 +155,7 @@ export const initialState: State = {
   settings: DEFAULT_SETTINGS,
   usage: null,
   modelCalls: null,
+  doing: {},
   saveError: '',
   unreadable: '',
   diskLow: null,
@@ -144,7 +164,9 @@ export const initialState: State = {
 
 export type Action =
   | { type: 'reset' }
-  | { type: 'select'; id: string | null; cached?: SessionDetail }
+  | { type: 'select'; id: string | null; cached?: KeptThread; since?: string }
+  /** The owner saw what came since they left. */
+  | { type: 'since_read' }
   | { type: 'connection'; status: Connection }
   | { type: 'snapshot'; data: SnapshotData }
   /** The Thread the stream follows now (watchEvents): its detail, the workspace left as it is. */
@@ -185,6 +207,8 @@ export function reducer(state: State, action: Action): State {
       return { ...initialState };
     case 'select':
       return threadSelected(state, action);
+    case 'since_read':
+      return state.since ? { ...state, since: undefined } : state;
     case 'connection':
       return connectionChanged(state, action.status);
     case 'snapshot':
@@ -259,6 +283,8 @@ function update(state: State, d: UpdateData): State {
       return { ...state, usage: d.usage };
     case 'model_calls':
       return { ...state, modelCalls: d.model_calls };
+    case 'doing':
+      return { ...state, doing: sameEntries(state.doing, d.doing) };
     case 'save_status':
       return { ...state, saveError: d.save_error ?? '' };
     case 'disk_status':
@@ -286,11 +312,9 @@ function threadUpdate(state: State, d: ThreadFrame): State {
     case 'history':
       return historyFrame(state, detail, d);
     case 'item':
-      return itemFrame(state, detail, d);
     case 'delta':
-      return deltaFrame(state, detail, d);
     case 'tool_output':
-      return toolOutputFrame(state, detail, d);
+      return textFrame(state, detail, d);
     case 'items_trimmed':
       return itemsTrimmedFrame(state, detail, d);
     case 'interaction':
@@ -319,6 +343,8 @@ function threadUpdate(state: State, d: ThreadFrame): State {
       return withFacts(state, detail, { mcp_status: d.mcp_status });
     case 'skills_loaded':
       return withFacts(state, detail, { skills_loaded: d.skills_loaded });
+    case 'files':
+      return withFacts(state, detail, { files_at: d.files_at });
     case 'gitlab':
       return withFacts(state, detail, { gitlab_version: (detail.gitlab_version ?? 0) + 1 });
   }

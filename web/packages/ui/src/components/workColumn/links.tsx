@@ -1,3 +1,4 @@
+import { Row } from '@nodaic/ui';
 import { AppWindow, CheckCircle2, CircleDashed, CircleDot, CircleX, GitPullRequest } from 'lucide-react';
 import { memo, useContext, type ReactNode } from 'react';
 import type { EvidenceCheck, IssueRef, Ship } from '../../api';
@@ -8,9 +9,9 @@ import { shipStuck, shipWords } from '../../lib/ship';
 import { ArtifactsRevisionContext, usePreview } from '../../lib/previewContext';
 import { useArtifacts, versionTarget } from '../../lib/useArtifacts';
 import { clockTime } from '../common';
-import { GitLabItemsContext, KindGlyph, PipelineNote, PipelineView, hasGitLab, pipelineNote } from '../GitLabStrip';
-import { Popover } from '../ui/popover';
+import { GitLabItemsContext, KindGlyph, hasGitLab, pipelineNote } from '../GitLabStrip';
 import { SECTION, ROW, RIGHT, GLYPH } from './parts';
+import { NoPipeline, PipelineRow } from './pipeline';
 import { statusLabel } from '../../lib/words';
 
 /** The rows of the checks and links section, each only when the Thread has it. */
@@ -25,7 +26,7 @@ export interface WorkLinks {
 export interface WorkActions {
   openChanges: (path?: string) => void;
   openEvidence: () => void;
-  toggleArtifacts: () => void;
+  openPages: () => void;
 }
 
 const CHECK_MARK = {
@@ -35,7 +36,7 @@ const CHECK_MARK = {
   running: <CircleDashed aria-hidden="true" className={cn(GLYPH, 'text-muted')} />,
 };
 
-/** The rows under Published pages, newest first; the panel behind that row has the rest and the older versions. */
+/** The rows under Published pages, newest first; Files has the rest and the older versions. */
 const PAGE_ROWS = 5;
 
 /** The Thread's published pages by title and newest version; a press opens the page. */
@@ -47,15 +48,20 @@ function PageRows({ sessionId }: Readonly<{ sessionId: string }>) {
     const newest = page.versions.at(-1)!;
     return (
       <li key={page.id}>
-        <button
-          type="button"
-          className={cn(ROW, 'items-center pl-5.5')}
+        <Row
+          size="small"
+          className={ROW}
+          level={1}
+          end={
+            <>
+              <span className={RIGHT}>v{newest.version}</span>
+              <span className="sr-only">. Open the page</span>
+            </>
+          }
           onClick={(e) => preview?.(versionTarget(api, sessionId, page, newest), e.currentTarget)}
         >
-          <span className="min-w-0 flex-1 truncate text-body">{page.title}</span>{' '}
-          <span className={RIGHT}>v{newest.version}</span>
-          <span className="sr-only">. Open the page</span>
-        </button>
+          {page.title}{' '}
+        </Row>
       </li>
     );
   });
@@ -83,56 +89,55 @@ export const LinksSection = memo(function LinksSection({
   const mrs = (gl?.state.merge_requests ?? [])
     .filter((mr) => mr.web_url !== links.ship?.url)
     .sort((a, b) => Number(b.state === 'opened') - Number(a.state === 'opened') || b.iid - a.iid);
-  const pipeline = gl?.state.pipeline;
   if (!hasLinks(links, hasGitLab(gl?.state))) return null;
   const { checks, pages, issue, ship } = links;
   // The Ship's request leads, with its state in place of the host's word for it.
   const shipName = ship?.ref ? ship.ref.charAt(0).toUpperCase() + ship.ref.slice(1) : 'Ship';
   const shipState = ship ? shipWords(ship) : '';
   // A state too long for the line goes below the name.
-  const shipRow = (
-    <>
-      <GitPullRequest aria-hidden="true" className={cn(GLYPH, 'text-faint')} />
-      <span className="flex min-w-0 flex-1 flex-wrap items-baseline">
-        <span className="max-w-full truncate text-body">{shipName}</span> <span className={RIGHT}>{shipState}</span>
-      </span>
-    </>
-  );
+  const shipRow = {
+    size: 'small',
+    className: ROW,
+    mark: <GitPullRequest aria-hidden="true" className={cn(GLYPH, 'text-faint')} />,
+    detail: shipState,
+    detailPlace: 'beside',
+    children: <>{shipName} </>,
+  } as const;
   const linkRow = (
     key: string,
     href: string,
     glyph: ReactNode,
     text: ReactNode,
     right?: ReactNode,
-    title?: string,
+    /** What a screen reader says after it. */
     more?: string,
   ) => (
     <li key={key}>
-      <a href={href} target="_blank" rel="noopener noreferrer" title={title} className={cn(ROW, 'items-center')}>
-        <span
-          aria-hidden="true"
-          className="flex size-3.5 shrink-0 items-center justify-center text-faint [&_svg]:size-3.5"
-        >
-          {glyph}
-        </span>
-        <span className="min-w-0 flex-1 truncate text-body">{text}</span>{' '}
-        {right !== undefined && <span className={RIGHT}>{right}</span>}
-        {more && <span className="sr-only">, {more}</span>}
-      </a>
+      <Row
+        size="small"
+        className={ROW}
+        href={href}
+        target="_blank"
+        rel="noopener noreferrer"
+        mark={glyph}
+        end={
+          right !== undefined || more ? (
+            <>
+              {right !== undefined && <span className={RIGHT}>{right}</span>}
+              {more && <span className="sr-only">, {more}</span>}
+            </>
+          ) : undefined
+        }
+      >
+        {text}{' '}
+      </Row>
     </li>
   );
   const buttonRow = (key: string, glyph: ReactNode, text: string, onClick: () => void, right?: number) => (
     <li key={key}>
-      <button type="button" className={cn(ROW, 'items-center')} onClick={onClick}>
-        <span
-          aria-hidden="true"
-          className="flex size-3.5 shrink-0 items-center justify-center text-faint [&_svg]:size-3.5"
-        >
-          {glyph}
-        </span>
-        <span className="min-w-0 flex-1 truncate text-body">{text}</span>{' '}
-        {right !== undefined && <span className={RIGHT}>{right}</span>}
-      </button>
+      <Row size="small" className={ROW} mark={glyph} end={right} onClick={onClick}>
+        {text}{' '}
+      </Row>
     </li>
   );
   return (
@@ -140,22 +145,28 @@ export const LinksSection = memo(function LinksSection({
       <ul className="flex flex-col">
         {checks && (
           <li>
-            <button type="button" className={cn(ROW, 'items-center')} onClick={actions.openEvidence}>
-              {CHECK_MARK[checks.outcome]}
-              <span className="min-w-0 flex-1 truncate text-body">{checks.words}</span>{' '}
-              {checks.at && <span className={RIGHT}>{clockTime(checks.at)}</span>}
-              <span className="sr-only">. Show the evidence</span>
-            </button>
+            <Row
+              size="small"
+              className={ROW}
+              mark={CHECK_MARK[checks.outcome]}
+              end={
+                <>
+                  {checks.at && <span className={RIGHT}>{clockTime(checks.at)}</span>}
+                  <span className="sr-only">. Show the evidence</span>
+                </>
+              }
+              onClick={actions.openEvidence}
+            >
+              {checks.words}{' '}
+            </Row>
           </li>
         )}
         {ship && (
           <li>
             {ship.url ? (
-              <a href={ship.url} target="_blank" rel="noopener noreferrer" className={ROW}>
-                {shipRow}
-              </a>
+              <Row {...shipRow} href={ship.url} target="_blank" rel="noopener noreferrer" />
             ) : (
-              <div className="flex items-start gap-2 py-1 text-ui pointer-coarse:py-3">{shipRow}</div>
+              <Row {...shipRow} />
             )}
           </li>
         )}
@@ -176,33 +187,14 @@ export const LinksSection = memo(function LinksSection({
               mr.title,
             ),
           )}
-        {pipeline && gl && (
+        {gl?.state.pipeline && (
           <li>
-            <Popover.Root>
-              <Popover.Trigger
-                render={<button id="branch-pipeline" type="button" className={cn(ROW, 'items-center')} />}
-              >
-                <span className="flex size-3.5 shrink-0 items-center justify-center">
-                  <KindGlyph r={{ kind: 'pipeline', id: pipeline.id }} state={pipeline.status} className="size-3.5" />
-                </span>
-                <span className="min-w-0 flex-1 truncate text-body">{`Pipeline #${pipeline.id}`}</span>{' '}
-                <span className={RIGHT}>{statusLabel(pipeline.status)}</span>
-              </Popover.Trigger>
-              <Popover.Content
-                aria-label={`Pipeline #${pipeline.id}`}
-                side="left"
-                align="start"
-                sideOffset={8}
-                className="max-h-(--available-height) w-md gap-3 overflow-y-auto p-3"
-              >
-                <PipelineView gl={gl} />
-              </Popover.Content>
-            </Popover.Root>
+            <PipelineRow key={sessionId} gl={gl} />
           </li>
         )}
         {pipelineNote(gl?.state) && (
           <li>
-            <PipelineNote className={cn(ROW, 'items-center')} />
+            <NoPipeline />
           </li>
         )}
         {issue &&
@@ -212,10 +204,9 @@ export const LinksSection = memo(function LinksSection({
             <CircleDot aria-hidden="true" />,
             `Issue ${threadIssueName(issue)}`,
             undefined,
-            undefined,
             `where this thread started, opens on ${issueHost(issue.url)}`,
           )}
-        {pages > 0 && buttonRow('pages', <AppWindow />, 'Published pages', actions.toggleArtifacts, pages)}
+        {pages > 0 && buttonRow('pages', <AppWindow />, 'Published pages', actions.openPages, pages)}
         {pages > 0 && <PageRows sessionId={sessionId} />}
       </ul>
     </section>

@@ -8,7 +8,7 @@ covers:
   - internal/web/computer/
   - internal/web/my_computer_test.go
   - web/e2e/my-computer.spec.ts
-  - web/packages/ui/src/components/ComposerComputer.tsx
+  - web/packages/ui/src/components/ask/OtherBodies.tsx
   - web/packages/ui/src/components/settings/my-computer.tsx
   - web/packages/ui/src/components/workColumn/computer.tsx
 ---
@@ -30,11 +30,11 @@ You need Windows PowerShell 5.1, which comes with Windows, and an SSH connection
 computer to the server. You do not need administrator rights or an SSH server.
 
 1. Turn on **Settings → Features → My computer**.
-2. Open **Settings → Server → My computer**. Press **Copy the script** or **Download the
+2. Open **Settings → Browser and computer**. Press **Copy the script** or **Download the
    script**. Read the script. Save it on your computer as `uam-windows.ps1`.
 3. On your computer, start it in PowerShell: `.\uam-windows.ps1`. A window stays open while
    agents can use the computer. When it starts for the first time, it shows a key.
-4. Paste the key in **Settings → Server → My computer → Key**. UAM keeps it encrypted and
+4. Paste the key in **Settings → Browser and computer → Key**. UAM keeps it encrypted and
    does not show it again.
 5. Forward the port to the server. Add one of these to the SSH connection that you have:
    - in the command: `-R 9223:localhost:9223`
@@ -123,11 +123,11 @@ Large and small letters count.
   `http://localhost*` also allows `http://localhost.example.com`.
 - A rule says which command can run, not what the program does. Do not allow a program that
   runs other commands, such as `powershell *`, `cmd /c **` or `ssh **`.
-- A rule with **only this text** has a `*` that is a character of the command.
+- A rule with **Only this text** has a `*` that is a character of the command.
 
 ## History
 
-**Settings → Server → My computer → History** shows the newest 100 commands: the time, the
+**Settings → Browser and computer → What ran** shows the newest 100 commands: the time, the
 thread, the command, how it was decided, its exit code and its time. **Download** gives all
 of them, one JSON line for each. UAM keeps 90 days and at most 5,000 commands. The history
 does not have the output. The commands of a deleted thread stay.
@@ -145,7 +145,8 @@ keeps them.
 ## Stop it
 
 - Close the window of the script, or press Ctrl+C in it. This ends the access.
-- Stop the forwarding, or turn off **Settings → Features → My computer**.
+- Stop the forwarding, or turn off **Settings → Features → My computer**. While a command
+  runs, the switch says how many commands this ends.
 - **Stop** in a thread ends its command.
 
 A program that a command started with `Start-Process` goes on. Close its window yourself.

@@ -1,9 +1,10 @@
-// The line over every page while a disk UAM writes to is nearly full (components/DiskNotice.tsx).
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+// The line of the page while a disk UAM writes to is nearly full (lib/usePageLines.ts).
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { expect, onTestFinished, test, vi } from 'vitest';
 import type { DiskLow } from '../../src/api';
-import { DiskNotice } from '../../src/components/DiskNotice';
+import { lineWith, showNotices } from './notices';
 import { renderApp, sidebar } from './render';
+import { closeSettings, pageRow } from './settings-page';
 
 const GB = 1024 ** 3;
 const low = (over: Partial<DiskLow> = {}): DiskLow => ({
@@ -12,27 +13,23 @@ const low = (over: Partial<DiskLow> = {}): DiskLow => ({
   free_bytes: 1.8 * GB,
   ...over,
 });
-const line = 'The disk of the worktrees has 1.8 GB left.';
+const line = '1.8 GB free. New worktrees need space.';
 
+/** `undefined`: the service has not said yet how the disk is. */
 function show(first: DiskLow | null | undefined) {
-  const opened = vi.fn();
-  const view = render(<DiskNotice disk={first} onOpen={opened} />);
-  return {
-    ...view,
-    opened,
-    now: (disk: DiskLow | null | undefined) => view.rerender(<DiskNotice disk={disk} onOpen={opened} />),
-  };
+  const of = (disk: DiskLow | null | undefined) => ({ loaded: disk !== undefined, diskLow: disk ?? null });
+  const view = showNotices(of(first));
+  return { ...view, now: (disk: DiskLow | null | undefined) => view.set(of(disk)) };
 }
 
 /** The bar on screen; what a screen reader is told by itself is `said`. */
-const bar = () => screen.getByRole('group', { name: 'Disk space' });
+const bar = () => lineWith(/ free\. /);
 const said = () => screen.getByRole('status').textContent;
 
 test('a screen reader hears of the line when it appears and when the disk or the state changes, never of a new number', () => {
   const { now } = show(null);
-  const live = screen.getByRole('status');
-  expect(said()).toBe('');
   now(low());
+  const live = screen.getByRole('status');
   expect(said()).toBe('Low space on the disk of the worktrees.');
   const changes = new MutationObserver(() => {});
   changes.observe(live, { characterData: true, childList: true, subtree: true });
@@ -46,27 +43,25 @@ test('a screen reader hears of the line when it appears and when the disk or the
   expect(said()).toBe('Low space on the disk.');
   now(low({ of: 'settings and worktrees', state: 'broken', free_bytes: 0 }));
   expect(said()).toBe('Almost no space on the disk.');
-  fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
-  expect(said()).toBe('');
   expect(screen.getByRole('status')).toBe(live);
 });
 
-test('says which disk and how much is left, and goes by itself when there is space', () => {
+test('says how much is left and what needs it, and goes by itself when there is space', () => {
   const { container, opened, now } = show(null);
   expect(container.textContent).toBe('');
   now(low());
   expect(screen.getByText(line)).toBeTruthy();
-  expect(bar().className).toContain('text-warning');
+  expect(bar().getAttribute('data-tone')).toBe('warning');
+  expect(bar().textContent).toContain('Disk space low:');
   fireEvent.click(screen.getByRole('button', { name: 'Remove old worktrees' }));
   expect(opened).toHaveBeenLastCalledWith('worktrees');
   now(low({ of: 'settings', state: 'broken', free_bytes: 90 * 1024 ** 2 }));
-  expect(screen.getByText('The disk of the settings has 90 MB left.')).toBeTruthy();
-  expect(bar().className).toContain('text-error');
+  expect(screen.getByText('90 MB free. UAM needs space to save threads.')).toBeTruthy();
+  expect(bar().getAttribute('data-tone')).toBe('danger');
+  expect(bar().textContent).toContain('Disk almost full:');
   fireEvent.click(screen.getByRole('button', { name: 'Open Health' }));
   expect(opened).toHaveBeenLastCalledWith('health');
-  // One disk for both needs no name.
   now(low({ of: 'settings and worktrees', state: 'broken', free_bytes: 90 * 1024 ** 2 }));
-  expect(screen.getByText('The disk has 90 MB left.')).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Remove old worktrees' })).toBeTruthy();
   now(null);
   expect(container.textContent).toBe('');
@@ -74,7 +69,7 @@ test('says which disk and how much is left, and goes by itself when there is spa
 
 test('closed, it comes back when the state gets worse or after there was space, also after a reload', () => {
   const first = show(low());
-  const close = () => fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+  const close = () => fireEvent.click(screen.getByRole('button', { name: 'Close' }));
   close();
   expect(first.container.textContent).toBe('');
   first.now(low({ free_bytes: 1.2 * GB }));
@@ -86,13 +81,13 @@ test('closed, it comes back when the state gets worse or after there was space, 
   later.now(low());
   expect(later.container.textContent).toBe('');
   later.now(low({ state: 'broken', free_bytes: 0 }));
-  expect(screen.getByText('The disk of the worktrees has 0 MB left.')).toBeTruthy();
+  expect(screen.getByText('0 MB free. New worktrees need space.')).toBeTruthy();
   close();
   later.now(low());
   expect(later.container.textContent).toBe('');
   // Another disk is another line.
   later.now(low({ of: 'settings' }));
-  expect(screen.getByText('The disk of the settings has 1.8 GB left.')).toBeTruthy();
+  expect(screen.getByText('1.8 GB free. UAM needs space to save threads.')).toBeTruthy();
   later.now(null);
   later.now(low());
   expect(screen.getByText(line)).toBeTruthy();
@@ -109,21 +104,22 @@ test('can be closed when the browser refuses storage', () => {
     set.mockRestore();
   });
   const { container } = show(low());
-  fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }));
   expect(container.textContent).toBe('');
 });
 
-test('a frame of the service shows it over the pane, and its link opens the worktrees page; the gear opens Settings as before', async () => {
-  const { mock, user } = renderApp();
+test('a frame of the service shows it above the message field, and its button opens the worktrees page; the gear opens Settings on the last page', async () => {
+  // Settings loads with its first open, which takes longer than a test waits for a part of the page.
+  await import('../../src/components/Settings');
+  const { mock, user } = renderApp('#task=t3');
   await sidebar();
   mock.broadcast('disk_status', { disk_low: low() });
   await user.click(await screen.findByRole('button', { name: 'Remove old worktrees' }));
-  const page = async (name: string) =>
-    expect((await screen.findByRole('button', { name, exact: true })).getAttribute('aria-current')).toBe('page');
-  await page('Projects & worktrees');
-  await user.click(screen.getByRole('button', { name: 'Close settings' }));
+  const page = async (name: string) => expect((await pageRow(name)).getAttribute('aria-current')).toBe('page');
+  await page('Projects and worktrees');
+  await closeSettings(user);
   await user.click(await screen.findByRole('button', { name: /^Settings/ }));
-  await page('Features');
+  await page('Projects and worktrees');
   mock.broadcast('disk_status', {});
   await waitFor(() => expect(screen.queryByText(line)).toBeNull());
 });

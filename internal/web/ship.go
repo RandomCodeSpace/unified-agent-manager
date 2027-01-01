@@ -245,7 +245,7 @@ func (m *Manager) shipBaseLocked(s *webSession) string {
 	return base
 }
 
-var errShipOff = newError(http.StatusConflict, "Turn on Ship under Settings › Threads › Pipelines & reviews first")
+var errShipOff = newError(http.StatusConflict, "Turn on Ship in Settings → Git and pipelines first")
 
 // runningShip is s's Ship while it runs or its click is saved, or nil. The
 // caller holds mu.

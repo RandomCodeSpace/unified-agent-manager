@@ -1,4 +1,5 @@
-import { useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { Heading as NdHeading, Note as NdNote, RowGround } from '@nodaic/ui';
+import { useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useApi } from '../ApiContext';
 import {
   describeError,
@@ -11,6 +12,8 @@ import {
   type ThreadPlace,
 } from '../api';
 import { cn } from '../lib/cn';
+import { NotKept } from '../lib/createThread';
+import { gitLabSignIn } from '../lib/gitlabMemory';
 import { newWorktree } from '../lib/places';
 import {
   findIssues,
@@ -29,7 +32,7 @@ import { dateTime, Note, Skeleton, timeAgo, useSettings } from './common';
 import { TaskList, useTaskActions } from './taskActions';
 import { Button } from './ui/button';
 import { Checkbox } from './ui/checkbox';
-import { Input } from './ui/input';
+import { SearchInput } from './ui/input';
 import { Segmented } from './ui/segmented';
 
 /** Starts a new Thread from `issue`; `stay` leaves the page as it is. Resolves with why its first message was not sent, '' once it was; throws when no Thread was made. */
@@ -47,7 +50,7 @@ const NO_ISSUES: readonly OpenIssue[] = [];
 const TYPING_ENDS = 500;
 
 /** The issue that `ref` names, '' for none, read once the owner has stopped typing. */
-function useFoundIssue(projectId: string, ref: string) {
+function useFoundIssue(projectId: string, ref: string, signIn: string) {
   const api = useApi();
   const [found, setFound] = useState<{ ref: string; answer?: FoundIssue; error?: string }>();
   useEffect(() => {
@@ -65,7 +68,7 @@ function useFoundIssue(projectId: string, ref: string) {
       // The same text entered once more is read once more.
       setFound(undefined);
     };
-  }, [api, projectId, ref]);
+  }, [api, projectId, ref, signIn]);
   return ref && found?.ref === ref ? found : undefined;
 }
 
@@ -113,9 +116,20 @@ export function useOpenIssues({
   const host = (answer ?? reads.assigned?.answer ?? reads.project?.answer)?.host;
   const gitlab = host ? host === 'gitlab' : !!project.web_url && !project.web_url.startsWith('https://github.com/');
 
+  // What another sign-in to GitLab could read goes, and the list is read with the present one.
+  const signIn = gitLabSignIn(settings);
+  const [readWith, setReadWith] = useState(signIn);
+  if (readWith !== signIn) {
+    setReadWith(signIn);
+    if (gitlab) {
+      setReads({});
+      setRound((n) => n + 1);
+    }
+  }
+
   const [query, setQuery] = useState('');
   const ref = on && gitlab && namesIssue(query.trim()) ? query.trim() : '';
-  const found = useFoundIssue(project.id, ref);
+  const found = useFoundIssue(project.id, ref, signIn);
   const foundIssue = found?.answer?.issue;
   const issues = answer?.issues ?? NO_ISSUES;
   const known = useMemo(() => {
@@ -177,7 +191,7 @@ export function useOpenIssues({
     tick(next);
   };
 
-  /** Starts the ticked issues one after the other, each as an ordinary first message. True once every one started; the failed ones stay ticked. */
+  /** Starts the ticked issues one after the other, each as an ordinary first message. True once every one started and its message is kept; the failed ones stay ticked. */
   const start = async (first: FirstMessage): Promise<boolean> => {
     const several = chosen.length > 1;
     const missed: IssueFailure[] = [];
@@ -190,7 +204,8 @@ export function useOpenIssues({
         const unsent = await onStart(first, { ...issue, stay: several });
         if (unsent) missed.push({ url, name, reason: unsent, started: true });
       } catch (e) {
-        missed.push({ url, name, reason: describeError(e) });
+        const notKept = e instanceof NotKept;
+        missed.push({ url, name, reason: describeError(e), started: notKept, notKept });
       }
     }
     setStarting(null);
@@ -203,7 +218,7 @@ export function useOpenIssues({
     // One left to try again keeps the worktree it was to get.
     if (again.length) setTicked(new Set(again.map((f) => f.url)));
     else tick(new Set());
-    return !again.length;
+    return !again.length && !missed.some((f) => f.notKept);
   };
 
   const rows = ref ? (foundIssue ? [foundIssue] : NO_ISSUES) : findIssues(issues, query);
@@ -238,8 +253,6 @@ export function useOpenIssues({
     /** An issue that did not start is still ticked. */
     again: failures.some((f) => !f.started && chosen.some((i) => i.url === f.url)),
     starting,
-    /** UAM picked the worktree each of several issues gets. */
-    worktreeEach: !!ownPlace && chosen.length > 1,
     /** On GitLab, where the ticked issues are from, and the ones that the page does not show now. */
     from: issuesPlaceText(chosen, project.name),
     unseen: gitlab ? chosen.filter((i) => !rows.some((r) => r.url === i.url)).map(issueName) : [],
@@ -272,7 +285,7 @@ function IssueRow({
   onToggle: (checked: boolean) => void;
 }>) {
   const actions = useTaskActions();
-  const Box = thread ? 'div' : 'label';
+  const box = useId();
   const { project } = issue;
   const name = issueName(issue);
   const link = (text: string, className: string) => (
@@ -281,23 +294,21 @@ function IssueRow({
       target="_blank"
       rel="noopener noreferrer"
       title="Open on the web"
-      className={cn('items-center text-muted tabular-nums hover:underline', className)}
+      className={cn('relative items-center text-muted tabular-nums hover:underline', className)}
     >
       <span className="truncate">{text}</span>
     </a>
   );
   return (
-    <li>
-      <Box
-        className={cn(
-          'flex min-h-8 min-w-0 items-center gap-2 rounded-md px-2 text-ui pointer-coarse:min-h-11 max-sm:py-1.5',
-          !thread && !disabled && 'cursor-pointer hover:bg-fill-hover',
-        )}
-      >
+    <RowGround as="li" off={disabled && !thread}>
+      <div className="relative -mx-2.5 -my-1 flex min-h-8 min-w-0 items-center gap-2 px-2.5 text-ui pointer-coarse:min-h-11 max-sm:py-1.5">
         {thread ? (
           <span aria-hidden="true" className="size-4 shrink-0" />
         ) : (
+          // Its box stands below the first letter of the heading.
           <Checkbox
+            id={box}
+            className="-mr-1 -ml-1.5"
             aria-label={`${project ?? ''}#${issue.number} ${issue.title}`}
             checked={checked}
             disabled={disabled}
@@ -320,15 +331,28 @@ function IssueRow({
           cn('inline-flex min-w-11 shrink-0 pointer-coarse:min-h-11', project && 'max-sm:hidden sm:min-w-12'),
         )}
         <span className="flex min-w-0 flex-1 items-center gap-3 max-sm:flex-col max-sm:items-start max-sm:gap-0">
-          <span className={cn('max-w-full min-w-0 truncate', thread ? 'text-muted' : 'text-ink')} title={issue.title}>
-            {issue.title}
+          <span className="line-clamp-2 max-w-full min-w-0 [overflow-wrap:anywhere]" title={issue.title}>
+            {thread ? (
+              <span className="text-muted">{issue.title}</span>
+            ) : (
+              // Its area is the row, so a press anywhere on it ticks the issue; a link lies above it.
+              <label
+                htmlFor={box}
+                className={cn(
+                  "text-ink after:absolute after:inset-0 after:content-['']",
+                  !disabled && 'after:cursor-pointer',
+                )}
+              >
+                {issue.title}
+              </label>
+            )}
           </span>
-          <span className="flex h-5 max-w-full min-w-0 shrink-0 items-center sm:max-w-1/2 gap-1.5 text-caption text-muted sm:ml-auto">
+          <span className="flex h-5 max-w-full min-w-0 shrink-0 items-center gap-1.5 text-caption text-muted sm:ml-auto sm:max-w-1/2 sm:gap-4">
             {project &&
               link(
                 `${shortProject(project)}#${issue.number}`,
                 // Its area for a finger goes down only: above it is the title, which ticks the issue.
-                "relative inline-flex min-w-0 sm:hidden after:absolute after:inset-x-0 after:top-0 after:-bottom-3 after:content-['']",
+                "inline-flex min-w-0 sm:hidden after:absolute after:inset-x-0 after:top-0 after:-bottom-3 after:content-['']",
               )}
             {!!issue.labels?.length && (
               <span className={cn('truncate', project && 'max-sm:hidden')}>{issue.labels.slice(0, 2).join(' · ')}</span>
@@ -342,6 +366,7 @@ function IssueRow({
               // In the age's place, so no row moves as its Thread starts.
               <Button
                 variant="link"
+                size="sm"
                 className="shrink-0 sm:w-20 sm:justify-end"
                 aria-label={`In a thread, open ${name}`}
                 onClick={() => actions.select(thread.id)}
@@ -357,8 +382,8 @@ function IssueRow({
             )}
           </span>
         </span>
-      </Box>
-    </li>
+      </div>
+    </RowGround>
   );
 }
 
@@ -373,20 +398,20 @@ function IssuesHead({ control }: Readonly<{ control: Control }>) {
   const { gitlab, issues, query, setQuery } = control;
   if (gitlab)
     return (
-      <div className="flex min-h-9 flex-wrap items-center gap-x-3 gap-y-2 px-2">
-        <h2 id="open-issues" className="text-title text-ink max-sm:sr-only">
+      <div className="flex min-h-8 flex-wrap items-center gap-x-3 gap-y-2">
+        <NdHeading level={2} size="s" id="open-issues" className="max-sm:sr-only">
           Issues
-        </h2>
+        </NdHeading>
         <Segmented
+          wide="phone"
           aria-label="Which issues"
           value={control.tab}
           items={TABS}
           onValueChange={(v) => control.setTab(v as Tab)}
           className="max-sm:w-full"
         />
-        <Input
-          type="search"
-          aria-label={FIND_OR_PASTE}
+        <SearchInput
+          label={FIND_OR_PASTE}
           placeholder={FIND_OR_PASTE}
           className="w-75 max-sm:w-full sm:ml-auto"
           disabled={!!control.starting}
@@ -396,14 +421,13 @@ function IssuesHead({ control }: Readonly<{ control: Control }>) {
       </div>
     );
   return (
-    <div className="flex min-h-9 flex-wrap items-center gap-x-4 gap-y-2 px-2">
-      <h2 id="open-issues" className="text-title text-ink">
+    <div className="flex min-h-8 flex-wrap items-center gap-x-4 gap-y-2">
+      <NdHeading level={2} size="s" id="open-issues">
         Open issues
-      </h2>
+      </NdHeading>
       {issues.length > SEARCH_FROM && (
-        <Input
-          type="search"
-          aria-label="Find an issue"
+        <SearchInput
+          label="Find an issue"
           placeholder="Find an issue"
           className="w-60 max-sm:w-full"
           value={query}
@@ -431,23 +455,23 @@ export function OpenIssuesList({ control }: Readonly<{ control: Control }>) {
         <Skeleton
           label={reading ? 'Reading the issue…' : 'Reading the open issues…'}
           rows={reading ? 1 : 5}
-          className="px-2"
+          className="gap-3"
         />
       )}
       {error && (
-        <p className="flex flex-wrap items-center gap-x-2 gap-y-1 px-2 text-ui text-muted">
-          <span className="min-w-0 [overflow-wrap:anywhere]">{error}</span>
-          <Button size="sm" variant="secondary" onClick={control.retry}>
-            Try again
-          </Button>
-        </p>
+        <NdNote
+          tone="warning"
+          action={
+            <Button size="sm" variant="secondary" onClick={control.retry}>
+              Try again
+            </Button>
+          }
+        >
+          {error}
+        </NdNote>
       )}
-      {refused && (
-        <Note role="status" className="px-2">
-          {refused}
-        </Note>
-      )}
-      {!loading && !error && !refused && !rows.length && <Note className="px-2">{emptyText(control)}</Note>}
+      {refused && <Note role="status">{refused}</Note>}
+      {!loading && !error && !refused && !rows.length && <Note>{emptyText(control)}</Note>}
       {rows.length > 0 && (
         <ul className="flex flex-col">
           {rows.map((issue) => {
@@ -465,35 +489,28 @@ export function OpenIssuesList({ control }: Readonly<{ control: Control }>) {
           })}
         </ul>
       )}
-      {control.foundNote && (
-        <Note role="status" className="px-2">
-          {control.foundNote}
-        </Note>
-      )}
+      {control.foundNote && <Note role="status">{control.foundNote}</Note>}
     </section>
   );
 }
 
-/** What the owner needs beside the composer while issues are ticked or starting: always in view, whatever the list's scroll. */
+/** What the owner needs under the field while issues are ticked or starting. Its line is there at all times, so that no tick moves the list. */
 export function OpenIssuesNotes({ control }: Readonly<{ control: Control }>) {
   const { chosen, failures, starting } = control;
-  const lines = [
-    control.worktreeEach && 'Each thread gets its own worktree.',
-    control.from,
-    control.unseen.length > 0 && `Also ticked: ${control.unseen.join(', ')}.`,
-    control.waits,
-    chosen.length >= MAX_ISSUES && `At most ${MAX_ISSUES} at once.`,
-  ].filter(Boolean);
-  if (starting)
-    return (
-      <Note role="status" className="px-2 pb-1.5">
-        Starting {starting.at} of {starting.of}…
-      </Note>
-    );
+  const words = starting
+    ? `Starting ${starting.at} of ${starting.of}…`
+    : [
+        control.from,
+        control.unseen.length > 0 && `Also ticked: ${control.unseen.join(', ')}.`,
+        control.waits,
+        chosen.length >= MAX_ISSUES && `At most ${MAX_ISSUES} at once.`,
+      ]
+        .filter(Boolean)
+        .join(' ');
   return (
-    <>
-      {failures.length > 0 && (
-        <div role="alert" className="flex flex-wrap items-center gap-x-3 gap-y-1 px-2 pb-1.5 text-caption text-error">
+    <div className="min-h-6 pt-1">
+      {!starting && failures.length > 0 && (
+        <div role="alert" className="flex flex-wrap items-center gap-x-3 gap-y-1 pb-1.5 text-caption text-error">
           <ul className="flex max-h-28 min-w-0 flex-1 basis-60 flex-col gap-0.5 overflow-y-auto [overflow-wrap:anywhere]">
             {failures.map((f) => (
               <li key={f.url}>{issueFailureText(f)}</li>
@@ -506,7 +523,7 @@ export function OpenIssuesNotes({ control }: Readonly<{ control: Control }>) {
           )}
         </div>
       )}
-      {lines.length > 0 && <Note className="px-2 pb-1.5">{lines.join(' ')}</Note>}
-    </>
+      {words && <Note role={starting ? 'status' : undefined}>{words}</Note>}
+    </div>
   );
 }

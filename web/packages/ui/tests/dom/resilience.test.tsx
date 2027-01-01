@@ -1,31 +1,39 @@
 // What the owner sees when the page or the service fails: a render error gets one full-page
 // message instead of a blank page, and a failed save of the Threads a strip until a save succeeds.
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { describe, expect, test, vi } from 'vitest';
 import { AppFailed } from '../../src/UamApp';
-import { UnreadableNotice } from '../../src/components/UnreadableNotice';
 import { VisualBoundary } from '../../src/components/VisualBoundary';
+import { showNotices } from './notices';
 import { renderApp, sidebar, withUam } from './render';
 
 describe('a render error', () => {
   test.each([
     ['an Error', new Error('cannot read properties of undefined'), 'cannot read properties of undefined'],
     ['a value', 'broken', 'broken'],
-  ])('shows the app fallback with its message and Reload (%s thrown)', (_kind, thrown, message) => {
+  ])('shows the last page with its message, Load again and a report (%s thrown)', async (_kind, thrown, message) => {
     const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const user = userEvent.setup();
     const Boom = () => {
       throw thrown;
     };
     const view = render(
-      <VisualBoundary fallback={(error) => <AppFailed error={error} />}>
+      <VisualBoundary fallback={(fault) => <AppFailed fault={fault} />}>
         <Boom />
       </VisualBoundary>,
     );
     const alert = view.getByRole('alert');
-    expect(alert.querySelector('h1')?.textContent).toBe('UAM could not show this page');
+    expect(alert.querySelector('h1')?.textContent).toBe('UAM cannot draw this page');
     expect(view.getByText(message)).toBeTruthy();
-    expect(view.getByRole('button', { name: 'Reload' })).toBeTruthy();
+    expect(view.getByRole('button', { name: 'Load again' })).toBeTruthy();
     expect(alert.textContent).not.toMatch(/at Boom/);
+    // The report has what the page leaves out, but not the address of the service.
+    await user.click(await view.findByRole('button', { name: 'Copy the report' }));
+    const report = await navigator.clipboard.readText();
+    expect(report).toContain(message);
+    expect(report).toMatch(/at Boom/);
+    expect(report).not.toContain(window.location.origin);
     // React reports what it caught to the console.
     expect(quiet).toHaveBeenCalled();
     quiet.mockRestore();
@@ -36,18 +44,18 @@ describe('saved entries this version cannot use', () => {
   const text = (entries: string) =>
     withUam(`This UAM version cannot use ${entries}. They stay saved unchanged. Update UAM to use them again.`);
 
-  test('are told once, until other entries are counted', async () => {
-    const view = render(<UnreadableNotice entries="" />);
+  test('are told once, until other entries are counted', () => {
+    const view = showNotices({ unreadable: '' });
     expect(view.container.textContent).toBe('');
-    view.rerender(<UnreadableNotice entries="1 routine" />);
+    view.set({ unreadable: '1 routine' });
     expect(view.getByText(text('1 routine'))).toBeTruthy();
-    fireEvent.click(view.getByRole('button', { name: 'Dismiss' }));
+    fireEvent.click(view.getByRole('button', { name: 'Close' }));
     expect(view.container.textContent).toBe('');
     view.unmount();
 
-    const later = render(<UnreadableNotice entries="1 routine" />);
+    const later = showNotices({ unreadable: '1 routine' });
     expect(later.container.textContent).toBe('');
-    later.rerender(<UnreadableNotice entries="2 routines" />);
+    later.set({ unreadable: '2 routines' });
     expect(later.getByText(text('2 routines'))).toBeTruthy();
   });
 
@@ -57,8 +65,8 @@ describe('saved entries this version cannot use', () => {
     };
     const get = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(refuse);
     const set = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(refuse);
-    const view = render(<UnreadableNotice entries="1 project" />);
-    fireEvent.click(view.getByRole('button', { name: 'Dismiss' }));
+    const view = showNotices({ unreadable: '1 project' });
+    fireEvent.click(view.getByRole('button', { name: 'Close' }));
     expect(view.container.textContent).toBe('');
     get.mockRestore();
     set.mockRestore();

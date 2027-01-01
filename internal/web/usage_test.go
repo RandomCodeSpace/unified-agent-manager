@@ -417,14 +417,14 @@ func TestModelBrandMatchesTheUI(t *testing.T) {
 	}
 }
 
-// Show provider icons on threads is off by default, set by PATCH, saved,
-// and gone from the file once off again.
-func TestProviderIconsSetting(t *testing.T) {
+// A switch is off by default, set by PATCH, saved, and gone from the file
+// once off again.
+func TestSwitchSetting(t *testing.T) {
 	t.Parallel()
 	st := openTestStore(t)
 	m := startManager(t, st, agenttest.NewProvider("fake", allCaps))
-	if m.Settings().ProviderIcons {
-		t.Fatal("provider icons are on by default")
+	if m.Settings().CheckGate {
+		t.Fatal("the switch is on by default")
 	}
 	srv, err := NewServer(ServerConfig{Manager: m, Token: testToken, Version: "test"})
 	noErr(t, err)
@@ -438,27 +438,27 @@ func TestProviderIconsSetting(t *testing.T) {
 		}
 		return strings.TrimSpace(w.Body.String())
 	}
-	for _, body := range []string{`{"provider_icons":null}`, `{"provider_icons":"true"}`} {
-		if got := patch(body, http.StatusBadRequest); !strings.Contains(got, "provider_icons must be true or false") {
+	for _, body := range []string{`{"check_gate":null}`, `{"check_gate":"true"}`} {
+		if got := patch(body, http.StatusBadRequest); !strings.Contains(got, "check_gate must be true or false") {
 			t.Fatalf("PATCH %s = %s", body, got)
 		}
 	}
-	if got := patch(`{"provider_icons":true}`, http.StatusOK); !strings.Contains(got, `"provider_icons":true`) {
-		t.Fatalf("PATCH provider_icons = %s", got)
+	if got := patch(`{"check_gate":true}`, http.StatusOK); !strings.Contains(got, `"check_gate":true`) {
+		t.Fatalf("PATCH check_gate = %s", got)
 	}
 	cfg, err := st.Load()
-	if err != nil || !cfg.WebSettings.ProviderIcons {
+	if err != nil || !cfg.WebSettings.CheckGate {
 		t.Fatalf("stored settings = %+v, %v", cfg.WebSettings, err)
 	}
 	noErr(t, m.Shutdown(context.Background()))
 	again := startManager(t, st, agenttest.NewProvider("fake", allCaps))
-	if !again.Settings().ProviderIcons {
+	if !again.Settings().CheckGate {
 		t.Fatal("the setting was lost across a restart")
 	}
 	off := false
-	_, err = again.UpdateSettings(SettingsPatch{Switches: map[string]bool{"provider_icons": off}})
+	_, err = again.UpdateSettings(SettingsPatch{Switches: map[string]bool{"check_gate": off}})
 	noErr(t, err)
-	if cfg, err = st.Load(); err != nil || cfg.WebSettings.ProviderIcons {
+	if cfg, err = st.Load(); err != nil || cfg.WebSettings.CheckGate {
 		t.Fatalf("stored settings after turning it off = %+v, %v", cfg.WebSettings, err)
 	}
 }

@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { isBehind } from './behind';
 import type { Auth } from '../state';
 import { keysTaken } from './overlays';
 
@@ -36,7 +37,8 @@ export function useTypeToCompose(auth: Auth) {
         !(composer instanceof HTMLTextAreaElement) ||
         composer.disabled ||
         composer.readOnly ||
-        composer.closest('[inert], [data-stale="left"]') ||
+        isBehind(composer) ||
+        composer.closest('[data-stale="left"]') ||
         !composer.getClientRects().length
       )
         return;

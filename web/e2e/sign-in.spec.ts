@@ -1,8 +1,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Page } from '@playwright/test';
-import { expect, openHome, test } from './harness';
+import { expect, openHome, test, threadList } from './harness';
 import { ownService } from './shell-helpers';
+import { openSettings } from './settings-helpers';
+
+const WRONG =
+  'This is not the token of the computer of UAM. Run uam web there again and copy the token that it prints.';
 
 test('a wrong token is refused; the real token signs in and the session survives a reload', async ({
   browser,
@@ -18,13 +22,13 @@ test('a wrong token is refused; the real token signs in and the session survives
 
     await token.fill('wrong-token-0000000000000000');
     await page.getByRole('button', { name: 'Sign in' }).click();
-    await expect(page.getByRole('alert')).toHaveText('That token was not accepted.');
+    await expect(page.getByRole('alert')).toHaveText(WRONG);
     await expect(signIn).toBeVisible();
     expect(await context.cookies()).toEqual([]);
 
     await token.fill(uam.token);
     await page.getByRole('button', { name: 'Sign in' }).click();
-    const home = page.getByRole('region', { name: 'Home' });
+    const home = threadList(page);
     await expect(home).toBeVisible();
     await expect(signIn).toBeHidden();
     const cookies = await context.cookies();
@@ -61,11 +65,7 @@ test('Log out ends the session on the server, a new token ends the others, and s
     const replay = async () => (await fetch(`${own.url}/api/sessions`, { headers: { Cookie: cookie } })).status;
     expect(await replay()).toBe(200);
 
-    await page.goto('/#settings');
-    await page
-      .getByRole('navigation', { name: 'Settings sections' })
-      .getByRole('button', { name: 'UAM and access', exact: true })
-      .click();
+    await openSettings(page, 'Access');
     await page.getByRole('button', { name: 'Log out' }).click();
     await expect(signIn(page)).toBeVisible();
     await expect(page).toHaveTitle('UAM');
@@ -90,7 +90,7 @@ test('Log out ends the session on the server, a new token ends the others, and s
       const answer = view.waitForResponse((r) => r.url().endsWith('/api/login'));
       await view.getByRole('button', { name: 'Sign in' }).click();
       expect((await answer).status()).toBe(401);
-      await expect(view.getByRole('alert')).toHaveText('That token was not accepted.');
+      await expect(view.getByRole('alert')).toHaveText(WRONG);
     }
     await field.fill(replaced);
     await view.getByRole('button', { name: 'Sign in' }).click();

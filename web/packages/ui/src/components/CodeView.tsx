@@ -1,26 +1,59 @@
-import { useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { cn } from '../lib/cn';
+import {
+  CodeFiles,
+  type CodeFile,
+  type CodeFilesControl,
+  type CodeLines,
+  type CodeRange,
+  type DiffPlace,
+} from '@nodaic/ui';
+import { useCallback, useContext, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { codeLines, type CodeLine } from '../lib/codeLines';
 import type { LensChange } from '../lib/lens';
-import { PlaceContext, type PanelPlace } from '../lib/panelTabs';
-import { Highlighted } from './common';
+import { markPlace, PlaceContext, placeName, type PanelPlace } from '../lib/threadPanel';
+import { useHighlighter } from './common/codeBlock';
 
 /** The highlight.js name for a path: its extension, or the whole name for `Makefile` and the like. */
-export function language(path: string): string {
+function language(path: string): string {
   const name = path.slice(path.lastIndexOf('/') + 1).toLowerCase();
   return name.slice(name.lastIndexOf('.') + 1);
 }
 
 /** Lines highlighted per frame: a few KiB of code, so a 64 KiB preview never holds the page in one task. */
 const CODE_SLICE = 150;
+const NONE: readonly CodeLine[] = [];
+
+/** The lines of a file with their colours, a slice per frame. The view draws the first ones, and then all at once. */
+function useColours(path: string, lines: readonly string[]) {
+  const highlighter = useHighlighter();
+  const [lit, setLit] = useState({ path, lines: NONE });
+  useEffect(() => {
+    if (!highlighter) return;
+    let done: CodeLine[] = [];
+    const more = () => {
+      const tree = highlighter.highlight(language(path), lines.slice(done.length, done.length + CODE_SLICE).join('\n'));
+      // A language that it does not know stays plain.
+      if (!tree) return;
+      const first = !done.length;
+      done = [...done, ...codeLines(tree)];
+      const last = done.length >= lines.length;
+      if (first || last) setLit({ path, lines: done });
+      if (!last) frame = requestAnimationFrame(more);
+    };
+    let frame = requestAnimationFrame(more);
+    return () => cancelAnimationFrame(frame);
+  }, [highlighter, lines, path]);
+  // A new version keeps the colours that it had: the view shows them only on a line with the same text.
+  return lit.path === path ? lit.lines : NONE;
+}
 
 /**
- * Code with a line-number gutter that stays put while long lines scroll sideways; nothing wraps. The
- * whole text shows at once, plain; highlighting follows a slice per frame from the top. With `changes`
- * (Lens) the Thread's changes are marked on the file: added lines tinted, removed ones a pill away.
+ * A file of a Thread. With `changes` (Lens) the Thread's changes are marked on it: added lines tinted, removed ones a
+ * press away.
  */
 export function CodeView({
   path,
   text,
+  variant = 'well',
   line,
   changes,
   focus,
@@ -28,126 +61,76 @@ export function CodeView({
 }: Readonly<{
   path: string;
   text: string;
+  variant?: 'well' | 'plain' | 'sheet';
   /** A cited line: marked, and scrolled to in place of the change in view. */
   line?: number;
   changes?: readonly LensChange[];
-  /** The change in view, ringed and scrolled to. */
+  /** The change in view, marked and scrolled to. */
   focus?: number;
-  onFocus?: (index: number) => void;
+  /** The reader opened the removed lines of a change: it is the one in view now. */
+  onFocus?: (change: number) => void;
 }>) {
-  const slices = useMemo(() => {
-    const lines = (text.endsWith('\n') ? text.slice(0, -1) : text).split('\n');
-    const out: string[] = [];
-    for (let i = 0; i < lines.length; i += CODE_SLICE)
-      out.push(lines.slice(i, i + CODE_SLICE).join('\n') + (i + CODE_SLICE < lines.length ? '\n' : ''));
-    return { lines: lines.length, parts: out };
-  }, [text]);
-  const [lit, setLit] = useState({ text, count: 1 });
-  const count = lit.text === text ? lit.count : 1;
-  useEffect(() => {
-    if (count >= slices.parts.length) return;
-    const frame = requestAnimationFrame(() => setLit({ text, count: count + 1 }));
-    return () => cancelAnimationFrame(frame);
-  }, [count, slices.parts.length, text]);
-  // A cited line (`a.go:12`, `#L12`) is marked and scrolled into view once each time it is asked for, and so is the change in view.
-  const marked = line !== undefined && line >= 1 && line <= slices.lines ? line : undefined;
-  const focused = focus !== undefined ? changes?.[focus] : undefined;
-  const target = marked ?? (focused && Math.min(focused.line, slices.lines));
-  const asked = marked ? `line ${marked}` : focused ? `change ${focus}` : '';
-  const mark = useRef<HTMLLIElement>(null);
-  // Not again as its tab comes back to the front, nor away from the place an earlier visit left.
-  const place = useContext(PlaceContext);
-  const sought = useRef<{ asked: string; place: PanelPlace | null; changes?: readonly LensChange[] }>(null);
-  useEffect(() => {
+  const lines = useMemo(() => (text.endsWith('\n') ? text.slice(0, -1) : text).split('\n'), [text]);
+  const colours = useColours(path, lines);
+  /** The line that the removed lines of a change stand before: after the last one for the end of the file. */
+  const last = lines.length + 1;
+  const colors = useCallback((at: DiffPlace) => colours[at.line - 1], [colours]);
+  const files = useMemo((): CodeFile[] => {
+    const addedLines = changes?.filter((c) => c.added).map((c): CodeRange => [c.line, c.line + c.added - 1]);
+    const gone = changes
+      ?.filter((c) => c.removed.length)
+      .map((c) => ({ before: Math.min(c.line, last), lines: c.removed }));
+    return [{ path, code: lines, addedLines, gone }];
+  }, [path, lines, changes, last]);
+  const cited = line !== undefined && line >= 1 && line <= lines.length ? line : undefined;
+  const change = focus === undefined ? undefined : changes?.[focus];
+  const first = change && Math.min(change.line, lines.length);
+  const from = cited ?? first;
+  const to = first && !cited ? Math.min(first + Math.max(change.added, 1) - 1, lines.length) : cited;
+  const selected = useMemo((): CodeLines | undefined => {
+    if (!from || !to) return undefined;
+    return { path, side: 'new', line: to, from: { side: 'new', line: from } };
+  }, [path, from, to]);
+
+  // The view goes to what is asked. A reader who has a place keeps it: when the tab comes back to the front, and when
+  // marks come or move with a new version of the file.
+  const asked = cited ? `line ${cited}` : change ? `change ${focus}` : '';
+  const tab = useContext(PlaceContext);
+  const [own] = useState<PanelPlace>(() => ({ top: 0 }));
+  const place = tab ?? own;
+  const view = useRef<CodeFilesControl>(null);
+  // A press on the removed lines makes their change the one in view, and the text stays where it is.
+  const pressed = useRef(false);
+  const sought = useRef<{ asked: string; place: PanelPlace; changes?: readonly LensChange[] }>(null);
+  const go = useEffectEvent(() => from && to && view.current?.goTo(path, [from, to]));
+  useLayoutEffect(() => {
     const was = sought.current;
+    const press = pressed.current;
+    pressed.current = false;
     sought.current = { asked, place, changes };
-    if (was?.asked === asked && was.place === place) return;
-    // Marks that come, or move with a new version of the file, take no reader from their place.
-    const news = was?.place === place && was.changes !== changes;
-    if (!place?.held && !(news && place?.top)) mark.current?.scrollIntoView({ block: 'center' });
+    if (press || !asked) return;
+    const stays = was?.place === place ? (was.changes === changes ? was.asked === asked : place.top > 0) : !!place.held;
+    if (!stays) go();
   }, [asked, place, changes]);
-  const added = useMemo(() => {
-    const set = new Set<number>();
-    for (const c of changes ?? []) for (let i = 0; i < c.added; i++) set.add(c.line + i);
-    return set;
-  }, [changes]);
-  const [opened, setOpened] = useState<number | null>(null);
-  const top = (n: number) => ({ top: `calc(0.5rem + ${Math.min(n, slices.lines + 1) - 1}lh)` });
   return (
-    <div className="relative grid w-max min-w-full grid-cols-[auto_minmax(0,1fr)] py-2 font-mono text-code">
-      {marked && (
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 h-[1lh] bg-accent/10"
-          style={top(marked)}
-        />
-      )}
-      {changes?.map((c, i) => (
-        <div
-          key={`${c.hunk}-${c.run}`}
-          aria-hidden="true"
-          className={cn(
-            'pointer-events-none absolute inset-x-0',
-            c.added ? 'bg-diff-add-bg shadow-[inset_3px_0_0_var(--color-success)]' : 'h-0.5 bg-error',
-            i === focus && 'outline-1 outline-focus',
-          )}
-          style={{ ...top(c.line), height: c.added ? `${c.added}lh` : undefined }}
-        />
-      ))}
-      <ol
-        aria-hidden="true"
-        className="sticky left-0 z-10 bg-canvas pr-3 pl-3 text-right text-muted tabular-nums select-none"
-      >
-        {Array.from({ length: slices.lines }, (_, i) => (
-          <li
-            key={i}
-            ref={i + 1 === target ? mark : undefined}
-            data-marked={i + 1 === marked || undefined}
-            className={cn(i + 1 === marked && 'font-medium text-ink', added.has(i + 1) && 'font-medium text-success')}
-          >
-            {i + 1}
-          </li>
-        ))}
-      </ol>
-      {/* relative: paints the code over the absolute change bands before it. */}
-      <pre translate="no" className="relative pr-6 whitespace-pre text-ink">
-        <code>
-          {slices.parts.map((part, i) =>
-            i < count ? <Highlighted key={i} language={language(path)} code={part} /> : part,
-          )}
-        </code>
-      </pre>
-      {changes?.map(
-        (c, i) =>
-          c.removed.length > 0 && (
-            <div
-              key={`was-${c.hunk}-${c.run}`}
-              className="absolute right-2 z-20 flex flex-col items-end"
-              style={top(c.line)}
-            >
-              <button
-                type="button"
-                aria-expanded={opened === i}
-                aria-label={`${c.removed.length} ${c.removed.length === 1 ? 'line' : 'lines'} removed here: ${opened === i ? 'hide' : 'show'}`}
-                className="h-[1lh] rounded-full bg-error-wash px-2 font-sans text-meta leading-none text-error hover:bg-diff-del-bg"
-                onClick={() => {
-                  setOpened(opened === i ? null : i);
-                  onFocus?.(i);
-                }}
-              >
-                −{c.removed.length}
-              </button>
-              {opened === i && (
-                <pre
-                  translate="no"
-                  className="mt-1 max-w-[min(48rem,80vw)] overflow-x-auto rounded-sm bg-diff-del-bg px-3 py-1 text-diff-del-text shadow-float"
-                >
-                  {c.removed.join('\n')}
-                </pre>
-              )}
-            </div>
-          ),
-      )}
-    </div>
+    <CodeFiles
+      label="File text"
+      heads={false}
+      variant={variant}
+      className="min-h-64 flex-1"
+      files={files}
+      colors={colors}
+      selected={selected}
+      onGoneOpenChange={(isOpen, _, before) => {
+        if (!isOpen) return;
+        const at = changes?.findIndex((c) => c.removed.length && Math.min(c.line, last) === before) ?? -1;
+        if (at < 0 || at === focus) return;
+        pressed.current = true;
+        onFocus?.(at);
+      }}
+      memory={placeName(place)}
+      onScroll={(e) => markPlace(place, { top: e.currentTarget.scrollTop })}
+      control={view}
+    />
   );
 }

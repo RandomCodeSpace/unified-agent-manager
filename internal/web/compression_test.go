@@ -205,7 +205,7 @@ func TestCompressionIdentityAndBodyless(t *testing.T) {
 
 func TestCompressionStaticHTTPAndSecurity(t *testing.T) {
 	t.Parallel()
-	assets := frameAssets()
+	assets := staticAssets()
 	assets["icon.svg"] = &fstest.MapFile{Data: []byte(`<svg xmlns="http://www.w3.org/2000/svg"/>`)}
 	assets["empty.css"] = &fstest.MapFile{}
 	ts := newTestServer(t, ServerConfig{Assets: assets})
@@ -214,7 +214,7 @@ func TestCompressionStaticHTTPAndSecurity(t *testing.T) {
 	transport := &http.Transport{DisableCompression: true}
 	defer transport.CloseIdleConnections()
 	client := &http.Client{Transport: transport, Timeout: 3 * time.Second}
-	for _, path := range []string{"/", "/assets/app.js", "/assets/style.css", "/icon.svg", "/empty.css", "/diagram-frame.html", "/api/auth"} {
+	for _, path := range []string{"/", "/assets/app.js", "/assets/style.css", "/icon.svg", "/empty.css", "/api/auth"} {
 		for _, method := range []string{http.MethodGet, http.MethodHead} {
 			t.Run(method+path, func(t *testing.T) {
 				req, _ := http.NewRequest(method, httpSrv.URL+path, nil)
@@ -227,11 +227,7 @@ func TestCompressionStaticHTTPAndSecurity(t *testing.T) {
 				if resp.StatusCode != 200 || resp.Header.Get("Content-Encoding") != "gzip" || resp.Uncompressed {
 					t.Fatalf("response = %d %v", resp.StatusCode, resp.Header)
 				}
-				wantCSP, wantFrame := contentSecurity, "DENY"
-				if path == "/diagram-frame.html" {
-					wantCSP, wantFrame = ts.srv.frameSecurity, "SAMEORIGIN"
-				}
-				if resp.Header.Get("Content-Security-Policy") != wantCSP || resp.Header.Get("X-Frame-Options") != wantFrame {
+				if resp.Header.Get("Content-Security-Policy") != contentSecurity || resp.Header.Get("X-Frame-Options") != "DENY" {
 					t.Fatal("security policy changed")
 				}
 				identity := ts.do(http.MethodGet, path, "")
@@ -283,18 +279,17 @@ func gzipBytes(t *testing.T, data []byte) []byte {
 // else keeps the identity bytes or the per-response gzip.
 func TestStaticPrecompressedCopies(t *testing.T) {
 	t.Parallel()
-	assets := frameAssets()
-	app, frame, style, index := assets["assets/app.js"].Data, assets["diagram-frame.html"].Data, assets["assets/style.css"].Data, assets["index.html"].Data
+	assets := staticAssets()
+	app, other, style, index := assets["assets/app.js"].Data, assets["assets/other.js"].Data, assets["assets/style.css"].Data, assets["index.html"].Data
 	// The brotli copies are opaque here: the service never decodes or checks them.
 	assets["assets/app.js.br"] = &fstest.MapFile{Data: []byte("brotli app")}
 	assets["assets/app.js.gz"] = &fstest.MapFile{Data: gzipBytes(t, app)}
 	assets["assets/style.css.gz"] = &fstest.MapFile{Data: gzipBytes(t, style)}
-	assets["diagram-frame.html.br"] = &fstest.MapFile{Data: []byte("brotli frame")}
+	assets["assets/other.js.br"] = &fstest.MapFile{Data: []byte("brotli other")}
 	assets["index.html.br"] = &fstest.MapFile{Data: []byte("brotli index")}
 	assets["LICENSE"] = &fstest.MapFile{Data: []byte(strings.Repeat("license text ", 20))}
 	assets["LICENSE.br"] = &fstest.MapFile{Data: []byte("not sent: no type to send it as")}
 	ts := newTestServer(t, ServerConfig{Assets: assets})
-	etag := ts.do(http.MethodGet, "/diagram-frame.html", "").Header().Get("ETag")
 	for _, tc := range []struct {
 		name, method, path, accept, ranged, match string
 		status                                    int
@@ -310,9 +305,7 @@ func TestStaticPrecompressedCopies(t *testing.T) {
 		{name: "range", path: "/assets/app.js", accept: "br, gzip", ranged: "bytes=0-6", status: http.StatusPartialContent, body: app[:7]},
 		{name: "missing brotli copy", path: "/assets/style.css", accept: "br", body: style},
 		{name: "gzip copy without brotli", path: "/assets/style.css", accept: "br, gzip", encoding: "gzip", body: assets["assets/style.css.gz"].Data},
-		{name: "missing gzip copy", path: "/diagram-frame.html", accept: "gzip", encoding: "gzip", body: gzipBytes(t, frame)},
-		{name: "frame", path: "/diagram-frame.html", accept: "br", encoding: "br", body: []byte("brotli frame")},
-		{name: "frame revalidated", path: "/diagram-frame.html", accept: "br", match: etag, status: http.StatusNotModified},
+		{name: "missing gzip copy", path: "/assets/other.js", accept: "gzip", encoding: "gzip", body: gzipBytes(t, other)},
 		{name: "app route", path: "/sessions/abc", accept: "br", encoding: "br", body: []byte("brotli index")},
 		{name: "index", path: "/", accept: "gzip", encoding: "gzip", body: gzipBytes(t, index)},
 		{name: "untyped", path: "/LICENSE", accept: "br, gzip", encoding: "gzip", body: gzipBytes(t, assets["LICENSE"].Data)},

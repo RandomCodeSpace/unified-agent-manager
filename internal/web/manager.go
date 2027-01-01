@@ -253,6 +253,8 @@ type Manager struct {
 	// repository, closed when it ends (git_actions.go). A turn starting there
 	// waits for it.
 	gitWrites map[string]chan struct{}
+	// undoSeq counts the reverts that can be undone (revertUndo.seq).
+	undoSeq uint64
 	// pendingTop is the real path of the repository holding each Task
 	// directory read, "" outside one; gitPending is each repository's
 	// unsaved work as last read (git_pending.go).
@@ -266,6 +268,13 @@ type Manager struct {
 	// pending model_calls frame (phase.go).
 	utilityLive     int
 	modelCallsTimer *time.Timer
+	// doing is the pending doing frame and when the last one went (doing.go).
+	doing struct {
+		timer *time.Timer
+		sent  time.Time
+	}
+	// files is what the next files frames say (files_event.go).
+	files filesNews
 	// saveError is why the latest flush failed, "" once one succeeds; the
 	// snapshot and save_status frames carry it to the browser.
 	saveError string
@@ -392,6 +401,7 @@ func NewManager(st *store.Store, providers []agentapi.Provider) *Manager {
 		creating:       map[string]chan struct{}{},
 		subs:           map[*Subscriber]struct{}{},
 		now:            time.Now,
+		files:          filesNews{since: time.Now()},
 		disk:           diskWatch{read: readFolderDisk, first: diskFirst},
 		pick:           randomPick,
 		branchAt:       map[string]time.Time{},

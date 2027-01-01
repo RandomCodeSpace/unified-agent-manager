@@ -31,6 +31,7 @@ func (m *Manager) Command(id string, req CommandRequest) (Submission, error) {
 		return Submission{}, err
 	}
 	m.mu.Lock()
+	s.ownerAt = m.now()
 	provider := s.provider
 	m.mu.Unlock()
 	if provider == agentapi.ProviderCopilot {

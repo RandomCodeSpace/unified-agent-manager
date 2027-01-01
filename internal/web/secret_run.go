@@ -125,8 +125,6 @@ func (m *Manager) secretRun(ctx context.Context, id string, call agentapi.HostTo
 	}
 	use := agentapi.ToolUse{Tool: "bash", Args: map[string]any{"command": a.Command}, Workdir: s.workdir, ToolCallID: call.CallID}
 	switch {
-	case !m.settings.SecretInput:
-		err = errors.New("the owner turned secret input off in Settings")
 	case !s.mainAgent(""):
 		err = errors.New("an automated run cannot ask for a secret")
 	case s.asks.secretRun != nil:

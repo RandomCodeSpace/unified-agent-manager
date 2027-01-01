@@ -8,7 +8,7 @@ import type {
   SessionSummary,
   WaitingToStart,
 } from '../api';
-import { failureWords } from './failure.ts';
+import { failureCause } from './failure.ts';
 import { stripInlineMarkdown } from './words.ts';
 import { SHIP_STUCK, shipStuck } from './ship.ts';
 import { stopWords } from './stop.ts';
@@ -79,7 +79,7 @@ export function waitingWhy({ reason, limit = 1, title, ended }: WaitingToStart):
   return ended ? `Waits for ${name}, which ${ENDED[ended]}` : `Starts after ${name}`;
 }
 
-/** Something waits in the Task: a positive count, or a bare flag (`pendingCount` in api.ts). */
+/** Something waits in the Task: a positive count, or a bare flag. */
 function hasPending(s: Pick<SessionSummary, 'pending'>): boolean {
   if (typeof s.pending === 'number') return s.pending > 0;
   return !!s.pending;
@@ -87,7 +87,8 @@ function hasPending(s: Pick<SessionSummary, 'pending'>): boolean {
 
 /**
  * Whether a Task needs the user (the Needs you count, Alt+J/K): a request waits (`needsYou` in api.ts), its Ship is stuck, or the Task failed
- * for good or was interrupted and has not been opened since, unless it waits to start again. Never the shelves.
+ * for good or was interrupted, unless it waits to start again. Opening it repairs nothing, so it counts until a new turn, or until it is
+ * settled. Never the shelves.
  */
 export function needsYouNow(s: SessionSummary): boolean {
   if (readOnly(s)) return false;
@@ -96,15 +97,11 @@ export function needsYouNow(s: SessionSummary): boolean {
     s.state === 'awaiting_answer' ||
     hasPending(s) ||
     shipStuck(s) ||
-    ((s.state === 'failed' || s.state === 'interrupted') && !s.retry && !s.waiting && !!s.unread)
+    ((s.state === 'failed' || s.state === 'interrupted') && !s.retry && !s.waiting)
   );
 }
 
-/** What a Thread that needs you owes, in the order Home groups them. */
-const NEED_KINDS = ['answer', 'permission', 'other'] as const;
-export const needKind = (s: SessionSummary): (typeof NEED_KINDS)[number] => taskNeed(s)?.kind ?? 'other';
-
-/** The Threads that need the user in the order of Home's Needs you: the chosen Project's first, each group in the list's order. */
+/** The Threads that need the user in the order of the list, the chosen Project's first. */
 export function needsYouOrder(
   projects: Project[],
   sessions: readonly SessionSummary[],
@@ -112,11 +109,10 @@ export function needsYouOrder(
 ): SessionSummary[] {
   const known = new Set(projects.map((p) => p.id));
   const chosen = filteredProject(projects, filter)?.id;
-  const rank = (s: SessionSummary) =>
-    NEED_KINDS.indexOf(needKind(s)) + (chosen && s.project_id !== chosen ? NEED_KINDS.length : 0);
+  const elsewhere = (s: SessionSummary) => Number(!!chosen && s.project_id !== chosen);
   return sessions
     .filter((s) => known.has(s.project_id) && needsYouNow(s))
-    .sort((a, b) => rank(a) - rank(b) || byActivity(a, b));
+    .sort((a, b) => elsewhere(a) - elsewhere(b) || byActivity(a, b));
 }
 
 /** How many Tasks need the user: the count the tab title, the app badge and the drawer button carry. */
@@ -138,6 +134,9 @@ export function startsAfter(sessions: readonly SessionSummary[], projectId: stri
     .filter((s) => s.project_id === projectId && (s.id === chosen || unfinished(s)))
     .sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at));
 }
+
+/** The service judged its work done, and it is not put away yet. */
+export const canSettle = (s: SessionSummary): boolean => !!s.settle_suggestion && !readOnly(s);
 
 /** Whether a Thread's last turn ended unseen and asks nothing: Home's Ready for you, unless the Thread that started it reports for it. */
 export function endedUnread(s: SessionSummary): boolean {
@@ -164,8 +163,6 @@ export function threadActivity(projects: readonly Project[], sessions: readonly 
   return { projectOf, working };
 }
 
-export type ThreadActivity = ReturnType<typeof threadActivity>;
-
 /** Alt+J / Alt+K: the next (or previous) Task in `ids` after the open one, wrapping; the first (or last) when the open one is not among them. */
 export function cycleTask(ids: readonly string[], current: string | null, step: 1 | -1): string | null {
   if (!ids.length) return null;
@@ -175,7 +172,7 @@ export function cycleTask(ids: readonly string[], current: string | null, step: 
 }
 
 /** What a permission asks for, as the end of "Wants your OK to …". */
-const PERMISSION_WORDS: Record<string, string> = {
+export const PERMISSION_WORDS: Record<string, string> = {
   'Run shell command': 'run a shell command',
   'Write file': 'write a file',
   'Read file': 'read a file',
@@ -193,7 +190,7 @@ function span(ms: number): string {
 }
 
 /** Quiet this long and a Working row says so. */
-export const QUIET_MS = 3 * 60_000;
+const QUIET_MS = 3 * 60_000;
 
 /**
  * The failure a finished turn's outcome line reports, "tests fail"; '' when none. The service appends it from the
@@ -336,14 +333,14 @@ export function taskStatus(
         return { label: 'Stopped', text: `${STOPPED_BY_YOU}: you denied ${s.denied}`, tone: 'muted' };
       return finishedStatus(s, unread);
     case 'retrying': {
-      const cause = failureWords(s, undefined, custom)?.cause;
+      const cause = failureCause(s, undefined, custom);
       return { label: 'Retrying', text: cause ? `Retrying · ${cause}` : 'Retrying', tone: 'warning' };
     }
     // It names the cause when the provider gave one (lib/failure), in a custom provider's words on its models.
     case 'failed':
       return {
         label: 'Error',
-        text: failureWords(s, undefined, custom)?.cause ?? 'Stopped with an error',
+        text: failureCause(s, undefined, custom) ?? 'Stopped with an error',
         tone: 'error',
       };
     case 'interrupted':
@@ -464,19 +461,41 @@ export function mostRecentProject(
   return best ?? projects[0];
 }
 
+/** The Projects, the one whose Threads the owner touched last first; of those without a Thread, the newest first. */
+export function byLastUse(projects: readonly Project[], sessions: readonly SessionSummary[]): Project[] {
+  const used = new Map<string, string>();
+  for (const s of sessions) {
+    const at = s.owner_at ?? s.updated_at;
+    if (at > (used.get(s.project_id) ?? '')) used.set(s.project_id, at);
+  }
+  const last = (p: Project) => used.get(p.id) ?? (p.scratch ? '' : p.created_at);
+  return [...projects].sort((a, b) => (last(a) < last(b) ? 1 : last(a) > last(b) ? -1 : 0));
+}
+
+/** What a search looks through in a thread, as long as neither it nor its project changes. */
+const searched = new WeakMap<SessionSummary, { project: Project; text: string }>();
+
+function searchText(task: SessionSummary, project: Project): string {
+  const known = searched.get(task);
+  if (known?.project === project) return known.text;
+  const text = [task.name, task.title, project.name, project.dir, project.branch, task.branch]
+    .filter(Boolean)
+    .join(' ')
+    .toLocaleLowerCase();
+  searched.set(task, { project, text });
+  return text;
+}
+
 /** Local sidebar search. Every word may match the title, project, directory, the Project's branch or the Thread's own. */
 export function matchesTask(task: SessionSummary, project: Project, query: string): boolean {
   const words = query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
   // No query matches everything: the list recomputes on every streamed update, so skip building the text.
   if (!words.length) return true;
-  const text = [task.name, task.title, project.name, project.dir, project.branch, task.branch]
-    .filter(Boolean)
-    .join(' ')
-    .toLocaleLowerCase();
+  const text = searchText(task, project);
   return words.every((word) => text.includes(word));
 }
 
-/** Matches newest first. Active pins stay above every Project filter; explicit searches respect the filter. */
+/** Matches, the one the owner touched last first. Active pins stay above every Project filter; explicit searches respect the filter. */
 export function sidebarTasks(
   projects: Project[],
   sessions: SessionSummary[],
@@ -491,7 +510,7 @@ export function sidebarTasks(
       const project = visible.get(task.project_id);
       return !!project && matchesTask(task, project, query);
     })
-    .sort(byActivity);
+    .sort(byOwnerAction);
 }
 
 export interface ThreadBranch {
@@ -572,5 +591,12 @@ export function settledChildren(sessions: readonly SessionSummary[]): ReadonlyMa
 }
 
 /** Latest activity first (`updated_at` moves on durable state, item and queue changes, not on viewing), then newest first. */
-export const byActivity = (a: SessionSummary, b: SessionSummary): number =>
-  b.updated_at.localeCompare(a.updated_at) || b.created_at.localeCompare(a.created_at);
+const byActivity = (a: SessionSummary, b: SessionSummary): number =>
+  latest(a.updated_at, b.updated_at) || latest(a.created_at, b.created_at);
+
+/** The Thread where the owner did something last first, so that no row moves by itself while agents work. */
+const byOwnerAction = (a: SessionSummary, b: SessionSummary): number =>
+  latest(a.owner_at ?? a.updated_at, b.owner_at ?? b.updated_at) || latest(a.created_at, b.created_at);
+
+/** RFC 3339 in one zone compares as plain text, which costs a tenth of localeCompare. */
+const latest = (a: string, b: string): number => (a < b ? 1 : a > b ? -1 : 0);

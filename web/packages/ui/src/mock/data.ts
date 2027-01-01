@@ -38,6 +38,8 @@ export interface MockChange {
   /** How much of its change the Thread already committed. */
   committed?: 'committed' | 'partly';
   only_whitespace?: boolean;
+  /** Too large for the service to keep, so its revert has no undo. */
+  large?: boolean;
 }
 
 export interface MockState {
@@ -60,6 +62,12 @@ export interface MockState {
 
 const NOW = Date.now();
 const ago = (min: number) => new Date(NOW - min * 60000).toISOString();
+
+const nextWeekday = new Date(NOW);
+nextWeekday.setUTCHours(9, 0, 0, 0);
+while (nextWeekday.getTime() <= NOW || [0, 6].includes(nextWeekday.getUTCDay())) {
+  nextWeekday.setUTCDate(nextWeekday.getUTCDate() + 1);
+}
 
 const CAPS = {
   cancel: true,
@@ -146,6 +154,12 @@ const tool = (id: string, min: number, t: Item['tool'] & { title?: string }, age
   time: ago(min),
   tool: t,
   ...(agent_id ? { agent_id } : {}),
+});
+
+/** A step that ended: `seconds` after its start. */
+const took = (seconds: number, item: Item): Item => ({
+  ...item,
+  ended_at: new Date(Date.parse(item.time) + seconds * 1000).toISOString(),
 });
 
 /** `count` short items in turns of four (a prompt or step, a search, a thought, a result), three minutes apart. IDs are stable across reloads. */
@@ -1119,6 +1133,7 @@ export function seed(): MockState {
   const wholeTexts: Record<string, string> = {};
   const meta: Meta = {
     version: 'dev-mock',
+    utc_offset: -new Date().getTimezoneOffset(),
     output_styles: [
       {
         name: 'Simplified Technical English',
@@ -1156,6 +1171,7 @@ export function seed(): MockState {
             id: 'auto',
             name: 'Fusion',
             efforts: ['fusion-standard', 'fusion-high'],
+            default_effort: 'fusion-standard',
             context_sizes: [],
             unavailable_efforts: [
               { effort: 'fusion-max', reason: 'Upgrade your Copilot plan to use this preference.' },
@@ -1165,6 +1181,7 @@ export function seed(): MockState {
             id: 'claude-haiku-4.5',
             name: 'Claude Haiku 4.5',
             efforts: ['low', 'medium', 'high'],
+            default_effort: 'medium',
             context_sizes: SIZES,
             media: {
               images: true,
@@ -1176,6 +1193,7 @@ export function seed(): MockState {
             id: 'gpt-5.6-luna',
             name: 'GPT-5.6 Luna',
             efforts: ['low', 'medium', 'high', 'xhigh'],
+            default_effort: 'medium',
             context_sizes: SIZES,
             media: { images: true, pdf: true },
           },
@@ -1267,7 +1285,7 @@ export function seed(): MockState {
   const perm1: Interaction = {
     id: 'perm1',
     kind: 'permission',
-    title: 'Run a shell command outside the project',
+    title: 'Run shell command',
     detail: 'chmod 0644 ~/.config/zsh/aliases.zsh && rm -f ~/.zcompdump*',
     state: 'pending',
     time: ago(3),
@@ -1392,6 +1410,16 @@ export function seed(): MockState {
       model: 'auto',
       last_model: 'mai-code-1.1-flash',
       name: 'Fix re-attach redraw regression',
+      schedules: {
+        supported: true,
+        known: true,
+        entries: [
+          { id: '1', recurring: true, interval_ms: 300000, next_run_at: ago(-5) },
+          { id: '2', recurring: true, cron: '0 9 * * 1-5', timezone: 'UTC', next_run_at: nextWeekday.toISOString() },
+          { id: '3', recurring: false, interval_ms: 3600000 },
+          { id: '4', recurring: true, self_paced: true },
+        ],
+      },
       title: '',
       state: 'working',
       // Claude and OpenAI: two marks.
@@ -1478,6 +1506,7 @@ export function seed(): MockState {
           id: 'r1',
           kind: 'reasoning',
           time: ago(9),
+          ended_at: ago(8.8),
           text: 'The first attach works, so the mode is applied once. On re-attach the client resets the terminal and `Redraw` must replay every mode. The earlier fix (#28) covered private modes; focus events (`?1004`) are tracked separately in `modes.go`.\n\nPlan: confirm with grep, add `replayFocusEvents`, and cover it with a test that detaches and re-attaches.',
         },
         {
@@ -1486,29 +1515,38 @@ export function seed(): MockState {
           time: ago(8),
           text: 'I will look at what `Redraw` replays on attach. The pattern from the earlier private-mode fix suggests the focus-event mode (`?1004`) is tracked but never re-emitted.',
         },
-        tool('i3', 8, {
-          name: 'view',
-          title: 'Read internal/vterm/redraw.go',
-          status: 'completed',
-          input: '{"path":"internal/vterm/redraw.go"}',
-          output: '112 lines',
-        }),
-        {
-          ...tool('i3b', 8, {
+        took(
+          0.4,
+          tool('i3', 8, {
             name: 'view',
+            title: 'Read internal/vterm/redraw.go',
             status: 'completed',
-            input: '{"path":"docs/assets/attach-flow.png"}',
-            output: 'Image: docs/assets/attach-flow.png',
+            input: '{"path":"internal/vterm/redraw.go"}',
+            output: '112 lines',
           }),
+        ),
+        {
+          ...took(
+            0.6,
+            tool('i3b', 8, {
+              name: 'view',
+              status: 'completed',
+              input: '{"path":"docs/assets/attach-flow.png"}',
+              output: 'Image: docs/assets/attach-flow.png',
+            }),
+          ),
           images: [{ id: 'img-png-seed3', mime: 'image/png', size: 20480, name: 'attach-flow.png' }],
         },
-        tool('i4', 6, {
-          name: 'grep',
-          title: 'Search "1004" in internal/vterm',
-          status: 'completed',
-          input: '{"pattern":"1004","path":"internal/vterm"}',
-          output: 'internal/vterm/modes.go:58: case 1004: v.focusEvents = set',
-        }),
+        took(
+          1.2,
+          tool('i4', 6, {
+            name: 'grep',
+            title: 'Search "1004" in internal/vterm',
+            status: 'completed',
+            input: '{"pattern":"1004","path":"internal/vterm"}',
+            output: 'internal/vterm/modes.go:58: case 1004: v.focusEvents = set',
+          }),
+        ),
         {
           id: 'i5',
           kind: 'assistant',
@@ -1521,13 +1559,16 @@ export function seed(): MockState {
           time: ago(4),
           text: 'uam trail: Thread "Fix terminal modes" edited internal/vterm/redraw.go 3 min ago and is still running. Re-read it first.',
         },
-        tool('i6', 4, {
-          name: 'edit',
-          title: 'Edit internal/vterm/redraw.go',
-          status: 'completed',
-          input: '{"path":"internal/vterm/redraw.go"}',
-          output: EDIT_DIFF,
-        }),
+        took(
+          0.3,
+          tool('i6', 4, {
+            name: 'edit',
+            title: 'Edit internal/vterm/redraw.go',
+            status: 'completed',
+            input: '{"path":"internal/vterm/redraw.go"}',
+            output: EDIT_DIFF,
+          }),
+        ),
         {
           id: 'i6b',
           kind: 'assistant',
@@ -1542,13 +1583,16 @@ export function seed(): MockState {
 
 The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the upstream tracker has the [original report](https://example.com/issue/56.png).`,
         },
-        tool('fetch-i6', 2, {
-          name: 'web_fetch',
-          title: 'Fetch reference documentation',
-          status: 'failed',
-          input: '{"url":"https://example.com/docs/reference"}',
-          output: 'Error: Failed to fetch https://example.com/docs/reference - status code 403',
-        }),
+        took(
+          2,
+          tool('fetch-i6', 2, {
+            name: 'web_fetch',
+            title: 'Fetch reference documentation',
+            status: 'failed',
+            input: '{"url":"https://example.com/docs/reference"}',
+            output: 'Error: Failed to fetch https://example.com/docs/reference - status code 403',
+          }),
+        ),
         tool('i7', 1, {
           name: 'bash',
           title: 'go test ./internal/vterm/...',
@@ -1566,16 +1610,19 @@ The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the 
             { text: 'ok  \tinternal/vterm/term\t0.41s' },
           ],
         }),
-        tool('i8', 1, {
-          name: 'bash',
-          title: 'go test ./internal/attach/...',
-          test_tool: 'go test',
-          status: 'failed',
-          display_arg: 'go test ./internal/attach/...',
-          has_input: true,
-          has_output: true,
-          tests: { passed: 14, failed: 1 },
-        }),
+        took(
+          31,
+          tool('i8', 1, {
+            name: 'bash',
+            title: 'go test ./internal/attach/...',
+            test_tool: 'go test',
+            status: 'failed',
+            display_arg: 'go test ./internal/attach/...',
+            has_input: true,
+            has_output: true,
+            tests: { passed: 14, failed: 1 },
+          }),
+        ),
       ],
       interactions: [
         {
@@ -1656,6 +1703,33 @@ The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the 
       usage: { ai_units: 1.84 },
       // Opus, Sonnet and Haiku: the service sends one row per brand, named by the model with the most use.
       models_used: [{ model: 'claude-opus-5.5', ai_units: 1.84, requests: 5 }],
+      fusionTurns: [
+        {
+          id: 'fusion-t3',
+          level: 'standard',
+          pattern: 'critique',
+          started_at: ago(43),
+          models: ['gpt-5.6-luna', 'claude-haiku-4.5'],
+          phases: [
+            { kind: 'draft', model: 'gpt-5.6-luna', status: 'succeeded', started_at: ago(43), ended_at: ago(42.8) },
+            {
+              kind: 'critic',
+              model: 'claude-haiku-4.5',
+              status: 'succeeded',
+              verdict: 'revise',
+              started_at: ago(42.8),
+              ended_at: ago(42.65),
+            },
+            {
+              kind: 'revision',
+              model: 'gpt-5.6-luna',
+              status: 'succeeded',
+              started_at: ago(42.65),
+              ended_at: ago(42),
+            },
+          ],
+        },
+      ],
       outcome: 'Explained how a dumb terminal is reported',
       created_at: ago(60),
       updated_at: ago(42),
@@ -1885,7 +1959,7 @@ The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the 
         { model: 'gemini-3-pro', ai_units: 1.8, requests: 3 },
         { model: 'deepseek-v3.2', ai_units: 0.4, requests: 2 },
       ],
-      subagents_running: 2,
+      subagents_running: 3,
       // Three earlier turns changed the list (their records are in `turnTodos`); the fourth runs.
       turn_timings: [
         {
@@ -2154,6 +2228,8 @@ The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the 
       name: "Chart this month's commits",
       title: '',
       state: 'completed',
+      outcome: 'September had 113 commits, about 3.8 a day. The busiest days were the 20th (9) and the 13th (8).',
+      artifacts: 2,
       created_at: ago(14),
       updated_at: ago(11),
       items: [
@@ -2636,7 +2712,7 @@ The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the 
         {
           id: 'perm-c14',
           kind: 'permission',
-          title: 'Run a shell command outside the project',
+          title: 'Run shell command',
           detail: 'chmod 0644 ~/sky-dodge.png',
           state: 'pending',
           time: ago(1),
@@ -2895,6 +2971,10 @@ The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the 
       id: 't20',
       project_id: 'p1',
       workdir: p('p1'),
+      // On a branch of its own: it can ship.
+      branch: 'uam/replay',
+      ship_base: 'main',
+      git_pending: { uncommitted: 1, unpushed: 2 },
       model: 'gpt-5-mini',
       last_model: 'gpt-5-mini',
       name: 'Replay focus events on re-attach',
@@ -3043,6 +3123,7 @@ The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the 
       name: 'Sign the release archives',
       title: '',
       state: 'completed',
+      outcome: 'The release job signs every archive now. Next: upload the .sig files, then document the key.',
       created_at: ago(25),
       updated_at: ago(8),
       items: [
@@ -3243,7 +3324,13 @@ The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the 
         tool(
           'sa1-g3',
           4.5,
-          { name: 'grep', title: 'Search "export" in internal/store', status: 'completed', output: '3 matches' },
+          {
+            name: 'grep',
+            title: 'Search "export" in internal/store',
+            input: JSON.stringify({ pattern: 'export', path: 'internal/store' }),
+            status: 'completed',
+            output: '3 matches',
+          },
           'sa1',
         ),
       );
@@ -3536,7 +3623,8 @@ The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the 
   }
   // The repository's unsaved git work, shared by its Tasks (SessionSummary.git_pending): p1's changed files and the commit mock/git.ts has it ahead by.
   for (const t of tasks)
-    if (t.project_id === 'p1' && !t.worktree) t.git_pending = { uncommitted: changes.p1.length, unpushed: 1 };
+    if (t.project_id === 'p1' && !t.worktree && !t.git_pending)
+      t.git_pending = { uncommitted: changes.p1.length, unpushed: 1 };
 
   return {
     meta,
@@ -3546,7 +3634,6 @@ The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the 
       send_default: 'steer',
       allow_all_launch: true,
       // On here, unlike the service, so the Task header shows Terminal.
-      terminal: true,
       // On here, unlike the service, so a Thread's menu shows its execution modes.
       autopilot: true,
       // The setting names a model with effort and a long context, so the Settings section and a draft show them resolved.
@@ -3604,6 +3691,7 @@ The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the 
       // t8's three turns: the first wrote the list, the second blocked one row, finished two (one the agents later removed) and started one, the third started another.
       'tt-t8-1': {
         timing_id: 'tt-t8-1',
+        prompt: 'Plan the accessibility pass',
         ended_at: ago(40),
         intent: 'Planning the audit',
         counts: { done: 1, total: 3, pending: 2, open: 2 },
@@ -3620,6 +3708,7 @@ The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the 
       },
       'tt-t8-2': {
         timing_id: 'tt-t8-2',
+        prompt: 'Go on with the contrast of the theme tokens',
         ended_at: ago(28),
         intent: 'Fixing the markup',
         counts: { done: 2, total: 6, blocked: 1, in_progress: 1, pending: 2, open: 3 },
@@ -3656,6 +3745,7 @@ The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the 
       },
       'tt-t8-3': {
         timing_id: 'tt-t8-3',
+        prompt: 'Check the headings, then run the linter',
         ended_at: ago(16),
         intent: 'Checking the contrast',
         counts: { total: 4, blocked: 1, in_progress: 2, pending: 1, open: 3 },

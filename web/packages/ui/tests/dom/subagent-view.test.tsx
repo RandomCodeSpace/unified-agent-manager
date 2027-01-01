@@ -3,8 +3,8 @@ import { screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import * as data from '../../src/mock/data';
 import { agentNow } from '../../src/components/transcript/liveLine';
-import { PHONE } from '../../src/components/ui/dialog';
-import { openMenu, openTool, renderApp, sidebar, wide } from './render';
+import { PHONE } from '../../src/lib/phone';
+import { COUNT, modelButton, renderApp, sidebar, wide } from './render';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -21,16 +21,13 @@ test('a subagent has an address: the URL opens it, and its composer stays, locke
   ).toBeTruthy();
   // The real composer, read-only: no message, its model and effort locked with why, the Thread's mode inherited, no Thread Stop or Send.
   expect((document.getElementById('composer-text') as HTMLTextAreaElement).disabled).toBe(true);
-  expect(
-    screen
-      .getByRole('button', { name: /^Model: Claude Haiku 4\.5 · Medium effort\. Set when the thread spawned it/ })
-      .getAttribute('aria-disabled'),
-  ).toBe('true');
-  // The Thread's permissions are values in their menu, with why they cannot change.
-  const menu = await openMenu(user, 'Permissions: Safe');
-  expect(menu.queryByRole('menuitemradio')).toBeNull();
-  expect(menu.getByText(/Permissions come from the thread\./)).toBeTruthy();
+  // They are values behind the button, with why they cannot change.
+  await user.click(await modelButton('Claude Haiku 4.5 Medium, Permissions: Safe'));
+  const values = within(await screen.findByRole('dialog', { name: 'Model and permission' }));
+  for (const role of ['option', 'radio', 'switch']) expect(values.queryByRole(role)).toBeNull();
+  expect(values.getByText(/^Set when the thread spawned it; .* Its permissions come from the thread\.$/)).toBeTruthy();
   await user.keyboard('{Escape}');
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   expect(screen.getByRole('button', { name: 'Send. Subagents take no messages' }).getAttribute('aria-disabled')).toBe(
     'true',
   );
@@ -62,7 +59,7 @@ test('on a phone the trail folds the levels above into "…"', async () => {
 test("the count line keeps the Thread's work as in the Thread", async () => {
   renderApp('#task=t8&agent=a1');
   await transcript('Survey templates for missing alt text and labels');
-  expect(screen.getByRole('button', { name: /^Agents, .*Show them$/ })).toBeTruthy();
+  expect(screen.getByRole('button', { name: COUNT.agents })).toBeTruthy();
   expect(screen.queryByRole('group', { name: 'Subagents' })).toBeNull();
   // The bar's state is its fill and name, not a tooltip over the crumbs.
   expect(screen.getByRole('group', { name: 'State: Running' }).hasAttribute('title')).toBe(false);
@@ -104,12 +101,17 @@ test("a subagent's live line splits its row's words: the verb, the command or fi
   expect(agentNow('Needs permission: bash')).toEqual({ verb: 'Needs permission: bash', tone: 'attention' });
 });
 
-test('Tools → Agent copies the agent ID', async () => {
+test('"…" beside the conversation of an agent opens that agent on the page Agents, with its ID to copy', async () => {
   const { user } = renderApp('#task=t8&agent=a1');
   await transcript('Survey templates for missing alt text and labels');
-  const tools = await openTool(user, 'Agent');
-  await user.click(tools.getByRole('button', { name: 'Copy agent ID' }));
-  expect(await tools.findByRole('button', { name: 'Copied' })).toBeTruthy();
+  // The message field takes no press in its first moment.
+  const about = await screen.findByRole('button', { name: 'About this agent' });
+  await waitFor(async () => {
+    await user.click(about);
+    expect(screen.getByRole('button', { name: 'Copy the agent ID' })).toBeTruthy();
+  });
+  await user.click(screen.getByRole('button', { name: 'Copy the agent ID' }));
+  expect(screen.getByRole('region', { name: 'Agents' })).toBeTruthy();
   expect(await navigator.clipboard.readText()).toBe('a1');
 });
 
@@ -124,12 +126,13 @@ test("a reply's whole bold name or inline-code id of one of its subagents opens 
   t8.subagents!.find((s) => s.id === 'a1')!.name = 'Check contrast of the theme tokens';
   vi.spyOn(data, 'seed').mockReturnValue(state);
   const { user } = renderApp('#task=t8');
-  const turn = await waitFor(() => {
-    const el = document.querySelector<HTMLElement>('[data-reply="i1"]');
-    expect(el?.textContent).toContain('are running.');
+  const prose = await waitFor(() => {
+    const el = [...document.querySelectorAll<HTMLElement>('.nd-talk-words')].find((words) =>
+      words.textContent.includes('are running.'),
+    );
+    expect(el).toBeTruthy();
     return el!;
   });
-  const prose = turn.querySelector<HTMLElement>('[data-history-anchor="i2"]')!;
   const links = within(prose).getAllByRole('button', {
     name: /^(Run the accessibility linter|a4|Verify store callers)$/,
   });
@@ -140,15 +143,18 @@ test("a reply's whole bold name or inline-code id of one of its subagents opens 
     'Open the subagent Verify store callers',
   ]);
   // A name inside a link stays text: no button inside a link.
-  expect(within(turn).getByRole('link', { name: 'Verify store callers' }).querySelector('button')).toBeNull();
+  expect(
+    within(prose).getByRole('link', { name: 'Verify store callers' }).querySelector('button, [role="button"]'),
+  ).toBeNull();
   // Its number, for the eye alone: the same one marks it in the agents sheet.
   expect(links.map((b) => b.querySelector('[aria-hidden]')?.textContent)).toEqual(['3', '4', '5']);
   // The reply's own emphasis stays inside: bold as bold, code as code.
   expect(links[0].querySelector('strong')?.textContent).toBe('Run the accessibility linter');
   expect(links[1].querySelector('code')?.textContent).toBe('a4');
-  // In prose the tag is an inline span acting as a button (a <button> is one box that cannot wrap).
+  // In prose the tag is inline text acting as a button (Nodaic's `Link`; a <button> is one box that cannot wrap).
   for (const link of links) {
-    expect(link.tagName).toBe('SPAN');
+    expect(link.tagName).toBe('A');
+    expect(link.hasAttribute('href')).toBe(false);
     expect(link.className).not.toMatch(/\binline-flex\b/);
     expect(link.tabIndex).toBe(0);
   }
@@ -158,16 +164,12 @@ test("a reply's whole bold name or inline-code id of one of its subagents opens 
   await waitFor(() => expect(window.location.hash).toBe('#task=t8&agent=a3'));
 });
 
-test("a todo row's subagent is a button that shows it", async () => {
+test('a todo opens in its row with a button that shows its agent', async () => {
   wide();
   const { user } = renderApp('#task=t8');
-  await user.click(
-    await screen.findByRole('button', { name: /^Check contrast of the theme tokens.*Show its detail$/ }),
-  );
-  const reader = await screen.findByRole('dialog', { name: 'Todos' });
-  await within(reader).findByRole('region', { name: /^Turn 4/ });
-  await user.click(within(reader).getByRole('button', { name: 'Run the accessibility linter' }));
-  await waitFor(() => expect(window.location.hash).toBe('#task=t8&agent=a3'));
+  await user.click(await screen.findByRole('button', { name: /^Running Check contrast of the theme tokens/ }));
+  await user.click(await screen.findByRole('button', { name: /^Open its agent / }));
+  await waitFor(() => expect(window.location.hash).toMatch(/^#task=t8&agent=a\d$/));
 });
 
 test('Esc leaves the subagent after Settings opened and closed over it, with focus back in the sidebar', async () => {
@@ -175,9 +177,9 @@ test('Esc leaves the subagent after Settings opened and closed over it, with foc
   await transcript('Survey templates for missing alt text and labels');
   const settings = (await sidebar()).getByRole('button', { name: 'Settings', exact: true });
   await user.click(settings);
-  await screen.findByRole('heading', { level: 1, name: 'Settings' });
+  await screen.findByRole('navigation', { name: 'Settings pages' });
   await user.keyboard('{Escape}');
-  await waitFor(() => expect(screen.queryByRole('heading', { level: 1, name: 'Settings' })).toBeNull());
+  await waitFor(() => expect(screen.queryByRole('navigation', { name: 'Settings pages' })).toBeNull());
   await waitFor(() => expect(document.activeElement).toBe(settings));
   await transcript('Survey templates for missing alt text and labels');
   await user.keyboard('{Escape}');
@@ -233,12 +235,14 @@ test('Esc in the sidebar laid over the content closes the sidebar and keeps the 
   window.innerWidth = 700;
   const { user } = renderApp('#task=t8&agent=a1');
   await transcript('Survey templates for missing alt text and labels');
-  const aside = document.querySelector('aside')!;
   await user.click(screen.getByRole('button', { name: /^Show sidebar/ }));
-  await waitFor(() => expect(aside.hasAttribute('data-over')).toBe(true));
-  within(aside).getByRole('button', { name: 'New thread' }).focus();
+  // At this width Nodaic's Workspace lays the sidebar over the content.
+  const side = document.querySelector<HTMLElement>('.nd-workspace-side')!;
+  await waitFor(() => expect(side.hasAttribute('data-open')).toBe(true));
+  expect(side.getAttribute('data-place')).toBe('over');
+  within(side.querySelector<HTMLElement>('.nd-workspace-sidebar')!).getByRole('button', { name: 'New thread' }).focus();
   await user.keyboard('{Escape}');
-  await waitFor(() => expect(aside.hasAttribute('data-over')).toBe(false));
+  await waitFor(() => expect(side.hasAttribute('data-open')).toBe(false));
   expect(
     screen.getByRole('region', { name: 'Transcript of Survey templates for missing alt text and labels' }),
   ).toBeTruthy();

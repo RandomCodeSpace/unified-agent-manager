@@ -63,6 +63,9 @@ type noticeEvent struct {
 	Kind      string `json:"kind"`
 	Title     string `json:"title"`
 	Body      string `json:"body,omitempty"`
+	// Ask is the ID of the request that Body names, which a page compares with
+	// the one that waits by the time it shows the notice.
+	Ask string `json:"ask,omitempty"`
 	// Key names the notice in every page and in its push (noticeKey).
 	Key string `json:"key"`
 }
@@ -224,7 +227,11 @@ func (m *Manager) holdFinishedLocked(s *webSession) {
 // The caller holds mu.
 func (m *Manager) announceLocked(s *webSession, kind string, after SessionSummary) {
 	title, body := noticeText(s, kind, after.Ask)
-	payload := m.tellPagesLocked(s.id, kind, title, body)
+	ask := ""
+	if body != "" {
+		ask = after.Ask.ID
+	}
+	payload := m.tellPagesLocked(s.id, kind, title, body, ask)
 	m.alert(feature.Notice{Key: payload.Key, Kind: kind, Title: noticeName(s), State: noticeLabels[kind], URL: m.address.ThreadURL(s.id)})
 	// The owner is looking at the Task: no push. A service worker shows
 	// every push it gets (browsers penalise or replace silent ones), so the
@@ -243,9 +250,9 @@ func (m *Manager) announceLocked(s *webSession, kind string, after SessionSummar
 // tellPagesLocked sends a notice to every page and returns its push. id is
 // the Task's, or names a full disk (disk_low.go): an older service worker
 // shows no notice without one. The caller holds mu.
-func (m *Manager) tellPagesLocked(id, kind, title, body string) pushPayload {
+func (m *Manager) tellPagesLocked(id, kind, title, body, ask string) pushPayload {
 	m.broadcastLocked("notify", "", func(seq uint64) any {
-		return noticeEvent{Seq: seq, SessionID: id, Kind: kind, Title: title, Body: body, Key: noticeKey(id, kind, seq)}
+		return noticeEvent{Seq: seq, SessionID: id, Kind: kind, Title: title, Body: body, Ask: ask, Key: noticeKey(id, kind, seq)}
 	})
 	m.count("notices_" + kind)
 	// broadcastLocked took the next seq whether or not a page listens.
@@ -385,8 +392,8 @@ func (m *Manager) watchedLocked(id string) bool {
 
 // needsYouLocked is the Task list's Needs you count, which the app badge
 // carries: active Tasks waiting on a request, ones whose Ship is stuck, and
-// failed or interrupted ones no visible page has shown since they ended, but
-// for those that wait to start again.
+// failed or interrupted ones, but for those that wait to start again. Opening
+// one repairs nothing, so it counts until a new turn, or until it is settled.
 func (m *Manager) needsYouLocked() int {
 	n := 0
 	for _, s := range m.sessions {
@@ -396,7 +403,7 @@ func (m *Manager) needsYouLocked() int {
 		switch st := s.state(); {
 		case st == StateAwaitingPermission || st == StateAwaitingAnswer || s.shipViewLocked().needsYou():
 			n++
-		case failedOrInterrupted(st) && s.unseenEnd && s.retry.pending == nil && !m.waitsLocked(s):
+		case failedOrInterrupted(st) && s.retry.pending == nil && !m.waitsLocked(s):
 			n++
 		}
 	}

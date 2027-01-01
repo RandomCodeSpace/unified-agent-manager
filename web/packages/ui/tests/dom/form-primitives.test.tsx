@@ -1,8 +1,14 @@
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, test, vi } from 'vitest';
-import { Checkbox, Radio, RadioGroup } from '../../src/components/ui/checkbox';
+import { RadioGroup } from '@nodaic/ui';
+import { Checkbox } from '../../src/components/ui/checkbox';
 import { Textarea } from '../../src/components/ui/textarea';
+import { checked } from './render';
+
+const styles = readFileSync(createRequire(import.meta.url).resolve('@nodaic/ui/styles.css'), 'utf8');
 
 test('a textarea is the input well without a height, three rows unless told otherwise', async () => {
   const onChange = vi.fn();
@@ -14,7 +20,9 @@ test('a textarea is the input well without a height, three rows unless told othe
   );
   const notes = screen.getByRole('textbox', { name: 'Notes' });
   expect(notes.getAttribute('rows')).toBe('3');
-  expect(notes.className).toContain('resize-y');
+  // Its class in the design system lets the reader pull it taller.
+  expect(styles).toMatch(/\.nd-textarea\s*\{[^}]*resize:\s*vertical/);
+  expect(notes.classList.contains('nd-textarea')).toBe(true);
   expect(notes.className).not.toMatch(/\bh-(7|8|9)\b/);
   expect(screen.getByRole('textbox', { name: 'Long' }).getAttribute('rows')).toBe('6');
   await userEvent.type(notes, 'hi');
@@ -30,32 +38,36 @@ test('a checkbox toggles from a click and from the keyboard, and a disabled one 
     </>,
   );
   const box = screen.getByRole('checkbox', { name: 'Include tests' });
-  expect(box.getAttribute('aria-checked')).toBe('false');
+  expect(checked(box)).toBe('false');
   await userEvent.click(box);
-  expect(box.getAttribute('aria-checked')).toBe('true');
-  expect(box.hasAttribute('data-checked')).toBe(true);
-  expect(onCheckedChange).toHaveBeenLastCalledWith(true, expect.anything());
+  expect(checked(box)).toBe('true');
+  expect(onCheckedChange).toHaveBeenLastCalledWith(true);
   box.focus();
   await userEvent.keyboard(' ');
-  expect(box.getAttribute('aria-checked')).toBe('false');
+  expect(checked(box)).toBe('false');
   const locked = screen.getByRole('checkbox', { name: 'Locked' });
   await userEvent.click(locked);
-  expect(locked.getAttribute('aria-checked')).toBe('false');
+  expect(checked(locked)).toBe('false');
 });
 
 test('a radio group keeps exactly one choice', async () => {
   const onValueChange = vi.fn();
   render(
-    <RadioGroup aria-label="Install" defaultValue="dev" onValueChange={onValueChange}>
-      <Radio value="dev" aria-label="Dev dependency" />
-      <Radio value="npx" aria-label="Run with npx" />
-    </RadioGroup>,
+    <RadioGroup
+      aria-label="Install"
+      defaultValue="dev"
+      onValueChange={onValueChange}
+      options={[
+        { value: 'dev', label: 'Dev dependency' },
+        { value: 'npx', label: 'Run with npx' },
+      ]}
+    />,
   );
   const dev = screen.getByRole('radio', { name: 'Dev dependency' });
   const npx = screen.getByRole('radio', { name: 'Run with npx' });
-  expect(dev.getAttribute('aria-checked')).toBe('true');
+  expect(checked(dev)).toBe('true');
   await userEvent.click(npx);
-  expect(npx.getAttribute('aria-checked')).toBe('true');
-  expect(dev.getAttribute('aria-checked')).toBe('false');
-  expect(onValueChange).toHaveBeenLastCalledWith('npx', expect.anything());
+  expect(checked(npx)).toBe('true');
+  expect(checked(dev)).toBe('false');
+  expect(onValueChange).toHaveBeenLastCalledWith('npx');
 });

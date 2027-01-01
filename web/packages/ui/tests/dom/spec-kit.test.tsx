@@ -7,7 +7,8 @@ import { BuildRow } from '../../src/components/SpecKit';
 import * as data from '../../src/mock/data';
 import { PLAN_ONLY } from '../../src/mock/specKit';
 import { openDetails } from './details';
-import { composer, fill, openFromMenu, renderApp, wide, workColumn } from './render';
+import { composer, fill, openFromMenu, renderApp, wide, workColumn, checked } from './render';
+import { openPage, setting } from './settings-page';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -15,7 +16,7 @@ async function open(hash: string, query = 'speckit=1') {
   history.replaceState(null, '', `/?${query}${hash}`);
   onTestFinished(() => history.replaceState(null, '', '/'));
   const rendered = renderApp();
-  if (hash !== '#settings') await waitFor(() => expect(composer()?.disabled).toBe(false));
+  if (!hash.startsWith('#settings')) await waitFor(() => expect(composer()?.disabled).toBe(false));
   return rendered;
 }
 
@@ -27,16 +28,18 @@ describe('a new thread', () => {
     const { user, mock } = await open('#new=p1');
     await user.click((await row()).getByRole('button', { name: 'Use' }));
     expect((await row()).getByText(/then builds them, in one turn\./)).toBeTruthy();
-    expect((await row()).getByRole('radio', { name: 'All steps' }).getAttribute('aria-checked')).toBe('true');
+    expect(checked((await row()).getByRole('radio', { name: 'All steps' }))).toBe('true');
     await user.click((await row()).getByRole('radio', { name: 'Stop after the tasks' }));
     expect((await row()).getByText(/read them before the code\./)).toBeTruthy();
     await fill(user, composer(), 'Export the report as CSV.');
     await user.click(screen.getByRole('button', { name: /^Send/ }));
     await waitFor(() => expect(prompts(mock)).toHaveLength(1));
     expect(prompts(mock)[0].body).toMatchObject({ text: 'Export the report as CSV.', spec_kit: 'plan' });
-    const note = await screen.findByText('Spec Kit: stop after the tasks');
-    expect(note.closest('details')!.open).toBe(false);
-    expect(note.closest('details')!.textContent).toContain('Then stop and tell me in short what you plan.');
+    const note = await screen.findByRole('button', { name: 'Spec Kit: stop after the tasks' });
+    expect(note.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByText(/Then stop and tell me in short what you plan\./)).toBeNull();
+    await user.click(note);
+    expect(screen.getByText(/Then stop and tell me in short what you plan\./)).toBeTruthy();
     expect(screen.getByText('Export the report as CSV.', { selector: 'p' })).toBeTruthy();
     // The row is for the first message only.
     expect(screen.queryByRole('button', { name: 'Use' })).toBeNull();
@@ -66,9 +69,7 @@ describe('a new thread', () => {
     expect(await screen.findByText(/its first message was not sent: the connection was lost/)).toBeTruthy();
     await waitFor(() => expect(location.hash).toMatch(/^#task=/));
     await waitFor(() => expect(composer()?.value).toBe('Export the report as CSV.'));
-    expect((await row()).getByRole('radio', { name: 'Stop after the tasks' }).getAttribute('aria-checked')).toBe(
-      'true',
-    );
+    expect(checked((await row()).getByRole('radio', { name: 'Stop after the tasks' }))).toBe('true');
     await user.click(screen.getByRole('button', { name: /^Send/ }));
     expect(await screen.findByText('Spec Kit: stop after the tasks')).toBeTruthy();
     const [first, second] = prompt.mock.calls;
@@ -183,8 +184,8 @@ describe('a thread that wrote its tasks', () => {
     const { user } = await open('#task=t-spec');
     await screen.findByRole('region', { name: 'Spec' });
     const block = within(workColumn().getByRole('region', { name: 'Spec' }));
-    expect(block.getByRole('heading', { name: /^Spec/ }).textContent).toBe('Spec 0 of 9 tasks');
-    expect(block.getAllByRole('button').map((b) => b.textContent)).toEqual([
+    expect(block.getByRole('heading', { name: 'Spec 0 of 9 tasks' })).toBeTruthy();
+    expect(block.getAllByRole('button').map((b) => b.textContent?.trim())).toEqual([
       'spec.md',
       'plan.md',
       'tasks.md',
@@ -197,35 +198,35 @@ describe('a thread that wrote its tasks', () => {
 
   test('without the column, the count line leads to the block', async () => {
     const { user } = await open('#task=t-spec');
-    await user.click(await screen.findByRole('button', { name: 'Spec, 0 of 9 tasks. Show it' }));
+    await user.click(await screen.findByRole('button', { name: '0 of 9 spec tasks. Show them' }));
     expect(await screen.findByRole('region', { name: 'Spec' })).toBeTruthy();
   });
 });
 
 test('Settings: the switch, the missing program and the settings of the company', async () => {
-  const { user } = await open('#settings', '');
-  const features = within(await screen.findByRole('region', { name: 'Features' }));
+  const { user } = await open('#settings/features', '');
+  const features = await openPage('Features');
   expect(features.queryByRole('textbox', { name: 'Company constitution' })).toBeNull();
   const save = vi.spyOn(api, 'updateWebSettings');
   await user.click(features.getByRole('switch', { name: 'Spec Kit' }));
   const source = await features.findByRole('textbox', { name: 'Company constitution' });
   expect(features.queryByText(/^uv tool install/)).toBeNull();
   await fill(user, source, 'constitution.md');
-  await user.click(features.getByRole('button', { name: 'Save Company constitution' }));
+  await user.click(within(setting('spec-kit-constitution')).getByRole('button', { name: 'Save' }));
   expect(await screen.findByText(/must be an absolute path or an https address/)).toBeTruthy();
   expect(source).toHaveProperty('value', 'constitution.md');
   await user.clear(source);
   await fill(user, source, 'https://git.corp.example/constitution.md');
-  await user.click(features.getByRole('button', { name: 'Save Company constitution' }));
+  await user.click(within(setting('spec-kit-constitution')).getByRole('button', { name: 'Save' }));
   await waitFor(() =>
     expect(save).toHaveBeenLastCalledWith({ spec_kit_constitution: 'https://git.corp.example/constitution.md' }),
   );
   await fill(user, features.getByRole('textbox', { name: 'Extensions to install' }), 'git\n bug-report \n');
-  await user.click(features.getByRole('button', { name: 'Save Extensions to install' }));
+  await user.click(within(setting('spec-kit-extensions')).getByRole('button', { name: 'Save' }));
   await waitFor(() => expect(save).toHaveBeenLastCalledWith({ spec_kit_extensions: ['git', 'bug-report'] }));
 });
 
 test('Settings says when the server does not have the program', async () => {
-  await open('#settings', 'speckit=missing');
+  await open('#settings/features', 'speckit=missing');
   expect(await screen.findByText(/^uv tool install specify-cli/)).toBeTruthy();
 });

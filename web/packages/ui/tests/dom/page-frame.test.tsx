@@ -76,7 +76,11 @@ const show = (name?: 'uam-page' | 'uam-inline') => {
       window.dispatchEvent(new MessageEvent('message', { source, data, origin })),
     loaded: async () => {
       fireEvent.load(frame());
-      await act(() => vi.advanceTimersByTimeAsync(1100));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1100);
+        // The check of a file comes with code of its own.
+        await vi.dynamicImportSettled();
+      });
     },
   };
 };
@@ -132,19 +136,32 @@ test('a page that does not answer says why in place of the frame, and Try again 
   expect(screen.getByRole('alert').textContent).toBe('Could not load this page.Try again');
 });
 
+test('a link pressed as soon as its page shows is not judged by the check of that page', async () => {
+  const { frame, tell } = show('uam-page');
+  answer = () => new Response(null, { headers: { 'Content-Type': 'text/html' } });
+  tell({ type: 'uam:page-ready' });
+  fireEvent.load(frame());
+  frame().focus();
+  tell({ type: 'uam:page-link', ...link('details.html') });
+  // The next page is slow: it has a time of its own, from its own load.
+  await act(() => vi.advanceTimersByTimeAsync(5000));
+  expect(asked).toEqual([]);
+  expect(frame().getAttribute('src')).toBe(`${PUBLISHED}details.html`);
+});
+
 test('a page gets the theme on the screen with its first load, when it answers, and when the theme changes', () => {
   act(() => applyTheme('dark'));
   const { frame, tell } = show('uam-page');
-  expect(frame().getAttribute('name')).toBe('uam-page dark');
+  expect(frame().getAttribute('name')).toBe('uam-page dark paper');
   const told = vi.fn();
   Object.defineProperty(frame(), 'contentWindow', { value: { postMessage: told } });
   tell({ type: 'uam:page-ready' });
   act(() => applyTheme('light'));
   expect(told.mock.calls).toEqual([
-    [{ type: 'uam:scheme', scheme: 'dark' }, '*'],
-    [{ type: 'uam:scheme', scheme: 'light' }, '*'],
+    [{ type: 'uam:scheme', scheme: 'dark', look: 'paper' }, '*'],
+    [{ type: 'uam:scheme', scheme: 'light', look: 'paper' }, '*'],
   ]);
-  expect(frame().getAttribute('name')).toBe('uam-page light');
+  expect(frame().getAttribute('name')).toBe('uam-page light paper');
   expect(frame().getAttribute('src')).toBe(PUBLISHED);
 });
 

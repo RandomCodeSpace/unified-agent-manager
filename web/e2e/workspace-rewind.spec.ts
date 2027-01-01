@@ -1,7 +1,19 @@
 // Rewind to before a prompt, with the files (docs/guide/conversation.md, "Rewind to before this prompt").
 import fs from 'node:fs';
 import path from 'node:path';
-import { askArgs, conversation, expect, send, startThread, test, threadState } from './harness';
+import { ownForm, pressForm, rewindResult } from './composer-helpers';
+import {
+  turnsWithActions,
+  openTurnMenu,
+  askArgs,
+  conversation,
+  expect,
+  send,
+  startThread,
+  test,
+  threadState,
+  liveLine,
+} from './harness';
 import { allowEach, capturedTurn, startYoloThread } from './workspace-helpers';
 
 test('rewinding the last turn with its files restores the disk and shortens the conversation', async ({
@@ -36,28 +48,34 @@ test('rewinding the last turn with its files restores the disk and shortens the 
   expect(fs.readFileSync(readme, 'utf8')).toBe('# Changed fixture\n');
   await capturedTurn(page, 0);
 
-  await conv.getByRole('button', { name: 'Turn actions' }).nth(1).click();
+  await openTurnMenu(turnsWithActions(page).nth(1));
   await page.getByRole('menuitem', { name: 'Rewind to before this prompt…' }).click();
-  const panel = page.getByRole('dialog', { name: 'Undo this turn?' });
-  const files = panel.getByRole('region', { name: 'Files' });
-  await expect(files).toContainText('2 files restored');
-  await expect(files.getByRole('listitem').filter({ hasText: 'new.txt' })).toContainText('−2 removed');
-  await expect(files.getByRole('listitem').filter({ hasText: 'README.md' })).toBeVisible();
-  await expect(panel.getByRole('radio', { name: 'Conversation and files' })).toBeChecked();
-  await panel.getByRole('button', { name: 'Undo turn' }).click();
+  // No window: the field asks, and the conversation itself shows what goes away, below a line.
+  const form = ownForm(page, 'Rewind');
+  await expect(form).toHaveAccessibleName('Rewind: to before “second rewind prompt”');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(conv.getByText('This message and its answer go away')).toBeVisible();
+  const files = form.getByRole('list', { name: '2 files' });
+  await expect(files.getByRole('listitem').filter({ hasText: 'new.txt' })).toContainText('is new and goes away');
+  await expect(files.getByRole('listitem').filter({ hasText: 'README.md' })).toContainText('goes back');
+  await expect(form.getByRole('radio', { name: 'Conversation and files' })).toBeChecked();
+  await pressForm(form, 'Rewind 1 message and 2 files');
 
-  const done = page.getByRole('dialog', { name: 'Rewind' });
-  await expect(done.getByRole('status')).toHaveText('Rewound.');
+  await expect(rewindResult(page)).toBeVisible();
+  const done = page.getByRole('list', { name: 'Files', exact: true });
   await expect(done.getByRole('listitem').filter({ hasText: 'README.md' })).toContainText('restored');
   await expect(done.getByRole('listitem').filter({ hasText: 'new.txt' })).toContainText('restored');
   expect(fs.readFileSync(readme, 'utf8')).toBe('# Fixture\n');
   expect(fs.existsSync(created)).toBe(false);
-  await done.getByRole('button', { name: 'Close' }).click();
+  await page.getByRole('button', { name: 'Dismiss the result' }).click();
+  await expect(rewindResult(page)).toHaveCount(0);
 
   await expect(conv.getByText('Second turn edited.')).toHaveCount(0);
   await expect(conv.getByText('second rewind prompt')).toHaveCount(0);
   await expect(conv.getByText('first rewind prompt')).toBeVisible();
   await expect(conv.getByText('First turn kept.')).toBeVisible();
+  // Nothing is changed any more, so the work column goes, and the message field has its width.
+  await expect(page.locator('[data-work-column]').getByText('README.md')).toHaveCount(0);
   await send(page, 'third rewind prompt');
   await expect(conv.getByText('Third turn after the rewind.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
@@ -92,28 +110,22 @@ test('a file edited outside after the rewind preview is kept, never overwritten'
   await expect(threadState(page, 'Finished')).toBeVisible();
   await capturedTurn(page, 1);
 
-  await conv.getByRole('button', { name: 'Turn actions' }).first().click();
+  await openTurnMenu(turnsWithActions(page).first());
   await page.getByRole('menuitem', { name: 'Rewind to before this prompt…' }).click();
-  const panel = page.getByRole('dialog', { name: 'Rewind to before this prompt?' });
-  await expect(panel).toContainText('the 1 after it');
-  await expect(panel.getByRole('region', { name: 'Files' })).toContainText('2 files restored');
+  const form = ownForm(page, 'Rewind');
+  await expect(form.getByRole('list', { name: '2 files' })).toBeVisible();
   // Written after the preview was read: the rewind must leave it alone.
   fs.writeFileSync(readme, 'user\n');
-  const rewind = panel.getByRole('button', { name: 'Rewind', exact: true });
-  await rewind.click();
+  await pressForm(form, /^Rewind 2 messages/);
 
   // A stale preview is refused and read again, then needs a second press.
-  const done = page.getByRole('dialog', { name: 'Rewind', exact: true });
-  await expect(done.or(panel.getByRole('alert'))).toBeVisible();
-  if (await panel.getByRole('alert').isVisible()) {
-    await expect(panel.getByRole('region', { name: 'Files' })).toBeVisible();
-    await rewind.click();
-  }
+  await expect(rewindResult(page).or(form.getByRole('alert'))).toBeVisible();
+  if (await form.getByRole('alert').isVisible()) await pressForm(form, /^Rewind 2 messages/);
+  const done = page.getByRole('list', { name: 'Files', exact: true });
   await expect(done.getByRole('listitem').filter({ hasText: 'README.md' })).toContainText('kept');
   await expect(done.getByRole('listitem').filter({ hasText: 'new.txt' })).toContainText('restored');
   expect(fs.readFileSync(readme, 'utf8')).toBe('user\n');
   expect(fs.existsSync(created)).toBe(false);
-  await done.getByRole('button', { name: 'Close' }).click();
   await expect(conv.getByText('first stale prompt')).toHaveCount(0);
   await expect(conv.getByText('second stale prompt')).toHaveCount(0);
 });
@@ -146,18 +158,18 @@ test('Conversation only shortens the conversation and leaves every file as it is
   await capturedTurn(page, 1);
 
   // Both turns' menus are back once the Thread is idle again.
-  await expect(conv.getByRole('button', { name: 'Turn actions' })).toHaveCount(2);
-  await conv.getByRole('button', { name: 'Turn actions' }).first().click();
+  await expect(turnsWithActions(page)).toHaveCount(2);
+  await openTurnMenu(turnsWithActions(page).first());
   await page.getByRole('menuitem', { name: 'Rewind to before this prompt…' }).click();
-  const panel = page.getByRole('dialog', { name: 'Rewind to before this prompt?' });
-  await expect(panel.getByRole('region', { name: 'Files' })).toContainText('2 files restored');
-  await panel.getByRole('radio', { name: 'Conversation only' }).click();
-  await expect(panel.getByRole('radio', { name: 'Conversation only' })).toBeChecked();
-  await panel.getByRole('button', { name: 'Rewind', exact: true }).click();
-  const done = page.getByRole('dialog', { name: 'Rewind', exact: true });
-  await expect(done.getByRole('status')).toHaveText('Rewound.');
-  await expect(done.getByRole('listitem')).toHaveCount(0);
-  await done.getByRole('button', { name: 'Close' }).click();
+  const form = ownForm(page, 'Rewind');
+  const files = form.getByRole('list', { name: '2 files' });
+  await expect(files.getByRole('listitem').filter({ hasText: 'kept.txt' })).toContainText('is new and goes away');
+  await pressForm(form, 'Conversation only', 'radio');
+  await expect(form.getByRole('radio', { name: 'Conversation only' })).toBeChecked();
+  await expect(files.getByRole('listitem').filter({ hasText: 'kept.txt' })).toContainText('stays as it is');
+  await pressForm(form, 'Rewind 2 messages');
+  await expect(rewindResult(page)).toBeVisible();
+  await expect(page.getByRole('list', { name: 'Files', exact: true })).toHaveCount(0);
 
   await expect(conv.getByText('first keep prompt')).toHaveCount(0);
   await expect(conv.getByText('Second file made.')).toHaveCount(0);
@@ -202,37 +214,51 @@ test('Rewind is offered only while the Thread is idle: not while it works, waits
   const conv = conversation(page);
   await expect(conv.getByText('Gate one done.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
-  const first = conv.getByRole('button', { name: 'Turn actions' }).first();
+  const first = turnsWithActions(page).first();
   const rewind = page.getByRole('menuitem', { name: 'Rewind to before this prompt…' });
-  const offered = async (yes: boolean) => {
-    // Until the Thread is idle again, no turn menu on screen offers it (past turns may show none at all).
-    if (!yes) {
-      for (const menu of await conv.getByRole('button', { name: 'Turn actions' }).all()) {
-        await menu.click();
-        await expect(page.getByRole('menu', { name: 'Turn actions' })).toBeVisible();
-        await expect(rewind).toHaveCount(0);
-        await page.keyboard.press('Escape');
-        await expect(page.getByRole('menu')).toBeHidden();
-      }
-      return;
+  /**
+   * No turn offers it. `replies`: how many turns have a reply, so a menu to look in. One that was stopped has a menu only
+   * until the record of its changes is read: it changed nothing.
+   */
+  const withheld = async (replies: number) => {
+    let seen = 0;
+    await expect.poll(() => turnsWithActions(page).count()).toBeGreaterThanOrEqual(replies);
+    for (const line of await turnsWithActions(page).all()) {
+      await line.hover();
+      const menu = line.getByRole('button', { name: /^(Actions for this turn|More actions)$/ });
+      // The buttons of a line come with the pointer.
+      const has = await menu.waitFor({ timeout: 2000 }).then(
+        () => true,
+        () => false,
+      );
+      if (!has) continue;
+      if (await line.getByRole('button', { name: 'Copy message' }).count()) seen += 1;
+      await openTurnMenu(line);
+      await expect(page.getByRole('menu')).toBeVisible();
+      await expect(rewind).toHaveCount(0);
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('menu')).toBeHidden();
     }
-    await first.click();
+    expect(seen).toBe(replies);
+  };
+  const offered = async () => {
+    await openTurnMenu(first);
     await expect(rewind).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(page.getByRole('menu')).toBeHidden();
   };
-  await offered(true);
+  await offered();
 
   await send(page, 'idle gate slow');
-  await expect(conv.locator('[data-live-line]')).toContainText('sleep 120');
+  await expect(liveLine(page)).toContainText('sleep 120');
   await expect(threadState(page, 'Working')).toBeVisible();
-  await offered(false);
+  await withheld(1);
   await page.getByRole('button', { name: 'Stop turn' }).click();
   await expect(threadState(page, 'Stopped')).toBeVisible();
 
   await send(page, 'idle gate ask');
   await expect(threadState(page, 'Needs answer')).toBeVisible();
-  await offered(false);
+  await withheld(1);
   await page.getByRole('textbox', { name: 'Your answer' }).fill('Yes');
   await page.getByRole('button', { name: 'Answer', exact: true }).click();
   await expect(conv.getByText('Answered.')).toBeVisible();
@@ -243,12 +269,13 @@ test('Rewind is offered only while the Thread is idle: not while it works, waits
   await expect(threadState(page, 'Finished')).toBeVisible();
   const commands = page.getByRole('region', { name: 'Commands' });
   await expect(commands.getByRole('button', { name: /^Sleeper .*background command, running/ })).toBeVisible();
-  await offered(false);
+  await withheld(3);
+  // Stop is in the open row.
+  await commands.getByRole('button', { name: /^Sleeper .*background command, running/ }).click();
   await commands.getByRole('button', { name: 'Stop background command: Sleeper' }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: 'Stop command' }).click();
-  await commands.getByRole('button', { name: /^\d+ stopped$/ }).click();
   await expect(commands.getByRole('button', { name: /^Sleeper .*background command, stopped/ })).toBeVisible();
-  await offered(true);
+  await offered();
 });
 
 test('Edit and resend rewinds to before the prompt and sends the edited text once', async ({
@@ -266,19 +293,21 @@ test('Edit and resend rewinds to before the prompt and sends the edited text onc
   await expect(conv.getByText('Later reply.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
 
-  await conv.getByRole('button', { name: 'Edit message' }).first().click();
+  const original = conv.getByRole('article', { name: 'Your message' }).filter({ hasText: 'resend original prompt' });
+  await original.hover();
+  await original.getByRole('button', { name: 'Edit message' }).click();
   const composer = page.getByRole('textbox', { name: 'Message' });
   await expect(composer).toHaveValue('resend original prompt');
-  const strip = page.getByRole('group', { name: 'Editing a past prompt' });
-  await expect(strip.getByRole('status')).toHaveText('Removes this prompt and the 1 after it');
+  const form = ownForm(page, 'Edit');
+  await expect(form.getByRole('button', { name: 'Rewind 2 messages, then send' })).toBeVisible();
   // Nothing changes until the send.
   await expect(conv.getByText('Later reply.')).toBeVisible();
   await composer.fill('resend edited prompt');
-  await page.getByRole('button', { name: 'Rewind and send', exact: true }).click();
+  await pressForm(form, 'Rewind 2 messages, then send');
 
   await expect(conv.getByText('Edited reply.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
-  await expect(strip).toHaveCount(0);
+  await expect(form).toHaveCount(0);
   await expect(conv.getByText('resend edited prompt')).toBeVisible();
   await expect(conv.getByText('resend original prompt')).toHaveCount(0);
   await expect(conv.getByText('Original reply.')).toHaveCount(0);

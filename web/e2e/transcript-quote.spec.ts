@@ -1,5 +1,6 @@
 // Text selected in a reply gets a small bar: quote it in the message box, ask aside about it, copy it.
 import type { Locator, Page } from '@playwright/test';
+import { reactions } from './access-helpers';
 import { conversation, expect, newThread, startThread, test, threadState } from './harness';
 
 test.use({ permissions: ['clipboard-read', 'clipboard-write'] });
@@ -8,7 +9,7 @@ const LINES = Array.from({ length: 40 }, (_, n) => `Line ${n} of the answer, lon
 /** The message box: a combobox while one of its lists is open. */
 const messageBox = (page: Page) =>
   page.getByRole('textbox', { name: 'Message' }).or(page.getByRole('combobox', { name: 'Message' }));
-const bar = (page: Page) => page.getByRole('toolbar', { name: 'Selected text' });
+const bar = (page: Page) => page.getByRole('toolbar', { name: 'Actions for the selected text' });
 
 /** Drags with the mouse over the text of `from`, or from it to `to`. */
 async function drag(page: Page, from: Locator, to = from) {
@@ -46,7 +47,7 @@ test('a drag in a reply shows the bar beside the text; Quote and Copy take it, A
   expect(row.y - at.y - at.height).toBeLessThan(16);
   expect(at.x).toBeGreaterThanOrEqual(pane.x);
   await bar(page).getByRole('button', { name: 'Copy' }).click();
-  await expect(bar(page).getByRole('button', { name: 'Copied' })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: /^Copied$/ })).toBeVisible();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(text);
   // The press left the selection as it was.
   expect(await selected(page)).toBe(text);
@@ -60,13 +61,14 @@ test('a drag in a reply shows the bar beside the text; Quote and Copy take it, A
   await expect(messageBox(page)).toHaveValue(`First this.\n\n> ${text}\n\nWhy?`);
   await expect(bar(page)).toHaveCount(0);
 
-  // Two paragraphs, dragged down: the bar is under them, where the pointer is.
+  // Two paragraphs: the bar is over them, clear of what is selected.
   await drag(page, line(20), line(22));
   await expect(bar(page)).toBeVisible();
-  expect((await bar(page).boundingBox())!.y).toBeGreaterThan((await line(22).boundingBox())!.y);
+  const over = (await bar(page).boundingBox())!;
+  expect(over.y + over.height).toBeLessThanOrEqual((await line(20).boundingBox())!.y);
   await bar(page).getByRole('button', { name: 'Ask aside' }).click();
   await expect(messageBox(page)).toHaveValue(/^\/btw > Line 20 [^\n]*\n>\n> Line 21 [^\n]*\n>\n> Line 22/);
-  await expect(page.getByText('Your draft is kept. It comes back after the question.')).toBeVisible();
+  await expect(page.getByText('Your draft comes back after the question')).toBeVisible();
   await messageBox(page).fill('');
   await expect(messageBox(page)).toHaveValue(`First this.\n\n> ${text}\n\nWhy?`);
 });
@@ -157,18 +159,47 @@ test('on a phone the bar is at the foot, clear of the selection and its own menu
     const conv = conversation(page);
     const line = conv.getByText(LINES[33], { exact: true });
     await line.scrollIntoViewIfNeeded();
-    // As a long press leaves it: a touch, and a selection that the browser made.
-    await line.tap();
-    await line.evaluate((el) => document.getSelection()!.setBaseAndExtent(el.firstChild!, 0, el.firstChild!, 7));
+    const cdp = await context.newCDPSession(page);
+    const selectWord = async () => {
+      const point = await line.evaluate((el) => {
+        const range = document.createRange();
+        range.setStart(el.firstChild!, 0);
+        range.setEnd(el.firstChild!, 4);
+        const { left, top, width, height } = range.getBoundingClientRect();
+        return { x: left + width / 2, y: top + height / 2 };
+      });
+      // Desktop Chromium emulates the finger, but not Android's word selection.
+      // Hold the real touch point while the browser extends the selection by one word.
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
+      try {
+        const selectable = await line.evaluate((el, at) => {
+          if (!el.contains(document.elementFromPoint(at.x, at.y)) || getComputedStyle(el).userSelect === 'none')
+            return false;
+          const selection = document.getSelection()!;
+          selection.collapse(el.firstChild!, 0);
+          selection.modify('extend', 'forward', 'word');
+          return true;
+        }, point);
+        expect(selectable).toBe(true);
+        expect(await selected(page)).toBe('Line');
+        await expect(bar(page)).toBeVisible();
+      } finally {
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      }
+      expect(await selected(page)).toBe('Line');
+    };
+    await selectWord();
     await expect(bar(page)).toBeVisible();
     const [at, pane] = [(await bar(page).boundingBox())!, (await conv.boundingBox())!];
     expect(at.x).toBeGreaterThanOrEqual(0);
     expect(at.x + at.width).toBeLessThanOrEqual(390);
-    // Over the row at the foot, which is 44 px high for a finger.
-    expect(pane.y + pane.height - at.y - at.height).toBeGreaterThanOrEqual(44);
-    expect(pane.y + pane.height - at.y - at.height).toBeLessThan(70);
-    for (const button of await bar(page).getByRole('button').all())
-      expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    const clearance = pane.y + pane.height - at.y - at.height;
+    const controls = await reactions(bar(page));
+    expect(controls).toHaveLength(3);
+    for (const control of controls) {
+      expect(control.height, control.name).toBeGreaterThanOrEqual(44);
+      expect(control.width, control.name).toBeGreaterThanOrEqual(44);
+    }
     const text = await selected(page);
     await bar(page).getByRole('button', { name: 'Quote' }).tap();
     await expect(messageBox(page)).toHaveValue(`> ${text}\n\n`);
@@ -180,12 +211,15 @@ test('on a phone the bar is at the foot, clear of the selection and its own menu
       await line.scrollIntoViewIfNeeded();
       // A new selection each time: right after the tap on Quote the bar still takes one for that tap's own.
       await line.evaluate(() => document.getSelection()!.removeAllRanges());
-      await line.evaluate((el) => document.getSelection()!.setBaseAndExtent(el.firstChild!, 0, el.firstChild!, 7));
+      await selectWord();
       await expect(bar(page)).toBeVisible({ timeout: 1000 });
       const [low, high] = [(await bar(page).boundingBox())!, (await conv.boundingBox())!];
       expect(high.height).toBeLessThan(104);
       expect(low.y).toBeGreaterThanOrEqual(high.y);
     }).toPass({ timeout: 20_000 });
+    // Clear of the row at the foot, which is 44 px high for a finger.
+    expect(clearance).toBeGreaterThanOrEqual(44);
+    expect(clearance).toBeLessThan(70);
   } finally {
     await context.close();
   }

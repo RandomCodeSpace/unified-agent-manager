@@ -1,20 +1,17 @@
-// An MCP elicitation is a question: a one-field form sits on the composer like any one question,
-// a larger form and a link are cards. Each may be declined or cancelled; a link is only shown,
-// never opened by UAM.
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
+// An MCP elicitation on the message field: its fields all at once, or its link. Each may be declined or cancelled; a link is
+// only shown, never opened by UAM.
+import { waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import type { Answer, ApiClient, Interaction, SessionDetail } from '../../src/api';
-import { ApiContext } from '../../src/ApiContext';
-import { InteractionCard } from '../../src/components/Interactions';
-import { QuestionBlock } from '../../src/components/Transcript';
-import { questionOf } from '../../src/lib/transcript';
-import * as data from '../../src/mock/data';
-import { composer, openTask } from './render';
+import type { Interaction } from '../../src/api';
+import { answers, ask, askForm, openAsk } from './ask';
+import { contentOf, openerOf } from './details';
+import { composer, openMenu } from './render';
 
 afterEach(() => vi.restoreAllMocks());
 
 const time = new Date().toISOString();
+/** The line of the question that has its answer. */
+const settled = () => document.querySelector<HTMLElement>('[data-id^="asked:"]')!;
 
 const oneField: Interaction = {
   id: 'f18',
@@ -51,105 +48,111 @@ const link = (url: string): Interaction => ({
   elicitation: { mode: 'url', source: 'release-mcp', url },
 });
 
-function drawCard(interaction: Interaction) {
-  const sent: Answer[] = [];
-  const fakeApi = {
-    respond: async (_s: string, _i: string, answer: Answer) => {
-      sent.push(answer);
-      return { ...interaction, state: 'answered' };
-    },
-  } as unknown as ApiClient;
-  const session = { id: 's1', capabilities: { questions: true, permissions: true } } as unknown as SessionDetail;
-  render(
-    <ApiContext.Provider value={fakeApi}>
-      <InteractionCard session={session} interaction={interaction} onUpdate={() => {}} />
-    </ApiContext.Provider>,
-  );
-  return { sent, user: userEvent.setup() };
+const answer = () => ask().getByRole('button', { name: /^Answer/ });
+/** The service records an accepted MCP form as "answered", without its values, and streams it before it replies. */
+function likeTheService(asked: Interaction, broadcast: (event: string, body: unknown, session?: string) => void) {
+  const done: Interaction = { ...asked, state: 'answered', resolution: 'answered' };
+  const sent: unknown[] = [];
+  const mocked = window.fetch;
+  vi.spyOn(window, 'fetch').mockImplementation(async (input, init) => {
+    if (!String(input).endsWith(`/interactions/${asked.id}`) || init?.method !== 'POST') return mocked(input, init);
+    sent.push(JSON.parse(String(init.body)));
+    broadcast('interaction', { session_id: 't18', interaction: done }, 't18');
+    return new Response(JSON.stringify(done), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  });
+  return sent;
 }
 
 describe('an elicitation form', () => {
-  test('one field sits on the composer with its message and bounds, may be left empty, and may be cancelled', async () => {
-    const state = data.seed();
-    state.tasks.find((t) => t.id === 't18')!.interactions = [oneField];
-    vi.spyOn(data, 'seed').mockReturnValue(state);
-    const { user, mock } = await openTask('t18');
-    const box = within(composer().form!);
-    expect(box.getByText('Form from release-mcp')).toBeTruthy();
-    expect(box.getByText('How many release candidates should be cut?')).toBeTruthy();
-    expect(box.getByText('Optional · whole number · 1 to 5')).toBeTruthy();
-    expect(composer().placeholder).toBe('Type a number, or leave it empty…');
-    // Optional: Answer is live with nothing typed.
-    expect(box.getByRole('button', { name: /^Answer/ }).getAttribute('aria-disabled')).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Cancel' }));
-    await waitFor(() => expect(mock.received.map((r) => r.route)).toEqual(['answer']));
-    expect(mock.received[0].body).toEqual({ cancel: true });
-  });
-
-  test('several fields are a card: a required one gates Answer, an optional one goes empty', async () => {
-    const { sent, user } = drawCard(form);
-    const card = within(screen.getByRole('group', { name: 'Form from release-mcp' }));
-    expect(card.getByText('Name the release')).toBeTruthy();
-    expect(card.getByText('Required')).toBeTruthy();
-    expect(card.getByText('Optional')).toBeTruthy();
-    const answer = card.getByRole('button', { name: 'Answer' });
-    expect(answer).toHaveProperty('disabled', true);
-    // An answer that is not sent is unsent work: an update does not load the page anew over it.
-    expect(document.querySelector('[data-draft]')).toBeNull();
-    await user.type(card.getAllByPlaceholderText('Your answer')[0], 'v1');
-    expect(document.querySelector('[data-draft]')).not.toBeNull();
-    await user.click(answer);
-    await waitFor(() => expect(sent).toEqual([{ answers: [['v1'], []] }]));
-  });
-
-  test('a form is cancelled apart from declined', async () => {
-    const { sent, user } = drawCard(form);
-    await user.click(screen.getByRole('button', { name: 'Cancel' }));
-    await waitFor(() => expect(sent).toEqual([{ cancel: true }]));
-  });
-
-  test('answered on its card, the settled form reads the values sent from this page, though the service keeps only "answered"', async () => {
-    const asked = { ...form, id: 'f-sent' };
-    const { sent, user } = drawCard(asked);
-    const card = within(screen.getByRole('group', { name: 'Form from release-mcp' }));
-    await user.type(card.getAllByPlaceholderText('Your answer')[0], 'v1');
-    await user.click(card.getByRole('button', { name: 'Answer' }));
-    await waitFor(() => expect(sent).toHaveLength(1));
-    cleanup();
-    render(
-      <QuestionBlock
-        id="q"
-        asked={questionOf(undefined, { ...asked, state: 'answered', resolution: 'answered' }, false)!}
-      />,
+  test('one field has the message and its limits, may be left empty, and the form may be cancelled', async () => {
+    const { user, sent } = await openAsk(oneField);
+    expect(askForm().getAttribute('aria-label')).toBe(
+      'Form from release-mcp: How many release candidates should be cut?',
     );
-    const settled = within(screen.getByRole('region', { name: 'Question' }));
-    // The quiet line shows the answer; "You answered" is in its name.
-    expect(settled.getByRole('button', { name: /You answered: Name: v1 · Notes: —$/ })).toBeTruthy();
-    expect(settled.getByText('Name: v1 · Notes: —')).toBeTruthy();
+    expect(ask().getByRole('spinbutton', { name: 'Candidates 1 to 5' })).toBeTruthy();
+    // Optional: Answer is live with nothing typed.
+    expect(answer().getAttribute('aria-disabled')).toBeNull();
+    const menu = await openMenu(user, 'More actions');
+    await user.click(menu.getByRole('menuitem', { name: /^Cancel/ }));
+    await waitFor(() => expect(sent()).toEqual([{ cancel: true }]));
   });
 
-  test('answered on the composer, the settled one-field form reads the value sent from this page', async () => {
-    const state = data.seed();
-    const asked = { ...oneField, id: 'f-composer' };
-    state.tasks.find((t) => t.id === 't18')!.interactions = [asked];
-    vi.spyOn(data, 'seed').mockReturnValue(state);
-    const { user, mock } = await openTask('t18');
-    // The service records an accepted MCP form as "answered", without its values, and streams it before it replies.
-    const done: Interaction = { ...asked, state: 'answered', resolution: 'answered' };
-    const sent: unknown[] = [];
-    const mocked = window.fetch;
-    vi.spyOn(window, 'fetch').mockImplementation(async (input, init) => {
-      if (!String(input).endsWith('/interactions/f-composer') || init?.method !== 'POST') return mocked(input, init);
-      sent.push(JSON.parse(String(init.body)));
-      mock.broadcast('interaction', { session_id: 't18', interaction: done }, 't18');
-      return new Response(JSON.stringify(done), { status: 200, headers: { 'Content-Type': 'application/json' } });
-    });
-    await user.type(composer(), '3');
-    await user.click(within(composer().form!).getByRole('button', { name: /^Answer/ }));
+  test('a required field gates Answer and is named by a press on it; an optional one goes empty', async () => {
+    const { sent, user } = await openAsk(form);
+    expect(ask().getAllByText('Name the release').length).toBeGreaterThan(0);
+    expect(answers().map((b) => b.name.replace(/\..*/, ''))).toEqual(['Decline', 'Answer']);
+    expect(answer().getAttribute('aria-disabled')).toBe('true');
+    expect(ask().getByText('0 of 2 answered')).toBeTruthy();
+    // An answer that is not sent is unsent work: an update does not load the page anew over it.
+    expect(askForm().hasAttribute('data-draft')).toBe(false);
+    const name = ask().getByRole('textbox', { name: 'Name required' });
+    const focused = vi.spyOn(HTMLElement.prototype, 'focus');
+    await user.click(answer());
+    expect(ask().getByText('Fill this in to continue.')).toBeTruthy();
+    expect(focused.mock.contexts).toContain(name);
+    await user.type(name, 'v1');
+    expect(ask().queryByText('Fill this in to continue.')).toBeNull();
+    expect(askForm().hasAttribute('data-draft')).toBe(true);
+    await user.click(answer());
+    await waitFor(() => expect(sent()).toEqual([{ answers: [['v1'], []] }]));
+  });
+
+  test('each kind of field has its own control and the answer has its value', async () => {
+    const { sent, user } = await openAsk({
+      ...form,
+      questions: [
+        { text: 'Count', custom: true, field: { name: 'count', type: 'integer', minimum: 1, maximum: 5 } },
+        { text: 'Mail', custom: true, field: { name: 'mail', type: 'string', format: 'email' } },
+        { text: 'Day', custom: true, field: { name: 'day', type: 'string', format: 'date' } },
+        { text: 'Draft', choices: ['Yes', 'No'], field: { name: 'draft', type: 'boolean' } },
+        {
+          text: 'Region',
+          choices: ['Europe', 'North America', 'South America', 'Asia', 'Africa', 'Oceania', 'Antarctica'],
+          field: { name: 'region', type: 'string' },
+        },
+        { text: 'Channels', multiple: true, choices: ['stable', 'beta'], field: { name: 'channels', type: 'array' } },
+      ],
+    } as Interaction);
+    await user.type(ask().getByRole('spinbutton', { name: /^Count/ }), '3');
+    await user.type(ask().getByRole('textbox', { name: /^Mail/ }), 'a@example.com');
+    const day = ask().getByLabelText<HTMLInputElement>(/^Day/);
+    expect(day.type).toBe('date');
+    await user.type(day, '2027-01-02');
+    await user.click(ask().getByRole('radio', { name: 'Yes' }));
+    await user.selectOptions(ask().getByRole('combobox', { name: 'Region' }), 'Asia');
+    await user.click(ask().getByRole('checkbox', { name: 'beta' }));
+    expect(ask().getByText('6 of 6 answered')).toBeTruthy();
+    await user.click(answer());
+    await waitFor(() =>
+      expect(sent()).toEqual([{ answers: [['3'], ['a@example.com'], ['2027-01-02'], ['Yes'], ['Asia'], ['beta']] }]),
+    );
+  });
+
+  test('the settled form reads the values sent from this page, though the service keeps only "answered"', async () => {
+    const asked = { ...form, id: 'f-sent' };
+    const { user, mock } = await openAsk(asked);
+    const sent = likeTheService(asked, mock.broadcast);
+    await user.type(ask().getByRole('textbox', { name: /^Name/ }), 'v1');
+    await user.click(answer());
+    await waitFor(() => expect(sent).toEqual([{ answers: [['v1'], []] }]));
+    await waitFor(() =>
+      expect(settled()?.querySelector('.nd-talk-result')?.textContent).toBe('Answer: Name: v1 · Notes: —'),
+    );
+    expect(openerOf(settled()).textContent).toBe('2 questions · Name · Notes');
+    await user.click(openerOf(settled()));
+    expect(contentOf(settled())!.textContent).toContain('You answered');
+  });
+
+  test('the settled form of one field reads the value sent from this page', async () => {
+    const asked = { ...oneField, id: 'f-one' };
+    const { user, mock } = await openAsk(asked);
+    const sent = likeTheService(asked, mock.broadcast);
+    await user.type(ask().getByRole('spinbutton', { name: /^Candidates/ }), '3');
+    await user.click(answer());
     await waitFor(() => expect(sent).toEqual([{ answers: [['3']] }]));
-    const settled = within(await screen.findByRole('region', { name: 'Question' }));
-    await waitFor(() => expect(settled.queryByRole('button', { name: /You wrote: 3$/ })).toBeTruthy());
-    expect(settled.getByText('3')).toBeTruthy();
+    await waitFor(() => expect(settled()?.querySelector('.nd-talk-result')?.textContent).toBe('Answer: 3'));
+    await user.click(openerOf(settled()));
+    expect(contentOf(settled())!.textContent).toContain('You wrote');
   });
 });
 
@@ -157,20 +160,30 @@ describe('an elicitation link', () => {
   test('the link is shown for the user to open; UAM opens nothing, and Done accepts', async () => {
     const opened = vi.spyOn(window, 'open').mockImplementation(() => null);
     const url = 'https://example.com/device?code=ABCD';
-    const { sent, user } = drawCard(link(url));
-    const anchor = screen.getByRole('link', { name: url });
+    const { sent, user } = await openAsk(link(url));
+    const anchor = ask().getByRole('link', { name: (name) => name.startsWith(url) });
     expect(anchor.getAttribute('href')).toBe(url);
     expect(anchor.getAttribute('target')).toBe('_blank');
     expect(anchor.getAttribute('rel')).toBe('noopener noreferrer');
-    expect(screen.getByText('Sign in to the release service')).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: 'Done' }));
-    await waitFor(() => expect(sent).toEqual([{ answers: [] }]));
+    expect(ask().getAllByText('Sign in to the release service').length).toBeGreaterThan(0);
+    expect(composer()).toBeNull();
+    await user.click(ask().getByRole('button', { name: 'Done' }));
+    await waitFor(() => expect(sent()).toEqual([{ answers: [] }]));
     expect(opened).not.toHaveBeenCalled();
   });
 
-  test('anything but an https link is never a link', () => {
-    drawCard(link('javascript:alert(1)'));
-    expect(screen.queryByRole('link')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Decline' })).toBeTruthy();
+  test('anything but an https link is never a link', async () => {
+    await openAsk(link('javascript:alert(1)'));
+    expect(ask().queryByRole('link')).toBeNull();
+    expect(ask().getByRole('button', { name: 'Decline' })).toBeTruthy();
+  });
+
+  test('the instruction names the submit button when the server gives its own label', async () => {
+    await openAsk({
+      ...link('https://example.com/sign-in'),
+      options: [{ id: 'done', label: 'I signed in' }],
+    });
+    expect(ask().getByText('UAM does not open this link. Open it yourself, then choose I signed in.')).toBeTruthy();
+    expect(ask().getByRole('button', { name: 'I signed in' })).toBeTruthy();
   });
 });

@@ -99,6 +99,7 @@ export async function historyPage(
   epoch: string | undefined,
   fetch: () => Promise<HistoryPage>,
 ): Promise<HistoryPage> {
+  const at = clears;
   if (direction !== 'older' || !before.startsWith(ARCHIVE_CURSOR)) return fetch();
   // A read slower than this (a busy database, a slow chunk) yields to the network.
   const hit = await Promise.race([
@@ -114,8 +115,8 @@ export async function historyPage(
     if ((error as { status?: unknown }).status === 409) forgetArchive(task);
     throw error;
   }
-  if (page.archive && page.representation === 'compact-v1' && mark(task)) {
-    const at = clears;
+  // A page that was asked before a sign-out leaves nothing after it.
+  if (at === clears && page.archive && page.representation === 'compact-v1' && mark(task)) {
     void load()
       .then((c) => {
         if (at === clears) c.write(task, agent, before, page);

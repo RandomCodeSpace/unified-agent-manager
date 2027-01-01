@@ -3,7 +3,7 @@
 // upload goes on meanwhile. The storage has only their names, for a composer that opens after a reload.
 
 import type { Pending } from '../components/Attachments';
-import { NO_DRAFT, draftForgotten, readDraft, writeDraft } from './drafts';
+import { NO_DRAFT, draftForgotten, readDraft, storeDraft } from './drafts';
 import { away, type DraftFiles } from './filesAway';
 
 /** The composer on screen for a draft. */
@@ -57,6 +57,13 @@ export function leaveFiles(key: string, { chips, held }: DraftFiles): void {
   if (left.some((c) => !c.id)) away.set(key, { chips: left, held });
 }
 
+/** The files go along with a draft whose composer has closed (`moveDraft`). */
+export function moveFiles(from: string, to: string): void {
+  const files = away.get(from);
+  away.delete(from);
+  if (files) away.set(to, files);
+}
+
 /** Changes a chip where it is now. An upload that ends with no composer on screen goes into the stored draft. */
 export function changeChip(key: string, chip: string, to: (x: Pending) => Pending, ended = false): void {
   const composer = shown.get(key);
@@ -69,7 +76,7 @@ export function changeChip(key: string, chip: string, to: (x: Pending) => Pendin
   if (!ended || !done?.id) return;
   const draft = readDraft(key) ?? NO_DRAFT;
   const { id, name, size, kind } = done;
-  writeDraft(key, {
+  storeDraft(key, {
     ...draft,
     attachments: [...draft.attachments, { id, name, size, kind }],
     notStored: namesOf(chips),

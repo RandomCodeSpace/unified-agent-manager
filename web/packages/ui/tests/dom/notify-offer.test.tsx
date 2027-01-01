@@ -1,9 +1,12 @@
 import { act, render, screen } from '@testing-library/react';
+import { useState } from 'react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { SessionSummary } from '../../src/api';
-import { CATCH_UP_MS, NotifyOffer } from '../../src/components/NotifyOffer';
-import { NOTIFY_KEY, NOTIFY_OFFERED_KEY } from '../../src/lib/notify';
+import { NoticeLine } from '../../src/components/app/PageNotices';
+import { CATCH_UP_MS, NotifyOffer, type Offer } from '../../src/components/NotifyOffer';
+import { NOTIFY_KEY } from '../../src/lib/notify';
+import { NOTIFY_OFFERED_KEY } from '../../src/lib/notifyPush';
 
 const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1';
 const LINE = 'Get a notification when a thread needs you or finishes?';
@@ -21,14 +24,37 @@ function browser(answer: NotificationPermission = 'granted', permission: Notific
 const thread = (over: Partial<SessionSummary> = {}) =>
   ({ id: 'a', stage: 'active', state: 'working', subagents_running: 0, ...over }) as SessionSummary;
 
+function Offered(props: Omit<Parameters<typeof NotifyOffer>[0], 'onOffer'>) {
+  const [offer, setOffer] = useState<Offer | null>(null);
+  return (
+    <>
+      <NotifyOffer {...props} onOffer={setOffer} />
+      {offer && (
+        <NoticeLine
+          line={{
+            tone: 'neutral',
+            text: offer.text,
+            action: (
+              <>
+                <button onClick={offer.later}>Not now</button>
+                {offer.turnOn && <button onClick={offer.turnOn}>Turn on</button>}
+              </>
+            ),
+          }}
+        />
+      )}
+    </>
+  );
+}
+
 function page(first: SessionSummary[] = [thread()]) {
   const props = { sessions: first, connected: true, onError: vi.fn() };
-  const view = render(<NotifyOffer {...props} />);
+  const view = render(<Offered {...props} />);
   return {
     onError: props.onError,
     set(next: Partial<typeof props>) {
       Object.assign(props, next);
-      view.rerender(<NotifyOffer {...props} />);
+      view.rerender(<Offered {...props} />);
     },
   };
 }

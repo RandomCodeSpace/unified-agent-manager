@@ -2,7 +2,7 @@
 import { screen, within } from '@testing-library/react';
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import * as data from '../../src/mock/data';
-import { openDetails } from './details';
+import { actionsOf, openDetails, resultOf, stepsIn, titleOf } from './details';
 import { renderApp } from './render';
 
 afterEach(() => vi.restoreAllMocks());
@@ -21,25 +21,30 @@ async function open(hash: string, change?: (task: data.MockTask) => void) {
 test('each arrival is one line in its place in the details, in simple words', async () => {
   const { user } = await open('t-talk');
   await screen.findByText('A subagent writes the summary.');
-  expect(document.querySelector('[data-arrival]')).toBeNull();
+  const words = (step: Element) => [titleOf(step), resultOf(step)].filter(Boolean).join(' ');
+  /** The steps that tell what came from a subagent or from another thread: some of them began a turn. */
+  const arrivals = () =>
+    stepsIn().filter((step) => /finished|failed: |stopped$|asked: |answered: |did not answer/.test(words(step)));
+  expect(arrivals()).toEqual([]);
   openDetails();
-  const lines = [...document.querySelectorAll<HTMLElement>('[data-arrival]')];
-  expect(lines.map((line) => line.textContent.replace(/ \d+m \d+s$/, ''))).toEqual([
-    'Link checkfinished: 63 links, one is broken',
+  const lines = arrivals();
+  expect(lines.map(words)).toEqual([
+    'Link check finished: 63 links, one is broken',
     '3 subagents finished',
-    'Start timefailed: the model gave no answer for 90 seconds',
-    'Old releasesstopped',
-    'Write the preview docsasked: “Which port does the API use now?”',
-    'Move the API to a new portanswered: “Port 8080 is free, use that one.”',
-    'Write the release notesfinished: The notes are in docs/releases/next.md.',
-    'Check the installerdid not answer: its budget is reached',
+    'Start time failed: the model gave no answer for 90 seconds',
+    'Old releases stopped',
+    'Write the preview docs asked: “Which port does the API use now?”',
+    'Move the API to a new port answered: “Port 8080 is free, use that one.”',
+    'Write the release notes finished: The notes are in docs/releases/next.md.',
+    'Check the installer did not answer: its budget is reached',
   ]);
-  // The name opens the subagent's view, and the thread.
-  await user.click(within(lines[0]).getByRole('button', { name: 'Link check' }));
+  // Its menu opens the subagent's view, and the thread.
+  await user.click((await actionsOf(lines[0])).getByRole('menuitem', { name: 'Open the subagent' }));
   await screen.findByRole('region', { name: 'Transcript of Link check' });
   await user.click(within(screen.getByRole('navigation', { name: 'Trail' })).getAllByRole('button')[0]);
   openDetails();
-  await user.click(screen.getByRole('button', { name: 'Write the preview docs' }));
+  const asked = arrivals().find((step) => titleOf(step).startsWith('Write the preview docs asked'))!;
+  await user.click((await actionsOf(asked)).getByRole('menuitem', { name: 'Open the thread' }));
   expect(window.location.hash).toBe('#task=t-docs');
 });
 
@@ -86,12 +91,13 @@ test('a message to another subagent, one from before this run and one that canno
 });
 
 test('a message to a subagent that is gone counts as a failed step of the turn', async () => {
-  const { user } = await open('t-talk', (task) => {
+  await open('t-talk', (task) => {
     task.state = 'completed';
     task.items.push({ id: 'f2', kind: 'assistant', time: new Date().toISOString(), text: 'I told it.' });
     Object.assign(task.turn_timings!.at(-1)!, { state: 'completed', ended_at: new Date().toISOString() });
   });
   await screen.findByText('I told it.');
-  await user.click(screen.getAllByRole('button', { name: /this turn's details$/ }).at(-1)!);
-  expect(screen.getByText(/^1 failed/)).toBeTruthy();
+  openDetails();
+  const answer = screen.getByText('I told it.').closest('.nd-talk-message')!;
+  expect(stepsIn(answer).filter((step) => step.dataset.state === 'failed')).toHaveLength(1);
 });

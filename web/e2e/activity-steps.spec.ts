@@ -1,6 +1,25 @@
 // What the agent is doing: live tool steps, model and local phases, background shells, retries.
-import { conversation, expect, newThread, openHome, send, startThread, test, threadState } from './harness';
-import { commandsSection, pickMode, script } from './activity-helpers';
+import { pickMode } from './composer-helpers';
+import {
+  conversation,
+  expect,
+  newThread,
+  openHome,
+  send,
+  startThread,
+  tally,
+  test,
+  threadState,
+  liveLine,
+  stepsSoFar,
+  closePanel,
+  panelShows,
+  stepsIn,
+  stepCalled,
+  contentOf,
+  openStep,
+} from './harness';
+import { commandRow, commandsHead, commandsSection, openOutput, script } from './activity-helpers';
 import { stopThreads } from './settings-helpers';
 
 const COUNT = 'for i in 1 2 3 4 5 6; do echo line$i; sleep 1; done';
@@ -22,30 +41,35 @@ test('a command runs as the live line, which opens its output, then shows as a f
 
   const conv = conversation(page);
   // The turn's one live line names the command; it opens the steps so far, the running one with its newest lines.
-  const live = conv.locator('[data-live-line]');
-  await expect(live).toHaveAccessibleName(/^Running .*the steps so far$/);
+  const live = stepsSoFar(page);
+  await expect(live).toHaveAccessibleName(/^Running for i in /);
   await expect(live).toContainText(COUNT);
+  await expect(live).toHaveAttribute('aria-expanded', 'false');
   await live.click();
   await expect(live).toHaveAttribute('aria-expanded', 'true');
   // The newest output arrives while the command still runs.
-  await expect(conv.getByRole('group', { name: 'Live output, last lines' })).toContainText('line2');
+  await expect(stepCalled(page, /^Running/)).toContainText(COUNT);
+  await expect(liveLine(page).locator('.nd-talk-below')).toContainText(/line[2-6]/);
   await expect(live).toBeVisible();
-  await expect(conv.getByRole('button', { name: `bash ${COUNT} , running` })).toHaveCount(0);
+  // They stand over the message field, and not a second time in the conversation.
+  await expect(liveLine(page).getByRole('list', { name: 'Steps' })).toBeVisible();
+  await expect(conv.locator('.nd-talk-step')).toHaveCount(0);
 
   await expect(conv.getByText('Counted and failed.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
-  await expect(conv.getByRole('button', { name: /, running$/ })).toHaveCount(0);
-  // The command that exited 3 counts as failed, as its step reads. The details the live line opened stay open.
-  const details = conv.getByRole('button', { name: /this turn's details$/ });
-  if ((await details.getAttribute('aria-expanded')) !== 'true') await details.click({ position: { x: 4, y: 8 } });
-  const steps = conv.getByRole('list', { name: 'Steps' });
-  await expect(steps.getByRole('button', { name: `Ran ${COUNT} , ok` })).toBeVisible();
-  const failed = steps.getByRole('button', { name: /^Ran echo boom >&2; exit 3 , / });
-  await expect(failed).not.toHaveAccessibleName(/ , ok$/);
-  await failed.click();
-  await expect(steps).toContainText('boom');
-  await steps.getByRole('button', { name: `Ran ${COUNT} , ok` }).click();
-  await expect(steps).toContainText('line6');
+  await expect(stepCalled(page, /\bRunning\b/)).toHaveCount(0);
+  // The command that exited 3 counts as failed, as its step reads. The end line opens them.
+  const details = conv.locator('.nd-talk-open');
+  if ((await details.getAttribute('aria-expanded')) !== 'true') await details.click();
+  const counted = stepsIn(page).filter({ hasText: COUNT });
+  await expect(counted.locator('.nd-talk-result')).toHaveText(/^ok\b/);
+  const failed = stepCalled(page, /^Ran\s*echo boom >&2; exit 3/);
+  await expect(failed).toHaveAttribute('data-state', 'failed');
+  await expect(failed.locator('.nd-talk-result')).toHaveText(/^exit 3\b/);
+  await openStep(failed);
+  await expect(await contentOf(failed)).toContainText('boom');
+  await openStep(counted);
+  await expect(await contentOf(counted)).toContainText('line6');
 });
 
 test('the sidebar and the live line tell the model phase from a local tool, and go idle after the turn', async ({
@@ -70,24 +94,36 @@ test('the sidebar and the live line tell the model phase from a local tool, and 
     { latency: 3000, chunkSize: 100_000 },
   );
   await startThread(page, project, 'phase check');
-  const working = page.getByRole('navigation', { name: 'Threads' }).getByRole('button', { name: '1 working' });
-  const now = page.getByRole('dialog', { name: 'Working now' });
+  const working = tally(page, 'working');
+  // With a press on the count, the list has the Threads that work alone, and each row says what it does.
+  const now = page.getByRole('list', { name: 'Unsettled threads' });
   // The model at work: the live line says Thinking (with no step yet it opens nothing, so it is no button).
-  const live = conversation(page).locator('[data-live-line]');
+  const live = liveLine(page);
   await expect(live).toContainText('Thinking');
+  await expect(working).toHaveText('1 working');
   await working.click();
+  await expect(working).toHaveAttribute('aria-pressed', 'true');
+  await expect(now.getByRole('button')).toHaveCount(1);
   await expect(now).toContainText('Thinking');
 
-  // A thread that waits on the owner does not work: the count and its list go.
+  // A thread that waits on the owner does not work: the count goes, and the list has all Threads again.
   await expect(threadState(page, 'Needs permission')).toBeVisible();
   await expect(working).toHaveCount(0);
-  await expect(now).toHaveCount(0);
+  await expect(now).toContainText('Allow printf x > phase.txt');
   await page.getByRole('button', { name: 'Allow once' }).click();
 
   await expect(live).toContainText('Running');
   await expect(live).toContainText('printf x > phase.txt && sleep 3');
-  await working.click();
-  await expect(now).toContainText('Running a tool');
+  await expect(now).toContainText('Running printf x > phase.txt');
+  // The sidebar's foot has room for the whole version of a release, also a long one.
+  const cut = await page
+    .locator('footer [data-version]')
+    .filter({ visible: true })
+    .evaluate((version) => {
+      document.createTreeWalker(version, NodeFilter.SHOW_TEXT).nextNode()!.textContent = 'v0.24.40-beta.144';
+      return version.scrollWidth - version.clientWidth;
+    });
+  expect(cut).toBe(0);
 
   await expect(conversation(page).getByText('Phases done.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
@@ -95,7 +131,7 @@ test('the sidebar and the live line tell the model phase from a local tool, and 
   await expect(live).toHaveCount(0);
 });
 
-test("a background shell is a row of the work column's Commands, streams into the output panel, and stopping it leaves the Thread working", async ({
+test("a background shell is a row of the work column's Commands, streams into the tab Terminal, and stopping it leaves the Thread working", async ({
   page,
   project,
   model,
@@ -119,27 +155,24 @@ test("a background shell is a row of the work column's Commands, streams into th
   await send(page, 'start the ticker');
   await expect(conversation(page).getByText('Ticker started.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
-  // The turn ended and the shell runs on: Commands counts it, and its row opens its output.
+  // The turn ended and the shell runs on: Commands counts it, and its row opens with the way to its output.
   const commands = commandsSection(page);
-  await expect(commands.getByRole('button', { name: /^Commands 1 running ?\. Show the commands$/ })).toBeVisible();
-  const live = commands.getByRole('button', { name: /^Ticker .*background command, running\. Show its output$/ });
+  await expect(commandsHead(page, '1 running')).toBeVisible();
+  const live = commandRow(page, 'Ticker');
   await expect(live).toContainText(ticker);
-  await live.click();
-  const panel = page.getByRole('complementary', { name: 'Command output' });
+  await openOutput(page, 'Ticker');
+  const panel = panelShows(page, 'Terminal', /Ticker/);
   await expect(panel).toContainText('tick1');
   // New output keeps arriving without a click.
   await expect(panel).toContainText('tick20');
-  await page.getByRole('button', { name: 'Close command output' }).click();
+  await closePanel(page);
 
-  // Stop asks first, then the row leaves for the finished ones.
+  // Stop asks first; the row, which is open, stays in sight and says how it ended.
   await commands.getByRole('button', { name: 'Stop background command: Ticker' }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: 'Stop command' }).click();
   await expect(live).toHaveCount(0);
-  await expect(commands.getByRole('button', { name: /^Commands 1 ?\. Show the commands$/ })).toBeVisible();
-  await commands.getByRole('button', { name: /^1 (finished|stopped)$/ }).click();
-  await expect(
-    commands.getByRole('button', { name: /^Ticker .*background command, (stopped|failed)\. Show its output$/ }),
-  ).toBeVisible();
+  await expect(commandsHead(page, '1')).toBeVisible();
+  await expect(commandRow(page, 'Ticker', 'stopped|failed')).toBeVisible();
   // Stopped, nothing else is at work, and the line above the composer says how it ended.
   await expect(commands.getByRole('button', { name: /^Stop background command/ })).toHaveCount(0);
   await expect(page.getByText(/^Ticker stopped/).first()).toBeVisible();
@@ -172,7 +205,7 @@ test('the command an agent waits on is not a background command: Commands neithe
   await newThread(page, project);
   await pickMode(page, 'Allow all');
   await send(page, 'start the sleeper then wait');
-  await expect(conversation(page).getByRole('button', { name: /^Running sleep 12\b/ })).toBeVisible();
+  await expect(liveLine(page).getByRole('button', { name: /^Running sleep 12\b/ })).toBeVisible();
   // The provider lists both shells, the waited one marked `sync`: wait until the service says so.
   const id = new URL(page.url()).hash.replace('#task=', '');
   type Shells = { background_tasks?: { tasks: { command: string; sync?: boolean; status: string }[] } };
@@ -186,11 +219,9 @@ test('the command an agent waits on is not a background command: Commands neithe
     .toEqual(['sleep 12 sync', 'sleep 40']);
 
   const commands = commandsSection(page);
-  await expect(commands.getByRole('button', { name: /^Commands 1 running ?\. Show the commands$/ })).toBeVisible();
+  await expect(commandsHead(page, '1 running')).toBeVisible();
   await expect(commands.getByRole('button', { name: / background command, / })).toHaveCount(1);
-  await expect(
-    commands.getByRole('button', { name: /^Sleeper .*background command, running\. Show its output$/ }),
-  ).toBeVisible();
+  await commandRow(page, 'Sleeper').click();
   await expect(commands.getByRole('button', { name: /^Stop background command/ })).toHaveCount(1);
   await expect(conversation(page).getByText('Waited.')).toBeVisible();
 });

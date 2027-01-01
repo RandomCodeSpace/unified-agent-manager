@@ -1,78 +1,35 @@
-import { Suspense, useMemo, useState, type RefObject } from 'react';
+import { Fragment, useMemo, type ReactNode, type RefObject } from 'react';
+import { Notice, Welcome } from '@nodaic/chat';
+import { Code, Link } from '@nodaic/ui';
 import { MessageSquareText, ShieldX } from 'lucide-react';
 import { useApi } from '../../ApiContext';
-import {
-  LIVE,
-  newRequestId,
-  readOnly,
-  type Interaction,
-  type Item,
-  type Project,
-  type SessionDetail,
-  type SessionSummary,
-  type Subagent,
-} from '../../api';
-import { cn } from '../../lib/cn';
-import { UNKNOWN_FAILURE_SENTENCE } from '../../lib/failure';
+import { LIVE, newRequestId, readOnly, type Item, type Project, type SessionDetail, type Subagent } from '../../api';
+import { UNKNOWN_FAILURE_SENTENCE } from '../../lib/failureWords';
 import { WAITING, waitingWhy } from '../../lib/tasks';
 import { rerunRequest } from '../../lib/transcript';
 import { isRealUserTurn } from '../../lib/turnState';
-import { type HistoryRequest } from '../../state';
 import type { Fill } from '../Composer';
 import { HandoffCard, InterruptedCard } from '../Handoff';
-import { HistoryAnchor } from '../HistoryAnchor';
-import { InteractionCard } from '../Interactions';
-import { HistoryStatus } from '../PreviousSessions';
+import { HistoryStatus } from '../HistoryStatus';
 import { QuoteBar } from '../QuoteBar';
-import { RewindHold, RewindPanel } from '../Rewind';
+import { RewindHold } from '../Rewind';
 import { Transcript } from '../Transcript';
-import { Contained } from '../VisualBoundary';
-import { interruptedText, Loading, Note, Spinner, TranscriptSkeleton } from '../common';
-import { LiveLine, LiveNowContext, liveNow, sameLiveNow, type LiveNow } from '../transcript/liveLine';
-import type { TurnEnding } from '../transcript/shared';
+import { PlainConversation, Told } from '../Undrawn';
+import { Contained, VisualBoundary } from '../VisualBoundary';
+import { interruptedText, Note, TranscriptSkeleton } from '../common';
+import { LivePlace, SaysLive, liveNow, useLiveDock, type LiveDock } from '../transcript/liveLine';
+import type { Fault } from '../../lib/undrawn';
+import type { TurnEnding } from '../../lib/transcript/turns';
 import { useTaskActions } from '../taskActions';
 import { Button } from '../ui/button';
-import { Collapse } from '../ui/collapse';
-import type { TaskPanels } from './TaskSidePanels';
-import { RailSlot } from './railSlot';
-import type { useBranchAndRewind } from './useBranchAndRewind';
-import type { useEditResend } from './useEditResend';
-import type { useRequestCards } from './useRequestCards';
+import type { ThreadPanelControl } from './useThreadPanel';
+import { useOwnMessagesRail } from './OwnMessagesRail';
+import type { useOwnQuestion } from './useOwnQuestion';
 import type { useStopCause } from './useStopCause';
 import type { TaskHistory } from './useTaskHistory';
 import { lazyAgain } from '../../lib/lazyAgain';
 
-const ForkPicker = lazyAgain(() => import('../Fork').then((m) => ({ default: m.ForkPicker })));
 const SubagentView = lazyAgain(() => import('../SubagentView').then((m) => ({ default: m.SubagentView })));
-/** Whether the last input was a key press, not a pointer: the conversation marks focus only when the keyboard brought it there. */
-let keyed = false;
-/** Whether that key press was Tab: only Tab's focus is revealed, as other keys' focus lands where its code chose. */
-let tabbed = false;
-if (typeof document !== 'undefined') {
-  const options = { capture: true, passive: true };
-  document.addEventListener(
-    'keydown',
-    (e) => {
-      keyed = true;
-      tabbed = e.key === 'Tab';
-    },
-    options,
-  );
-  document.addEventListener('pointerdown', () => (keyed = tabbed = false), options);
-}
-
-/**
- * Tab moves focus in DOM order, so the next control can sit in a row far outside the view: scroll the conversation the
- * least that shows it, clear of the foot's scroll padding. Only the conversation scrolls, as scrollIntoView would also
- * slide the app's clipped ancestors.
- */
-function reveal(view: HTMLElement, el: Element) {
-  const box = view.getBoundingClientRect();
-  const { top, bottom } = el.getBoundingClientRect();
-  const foot = Number.parseFloat(getComputedStyle(view).scrollPaddingBottom) || 0;
-  if (top < box.top) view.scrollTop += top - box.top;
-  else if (bottom > box.bottom - foot) view.scrollTop += Math.min(bottom - box.bottom + foot, top - box.top);
-}
 
 /**
  * Why the owner's messages cannot be edited now; '' when they can. Edit stays on every message of theirs and says
@@ -92,18 +49,15 @@ function editBlocked(
     return `Edit when ${session.subagents_running === 1 ? '1 subagent finishes' : `${session.subagents_running} subagents finish`}, or stop ${session.subagents_running === 1 ? 'it' : 'them'}.`;
   if (session.background_tasks_running) return 'Edit when the background work finishes, or stop it.';
   if (session.queued) return 'Edit when the waiting messages are sent, or clear them.';
-  if (session.budget?.reached) return 'The budget is reached. Raise or remove it in Tools → Usage to edit.';
+  if (session.budget?.reached) return 'The budget is reached. Raise or remove it in Context and usage to edit.';
   if (!session.open) return 'The conversation is closed. Send a message to open it, then edit.';
   return '';
 }
 
 /** An empty Thread's next step: the bar above names the Thread and its Project already. */
-export function NewTaskIntro() {
-  return (
-    <div className="flex flex-col items-center gap-1 py-10 text-center animate-rise">
-      <p className="text-title text-ink">What should the agent do?</p>
-    </div>
-  );
+function NewTaskIntro() {
+  // In the upper part of the page, where the menus of the message field do not cover it.
+  return <Welcome mark={false} title="What should the agent do?" className="mt-[14dvh] mb-auto" />;
 }
 
 interface TaskConversationProps {
@@ -113,9 +67,7 @@ interface TaskConversationProps {
   scrollerRef: RefObject<HTMLElement | null>;
   history: TaskHistory;
   historyLoading: boolean;
-  historyRequest: HistoryRequest | null;
   historyGeneration: number;
-  historyItemSeq: Record<string, number>;
   snapshotSeq: number;
   liveItems: Item[];
   rerunOf?: string;
@@ -128,46 +80,35 @@ interface TaskConversationProps {
   compacting: boolean;
   noGit: Project['no_git'];
   answering: boolean;
-  panels: TaskPanels;
-  branching: ReturnType<typeof useBranchAndRewind>;
-  editResend: ReturnType<typeof useEditResend>;
-  requests: ReturnType<typeof useRequestCards>;
+  control: ThreadPanelControl;
+  /** What the owner started on one of their messages: Rewind, Branch or Edit. */
+  question: ReturnType<typeof useOwnQuestion>;
   stopCause: ReturnType<typeof useStopCause>;
-  onSessionUpdate: (s: SessionSummary) => void;
-  onInteractionUpdate: (sessionId: string, i: Interaction) => void;
   /** Puts the start of a reply in the composer: why the owner denied the request that ended the turn, or a quote. */
   onExplain: (text: string, how?: Fill['how']) => void;
   /** The composer asks for a secret: no quote goes there. */
   secretAsked: boolean;
+  /** The conversation cannot be drawn, and shows its plain text: TaskDock says so. */
+  onFault: (fault: Fault | null) => void;
+  /** What stands below the conversation (TaskDock). */
+  dock: ReactNode;
+  /** Where the dock shows the live line. */
+  /** Where the live line goes: to the message field (LivePlace). */
+  liveDock: LiveDock;
 }
 
-/** The conversation with what lies over it: the rail of the owner's messages, a subagent's view, the bar at selected text. */
+/** The conversation, and the bar at selected text. */
 export function TaskConversation(props: Readonly<TaskConversationProps>) {
-  const { session, viewed, scrollerRef, history, historyLoading, answering, editResend, secretAsked, onExplain } =
-    props;
+  const { session, viewed, scrollerRef, answering, question, secretAsked, onExplain } = props;
   // Where text selected in a reply can go (QuoteBar): the message box, and the open conversation as a side question.
-  const canQuote = !viewed && session.stage !== 'archived' && !secretAsked;
+  const canQuote =
+    !viewed && session.stage !== 'archived' && !secretAsked && (!question.own || question.own.kind === 'edit');
   const canAskAside =
-    canQuote && !readOnly(session) && !!session.capabilities.aside && session.open && !answering && !editResend.editing;
+    canQuote && !readOnly(session) && !!session.capabilities.aside && session.open && !answering && !question.own;
   return (
     // 8px below the bar before the conversation clips, so scrolled content never runs into the header.
-    <div className="relative mt-2 flex min-h-0 flex-1 flex-col">
-      {viewed && (
-        <Suspense fallback={null}>
-          <SubagentView session={session} subagent={viewed} />
-        </Suspense>
-      )}
-      {!viewed && !historyLoading && (
-        <RailSlot
-          session={session}
-          items={history.visibleItems}
-          view={scrollerRef}
-          log={history.log}
-          atEnd={!history.jump}
-          onGo={history.jumpToMessage}
-        />
-      )}
-      <Conversation {...props} />
+    <div className="relative mt-2 flex min-h-0 flex-1 flex-col [@container_(height<20rem)]:mt-0">
+      <Messages {...props} />
       <QuoteBar
         view={scrollerRef}
         onQuote={canQuote ? (text) => onExplain(text, 'quote') : undefined}
@@ -177,26 +118,13 @@ export function TaskConversation(props: Readonly<TaskConversationProps>) {
   );
 }
 
-function Conversation({
+function Messages({
   session,
   viewed,
   scrollerRef,
-  history: {
-    log: logRef,
-    jump,
-    toward,
-    scrollHandlers,
-    seeking,
-    windowReset,
-    visibleStart,
-    visibleItems,
-    knownIds,
-    visibleInteractions,
-  },
+  history,
   historyLoading,
-  historyRequest,
   historyGeneration,
-  historyItemSeq,
   snapshotSeq,
   liveItems,
   rerunOf,
@@ -209,19 +137,17 @@ function Conversation({
   compacting,
   noGit,
   answering,
-  panels: { onConversationPointerDown, onConversationClick, openTurnChanges, openChanges },
-  branching: { fork, chooseFork, closeFork, rewindAt, chooseRewind, closeRewind },
-  editResend: { chooseEdit, editError },
-  requests: { cards, carded, removeCard },
+  control: { openTurnChanges, openChanges },
+  question,
   stopCause: { cutCall, why, failureDetail, transcriptItems },
-  onSessionUpdate,
-  onInteractionUpdate,
   onExplain,
+  onFault,
+  dock,
+  liveDock,
 }: Readonly<TaskConversationProps>) {
   const api = useApi();
+  const rail = useOwnMessagesRail(session, history.jumpToMessage);
   const actions = useTaskActions();
-  const newer = historyRequest?.direction === 'newer' ? historyRequest : null;
-  const older = newer ? null : historyRequest;
   const loadCall = (itemId: string) => api.itemBody(session.id, itemId, '').then((body) => body.item);
   // A compaction between two turns is no turn's step: its own live line closes the conversation.
   const last = session.turn_timings?.at(-1);
@@ -237,8 +163,13 @@ function Conversation({
   // Subagents that outlive the turn run on without one: their live line closes the conversation until the last one ends.
   const agentsAlone =
     !LIVE.includes(session.state) && session.subagents.some((s) => s.status === 'running') && !session.history_after;
-  const alone = compactingAlone || settingUp || agentsAlone;
-  const step = useLiveStep(running || alone ? liveNow(session, compacting) : null);
+  // While the reader is in older pages, the running turn is not among them: its live line still says what it does.
+  const olderShown = working && !turnOver && !!session.history_after;
+  const alone = compactingAlone || settingUp || agentsAlone || olderShown;
+  const step = running || alone ? liveNow(session, compacting) : null;
+  // Under a subagent's view the live line of the message field is the subagent's.
+  const covered = useLiveDock();
+  const place = viewed ? covered : liveDock;
   // A failure or a restart is said once: on the last turn's end line, with its cause and what to do, the provider's
   // own words in that turn's details. A cut call keeps its card, which says it and offers to run it again.
   const failed = session.state === 'failed';
@@ -261,7 +192,6 @@ function Conversation({
             sentence,
             retry: waits ? undefined : retry,
             detail: failureDetail || undefined,
-            alert: !retry,
           }
         : interrupted
           ? { word: 'Interrupted', sentence }
@@ -269,277 +199,153 @@ function Conversation({
     [failed, interrupted, sentence, failureDetail, retry, waits],
   );
 
+  const canRewind =
+    session.capabilities.rewind && session.open && !readOnly(session) && !session.rewind && active && connected;
+  const isQuiet =
+    !live && !session.pending && !session.queued && !session.subagents_running && !session.background_tasks_running;
+  const isStart = !session.history_before;
+  const start = parts(
+    historyLoading && <TranscriptSkeleton label="Loading recorded history…" />,
+    !historyLoading && (session.history === 'loading' || session.history === 'unavailable') && (
+      <HistoryStatus key={`${session.history}:${session.history_reason}`} session={session} />
+    ),
+    // Only at the true start of what the service holds; above it, the conversation still loads more.
+    isStart && session.routine_id && <Note>Started by a routine.</Note>,
+    isStart && session.rerun_of && (
+      <Note>
+        Runs again the last message of{' '}
+        {rerunOf ? <Link onClick={() => actions.select(session.rerun_of!)}>{rerunOf}</Link> : 'another thread'}, to
+        compare.
+      </Note>
+    ),
+    isStart && session.fork_of && (
+      <Note>
+        Branched from{' '}
+        {forkSourceLive ? (
+          <Link onClick={() => actions.select(session.fork_of!)}>the source thread</Link>
+        ) : (
+          'the source thread'
+        )}
+        . Both threads use the same project and current files.
+      </Note>
+    ),
+    isStart && session.history_truncated && (
+      <Note>Earlier history was truncated; only the most recent part is shown.</Note>
+    ),
+    session.items.length === 0 && session.state === 'idle' && !readOnly(session) && !historyLoading && <NewTaskIntro />,
+  );
+  const runAgain =
+    !readOnly(session) && !viewed && cutCall
+      ? async () => api.prompt(session.id, await rerunRequest(cutCall, loadCall), newRequestId(), 'send')
+      : undefined;
+  const end = parts(
+    session.rewind && <RewindHold session={session} />,
+    question.error && (
+      <Note tone="error" role="alert">
+        {question.error}
+      </Note>
+    ),
+    session.denied && session.state === 'completed' && !session.history_after && !viewed && (
+      <DeniedLine denied={session.denied} onExplain={onExplain} />
+    ),
+    cutCall && !session.history_after && (
+      <InterruptedCard
+        lead={interruptedText(session)}
+        call={cutCall}
+        onRunAgain={runAgain}
+        onAskAgain={runAgain}
+        blocked={session.budget?.reached ? 'The budget is reached; raise it in Context and usage to run it again.' : ''}
+      />
+    ),
+    session.handoff && !live && !session.history_after && (
+      <HandoffCard
+        session={session}
+        items={liveItems}
+        onContinue={actions.continueFrom ? (text) => actions.continueFrom?.(session.project_id, text) : undefined}
+      />
+    ),
+  );
+
   return (
-    /* Its scroll padding clears the dock's 40px overlap, so a row focused near the foot scrolls out from under the composer's fade. Its opaque canvas lets Chrome composite the scroll at 1x (LCD text) instead of repainting every frame. */
-    /* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- A labelled scroll region must accept keyboard scrolling, including paging at its upper edge. */
-    <section
-      aria-label="Conversation"
-      inert={!!viewed}
-      /* A click then PageUp or Home makes Chrome match :focus-visible, so the mark follows how focus arrived: a 1px inset line, only from the keyboard. */
-      className="min-h-0 flex-1 scroll-pb-12 bg-canvas overflow-x-hidden overflow-y-auto overscroll-contain will-change-scroll [contain:size_layout_style] focus-visible:not-data-keyed:outline-none data-keyed:outline-1 data-keyed:-outline-offset-1 data-keyed:outline-faint dark:data-keyed:outline-hairline-strong"
-      ref={scrollerRef}
-      // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- A labelled scroll region must accept keyboard scrolling.
-      tabIndex={0}
-      onPointerDownCapture={(e) => {
-        toward(null);
-        onConversationPointerDown(e);
-      }}
-      onClickCapture={onConversationClick}
-      onFocus={(e) => {
-        e.currentTarget.toggleAttribute('data-keyed', keyed && e.target === e.currentTarget);
-        // Tab only: a click focuses what is already in view.
-        if (tabbed && e.target !== e.currentTarget) reveal(e.currentTarget, e.target);
-      }}
-      onBlur={(e) => e.target === e.currentTarget && e.currentTarget.removeAttribute('data-keyed')}
-      {...scrollHandlers}
-    >
-      {/* The foot's extra padding is the dock's overlap plus a gap, so the last row can still scroll clear of the composer. */}
-      {seeking && (
-        <div className="sticky top-0 h-0 px-3 sm:px-4 md:px-6">
-          <Loading label="Loading earlier messages…" className="pt-4" />
-        </div>
-      )}
-      {historyLoading && <TranscriptSkeleton label="Loading recorded history…" />}
-      <div
-        ref={logRef}
-        className={cn(
-          'transcript @container flex w-full flex-col gap-4 px-3 pt-4 pb-16 sm:px-4 md:px-6',
-          seeking && 'invisible',
+    <LivePlace value={place}>
+      <SaysLive now={step} />
+      <VisualBoundary
+        resetKey={session.id}
+        fallback={(fault) => (
+          <>
+            <Told fault={fault} onFault={onFault} />
+            <PlainConversation items={transcriptItems} />
+            {dock}
+          </>
         )}
-        role="log"
-        aria-live="off"
-        aria-busy={historyLoading || undefined}
       >
-        {!historyLoading && <HistoryStatus key={`${session.history}:${session.history_reason}`} session={session} />}
-        {/* Only at the true start of what the service holds; above it, scrolling still loads more. */}
-        {session.routine_id && visibleStart === 0 && !session.history_before && <Note>Started by a routine.</Note>}
-        {session.rerun_of && visibleStart === 0 && !session.history_before && (
-          <Note>
-            Runs again the last message of{' '}
-            {rerunOf ? (
-              <button
-                type="button"
-                className="underline decoration-hairline-strong underline-offset-2 hover:text-ink"
-                onClick={() => actions.select(session.rerun_of!)}
-              >
-                {rerunOf}
-              </button>
-            ) : (
-              'another thread'
-            )}
-            , to compare.
-          </Note>
-        )}
-        {session.fork_of && visibleStart === 0 && !session.history_before && (
-          <Note>
-            Branched from{' '}
-            {forkSourceLive ? (
-              <button
-                type="button"
-                className="underline decoration-hairline-strong underline-offset-2 hover:text-ink"
-                onClick={() => actions.select(session.fork_of!)}
-              >
-                the source thread
-              </button>
-            ) : (
-              'the source thread'
-            )}
-            . Both threads use the same project and current files.
-          </Note>
-        )}
-        {session.history_truncated && visibleStart === 0 && !session.history_before && (
-          <Note>Earlier history was truncated; only the most recent part is shown.</Note>
-        )}
-        {(visibleStart > 0 || session.history_before) && (
-          <output className="flex items-center gap-2 text-caption text-muted">
-            {older?.error ??
-              (older?.loading ? (
-                <>
-                  <Spinner />
-                  Loading earlier messages…
-                </>
-              ) : (
-                'Scroll up for earlier messages'
-              ))}
-          </output>
-        )}
-        {session.items.length === 0 && session.state === 'idle' && !readOnly(session) && !historyLoading && (
-          <NewTaskIntro />
-        )}
-        <HistoryAnchor
+        <Transcript
+          control={history.conversation}
           scroller={scrollerRef}
-          firstItem={visibleItems[0]?.id ?? ''}
-          lastItem={visibleItems.at(-1)?.id}
-          itemIds={session.representation === 'compact-v1' ? visibleItems.map((item) => item.id) : undefined}
-          knownIds={knownIds}
-          resetKey={`${session.epoch}:${historyGeneration}:${windowReset}`}
-          className="flex flex-col gap-3.5"
-        >
-          <Contained what="This conversation" of={session.id}>
-            <LiveNowContext value={step}>
-              <Transcript
-                sessionId={session.id}
-                planVersion={session.plan_version}
-                planPath={session.plan_path}
-                planAvailable={session.open}
-                items={transcriptItems}
-                identityItems={session.history_index}
-                liveItems={liveItems}
-                historyItemSeq={historyItemSeq}
-                turnTimings={session.turn_timings}
-                steeredPeers={session.steered_peers}
-                childThreads={session.child_threads}
-                forkWakes={session.fork_wakes}
-                interactions={visibleInteractions}
-                subagents={session.subagents}
-                liveCard={!session.history_after}
-                atEnd={!jump}
-                live={live && !session.history_after}
-                working={running}
-                connected={connected}
-                provider={session.provider}
-                workdir={session.workdir}
-                ending={ending}
-                onOpenChanges={openTurnChanges}
-                onOpenThreadChanges={noGit ? undefined : openChanges}
-                readersActive={active && connected}
-                readerGeneration={`${session.epoch}:${snapshotSeq}:${historyGeneration}`}
-                changedLine={!noGit}
-                onBranch={
-                  session.capabilities.fork &&
-                  active &&
-                  connected &&
-                  !live &&
-                  !session.pending &&
-                  !session.queued &&
-                  !session.subagents_running &&
-                  !session.background_tasks_running
-                    ? chooseFork
-                    : undefined
-                }
-                onRewind={
-                  session.capabilities.rewind &&
-                  session.open &&
-                  !readOnly(session) &&
-                  !session.rewind &&
-                  active &&
-                  connected &&
-                  !live &&
-                  !session.pending &&
-                  !session.queued &&
-                  !session.subagents_running &&
-                  !session.background_tasks_running
-                    ? chooseRewind
-                    : undefined
-                }
-                onEdit={chooseEdit}
-                editBlocked={editBlocked(session, {
-                  live,
-                  answering,
-                  connected: active && connected,
-                })}
-              />
-            </LiveNowContext>
-          </Contained>
-        </HistoryAnchor>
-        {alone && (
-          <LiveNowContext value={step}>
-            <LiveLine open={false} />
-          </LiveNowContext>
-        )}
-        {rewindAt && active && connected && (
-          <RewindPanel
-            session={session}
-            userItemId={rewindAt.userItemId}
-            anchor={rewindAt.anchor}
-            onClose={closeRewind}
-          />
-        )}
-        {session.rewind && <RewindHold session={session} />}
-        {editError && (
-          <Note tone="error" role="alert">
-            {editError}
-          </Note>
-        )}
-        {fork && active && connected && (
-          <Suspense fallback={null}>
-            <ForkPicker
-              session={session}
-              userItemId={fork.userItemId}
-              anchor={fork.anchor}
-              onClose={closeFork}
-              onForked={(result) => {
-                closeFork();
-                onSessionUpdate(result);
-                actions.select(result.id);
-              }}
-            />
-          </Suspense>
-        )}
-        {session.history_after && (
-          <output className="flex items-center gap-2 text-caption text-muted">
-            {newer?.error ??
-              (newer?.loading ? (
-                <>
-                  <Spinner />
-                  Loading newer messages…
-                </>
-              ) : (
-                'Scroll down for newer messages'
-              ))}
-          </output>
-        )}
-        {cards.map((i) => {
-          const active = session.interactions.some((x) => x.id === i.id && carded(x));
-          return (
-            <Collapse key={i.id} open={active} className="-mt-4" inner="pt-4" onClosed={() => removeCard(i.id)}>
-              <InteractionCard
-                active={active}
-                session={session}
-                interaction={i}
-                onUpdate={(next) => onInteractionUpdate(session.id, next)}
-              />
-            </Collapse>
-          );
-        })}
-        {session.denied && session.state === 'completed' && !session.history_after && !viewed && (
-          <DeniedLine denied={session.denied} onExplain={onExplain} />
-        )}
-        {cutCall && !session.history_after && (
-          <InterruptedCard
-            lead={interruptedText(session)}
-            call={cutCall}
-            onRunAgain={
-              !readOnly(session) && !viewed
-                ? async () => api.prompt(session.id, await rerunRequest(cutCall, loadCall), newRequestId(), 'send')
-                : undefined
-            }
-            onAskAgain={
-              !readOnly(session) && !viewed
-                ? async () => api.prompt(session.id, await rerunRequest(cutCall, loadCall), newRequestId(), 'send')
-                : undefined
-            }
-            blocked={session.budget?.reached ? 'The budget is reached; raise it in Tools → Usage to run it again.' : ''}
-          />
-        )}
-        {session.handoff && !live && !session.history_after && (
-          <HandoffCard
-            session={session}
-            items={liveItems}
-            onContinue={actions.continueFrom ? (text) => actions.continueFrom?.(session.project_id, text) : undefined}
-          />
-        )}
-      </div>
-    </section>
+          label="Conversation"
+          memory={session.id}
+          sessionId={session.id}
+          planVersion={session.plan_version}
+          planPath={session.plan_path}
+          planAvailable={session.open}
+          items={transcriptItems}
+          identityItems={session.history_index}
+          liveItems={liveItems}
+          turnTimings={session.turn_timings}
+          steeredPeers={session.steered_peers}
+          childThreads={session.child_threads}
+          forkWakes={session.fork_wakes}
+          interactions={history.visibleInteractions}
+          subagents={session.subagents}
+          liveCard={!session.history_after}
+          live={live && !session.history_after}
+          working={running}
+          connected={connected}
+          workdir={session.workdir}
+          ending={ending}
+          onOpenChanges={openTurnChanges}
+          onOpenThreadChanges={noGit ? undefined : openChanges}
+          readersActive={active && connected}
+          readerGeneration={`${session.epoch}:${snapshotSeq}:${historyGeneration}`}
+          changedLine={!noGit}
+          onBranch={session.capabilities.fork && active && connected && isQuiet ? question.branch : undefined}
+          onRewind={canRewind && isQuiet ? question.rewind : undefined}
+          onEdit={question.edit}
+          cut={question.cut}
+          editBlocked={editBlocked(session, { live, answering, connected: active && connected })}
+          older={history.older}
+          newer={history.newer}
+          start={start}
+          end={end}
+          dock={dock}
+          over={
+            // No boundary of its own: it would cover the thread with nothing until the code of the view is here.
+            viewed && (
+              <LivePlace value={liveDock}>
+                <Contained what="This subagent" of={viewed.id}>
+                  <SubagentView session={session} subagent={viewed} />
+                </Contained>
+              </LivePlace>
+            )
+          }
+          onAtEndChange={history.onAtEndChange}
+          onLatest={history.scrollToBottom}
+          rail={historyLoading ? undefined : rail}
+          seeking={history.seeking ? 'Loading earlier messages…' : undefined}
+        />
+      </VisualBoundary>
+    </LivePlace>
   );
 }
 
-/** The live step, the same object while a frame changes nothing it shows, so the line alone draws again. */
-function useLiveStep(next: LiveNow | null): LiveNow | null {
-  const [held, setHeld] = useState(next);
-  if (sameLiveNow(held, next)) return held;
-  setHeld(next);
-  return next;
+/** The parts before or after the messages, below one another; undefined when there is none. */
+function parts(...all: ReactNode[]): ReactNode {
+  const there = all.filter(Boolean);
+  return there.length ? (
+    <div className="flex flex-col gap-4">
+      {all.map((part, i) => (part ? <Fragment key={i}>{part}</Fragment> : null))}
+    </div>
+  ) : undefined;
 }
 
 /**
@@ -549,21 +355,22 @@ function useLiveStep(next: LiveNow | null): LiveNow | null {
 function DeniedLine({ denied, onExplain }: Readonly<{ denied: string; onExplain?: (text: string) => void }>) {
   const fence = denied.includes('`') ? '``' : '`';
   return (
-    <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-ui text-body">
-      <ShieldX aria-hidden="true" className="size-4 shrink-0 text-faint" />
-      <span className="shrink-0">Stopped: you denied</span>
-      <code
-        title={denied}
-        className="min-w-0 max-w-full truncate rounded-sm bg-tint-well px-1.5 font-mono text-code-sm"
-      >
-        {denied}
-      </code>
-      {onExplain && (
-        <Button size="sm" variant="secondary" onClick={() => onExplain(`I denied ${fence}${denied}${fence} because `)}>
-          <MessageSquareText aria-hidden="true" />
-          Tell the agent why
-        </Button>
-      )}
-    </div>
+    <Notice
+      icon={<ShieldX aria-hidden="true" />}
+      actions={
+        onExplain && (
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={() => onExplain(`I denied ${fence}${denied}${fence} because `)}
+          >
+            <MessageSquareText aria-hidden="true" />
+            Tell the agent why
+          </Button>
+        )
+      }
+    >
+      Stopped: you denied <Code>{denied}</Code>
+    </Notice>
   );
 }

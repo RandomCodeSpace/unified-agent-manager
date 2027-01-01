@@ -62,7 +62,7 @@ test('an attachment alone steers a running turn', async ({ page, project, model,
   );
   model.reply('steer.txt body', 'Steered by steer.txt.');
   await startThread(page, project, 'hold for a steer');
-  const allow = conversation(page).getByRole('button', { name: 'Allow once' });
+  const allow = page.getByRole('button', { name: 'Allow once' });
   await expect(allow).toBeVisible();
 
   await attach(page, 'steer.txt');
@@ -87,7 +87,7 @@ test('an attachment alone queued with After this turn runs its own turn after a 
   );
   model.reply('queued.txt body', 'Read queued.txt.');
   await startThread(page, project, 'hold for the queue');
-  const allow = conversation(page).getByRole('button', { name: 'Allow once' });
+  const allow = page.getByRole('button', { name: 'Allow once' });
   await expect(allow).toBeVisible();
 
   await attach(page, 'queued.txt');

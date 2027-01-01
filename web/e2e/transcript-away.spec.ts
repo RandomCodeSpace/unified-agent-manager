@@ -14,6 +14,7 @@ import {
   rowName,
 } from './harness';
 import { line, lines, offsetOf, settledScrollTop, threadId, topItem, yolo } from './transcript-helpers';
+import { closeSettings, settingsPages } from './settings-helpers';
 
 test('a Thread that worked while you were away says what happened, and Jump to where you stopped shows the first new message', async ({
   page,
@@ -115,9 +116,9 @@ test('Settings and Routines over a Thread give it back at its scroll position wi
   await expect(threadState(page, 'Finished')).toBeVisible();
 
   // Open the turn's steps and one call in them, then scroll to the middle.
-  const counts = conv.getByRole('button', { name: /this turn's details$/ }).first();
+  const counts = conv.locator('.nd-talk-open').first();
   await toggleDetails(counts);
-  const call = conv.getByRole('button', { name: 'Ran seq 1 3 , ok' });
+  const call = conv.getByRole('button', { name: /^Ran seq 1 3/ });
   await call.click();
   await expect(call).toHaveAttribute('aria-expanded', 'true');
   // The reader's place: the paragraph at the top of the view and its offset.
@@ -138,17 +139,17 @@ test('Settings and Routines over a Thread give it back at its scroll position wi
     expect(Math.abs(offset! - place.offset)).toBeLessThanOrEqual(2);
     await expect(counts).toHaveAttribute('aria-expanded', 'true');
     await expect(call).toHaveAttribute('aria-expanded', 'true');
-    await expect(conv.getByText('$ seq 1 3')).toBeAttached();
+    await expect(conv.getByRole('group', { name: 'command', exact: true }).getByRole('code')).toHaveText('seq 1 3');
   };
 
   const sidebar = page.getByRole('navigation', { name: 'Threads' });
   await sidebar.getByRole('button', { name: 'Settings', exact: true }).click();
-  await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible();
+  await expect(settingsPages(page)).toBeVisible();
   await expect(conv).toBeHidden();
-  await page.getByRole('button', { name: 'Close settings' }).click();
+  await closeSettings(page);
   await backAsLeft();
 
-  await openRoutines(page);
+  await openRoutines(page, project);
   await expect(page.getByRole('button', { name: 'New routine', exact: true })).toBeVisible();
   await expect(conv).toBeHidden();
   await page.keyboard.press('Escape');
@@ -157,7 +158,7 @@ test('Settings and Routines over a Thread give it back at its scroll position wi
   // A turn that ends while Routines covers the Thread is not news when it comes back.
   await send(page, 'say more');
   await expect(threadState(page, 'Working')).toBeVisible();
-  await openRoutines(page);
+  await openRoutines(page, project);
   await expect(conv).toBeHidden();
   await expect(
     page

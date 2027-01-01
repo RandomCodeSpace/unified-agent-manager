@@ -15,9 +15,12 @@ import {
   threadState,
   toggleDetails,
   turnDetails,
+  liveLine,
+  freshPointer,
+  request,
 } from './harness';
-import { agentRow, pickMode, script, subagentAsked } from './activity-helpers';
-import { sendBy } from './composer-helpers';
+import { agentRow, script, subagentAsked } from './activity-helpers';
+import { sendBy, pickMode } from './composer-helpers';
 import { ownService } from './shell-helpers';
 
 test('a restart mid-turn: a started call offers Run again, which sends and shows as the card run again; a call waiting on permission reads Not run and Ask again asks once', async ({
@@ -73,14 +76,14 @@ test('a restart mid-turn: a started call offers Run again, which sends and shows
     await newThread(page, own.project);
     await send(page, 'now wait on permission');
     const conv = conversation(page);
-    await expect(conv.getByRole('group', { name: 'Run shell command' })).toBeVisible();
+    await expect(request(page, 'Run a shell command')).toBeVisible();
     const waitingUrl = page.url();
 
     await newThread(page, own.project);
     await pickMode(page, 'Allow all');
     await send(page, 'run the sleeper');
     // The turn's live line names the running command.
-    await expect(conv.getByRole('button', { name: /^Running sleep 120\b/ })).toBeVisible();
+    await expect(liveLine(page).getByRole('button', { name: /^Running sleep 120\b/ })).toBeVisible();
 
     await own.restart();
     await expect(threadState(page, 'Interrupted')).toBeVisible({ timeout: 30_000 });
@@ -88,8 +91,8 @@ test('a restart mid-turn: a started call offers Run again, which sends and shows
     const cut = conv.getByRole('region', { name: 'Interrupted', exact: true });
     await expect(cut).toContainText('This call had started and did not finish:');
     await expect(cut.getByRole('code')).toHaveText('sleep 120');
-    await expect(cut.getByRole('button', { name: 'Ask again' })).toHaveCount(0);
-    await cut.getByRole('button', { name: 'Run again' }).click();
+    await expect(cut.getByRole('button', { name: 'Ask again', exact: true })).toHaveCount(0);
+    await cut.getByRole('button', { name: 'Run again', exact: true }).click();
     // Sent at once: the request shows as the card run again, never as a message bubble, and the composer stays empty.
     await expect(conv.getByText('Slept again.')).toBeVisible();
     const ran = conv.getByRole('region', { name: 'Interrupted, ran again' });
@@ -108,11 +111,13 @@ test('a restart mid-turn: a started call offers Run again, which sends and shows
     await expect(threadState(page, 'Interrupted')).toBeVisible();
     await expect(cut).toContainText('Not run: it was waiting for your permission.');
     await expect(cut.getByRole('code')).toHaveText('printf asked > asked.txt');
-    await expect(cut.getByRole('button', { name: 'Run again' })).toHaveCount(0);
+    await expect(cut.getByRole('button', { name: 'Run again', exact: true })).toHaveCount(0);
     expect(fs.existsSync(path.join(workdir, 'asked.txt'))).toBe(false);
-    await cut.getByRole('button', { name: 'Ask again' }).click();
+    // It stands where Run again was pressed in the other Thread.
+    await freshPointer(page);
+    await cut.getByRole('button', { name: 'Ask again', exact: true }).click();
     // The request is sent at once, and the permission prompt comes back as usual.
-    const card = conv.getByRole('group', { name: 'Run shell command' });
+    const card = request(page, 'Run a shell command');
     await expect(card).toContainText('printf asked > asked.txt');
     expect(fs.existsSync(path.join(workdir, 'asked.txt'))).toBe(false);
     await card.getByRole('button', { name: 'Allow once' }).click();
@@ -363,7 +368,7 @@ test('two messages given with Send now and a crash before the agent has them: bo
     await openHome(page);
     await newThread(page, own.project);
     await send(page, 'hold the turn');
-    await expect(conv.getByRole('group', { name: 'Write file' })).toBeVisible();
+    await expect(request(page, 'Write a file')).toBeVisible();
     for (const text of ['what waits behind', 'the first given', 'the second given']) {
       await page.getByRole('textbox', { name: 'Message' }).fill(text);
       await sendBy(page, 'After this turn');
@@ -373,7 +378,7 @@ test('two messages given with Send now and a crash before the agent has them: bo
     await page.getByRole('button', { name: 'Send now: the second given' }).click();
     await expect(page.getByRole('button', { name: '1 waiting' })).toBeVisible();
     await page.keyboard.press('Escape');
-    await expect(conv.getByText('You (accepted, not delivered yet):')).toHaveCount(2);
+    await expect(conv.getByText('Accepted: sent to the agent, delivery not confirmed yet')).toHaveCount(2);
     // Both are saved as messages that the agent may not have.
     const saved = () => JSON.stringify(savedThreads(path.join(own.root, 'config')));
     await expect.poll(() => /"unchecked": ?true/.test(saved())).toBe(true);

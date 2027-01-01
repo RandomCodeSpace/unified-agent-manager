@@ -215,9 +215,6 @@ type Settings struct {
 	SendDefault string `json:"send_default"`
 	// DefaultProjectDir is the initial folder for browsing on this instance; empty uses home.
 	DefaultProjectDir string `json:"default_project_dir,omitempty"`
-	// Terminal lets anyone signed in open a shell, as the service user, at a
-	// Project's directory (terminal.go). Off by default.
-	Terminal bool `json:"terminal"`
 	// HiddenModels lists, by provider, the model IDs the browser does not
 	// offer, sorted; omitted when none is hidden. IDs the provider no longer
 	// lists are kept. The agents may not use them either; the service never
@@ -310,12 +307,14 @@ type Settings struct {
 
 // GitLabHostSetting is one GitLab host in Settings. No token value is ever
 // sent: TokenPresent says a personal access token is saved, TokenError why a
-// saved one cannot be used.
+// saved one cannot be used. ChangedAt is another time after each change of
+// the sign-in, so every page knows that what it read is of another one.
 type GitLabHostSetting struct {
-	Host         string `json:"host"`
-	AuthSource   string `json:"auth_source,omitempty"`
-	TokenPresent bool   `json:"token_present"`
-	TokenError   string `json:"token_error,omitempty"`
+	Host         string    `json:"host"`
+	AuthSource   string    `json:"auth_source,omitempty"`
+	TokenPresent bool      `json:"token_present"`
+	TokenError   string    `json:"token_error,omitempty"`
+	ChangedAt    time.Time `json:"changed_at,omitzero"`
 }
 
 // GitLabHostPatch is one GitLab host in a settings change. An empty Token
@@ -391,6 +390,9 @@ type Meta struct {
 	// Started is when the service started, so a page can tell a restart
 	// from a reconnect and read again what only a start changes.
 	Started time.Time `json:"started,omitzero"`
+	// UTCOffset is how far the service's clock is ahead of UTC now, in
+	// minutes: a page counts the first run of a routine with it.
+	UTCOffset int `json:"utc_offset"`
 }
 
 // SessionSummary is one web session (a Task) as listed.
@@ -412,6 +414,10 @@ type SessionSummary struct {
 	Pending       int       `json:"pending"`
 	CreatedAt     time.Time `json:"created_at"`
 	UpdatedAt     time.Time `json:"updated_at"`
+	// OwnerAt is when the owner last sent, answered, resumed or moved
+	// something here; a Thread that another one started has its creator's
+	// until then. The list of Threads is in this order.
+	OwnerAt time.Time `json:"owner_at,omitzero"`
 	// Capabilities come from the provider so the browser can hide controls
 	// the provider does not really support.
 	Capabilities agentapi.Capabilities `json:"capabilities"`
@@ -464,7 +470,7 @@ type SessionSummary struct {
 	// SubagentsRunning counts subagents that have not ended.
 	SubagentsRunning int `json:"subagents_running"`
 	// BackgroundTasksRunning counts the open conversation's background shell
-	// tasks that have not finished.
+	// tasks that have not finished, without the ones an agent waits on.
 	BackgroundTasksRunning int `json:"background_tasks_running"`
 	// Queued counts prompts waiting in the Task's queue.
 	Queued int `json:"queued"`
@@ -807,8 +813,11 @@ type DiffStat struct {
 type TurnTiming = store.TurnTiming
 
 type SessionDetail struct {
-	PlanVersion  uint64              `json:"plan_version,omitempty"`
-	PlanPath     string              `json:"plan_path,omitempty"`
+	PlanVersion uint64 `json:"plan_version,omitempty"`
+	PlanPath    string `json:"plan_path,omitempty"`
+	// FilesAt is when the files of the Thread last changed, as a files frame
+	// says it, or when this service started.
+	FilesAt      time.Time           `json:"files_at,omitzero"`
 	TurnTimings  []TurnTiming        `json:"turn_timings"`
 	SteeredPeers []store.SteeredPeer `json:"steered_peers,omitempty"`
 	// ChildThreads is one entry for each Thread this one started: its card.
@@ -993,6 +1002,10 @@ type ChangedFile struct {
 	// NoRevert marks a task-scope file RevertChange refuses: in no commit
 	// and not created by the Thread.
 	NoRevert bool `json:"no_revert,omitempty"`
+	// Undoable marks a file whose revert can be undone. The page asks before
+	// any other: what that revert takes away is too large to keep or no normal
+	// file, or the service is an older one that keeps nothing.
+	Undoable bool `json:"undoable,omitempty"`
 	// OnlyWhitespace marks a task- or turn-scope file that differs in white
 	// space alone, as git's --ignore-all-space has it.
 	OnlyWhitespace bool `json:"only_whitespace,omitempty"`

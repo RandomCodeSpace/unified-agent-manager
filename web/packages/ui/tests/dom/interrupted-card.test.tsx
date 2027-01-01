@@ -2,8 +2,9 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, test, vi } from 'vitest';
 import { InterruptedCard } from '../../src/components/Handoff';
-import { UserBubble } from '../../src/components/transcript/messages';
 import { rerunText } from '../../src/lib/transcript';
+import { about } from './about';
+import { Talk } from './talk';
 
 const waiting = { text: 'echo y > b.txt', waiting: true };
 const started = { text: 'sleep 60', waiting: false };
@@ -54,9 +55,9 @@ test("a started call's Run again sends once, is disabled at a reached budget, an
   const ask = vi.fn(() => Promise.resolve());
   const { rerender } = render(<InterruptedCard lead="Stopped." call={started} onRunAgain={run} onAskAgain={ask} />);
   // The label may be shortened; the tooltip holds what the card has.
-  expect(screen.getByTitle('sleep 60')).toBeTruthy();
+  expect(screen.getByText('sleep 60')).toBeTruthy();
   expect(screen.getByText(/This call had started and did not finish/)).toBeTruthy();
-  expect(screen.getByText('Sends a request to run it again.')).toBeTruthy();
+  expect(await about(user, 'Run again')).toBe('Sends a request to run it again.');
   expect(screen.queryByRole('button', { name: 'Ask again' })).toBeNull();
   const again = screen.getByRole('button', { name: 'Run again' });
   await user.click(again);
@@ -76,7 +77,9 @@ test("a started call's Run again sends once, is disabled at a reached budget, an
 test('the request Run again sent shows as the card run again, never as a bubble', () => {
   const call = { id: 'c1', name: 'ask_user', text: 'ask_user Which repository?', command: false, waiting: false };
   const item = { id: 'u9', kind: 'user' as const, time: '2026-12-11T10:42:00Z', text: rerunText(call, null) };
-  render(<UserBubble item={item} />);
+  render(
+    <Talk sessionId="s" workdir="/w" items={[item]} interactions={[]} subagents={[]} live={false} working={false} />,
+  );
   const ran = screen.getByRole('region', { name: 'Interrupted, ran again' });
   expect(ran.textContent).toMatch(/Ran again \d/);
   expect(ran.querySelector('code')?.textContent).toBe('ask_user Which repository?');

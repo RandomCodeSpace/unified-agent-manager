@@ -1,29 +1,30 @@
 // Layouts that must fit small and short windows, and hit areas that grow without changing what is drawn.
 import fs from 'node:fs';
-import type { Locator, Page } from '@playwright/test';
-import { delegate, subagentAsked } from './activity-helpers';
-import { attach, uploadsDone } from './composer-helpers';
+import type { Locator } from '@playwright/test';
+import { agentsPage, delegate, subagentAsked } from './activity-helpers';
+import { attach, uploadsDone, modelButton } from './composer-helpers';
 import {
   askArgs,
   conversation,
   expect,
-  opened,
+  filterProject,
   openHome,
-  openSearch,
+  openProjects,
   send,
   startThread,
   test,
+  threadList,
   toPhone,
 } from './harness';
-import { openSettings } from './settings-helpers';
+import { openSettings, settingsPage, settingsPages, usageButton } from './settings-helpers';
+import { bring } from './transcript-helpers';
 import { git, startWorktreeThread } from './workspace-helpers';
 
-/** In forced colours, which take a fill away, `cue` still has a ground: the text it lies over does not show through. */
-async function coversInForcedColours(page: Page, cue: Locator) {
-  await page.emulateMedia({ forcedColors: 'active' });
-  expect(await cue.evaluate((el) => getComputedStyle(el).backgroundColor)).toMatch(/^rgb\(/);
-  await page.emulateMedia({ forcedColors: 'none' });
-}
+const fits = (area: Locator) =>
+  area.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    return { left: r.left >= 0, right: r.right <= innerWidth, page: document.documentElement.scrollWidth };
+  });
 
 /** The pressable span of `target` through its centre, in px, on each axis: its box plus any hit area around it. */
 const hitSpan = (target: Locator) =>
@@ -40,104 +41,77 @@ const hitSpan = (target: Locator) =>
       let hi = c;
       while (c - lo < 60 && at(lo - 1)) lo--;
       while (hi - c < 60 && at(hi + 1)) hi++;
-      return hi - lo + 1;
+      return { start: lo, length: hi - lo + 1 };
     };
+    const horizontal = span((x) => on(x, cy), cx);
     return {
-      width: span((x) => on(x, cy), cx),
-      height: span((y) => on(cx, y), cy),
+      left: horizontal.start,
+      width: horizontal.length,
+      height: span((y) => on(cx, y), cy).length,
       box: { width: r.width, height: r.height },
     };
   });
 
-test('Settings pages have one frame, selects no wider than 320px, a rail fade while pages are below, and Motion on one line on a phone', async ({
+test('Settings pages have no frame, selects no wider than 320px, all pages in view beside them, and Motion on one line on a phone', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1366, height: 768 });
   await openSettings(page, 'New threads');
   const pane = page.getByRole('region', { name: 'New threads' });
-  const model = pane.getByRole('combobox').first();
-  await expect(model).toBeVisible();
-  // The dialog is the one raised surface: a section draws no card of its own.
-  const frame = await pane.evaluate((el) => {
-    const s = getComputedStyle(el);
-    return { border: s.borderTopWidth, background: s.backgroundColor };
-  });
-  expect(frame).toEqual({ border: '0px', background: 'rgba(0, 0, 0, 0)' });
+  await expect(pane.getByRole('combobox').first()).toBeVisible();
+  // The page is the raised surface: a group draws no card of its own.
+  const framed = (area: Locator) =>
+    area.evaluate((el) => {
+      const s = getComputedStyle(el);
+      return [s.borderLeftWidth, s.backgroundColor, s.boxShadow];
+    });
+  for (const group of await pane.getByRole('group').all())
+    expect(await framed(group)).toEqual(['0px', 'rgba(0, 0, 0, 0)', 'none']);
   for (const select of await pane.getByRole('combobox').all())
     expect((await select.boundingBox())!.width).toBeLessThanOrEqual(320);
-  // A select is as wide as its value: "Safe" is not set in a 320px box.
-  expect((await pane.getByRole('combobox', { name: 'Mode', exact: true }).boundingBox())!.width).toBeLessThan(200);
 
-  const nav = page.getByRole('navigation', { name: 'Settings sections' });
-  const fade = nav.locator(':scope > [aria-hidden="true"]').last();
-  // The rail says so while pages are below its foot, and not at its end.
-  await expect(fade.getByText('More below')).toBeVisible();
-  await coversInForcedColours(page, fade);
-  /** While the rail scrolls, the fade sits on its visible foot; at its end it sits under the last page, over nothing. */
-  const fadeFollows = async () => {
-    const overflows = await nav.evaluate((el) => el.scrollHeight > el.clientHeight + 1);
-    await nav.evaluate((el) => el.scrollTo({ top: 0 }));
-    const foot = await nav.evaluate((el) => el.getBoundingClientRect().bottom);
-    const box = (await fade.boundingBox())!;
-    if (overflows) expect(Math.abs(box.y + box.height - foot)).toBeLessThan(1);
-    await nav.evaluate((el) => el.scrollTo({ top: el.scrollHeight }));
-    const last = (await nav.getByRole('button').last().boundingBox())!;
-    expect(last.y + last.height).toBeLessThanOrEqual((await fade.boundingBox())!.y + 0.5);
-    await expect(fade.getByText('More below')).toHaveCount(0);
-    return overflows;
-  };
-  await fadeFollows();
+  // Every page of the list is in view, also in a low window.
+  const last = settingsPage(page, 'Appearance');
+  for (const size of [
+    { width: 1366, height: 768 },
+    { width: 1440, height: 900 },
+    { width: 1280, height: 600 },
+  ]) {
+    await page.setViewportSize(size);
+    await expect(settingsPage(page, 'Features')).toBeInViewport({ ratio: 1 });
+    await expect(last).toBeInViewport({ ratio: 1 });
+  }
 
-  // Projects & worktrees has no cards of its own either.
-  await openSettings(page, 'Projects & worktrees');
-  const folders = page.getByRole('region', { name: 'Folders' });
-  await expect(folders).toBeVisible();
-  expect(
-    await folders.evaluate((el) => [getComputedStyle(el).backgroundColor, getComputedStyle(el).boxShadow]),
-  ).toEqual(['rgba(0, 0, 0, 0)', 'none']);
-
-  // At 1440x900 every page of the rail fits.
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await expect.poll(() => nav.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(0);
-  await expect(fade.getByText('More below')).toHaveCount(0);
-
-  // A phone shows the rail as the list of pages.
+  // A phone shows the list first, and its end can be reached.
   await page.setViewportSize({ width: 375, height: 667 });
   await page.getByRole('button', { name: 'All settings' }).click();
-  await expect(nav).toBeVisible();
-  expect(await fadeFollows()).toBe(true);
+  await expect(settingsPages(page)).toBeVisible();
+  await last.scrollIntoViewIfNeeded();
+  await expect(last).toBeInViewport({ ratio: 1 });
 
-  // A phone names the page once, in the sheet's head, and a switch sits at the end of its label's line.
-  await nav.getByRole('button', { name: /^Conversation/ }).click();
+  // A phone names the page once, in its head, and a switch sits at the end of its row, in the middle.
+  await settingsPage(page, 'Conversation').click();
   const conversationPage = page.getByRole('region', { name: 'Conversation' });
-  await expect(conversationPage.getByRole('heading', { level: 2, name: 'Conversation' })).toBeHidden();
+  await expect(conversationPage.getByRole('heading', { name: 'Conversation' })).toHaveCount(1);
   const label = (await conversationPage.getByText('Suggest replies', { exact: true }).boundingBox())!;
-  const toggle = (await conversationPage.getByRole('switch', { name: 'Suggest replies' }).boundingBox())!;
-  expect(Math.abs(toggle.y + toggle.height / 2 - (label.y + label.height / 2))).toBeLessThan(8);
+  const switchOf = conversationPage.getByRole('switch', { name: 'Suggest replies' });
+  const toggle = (await switchOf.boundingBox())!;
+  const row = (await conversationPage
+    .locator('[data-setting]')
+    .filter({ has: page.getByRole('switch', { name: 'Suggest replies' }) })
+    .boundingBox())!;
+  expect(Math.abs(toggle.y + toggle.height / 2 - (row.y + row.height / 2))).toBeLessThan(8);
+  expect(toggle.x).toBeGreaterThan(label.x + label.width);
   await page.getByRole('button', { name: 'All settings' }).click();
 
-  await openSettings(page, 'Appearance & notifications');
+  await settingsPage(page, 'Appearance').click();
   const motion = page.getByRole('radiogroup', { name: 'Motion' });
-  const system = motion.getByRole('radio', { name: 'Match system' });
-  // The short word shows; the full one stays the radio's name.
-  const short = system.locator('[aria-hidden="true"]');
-  await expect(short).toBeVisible();
-  await expect(short).toHaveText('System');
-  const heights = await motion
-    .getByRole('radio')
-    .evaluateAll((els) => els.map((el) => el.getBoundingClientRect().height));
-  expect(new Set(heights).size).toBe(1);
-  await page.setViewportSize({ width: 1366, height: 768 });
-  await expect(short).toBeHidden();
-  await expect(system).toHaveText('Match system', { useInnerText: true });
+  await expect(motion).toBeInViewport({ ratio: 1 });
+  const tops = await motion.locator('label').evaluateAll((els) => els.map((el) => el.getBoundingClientRect().top));
+  expect(new Set(tops).size).toBe(1);
 });
 
-test('the icon-only Model picker keeps its width and the toolbar wraps instead', async ({
-  page,
-  project,
-  model,
-  workdir,
-}) => {
+test('the model button keeps its logo and its marks whole in a full row', async ({ page, project, model, workdir }) => {
   // A running turn with a queued draft and a long branch fills the row, as with the Changes panel open at 1366x768.
   git(workdir, 'checkout', '-q', '-b', 'feat/web-project-defaults-and-sidebar-revamp');
   const lines = Array.from({ length: 80 }, (_, i) => `long line ${i + 1}`).join('\n\n');
@@ -146,15 +120,15 @@ test('the icon-only Model picker keeps its width and the toolbar wraps instead',
   await expect(conversation(page).getByText('long line 1', { exact: true })).toBeVisible();
   await page.getByRole('textbox', { name: 'Message' }).fill('next');
 
-  const form = page.locator('form').filter({ has: page.getByRole('textbox', { name: 'Message' }) });
-  const picker = form.getByRole('button', { name: 'Model: Mock' });
-  // Across these widths the row reaches the model fold with too little room for the glyph.
+  const cut = (el: Element) => {
+    const logo = el.querySelector('.nd-marked')!.getBoundingClientRect();
+    const box = el.getBoundingClientRect();
+    return Math.max(box.left - logo.left, logo.right - box.right);
+  };
   for (let width = 600; width >= 560; width -= 4) {
     await page.setViewportSize({ width, height: 768 });
     // Polled: the toolbar refolds after a resize.
-    await expect
-      .poll(() => picker.evaluate((el) => `${el.clientWidth} of ${el.scrollWidth}`), { message: `at ${width}px` })
-      .toMatch(/^(\d+) of \1$/);
+    await expect.poll(() => modelButton(page).evaluate(cut), { message: `at ${width}px` }).toBeLessThanOrEqual(0);
   }
 });
 
@@ -180,10 +154,21 @@ test("the composer's branch takes the room the row leaves, and gives way before 
   await page.setViewportSize({ width: 1000, height: 800 });
   await form.evaluate((el) => (el.style.width = '620px'));
   await expect.poll(() => name.evaluate(cut)).toBeGreaterThan(0);
-  expect(await form.getByRole('button', { name: 'Model: Mock' }).locator('.truncate').evaluate(cut)).toBe(0);
+  expect(await modelButton(form).locator('.nd-choice-button-words').evaluate(cut)).toBe(0);
   const send = (await form.getByRole('button', { name: 'Send', exact: true }).boundingBox())!;
   const box = (await form.boundingBox())!;
   expect(send.x + send.width).toBeLessThanOrEqual(box.x + box.width);
+  // On a phone the number beside the ring goes first, and the branch keeps its button.
+  await form.evaluate((el) => el.style.removeProperty('width'));
+  await toPhone(page, { width: 360, height: 740 });
+  const button = form.getByRole('button', { name: `Branch ${branch}` });
+  await expect(button).toBeVisible();
+  const ring = (await form.locator('#composer-context').boundingBox())!;
+  const at = (await button.boundingBox())!;
+  expect(ring.x + ring.width).toBeLessThanOrEqual(at.x);
+  expect(at.x + at.width).toBeLessThanOrEqual(
+    (await form.getByRole('button', { name: 'Send', exact: true }).boundingBox())!.x,
+  );
 });
 
 test('a phone keeps the Thread actions menu inside the screen when a label is longer than it', async ({
@@ -229,7 +214,7 @@ test('the Thread actions menu opens under its button with its right edge on it, 
   for (const width of [1440, 1280]) {
     await page.setViewportSize({ width, height: 900 });
     for (const line of [80, 1]) {
-      await conversation(page).getByText(`Line ${line} of the reply.`, { exact: true }).scrollIntoViewIfNeeded();
+      await bring(page, conversation(page).getByText(`Line ${line} of the reply.`, { exact: true }));
       await button.click();
       await expect(menu).toBeVisible();
       await expect
@@ -270,76 +255,82 @@ test('a phone gives a long thread title, subagent name and file name two lines, 
   await expect(name).toBeVisible();
   await attach(page, [{ name: file, mimeType: 'text/plain', buffer: Buffer.from('hello\n') }]);
   await uploadsDone(page);
-  const chip = page.locator('form').getByTitle(file, { exact: true });
+  // The title now belongs to the card, which also contains the size and Remove button. Measure the name alone.
+  const chip = page.locator('form').getByTitle(file, { exact: true }).locator('.nd-file-card-name');
   const bar = name.locator('xpath=ancestor::header');
   const lines = (l: Locator) =>
     l.evaluate((el) => Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)));
 
   const barHeight = (await bar.boundingBox())!.height;
+  const lineHeight = await name.evaluate((el) => parseFloat(getComputedStyle(el).lineHeight));
   expect([await lines(name), await lines(chip)]).toEqual([1, 1]);
   await page.setViewportSize({ width: 390, height: 844 });
   await expect.poll(async () => [await lines(name), await lines(chip)]).toEqual([2, 2]);
-  expect((await bar.boundingBox())!.height).toBe(barHeight);
+  // The name has a row of its own under the Project: the second line of it is all that the bar grows by.
+  expect((await bar.boundingBox())!.height).toBeLessThanOrEqual(barHeight + lineHeight);
   await page.getByRole('button', { name: 'Thread actions' }).click();
   await expect(page.getByRole('menu').getByText(title, { exact: true })).toBeVisible();
   await page.keyboard.press('Escape');
 
-  await page.getByRole('button', { name: /^Agents, 1\. Show them$/ }).click();
+  await page.getByRole('button', { name: /^1 agent\. Show them$/ }).click();
   await page
     .getByRole('dialog', { name: 'Work' })
-    .getByRole('button', { name: /Show the subagents$/ })
+    .getByRole('button', { name: /Show every agent$/ })
     .click();
-  await page
-    .getByRole('dialog', { name: 'Agents and commands' })
+  await agentsPage(page).getByRole('button', { name: '1 finished', expanded: false }).click();
+  await agentsPage(page)
     .getByRole('button', { name: new RegExp(`^${agent} `) })
     .click();
-  await page.getByRole('button', { name: 'Open as conversation' }).click();
+  await page.getByRole('button', { name: 'Open the conversation' }).click();
   const trail = page.getByRole('navigation', { name: 'Trail' }).getByText(agent, { exact: true });
   await expect.poll(() => lines(trail)).toBe(2);
   await page.setViewportSize({ width: 1280, height: 900 });
   await expect.poll(() => lines(trail)).toBe(1);
 });
 
-test('a phone gives Home its title a row of its own, each line whole', async ({ page, uam, project, model }) => {
+test('a phone has Home whole: each control in the first two lines and each row inside the screen', async ({
+  page,
+  uam,
+  project,
+  model,
+}) => {
   const other = `${project.dir}-other`;
   fs.cpSync(uam.templateRepo, other, { recursive: true });
   await uam.api('POST', '/api/projects', { dir: other });
   model.reply('home title', 'Home reply.');
   await startThread(page, project, 'home title');
   await expect(conversation(page).getByText('Home reply.')).toBeVisible();
-  // Only this Project's Threads: one of another case that waits for an answer takes the line under the title.
-  const { dialog, search } = await openSearch(page);
-  await search.fill(project.name);
-  await dialog.getByRole('button', { name: project.name, exact: true }).click();
-  await search.press('Escape');
   await page.setViewportSize({ width: 375, height: 667 });
   await openHome(page);
-  const home = page.getByRole('region', { name: 'Home' });
-  const title = home.getByRole('heading', { level: 1 });
-  const lines = (l: Locator) =>
-    l.evaluate((el) => Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)));
-  expect(await lines(title)).toBe(1);
-  expect(await lines(title.locator('xpath=following-sibling::p'))).toBe(1);
-  // Home has no Project filter of its own: it follows the sidebar's scope.
-  await expect(home.getByRole('combobox', { name: 'Filter by project' })).toHaveCount(0);
-  const newThread = home.getByRole('button', { name: 'New thread', exact: true });
-  const titleBottom = await title.locator('xpath=..').evaluate((el) => el.getBoundingClientRect().bottom);
-  expect((await newThread.boundingBox())!.y).toBeGreaterThanOrEqual(titleBottom);
+  const home = threadList(page);
+  const search = (await home.getByRole('searchbox', { name: 'Search threads' }).boundingBox())!;
+  const create = (await home.getByRole('button', { name: 'New thread', exact: true }).boundingBox())!;
+  expect(Math.abs(search.y + search.height / 2 - (create.y + create.height / 2))).toBeLessThanOrEqual(1);
+  // The words of the counts stay whole, with the projects at the end of their line.
+  const counts = home.getByRole('group', { name: 'Show only' });
+  const projects = (await home.getByRole('button', { name: 'Projects: All projects' }).boundingBox())!;
+  expect(projects.x + projects.width).toBeLessThanOrEqual(375);
+  expect(await counts.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+  expect(await fits(home)).toEqual({ left: true, right: true, page: 375 });
+  await filterProject(page, project.name);
+  await expect(home.getByRole('button', { name: `Projects: ${project.name}` })).toBeVisible();
+  await filterProject(page, 'All projects');
 });
 
-test('the Usage footer controls are 24px tall to a pointer at 1024x600', async ({ page }) => {
+test('the Usage controls are 24px tall to a pointer at 1024x600', async ({ page }) => {
   await page.setViewportSize({ width: 1024, height: 600 });
   await openHome(page);
-  await page
-    .getByRole('complementary')
-    .getByRole('button', { name: /^Usage/ })
-    .click();
-  const dialog = page.getByRole('dialog', { name: 'Usage' });
-  await opened(dialog);
-  const estimates = dialog.getByRole('button', { name: 'Estimates' });
-  expect((await hitSpan(estimates)).height).toBeGreaterThanOrEqual(24);
-  const add = dialog.getByRole('link', { name: 'Add prices' });
-  if (await add.count()) expect((await hitSpan(add)).height).toBeGreaterThanOrEqual(24);
+  await usageButton(page).click();
+  const dialog = page.getByRole('region', { name: 'Usage' });
+  await expect(dialog).toBeVisible();
+  for (const action of [
+    dialog.getByRole('radio', { name: 'Lifetime' }),
+    dialog.getByRole('button', { name: 'Close usage' }),
+  ])
+    expect((await hitSpan(action)).height).toBeGreaterThanOrEqual(24);
+  const add = dialog.getByRole('link', { name: 'token prices' });
+  await expect(add).toBeVisible();
+  expect((await hitSpan(add)).height).toBeGreaterThanOrEqual(24);
 });
 
 test('the open Usage reader adds no page height on a short window, where its own list scrolls (R-134)', async ({
@@ -348,11 +339,8 @@ test('the open Usage reader adds no page height on a short window, where its own
   await openHome(page);
   for (const height of [600, 400]) {
     await page.setViewportSize({ width: 1024, height });
-    await page
-      .getByRole('complementary')
-      .getByRole('button', { name: /^Usage/ })
-      .click();
-    const dialog = page.getByRole('dialog', { name: 'Usage' });
+    await usageButton(page).click();
+    const dialog = page.getByRole('region', { name: 'Usage' });
     await expect(dialog).toBeVisible();
     await expect
       .poll(() => page.evaluate(() => document.documentElement.scrollHeight - document.documentElement.clientHeight))
@@ -362,29 +350,7 @@ test('the open Usage reader adds no page height on a short window, where its own
   }
 });
 
-test('a worktree row in Settings names its Thread on a link 24px tall to a pointer', async ({
-  page,
-  project,
-  model,
-}) => {
-  model.reply('tree link', 'Tree reply.');
-  await startWorktreeThread(page, project, 'tree link');
-  await expect(conversation(page).getByText('Tree reply.')).toBeVisible();
-  await page.setViewportSize({ width: 375, height: 667 });
-  await openSettings(page, 'Projects & worktrees');
-  const link = page
-    .getByRole('list', { name: 'Worktrees and branches' })
-    .getByRole('listitem')
-    .first()
-    .getByRole('button')
-    .first();
-  await link.scrollIntoViewIfNeeded();
-  const hit = await hitSpan(link);
-  expect(hit.box.height).toBeLessThan(24);
-  expect(hit.height).toBeGreaterThanOrEqual(24);
-});
-
-test('a phone keeps Search and New thread inside the screen when a Project folder is longer than the screen', async ({
+test('a phone keeps the projects and New thread inside the screen when a Project folder is longer than the screen', async ({
   page,
   uam,
   project,
@@ -394,45 +360,61 @@ test('a phone keeps Search and New thread inside the screen when a Project folde
   await uam.api('POST', '/api/projects', { dir: long });
   await page.setViewportSize({ width: 375, height: 667 });
   await openHome(page);
-  const fits = (dialog: Locator) =>
-    dialog.evaluate((el) => {
-      const r = el.getBoundingClientRect();
-      return { left: r.left >= 0, right: r.right <= innerWidth, page: document.documentElement.scrollWidth };
-    });
-  await page.getByRole('region', { name: 'Home' }).getByRole('button', { name: 'New thread', exact: true }).click();
-  const picker = page.getByRole('dialog', { name: 'New thread', exact: true });
-  await expect(picker.getByText(long)).toBeAttached();
-  expect(await fits(picker)).toEqual({ left: true, right: true, page: 375 });
-  await page.keyboard.press('Escape');
-  await expect(picker).toBeHidden();
-  await page.getByRole('button', { name: /^Show sidebar/ }).click();
-  await page.getByRole('button', { name: /^Search threads( in .+)?$/ }).click();
-  const search = page.getByRole('dialog', { name: 'Search threads' });
-  await expect(search.getByText(long)).toBeAttached();
-  expect(await fits(search)).toEqual({ left: true, right: true, page: 375 });
+  await threadList(page).getByRole('button', { name: 'New thread', exact: true }).click();
+  const rows = page.getByRole('region', { name: 'Project', exact: true });
+  await expect(rows.getByText(long)).toBeAttached();
+  expect(await fits(rows)).toEqual({ left: true, right: true, page: 375 });
+  const projects = await openProjects(page);
+  await expect(projects.getByText(long)).toBeAttached();
+  expect(await fits(projects)).toEqual({ left: true, right: true, page: 375 });
 });
 
 test.describe('with a finger', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
-  test("Search's rows and their icon buttons are 44px each way, side by side", async ({ page, project }) => {
+  test('a worktree row in Settings names its Thread, and the name takes a finger', async ({ page, project, model }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    model.reply('tree link', 'Tree reply.');
+    const tree = await startWorktreeThread(page, project, 'tree link');
+    await expect(conversation(page).getByText('Tree reply.')).toBeVisible();
+    await page.setViewportSize({ width: 375, height: 667 });
+    expect(await page.evaluate(() => matchMedia('(pointer: coarse)').matches)).toBe(true);
+    await openSettings(page, 'Projects and worktrees');
+    const row = page
+      .getByRole('list', { name: 'Worktrees', exact: true })
+      .getByRole('listitem')
+      .filter({ has: page.getByText(tree.branch, { exact: true }) });
+    const link = row.getByRole('button').first();
+    await expect(link).not.toHaveAccessibleName(/^Remove/);
+    await link.scrollIntoViewIfNeeded();
+    const hit = await hitSpan(link);
+    // The name opens the thread. The rest of the row says what removing it loses, and holds the question.
+    expect(hit.height).toBeGreaterThanOrEqual(44);
+    expect(hit.width).toBeGreaterThanOrEqual(44);
+  });
+
+  test("The projects' rows and their icon buttons are 44px each way, side by side", async ({ page, project }) => {
     await openHome(page);
-    await page.getByRole('button', { name: /^Show sidebar/ }).tap();
-    await page.getByRole('button', { name: /^Search threads( in .+)?$/ }).tap();
-    const search = page.getByRole('dialog', { name: 'Search threads' });
+    const projects = await openProjects(page);
     // Measured once the sheet stands still.
-    const all = search.getByRole('button', { name: 'All projects' });
+    const all = projects.getByRole('button', { name: /^All projects/ });
     await expect.poll(async () => (await all.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-    const icons = [`Routines of ${project.name}`, `Edit ${project.name}`];
-    const boxes = await Promise.all(
-      icons.map(async (name) => (await search.getByRole('button', { name, exact: true }).boundingBox())!),
-    );
-    for (const box of boxes) expect(box.width).toBeGreaterThanOrEqual(44);
-    expect(boxes[1].x).toBeGreaterThanOrEqual(boxes[0].x + boxes[0].width);
+    const icons = [`Routines of ${project.name}`, `Settings of ${project.name}`];
+    // With many projects the row can stand below the view.
+    await projects.getByRole('button', { name: icons[1], exact: true }).scrollIntoViewIfNeeded();
+    const measure = () =>
+      Promise.all(icons.map((name) => hitSpan(projects.getByRole('button', { name, exact: true }))));
+    await expect.poll(async () => Math.min(...(await measure()).map((t) => t.width))).toBeGreaterThanOrEqual(44);
+    const targets = await measure();
+    for (const target of targets) {
+      expect(target.width).toBeGreaterThanOrEqual(44);
+      expect(target.height).toBeGreaterThanOrEqual(44);
+    }
+    expect(targets[1].left).toBeGreaterThanOrEqual(targets[0].left + targets[0].width);
   });
 });
 
-test('at 1024x600 a question shows every option, or says that more are below', async ({ page, project, model }) => {
+test('at 1024x600 a question shows every option, also twelve of them', async ({ page, project, model }) => {
   await page.setViewportSize({ width: 1024, height: 600 });
   model.toolRound(
     'pick a region',
@@ -451,11 +433,9 @@ test('at 1024x600 a question shows every option, or says that more are below', a
     'Region noted.',
   );
   await startThread(page, project, 'pick a region');
-  const question = page.getByRole('group', { name: 'Which region should I analyse?' });
+  const question = page.getByRole('radiogroup', { name: 'Which region should I analyse?' });
   for (const region of ['North', 'South', 'East', 'West'])
     await expect(question.getByRole('radio', { name: region })).toBeInViewport({ ratio: 1 });
-  const composer = page.locator('form').filter({ has: page.getByRole('textbox', { name: 'Your answer' }) });
-  await expect(composer.getByText('More below')).toHaveCount(0);
 
   model.toolRound(
     'pick platforms',
@@ -475,25 +455,53 @@ test('at 1024x600 a question shows every option, or says that more are below', a
   await page.getByRole('button', { name: 'Answer', exact: true }).click();
   await expect(conversation(page).getByText('Region noted.')).toBeVisible();
   await send(page, 'pick platforms');
-  const platforms = page.getByRole('group', { name: 'Which platforms should the release build?' });
-  await expect(composer.getByText('More below')).toBeVisible();
-  await coversInForcedColours(page, composer.getByText('More below').locator('xpath=..'));
-  await platforms.getByRole('radio', { name: 'platform 12' }).scrollIntoViewIfNeeded();
-  await expect(composer.getByText('More below')).toHaveCount(0);
+  const platforms = page.getByRole('radiogroup', { name: 'Which platforms should the release build?' });
+  for (let i = 1; i <= 12; i++)
+    await expect(platforms.getByRole('radio', { name: `platform ${i}`, exact: true })).toBeInViewport({ ratio: 1 });
 });
 
-test('a phone stacks a facts grid, each value under its label at the full width', async ({ page, project, model }) => {
-  model.reply('facts on a phone', '- **Branch:** `main`\n- **Owner:** the web team\n- **SDK:** v1.0.26 → v1.0.28');
+test('on a phone each fact stands below its label with the full width, and a long value wraps inside the pane', async ({
+  page,
+  project,
+  model,
+}) => {
+  const owner = 'the web team with a long name that must wrap without pushing the page sideways';
+  model.reply('facts on a phone', '- **Branch:** `main`\n- **Owner:** ' + owner + '\n- **SDK:** v1.0.26 → v1.0.28');
   await startThread(page, project, 'facts on a phone');
-  const facts = conversation(page).locator('[data-reply] dl').first();
-  await expect(facts.locator('dt')).toHaveText(['Branch', 'Owner', 'SDK']);
+  const facts = conversation(page).locator('ul[data-nd-form="facts"]');
+  await expect(facts.getByRole('listitem')).toHaveText([
+    /^Branch:\s*main$/,
+    new RegExp(`^Owner:\\s*${owner}$`),
+    /^SDK:\s*v1\.0\.26 → v1\.0\.28$/,
+  ]);
   await toPhone(page, { width: 375, height: 667 });
-  const [label, value] = [
-    (await facts.locator('dt').first().boundingBox())!,
-    (await facts.locator('dd').first().boundingBox())!,
-  ];
-  expect(Math.abs(value.x - label.x)).toBeLessThan(1);
-  expect(value.y).toBeGreaterThan(label.y);
+  const rows = await facts.locator('li').evaluateAll((all) =>
+    all.map((row) => {
+      const name = row.querySelector('strong')!;
+      const label = name.getBoundingClientRect();
+      const value = document.createRange();
+      value.selectNodeContents(row);
+      value.setStartAfter(name);
+      const box = value.getBoundingClientRect();
+      return {
+        width: row.getBoundingClientRect().width,
+        right: box.right,
+        below: box.top >= label.bottom - 1,
+        edge: Math.round(box.left - label.left),
+        overflow: row.scrollWidth - row.clientWidth,
+        height: box.height,
+      };
+    }),
+  );
+  for (const row of rows) {
+    expect(row.below).toBe(true);
+    expect(row.edge).toBe(0);
+    expect(row.width).toBeGreaterThanOrEqual(300);
+    expect(row.overflow).toBeLessThanOrEqual(0);
+    expect(row.right).toBeLessThanOrEqual(375);
+  }
+  expect(rows[1].height).toBeGreaterThan(rows[0].height);
+  expect(await fits(facts)).toEqual({ left: true, right: true, page: 375 });
 });
 
 test('the conversation draws its keyboard focus ring inside its own box', async ({ page, project, model }) => {
@@ -502,8 +510,11 @@ test('the conversation draws its keyboard focus ring inside its own box', async 
   const conv = conversation(page);
   await expect(conv.getByText('Ring reply.')).toBeVisible();
   // Focus that follows a key draws a quiet 1 px ring inset in the conversation's own box.
-  await page.keyboard.press('Shift');
   await conv.focus();
+  await page.keyboard.press('Tab');
+  await expect(conv).not.toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(conv).toBeFocused();
   await page.keyboard.press('End');
   expect(
     await conv.evaluate((el) => {

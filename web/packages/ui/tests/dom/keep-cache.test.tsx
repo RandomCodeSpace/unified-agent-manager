@@ -1,13 +1,13 @@
 // UAM keeps the prompt cache of a thread active while its subagents work: the service sends one note for each time
 // (`kept_cache`). The notes are one line in the details, and the page is as if they were not there (`?mock&keepcache`,
 // src/mock/data.ts keepCacheTask).
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { api, type Item } from '../../src/api';
-import { Transcript } from '../../src/components/Transcript';
 import * as data from '../../src/mock/data';
-import { openDetails } from './details';
+import { openDetails, shownText, stepsIn, titleOf } from './details';
 import { composer, renderApp } from './render';
+import { Talk } from './talk';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -25,9 +25,11 @@ async function open(change: (items: Item[]) => Item[] = (items) => items) {
   await screen.findByText(/^Suggestion: /);
   return { ...rendered, task };
 }
-const lines = (el: HTMLElement = document.body) => within(el).queryAllByRole('note');
-/** The words of `el` without the running clocks. */
-const words = (el: HTMLElement = screen.getByRole('main')) => el.textContent.replace(/(?<=subagent)\s*\d+m \d\ds/g, '');
+/** The steps of the notes, wherever they are. */
+const lines = (el: HTMLElement = document.body) => stepsIn(el).filter((step) => /kept the cache/.test(titleOf(step)));
+/** The words on the screen in `el`, without the running clocks. */
+const words = (el: HTMLElement = screen.getByRole('main')) =>
+  shownText(el).replace(/(?<=subagent)\s*\d+m \d{1,2}s/g, '');
 
 test('the notes are one line with their number, and the page around them is as if there were none', async () => {
   const plain = await open(without);
@@ -39,7 +41,7 @@ test('the notes are one line with their number, and the page around them is as i
   expect(words()).toBe(expected);
   expect(lines()).toHaveLength(0);
   openDetails();
-  expect(lines().map((line) => line.textContent)).toEqual([
+  expect(lines().map(titleOf)).toEqual([
     expect.stringMatching(/^UAM kept the cache active, 2 times · last \d{1,2}:\d\d [AP]M$/),
     // A subagent ended before the third, so its time is not told above that.
     'UAM kept the cache active',
@@ -47,12 +49,9 @@ test('the notes are one line with their number, and the page around them is as i
   ]);
   // Each is a step of its turn, at its time: also of the one that still waits.
   const [first, , second] = lines();
-  expect(first.closest('[data-reply]')?.textContent).toContain('Both are back');
-  expect(second.closest('[data-reply]')?.textContent).toContain('One more subagent looks at the test helpers.');
-  expect(second.closest('[role="listitem"]')?.textContent).toMatch(/^\d{1,2}:\d\d/);
-  expect(second.compareDocumentPosition(document.querySelector('[data-live-line]')!)).toBe(
-    Node.DOCUMENT_POSITION_FOLLOWING,
-  );
+  expect(first.closest('.nd-talk-message')?.textContent).toContain('Both are back');
+  expect(second.closest('.nd-talk-message')?.textContent).toContain('One more subagent looks at the test helpers.');
+  expect(second.querySelector('.nd-lane')).toBeTruthy();
 });
 
 test('a note that arrives is no news: the last reply stays the one with a suggested answer, and nothing is announced', async () => {
@@ -77,8 +76,9 @@ test('a note that arrives is no news: the last reply stays the one with a sugges
   expect(words()).toBe(before);
   openDetails();
   expect(lines()).toHaveLength(3);
-  expect(lines()[2].textContent).toMatch(/^UAM kept the cache active, 2 times · last /);
-  expect(composer().getAttribute('aria-describedby')).toContain('composer-suggestion');
+  expect(titleOf(lines()[2])).toMatch(/^UAM kept the cache active, 2 times · last /);
+  const described = composer().getAttribute('aria-describedby')!.split(' ');
+  expect(described.map((id) => document.getElementById(id)?.textContent).join(' ')).toContain('Suggestion: ');
   expect(fetched.mock.calls.filter(([url]) => String(url).includes('/suggestions'))).toHaveLength(0);
   expect(said).toEqual([]);
   heard.disconnect();
@@ -96,7 +96,7 @@ const kept = (s: number) => item('notice', `kept${s}`, s, { kept_cache: true });
 const show = (items: Item[], working = false) => {
   vi.spyOn(api, 'receipts').mockResolvedValue({});
   return render(
-    <Transcript
+    <Talk
       sessionId="s"
       items={items}
       turnTimings={[{ id: 't', user_item_id: 'u', started_at: at(0), ended_at: at(5), state: 'completed' }]}
@@ -104,7 +104,6 @@ const show = (items: Item[], working = false) => {
       subagents={[]}
       live={working}
       working={working}
-      liveCard
       provider="copilot"
       workdir="/w"
     />,
@@ -130,14 +129,14 @@ test("a reply, a tool call, the owner's message and the end of a subagent each b
     kept(55),
   ]);
   openDetails();
-  expect(lines(container).map((line) => line.textContent.replace(/ · .*/, ''))).toEqual([
+  expect(lines(container).map((line) => titleOf(line).replace(/ · .*/, ''))).toEqual([
     'UAM kept the cache active',
     'UAM kept the cache active, 2 times',
     'UAM kept the cache active',
     'UAM kept the cache active',
     'UAM kept the cache active',
   ]);
-  expect(container.querySelectorAll('[data-arrival]')).toHaveLength(2);
+  expect(stepsIn(container).filter((step) => /finished/.test(titleOf(step)))).toHaveLength(2);
 });
 
 test('the line does not make the turn before it look at work while the next one starts', () => {
@@ -148,23 +147,6 @@ test('the line does not make the turn before it look at work while the next one 
   expect(words(container)).toBe(expected);
   openDetails();
   expect(lines(container)).toHaveLength(1);
-});
-
-test('Keep the cache while subagents work is off by default, saves on, and is found by a search', async () => {
-  const { user } = renderApp('#settings');
-  await user.click(await screen.findByRole('button', { name: 'Conversation', exact: true }));
-  const toggle = await screen.findByRole('switch', { name: 'Keep the cache while subagents work' });
-  expect(toggle.getAttribute('aria-checked')).toBe('false');
-  expect(document.getElementById(toggle.getAttribute('aria-describedby')!)?.textContent).toMatch(
-    /^Before the prompt cache expires, sends a waiting thread a very small message/,
-  );
-  const fetch = vi.spyOn(window, 'fetch');
-  await user.click(toggle);
-  await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('true'));
-  const saves = fetch.mock.calls.filter(([url, init]) => url === '/api/settings' && init?.method === 'PATCH');
-  expect(saves.map(([, init]) => init!.body)).toEqual(['{"keep_cache":true}']);
-  await user.type(screen.getByRole('searchbox', { name: 'Find a setting' }), 'prompt cache');
-  expect(await screen.findByRole('option', { name: /Keep the cache while subagents work/ })).toBeTruthy();
 });
 
 test('a text the agent repeats shows once, also with a line between', () => {

@@ -605,7 +605,6 @@ func TestChangedOrAddedIgnoredFilesKeepTheWorktree(t *testing.T) {
 			writeRepoFile(t, sum.Worktree.Path, "mine.local", "mine\n")
 		}, kept: 1},
 		"a Terminal ran meanwhile": {before: func(t *testing.T, ts *testServer, sum SessionSummary) {
-			setTerminal(t, ts.m, true)
 			go func() {
 				waitUntil(t, "the setup", func() bool { return !mustSummary(t, ts.m, sum.ID).SetupStartedAt.IsZero() })
 				ts.do(http.MethodPost, "/api/projects/"+sum.ProjectID+"/terminal/run", `{"command":"true","task_id":"`+sum.ID+`"}`, withCookie(ts))

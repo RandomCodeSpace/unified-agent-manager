@@ -5,7 +5,7 @@ import http from 'node:http';
 import path from 'node:path';
 import type { AddressInfo } from 'node:net';
 import type { FrameLocator, Page } from '@playwright/test';
-import { conversation, expect, startThread, test, threadState, type Project } from './harness';
+import { conversation, expect, startThread, test, threadState, type Project, closePanel, panelShows } from './harness';
 
 /**
  * A sign-in proxy before `target`: a request without its cookie goes to a login page on another host, and is listed in
@@ -82,8 +82,8 @@ function writeReport(workdir: string) {
     fs.writeFileSync(path.join(site, name), text);
   }
   fs.writeFileSync(path.join(site, 'css/parts/note.css'), '#note { color: rgb(0, 0, 200) }\n');
-  const fonts = path.join(import.meta.dirname, '..', 'node_modules', 'katex', 'dist', 'fonts');
-  fs.copyFileSync(path.join(fonts, 'KaTeX_Main-Regular.woff2'), path.join(site, 'face.woff2'));
+  const fonts = path.join(import.meta.dirname, '../node_modules/@nodaic/ui/dist/fonts');
+  fs.copyFileSync(path.join(fonts, 'figtree-latin-wght-normal.woff2'), path.join(site, 'face.woff2'));
 }
 
 async function expectWhole(view: FrameLocator | Page) {
@@ -135,7 +135,13 @@ for (const way of ['directly', 'behind a sign-in proxy'] as const)
 
     const openTab = async (panel: ReturnType<Page['getByRole']>) => {
       const opened = view.context().waitForEvent('page');
-      await panel.getByRole('link', { name: 'Open in new tab' }).click();
+      // A published page has it in the line at its top, a file in its menu.
+      const link = panel.getByRole('link', { name: 'Open in new tab' });
+      if (await link.isVisible()) await link.click();
+      else {
+        await panel.getByRole('button', { name: 'File actions' }).click();
+        await view.getByRole('menuitem', { name: 'Open in new tab' }).click();
+      }
       return opened;
     };
     const readsOn = async (panel: ReturnType<Page['getByRole']>) => {
@@ -156,10 +162,10 @@ for (const way of ['directly', 'behind a sign-in proxy'] as const)
       await tab.close();
     };
     await card.getByRole('button', { name: 'Open Test times' }).click();
-    await readsOn(view.getByRole('complementary', { name: 'Preview Test times' }));
-    await view.getByRole('button', { name: 'Close preview' }).click();
+    await readsOn(panelShows(view, 'Files', 'Test times'));
+    await closePanel(view);
     await conv.getByRole('link', { name: 'Open report/index.html' }).click();
-    await readsOn(view.getByRole('complementary', { name: 'Preview index.html' }));
+    await readsOn(panelShows(view, 'Files', 'index.html'));
 
     if (proxy) {
       // The proxy turned no file of the page away: the page asks for none.
@@ -179,7 +185,7 @@ test('a page that does not load says so, and Try again loads it', async ({ page,
   await view.goto(`${proxy.url}/__login`);
   await view.goto(`${proxy.url}/${new URL(page.url()).hash}`);
   await conversation(view).getByRole('button', { name: 'Open Test times' }).click();
-  const panel = view.getByRole('complementary', { name: 'Preview Test times' });
+  const panel = panelShows(view, 'Files', 'Test times');
   const frame = panel.locator('iframe').contentFrame();
   await expectWhole(frame);
 
@@ -190,7 +196,7 @@ test('a page that does not load says so, and Try again loads it', async ({ page,
 
   // The proxy's session ends: its login page is refused in a frame, and after a new sign-in the page is there.
   await panel.getByRole('button', { name: 'Page actions' }).click();
-  await view.getByRole('menuitem', { name: 'Reload' }).click();
+  await view.getByRole('menuitem', { name: 'Read again' }).click();
   await expectWhole(frame);
   proxy.signedIn = false;
   await frame.getByRole('link', { name: 'All packages' }).click();

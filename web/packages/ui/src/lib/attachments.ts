@@ -3,7 +3,7 @@
 // the browser's type only. No DOM, so the unit tests run in node.
 
 import type { Media } from '../api';
-import { CODE_EXTENSIONS } from './preview.ts';
+import { CODE_EXTENSIONS } from './codeExtensions.ts';
 
 export const LIMITS = {
   /** Uploads one prompt may carry. */

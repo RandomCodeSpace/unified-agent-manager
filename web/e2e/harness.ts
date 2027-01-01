@@ -454,12 +454,15 @@ export const test = base.extend<{ workdir: string; project: Project; model: Mode
   ],
 });
 
-/** The expanded sidebar, or the collapsed rail. */
-const sidebar = (page: Page) =>
+/** The list of threads, beside a view or on Home, or the collapsed rail. */
+export const sidebar = (page: Page) =>
   page.getByRole('navigation', { name: 'Threads' }).or(page.getByRole('navigation', { name: 'Sidebar' }));
 
 /** The expanded sidebar and the collapsed rail offer the same actions. */
 const sidebarButton = (page: Page, name: string | RegExp) => sidebar(page).getByRole('button', { name, exact: true });
+
+/** The one over the list: Home has it a second time, in words beside its title. The narrow list waits behind Home, unseen. */
+const newThreadButton = (page: Page) => sidebarButton(page, 'New thread').filter({ visible: true }).first();
 
 /**
  * Makes the open page a phone's. Its styles follow the window at once, but the sidebar leaves its column, and a press
@@ -467,47 +470,145 @@ const sidebarButton = (page: Page, name: string | RegExp) => sidebar(page).getBy
  */
 export async function toPhone(page: Page, size = { width: 390, height: 844 }) {
   await page.setViewportSize(size);
-  await expect(sidebar(page)).toHaveCount(0);
-  await expect(page.getByRole('button', { name: /^Show sidebar/ })).toBeVisible();
+  await expect(homeButton(page).or(threadList(page))).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Sidebar' })).toHaveCount(0);
 }
 
+/** On a phone, the way from a view to the list of threads: the logo with the number of the ones that need you. */
+export const homeButton = (page: Page) => page.locator('#home');
+
+/** The list of threads in the full width: Home, and a search over another view. Behind a thread it stays in the page. */
+export const threadList = (page: Page) =>
+  page.locator('nav[aria-label="Threads"][data-view]').filter({ visible: true });
+
+/** Opens the page of a new Thread, in the Project last in use, and returns its list of Projects. */
 export async function openNewThread(page: Page) {
-  await sidebarButton(page, 'New thread').click();
-  return page.getByRole('dialog', { name: 'New thread', exact: true });
+  // While a page loads or closes, the button of the narrow list can be the one that is seen for a moment.
+  await expect(() => newThreadButton(page).click({ timeout: 2_000 })).toPass();
+  const projects = page.getByRole('region', { name: 'Project', exact: true });
+  await expect(projects).toBeVisible();
+  return projects;
 }
 
-export async function openRoutines(page: Page) {
-  const palette = await openNewThread(page);
-  await palette.getByRole('button', { name: 'All routines', exact: true }).click();
-  await expect(palette).toBeHidden();
+/** The page of a new Thread in `project`. */
+export const newThreadPage = (page: Page, project: Pick<Project, 'name'>) =>
+  page
+    .locator('header')
+    .filter({ has: page.getByRole('heading', { level: 1, name: 'New thread', exact: true }) })
+    .getByText(project.name, { exact: true });
+
+/** The row of a Project on that page, which lists the last eight of many: the field there finds the others. */
+export async function projectRow(page: Page, project: Pick<Project, 'name'>) {
+  const projects = page.getByRole('region', { name: 'Project', exact: true });
+  const find = projects.getByRole('searchbox', { name: 'Find a project' });
+  if (await find.isVisible()) await find.fill(project.name);
+  return projects.getByRole('button', { name: new RegExp(`^${project.name}( |$)`) });
 }
 
+/** The control that says where a new Thread, or each run of a routine, works. */
+export const placeButton = (page: Page) => page.getByRole('button', { name: /^Place: / });
+
+/** Opens the list of the places, with the branches read. */
+export async function openPlaces(page: Page) {
+  await placeButton(page).click();
+  const menu = page.getByRole('dialog', { name: /^Where (the thread runs|each run works)$/ });
+  await expect(menu.getByRole('option').first()).toBeVisible();
+  await expect(menu.getByText('Reading branches…')).toHaveCount(0);
+  return menu;
+}
+
+/** Chooses the place whose row starts with `name`: its kind, then its branch. */
+export async function pickPlace(page: Page, name: RegExp) {
+  const menu = await openPlaces(page);
+  await menu.getByRole('option', { name }).click();
+  await expect(menu).toBeHidden();
+}
+
+/** Opens the page that adds a Project: from the page of a new Thread, or at once where no Project is yet. */
+export async function openAddProject(page: Page) {
+  const add = page.getByRole('region', { name: 'Add a project', exact: true });
+  const row = page.getByRole('button', { name: /^Add a project/ });
+  await newThreadButton(page).click();
+  await expect(add.or(row)).toBeVisible();
+  if (await row.isVisible()) await row.click();
+  await expect(add).toBeVisible();
+  return add;
+}
+
+/** The list of every Project's routines, from Home; with `project`, that Project's from the search, over the open Thread. */
+export async function openRoutines(page: Page, project?: Pick<Project, 'name'>) {
+  if (project) {
+    const { search } = await openSearch(page);
+    await search.fill(project.name);
+    await threadList(page)
+      .getByRole('button', { name: `Routines: ${project.name}`, exact: true })
+      .click();
+    return;
+  }
+  await openHome(page);
+  await threadList(page).getByRole('button', { name: 'Next routines', exact: true }).click();
+}
+
+/** Opens the search: the list in the full width, with the focus in its field. */
 export async function openSearch(page: Page) {
-  await sidebarButton(page, /^Search threads( in .+)?$/).click();
-  const dialog = page.getByRole('dialog', { name: 'Search threads' });
-  return { dialog, search: dialog.getByRole('searchbox', { name: 'Search threads' }) };
+  const list = threadList(page);
+  const search = list.getByRole('searchbox', { name: 'Search threads' });
+  if (await list.isVisible()) await search.click();
+  else await sidebarButton(page, /^Search threads( in .+)?$/).click();
+  await expect(search).toBeFocused();
+  return { list, search };
 }
 
-/** Opens Edit project for `name` from Search. */
+/** The rows below one heading of a search's result, for example "In conversations", the last ones of it. */
+export const foundIn = (page: Page, part: string) =>
+  threadList(page).locator('.nd-items-head').filter({ hasText: part }).locator('xpath=following-sibling::li');
+
+/** Whether the browser draws a line below words that the search looked for. No element of its own shows it. */
+export const markedWords = (page: Page) =>
+  page.evaluate(() => Array.from(CSS.highlights.get('nd-items-found') ?? [], (range) => range.toString()));
+
+/** Opens the menu of the projects on Home: to filter the list by one, and for its routines, its page and its settings. */
+export async function openProjects(page: Page) {
+  const list = threadList(page);
+  if (!(await list.isVisible())) await homeButton(page).or(sidebarButton(page, /^Home/)).click();
+  await list.getByRole('button', { name: /^Projects: / }).click();
+  const projects = page.getByRole('dialog', { name: 'Projects' });
+  await expect(projects).toBeVisible();
+  return projects;
+}
+
+/** Filters the list by the project `name`, or with 'All projects' by none. */
+export async function filterProject(page: Page, name: string) {
+  const projects = await openProjects(page);
+  await projects.getByRole('button', { name: new RegExp(`^${name}($| )`) }).click();
+  await expect(projects).toBeHidden();
+}
+
+/** Opens the page of the Project `name` over the view that is open, from the search. */
 export async function editProject(page: Page, name: string) {
-  const { dialog } = await openSearch(page);
-  await dialog.getByRole('button', { name: `Edit ${name}`, exact: true }).click();
-  return page.getByRole('dialog', { name: /Edit project/ });
+  const { list, search } = await openSearch(page);
+  await search.fill(name);
+  await list.getByRole('button', { name: `Settings: ${name}`, exact: true }).click();
+  const edit = page.getByRole('region', { name: 'Edit project', exact: true });
+  await expect(edit).toBeVisible();
+  return edit;
 }
 
-/** Opens a new Thread draft in `project` through the sidebar palette. */
+/** Opens a new Thread draft in `project`. */
 export async function newThread(page: Page, project: Project) {
-  const palette = await openNewThread(page);
-  await palette.getByRole('combobox', { name: 'Search projects' }).fill(project.name);
-  await palette.getByRole('option', { name: new RegExp(`^${project.name} `) }).click();
-  await expect(page.getByText(`New thread in ${project.name}`, { exact: true })).toBeVisible();
+  await openNewThread(page);
+  const here = newThreadPage(page, project);
+  if (!(await here.isVisible())) await (await projectRow(page, project)).click();
+  await expect(here).toBeVisible();
 }
 
 /** Types `text` into the composer and sends it. */
 export async function send(page: Page, text: string) {
   const box = page.getByRole('textbox', { name: 'Message' });
   // A switched-to Thread shows its cached copy ("Refreshing thread…") until its detail arrives; typing there is dropped.
-  await expect.poll(() => box.evaluate((el) => !el.closest('[inert], [data-stale]'))).toBe(true);
+  await expect
+    .poll(() => box.evaluate((el) => !el.closest('[inert], [data-behind], [data-below], [data-stale]')))
+    .toBe(true);
   await box.fill(text);
   await page.getByRole('button', { name: 'Send', exact: true }).click();
 }
@@ -529,8 +630,15 @@ export async function openHome(page: Page) {
     }
   });
   await page.goto('/');
-  await expect(page.getByRole('region', { name: 'Home' })).toBeVisible();
+  await expect(threadList(page)).toBeVisible();
+  await expect(threadList(page)).not.toHaveAttribute('aria-busy');
 }
+
+/** The counts above the list of Threads, "2 need you" and "1 working": a press shows only these Threads. */
+export const tally = (page: Page, which: 'need you' | 'working') =>
+  page
+    .getByRole('group', { name: 'Show only' })
+    .getByRole('button', { name: which === 'working' ? /^\d+ working$/ : /^\d+ needs? you$/ });
 
 /** Opens the app, starts a Thread in `project` with `prompt` and returns its URL. */
 export async function startThread(page: Page, project: Project, prompt: string) {
@@ -539,6 +647,19 @@ export async function startThread(page: Page, project: Project, prompt: string) 
   await send(page, prompt);
   await expect(page).toHaveURL(/#task=[0-9a-f-]{36}$/);
   return page.url();
+}
+
+/** The form of the request that waits, on the message field, by words of its head: "Run a shell command", or "Permission". */
+export const request = (page: Page, words: string | RegExp) => page.getByRole('form', { name: words });
+
+/** The menu in the foot of the form on the message field. */
+export const formMenu = (page: Page) => page.getByRole('form').getByRole('button', { name: 'More actions' });
+
+/** The model menu with what the agent may do, from the menu of a request that waits. */
+export async function openPermissions(page: Page) {
+  await formMenu(page).click();
+  await page.getByRole('menuitem', { name: 'Model and permissions' }).click();
+  await expect(page.getByRole('dialog', { name: 'Model and permissions' })).toBeVisible();
 }
 
 /** The tool result the model received for call `id` in the requests a script answered. */
@@ -571,11 +692,37 @@ export function askArgs(question: string, choices: string[] = []) {
 }
 
 /**
- * A Thread row's accessible name: "<title>, <project>, <state>, <time>", with its child Threads and models before the
- * state. What is left out matches anything.
+ * A Thread row's accessible name: its title, its second line with the state and the Project, its marks and models, and
+ * the time; on Home the rest of its row follows. What is left out matches anything. `child`: it is in the card of the
+ * Thread that started it.
  */
-export const rowName = ({ title = '.+', project = '[^,]+', state = '[^,]+' } = {}) =>
-  new RegExp(`^(Started by a routine: )?${title} ?, ${project} ?, (.+ ?, )?${state} ?, \\S+$`);
+export const rowName = ({ title = '.+', project = '[^,]+', state = '[^,]+', child = false } = {}) => {
+  // What asks for a look starts its line with the state, and else the Project does. A card tells of its children first.
+  // A Thread under the one that started it does not name the Project again. Quiet words follow it: "uam, can settle".
+  const quiet = state.charAt(0).toLowerCase() + state.slice(1);
+  const line = child
+    ? `${state}(?:, .+)?`
+    : `(?:${state}(?:, .+)?, ${project}|${project}(?:, .+)? ${state}|${project}, ${quiet}(?:: .+)?|.+ ${project}, ${state})`;
+  return new RegExp(`^${title} ${line}(?: .+)? (?:now|\\d+[mhd])`);
+};
+
+/** The Settle of a Thread's row (`row`, its button): only the row under the pointer or with the focus has small buttons. */
+export async function settleOf(row: Locator) {
+  await row.hover();
+  return row.locator('..').getByRole('button', { name: /^Settle…?$/ });
+}
+
+/** A row of a list of todos, as a screen reader names it: "Running Read code". */
+export const todoRow = (todos: Locator, title: string, state: 'Running' | 'Waiting' | 'Not started' | 'Done') =>
+  todos.getByRole('button', { name: new RegExp(`^${state} ${title}\\b`) });
+
+/** The page Todos of the work column, and one of its rows by title. */
+export const todosPage = (page: Page) =>
+  page.getByRole('region', { name: 'Todos', exact: true }).and(page.locator('.nd-pane-page'));
+export const pageTodo = (page: Page, title: string) =>
+  todosPage(page)
+    .getByRole('button', { name: new RegExp(`^(?:Running|Waiting|Not started|Done) ${title}\\b`) })
+    .and(page.locator('[aria-expanded]'));
 
 /** The open Thread's state, as its header group names it ("State: Finished"). */
 export const threadState = (page: Page, state: string) => page.getByRole('group', { name: `State: ${state}` });
@@ -601,7 +748,7 @@ export async function opened(popup: Locator) {
     Promise.allSettled(
       el
         .getAnimations({ subtree: true })
-        .filter((a) => a.effect?.getComputedTiming().iterations !== Infinity)
+        .filter((a) => a.timeline === document.timeline && a.effect?.getComputedTiming().iterations !== Infinity)
         .map((a) => a.finished),
     ),
   );
@@ -625,14 +772,87 @@ export async function pressMenuKey(page: Page) {
 /** The open Thread's conversation. */
 export const conversation = (page: Page) => page.getByRole('region', { name: 'Conversation' });
 
-/** The end line of the open Thread's newest finished turn: it opens the turn's details. */
-export const turnDetails = (page: Page) =>
-  conversation(page)
-    .getByRole('button', { name: /this turn's details$/ })
-    .last();
+/** What the turn does now: the line directly over the message field, of the Thread or of the subagent that is open. */
+export const liveLine = (page: Page) => page.getByRole('main').locator('.nd-live');
+/** The live line as the button that opens the steps so far, on the sheet of the message field. */
+export const stepsSoFar = (page: Page) => liveLine(page).locator('.nd-live-line');
 
-/** Presses the end line at its start: its changed files, in the middle of a short line, are a button of their own. */
-export const toggleDetails = (line: Locator) => line.click({ position: { x: 4, y: 8 } });
+/** The panel at the right of the thread while its tab `tab` shows: beside the conversation, or over the page of a narrow window. */
+export const panel = (page: Page, tab: 'Work' | 'Changes' | 'Files' | 'Terminal') =>
+  page.getByRole('complementary', { name: tab, exact: true }).or(page.getByRole('dialog', { name: tab, exact: true }));
+/** The panel while its tab `tab` shows what is called `name` in the line at its top: an open file or page, or an output. */
+export const panelShows = (page: Page, tab: 'Files' | 'Terminal', name: string | RegExp) =>
+  panel(page, tab).filter({ has: page.getByRole('heading', { level: 2, name }) });
+/** A tab of the panel, which has all four of them beside the conversation, and none over the page. */
+export const panelTab = (page: Page, tab: 'Work' | 'Changes' | 'Files' | 'Terminal') =>
+  page.getByRole('tab', { name: new RegExp(`^${tab}( |$)`) });
+/** Beside the conversation the button closes the panel; over the page it names what shows. */
+export const closePanel = (page: Page) =>
+  page.getByRole('button', { name: /^Close (the panel|work|changes|files|terminal)$/ }).click();
+
+/**
+ * The pointer leaves and comes back, so the next click is one of its own. A second click on the same place right after a
+ * first one does nothing when another control came there (lib/pressGuard.ts).
+ */
+export const freshPointer = (page: Page) => page.mouse.move(2, 2);
+/** The same for a finger, which does not rest anywhere: only the time counts. */
+export const freshTap = () => pause(750);
+/** For what is about time itself: anything else waits for a state. */
+export const pause = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
+
+/** The end line of the open Thread's newest finished turn: it opens the turn's details. */
+export const turnDetails = (page: Page) => conversation(page).locator('.nd-talk-turn > .nd-talk-open').last();
+
+/** The links of a file in a text, by the path that their tip names, with the lines when it has some: `src/app.go:12`. */
+export const fileLink = (scope: Page | Locator, file: string) =>
+  scope.locator(`.nd-file-link[title="${file.replaceAll('\n', '\\a ')}"]`);
+
+/** The end line of the newest finished turn: how it ended, its time, and what happened in it. */
+export const turnLine = (page: Page) => conversation(page).locator('.nd-talk-turn').last();
+/** The head over the open steps of a turn: how many they are and how many of them failed. */
+export const countsOf = (page: Page) => conversation(page).locator('.nd-lane-text').last();
+
+/** A turn with actions has a menu on its line by touch, or a toolbar when the pointer is over it. */
+export const turnsWithActions = (page: Page) => conversation(page).locator('.nd-talk-turn[data-nd-area]');
+export async function openTurnMenu(line: Locator) {
+  const menu = line.getByRole('button', { name: 'Actions for this turn' });
+  if (await menu.count()) return menu.click();
+  await line.hover();
+  await line.getByRole('button', { name: 'More actions' }).click();
+}
+
+/** The steps in the open details of the turns, and in the list over the message field. */
+export const stepsIn = (page: Page) => page.getByRole('main').locator('.nd-talk-step');
+/** The step whose line says what was done, and with what. */
+export const stepCalled = (page: Page, title: RegExp) =>
+  stepsIn(page).filter({ has: page.locator('.nd-talk-title', { hasText: title }) });
+/** The steps that say what came from another Thread or from a subagent, by the name that each starts with. */
+export const arrivals = (page: Page, name = '') =>
+  stepCalled(page, new RegExp(`^${name}.*\\b(asked|answered|finished|stopped|did not answer)\\b`));
+/** The questions of the open Thread that have their answer: one line each. */
+export const askedLines = (page: Page) => conversation(page).locator('.nd-talk-step[data-id^="asked:"]');
+/** What an open step holds. */
+export const contentOf = async (step: Locator) =>
+  step
+    .page()
+    .getByRole('main')
+    .locator(`.nd-talk-detail[data-id="${await step.getAttribute('data-id')}"]`);
+/** The button of a step, or of the end line of a turn, that opens it. */
+export const openerOf = (step: Locator) => step.locator('.nd-talk-open').or(step.locator('.nd-talk-title')).first();
+
+export const openStep = (step: Locator) => openerOf(step).click();
+/** Takes an action from the menu of a message, a step or a turn: it comes with the pointer. */
+export async function fromMenu(entry: Locator, action: string | RegExp) {
+  await entry.hover();
+  await conversation(entry.page()).getByRole('button', { name: 'More actions' }).click();
+  await entry.page().getByRole('menuitem', { name: action }).click();
+}
+
+/** The details and the changed files are separate buttons. */
+export const toggleDetails = (line: Locator) => line.click();
+
+/** A label around a switch extends its hit area across the input. Beside an info mark the input stands alone. Use the input for its name, focus and checked state. */
+export const switchTarget = (toggle: Locator) => toggle.locator('xpath=(parent::label | self::*[not(parent::label)])');
 
 /** With UAM_E2E_OTHERS set, the service starts with what other cases can leave on it: Threads that wait, work, ended and are settled. */
 async function others(svc: Service) {
@@ -682,4 +902,14 @@ async function others(svc: Service) {
   svc.served = [];
   svc.unscripted = [];
   svc.apply();
+}
+
+/** Presses the info mark "About <label>" in `scope`, or its only one for '', gives the text that it shows, and closes it again. */
+export async function explained(page: Page, label: string, scope: Page | Locator = page) {
+  const mark = scope.getByRole('button', label ? { name: `About ${label}`, exact: true } : { name: /^About / });
+  await mark.click();
+  const text = await page.getByRole('tooltip').innerText();
+  await mark.click();
+  await expect(page.getByRole('tooltip')).toHaveCount(0);
+  return text;
 }

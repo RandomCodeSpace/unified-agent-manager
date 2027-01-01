@@ -25,10 +25,7 @@ function resolve(cwd: string, to: string): string {
 }
 
 /** `enabled` is Settings → Terminal; `folder` is where a Project's commands start (a worktree Thread's folder when one is named), undefined for no such Project. */
-export function terminalMock(
-  enabled: () => boolean,
-  folder: (projectId: string, taskId: string) => string | undefined,
-) {
+export function terminalMock(folder: (projectId: string, taskId: string) => string | undefined) {
   /** What ends each running command, by run ID. */
   const running = new Map<string, () => void>();
   let runs = 0;
@@ -37,7 +34,6 @@ export function terminalMock(
     const command = String(body.command ?? '');
     const base = folder(projectId, String(body.task_id ?? ''));
     const id = String(body.run_id || `mock-run-${++runs}`);
-    if (!enabled()) return fail(404, 'the terminal is turned off in Settings');
     if (base === undefined) return fail(404, 'project not found');
     if (!command.trim()) return fail(400, 'command is required');
     if (running.has(id)) return fail(409, 'a command with this run_id is already running');

@@ -1,7 +1,7 @@
-import { useEffect, useState, type RefObject } from 'react';
+import { useEffect, useState } from 'react';
 import type { CommandResult, SessionDetail, Submission } from '../../api';
-import { isPanelOutput, panelOutput, type CommandOutput } from '../CommandOutput';
-import type { ToolsHandle } from '../ComposerTools';
+import { isPanelOutput, panelOutput, type CommandOutput } from '../../lib/commandOutput';
+import { useActions } from '../Subagents';
 import { useApp } from '../common';
 import type { ComposerRequest } from './useRequest';
 
@@ -17,15 +17,14 @@ export function useCommandResults({
   onCommandOutput,
   onRename,
   request: { busy, setError },
-  tools,
 }: {
   session: SessionDetail;
   onCommandOutput?: (output: CommandOutput) => void;
   onRename: () => void;
   request: ComposerRequest;
-  tools: RefObject<ToolsHandle | null>;
 }) {
   const { openUsage } = useApp();
+  const pages = useActions();
   const [outcome, setOutcome] = useState<Submission | null>(null);
   const storageKey = `uam:command-result-dismissed:${session.id}`;
   const [dismissedIds, setDismissedIds] = useState<string[]>(() => {
@@ -60,13 +59,13 @@ export function useCommandResults({
     }
   }
 
-  /** What command `name` left: a control to open, or an output for the side panel. */
+  /** What command `name` left: a control to open, or an output for Terminal. */
   function show(sub: Submission, name: string) {
     const result = sub.command_result;
     if (result?.kind === 'action') setCommandAction(result.action);
     if (onCommandOutput && isPanelOutput(result)) {
       onCommandOutput(panelOutput(sub.request_id, name, result));
-      setAnnounced(`Output of /${name} is in the side panel.`);
+      setAnnounced(`Output of /${name} is in Terminal.`);
     }
   }
 
@@ -85,12 +84,11 @@ export function useCommandResults({
         return;
       }
       if (targetAction === 'context') {
-        if (!tools.current?.open('context')) setError('The context control is unavailable now.');
+        pages?.open({ kind: 'usage' });
         return;
       }
-      const target = document.getElementById(
-        { model: 'composer-model', permissions: 'composer-permissions' }[targetAction],
-      );
+      // The model and the permissions are in one menu.
+      const target = document.getElementById('composer-model');
       if (!target || target.getAttribute('aria-disabled') === 'true' || target.hasAttribute('disabled')) {
         setError(`The ${targetAction} control is unavailable now.`);
         return;
@@ -98,7 +96,7 @@ export function useCommandResults({
       target.click();
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [busy, commandAction, onRename, openUsage, setError, tools]);
+  }, [busy, commandAction, onRename, openUsage, setError, pages]);
 
   return { setOutcome, last, commandResult, announced, dismiss, show };
 }

@@ -1,16 +1,12 @@
-// uam's own form (`uam_form`): every field at once on a card, never on the composer; plain text only;
-// a required field left empty says so in place; the chosen action and every value go in one answer;
-// the settled call reads the same from its tool input and result after a restart.
-import { render, screen, waitFor, within } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
+// A form with its own buttons (`uam_form` of older Threads, and a server's): every field at once on the message field; plain
+// text only; a required field left empty says so in place; the chosen action and every value go in one answer; the settled
+// call reads the same from its tool input and result after a restart.
+import { waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import type { Answer, ApiClient, Interaction, SessionDetail, ToolCall } from '../../src/api';
-import { ApiContext } from '../../src/ApiContext';
-import { InteractionCard } from '../../src/components/Interactions';
-import { ARRIVAL_GUARD_MS } from '../../src/lib/arrivalGuard';
+import type { Interaction, ToolCall } from '../../src/api';
 import { questionOf } from '../../src/lib/transcript';
-import * as data from '../../src/mock/data';
-import { composer, openTask } from './render';
+import { answers, ask, askForm, openAsk } from './ask';
+import { checked, composer } from './render';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -72,135 +68,117 @@ const buttons: Interaction = {
   questions: [],
 };
 
-function drawCard(interaction: Interaction) {
-  const sent: Answer[] = [];
-  const fakeApi = {
-    respond: async (_s: string, _i: string, answer: Answer) => {
-      sent.push(answer);
-      return { ...interaction, state: 'answered' };
-    },
-  } as unknown as ApiClient;
-  const session = { id: 's1', capabilities: { questions: true, permissions: true } } as unknown as SessionDetail;
-  render(
-    <ApiContext.Provider value={fakeApi}>
-      <InteractionCard session={session} interaction={interaction} onUpdate={() => {}} />
-    </ApiContext.Provider>,
-  );
-  return { sent, user: userEvent.setup(), card: within(screen.getByRole('group', { name: interaction.title })) };
-}
+const version = () => ask().getByRole('textbox', { name: /^Version/ });
+const press = (name: string) => ask().getByRole('button', { name });
 
-describe('a uam form', () => {
-  test('shows every field in order as plain text, the first focused, with no Decline', () => {
-    const { card } = drawCard(release);
-    expect(card.getByText('Pick the **target**. See [docs](https://example.com)')).toBeTruthy();
-    expect(card.queryByRole('link')).toBeNull();
-    const version = card.getByRole('textbox', { name: /^Version/ });
-    expect(document.activeElement).toBe(version);
-    expect(version.getAttribute('aria-describedby')).toBeTruthy();
-    expect(card.getByText('Like 1.2.3')).toBeTruthy();
-    expect(card.getByRole('textbox', { name: 'Notes' }).tagName).toBe('TEXTAREA');
-    expect(card.getByRole('radio', { name: 'staging' }).getAttribute('aria-checked')).toBe('true');
-    expect(card.getByRole('checkbox', { name: 'Tag the release' }).getAttribute('aria-checked')).toBe('false');
-    const order = card.getAllByRole('button').map((b) => b.textContent);
-    expect(order).toEqual(['Dismiss', 'Deploy', 'Later']);
-    expect(card.queryByRole('button', { name: 'Decline' })).toBeNull();
+describe('a form with its own buttons', () => {
+  test('shows every field in order as plain text, the first focused, with no Decline and no message field', async () => {
+    await openAsk(release);
+    expect(ask().getAllByText('Pick the **target**. See [docs](https://example.com)').length).toBeGreaterThan(0);
+    expect(ask().queryByRole('link')).toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(version()));
+    expect(version().getAttribute('aria-describedby')).toBeTruthy();
+    expect(ask().getByText('Like 1.2.3')).toBeTruthy();
+    expect(ask().getByRole('textbox', { name: /^Notes/ }).tagName).toBe('TEXTAREA');
+    expect(checked(ask().getByRole('radio', { name: 'staging' }))).toBe('true');
+    expect(checked(ask().getByRole('radio', { name: 'No' }))).toBe('true');
+    expect(answers().map((b) => b.name)).toEqual(['Dismiss', 'Later', 'Deploy']);
+    expect(ask().queryByRole('button', { name: 'Decline' })).toBeNull();
+    expect(composer()).toBeNull();
+    expect(ask().getByText('2 of 5 answered')).toBeTruthy();
   });
 
   test('it holds unsent work once an answer differs from what it came with', async () => {
-    const { user, card } = drawCard(release);
-    const unsent = () => !!document.querySelector('[data-draft]');
+    const { user } = await openAsk(release);
+    const unsent = () => askForm().hasAttribute('data-draft');
     expect(unsent()).toBe(false);
-    await user.click(card.getByRole('radio', { name: 'prod' }));
+    await user.click(ask().getByRole('radio', { name: 'prod' }));
     expect(unsent()).toBe(true);
-    await user.click(card.getByRole('radio', { name: 'staging' }));
+    await user.click(ask().getByRole('radio', { name: 'staging' }));
     expect(unsent()).toBe(false);
-    await user.type(card.getByRole('textbox', { name: 'Notes' }), 'After lunch');
+    await user.type(ask().getByRole('textbox', { name: /^Notes/ }), 'After lunch');
     expect(unsent()).toBe(true);
   });
 
-  test('a required field or choice is named with Required as a word of its own', () => {
-    const { card } = drawCard(release);
-    // A browser joins a label's inline parts as they are, so the space must be in the text ("VersionRequired" without it).
-    const version = card.getByRole('textbox', { name: /^Version/ });
-    expect(document.querySelector(`label[for="${version.id}"]`)!.textContent).toBe('Version Required');
-    expect(card.getByRole('group', { name: /^Environment/ }).querySelector('legend')!.textContent).toBe(
-      'Environment Required',
+  test('a required field or choice is named with "required" as a word of its own', async () => {
+    await openAsk(release);
+    // A browser joins a label's inline parts as they are, so the space must be in the text ("Versionrequired" without it).
+    const label = (field: Element) => document.querySelector(`label[for="${field.id}"]`)!.textContent;
+    expect(label(version())).toBe('Version required, at most 500 characters');
+    const environment = ask().getByRole('radiogroup', { name: /^Environment/ });
+    expect(document.getElementById(environment.getAttribute('aria-labelledby')!)!.textContent).toBe(
+      'Environment required',
     );
-    expect(document.querySelector(`label[for="${card.getByRole('textbox', { name: 'Notes' }).id}"]`)!.textContent).toBe(
-      'Notes',
-    );
+    expect(label(ask().getByRole('textbox', { name: /^Notes/ }))).toBe('Notes at most 4000 characters');
   });
 
   test('a required field left empty says so in place and takes focus; nothing is sent', async () => {
-    const { sent, user, card } = drawCard(release);
-    await user.click(card.getByRole('button', { name: 'Deploy' }));
-    const version = card.getByRole('textbox', { name: /^Version/ });
-    expect(card.getByText('Fill this in to continue.')).toBeTruthy();
-    expect(version.getAttribute('aria-invalid')).toBe('true');
-    expect(document.activeElement).toBe(version);
-    expect(sent).toEqual([]);
+    const { sent, user } = await openAsk(release);
+    ask()
+      .getByRole('textbox', { name: /^Notes/ })
+      .focus();
+    const focused = vi.spyOn(HTMLElement.prototype, 'focus');
+    await user.click(ask().getByRole('button', { name: /^Deploy/ }));
+    expect(ask().getByText('Fill this in to continue.')).toBeTruthy();
+    expect(version().getAttribute('aria-invalid')).toBe('true');
+    expect(focused.mock.contexts).toContain(version());
+    expect(sent()).toEqual([]);
   });
 
   test('the chosen action and every value go in one answer', async () => {
-    const { sent, user, card } = drawCard(release);
-    await user.type(card.getByRole('textbox', { name: /^Version/ }), ' 1.2.3 ');
-    await user.click(card.getByRole('radio', { name: 'prod' }));
-    await user.click(card.getByRole('checkbox', { name: 'test' }));
-    await user.click(card.getByRole('checkbox', { name: 'Tag the release' }));
-    await user.click(card.getByRole('button', { name: 'Later' }));
+    const { sent, user } = await openAsk(release);
+    await user.type(version(), ' 1.2.3 ');
+    await user.click(ask().getByRole('radio', { name: 'prod' }));
+    await user.click(ask().getByRole('checkbox', { name: 'test' }));
+    await user.click(ask().getByRole('radio', { name: 'Yes' }));
+    await user.click(press('Later'));
     await waitFor(() =>
-      expect(sent).toEqual([{ decision: 'later', answers: [['1.2.3'], [], ['prod'], ['test'], ['Yes']] }]),
+      expect(sent()).toEqual([{ decision: 'later', answers: [['1.2.3'], [], ['prod'], ['test'], ['Yes']] }]),
     );
   });
 
-  test('Enter in a line chooses the first action, and Dismiss cancels', async () => {
-    const first = drawCard(release);
-    const version = first.card.getByRole('textbox', { name: /^Version/ });
-    // A card that just appeared takes no Enter: the key was pressed before it could be read.
-    await first.user.type(version, '2.0{Enter}');
-    expect(first.sent).toEqual([]);
-    await new Promise((resolve) => setTimeout(resolve, ARRIVAL_GUARD_MS));
-    await first.user.type(version, '{Enter}');
+  test('Enter in a line chooses the first action, once the form was there for a moment', async () => {
+    const { sent, user, hasty } = await openAsk(release);
+    await hasty.type(version(), '2.0{Enter}');
+    expect(sent()).toEqual([]);
+    await user.type(version(), '{Enter}');
     await waitFor(() =>
-      expect(first.sent).toEqual([{ decision: 'deploy', answers: [['2.0'], [], ['staging'], [], ['No']] }]),
+      expect(sent()).toEqual([{ decision: 'deploy', answers: [['2.0'], [], ['staging'], [], ['No']] }]),
     );
   });
 
   test('Dismiss sends a cancel', async () => {
-    const { sent, user, card } = drawCard(release);
-    await user.click(card.getByRole('button', { name: 'Dismiss' }));
-    await waitFor(() => expect(sent).toEqual([{ cancel: true }]));
+    const { sent, user } = await openAsk(release);
+    await user.click(press('Dismiss'));
+    await waitFor(() => expect(sent()).toEqual([{ cancel: true }]));
   });
 
   test("the agent's own Cancel goes without the required fields, and uam adds no Dismiss beside it", async () => {
-    const { sent, user, card } = drawCard({
+    const { sent, user } = await openAsk({
       ...release,
       options: [
         { id: 'submit', label: 'Submit requirements' },
         { id: 'cancel', label: 'Cancel' },
       ],
     });
-    expect(card.getAllByRole('button').map((b) => b.textContent)).toEqual(['Submit requirements', 'Cancel']);
-    await user.click(card.getByRole('button', { name: 'Cancel' }));
-    expect(card.queryByText('Fill this in to continue.')).toBeNull();
-    await waitFor(() => expect(sent).toEqual([{ decision: 'cancel', answers: [[], [], ['staging'], [], ['No']] }]));
+    expect(answers().map((b) => b.name)).toEqual(['Cancel', 'Submit requirements']);
+    await user.click(press('Cancel'));
+    expect(ask().queryByText('Fill this in to continue.')).toBeNull();
+    await waitFor(() => expect(sent()).toEqual([{ decision: 'cancel', answers: [[], [], ['staging'], [], ['No']] }]));
   });
 
-  test('a button card sends the button it was given', async () => {
-    const { sent, user, card } = drawCard(buttons);
-    await user.click(card.getByRole('button', { name: 'Wait' }));
-    await waitFor(() => expect(sent).toEqual([{ decision: 'wait', answers: [] }]));
+  test('a form of buttons alone sends the button it was given', async () => {
+    const { sent, user } = await openAsk(buttons);
+    expect(answers().map((b) => b.name)).toEqual(['Dismiss', 'Wait', 'Merge']);
+    await user.click(press('Wait'));
+    await waitFor(() => expect(sent()).toEqual([{ decision: 'wait', answers: [] }]));
   });
 
-  test('a one-field form stays a card: the composer is not in answer mode', async () => {
-    const state = data.seed();
-    state.tasks.find((t) => t.id === 't18')!.interactions = [{ ...release, questions: release.questions!.slice(0, 1) }];
-    vi.spyOn(data, 'seed').mockReturnValue(state);
-    await openTask('t18');
-    expect(screen.getByRole('group', { name: 'Release settings' })).toBeTruthy();
-    // Not answer mode: the composer points at the card, the one way to answer it.
-    expect(composer().placeholder).toBe('Answer in the card above…');
-    expect(within(composer().form!).queryByRole('button', { name: 'Decline' })).toBeNull();
+  test('a form of one field has its field in the form, not in the message field', async () => {
+    await openAsk({ ...release, questions: release.questions!.slice(0, 1) });
+    expect(version()).toBeTruthy();
+    expect(composer()).toBeNull();
+    expect(ask().queryByRole('button', { name: 'Decline' })).toBeNull();
   });
 
   test('a settled call reads from its input and result alone, as after a restart', () => {

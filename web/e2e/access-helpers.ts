@@ -25,17 +25,25 @@ export const reactions = (root: Locator): Promise<Reaction[]> =>
     const found: Reaction[] = [];
     for (const c of el.querySelectorAll<HTMLElement>(selector)) {
       if (!c.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue;
+      // The skip link and the close button of a sheet of choices are clipped to one pixel until they receive the focus of
+      // the keyboard, and so is what only a screen reader has.
       if (
-        c.closest('[inert], [aria-hidden="true"], .sr-only') ||
+        c.closest(
+          '[inert], [aria-hidden="true"], .sr-only, .nd-hidden, .nd-skip-link:not(:focus), .nd-cm-close:not(:focus)',
+        ) ||
         c.matches(':disabled, [data-disabled], [aria-disabled="true"]')
       )
         continue;
+      // The buttons of a message wait for a long press. Until then nothing of them shows, and only the Tab key reaches them.
+      const bar = c.closest('.nd-late');
+      if (bar && getComputedStyle(bar).visibility === 'hidden') continue;
+      if (c.matches('.nd-talk-user > .nd-talk-more')) continue;
       c.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
       const r = c.getBoundingClientRect();
       if (!r.width || !r.height) continue;
       const own = (x: number, y: number) => {
         const t = document.elementFromPoint(x, y);
-        return !!t && (c.contains(t) || !!t.closest('label')?.contains(c));
+        return !!t && (c.contains(t) || [...((c as HTMLInputElement).labels ?? [])].some((label) => label.contains(t)));
       };
       // Another button may lie on a part of the control: it is measured from the first of these points that is its own.
       const at = [0.5, 0.25, 0.1, 0.75, 0.9]
@@ -89,7 +97,9 @@ export async function forcedEdges(page: Page, root: Locator): Promise<{ name: st
     };
     return [...el.querySelectorAll<HTMLElement>(`${selector}, [role="radiogroup"], [data-badge]`)].filter(
       (c) =>
-        c.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && !c.closest('.sr-only') && drawn(c),
+        c.checkVisibility({ visibilityProperty: true, opacityProperty: true }) &&
+        !c.closest('.sr-only, .nd-skip-link:not(:focus)') &&
+        drawn(c),
     );
   }, CONTROLS);
   await page.emulateMedia({ forcedColors: 'active' });
@@ -140,7 +150,12 @@ export async function axeFaults(page: Page): Promise<string[]> {
       .filter((v) => v.impact === 'serious' || v.impact === 'critical' || v.id === 'region')
       .flatMap((v) =>
         v.nodes
-          .filter((n) => v.id !== 'region' || !n.element.closest('[role="menu"], [role="listbox"]'))
+          .filter((n) => {
+            // A popup's placing box holds the menu or list alone, and axe-core names that box.
+            const popup = '[role="menu"], [role="listbox"]';
+            const holds = n.element.childNodes.length === 1 && n.element.firstElementChild?.matches(popup);
+            return v.id !== 'region' || !(holds || n.element.closest(popup));
+          })
           .map((n) => `${v.id}: ${n.html.slice(0, 200)} (${n.failureSummary ?? ''})`),
       );
   });

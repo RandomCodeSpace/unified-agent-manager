@@ -1,26 +1,24 @@
 // A hit of the conversation search opens its Thread at the turn, reading older pages when it has to.
-import { screen, waitFor, within } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import { api } from '../../src/api';
 import * as mockData from '../../src/mock/data';
-import { composer, log, openSearch, renderApp } from './render';
+import { landedAt } from './details';
+import { composer, log, openSearch, renderApp, sectionRows } from './render';
 
 afterEach(() => vi.restoreAllMocks());
 
 /** Search's hit for `words`, in Thread t3 unless the answer is given. */
 async function pick(user: ReturnType<typeof renderApp>['user'], words: string) {
-  const { box, dialog } = await openSearch(user);
+  const { box } = await openSearch(user);
   await user.type(box, words);
-  const hits = within(await dialog.findByRole('region', { name: 'In conversations' }));
   const hit = await waitFor(() => {
-    const found = hits.getAllByRole('button')[0];
+    const [found] = sectionRows('In conversations');
     expect(found).toBeTruthy();
     return found;
   });
   await user.click(hit);
 }
-
-const landed = () => document.querySelector('.animate-flash')?.closest('[data-reply]')?.getAttribute('data-reply');
 
 test('a hit opens the Thread at the reply of its turn, also when the Thread is on screen', async () => {
   const state = mockData.seed();
@@ -35,10 +33,10 @@ test('a hit opens the Thread at the reply of its turn, also when the Thread is o
   await waitFor(() => expect(composer()?.disabled).toBe(false));
   await pick(user, 'zebra');
   await waitFor(() => expect(window.location.hash).toBe('#task=t3'));
-  await waitFor(() => expect(landed()).toBe(first.id));
-  await waitFor(() => expect(landed()).toBeUndefined());
+  await waitFor(() => expect(landedAt()).toBe(first.id));
+  await waitFor(() => expect(landedAt()).toBeUndefined(), { timeout: 3000 });
   await pick(user, 'zebra');
-  await waitFor(() => expect(landed()).toBe(first.id));
+  await waitFor(() => expect(landedAt()).toBe(first.id));
 });
 
 test('a turn the conversation no longer holds opens the Thread as ever, without an error', async () => {
@@ -59,6 +57,6 @@ test('a turn the conversation no longer holds opens the Thread as ever, without 
   await waitFor(() => expect(composer()?.disabled).toBe(false));
   await waitFor(() => expect(log()).toBeTruthy());
   await new Promise((r) => setTimeout(r, 300));
-  expect(landed()).toBeUndefined();
+  expect(landedAt()).toBeUndefined();
   expect(screen.queryByText(/not in the retained history/)).toBeNull();
 });

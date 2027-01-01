@@ -74,22 +74,27 @@ func TestGitPendingOutsideARepository(t *testing.T) {
 	}
 }
 
-func TestCountTrackedChanges(t *testing.T) {
+// The status of Git comes in parts, and a part can end anywhere.
+func TestStatusIsReadAsItComes(t *testing.T) {
 	t.Parallel()
-	status := "1 .M N... 100644 100644 100644 a a a.txt\x00" +
-		"2 R. N... 100644 100644 100644 a a R100 new.txt\x00old.txt\x00" +
-		"u UU N... 100644 100644 100644 100644 a a a both.txt\x00" +
-		"1 D. N... 100644 000000 000000 a 0 gone.txt\x00"
-	status += "1 .M N... 100644 100644 100644 a a sub/with space.txt\x00"
-	n, paths := trackedChanges([]byte(status), 4)
-	if n != 5 || !slices.Equal(paths, []string{"a.txt", "new.txt", "both.txt", "gone.txt"}) {
-		t.Fatalf("count = %d, paths %q", n, paths)
-	}
-	if _, paths := trackedChanges([]byte("1 .M N... 100644 100644 100644 a a sub/with space.txt\x00"), 3); !slices.Equal(paths, []string{"sub/with space.txt"}) {
-		t.Fatalf("paths with a space = %q", paths)
-	}
-	if n, paths := trackedChanges(nil, 3); n != 0 || paths != nil {
-		t.Fatalf("empty = %d %q", n, paths)
+	status := " M a.txt\x00R  new.txt\x00old.txt\x00UU both.txt\x00D  gone.txt\x00 M sub/with space.txt\x00"
+	want := []string{"modified a.txt", "renamed new.txt < old.txt", "conflicted both.txt", "deleted gone.txt", "modified sub/with space.txt"}
+	for size := 1; size <= len(status); size++ {
+		var got []string
+		r := statusReader{visit: func(e statusEntry) {
+			if e.orig != "" {
+				e.path += " < " + e.orig
+			}
+			got = append(got, e.status+" "+e.path)
+		}}
+		for part := range slices.Chunk([]byte(status), size) {
+			if n, err := r.Write(part); n != len(part) || err != nil {
+				t.Fatalf("write = %d, %v", n, err)
+			}
+		}
+		if !slices.Equal(got, want) {
+			t.Fatalf("in parts of %d: %q", size, got)
+		}
 	}
 }
 
@@ -277,7 +282,7 @@ func TestChangesListSessionTrackedFilesAndOthers(t *testing.T) {
 
 	// Session tracking does not prove who wrote the file: no revert.
 	var refusal *Error
-	if err := m.RevertChange(t.Context(), sum.ID, "regions.json", "", "", ""); !errors.As(err, &refusal) || refusal.Status != http.StatusBadRequest {
+	if err := revertChange(t, m, sum.ID, "regions.json", "", "", ""); !errors.As(err, &refusal) || refusal.Status != http.StatusBadRequest {
 		t.Fatalf("revert of a session-tracked file = %v", err)
 	}
 	if got, _ := os.ReadFile(filepath.Join(repo, "regions.json")); string(got) != "{}\n" {

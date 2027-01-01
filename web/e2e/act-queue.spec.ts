@@ -3,8 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Page } from '@playwright/test';
 import { script, subagentAsked, subagentEnded } from './activity-helpers';
-import { sendBy } from './composer-helpers';
-import { conversation, expect, send, startThread, test, threadState, type Model } from './harness';
+import { pressForm, sendBy } from './composer-helpers';
+import { conversation, expect, send, startThread, test, threadState, type Model, request } from './harness';
 
 /**
  * A turn that waits on the permission card of a file write: it stays open for as long as the case
@@ -29,8 +29,7 @@ function heldTurn(model: Model, workdir: string, prompt: string, id: string, the
   );
 }
 
-const allow = (page: Page) =>
-  conversation(page).getByRole('group', { name: 'Write file' }).getByRole('button', { name: 'Allow once' });
+const allow = (page: Page) => request(page, 'Write a file').getByRole('button', { name: 'Allow once' });
 
 /** Sends `text` for after this turn from Send's menu, which names both ways. */
 async function sendAfterThisTurn(page: Page, text: string) {
@@ -38,7 +37,7 @@ async function sendAfterThisTurn(page: Page, text: string) {
   await sendBy(page, 'After this turn');
 }
 
-test('Send now: the steer reads accepted in bold italic, then delivered in normal text, and the agent takes it in; stopped first, it reads Not delivered', async ({
+test('Send now: the steer has a dashed outline until delivery, then a solid fill, and the agent takes it in; stopped first, it reads Not delivered', async ({
   page,
   project,
   model,
@@ -52,20 +51,29 @@ test('Send now: the steer reads accepted in bold italic, then delivered in norma
   await expect(allow(page)).toBeVisible();
 
   await page.getByRole('textbox', { name: 'Message' }).fill('use tabs instead');
-  await page.getByRole('button', { name: 'Send now', exact: true }).click();
-  const steer = conv.getByText('use tabs instead', { exact: true });
-  await expect(conv.getByText('You (accepted, not delivered yet):')).toBeVisible();
-  await expect(steer).toHaveCSS('font-style', 'italic');
+  await pressForm(page.locator('#composer-form'), 'Send now');
+  const steer = conv.getByRole('article').filter({ has: page.getByText('use tabs instead', { exact: true }) });
+  const bubble = steer.locator(':scope > div').filter({ hasText: 'use tabs instead' });
+  const accepted = 'Accepted: sent to the agent, delivery not confirmed yet';
+  await expect(steer).toHaveAttribute('data-state', 'sending');
+  await expect(steer.getByText(accepted, { exact: true })).toBeVisible();
+  expect(await steer.ariaSnapshot()).toContain(accepted);
+  await expect(bubble).toHaveCSS('border-style', 'dashed');
+  await expect(bubble).not.toHaveCSS('border-color', 'rgba(0, 0, 0, 0)');
+  await expect(bubble).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
   await allow(page).click();
   await expect(conv.getByText('Tabs it is.')).toBeVisible();
-  await expect(conv.getByText('You (accepted, not delivered yet):')).toHaveCount(0);
-  await expect(steer).toHaveCSS('font-style', 'normal');
+  await expect(conv.getByText('Accepted: sent to the agent, delivery not confirmed yet')).toHaveCount(0);
   await expect(threadState(page, 'Finished')).toBeVisible();
 
+  await expect(steer).not.toHaveAttribute('data-state');
+  await expect(bubble).toHaveCSS('border-color', 'rgba(0, 0, 0, 0)');
+  await expect(bubble).toHaveCSS('background-color', /^rgb\(\d+, \d+, \d+\)$/);
+  await expect(bubble).toHaveCSS('font-style', 'normal');
   await send(page, 'start another turn');
   await expect(allow(page)).toBeVisible();
   await page.getByRole('textbox', { name: 'Message' }).fill('never taken in');
-  await page.getByRole('button', { name: 'Send now', exact: true }).click();
+  await pressForm(page.locator('#composer-form'), 'Send now');
   await expect(conv.getByText('never taken in', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Stop turn' }).click();
   await expect(threadState(page, 'Stopped')).toBeVisible();
@@ -164,7 +172,7 @@ test('a Deny that ends the turn pauses the queue as Stop does; Resume sends the 
   await sendAfterThisTurn(page, 'queued behind a deny');
   await expect(page.getByText('1 waiting')).toBeVisible();
 
-  await conv.getByRole('group', { name: 'Write file' }).getByRole('button', { name: 'Deny' }).click();
+  await request(page, 'Write a file').getByRole('button', { name: 'Deny' }).click();
   await expect(threadState(page, 'Stopped').getByText('Stopped by you')).toBeVisible();
   await expect(page.getByText('Paused', { exact: true })).toBeVisible();
   await expect(page.getByText('1 waiting')).toBeVisible();
@@ -232,15 +240,20 @@ test('Send now takes a waiting message into the running turn, whose background s
   );
   await startThread(page, project, 'delegate and write');
   const conv = conversation(page);
-  await conv.getByRole('group', { name: 'Run shell command' }).getByRole('button', { name: 'Allow once' }).click();
-  await expect(allow(page)).toBeVisible();
+  // The two requests come at the same time: the command can be the one that waits in a line of the other.
+  const command = request(page, 'Run a shell command');
+  const waits = page.getByRole('button', { name: /^Run a shell command.*waits$/ });
+  await expect(command.or(waits)).toBeVisible();
+  if (await waits.isVisible()) await pressForm(page.locator('#composer-form'), /^Run a shell command.*waits$/);
+  await pressForm(command, 'Allow once');
+  await expect(request(page, 'Write a file')).toBeVisible();
   await sendAfterThisTurn(page, 'then the changelog');
   await sendAfterThisTurn(page, 'use tabs instead');
   await page.getByRole('button', { name: '2 waiting' }).click();
   await page.getByRole('button', { name: 'Send now: use tabs instead' }).click();
   await expect(page.getByRole('button', { name: '1 waiting' })).toBeVisible();
   await page.keyboard.press('Escape');
-  await expect(conv.getByText('You (accepted, not delivered yet):')).toBeVisible();
+  await expect(conv.getByText('Accepted: sent to the agent, delivery not confirmed yet')).toBeVisible();
   await allow(page).click();
   await expect(conv.getByText('Tabs it is.')).toBeVisible();
   // The rest of the queue follows the turn, and the subagent ends as if nothing had come between.

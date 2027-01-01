@@ -32,8 +32,7 @@ func (m *Manager) Settings() Settings {
 //
 // CustomModels, when not nil, replaces every custom model; an empty list
 // removes them all. TaskDefaults replaces the settings a new Task starts
-// with; they are checked as a Task's selection is. Turning Terminal off
-// closes every open terminal.
+// with; they are checked as a Task's selection is.
 // UtilityLimit sets the daily limit of Utility calls, 0 or more; pointing at
 // nil lifts it.
 // CompactionThreshold is store.MinCompactionThreshold to
@@ -48,7 +47,6 @@ type SettingsPatch struct {
 	TokenPrices       *map[string]map[string]store.WebTokenPrice `json:"token_prices"`
 	SendDefault       *string                                    `json:"send_default"`
 	DefaultProjectDir *string                                    `json:"default_project_dir"`
-	Terminal          *bool                                      `json:"terminal"`
 	HiddenModels      map[string][]string                        `json:"hidden_models"`
 	TitleModel        map[string]string                          `json:"title_model"`
 	DecisionModel     *string                                    `json:"decision_model"`
@@ -154,7 +152,6 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 	m.askGitLabAgain(&c)
 	// Last, once mu is free again; settingsMu keeps the changes in their order.
 	defer func() {
-		m.features.terminal.SettingsChanged(c.next.Terminal)
 		m.features.browser.SettingsChanged(c.next.browserPort() == c.current.browserPort(), c.next.ServerBrowserNoSandbox == c.current.ServerBrowserNoSandbox)
 		m.features.computer.SettingsChanged(c.next.MyComputer)
 	}()
@@ -257,7 +254,7 @@ func (m *Manager) keepSavedGitLabTokens(c *settingsChange) error {
 	if err != nil {
 		return fmt.Errorf("load GitLab settings: %w", err)
 	}
-	c.gitLabHosts = mergeGitLabHosts(*c.patch.GitLabHosts, cfg.WebSettings.GitLabHosts)
+	c.gitLabHosts = mergeGitLabHosts(*c.patch.GitLabHosts, cfg.WebSettings.GitLabHosts, m.now())
 	c.gitLabHostsChanged = !slices.Equal(c.gitLabHosts, cfg.WebSettings.GitLabHosts)
 	return nil
 }

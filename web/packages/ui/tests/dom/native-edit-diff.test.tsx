@@ -3,11 +3,13 @@ import userEvent from '@testing-library/user-event';
 import { expect, test, vi } from 'vitest';
 import { ApiContext } from '../../src/ApiContext';
 import { api, type Item, type ItemDiffData, type SessionDetail } from '../../src/api';
-import { DetailsProvider, DetailVisibility } from '../../src/components/Details';
-import { ToolRow } from '../../src/components/Transcript';
+import { DetailsProvider } from '../../src/components/Details';
 import { EditDiffCache, EDIT_DIFF_BYTES, EDIT_DIFF_LIMIT } from '../../src/lib/edit-diff-cache';
+import { contentOf, openDetails, openerOf, stepsIn } from './details';
+import { OneTurn } from './talk';
 
 const path = '/work/file.txt';
+const PATCH = `Changes of ${path}`;
 const patch =
   'diff --git a/work/file.txt b/work/file.txt\n--- a/work/file.txt\n+++ b/work/file.txt\n@@ -1 +1 @@\n-before\n+recorded-first\n';
 const row: Item = {
@@ -33,56 +35,60 @@ const response = (text = patch): ItemDiffData => ({
   status: 'available',
   patch: text,
 });
+let harnesses = 0;
 function harness(read = vi.fn(async () => response())) {
+  // What the page remembers of a thread, also when its conversation is not on the screen.
+  const memory = `task-${harnesses++}`;
   const body = vi.fn(api.itemBody);
   const client = { ...api, itemDiff: read, itemBody: body };
   function View({
     active = true,
     generation = 0,
-    visible = true,
     mounted = true,
     item = row,
   }: {
     active?: boolean;
     generation?: number;
-    visible?: boolean;
     mounted?: boolean;
     item?: Item;
   }) {
     return (
       <ApiContext.Provider value={client}>
         <DetailsProvider session={session} active={active} generation={generation} versions={{}} onAuthLost={() => {}}>
-          <DetailVisibility open={visible}>
-            {mounted && <ToolRow item={item} live={false} sessionId="task" />}
-          </DetailVisibility>
+          {mounted && <OneTurn items={[item]} sessionId="task" memory={memory} />}
         </DetailsProvider>
       </ApiContext.Provider>
     );
   }
   return { View, read, body };
 }
-const editButton = () => screen.getByRole('button', { name: /file.txt.*edit diff/ });
+/** The file's own step, in the details of the call's step. */
+const editButton = () => within(contentOf(stepsIn()[0])!).getByRole('button', { name: /^Edited .*file\.txt/ });
+const openCall = () => {
+  openDetails();
+  fireEvent.click(openerOf(stepsIn()[0]));
+};
 
 test('a failed committed edit fetches only its exact recorded patch when opened and releases the viewer on close', async () => {
   const { View, read, body } = harness();
   const view = render(<View />);
+  openCall();
   expect(read).not.toHaveBeenCalled();
   expect(editButton().textContent).toContain('+1');
   await userEvent.click(editButton());
-  await screen.findByRole('table');
+  await screen.findByRole('group', { name: PATCH });
   expect(read).toHaveBeenCalledWith('task', 'tool', 'agent', 'completion', path, expect.any(AbortSignal));
   expect(body).not.toHaveBeenCalled();
-  expect(screen.getByRole('table').textContent).toContain('recorded-first');
-  expect(screen.getByRole('table').parentElement?.style.contentVisibility).toBe('auto');
+  expect(screen.getByRole('group', { name: PATCH }).textContent).toContain('recorded-first');
   await userEvent.click(editButton());
-  expect(screen.queryByRole('table')).toBeNull();
+  expect(screen.queryByRole('group', { name: PATCH })).toBeNull();
   await userEvent.click(editButton());
-  await screen.findByRole('table');
+  await screen.findByRole('group', { name: PATCH });
   expect(read).toHaveBeenCalledTimes(1);
   view.rerender(<View mounted={false} />);
-  expect(screen.queryByRole('table')).toBeNull();
+  expect(screen.queryByRole('group', { name: PATCH })).toBeNull();
   view.rerender(<View />);
-  await screen.findByRole('table');
+  await screen.findByRole('group', { name: PATCH });
   expect(read).toHaveBeenCalledTimes(1);
   // Native patch text is absent from both storage systems' synchronous keys.
   expect(localStorage.length).toBe(0);
@@ -93,6 +99,7 @@ test('unsupported native detail keeps unknown counts and never requests a substi
   const { View, read } = harness();
   const item = { ...row, tool: { ...row.tool!, file_edits: [{ path, kind: 'edit', diff_status: 'binary' }] } };
   render(<View item={item} />);
+  openCall();
   expect(editButton().textContent).toContain('counts unavailable');
   await userEvent.click(editButton());
   expect(screen.getByRole('status').textContent).toContain('binary edit');
@@ -106,28 +113,30 @@ test('failed reads retry and reject a response for another agent or event', asyn
     .mockResolvedValueOnce(response());
   const { View } = harness(read);
   render(<View />);
+  openCall();
   await userEvent.click(editButton());
   await screen.findByRole('alert');
-  expect(screen.queryByRole('table')).toBeNull();
+  expect(screen.queryByRole('group', { name: PATCH })).toBeNull();
   await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
-  await screen.findByRole('table');
+  await screen.findByRole('group', { name: PATCH });
   expect(read).toHaveBeenCalledTimes(2);
 });
 
-test('inactivity, a folded parent, and a new history generation release readers and cached viewers', async () => {
+test('inactivity, a closed turn, and a new history generation release readers and cached viewers', async () => {
   const { View, read } = harness();
   const view = render(<View />);
+  openCall();
   fireEvent.click(editButton());
-  await screen.findByRole('table');
-  view.rerender(<View visible={false} />);
-  expect(screen.queryByRole('table')).toBeNull();
+  await screen.findByRole('group', { name: PATCH });
+  view.rerender(<View mounted={false} />);
+  expect(screen.queryByRole('group', { name: PATCH })).toBeNull();
   view.rerender(<View active={false} />);
-  expect(screen.queryByRole('table')).toBeNull();
+  expect(screen.queryByRole('group', { name: PATCH })).toBeNull();
   view.rerender(<View />);
-  await screen.findByRole('table');
+  await screen.findByRole('group', { name: PATCH });
   expect(read).toHaveBeenCalledTimes(2);
   view.rerender(<View generation={1} />);
-  await screen.findByRole('table');
+  await screen.findByRole('group', { name: PATCH });
   expect(read).toHaveBeenCalledTimes(3);
 });
 
@@ -136,12 +145,15 @@ test('an inline patch renders at most 400 rows until Show all and supports keybo
   const large = `--- /dev/null\n+++ b/work/file.txt\n@@ -0,0 +1,450 @@\n${lines}\n`;
   const { View } = harness(vi.fn(async () => response(large)));
   render(<View />);
+  openCall();
   editButton().focus();
   await userEvent.keyboard('{Enter}');
-  const table = await screen.findByRole('table');
-  expect(within(table).getAllByRole('row')).toHaveLength(400);
-  await userEvent.click(screen.getByRole('button', { name: 'Show all 451 lines' }));
-  expect(within(table).getAllByRole('row')).toHaveLength(451);
+  const table = await screen.findByRole('group', { name: PATCH });
+  // The first 400 lines alone: Nodaic draws rows only near the screen, the others as text.
+  expect(table.textContent).toContain('line-398');
+  expect(table.textContent).not.toContain('line-400');
+  await userEvent.click(screen.getByRole('button', { name: /^Show all 45[01] lines$/ }));
+  expect(screen.getByRole('group', { name: PATCH }).textContent).toContain('line-449');
   expect(editButton().getAttribute('aria-expanded')).toBe('true');
 });
 

@@ -1,9 +1,9 @@
-// The line that says, before UAM deletes the first merged branch on origin, that it does (components/RemoteNotice.tsx).
+// The line that says, before UAM deletes the first merged branch on origin, that it does (lib/usePageLines.ts).
 import { act, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { api } from '../../src/api';
 import * as data from '../../src/mock/data';
-import { renderApp, sidebar } from './render';
+import { renderApp, sidebar, checked } from './render';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -27,18 +27,18 @@ test('the line tells the service that it shows, opens the switch, and goes when 
   due();
   const told = vi.spyOn(api, 'remoteNotice');
   const { user } = renderApp();
-  expect((await screen.findByText(LINE)).closest('output')).toBeTruthy();
+  expect((await screen.findByText(LINE)).closest('[role=status]')).toBeTruthy();
   await waitFor(() => expect(told.mock.calls).toEqual([[false]]));
 
   await user.click(screen.getByRole('button', { name: 'Open the settings' }));
   const row = await screen.findByRole('switch', { name: 'Delete merged branches on the remote too' });
   await waitFor(() => expect(document.activeElement).toBe(row));
-  expect(row.getAttribute('aria-checked')).toBe('true');
+  expect(checked(row)).toBe('true');
   // Beside it, where new threads start: the line tells of both.
   expect(screen.getByRole('radiogroup', { name: 'New threads start in' })).toBeTruthy();
   await user.keyboard('{Escape}');
 
-  await user.click(await screen.findByRole('button', { name: 'Dismiss' }));
+  await user.click(await screen.findByRole('button', { name: 'Close' }));
   await waitFor(() => expect(screen.queryByText(LINE)).toBeNull());
   expect(told.mock.calls).toEqual([[false], [true]]);
 });

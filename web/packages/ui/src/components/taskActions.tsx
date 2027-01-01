@@ -17,7 +17,7 @@ import { createContext, useContext } from 'react';
 import { ATTENTION, LIVE, needsYou, readOnly, type Project, type SessionSummary } from '../api';
 import { shipping } from '../lib/ship';
 import { putAwayWork } from '../lib/tasks';
-import type { ActionItem } from './ui/menu';
+import type { ActionItem } from './ui/actions';
 
 /** Where an in-place rename is happening: the sidebar row or the Task header. */
 export interface Renaming {
@@ -32,6 +32,8 @@ export interface Renaming {
  */
 export interface TaskActions {
   select: (id: string) => void;
+  /** Opens a Thread at its Changes. */
+  openChanges?: (id: string) => void;
   /** Start an in-place rename; the matching row or header swaps its title for an input. */
   startRename: (id: string, place: Renaming['place']) => void;
   renaming: Renaming | null;
@@ -48,10 +50,13 @@ export interface TaskActions {
   /** Turns the settle suggestion on or off for one Thread; absent where the instance cannot. */
   settleSuggestions?: (id: string, on: boolean) => void;
   /** Opens the settings of the Thread's Project (Edit project); absent where the instance cannot. */
-  editProject?: (projectId: string) => void;
+  /** `opener` gets the focus back, when the pressed row of a menu is gone by then. */
+  editProject?: (projectId: string, opener?: Element | null) => void;
   reopen: (id: string) => void;
   /** Asks to ship a Thread (ShipDialog), and ends a Ship; absent where the instance cannot. */
   ship?: (id: string) => void;
+  /** Ships a Thread, without a question. It fails when nothing started. */
+  shipNow?: (id: string, merge: boolean, accept?: string) => Promise<void>;
   stopShip?: (id: string) => void;
   /** Pins or unpins an active Thread (the sidebar's Pinned section); absent where the instance cannot. */
   pin?: (id: string, pinned: boolean) => void;
@@ -115,7 +120,7 @@ const the = (n: number, noun: string) => (n === 1 ? `the ${noun}` : `the ${n} ${
  * What the owner has to do before the lifecycle rules let a Thread settle or be archived (a busy or compacting one, or
  * work that outlived its turn), in one sentence with only what is true now; '' when nothing stops it.
  */
-export function stageReason(s: SessionSummary): string {
+function stageReason(s: SessionSummary): string {
   const queued = s.queued ?? 0;
   const commands = s.background_tasks_running ?? 0;
   const first = [
@@ -172,17 +177,17 @@ export interface OpenThreadItems {
   work: ActionItem[];
   /** Its pages on the web: the branch, the merge request, the issue, the project. */
   web: ActionItem[];
-  /** What a phone has no button for. */
-  phone: ActionItem[];
+  /** What has no button: the project settings, and more on a phone. */
+  more: ActionItem[];
 }
-const NOTHING: OpenThreadItems = { work: [], web: [], phone: [] };
+const NOTHING: OpenThreadItems = { work: [], web: [], more: [] };
 
 /**
  * The thread's menu, in the header and on its rows: Pin and Rename; its work, a second run, the web and the export; then
  * Settle and Archive, or what brings it back. The order is the same in every state, so a hand finds a row without
  * reading; what cannot be done now is dimmed or left out, never moved. What a thread is asked seldom has its place
  * elsewhere: a new title in the name's field (InlineName), the settle check on the header's state (task/SettleChip), MCP
- * servers and Close conversation in the composer's Tools, the project's settings in Search.
+ * servers and Close conversation on the page Agent and MCP servers.
  */
 export function taskMenuItems(
   s: SessionSummary,
@@ -244,7 +249,7 @@ export function taskMenuItems(
       disabled,
       onSelect: () => exportMarkdown(s.id),
     });
-  work.push(...open.phone);
+  work.push(...open.more);
 
   const end: ActionItem[] = [];
   if (stage === 'active')
@@ -267,17 +272,26 @@ export function taskMenuItems(
       disabled,
       onSelect: () => unarchive(s.id),
     });
-  end.push(
-    stage === 'archived'
-      ? { key: 'delete', label: 'Delete', icon: <Trash2 />, disabled, onSelect: () => a.remove(s.id) }
-      : {
-          key: 'archive',
-          label: 'Archive',
-          icon: <Archive />,
-          disabled: disabled || !!blocked,
-          title: blocked,
-          onSelect: () => a.archive(s.id),
-        },
-  );
-  return [name, work, end].flatMap((group, at) => group.map((item, i) => ({ ...item, separator: at > 0 && i === 0 })));
+  const danger: ActionItem[] = [];
+  if (stage === 'archived')
+    danger.push({
+      key: 'delete',
+      label: 'Delete',
+      icon: <Trash2 />,
+      danger: true,
+      disabled,
+      onSelect: () => a.remove(s.id),
+    });
+  else
+    end.push({
+      key: 'archive',
+      label: 'Archive',
+      icon: <Archive />,
+      disabled: disabled || !!blocked,
+      title: blocked,
+      onSelect: () => a.archive(s.id),
+    });
+  return [name, work, end, danger]
+    .filter((group) => group.length > 0)
+    .flatMap((group, at) => group.map((item, i) => ({ ...item, separator: at > 0 && i === 0 })));
 }

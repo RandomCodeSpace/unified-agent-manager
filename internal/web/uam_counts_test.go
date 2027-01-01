@@ -75,7 +75,7 @@ func TestEachActionHasItsOwnName(t *testing.T) {
 func TestTheStatsShowEverySwitch(t *testing.T) {
 	t.Parallel()
 	m, _ := newStatsManager(t)
-	_, err := m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"thread_messages": true, "secret_input": true}})
+	_, err := m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"thread_messages": true}})
 	noErr(t, err)
 	got, err := m.SessionStats(context.Background())
 	noErr(t, err)
@@ -85,8 +85,6 @@ func TestTheStatsShowEverySwitch(t *testing.T) {
 		switch key {
 		case "thread_messages":
 			want = "on"
-		case "secret_input":
-			key, want = "hidden_input", "on"
 		}
 		if stats["config."+key] != want {
 			t.Errorf("config.%s = %q, want %q", key, stats["config."+key], want)

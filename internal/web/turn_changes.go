@@ -131,6 +131,9 @@ func (m *Manager) captureTurnChanges(s *webSession, reader agentapi.TurnChangeRe
 	}
 	// Late file counts describe the finished turn. They must not make a read Thread unread again.
 	m.broadcastTurnTimingLocked(s, current)
+	// A read at the end of the turn can have been too early for what the
+	// provider tracked.
+	m.filesChangedLocked(s.workdir, true)
 	m.persistLocked(s)
 	return false
 }

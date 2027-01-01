@@ -94,6 +94,7 @@ export const SUMMARY_KEYS = Object.keys({
   event_at: 1,
   created_at: 1,
   updated_at: 1,
+  owner_at: 1,
   capabilities: 1,
 } satisfies Record<keyof SessionSummary, 1>) as (keyof SessionSummary)[];
 
@@ -137,6 +138,7 @@ export function removeSession(state: State, id: string): State {
       detail: null,
       previous: null,
       previousCached: false,
+      held: null,
       agents: {},
       historyRequest: null,
       historyItemSeq: {},

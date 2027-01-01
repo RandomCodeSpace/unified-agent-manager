@@ -1,168 +1,126 @@
-import { Activity } from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, expect, test, vi } from 'vitest';
-import { AppProvider, type AppContextValue } from '../../src/components/common';
-import { PanelClose, PanelHeader, PanelWidth, SidePanel } from '../../src/components/ui/side-panel';
+// The panel at the right of a Thread as a whole: its width, and which Esc closes it.
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { expect, test } from 'vitest';
+import { composer, openFromMenu, openTask, wide } from './render';
 
-afterEach(() => vi.restoreAllMocks());
-
-function panel(inline = true, open = true, onClosed = vi.fn()) {
-  return (
-    <AppProvider value={{ narrow: false } as AppContextValue}>
-      <PanelWidth>
-        <SidePanel label="Changes" inline={inline} open={open} onClose={vi.fn()} onClosed={onClosed}>
-          <PanelHeader title="Changes" end={null} />
-        </SidePanel>
-      </PanelWidth>
-    </AppProvider>
-  );
+const panel = () => screen.getByRole('complementary', { name: 'Changes' });
+const handle = () => screen.getByRole('separator', { name: 'Changes' });
+async function openPanel() {
+  wide();
+  const rendered = await openTask('t1');
+  await openFromMenu(rendered.user, /^Changes/);
+  await screen.findByRole('complementary', { name: 'Changes' });
+  return rendered;
 }
 
-test('panel width still changes when the browser blocks storage', () => {
-  vi.spyOn(window, 'localStorage', 'get').mockImplementation(() => {
-    throw new DOMException('Blocked', 'SecurityError');
-  });
-  render(panel());
-  const handle = screen.getByRole('separator');
-  // About half of the pane (1280px before it is measured): 52%, the conversation keeping its least room.
-  expect(handle.getAttribute('aria-valuenow')).toBe('666');
-  fireEvent.keyDown(handle, { key: 'ArrowLeft' });
-  expect(handle.getAttribute('aria-valuenow')).toBe('682');
+test('the line of the panel changes its width, also with the keys, and the browser keeps it', async () => {
+  const { user } = await openPanel();
+  // happy-dom lays nothing out: the panel is 500px wide, in a part of the page of 1280px.
+  panel().getBoundingClientRect = () => new DOMRect(0, 0, 500, 900);
+  Object.defineProperty(panel().closest('.nd-workspace-area'), 'clientWidth', { configurable: true, value: 1280 });
+  const line = handle();
+  line.setPointerCapture = () => {};
+  line.hasPointerCapture = () => false;
+  // A press on it alone changes nothing.
+  fireEvent.pointerDown(line, { pointerId: 1, button: 0, clientX: 640 });
+  fireEvent.pointerUp(line, { pointerId: 1, clientX: 640 });
+  expect(localStorage.getItem('uam.thread:panel')).toBeNull();
+  fireEvent.keyDown(line, { key: 'ArrowRight' });
+  expect(localStorage.getItem('uam.thread:panel')).toBe('484');
+  // It is one width for all of its tabs.
+  await user.click(screen.getByRole('tab', { name: 'Files' }));
+  expect(screen.getByRole('separator', { name: 'Files' })).toBe(line);
+  expect(localStorage.getItem('uam.thread:panel')).toBe('484');
 });
 
-test('removing the drag handle releases the page cursor and selection', () => {
-  const { rerender } = render(panel());
-  const handle = screen.getByRole('separator');
-  handle.setPointerCapture = vi.fn();
-  fireEvent.pointerDown(handle, { pointerId: 1, button: 0 });
-  expect(document.body.classList.contains('select-none')).toBe(true);
-  rerender(panel(false));
-  expect(document.body.classList.contains('cursor-col-resize')).toBe(false);
-  expect(document.body.classList.contains('select-none')).toBe(false);
+test('full width ends as the panel closes, and as the window has no room for the button', async () => {
+  const { user } = await openPanel();
+  // The button that takes the place of the one that was pressed has the focus.
+  await user.click(screen.getByRole('button', { name: 'Full width' }));
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Show beside the thread, Esc' }));
+  await user.keyboard('{Enter}');
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Full width' }));
+  await user.keyboard('{Enter}');
+  await user.click(screen.getByRole('button', { name: 'Close the panel' }));
+  await waitFor(() => expect(screen.queryByRole('tab')).toBeNull());
+  await openFromMenu(user, /^Changes/);
+  await screen.findByRole('tab', { name: /^Changes/ });
+  // Over the page in a window of 1000px, too.
+  wide(1000);
+  fireEvent(window, new Event('resize'));
+  await screen.findByRole('dialog', { name: 'Changes' });
+  await user.click(screen.getByRole('button', { name: 'Full width' }));
+  expect(screen.getByRole('button', { name: 'Show beside the thread, Esc' })).toBeTruthy();
+  await user.keyboard('{Escape}');
+  expect(await screen.findByRole('button', { name: 'Full width' })).toBeTruthy();
+  wide(900);
+  fireEvent(window, new Event('resize'));
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Full width' })).toBeNull());
+  expect(screen.getByRole('dialog', { name: 'Changes' })).toBeTruthy();
 });
 
-test('switching to a sheet during an inline exit completes the close', async () => {
-  const closed = vi.fn();
-  const { rerender } = render(panel(true, true, closed));
-  rerender(panel(true, false, closed));
-  rerender(panel(false, false, closed));
-  await waitFor(() => expect(closed).toHaveBeenCalledTimes(1));
-});
-
-test('widen and restore are temporary, and a divider edit takes over while wide', () => {
-  const key = 'uam.panel.changes';
-  localStorage.setItem(key, '400');
-  const { rerender } = render(panel());
-  const handle = screen.getByRole('separator');
-  const width = () => Number(handle.getAttribute('aria-valuenow'));
-  expect(width()).toBe(400);
-  const button = screen.getByRole('button', { name: 'Widen details' });
-  fireEvent.click(button);
-  expect(width()).toBeGreaterThan(400);
-  expect(localStorage.getItem(key)).toBe('400');
-  expect(screen.getByRole('button', { name: 'Restore details width' })).toBe(button);
-  fireEvent.click(button);
-  expect(width()).toBe(400);
-  fireEvent.click(button);
-  const wide = width();
-  fireEvent.keyDown(handle, { key: 'ArrowRight' });
-  expect(width()).toBe(wide - 16);
-  expect(localStorage.getItem(key)).toBe(String(width()));
-  expect(screen.getByRole('button', { name: 'Widen details' })).toBe(button);
-  fireEvent.doubleClick(handle);
-  expect(width()).toBe(666);
-  rerender(panel(false));
-  expect(screen.queryByRole('button', { name: 'Widen details' })).toBeNull();
-});
-
-test('a divider click and a switch to a sheet keep the temporary width', () => {
-  localStorage.removeItem('uam.panel.changes');
-  const { rerender } = render(panel());
-  fireEvent.click(screen.getByRole('button', { name: 'Widen details' }));
-  const handle = screen.getByRole('separator');
-  const width = handle.getAttribute('aria-valuenow');
-  handle.setPointerCapture = vi.fn();
-  fireEvent.pointerDown(handle, { pointerId: 1, button: 0, clientX: 640 });
-  fireEvent.pointerUp(handle, { pointerId: 1, clientX: 640 });
-  expect(localStorage.getItem('uam.panel.changes')).toBeNull();
-  rerender(panel(false));
-  rerender(panel());
-  expect(screen.getByRole('complementary').style.getPropertyValue('--panel-w')).toBe(`${width}px`);
-  fireEvent.click(screen.getByRole('button', { name: 'Restore details width' }));
-  expect(screen.getByRole('separator').getAttribute('aria-valuenow')).toBe('666');
-});
-
-test('a panel can grow until the conversation keeps 380px, and shrink to 320px', () => {
-  render(panel());
-  const handle = screen.getByRole('separator');
-  expect(handle.getAttribute('aria-valuemax')).toBe(String(1280 - 380));
-  expect(handle.getAttribute('aria-valuemin')).toBe('320');
-});
-
-test('the panel that came to the front follows the pointer, not the one behind it', () => {
-  const two = (...shown: string[]) => (
-    <AppProvider value={{ narrow: false } as AppContextValue}>
-      <PanelWidth>
-        {['One', 'Two'].map((label) => (
-          <Activity key={label} mode={shown.includes(label) ? 'visible' : 'hidden'}>
-            <SidePanel label={label} inline open onClose={() => {}} onClosed={() => {}}>
-              {label}
-            </SidePanel>
-          </Activity>
-        ))}
-      </PanelWidth>
-    </AppProvider>
-  );
-  const { rerender } = render(two('One'));
-  for (const front of ['Two', 'One']) {
-    // The one before it stays until it is drawn.
-    rerender(two('One', 'Two'));
-    rerender(two(front));
-    const handle = screen.getByRole('separator');
-    handle.setPointerCapture = vi.fn();
-    const width = Number(handle.getAttribute('aria-valuenow'));
-    fireEvent.pointerDown(handle, { pointerId: 1, button: 0, clientX: 640 });
-    fireEvent.pointerMove(handle, { pointerId: 1, clientX: 600 });
-    expect(screen.getByRole('complementary', { name: front }).style.getPropertyValue('--panel-w')).toBe(
-      `${width + 40}px`,
-    );
-    fireEvent.pointerCancel(handle, { pointerId: 1 });
+test('in full width the message field is at the foot of each tab, in one line, with its text and its focus', async () => {
+  const { user } = await openPanel();
+  const field = composer();
+  await user.type(field, 'Half a sentence');
+  expect(panel().contains(field)).toBe(false);
+  expect(screen.getByRole('button', { name: /^Branch/ })).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: 'Full width' }));
+  // The same field, with Send, and without what the line below the text has.
+  const foot = () => screen.getByRole('tabpanel');
+  expect(foot().contains(field)).toBe(true);
+  expect(field.value).toBe('Half a sentence');
+  expect(within(foot()).getByRole('button', { name: /^Send/ })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: /^Branch/ })).toBeNull();
+  for (const name of ['Files', 'Terminal', 'Work', /^Changes/]) {
+    await user.click(screen.getByRole('tab', { name }));
+    await waitFor(() => expect(foot().contains(field)).toBe(true));
   }
+  // Escape in it changes nothing while it has a text, and the text comes along beside the conversation.
+  await user.type(field, ' more');
+  await user.keyboard('{Escape}');
+  expect(foot().contains(field)).toBe(true);
+  await user.click(screen.getByRole('button', { name: /^Show beside the thread/ }));
+  await waitFor(() => expect(panel().contains(field)).toBe(false));
+  expect(field.value).toBe('Half a sentence more');
+  // While it is empty, Escape shows the panel beside the conversation again, and the field keeps the focus on its way.
+  await user.click(screen.getByRole('button', { name: 'Full width' }));
+  await user.clear(field);
+  await user.keyboard('{Escape}');
+  await waitFor(() => expect(panel().contains(field)).toBe(false));
+  expect(document.activeElement).toBe(field);
+  expect(composer()).toBe(field);
 });
 
-test('Esc closes the panel from inside it or with nothing focused, once; its Close says so where it does', () => {
-  const close = vi.fn();
-  render(
-    <AppProvider value={{ narrow: false } as AppContextValue}>
-      <input aria-label="Message" />
-      <div hidden>
-        <button>Opener</button>
-      </div>
-      <PanelWidth>
-        <SidePanel label="Output" inline open onClose={close} onClosed={() => {}}>
-          <PanelHeader title="Output" end={<PanelClose label="Close output" />} />
-          <PanelClose label="Close later" esc={false} />
-        </SidePanel>
-      </PanelWidth>
-    </AppProvider>,
-  );
-  const escape = (from: Element) => {
-    if (from instanceof HTMLElement) from.focus();
-    // Whether another handler of the page may still take the key.
-    return fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
-  };
-  expect(escape(screen.getByRole('textbox', { name: 'Message' }))).toBe(true);
-  expect(close).not.toHaveBeenCalled();
-  const button = screen.getByRole('button', { name: 'Close output' });
-  expect(escape(button)).toBe(false);
-  expect(close).toHaveBeenCalledTimes(1);
-  button.blur();
-  escape(document.body);
-  expect(close).toHaveBeenCalledTimes(2);
-  // What opened it is hidden behind it: that is no place either.
-  screen.getByText('Opener').focus();
-  escape(document.body);
-  expect(close).toHaveBeenCalledTimes(3);
-  expect(button.title).toBe('Close output (Esc)');
-  expect(screen.getByRole('button', { name: 'Close later' }).title).toBe('Close later');
+test('Ctrl+B leaves the sidebar alone while the panel lies over the page', async () => {
+  const { user } = await openPanel();
+  wide(1000);
+  fireEvent(window, new Event('resize'));
+  await screen.findByRole('dialog', { name: 'Changes' });
+  const place = () => document.querySelector('.nd-workspace-side')!.outerHTML.slice(0, 300);
+  const before = [place(), localStorage.getItem('uam.sidebar')];
+  await user.keyboard('{Control>}b{/Control}');
+  expect([place(), localStorage.getItem('uam.sidebar')]).toEqual(before);
+  await user.click(screen.getByRole('button', { name: 'Close changes' }));
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Changes' })).toBeNull());
+  await user.keyboard('{Control>}b{/Control}');
+  await waitFor(() => expect([place(), localStorage.getItem('uam.sidebar')]).not.toEqual(before));
+});
+
+test('Esc closes the panel from inside it or with nothing focused, and not from the message field', async () => {
+  const { user } = await openPanel();
+  const open = () => screen.queryByRole('complementary', { name: 'Changes' });
+  const close = within(panel()).getByRole('button', { name: 'Close the panel' });
+  expect(close.title).toBe('Close the panel (Esc)');
+  composer().focus();
+  await user.keyboard('{Escape}');
+  expect(open()).not.toBeNull();
+  close.focus();
+  await user.keyboard('{Escape}');
+  await waitFor(() => expect(open()).toBeNull());
+  await openFromMenu(user, /^Changes/);
+  await screen.findByRole('complementary', { name: 'Changes' });
+  (document.activeElement as HTMLElement).blur();
+  await user.keyboard('{Escape}');
+  await waitFor(() => expect(open()).toBeNull());
 });

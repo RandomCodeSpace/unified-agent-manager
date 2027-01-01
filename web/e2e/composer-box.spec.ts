@@ -1,7 +1,7 @@
 // The message box itself: its size, focus, the new Thread draft, prompt history, the Enter setting and a settled Thread's row.
 import fs from 'node:fs';
 import path from 'node:path';
-import { attach, sidebarRow } from './composer-helpers';
+import { attach, sidebarRow, modelButton } from './composer-helpers';
 import { conversation, expect, newThread, send, startThread, test, threadState, type Project } from './harness';
 
 test('a long message grows the box to its cap, then scrolls inside it; Send and the toolbar stay in view', async ({
@@ -14,25 +14,37 @@ test('a long message grows the box to its cap, then scrolls inside it; Send and 
   await expect(threadState(page, 'Finished')).toBeVisible();
 
   const box = page.getByRole('textbox', { name: 'Message' });
-  const height = () => box.evaluate((el) => el.getBoundingClientRect().height);
+  // The box grows with its words inside the part of the composer that scrolls them.
+  const field = () =>
+    box.evaluate((el) => {
+      let part = el.parentElement!;
+      while (!/auto|scroll/.test(getComputedStyle(part).overflowY)) part = part.parentElement!;
+      return {
+        height: part.getBoundingClientRect().height,
+        scrolls: part.scrollHeight > part.clientHeight,
+        top: part.scrollTop,
+      };
+    });
+  const height = async () => (await field()).height;
   const empty = await height();
   await box.fill(Array.from({ length: 6 }, (_, i) => `line ${i + 1}`).join('\n'));
   const six = await height();
   expect(six).toBeGreaterThan(empty);
   // Six lines fit: nothing to scroll yet.
-  expect(await box.evaluate((el) => el.scrollHeight <= el.clientHeight)).toBe(true);
+  expect((await field()).scrolls).toBe(false);
 
   await box.fill(Array.from({ length: 80 }, (_, i) => `line ${i + 1}`).join('\n'));
   const cap = (page.viewportSize()!.height * 40) / 100;
   await expect.poll(height).toBeGreaterThan(six);
   expect(await height()).toBeLessThanOrEqual(cap + 1);
   expect(await height()).toBeGreaterThan(cap - 2);
-  expect(await box.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+  expect((await field()).scrolls).toBe(true);
   // The caret's line is the one in view: the box scrolled inside itself, the page did not.
-  expect(await box.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+  expect((await field()).top).toBeGreaterThan(0);
   expect(await page.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight)).toBe(true);
-  for (const name of ['Send', /^Attach files/, 'Model: Mock'])
+  for (const name of ['Send', /^Attach files/])
     await expect(page.getByRole('button', { name, exact: typeof name === 'string' })).toBeInViewport({ ratio: 1 });
+  await expect(modelButton(page)).toBeInViewport({ ratio: 1 });
 });
 
 test('typing with focus outside the box focuses it and keeps the first character', async ({ page, project, model }) => {
@@ -48,7 +60,7 @@ test('typing with focus outside the box focuses it and keeps the first character
   await expect(box).toHaveValue('hello there');
 });
 
-test('a New thread pane keeps its typed text and files per Project across another Thread; after a reload the file is to be attached again', async ({
+test('a New thread pane keeps its typed text and files across another Thread and another Project; after a reload the file is to be attached again', async ({
   page,
   uam,
   project,
@@ -79,10 +91,13 @@ test('a New thread pane keeps its typed text and files per Project across anothe
   await expect(box).toHaveValue('kept for later');
   await expect(chip).toBeVisible();
 
-  // Another Project's pane has its own draft.
+  // The text and the files go along to another Project, and back.
   await newThread(page, other);
-  await expect(box).toHaveValue('');
-  await expect(chip).toHaveCount(0);
+  await expect(box).toHaveValue('kept for later');
+  await expect(chip).toBeVisible();
+  await newThread(page, project);
+  await expect(box).toHaveValue('kept for later');
+  await expect(chip).toBeVisible();
 
   await page.reload();
   await expect(
@@ -166,16 +181,16 @@ test('with the send default After this turn, Enter queues and Ctrl+Enter sends n
     model.reply('steer this in', 'Steered in.');
     model.reply('queued by enter', 'Queued one ran.');
     await startThread(page, project, 'hold job');
-    const allow = conversation(page).getByRole('button', { name: 'Allow once' });
+    const allow = page.getByRole('button', { name: 'Allow once' });
     await expect(allow).toBeVisible();
 
     const box = page.getByRole('textbox', { name: 'Message' });
     // One Send for the setting's default, which Enter does; Send's menu names the other way and its key.
+    await box.fill('queued by enter');
     await expect(page.getByRole('button', { name: 'After this turn', exact: true })).toHaveAttribute(
       'aria-keyshortcuts',
       'Enter',
     );
-    await box.fill('queued by enter');
     await box.press('Enter');
     await expect(box).toHaveValue('');
     await expect(page.getByText('1 waiting', { exact: true })).toBeVisible();
@@ -219,9 +234,7 @@ test("a settled Thread's box takes a draft without reopening it; Send reopens it
   await expect(threadState(page, 'Finished')).toBeVisible();
   const box = page.getByRole('textbox', { name: 'Message' });
   const form = page.locator('form').filter({
-    has: page
-      .getByRole('button', { name: 'Model: Mock' })
-      .or(page.getByRole('button', { name: 'Reopen', exact: true })),
+    has: modelButton(page),
   });
   await uam.api('POST', `/api/sessions/${url.split('#task=')[1]}/settle`);
   const reopen = form.getByRole('button', { name: 'Reopen', exact: true });

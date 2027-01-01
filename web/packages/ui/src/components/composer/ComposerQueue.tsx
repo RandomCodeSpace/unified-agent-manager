@@ -1,22 +1,23 @@
+import { Card, ConfirmDialog, Disclosure, Popover } from '@nodaic/ui';
 import { ChevronDown, ListEnd, Pencil, X } from 'lucide-react';
 import { memo, useRef, useState, type ReactNode } from 'react';
 import { useApi } from '../../ApiContext';
 import { LIVE, modelName, type Meta, type QueuedPrompt, type SessionDetail } from '../../api';
 import { isConstitution, splitSpecKit } from '../../lib/specKit';
 import { effortLabel } from '../../lib/composer';
+import { sameData } from '../../lib/sameProps';
 import { waitingWhy } from '../../lib/tasks';
 import { peerText } from '../../lib/transcript';
 import { QueuedExtras } from '../Attachments';
-import { Summary, useApp } from '../common';
+import { useApp } from '../common';
 import { Button } from '../ui/button';
 import { Collapse, usePresence } from '../ui/collapse';
-import { AlertDialog, useConfirm } from '../ui/dialog';
-import { Popover } from '../ui/popover';
+import { useConfirm } from '../ui/confirm';
 import { Textarea } from '../ui/textarea';
 import { Tip } from '../ui/tooltip';
 import { ownQueued, queuedFrom, queuedLabel, queuedWords, sizeWords } from './shared';
 import { TokenNote } from './TokenNote';
-import { QueuedText } from './UamMentions';
+import { QueuedText } from './QueuedText';
 import { takeOutOf, useTokenNames } from './useTokens';
 
 /** Such a message waits for the owner: sending it again may repeat it. */
@@ -148,12 +149,15 @@ function ComposerQueueView({
   const { openAccount } = useApp();
   // Cancelling a queued prompt or clearing the queue loses its text, so each is confirmed first (DESIGN.md Confirmations).
   const discard = useConfirm<
-    { kind: 'one'; id: string; text: string; label: string } | { kind: 'all'; count: number }
+    { kind: 'one'; id: string; text: string; label: string } | { kind: 'all'; messages: QueuedPrompt[] }
   >();
+  /** The queue that was another one at the press than in the question: nothing was cleared, and its line says so. */
+  const [changed, setChanged] = useState<QueuedPrompt[] | null>(null);
   function confirmDiscard() {
     const d = discard.target;
     if (!d) return;
     discard.close();
+    if (d.kind === 'all' && !sameData(d.messages, queue)) return setChanged(queue);
     void action('queue', () =>
       d.kind === 'one' ? api.cancelQueued(session.id, d.id) : api.queueAction(session.id, 'clear'),
     );
@@ -163,7 +167,6 @@ function ComposerQueueView({
   const queueStrip = usePresence(queue.length > 0);
   const [shownQueue, setShownQueue] = useState(queue);
   if (queue.length > 0 && queue !== shownQueue) setShownQueue(queue);
-  const [queueAtMount] = useState(queue.length > 0);
   // The pause does not hold a message that waits to start before the rest of its queue.
   const waiting = session.waiting?.retry ? undefined : session.waiting;
   const paused = !!session.queue_paused && !waiting;
@@ -173,9 +176,9 @@ function ComposerQueueView({
   /** The confirmation for a discard: the one prompt, or the whole queue. */
   function describeDiscard(): string {
     if (discard.target?.kind !== 'all') return 'Cancel this waiting message?';
-    return discard.target.count === 1
+    return discard.target.messages.length === 1
       ? 'Clear the waiting message?'
-      : `Clear ${discard.target.count} waiting messages?`;
+      : `Clear ${discard.target.messages.length} waiting messages?`;
   }
   /** What cancelling loses: the text, or for a prompt of only attachments or files, just its sending. */
   function describeDiscardLoss(): string {
@@ -185,15 +188,40 @@ function ComposerQueueView({
       : 'It will not be sent; nothing else changes.';
   }
 
+  /** The question before a discard. For one message it is a part of the list, so the list stays open under it. */
+  const question = (discard.target || discard.props.open) && (
+    <ConfirmDialog
+      {...discard.props}
+      title={describeDiscard()}
+      description={describeDiscardLoss()}
+      confirmLabel={discard.target?.kind === 'all' ? 'Clear all' : 'Cancel message'}
+      variant="danger"
+      cancelLabel="Keep"
+      onConfirm={confirmDiscard}
+    >
+      {discard.target?.kind === 'one' && (
+        <Card>
+          <p className="line-clamp-3" title={discard.target.label}>
+            {discard.target.label}
+          </p>
+        </Card>
+      )}
+    </ConfirmDialog>
+  );
+
   return (
     <>
       {!subagent && queueStrip.mounted && (
-        <Collapse open={queue.length > 0} appear={!queueAtMount} onClosed={queueStrip.onClosed}>
+        <Collapse open={queue.length > 0} onClosed={queueStrip.onClosed}>
           <QueueStrip
             count={shownQueue.length}
             first={shownQueue[0] ? queuedLabel(shownQueue[0]) : ''}
             note={
-              shownQueue.some((q) => q.unchecked) ? (
+              changed && sameData(changed, shownQueue) ? (
+                <span role="alert" className="text-warning">
+                  The queue changed, so nothing was cleared. Look again.
+                </span>
+              ) : shownQueue.some((q) => q.unchecked) ? (
                 <span className="text-warning">{shownQueue[0].unchecked ? UNCHECKED : UNCHECKED_LATER}</span>
               ) : (
                 waiting && waitingWhy(waiting)
@@ -212,7 +240,7 @@ function ComposerQueueView({
                   <Button
                     size="sm"
                     variant="secondary"
-                    className="h-6"
+
                     onClick={() => openAccount(session.provider || 'copilot')}
                   >
                     Sign in
@@ -222,7 +250,7 @@ function ComposerQueueView({
                   <Button
                     size="sm"
                     variant="secondary"
-                    className="h-6"
+
                     disabled={!!busy || locked}
                     onClick={() => void action('queue', () => api.steerQueued(session.id, shownQueue[0].request_id))}
                   >
@@ -233,7 +261,7 @@ function ComposerQueueView({
                   <Button
                     size="sm"
                     variant="secondary"
-                    className="h-6"
+
                     disabled={!!busy || locked}
                     onClick={() => void action('queue', () => api.queueAction(session.id, 'resume'))}
                   >
@@ -243,32 +271,32 @@ function ComposerQueueView({
                 <Button
                   size="sm"
                   variant="subtle"
-                  className="h-6"
+
                   disabled={!!busy || locked}
-                  onClick={() => discard.ask({ kind: 'all', count: shownQueue.length })}
+                  onClick={() => {
+                    setChanged(null);
+                    discard.ask({ kind: 'all', messages: shownQueue });
+                  }}
                 >
                   Clear
                 </Button>
               </>
             }
           >
-            <ol aria-label="Queued messages" className="flex flex-col gap-3 pb-1 pointer-coarse:gap-0">
+            <ol aria-label="Queued messages" className="@container/queue flex flex-col gap-3 pb-1 pointer-coarse:gap-0">
               {shownQueue.map((q, i) => (
                 <li
                   key={q.request_id}
-                  className="flex items-start gap-2 text-ui text-body pointer-coarse:gap-5 pointer-coarse:py-2.5"
+                  className="grid grid-cols-[1rem_minmax(0,1fr)_auto] items-start gap-2 text-ui text-body @max-[26rem]/queue:grid-cols-[1rem_minmax(0,1fr)] pointer-coarse:py-2.5"
                 >
                   <span className="mt-0.5 w-4 shrink-0 text-right text-caption tabular-nums text-muted">{i + 1}</span>
                   <div className="flex min-w-0 flex-1 flex-col gap-1">
                     {q.from ? (
-                      <details>
-                        <Summary className="text-caption text-muted">
-                          <span className="truncate">{queuedFrom(q.from)}</span>
-                        </Summary>
+                      <Disclosure summary={<span className="text-caption text-muted">{queuedFrom(q.from)}</span>}>
                         <div className="max-h-40 overflow-y-auto whitespace-pre-wrap [overflow-wrap:anywhere]">
                           {peerText(q.text)}
                         </div>
-                      </details>
+                      </Disclosure>
                     ) : queueEdit?.id === q.request_id ? (
                       <QueuedEdit
                         q={q}
@@ -300,65 +328,52 @@ function ComposerQueueView({
                     )}
                     <QueuedExtras files={q.files} attachments={q.attachments} />
                   </div>
-                  {!q.from &&
-                    !q.request_id.startsWith('uam-') &&
-                    queueEdit?.id !== q.request_id &&
-                    LIVE.includes(session.state) &&
-                    session.state !== 'starting' && (
-                      <SendNow
-                        off={sendNowOff(session, q)}
-                        name={queuedLabel(q)}
-                        disabled={!!busy || locked}
-                        onSend={() => void action('queue', () => api.steerQueued(session.id, q.request_id))}
-                      />
+                  <div className="flex items-center gap-2 @max-[26rem]/queue:col-start-2 @max-[26rem]/queue:justify-end pointer-coarse:gap-5">
+                    {!q.from &&
+                      !q.request_id.startsWith('uam-') &&
+                      queueEdit?.id !== q.request_id &&
+                      LIVE.includes(session.state) &&
+                      session.state !== 'starting' && (
+                        <SendNow
+                          off={sendNowOff(session, q)}
+                          name={queuedLabel(q)}
+                          disabled={!!busy || locked}
+                          onSend={() => void action('queue', () => api.steerQueued(session.id, q.request_id))}
+                        />
+                      )}
+                    {ownQueued(q) && queueEdit?.id !== q.request_id && (
+                      <Button
+                        size="icon-sm"
+                        variant="subtle"
+                        tone="neutral"
+                        aria-label={`Edit waiting message: ${queuedLabel(q)}`}
+                        disabled={!!busy || locked || !!queueEdit}
+                        onClick={() => setQueueEdit({ id: q.request_id, text: queuedWords(q) })}
+                      >
+                        <Pencil />
+                      </Button>
                     )}
-                  {ownQueued(q) && queueEdit?.id !== q.request_id && (
                     <Button
                       size="icon-sm"
                       variant="subtle"
-                      className="text-muted"
-                      aria-label={`Edit waiting message: ${queuedLabel(q)}`}
+                      tone="neutral"
+                      aria-label={`Cancel waiting message: ${queuedLabel(q)}`}
                       disabled={!!busy || locked}
-                      onClick={() => setQueueEdit({ id: q.request_id, text: queuedWords(q) })}
+                      onClick={() =>
+                        discard.ask({ kind: 'one', id: q.request_id, text: q.text, label: queuedLabel(q) })
+                      }
                     >
-                      <Pencil />
+                      <X />
                     </Button>
-                  )}
-                  <Button
-                    size="icon-sm"
-                    variant="subtle"
-                    className="text-muted"
-                    aria-label={`Cancel waiting message: ${queuedLabel(q)}`}
-                    disabled={!!busy || locked}
-                    onClick={() => discard.ask({ kind: 'one', id: q.request_id, text: q.text, label: queuedLabel(q) })}
-                  >
-                    <X />
-                  </Button>
+                  </div>
                 </li>
               ))}
             </ol>
+            {discard.target?.kind === 'one' && question}
           </QueueStrip>
         </Collapse>
       )}
-      {(discard.target || discard.props.open) && (
-        <AlertDialog
-          {...discard.props}
-          title={describeDiscard()}
-          description={describeDiscardLoss()}
-          confirmLabel={discard.target?.kind === 'all' ? 'Clear all' : 'Cancel message'}
-          cancelLabel="Keep"
-          onConfirm={confirmDiscard}
-        >
-          {discard.target?.kind === 'one' && (
-            <p
-              className="mt-3 line-clamp-3 rounded-sm bg-sunken px-3 py-2 text-ui text-ink"
-              title={discard.target.label}
-            >
-              {discard.target.label}
-            </p>
-          )}
-        </AlertDialog>
-      )}
+      {discard.target?.kind !== 'one' && question}
     </>
   );
 }
@@ -383,35 +398,32 @@ function QueueStrip({
   controls: ReactNode;
   children: ReactNode;
 }>) {
+  // If another message arrives during an inline edit, keep the draft visible in the popup.
   return (
     <>
-      <div className="flex min-w-0 items-center gap-2 px-3.5 pt-2 text-caption text-muted pointer-coarse:pb-2.5">
+      <div className="flex min-w-0 items-center gap-2 text-caption text-muted pointer-coarse:min-h-11">
         <ListEnd aria-hidden="true" className="size-3.5 shrink-0" />
         <span className="min-w-0 flex-1 truncate text-body" title={first}>
           {first}
         </span>
-        {/* If another message arrives during an inline edit, keep the draft visible in the popup. */}
-        <Popover.Root defaultOpen={editing}>
-          <Popover.Trigger
-            render={
-              <Button
-                size="xs"
-                variant="subtle"
-                className="group/queue shrink-0 font-medium text-warning tabular-nums"
-              />
-            }
-          >
-            {count} waiting
-            <ChevronDown aria-hidden="true" className="size-3.5 group-aria-expanded/queue:rotate-180" />
-          </Popover.Trigger>
-          <Popover.Content className="w-[30rem] max-h-[min(60dvh,var(--available-height))] gap-2">
-            <Popover.Title>Queued messages</Popover.Title>
-            <div className="-mx-3 overflow-y-auto overscroll-contain px-3 py-1">{children}</div>
-          </Popover.Content>
-        </Popover.Root>
+        <Popover
+          defaultOpen={editing}
+          side="top"
+          align="end"
+          className="w-[30rem] max-w-[30rem]"
+          title="Queued messages"
+          trigger={
+            <Button size="xs" variant="subtle" className="group/queue shrink-0 tabular-nums" tone="warning">
+              {count} waiting
+              <ChevronDown aria-hidden="true" className="size-3.5 group-aria-expanded/queue:rotate-180" />
+            </Button>
+          }
+        >
+          {children}
+        </Popover>
         {controls}
       </div>
-      {note && <p className="px-3.5 pt-0.5 text-caption text-muted [overflow-wrap:anywhere]">{note}</p>}
+      {note && <p className="pt-0.5 text-caption text-muted [overflow-wrap:anywhere]">{note}</p>}
     </>
   );
 }

@@ -3,7 +3,7 @@ import { boundItems, itemCursor, mergeItems, TAIL_ITEMS } from './historyWindow.
 import { indexPage, liveEdge } from './historyState.ts';
 
 export const bodyKey = (ref: BodyReference) => JSON.stringify([ref.agentId, ref.itemId]);
-export type BodyStatus = 'unloaded' | 'loading' | 'loaded' | 'refreshing' | 'unavailable' | 'error';
+type BodyStatus = 'unloaded' | 'loading' | 'loaded' | 'refreshing' | 'unavailable' | 'error';
 export interface BodyState {
   status: BodyStatus;
   seq: number;
@@ -11,7 +11,7 @@ export interface BodyState {
   item?: Item;
   error?: string;
 }
-export interface DetailAgent {
+interface DetailAgent {
   id: string;
   items: Item[];
   seq: number;
@@ -359,7 +359,7 @@ export function detailReducer(state: DetailState, action: DetailAction): DetailS
     const bytes = JSON.stringify(frame).length * 2;
     if (page.frames.length >= 256 || page.bytes + bytes > 2 * 1024 * 1024) {
       page = undefined;
-      pageError = 'History changed too quickly. Scroll up to retry.';
+      pageError = 'History changed too quickly. Try again.';
     } else page = { ...page, bytes: page.bytes + bytes, frames: [...page.frames, frame] };
   }
   const id = frameItemId(frame);

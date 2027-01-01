@@ -1,6 +1,6 @@
 import { conversation, expect, startThread, test, threadState, toggleDetails, turnDetails } from './harness';
 
-test('a credentials error on a custom provider model shows one sentence, keeps the full text in the details, and opens Settings at Custom providers', async ({
+test('a credentials error on a custom provider model shows one sentence, keeps the full text in the details, and opens Settings at Models', async ({
   page,
   project,
   model,
@@ -11,12 +11,26 @@ test('a credentials error on a custom provider model shows one sentence, keeps t
     {},
     'fail 401 credentials',
   );
+  // What a screen reader is told.
+  await page.addInitScript(() => {
+    const said: string[] = [];
+    Object.assign(window, { said });
+    new MutationObserver((changes) => {
+      for (const { target } of changes) {
+        const text = (target as Element).closest?.('[role="status"]')?.textContent;
+        if (text) said.push(text);
+      }
+    }).observe(document, { subtree: true, childList: true });
+  });
   await startThread(page, project, 'check credentials');
   await expect(threadState(page, 'Error')).toBeVisible({ timeout: 45_000 });
   // The harness runs Threads on its custom provider model: a Copilot sign-in cannot fix that provider's key.
-  await expect(conversation(page).getByRole('alert')).toHaveText(
-    'The custom provider refused its API key; check the key in Settings, Custom providers, then send your message again.',
-  );
+  const cause =
+    'The custom provider refused its API key; check the key in Settings, Models, then send your message again.';
+  await expect(conversation(page).getByText(`Failed: ${cause}`, { exact: true })).toBeVisible();
+  // A screen reader is told it at once, and one time.
+  const told = await page.evaluate(() => (window as unknown as { said: string[] }).said);
+  expect(told.filter((text) => text.includes(cause))).toHaveLength(1);
   await expect(conversation(page).getByText(/HTTP 401/)).toBeHidden();
   await toggleDetails(turnDetails(page));
   await expect(conversation(page).getByText(/HTTP 401/)).toBeVisible();
@@ -30,6 +44,6 @@ test('a credentials error on a custom provider model shows one sentence, keeps t
   expect(checkBox!.x).toBeLessThan(resendBox!.x);
 
   await check.click();
-  await expect(page.getByRole('region', { name: 'Custom providers' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'GitHub Copilot' })).toHaveCount(0);
+  await expect(page).toHaveURL(/#settings\/models$/);
+  await expect(page.getByRole('region', { name: 'Models' })).toBeVisible();
 });

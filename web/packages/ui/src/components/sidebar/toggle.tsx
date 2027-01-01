@@ -1,46 +1,27 @@
-import { CheckCheck, RotateCw, X } from 'lucide-react';
-import { useEffect, useEffectEvent, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { ContextMenu } from '@nodaic/ui';
+import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { useApi } from '../../ApiContext';
-import { describeError, type ServiceStatus } from '../../api';
-import { cn } from '../../lib/cn';
-import { Dot, WorkingMark } from '../common/status';
+import type { ServiceStatus } from '../../api';
 import { useApp } from '../common/primitives';
 import { Button } from '../ui/button';
-import type { ActionItem } from '../ui/menu';
+import { useWindows } from '../ui/late';
 import { Tip } from '../ui/tooltip';
 import { UamMark } from '../ui/uam';
 import type { TipSide } from './controls';
-import {
-  clearRestartReceipt,
-  restartBusyCount,
-  restartNewerVersion,
-  restartStopLabel,
-  restartTargetVersion,
-  restartWaitCaption,
-  saveRestartReceipt,
-  serviceRestarted,
-} from '../../lib/restart';
-import type { RestartConfirm } from '../UamService';
-import { ContextActions, useLazyContextMenu } from '../ui/contextMenu';
-
-/** A count that is drawn, not text: the button's name and description say it in words, and a label with bare numbers would not match them. */
-const DRAWN = 'before:content-[attr(data-count)]';
+import type { RestartQuestion } from './logoMenu';
 
 /**
  * The sidebar toggle (Ctrl/Cmd+B). In the sidebar header it hides the sidebar; at the start
- * of the main pane's header, once hidden, it brings it back. On a narrow screen it opens
- * and closes the drawer instead.
+ * of the rail, once hidden, it brings it back.
  */
-export function SidebarToggle({
+export const SidebarToggle = memo(function SidebarToggle({
   id,
   open,
   onToggle,
   size = 'icon',
   inHeader = false,
-  count = 0,
+  phone = false,
   side,
-  className,
   onSuggestSettle,
 }: Readonly<{
   id?: string;
@@ -48,16 +29,16 @@ export function SidebarToggle({
   onToggle: () => void;
   size?: 'icon' | 'icon-md';
   inHeader?: boolean;
-  /** Tasks that need you, shown on the button (beside the logo in the sidebar header); hidden at zero. */ count?: number;
+  /** A phone has no sidebar: there the logo shows all threads. */
+  phone?: boolean;
   side?: TipSide;
-  className?: string;
   /** Gives the logo a right-click (long-press) menu, with no visible hint: Suggest auto settle, then a short line on what it started. */
   onSuggestSettle?: () => Promise<number>;
 }>) {
   const api = useApi();
   const { meta, refreshMeta } = useApp();
-  const label = (open ? 'Hide sidebar' : 'Show sidebar') + (count > 0 ? `, ${count} need you` : '');
-  const shellRef = useRef<HTMLSpanElement>(null);
+  const label = phone ? 'Show all threads' : open ? 'Hide sidebar' : 'Show sidebar';
+  const [shell, setShell] = useState<HTMLSpanElement | null>(null);
   const metaService = meta?.service ?? null;
   const [fetchedService, setFetchedService] = useState<ServiceStatus | null>(null);
   const [prevMetaService, setPrevMetaService] = useState(metaService);
@@ -71,14 +52,7 @@ export function SidebarToggle({
     latestService.current = service;
   }, [service]);
   const pendingRead = useRef<Promise<ServiceStatus | null> | null>(null);
-  const [restartAction, setRestartAction] = useState<'start' | 'now' | 'idle' | 'cancel' | null>(null);
-  const [confirmOpen, setConfirmOpen] = useState(false);
-  const [confirm, setConfirm] = useState<{
-    status: ServiceStatus;
-    anchor: Element | null;
-    View: typeof RestartConfirm;
-  } | null>(null);
-  const context = useLazyContextMenu((show) => {
+  const readService = (show: boolean) => {
     if (!show) return;
     if (!metaService) return;
     const read = api
@@ -92,90 +66,29 @@ export function SidebarToggle({
     void read.finally(() => {
       if (pendingRead.current === read) pendingRead.current = null;
     });
+  };
+  const newest = useCallback(async () => (await pendingRead.current) ?? latestService.current, []);
+  const [question, onQuestion] = useState<RestartQuestion | null>(null);
+  // What the menu holds and does (logoMenu.tsx). A restart can also start in Settings.
+  const [asked, setAsked] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const windows = useWindows(asked || service?.restart === 'restarting', menuOpen, () => {
+    setAsked(false);
+    setMenuOpen(false);
   });
-  const [started, setStarted] = useState('');
-  useEffect(() => {
-    if (!started) return;
-    const done = setTimeout(() => setStarted(''), 3000);
-    return () => clearTimeout(done);
-  }, [started]);
+  const logo = {
+    api,
+    shell,
+    side,
+    service,
+    onService: setFetchedService,
+    newest,
+    question,
+    onQuestion,
+    refreshMeta,
+    onSuggestSettle,
+  };
 
-  const restarting = service?.restart === 'restarting';
-  const followRestart = useEffectEvent((next: ServiceStatus) => {
-    if (service && serviceRestarted(service, next)) {
-      setFetchedService(next);
-      setStarted(`UAM restarted on ${next.running}.`);
-      refreshMeta();
-    } else if (next.restart !== 'restarting') {
-      setFetchedService(next);
-      refreshMeta();
-    }
-  });
-  useEffect(() => {
-    if (!restarting) return;
-    let current = true;
-    const timer = window.setInterval(() => {
-      if (document.visibilityState === 'hidden') return;
-      api
-        .service()
-        .then((s) => current && followRestart(s))
-        .catch(() => {});
-    }, 2000);
-    return () => {
-      current = false;
-      window.clearInterval(timer);
-    };
-  }, [api, restarting]);
-
-  async function runRestart(base: ServiceStatus, now: boolean, kind: 'start' | 'now' | 'idle') {
-    setRestartAction(kind);
-    saveRestartReceipt(base, now);
-    try {
-      const next = await api.restartService({ now });
-      setConfirmOpen(false);
-      setFetchedService(next);
-      if (next.restart !== 'restarting') refreshMeta();
-    } catch (e) {
-      clearRestartReceipt();
-      setStarted(`Could not restart: ${describeError(e)}`);
-      void api.service().then(setFetchedService, () => {});
-    } finally {
-      setRestartAction(null);
-    }
-  }
-
-  async function runCancel() {
-    setRestartAction('cancel');
-    try {
-      const next = await api.cancelRestartService();
-      clearRestartReceipt();
-      setFetchedService(next);
-      refreshMeta();
-    } catch (e) {
-      setStarted(`Could not cancel restart: ${describeError(e)}`);
-    } finally {
-      setRestartAction(null);
-    }
-  }
-
-  async function onMenuRestart() {
-    const current = (await pendingRead.current) ?? latestService.current;
-    if (!current) return;
-    if (current.error) {
-      setStarted(`Could not restart: ${current.error}`);
-      return;
-    }
-    if (current.restart === 'pending' || current.restart === 'restarting') return;
-    if (restartBusyCount(current) > 0) {
-      // Its code is off the first load; the idle page has it (components/behindHome.ts).
-      const code = await import('../UamService').catch(() => null);
-      if (!code) return setStarted('Could not restart: the page could not load its next part.');
-      setConfirm({ status: current, anchor: shellRef.current, View: code.RestartConfirm });
-      setConfirmOpen(true);
-      return;
-    }
-    await runRestart(current, false, 'start');
-  }
   const toggle = (
     <Tip
       side={side}
@@ -183,144 +96,38 @@ export function SidebarToggle({
         <>
           <span className="block">UAM</span>
           {label}
-          <span className="block text-on-primary/70">Ctrl+B</span>
+          {!phone && <span className="block text-muted">Ctrl+B</span>}
         </>
       }
     >
       <Button
         id={id}
-        size={inHeader ? 'md' : size}
-        className={cn('[&_svg]:size-5', inHeader && 'px-2', className)}
+        size={inHeader ? 'icon-md' : size}
         aria-label={label}
-        aria-expanded={open}
-        aria-keyshortcuts="Control+B Meta+B"
+        aria-expanded={phone ? undefined : open}
+        aria-keyshortcuts={phone ? undefined : 'Control+B Meta+B'}
         onClick={onToggle}
       >
-        <UamMark className="text-ink" />
-        {count > 0 && (
-          <span
-            aria-hidden="true"
-            data-count={count}
-            className={cn(
-              'absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-attention-fill px-1 text-meta font-semibold text-on-attention-fill tabular-nums forced-edge pointer-coarse:top-0.5 pointer-coarse:right-0.5',
-              DRAWN,
-            )}
-          />
-        )}
+        <UamMark className="size-5 text-ink" />
       </Button>
     </Tip>
   );
-  const canRestartMenu = !!service && !service.error;
-  if (!onSuggestSettle && !canRestartMenu) return toggle;
-  const settleItems: ActionItem[] = onSuggestSettle
-    ? [
-        {
-          key: 'suggest-settle',
-          label: 'Suggest auto settle',
-          icon: <CheckCheck />,
-          onSelect: () =>
-            void onSuggestSettle().then(
-              (n) =>
-                setStarted(n ? `Checking ${n} ${n === 1 ? 'thread' : 'threads'}…` : 'No finished threads to check'),
-              () => {},
-            ),
-        },
-      ]
-    : [];
-  const newer = restartNewerVersion(service);
-  const busyTotal = restartBusyCount(service);
-  const restartTarget = service ? restartTargetVersion(service) : '';
-  let restartItems: ActionItem[] = [];
-  if (canRestartMenu && service) {
-    if (service.restart === 'restarting') {
-      restartItems = [
-        {
-          key: 'restarting',
-          label: `Restarting UAM ${restartTarget}…`,
-          icon: <WorkingMark />,
-          disabled: true,
-          onSelect: () => {},
-        },
-      ];
-    } else if (service.restart === 'pending') {
-      restartItems = [
-        {
-          key: 'restart-now',
-          label: restartStopLabel(busyTotal),
-          icon: <RotateCw />,
-          onSelect: () => void runRestart(service, true, 'now'),
-        },
-        {
-          key: 'cancel-restart',
-          label: 'Cancel restart',
-          icon: <X />,
-          onSelect: () => void runCancel(),
-        },
-      ];
-    } else {
-      restartItems = [
-        {
-          key: 'restart-uam',
-          label: newer ? `Restart onto ${newer}` : 'Restart UAM',
-          icon: <RotateCw />,
-          warning: !!newer,
-          end: newer ? <Dot tone="warning" /> : undefined,
-          takesFocus: true,
-          onSelect: () => void onMenuRestart(),
-        },
-      ];
-    }
-  }
-  const statusContent =
-    restarting && service ? (
-      <>
-        <WorkingMark />
-        <span>Restarting UAM {restartTarget}…</span>
-      </>
-    ) : (
-      started || null
-    );
-  const status = statusContent && (
-    <span
-      role="status"
-      className={cn(
-        'pointer-events-none z-40 inline-flex items-center gap-1.5 rounded-md bg-float px-2.5 py-1.5 text-caption whitespace-nowrap text-body shadow-float transition-opacity duration-150 starting:opacity-0',
-        side === 'right' ? 'fixed top-2 left-rail-collapsed ml-1.5' : 'absolute top-full left-0 mt-1',
-      )}
-    >
-      {statusContent}
-    </span>
-  );
+  if (!onSuggestSettle && (!service || service.error)) return toggle;
   return (
-    <span ref={shellRef} {...context.shell} className="relative inline-flex">
-      {toggle}
-      {context.menu(
-        <>
-          <ContextActions items={settleItems} />
-          <ContextActions
-            items={restartItems}
-            label={service?.restart === 'pending' ? restartWaitCaption(busyTotal, service.backup) : undefined}
-            separator={settleItems.length > 0}
-          />
-        </>,
-      )}
-      {confirm && (
-        <confirm.View
-          open={confirmOpen}
-          onOpenChange={setConfirmOpen}
-          onClosed={() => setConfirm(null)}
-          anchor={confirm.anchor}
-          side={side === 'right' ? 'right' : 'bottom'}
-          align="start"
-          busy={confirm.status.busy ?? []}
-          busyTotal={restartBusyCount(confirm.status)}
-          runningAction={restartAction === 'now' || restartAction === 'idle' ? restartAction : null}
-          onForce={() => void runRestart(confirm.status, true, 'now')}
-          onIdle={() => void runRestart(confirm.status, false, 'idle')}
-        />
-      )}
-      {/* The collapsed rail clips its contents, including fixed descendants. */}
-      {status && side === 'right' ? createPortal(status, document.body) : status}
+    <span ref={setShell} className="relative inline-flex">
+      <ContextMenu
+        trigger={<span className="inline-flex">{toggle}</span>}
+        // It opens with its entries, at the place of the press.
+        open={menuOpen && !!windows}
+        onOpenChange={(opens) => {
+          setMenuOpen(opens);
+          if (opens) setAsked(true);
+          readService(opens);
+        }}
+      >
+        {windows && <windows.LogoMenu {...logo} />}
+      </ContextMenu>
+      {windows && <windows.LogoRestart {...logo} />}
     </span>
   );
-}
+});

@@ -1,22 +1,24 @@
 // The thread's menu (components/taskActions taskMenuItems): few rows, always in one order, with two submenus; and what a
-// thread is asked seldom, each in its own place: the name's field, the state in the header, the composer's Tools.
+// thread is asked seldom, each in its own place: the name's field, the state in the header, a page of the work column.
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { Menu } from '@nodaic/ui';
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import { InlineName } from '../../src/components/common';
 import { SettleChip } from '../../src/components/task/SettleChip';
+import { threadTip } from '../../src/components/sidebar/tip';
 import { TaskActionsContext, type TaskActions } from '../../src/components/taskActions';
-import { PHONE } from '../../src/components/ui/dialog';
-import { Menu, type ActionItem } from '../../src/components/ui/menu';
+import { ActionItems, type ActionItem } from '../../src/components/ui/actions';
+import { Button } from '../../src/components/ui/button';
+import { PHONE } from '../../src/lib/phone';
 import type { SessionSummary } from '../../src/api';
 import * as data from '../../src/mock/data';
 import { joinedWords } from './look';
-import { openMenu, openSubmenu, openTask, sidebar, wide, type User } from './render';
+import { COUNT, menuWords, openMenu, openSubmenu, openTask, sidebar, taskRow, wide, type User } from './render';
 
 afterEach(() => vi.restoreAllMocks());
 
-const rows = (menu: { getAllByRole: (role: string) => HTMLElement[] }) =>
-  menu.getAllByRole('menuitem').map((row) => row.textContent);
+const rows = (menu: { getAllByRole: (role: string) => HTMLElement[] }) => menu.getAllByRole('menuitem').map(menuWords);
 
 /** Changes the mock's thread `id` before the page opens. */
 function seed(id: string, over: Partial<SessionSummary>) {
@@ -37,7 +39,7 @@ const onPhone = () => {
   );
 };
 
-const MIDDLE = ['Changes', 'Run again', 'Open on the web', 'Export as Markdown'];
+const MIDDLE = ['Changes', 'Files', 'Run again', 'Open on the web', 'Export as Markdown', 'Project settings…'];
 
 test.each<[string, Partial<SessionSummary>, string[]]>([
   ['finished', {}, ['Pin', 'Rename', ...MIDDLE, 'Settle', 'Archive']],
@@ -63,7 +65,7 @@ test('the row of the sidebar has the same menu, without what only the open threa
   wide();
   await openTask('t3');
   await sidebar();
-  fireEvent.contextMenu(document.querySelector('[data-task-row="t3"]')!);
+  fireEvent.contextMenu(document.querySelector('[data-key="t3"]')!);
   expect(rows(within(await screen.findByRole('menu')))).toEqual([
     'Pin',
     'Rename',
@@ -72,6 +74,21 @@ test('the row of the sidebar has the same menu, without what only the open threa
     'Settle',
     'Archive',
   ]);
+});
+
+test.each([
+  ['t5', 'Its 2 files are not sent again.'],
+  ['t3', 'Its 3 files are not sent again.'],
+  ['t6', null],
+])('Run again with another model for %s says which files do not go along: %s', async (id, words) => {
+  wide();
+  const { user } = await openTask(id);
+  await openMenu(user, 'Thread actions');
+  await user.click((await openSubmenu(user, 'Run again')).getByRole('menuitem', { name: 'With another model…' }));
+  const dialog = within(await screen.findByRole('dialog', { name: 'Run again with another model' }));
+  expect(dialog.getByRole('button', { name: 'Start thread' })).toBeTruthy();
+  // Only a message with files has something that is lost: the line is there then, and not else.
+  expect(dialog.queryByText(/not sent again\.$/)?.textContent ?? null).toBe(words);
 });
 
 test('Run again and the pages on the web are submenus, for the arrow keys too', async () => {
@@ -88,19 +105,24 @@ test('Run again and the pages on the web are submenus, for the arrow keys too', 
   ]);
 });
 
-test('on a phone the menu has Terminal and the project settings, which have no button there', async () => {
+test('on a phone the menu has Terminal, the page of the agent and the project settings, which have no button there', async () => {
   onPhone();
   const { user } = await openTask('t3');
   const menu = await openMenu(user, 'Thread actions');
-  expect(rows(menu).slice(-5)).toEqual([
+  expect(rows(menu).slice(-6)).toEqual([
     'Export as Markdown',
     'Open terminal',
+    'Agent and MCP servers',
     'Project settings…',
     'Settle',
     'Archive',
   ]);
-  await user.click(menu.getByRole('menuitem', { name: 'Project settings…' }));
-  expect(await screen.findByRole('dialog', { name: /Edit project/ })).toBeTruthy();
+  await user.click(menu.getByRole('menuitem', { name: 'Agent and MCP servers' }));
+  expect(await screen.findByRole('button', { name: 'Close conversation…' })).toBeTruthy();
+  await user.keyboard('{Escape}');
+  await waitFor(() => expect(document.activeElement?.getAttribute('aria-label')).toBe('Thread actions'));
+  await user.click((await openMenu(user, 'Thread actions')).getByRole('menuitem', { name: 'Project settings…' }));
+  expect(await screen.findByRole('region', { name: 'Edit project' })).toBeTruthy();
 });
 
 test('on a phone the menu always has what the work column holds: the row above the message box can be away', async () => {
@@ -108,10 +130,11 @@ test('on a phone the menu always has what the work column holds: the row above t
   seed('t20', { artifacts: 2 });
   const { user } = await openTask('t20');
   // That row opens the same things here.
-  await screen.findByRole('button', { name: /^Links\b.*Show the checks and links$/ });
+  await screen.findByRole('button', { name: COUNT.links });
   const menu = await openMenu(user, 'Thread actions');
-  expect(menu.getByRole('menuitem', { name: 'Published pages 2' })).toBeTruthy();
-  expect(menu.getAllByRole('menuitem').flatMap(joinedWords)).toEqual([]);
+  expect(menu.getByRole('menuitem', { name: /^Files/ }).textContent).toContain('2 pages');
+  // Within each part; the parts themselves are flex boxes, which a browser reads apart.
+  expect(menu.getAllByRole('menuitem').flatMap((row) => [...row.children].flatMap(joinedWords))).toEqual([]);
 });
 
 test('on a phone a thread whose project is gone has no project settings', async () => {
@@ -122,25 +145,21 @@ test('on a phone a thread whose project is gone has no project settings', async 
   expect(menu.queryByRole('menuitem', { name: 'Project settings…' })).toBeNull();
 });
 
-test('beside a question, whose row has no place for the ring, More actions opens the Tools', async () => {
-  const { user } = await openTask('t2').catch(() => ({ user: userEvent.setup() }));
+test('beside a question, whose row has no place for them, More actions opens the page Agent and MCP servers and the model menu', async () => {
+  const { user } = await openTask('t2');
   const more = await openMenu(user, 'More actions');
-  expect(rows(more)).toEqual(['Tools', 'Stop turn']);
-  await user.click(more.getByRole('menuitem', { name: 'Tools' }));
-  const tools = within(await screen.findByRole('dialog', { name: 'Tools' }));
-  await user.click(tools.getByRole('button', { name: 'MCP servers…' }));
-  expect(await screen.findByRole('dialog', { name: 'MCP servers' })).toBeTruthy();
+  expect(rows(more)).toEqual(['Agent and MCP servers', 'Model and permissions']);
+  await user.click(more.getByRole('menuitem', { name: 'Agent and MCP servers' }));
+  const page = within(await screen.findByRole('region', { name: 'Agent and MCP servers' }));
+  expect(await page.findByRole('region', { name: 'MCP servers' })).toBeTruthy();
 });
 
 async function show(items: ActionItem[]): Promise<{ user: User; menu: ReturnType<typeof within> }> {
   const user = userEvent.setup();
   render(
-    <Menu.Root>
-      <Menu.Trigger>Open</Menu.Trigger>
-      <Menu.Content>
-        <Menu.Actions items={items} />
-      </Menu.Content>
-    </Menu.Root>,
+    <Menu trigger={<Button>Open</Button>}>
+      <ActionItems items={items} />
+    </Menu>,
   );
   return { user, menu: await openMenu(user, 'Open') };
 }
@@ -235,13 +254,26 @@ test('the row of the sidebar suggests a title in its own field', async () => {
   wide();
   const { user } = await openTask('t10');
   await sidebar();
-  const row = document.querySelector<HTMLElement>('[data-task-row="t3"]')!;
+  const row = document.querySelector<HTMLElement>('[data-key="t3"]')!;
   fireEvent.contextMenu(row);
   await user.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name: 'Rename' }));
   const list = await sidebar();
   await user.click(await list.findByRole('button', { name: 'Suggest a title' }));
-  expect(list.queryByRole('textbox', { name: 'Thread name' })).toBeNull();
-  await waitFor(() => expect(row.textContent).toContain('Regenerated title'), { timeout: 3000 });
+  await waitFor(() => expect(list.queryByRole('textbox', { name: 'Thread name' })).toBeNull());
+  await waitFor(() => expect(taskRow('t3')!.textContent).toContain('Regenerated title'), { timeout: 3000 });
+});
+
+test('the row asks for no second title while one is written, and says why', async () => {
+  wide();
+  seed('t3', { title_pending: true });
+  const { user } = await openTask('t10');
+  await sidebar();
+  fireEvent.contextMenu(document.querySelector<HTMLElement>('[data-key="t3"]')!);
+  await user.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name: 'Rename' }));
+  const suggest = await (await sidebar()).findByRole('button', { name: 'Suggest a title' });
+  expect(suggest.getAttribute('aria-disabled') ?? suggest.getAttribute('disabled')).not.toBeNull();
+  await user.hover(suggest);
+  expect(await screen.findByText('A title is being written')).toBeTruthy();
 });
 
 test.each<[string, Partial<SessionSummary>, string]>([
@@ -249,7 +281,16 @@ test.each<[string, Partial<SessionSummary>, string]>([
   ['a reason', { settle_suggestion: 'The change is merged' }, 'Can settle: The change is merged'],
   [
     'a reason and its time',
-    { settle_suggestion: 'The change is merged', settle_check: { choice: 'done', at: new Date().toISOString() } },
+    {
+      settle_suggestion: 'The change is merged',
+      settle_check: {
+        choice: 'done',
+        // The time of the drawing: on a busy computer the file can be a minute old by then.
+        get at() {
+          return new Date().toISOString();
+        },
+      },
+    },
     'Last check: The change is merged · just now',
   ],
   ['a pick without a time', { settle_check: { choice: 'unfinished' } }, 'Last check: work left to do'],
@@ -296,6 +337,19 @@ test.each<[string, Partial<SessionSummary>, boolean]>([
   seed('t3', over);
   await openTask('t3');
   const bar = within(document.querySelector<HTMLElement>('main header')!);
-  expect(bar.getByText(word, { exact: false })).toBeTruthy();
+  // A thread at work says it only in the name of the bar: the live line shows it.
+  expect(bar.getByRole('group', { name: new RegExp(`^State: ${word}`) })).toBeTruthy();
   expect(!!bar.queryByRole('button', { name: new RegExp(word) })).toBe(button);
+});
+
+test('archived Delete stands in its own danger section, and hover tips name failed child threads', async () => {
+  wide();
+  seed('t3', { stage: 'archived' });
+  const { user } = await openTask('t3').catch(() => ({ user: userEvent.setup() }));
+  const menu = await openMenu(user, 'Thread actions');
+  const del = menu.getByRole('menuitem', { name: 'Delete' });
+  expect(del.previousElementSibling?.getAttribute('role')).toBe('separator');
+  const active = { ...data.seed().tasks.find((t) => t.id === 't3')!, stage: 'active' as const };
+  const tip = render(<div>{threadTip(active, undefined, undefined, 'ed')}</div>);
+  expect(tip.getByText('2 threads: 1 failed, 1 done')).toBeTruthy();
 });

@@ -1,4 +1,4 @@
-// The browsers for agents (internal/web/browser). The owner's one: the card while the browser asks for Allow, both ways
+// The browsers for agents (internal/web/browser). The owner's one: the request while the browser asks for Allow, both ways
 // out of it, and Disconnect in Settings; a stub stands for playwright-cli, and a port that answers as such a browser does
 // for Edge. The one on the server: the agent's own shell reads and clicks a page with the real playwright-cli, where
 // the machine has it.
@@ -6,8 +6,19 @@ import fs from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
-import { pickMode } from './activity-helpers';
-import { conversation, expect, newThread, openHome, send, startThread, test, toolResult } from './harness';
+import { pickMode } from './composer-helpers';
+import {
+  conversation,
+  expect,
+  newThread,
+  openHome,
+  request,
+  send,
+  startThread,
+  test,
+  toolResult,
+  explained,
+} from './harness';
 import { keepSettings, openSettings } from './settings-helpers';
 import { threadId } from './transcript-helpers';
 import { bash } from './workspace-helpers';
@@ -24,9 +35,9 @@ const listen = (server: http.Server) =>
     server.listen(0, '127.0.0.1', () => resolve((server.address() as AddressInfo).port));
   });
 
-const browserCall = (id: string) => ({ id, name: 'uam_browser', arguments: {} });
+const browserCall = (id: string, args: { browser?: 'owner' } = {}) => ({ id, name: 'uam_browser', arguments: args });
 
-test('a thread waits for Allow on a card, goes on without the browser or with it, and Disconnect ends it', async ({
+test('a thread waits for Allow, goes on without the browser or with it, and Disconnect ends it', async ({
   page,
   project,
   model,
@@ -39,33 +50,39 @@ test('a thread waits for Allow on a card, goes on without the browser or with it
   const restore = await keepSettings(uam, ['my_browser', 'browser_port']);
   try {
     await uam.api('PATCH', '/api/settings', { my_browser: true, browser_port: await listen(edge) });
-    model.toolRound('answer the mail', [browserCall('call_without')], 'I go on without it.');
-    model.toolRound('try it now', [browserCall('call_with')], 'I have the browser.');
+    model.toolRound('answer the mail', [browserCall('call_without', { browser: 'owner' })], 'I go on without it.');
+    model.toolRound('try it now', [browserCall('call_with', { browser: 'owner' })], 'I have the browser.');
     await startThread(page, project, 'answer the mail');
-    const card = page.getByText('This thread needs your browser');
-    await expect(card).toBeVisible();
-    await expect(page.getByText(/^Press Allow in Edge or Chrome/)).toBeVisible();
+    const asked = request(page, 'Your browser: This thread needs your browser');
+    await expect(asked).toBeVisible();
+    await expect(page.getByRole('main').getByText(/^Press Allow in Edge or Chrome/)).toBeVisible();
     await page.getByRole('button', { name: 'Continue without it' }).click();
     await expect(conversation(page).getByText('I go on without it.', { exact: true })).toBeVisible();
     expect(toolResult(model, 'call_without')).toContain('the owner chose to continue without the browser');
-    // The card that waited is no question that stays.
+    // The request that waited is no question that stays.
     await expect(conversation(page).getByText(/Not answered|Declined/)).toHaveCount(0);
 
     await send(page, 'try it now');
-    await expect(card).toBeVisible();
+    await expect(asked).toBeVisible();
     fs.writeFileSync(path.join(uam.home, 'allow'), '');
     await expect(conversation(page).getByText('I have the browser.', { exact: true })).toBeVisible();
-    await expect(card).toHaveCount(0);
+    await expect(asked).toHaveCount(0);
     const session = `-s=uam-${threadId(page).slice(0, 8)}-owner`;
     expect(toolResult(model, 'call_with')).toContain(`playwright-cli ${session} <command>`);
     expect(fs.readFileSync(path.join(uam.home, 'session'), 'utf8')).toBe(`${session}\n`);
 
-    await openSettings(page, 'My browser');
-    await expect(page.getByText(`Version 0.1.26 at ${stub}`)).toBeVisible();
-    await expect(page.getByText('The browser asks you for each thread')).toBeVisible();
-    await expect(page.getByText('Connected: 1 thread')).toBeVisible();
-    await page.getByRole('button', { name: 'Disconnect' }).click();
-    await expect(page.getByText('Connected: 1 thread')).toHaveCount(0);
+    await openSettings(page, 'Browser and computer');
+    const mine = page.getByRole('group', { name: 'My browser' });
+    expect(await explained(page, '', page.locator('[data-setting="server-browser"]'))).toContain(
+      'playwright-cli 0.1.26',
+    );
+    await expect(mine.getByText('The browser asks you for each thread')).toBeVisible();
+    await expect(mine.getByText('1 thread uses it now.')).toBeVisible();
+    await mine.getByRole('button', { name: 'Disconnect…' }).click();
+    // The question says who loses it.
+    await expect(mine.getByText('1 thread loses the browser at once.')).toBeVisible();
+    await mine.getByRole('button', { name: 'Disconnect the browser' }).click();
+    await expect(mine.getByText('1 thread uses it now.')).toHaveCount(0);
   } finally {
     edge.close();
     fs.rmSync(stub);
@@ -93,9 +110,7 @@ test('an agent uses the Chrome on the server with playwright-cli in its shell, a
         `<title>Mail</title><input id=t> <button onclick="s.textContent='Sent: '+t.value">Send</button><p id=s></p>`,
       ),
   );
-  const restore = await keepSettings(uam, ['server_browser']);
   try {
-    await uam.api('PATCH', '/api/settings', { server_browser: true });
     const address = `http://127.0.0.1:${await listen(site)}/`;
     model.toolRound('try the page', [browserCall('call_ready')], 'It is ready.');
     await openHome(page);
@@ -112,13 +127,16 @@ test('an agent uses the Chrome on the server with playwright-cli in its shell, a
     await expect(conversation(page).getByText('I sent it.', { exact: true })).toBeVisible();
     expect(toolResult(model, 'call_send')).toContain('Sent: Yes');
 
-    await openSettings(page, 'My browser');
-    await expect(page.getByText('Runs, 1 thread')).toBeVisible();
-    await page.getByRole('button', { name: 'Close it' }).click();
-    await expect(page.getByRole('button', { name: 'Close it' })).toHaveCount(0);
+    await openSettings(page, 'Browser and computer');
+    const server = page.getByRole('group', { name: 'Browser on the server' });
+    await expect(server.getByText('1 thread uses it now.')).toBeVisible();
+    const close = server.getByRole('button', { name: 'Close Chrome…' });
+    await close.click();
+    await expect(server.getByText('1 thread loses its tab.')).toBeVisible();
+    await server.getByRole('button', { name: 'Close Chrome', exact: true }).click();
+    await expect(close).toHaveCount(0);
     expect((await state()).server.runs).toBe(false);
   } finally {
     site.close();
-    await restore();
   }
 });

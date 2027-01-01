@@ -3,7 +3,16 @@ import { screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { api, type SessionSummary } from '../../src/api';
 import * as data from '../../src/mock/data';
-import { composer, openMenu, renderApp, setBudget } from './render';
+import {
+  closeModels,
+  composer,
+  findNewThread,
+  modelButton,
+  openModels,
+  openStartAgent,
+  renderApp,
+  setBudget,
+} from './render';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -15,7 +24,7 @@ async function draft(text = '') {
     .mockResolvedValue({ request_id: 'plan', status: 'accepted', time: new Date().toISOString() });
   const prompt = vi.spyOn(api, 'prompt');
   const rendered = renderApp('#new=p3');
-  await screen.findByText('New thread in notes-site');
+  await findNewThread('notes-site');
   if (text) await rendered.user.type(composer(), text);
   return { ...rendered, create, command, prompt };
 }
@@ -43,11 +52,10 @@ test("/plan as the first message keeps the draft's budget and Autopilot in the T
   copilot.capabilities = { ...copilot.capabilities, execution_modes: true, usage: true };
   vi.spyOn(data, 'seed').mockReturnValue(state);
   const { user, create, command, prompt } = await draft();
-  const menu = await openMenu(user, /^Permissions: (.+ · )?Safe$/);
-  await user.click(menu.getByRole('menuitemcheckbox', { name: /^Autopilot/ }));
-  await user.keyboard('{Escape}');
-  expect(await screen.findByRole('button', { name: /^Permissions: (.+ · )?Safe · Autopilot$/ })).toBeTruthy();
-  const budget = await setBudget(user, '40');
+  await user.click((await openModels(user)).getByRole('switch', { name: /^Autopilot/ }));
+  await closeModels(user);
+  expect(await modelButton(/, Permissions: Safe, Autopilot$/)).toBeTruthy();
+  const budget = await setBudget(user, '40', await openStartAgent(user));
   expect(await budget.findByText('stops at 40')).toBeTruthy();
   await user.keyboard('{Escape}');
   await user.type(composer(), '/plan Add a file named PLAN-TEST.md');
@@ -95,7 +103,7 @@ test('another command name as the first message is refused and kept: /allow-all 
   expect(command).not.toHaveBeenCalled();
   expect(prompt).not.toHaveBeenCalled();
   expect(composer().value).toBe('/allow-all on');
-  expect(screen.getByRole('button', { name: /^Permissions:.*Safe/ })).toBeTruthy();
+  expect(await modelButton(/, Permissions: Safe$/)).toBeTruthy();
   // Its alias too.
   await user.clear(composer());
   await user.type(composer(), '/yolo');

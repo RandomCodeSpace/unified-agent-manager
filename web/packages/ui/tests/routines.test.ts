@@ -2,11 +2,12 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   ROUTINE_MODES,
-  autopilotHint,
+  AUTOPILOT_HINT,
   clockText,
   describeSchedule,
   doneRun,
   doneText,
+  firstRun,
   outcomeLabel,
   outcomeTone,
   placeLabel,
@@ -78,8 +79,7 @@ test('a routine’s mode and its autopilot choice read together; the form offers
     ROUTINE_MODES.map((m) => m.value),
     ['yolo', 'safe'],
   );
-  assert.match(autopilotHint(false), /one turn/);
-  assert.match(autopilotHint(true), /turn after turn/);
+  assert.match(AUTOPILOT_HINT, /^With it, .*turn after turn.* Without it, .*one turn/);
 });
 
 test('a running run whose task waits for the owner says what it needs', () => {
@@ -109,4 +109,21 @@ test('where a routine runs reads in the words of its form', () => {
   assert.equal(placeLabel({ mode: 'worktree', base: 'origin/main' }), 'New worktree from origin/main');
   // No Project has no shared folder: each run gets one of its own.
   assert.equal(placeLabel(undefined, true), 'New folder for each run');
+});
+
+test('the first run goes by the clock of the server, whatever the zone of the browser', () => {
+  const singapore = 480;
+  // Thursday 31 December 2026, 19:40 UTC: Friday 03:40 in Singapore.
+  const now = Date.UTC(2026, 11, 31, 19, 40, 12);
+  const at = (...run: Parameters<typeof firstRun>) => firstRun(...run)?.toISOString();
+  assert.equal(at({ kind: 'daily', time: '09:00' }, singapore, now), '2027-01-01T01:00:00.000Z');
+  assert.equal(at({ kind: 'daily', time: '03:00' }, singapore, now), '2027-01-01T19:00:00.000Z');
+  // Friday there, so the next weekday after 03:00 is Monday.
+  assert.equal(at({ kind: 'weekdays', time: '03:00' }, singapore, now), '2027-01-03T19:00:00.000Z');
+  assert.equal(at({ kind: 'weekly', time: '09:00', weekday: 5 }, singapore, now), '2027-01-01T01:00:00.000Z');
+  assert.equal(at({ kind: 'weekly', time: '09:00', weekday: 4 }, singapore, now), '2027-01-07T01:00:00.000Z');
+  assert.equal(at({ kind: 'hours', hours: 6 }, singapore, now), '2027-01-01T01:40:00.000Z');
+  assert.equal(at({ kind: 'once', date: '2027-01-01', time: '04:00' }, singapore, now), '2026-12-31T20:00:00.000Z');
+  assert.equal(at({ kind: 'once', date: '2027-01-01', time: '03:00' }, singapore, now), undefined);
+  assert.equal(at({ kind: 'issue_label', label: 'bug' }, singapore, now), undefined);
 });

@@ -3,14 +3,14 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import {
   handleNotice,
   NOTIFY_KEY,
-  PUSH_GRACE_MS,
-  SEEN_KEY,
   setViewing,
   startNotifications,
   streamOpened,
   type Notice,
 } from '../../src/lib/notify';
-import { withUam, renderApp, sidebar } from './render';
+import { PUSH_GRACE_MS, SEEN_KEY } from '../../src/lib/notifyShow';
+import { withUam, renderApp, checked, off, openSearch } from './render';
+import { pageRow } from './settings-page';
 
 /** A browser's Notification API: permission granted (or not) on request, and every notification shown. */
 function fakeNotifications(answer: NotificationPermission) {
@@ -32,9 +32,9 @@ function fakeNotifications(answer: NotificationPermission) {
 }
 
 async function notifySwitch() {
-  const { user } = renderApp('#settings');
-  await user.click(await screen.findByRole('button', { name: 'Appearance & notifications', exact: true }));
-  const card = within(await screen.findByRole('region', { name: 'Appearance & notifications' }));
+  renderApp('#settings');
+  (await pageRow('Alerts')).click();
+  const card = within(await screen.findByRole('region', { name: 'Alerts' }));
   return { card, toggle: card.getByRole('switch', { name: 'Notify me when a thread needs me or finishes' }) };
 }
 
@@ -65,15 +65,15 @@ describe('notifications', () => {
     const { FakeNotification } = fakeNotifications('granted');
     const { card, toggle } = await notifySwitch();
     expect(FakeNotification.requestPermission).not.toHaveBeenCalled();
-    expect(toggle.getAttribute('aria-checked')).toBe('false');
+    expect(checked(toggle)).toBe('false');
     toggle.click();
-    await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('true'));
+    await waitFor(() => expect(checked(toggle)).toBe('true'));
     expect(FakeNotification.requestPermission).toHaveBeenCalledTimes(1);
     // happy-dom has no service worker: the open page shows them.
     expect(localStorage.getItem(NOTIFY_KEY)).toBe('page');
-    expect(card.getByText(withUam(/only while UAM is open in a tab/))).toBeTruthy();
+    expect(card.getByText(withUam(/shows them only while UAM is open/))).toBeTruthy();
     toggle.click();
-    await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('false'));
+    await waitFor(() => expect(checked(toggle)).toBe('false'));
     expect(localStorage.getItem(NOTIFY_KEY)).toBeNull();
   });
 
@@ -81,8 +81,8 @@ describe('notifications', () => {
     fakeNotifications('denied');
     const { toggle } = await notifySwitch();
     toggle.click();
-    expect((await screen.findByRole('alert')).textContent).toMatch(/blocked for this site/);
-    expect(toggle.getAttribute('aria-checked')).toBe('false');
+    expect(await screen.findByText(/blocked for this site/)).toBeTruthy();
+    expect(checked(toggle)).toBe('false');
     expect(localStorage.getItem(NOTIFY_KEY)).toBeNull();
   });
 
@@ -90,8 +90,8 @@ describe('notifications', () => {
     fakeNotifications('default');
     const { toggle } = await notifySwitch();
     toggle.click();
-    expect((await screen.findByRole('alert')).textContent).toMatch(/not allowed.*site settings/);
-    expect(toggle.getAttribute('aria-checked')).toBe('false');
+    expect(await screen.findByText(/not allowed.*site settings/)).toBeTruthy();
+    expect(checked(toggle)).toBe('false');
     expect(localStorage.getItem(NOTIFY_KEY)).toBeNull();
   });
 
@@ -102,7 +102,7 @@ describe('notifications', () => {
     );
     const { card, toggle } = await notifySwitch();
     expect(card.getByText(/Add to Home Screen/)).toBeTruthy();
-    expect(toggle.hasAttribute('data-disabled') || toggle.getAttribute('aria-disabled') === 'true').toBe(true);
+    expect(off(toggle)).toBe(true);
   });
 
   test('a notice shows once across tabs, never for the Task on screen, and not while off', async () => {
@@ -197,7 +197,9 @@ describe('notifications', () => {
     FakeNotification.permission = 'granted';
     localStorage.setItem(NOTIFY_KEY, 'page');
     const { user } = renderApp('#task=t3');
-    const side = await sidebar();
+    const { box } = await openSearch(user);
+    await user.type(box, 'unified-agent');
+    const button = await screen.findByRole('button', { name: 'Routines: unified-agent-manager' });
     // The notice comes the moment Routines is drawn, before anything else runs.
     const told = new Promise<void>((resolve, reject) => {
       new MutationObserver((_, drawn) => {
@@ -206,11 +208,8 @@ describe('notifications', () => {
         handleNotice(notice({ session_id: 't3', seq: 8 })).then(resolve, reject);
       }).observe(document.body, { childList: true, subtree: true, characterData: true });
     });
-    await user.click(side.getByRole('button', { name: 'Search threads' }));
-    await user.click(
-      within(await screen.findByRole('dialog')).getByRole('button', { name: 'Routines of unified-agent-manager' }),
-    );
-    await screen.findByRole('heading', { level: 1, name: 'Routines' });
+    await user.click(button);
+    await screen.findByRole('heading', { level: 1, name: /^Routines/ });
     await told;
     expect(shown.map((n) => n.title)).toEqual(['Fix it: Needs answer']);
   });

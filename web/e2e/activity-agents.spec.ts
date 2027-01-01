@@ -1,22 +1,33 @@
 // What the agent organises: subagents, the todo list, plan review and autopilot.
 import fs from 'node:fs';
 import path from 'node:path';
+import { modelButton, permits, pickMode, pressForm } from './composer-helpers';
 import {
   conversation,
   enterOnRequest,
   expect,
   lastUserText,
+  liveLine,
   newThread,
   openHome,
   send,
   startThread,
   test,
   threadState,
+  todoRow,
+  todosPage,
   toggleDetails,
   turnDetails,
+  closePanel,
+  stepCalled,
+  contentOf,
+  arrivals,
+  turnLine,
+  openStep,
+  fromMenu,
 } from './harness';
 import type { ChatCompletionRequest } from '@copilotkit/aimock';
-import { agentRow, agentsSection, delegate, pickMode, script, subagentAsked } from './activity-helpers';
+import { agentRow, agentsHead, agentsSection, delegate, openAgent, script, subagentAsked } from './activity-helpers';
 import { autopilotOn } from './settings-helpers';
 import { startYoloThread } from './workspace-helpers';
 
@@ -78,10 +89,8 @@ test('a subagent shows in the Agents section while it works, opens its own trans
   // Its row says what it runs now.
   const row = agentRow(page, 'Count files', 'running');
   await expect(row).toHaveAccessibleName(/ Running sleep 4; echo 3/);
-  await expect(
-    agentsSection(page).getByRole('button', { name: /^Agents 1 running ?\. Show the subagents$/ }),
-  ).toBeVisible();
-  await row.click();
+  await expect(agentsHead(page, '1 running')).toBeVisible();
+  await openAgent(page, 'Count files', 'running');
 
   await expect(page).toHaveURL(/&agent=/);
   const transcript = page.getByRole('region', { name: /^Transcript of / });
@@ -89,8 +98,8 @@ test('a subagent shows in the Agents section while it works, opens its own trans
   // The reply itself: while it streams, the live line says its words too.
   await expect(transcript.getByRole('paragraph').filter({ hasText: 'There are 3 files.' })).toBeVisible();
   // Its own turn's details hold its command.
-  await transcript.getByRole('button', { name: /this turn's details$/ }).click({ position: { x: 4, y: 8 } });
-  await expect(transcript.getByRole('button', { name: /^Ran sleep 4; echo 3/ })).toBeVisible();
+  await transcript.locator('.nd-talk-open').click();
+  await expect(stepCalled(page, /^Ran\s*sleep 4; echo 3$/)).toContainText('ok');
   const subUrl = page.url();
 
   await page.goBack();
@@ -100,23 +109,22 @@ test('a subagent shows in the Agents section while it works, opens its own trans
   await expect(threadState(page, 'Finished')).toBeVisible();
   // Its end is one step of the details, before the words that follow from it; its reply opens there, and nothing else of
   // it shows.
-  const line = conv.locator('[data-arrival]');
+  const line = arrivals(page);
   await expect(line).toHaveCount(0);
-  await expect(turnDetails(page)).toHaveAccessibleName(/, 1 subagent\b/);
+  await expect(turnLine(page)).toContainText('1 subagent');
   await toggleDetails(turnDetails(page));
-  await expect(line).toHaveText(/^Count files\s*finished: There are 3 files\.\s*\d/);
+  await expect(line.locator('.nd-talk-title')).toHaveText(/^Count files\s*finished: There are 3 files\.$/);
   await expect(conv.getByRole('paragraph').filter({ hasText: 'There are 3 files.' })).toHaveCount(0);
-  await line.getByRole('button', { name: /^Count files finished: / }).click();
-  await expect(line.getByRole('paragraph')).toHaveText('There are 3 files.');
-  await line.getByRole('button', { name: /^Count files finished: / }).click();
-  await expect(conv.getByRole('button', { name: /sleep 4; echo 3/ })).toHaveCount(0);
-  await expect(agentsSection(page).getByRole('button', { name: /^Agents 1 ?\. Show the subagents$/ })).toBeVisible();
-  await agentsSection(page).getByRole('button', { name: '1 finished' }).click();
-  // A background subagent that finished its work waits idle.
+  await openStep(line);
+  await expect((await contentOf(line)).getByRole('paragraph')).toHaveText('There are 3 files.');
+  await openStep(line);
+  await expect(conv.getByText('sleep 4; echo 3')).toHaveCount(0);
+  await expect(agentsHead(page, '1')).toBeVisible();
+  // Its row, which was opened, stays in sight. A background subagent that finished its work waits idle.
   await expect(agentRow(page, 'Count files', /^(finished|idle)$/)).toBeVisible();
 
-  // The name on the line opens the subagent's view.
-  await line.getByRole('button', { name: 'Count files', exact: true }).click();
+  // Its menu opens the subagent's view.
+  await fromMenu(line, 'Open the subagent');
   await expect(page).toHaveURL(subUrl);
   await page.goto(subUrl);
   await expect(page.getByRole('region', { name: /^Transcript of / }).getByText('There are 3 files.')).toBeVisible();
@@ -167,11 +175,9 @@ test('uam keeps a todo item for each subagent, and shows a name its own name rep
   await expect(agentsSection(page).getByText('count-files', { exact: true })).toHaveCount(0);
   // No agent wrote this item: the model only started the subagent.
   const todos = page.getByRole('complementary', { name: 'Work' }).getByRole('region', { name: 'Todos' });
-  await expect(
-    todos.getByRole('button', { name: /^Count files ?, (now|in progress)\. Show its detail$/ }),
-  ).toBeVisible();
+  await expect(todoRow(todos, 'Count files', 'Running')).toBeVisible();
   await expect(conversation(page).getByText('Subagent said 3.')).toBeVisible();
-  await expect(todos.getByRole('heading')).toHaveText('Todos 1 of 1');
+  await expect(todos.getByRole('heading', { name: /^Todos 1 of 1\b/ })).toBeVisible();
   expect(
     model.served().filter((s) => JSON.stringify(s.request.messages).includes('Keep your own row in the session')),
   ).toEqual([]);
@@ -204,31 +210,28 @@ test('the todo list counts each stage live in the work column, and keeps the end
   const conv = conversation(page);
   // The work column counts the current list, done of all its rows, and names the row the work is at.
   const todos = page.getByRole('complementary', { name: 'Work' }).getByRole('region', { name: 'Todos' });
-  const todo = (title: string, state: string) =>
-    // A blocked row's name also holds why it is blocked.
-    todos.getByRole('button', { name: new RegExp(`^${title}(?: [^,]*)?, ${state}\\. Show its detail$`) });
-  await expect(todos.getByRole('heading')).toHaveText('Todos 0 of 3');
-  await expect(todo('Read code', 'now')).toBeVisible();
-  await todo('Write fix', 'to do').click();
-  const reader = page.getByRole('dialog', { name: 'Todos', exact: true });
-  await expect(reader).toContainText('Write fix');
+  await expect(todos.getByRole('heading', { name: /^Todos 0 of 3\b/ })).toBeVisible();
+  await expect(todoRow(todos, 'Read code', 'Running')).toBeVisible();
+  // A press opens a row in its place, and Escape closes it.
+  await todoRow(todos, 'Write fix', 'Not started').click();
+  await expect(todos.getByRole('button', { name: 'Go to message' })).toBeVisible();
   await page.keyboard.press('Escape');
-  await expect(reader).toBeHidden();
-  await expect(todos.getByRole('heading')).toHaveText('Todos 1 of 3');
-  await expect(todo('Write fix', 'now')).toBeVisible();
+  await expect(todos.getByRole('button', { name: 'Go to message' })).toHaveCount(0);
+  await expect(todos.getByRole('heading', { name: /^Todos 1 of 3\b/ })).toBeVisible();
+  await expect(todoRow(todos, 'Write fix', 'Running')).toBeVisible();
   await expect(conv.getByText('Paused on the test.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
 
   // Once the turn ended, the list keeps every row as the turn left it.
-  await expect(todos.getByRole('heading')).toHaveText('Todos 1 of 3');
-  await expect(todo('Write fix', 'in progress')).toBeVisible();
-  await expect(todo('Test', 'blocked')).toBeVisible();
+  await expect(todos.getByRole('heading', { name: /^Todos 1 of 3\b/ })).toBeVisible();
+  await expect(todoRow(todos, 'Write fix', 'Not started')).toBeVisible();
+  await expect(todoRow(todos, 'Test', 'Waiting')).toBeVisible();
   await expect(todos.getByText('needs input')).toBeVisible();
   await todos.getByRole('button', { name: '1 done' }).click();
-  await expect(todo('Read code', 'done')).toBeVisible();
+  await expect(todoRow(todos, 'Read code', 'Done')).toBeVisible();
 });
 
-test('the work column holds the counts beside the conversation; a panel or a phone leaves them to the count line', async ({
+test('the live line has the count of the todos wherever the work column is; on a phone it opens them as a sheet', async ({
   page,
   project,
   model,
@@ -247,24 +250,28 @@ test('the work column holds the counts beside the conversation; a panel or a pho
   await page.setViewportSize({ width: 1600, height: 900 });
   await startYoloThread(page, project, 'narrow strip');
   const column = page.getByRole('complementary', { name: 'Work' });
-  const count = page.getByRole('button', { name: /^Todos, 0 of 3 done\. Show them$/ });
-  // Wide, the column counts the list and the count line repeats nothing.
-  await expect(column.getByRole('region', { name: 'Todos' }).getByRole('heading')).toHaveText('Todos 0 of 3');
-  await expect(count).toHaveCount(0);
-  // Changes takes the column's place: the count line keeps the counts.
+  const count = liveLine(page).getByRole('button', { name: /^Todos: 0 of 3/ });
+  // The other counts stand over the message field only where the column does not.
+  const files = page.getByRole('button', { name: /^1 file\b.*Show them$/ });
+  // Wide, the column has the list, and the live line how far it is.
+  await expect(
+    column.getByRole('region', { name: 'Todos' }).getByRole('heading', { name: /^Todos 0 of 3\b/ }),
+  ).toBeVisible();
+  await expect(count).toHaveText('0 of 3');
+  // Changes takes the column's place.
   await page.setViewportSize({ width: 1366, height: 768 });
   await column.getByRole('button', { name: /^Changes .*Show them$/ }).click();
   await expect(page.getByRole('complementary', { name: 'Changes' })).toBeVisible();
-  await expect(count).toHaveText('Todos 0 of 3');
-  await page.getByRole('button', { name: 'Close changes' }).click();
-  await expect(count).toHaveCount(0);
-  // A phone has no room for the column: the count line opens it as a sheet at the section.
+  await expect(count).toHaveText('0 of 3');
+  await closePanel(page);
+  await expect(files).toHaveCount(0);
+  // A phone has no room for the column: the count opens it as a sheet at the section.
   await page.setViewportSize({ width: 390, height: 844 });
   await count.click();
   await expect(page.getByRole('dialog', { name: 'Work' }).getByRole('region', { name: 'Todos' })).toBeVisible();
 });
 
-test("a later turn's todo count holds only the rows it changes, as Earlier turns keeps it", async ({
+test('the todos of earlier turns are on the page Todos, each below the message that added it', async ({
   page,
   project,
   model,
@@ -294,19 +301,20 @@ test("a later turn's todo count holds only the rows it changes, as Earlier turns
   await send(page, 'add the docs step');
   // The current list holds every row: the open ones the first turn left, and the one this turn added.
   const todos = page.getByRole('complementary', { name: 'Work' }).getByRole('region', { name: 'Todos' });
-  await expect(todos.getByRole('heading')).toHaveText('Todos 1 of 4');
-  await expect(todos.getByRole('button', { name: /^Write docs ?, now\. Show its detail$/ })).toBeVisible();
+  await expect(todos.getByRole('heading', { name: /^Todos 1 of 4\b/ })).toBeVisible();
+  await expect(todoRow(todos, 'Write docs', 'Running')).toBeVisible();
   await expect(conv.getByText('Docs written.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
   await send(page, 'close the fix');
   await expect(conv.getByText('Fix closed.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
-  // Each turn keeps its own count: the docs turn counts only the row it changed, not the rows left open.
   await todos.getByRole('button', { name: /^Earlier turns/ }).click();
-  await expect(todos.getByRole('button', { name: /^Turn at .*, “add the docs step”: 1 of 1 done$/ })).toBeVisible();
-  await expect(
-    todos.getByRole('button', { name: /^Turn at .*, “start the list”: 1 of 3 done, 2 to do$/ }),
-  ).toBeVisible();
+  const added = (prompt: string) =>
+    todosPage(page)
+      .getByRole('region', { name: `“${prompt}”` })
+      .getByRole('listitem');
+  await expect(added('add the docs step')).toHaveText([/^\s*Write docs/]);
+  await expect(added('start the list')).toHaveText([/^\s*Test/, /^\s*Read code/, /^\s*Write fix/]);
 });
 
 test('plan review: Plan ready asks for an answer, feedback revises the plan, and Approve plan implements it', async ({
@@ -351,7 +359,7 @@ test('plan review: Plan ready asks for an answer, feedback revises the plan, and
   const composer = page.locator('form').filter({ has: page.getByRole('textbox', { name: 'Your answer' }) });
   await expect(composer.getByText('Plan ready')).toBeVisible();
   await expect(threadState(page, 'Needs answer')).toBeVisible();
-  await composer.getByRole('button', { name: 'Read plan' }).click();
+  await pressForm(composer, 'Read plan');
   const reader = page.getByRole('dialog', { name: 'Plan' });
   await expect(reader).toContainText('Add hello.sh');
   // Escape can land before the reader takes focus; its own button cannot.
@@ -361,8 +369,8 @@ test('plan review: Plan ready asks for an answer, feedback revises the plan, and
   await page.getByRole('textbox', { name: 'Your answer' }).fill('also add a test');
   const revised = conversation(page).getByText('Plan revision requested · - Add hello.sh also add a test');
   await enterOnRequest(page, (timeout) => expect(revised).toBeVisible({ timeout }));
-  await expect(composer.getByText('- Add hello.sh and a test')).toBeVisible();
-  await composer.getByRole('button', { name: 'Read plan' }).click();
+  await expect(composer.getByText('- Add hello.sh and a test').filter({ visible: true })).toHaveCount(1);
+  await pressForm(composer, 'Read plan');
   await expect(reader.getByText('Revision 2')).toBeVisible();
   await reader.getByRole('button', { name: 'Show changes' }).click();
   await expect(reader).toContainText('+ - Add a test for it');
@@ -402,7 +410,7 @@ test('Leave planning ends plan mode without implementing it', async ({ page, pro
   await expect(threadState(page, 'Finished')).toBeVisible();
   await expect(conversation(page).getByText(/^Left planning/)).toBeVisible();
   await expect(conversation(page).getByText(/Plan not implemented/)).toBeVisible();
-  await expect(page.getByRole('button', { name: /^Permissions: (.+ · )?Safe$/ })).toBeVisible();
+  await expect(modelButton(page)).toHaveAccessibleName(permits('Safe'));
   expect(fs.existsSync(path.join(workdir, 'bye.sh'))).toBe(false);
 });
 
@@ -424,7 +432,7 @@ test('autopilot keeps working without a new message until the agent marks the ta
   await startThread(page, project, 'warm the pilot');
   await expect(threadState(page, 'Finished')).toBeVisible();
   await pickMode(page, 'Autopilot');
-  await expect(page.getByRole('button', { name: /^Permissions: (.+ · )?Safe · Autopilot$/ })).toBeVisible();
+  await expect(modelButton(page)).toHaveAccessibleName(permits('Safe, Autopilot'));
   await send(page, 'two steps please');
   const log = conversation(page);
   await expect(log.getByText('Both steps done.', { exact: true })).toBeVisible();
@@ -432,10 +440,7 @@ test('autopilot keeps working without a new message until the agent marks the ta
   // A fast continuation can finish before the browser sees the first step on its own.
   const progress = log.getByText('Step one done.', { exact: true });
   await expect(progress).toBeHidden();
-  await log
-    .getByRole('button', { name: /this turn's details$/ })
-    .last()
-    .click();
+  await log.locator('.nd-talk-open').last().click();
   await expect(progress).toBeVisible();
   // One continuation ran without a message from the user, and completing the task ended the run.
   expect(model.served().filter((s) => s.fixture === 'continue step 0')).toHaveLength(1);
@@ -471,7 +476,7 @@ test("autopilot's nudge reads as a note, and a completion summary shows whole un
   await startThread(page, project, 'warm the nudge');
   await expect(threadState(page, 'Finished')).toBeVisible();
   await pickMode(page, 'Autopilot');
-  await expect(page.getByRole('button', { name: /^Permissions: (.+ · )?Safe · Autopilot$/ })).toBeVisible();
+  await expect(modelButton(page)).toHaveAccessibleName(permits('Safe, Autopilot'));
   await send(page, 'write both parts');
   await expect(
     conversation(page).getByText('Autopilot stopped: the agent said it is done', { exact: true }),
@@ -488,7 +493,10 @@ test("autopilot's nudge reads as a note, and a completion summary shows whole un
     await expect(log.getByText('Autopilot stopped: the agent said it is done', { exact: true })).toBeVisible();
     const heading = log.getByRole('heading', { name: 'What changed' });
     await expect(heading).toBeHidden();
-    await log.getByText('Summary', { exact: true }).click();
+    const summaryButton = log.getByRole('button', { name: /Autopilot stopped: the agent said it is done/ });
+    await expect(summaryButton).toHaveAttribute('aria-expanded', 'false');
+    await summaryButton.click();
+    await expect(summaryButton).toHaveAttribute('aria-expanded', 'true');
     await expect(heading).toBeVisible();
     await expect(log.getByText('step 30 of the work is finished')).toBeVisible();
     await expect(log.getByText('The last words of the summary.')).toBeVisible();
@@ -507,12 +515,12 @@ test('Stop between autopilot turns ends the run and turns continuation off', asy
   await expect(threadState(page, 'Finished')).toBeVisible();
   await pickMode(page, 'Autopilot');
   // The label follows the runtime: a message sent before the CLI reports autopilot runs as an interactive turn.
-  await expect(page.getByRole('button', { name: /^Permissions: (.+ · )?Safe · Autopilot$/ })).toBeVisible();
+  await expect(modelButton(page)).toHaveAccessibleName(permits('Safe, Autopilot'));
   await send(page, 'loop forever');
   await expect.poll(continuations).toBeGreaterThanOrEqual(1);
   await page.getByRole('button', { name: 'Stop autopilot' }).click();
   await expect(threadState(page, 'Stopped')).toBeVisible();
-  await expect(page.getByRole('button', { name: /^Permissions: (.+ · )?Safe$/ })).toBeVisible();
+  await expect(modelButton(page)).toHaveAccessibleName(permits('Safe'));
 
   const stoppedAt = continuations();
   await send(page, 'after the loop');

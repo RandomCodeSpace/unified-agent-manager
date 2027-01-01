@@ -1,10 +1,10 @@
 // A revert only undoes what the Thread wrote, in the file it names (docs/guide/git-and-gitlab.md, "Changes").
 import fs from 'node:fs';
 import path from 'node:path';
-import { conversation, expect, test, threadState } from './harness';
-import { changedFile, changesPanel, git, openChanges, startYoloThread } from './workspace-helpers';
+import { fileLink, conversation, expect, test, threadState, closePanel, freshPointer, panelShows } from './harness';
+import { changedFile, changesPanel, fileAction, git, openChanges, startYoloThread } from './workspace-helpers';
 
-test('the viewer marks and reverts only the file it has open, after asking, and Revert file keeps a file the Thread did not create', async ({
+test('an open file has only its own marks, its Revert takes back only that file and Undo brings it back, and Revert file keeps a file the Thread did not create', async ({
   page,
   project,
   model,
@@ -40,30 +40,37 @@ test('the viewer marks and reverts only the file it has open, after asking, and 
       () => true,
       () => false,
     );
-  await conv.getByRole('link', { name: 'Open index.ts', exact: true }).click();
-  const viewer = page.getByRole('complementary', { name: 'Preview index.ts' });
+  await fileLink(conv, 'index.ts').click();
+  const viewer = panelShows(page, 'Files', 'index.ts');
   await expect(viewer).toContainText('root two');
   expect(await diffRead).toBe(false);
   await expect(viewer.getByText(/^Change \d+ of \d+$/)).toHaveCount(0);
   await expect(viewer.getByRole('button', { name: 'Revert', exact: true })).toHaveCount(0);
-  await viewer.getByRole('button', { name: 'Close preview' }).click();
+  await closePanel(page);
 
-  // The changed one opens from Changes with its change; Revert asks first, and Cancel leaves the file alone.
-  await page.getByRole('button', { name: /^Changes .*2 files ?\. Show them$/ }).click();
+  // The changed one opens from Changes with its change. Revert takes it back at once, and Undo at its place brings it back.
+  await page.getByRole('button', { name: /^Changes 2 files\b.*Show them$/ }).click();
   let panel = await changesPanel(page);
-  await (await changedFile(panel, 'a/index.ts')).getByRole('button', { name: 'Open a/index.ts' }).click();
+  await fileAction(page, await changedFile(panel, 'a/index.ts'), 'a/index.ts', 'Open file');
   await expect(viewer.getByText('Change 1 of 1')).toBeVisible();
-  await viewer.getByRole('button', { name: 'Revert', exact: true }).click();
-  const ask = page.getByRole('alertdialog', { name: 'Revert this change?' });
-  await expect(ask).toContainText('a/index.ts');
-  await ask.getByRole('button', { name: 'Cancel' }).click();
-  await expect(ask).toBeHidden();
+  const reverted = viewer.getByText(/^You reverted this part/);
+  const revert = async () => {
+    await viewer.getByRole('button', { name: 'Revert', exact: true }).click();
+    // git removes the file and writes it again; the line comes once the revert is answered.
+    await expect(reverted).toBeVisible();
+    expect(fs.readFileSync(inner, 'utf8')).toBe('inner one\ninner two\n');
+    await expect(viewer).toContainText('inner two');
+    await expect(viewer.getByRole('button', { name: 'Revert', exact: true })).toHaveCount(0);
+  };
+  await revert();
+  await expect(page.getByRole('alertdialog')).toHaveCount(0);
+  await freshPointer(page);
+  await viewer.getByRole('button', { name: 'Undo' }).click();
+  await expect(reverted).toHaveCount(0);
   expect(fs.readFileSync(inner, 'utf8')).toBe('inner one\nINNER TWO\n');
-  await viewer.getByRole('button', { name: 'Revert', exact: true }).click();
-  await ask.getByRole('button', { name: 'Revert change' }).click();
-  // git removes the file and writes it again; the question stays open until the revert is answered.
-  await expect(ask).toBeHidden();
-  expect(fs.readFileSync(inner, 'utf8')).toBe('inner one\ninner two\n');
+  await expect(viewer.getByText('Change 1 of 1')).toBeVisible();
+  await freshPointer(page);
+  await revert();
   expect(fs.readFileSync(path.join(workdir, 'index.ts'), 'utf8')).toBe('root one\nroot two\n');
 
   // The owner's file is in no commit and the Thread did not create it: Revert file is not offered, says why, and
@@ -71,7 +78,7 @@ test('the viewer marks and reverts only the file it has open, after asking, and 
   await openChanges(page);
   panel = await changesPanel(page);
   await (await changedFile(panel, 'notes.txt')).getByRole('button', { name: 'Actions for notes.txt' }).click();
-  await expect(page.getByRole('menuitem', { name: 'Revert file…' })).toBeDisabled();
+  await expect(page.getByRole('menuitem', { name: /^Revert file/ })).toBeDisabled();
   await expect(page.getByRole('menu')).toContainText('not created by this thread');
   await page.keyboard.press('Escape');
   expect(fs.readFileSync(notes, 'utf8')).toBe('mine, edited\n');

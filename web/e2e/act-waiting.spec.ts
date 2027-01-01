@@ -1,8 +1,19 @@
 // A request that waits on the owner: it stays in sight in every view, and a key already on its way cannot answer it.
 import fs from 'node:fs';
 import path from 'node:path';
-import { askArgs, conversation, expect, rowName, send, startThread, test, threadState, toolResult } from './harness';
-import { agentRow, delegate, script, subagentAsked } from './activity-helpers';
+import {
+  askArgs,
+  conversation,
+  expect,
+  rowName,
+  send,
+  startThread,
+  test,
+  threadState,
+  toolResult,
+  request,
+} from './harness';
+import { agentRow, delegate, openAgent, script, subagentAsked } from './activity-helpers';
 import { lines } from './transcript-helpers';
 
 test("a request out of view stays in the waiting line: scrolled away, in a subagent's view and on a phone; Show brings it back", async ({
@@ -47,10 +58,10 @@ test("a request out of view stays in the waiting line: scrolled away, in a subag
   const conv = conversation(page);
   await expect(threadState(page, 'Finished')).toBeVisible();
   await send(page, 'delegate the write');
-  const card = conv.getByRole('group', { name: 'Run shell command' });
+  const card = request(page, 'Run a shell command');
   await expect(card).toBeVisible();
   const line = page.getByRole('region', { name: 'Waiting on you' });
-  // The card is in view at the conversation's foot: it is the one place that says so.
+  // The message field has the request: it is the one place that says so.
   await expect(card).toBeInViewport();
   await expect(line).toHaveCount(0);
   // The sidebar row says it too, whatever the open view shows.
@@ -60,20 +71,15 @@ test("a request out of view stays in the waiting line: scrolled away, in a subag
       .getByRole('button', { name: rowName({ project: project.name, state: 'Needs permission' }) }),
   ).toBeVisible();
 
-  // Scrolled away from the foot, the card is out of view: the line names the request, and Show brings it back.
+  // A reader further up still has it in view.
   await conv.evaluate((el) => el.scrollTo({ top: 0 }));
-  await expect(card).not.toBeInViewport();
-  await expect(line).toContainText('1 request');
-  await expect(line).toContainText('Permission');
-  await expect(line).toContainText('printf sub > sub.txt');
-  await line.getByRole('button', { name: 'Show' }).click();
-  await expect(card).toBeInViewport();
+  await expect(card).toBeInViewport({ ratio: 1 });
   await expect(line).toHaveCount(0);
 
-  // A subagent filling the pane covers the Thread's cards: the line stays above the composer and says who asked.
+  // While a subagent has the pane, the request is a line above the message field, which says who asked.
   const writer = agentRow(page, 'Run writer', 'running');
   await expect(writer).toHaveAccessibleName(/ Needs permission/);
-  await writer.click();
+  await openAgent(page, 'Run writer', 'running');
   await expect(page.getByRole('navigation', { name: 'Trail' })).toBeVisible();
   await expect(line).toContainText('1 request');
   await expect(line).toContainText('subagent Run writer');
@@ -121,19 +127,24 @@ for (const [over, draft] of [
     await page.getByRole('textbox', { name: 'Message' }).fill(draft);
     // The owner's Enter lands the moment the question takes the composer: pressed in the page itself, as soon as the box is the answer's.
     await page.evaluate(() => {
-      const label = document.querySelector('label[for="composer-text"]')!;
+      const box = document.getElementById('composer-text')!;
       const seen = new MutationObserver(() => {
-        if (label.textContent !== 'Your answer') return;
+        if (box.getAttribute('aria-label') !== 'Your answer') return;
         seen.disconnect();
-        document
-          .getElementById('composer-text')!
-          .dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+        box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
         document.body.dataset.strayEnter = 'pressed';
       });
-      seen.observe(label, { childList: true, characterData: true, subtree: true });
+      seen.observe(box, { attributes: true, attributeFilter: ['aria-label'] });
     });
-    const question = page.getByRole('group', { name: 'Which port?' });
-    await expect(question.getByRole('radio', { name: '8080 (Recommended)' })).toBeChecked();
+    // A message being written keeps the field, and the question waits beside it until the owner goes to it.
+    if (draft) {
+      const go = page.getByRole('button', { name: 'Answer it' });
+      await expect(go).toBeVisible();
+      await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue(draft);
+      await go.click();
+    }
+    const question = page.getByRole('radiogroup', { name: 'Which port?' });
+    await expect(question.getByRole('radio', { name: '8080 Recommended' })).toBeChecked();
     await expect(page.locator('body')).toHaveAttribute('data-stray-enter', 'pressed');
 
     // The stray Enter sent nothing: the question still waits, and the owner's own choice is the answer.

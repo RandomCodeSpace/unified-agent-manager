@@ -1,4 +1,4 @@
-// Settings → Server → Backups (mock D): the switch, Make backup, the list, the running row, Upload backup, the import
+// Settings → Backups: the switch, Make backup, the list, the running row, Upload backup, the import
 // preview page and the banner after the restart, through the in-browser fake (src/mock/backups.ts), which answers
 // in the backend's shapes (CONTRACT-backups.md "Changes from backend").
 import { act, screen, waitFor, within } from '@testing-library/react';
@@ -6,31 +6,44 @@ import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { api } from '../../src/api';
 import { backupEventsFor } from '../../src/lib/backups';
 import { MOCK_PASSPHRASE } from '../../src/mock/backups';
+import { about } from './about';
 import { weightOf } from './look';
-import { withUam, fill, renderApp, type User } from './render';
+import { checked, fill, off, renderApp, withUam, type User } from './render';
+import { openPage, pageRow, toPage } from './settings-page';
 
 const OLD = 'uam-backup-2026-12-11-0915.tar.gz';
 const KEYS = 'uam-backup-2026-12-04-1720.tar.gz';
+/** The backup before an import has no file name in its row; its buttons name it. */
 const AUTO = 'Before import, 2 Dec 2026';
 const IMPORTED = 'Imported 14 projects, 398 threads and 6 routines';
 
 async function openBackups(scenario?: string) {
   const rendered = renderApp(scenario ? `?backups=${scenario}#settings` : '#settings');
-  await screen.findByRole('heading', { level: 1, name: 'Settings' });
-  // The page is in the rail once the settings say Backups is on.
-  await rendered.user.click(await screen.findByRole('button', { name: 'Backups', exact: true }));
+  await toPage(rendered.user, 'Backups');
   return rendered;
 }
 
 const list = () => within(screen.getByRole('list', { name: 'Backups' }));
-const row = (name: string) => list().getByText(name).closest('li')!;
+const row = (name: string) =>
+  within((list().queryByText(name) ?? list().getByRole('button', { name: `Restore ${name}` })).closest('li')!);
 const button = (name: string) => screen.getByRole<HTMLButtonElement>('button', { name });
 const restoreBar = () => document.querySelector('[data-backup-running]');
+const MORE = /^More actions for /;
 
+/** Takes `item` in the menu of a row. */
+async function choose(user: User, name: string, item: string) {
+  await list().findByText(name);
+  await user.click(row(name).getByRole('button', { name: MORE }));
+  await user.click(await screen.findByRole('menuitem', { name: item }));
+}
 async function openPreview(user: User, name: string) {
-  await user.click(await screen.findByRole('button', { name: `Actions for ${name}` }));
-  await user.click(await screen.findByRole('menuitem', { name: 'Import…' }));
+  await choose(user, name, 'Import…');
   return within(await screen.findByRole('region', { name }));
+}
+/** Restores the backup that was made before the import, after its question. */
+async function restoreAuto(user: User) {
+  await user.click(await screen.findByRole('button', { name: `Restore ${AUTO}` }));
+  await user.click(await list().findByRole('button', { name: 'Restore' }));
 }
 
 /** Records every /api request's method, path and JSON body; `hold` makes the matching requests wait for `release`. */
@@ -64,9 +77,8 @@ const jsonResponse = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 
 async function replace(user: User, page: ReturnType<typeof within>) {
-  await user.click(page.getByRole('button', { name: 'Replace UAM data' }));
-  const dialog = within(await screen.findByRole('alertdialog', { name: 'Replace UAM data?' }));
-  await user.click(dialog.getByRole('button', { name: 'Replace UAM data' }));
+  await user.click(page.getByRole('button', { name: 'Replace UAM data…' }));
+  await user.click(await page.findByRole('button', { name: 'Replace UAM data' }));
 }
 
 /** An upload that never finishes; it records its headers and counts its aborts. */
@@ -92,72 +104,70 @@ function stuckUploads() {
 }
 
 describe('Settings → Backups', () => {
-  test('with the switch off the page is not in the rail; turning it on in Features lists the backups', async () => {
-    const { user } = renderApp('#settings');
-    await screen.findByRole('heading', { level: 1, name: 'Settings' });
-    await user.click(screen.getByRole('button', { name: 'Features', exact: true }));
-    const features = within(await screen.findByRole('region', { name: 'Features' }));
+  test('with the switch off the page says so and leads to it; turning it on in Features lists the backups', async () => {
+    const { user } = await openBackups();
+    expect(screen.getByText('This feature is off')).toBeTruthy();
+    expect(await about(user, 'This feature is off')).toBe('UAM makes no copy of its projects, threads and settings.');
+    expect(screen.queryByRole('button', { name: 'Make backup' })).toBeNull();
+    await user.click(button('Turn on in Features'));
+    const features = await openPage('Features');
     const toggle = features.getByRole('switch', { name: 'Backups' });
-    expect(toggle.getAttribute('aria-checked')).toBe('false');
-    expect(features.getByText(/Copilot sign-in never leaves this machine/)).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Backups', exact: true })).toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(toggle));
+    expect(checked(toggle)).toBe('false');
+    expect(features.getByText(/The Copilot sign-in never leaves this one\./)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Manage backups' })).toBeNull();
     await user.click(toggle);
     await user.click(await features.findByRole('button', { name: 'Manage backups' }));
     expect(await screen.findByRole('button', { name: 'Make backup' })).toBeTruthy();
     expect(await screen.findByText(OLD)).toBeTruthy();
-    expect(screen.getByText('14 projects, 398 threads, 6 routines, settings and daily usage totals.')).toBeTruthy();
-    expect(
-      screen.getByText(/Custom provider keys, GitLab tokens, the alert address and MCP server settings, encrypted/),
-    ).toBeTruthy();
     expect(
       screen.getByText(
-        'Copilot session folders can hold secrets from conversations. The passphrase covers only keys and tokens.',
+        '14 projects, 398 threads, 6 routines, settings and daily usage totals. Conversations can hold secrets, and they are not encrypted.',
       ),
     ).toBeTruthy();
+    expect(
+      screen.getByText('Custom provider keys, GitLab tokens, the alert address and MCP server settings.'),
+    ).toBeTruthy();
+    expect(screen.getByText(/^The passphrase protects only keys and tokens\./)).toBeTruthy();
   });
 
   test('the page says when UAM last copied its own state, and what those copies leave out', async () => {
-    const copies =
-      "copies its projects, threads and settings once a day and keeps the last 7 copies. The copies do not hold Copilot's conversations.";
     const first = await openBackups('on');
-    const line = (await screen.findByText(/once a day/)).textContent;
-    expect(line).toContain(copies);
-    expect(line).toMatch(/Last copy: .*2026.* 0?4:02/);
+    expect(await screen.findByText(/^Last daily copy: .*0?4:02/)).toBeTruthy();
+    expect(await about(first.user, 'On this server')).toMatch(
+      /daily copies of 7 days\. A daily copy has the projects, the threads and the settings, and not the conversations/,
+    );
     first.unmount();
     await openBackups('empty');
-    const none = (await screen.findByText(/once a day/)).textContent;
-    expect(none).toContain(`${copies} No copy yet.`);
+    expect(await screen.findByText('Last daily copy: none yet')).toBeTruthy();
   });
 
-  test('each export row has Download and the automatic row Restore; … deletes after a confirm, then focus moves on', async () => {
+  test('a file has Download, the backup before an import Restore…; its menu deletes after a question, then the focus moves on', async () => {
     const { user } = await openBackups('on');
     await screen.findByText(OLD);
-    const exported = within(row(OLD));
-    expect(exported.getByRole('link', { name: `Download ${OLD}` }).getAttribute('href')).toBe(
-      '/api/backups/b-1211/download',
-    );
-    expect(exported.getByText(/^Export · 30\.2 MB · /)).toBeTruthy();
-    expect(within(row(AUTO)).getByRole('button', { name: `Restore ${AUTO}` })).toBeTruthy();
-    expect(within(row(AUTO)).queryByRole('link', { name: /Download/ })).toBeNull();
+    expect(
+      row(OLD)
+        .getByRole('link', { name: `Download ${OLD}` })
+        .getAttribute('href'),
+    ).toBe('/api/backups/b-1211/download');
+    expect(row(OLD).getByText('30.2 MB')).toBeTruthy();
+    expect(row(KEYS).getByText('With keys and tokens')).toBeTruthy();
+    expect(row(AUTO).getByText('Automatic, before the import')).toBeTruthy();
+    expect(row(AUTO).queryByRole('link', { name: /Download/ })).toBeNull();
 
-    await user.click(exported.getByRole('button', { name: `Actions for ${OLD}` }));
-    await user.click(await screen.findByRole('menuitem', { name: 'Delete…' }));
-    const dialog = within(await screen.findByRole('alertdialog', { name: `Delete ${OLD}?` }));
-    await user.click(dialog.getByRole('button', { name: 'Delete backup' }));
+    await choose(user, OLD, 'Delete…');
+    expect(await row(OLD).findByText('The file will be deleted from this server.')).toBeTruthy();
+    await user.click(row(OLD).getByRole('button', { name: 'Delete backup' }));
     await waitFor(() => expect(screen.queryByText(OLD)).toBeNull());
-    await waitFor(() => expect(document.activeElement?.getAttribute('aria-label')).toBe(`Actions for ${KEYS}`));
+    await waitFor(() => expect(document.activeElement).toBe(row(KEYS).getByRole('button', { name: MORE })));
   });
 
   test('a list that cannot be read again after a delete says so above the list', async () => {
     const { user } = await openBackups('on');
-    await screen.findByText(OLD);
-    await user.click(within(row(OLD)).getByRole('button', { name: `Actions for ${OLD}` }));
-    await user.click(await screen.findByRole('menuitem', { name: 'Delete…' }));
+    await choose(user, OLD, 'Delete…');
     answer(/^\/api\/backups$/, () => jsonResponse(500, { error: 'disk unreadable' }));
-    const dialog = within(await screen.findByRole('alertdialog', { name: `Delete ${OLD}?` }));
-    await user.click(dialog.getByRole('button', { name: 'Delete backup' }));
-    expect((await screen.findByText(/Could not read the backups: disk unreadable/)).textContent).toContain('Retry');
+    await user.click(await row(OLD).findByRole('button', { name: 'Delete backup' }));
+    expect((await screen.findByText(/Could not read the backups: disk unreadable/)).textContent).toContain('Try again');
     expect(screen.getByText(KEYS)).toBeTruthy();
   });
 
@@ -169,11 +179,11 @@ describe('Settings → Backups', () => {
     expect(await screen.findByRole('progressbar', { name: 'Making backup…' })).toBeTruthy();
     expect(requests.posts(/^\/api\/backups$/)[0].body).toEqual({ usage_detail: true });
     expect(screen.getByRole('button', { name: 'Cancel making the backup' })).toBeTruthy();
-    expect(button('Make backup').disabled).toBe(true);
-    expect(button(`Restore ${AUTO}`).disabled).toBe(true);
+    expect(off(button('Make backup'))).toBe(true);
+    expect(off(button(`Restore ${AUTO}`))).toBe(true);
     await waitFor(() => expect(screen.queryByText('Making backup…')).toBeNull(), { timeout: 3000 });
     const done = list().getAllByRole('listitem')[0];
-    expect(within(done).getByText(/· 91\.8 MB ·/)).toBeTruthy();
+    expect(within(done).getByText('91.8 MB')).toBeTruthy();
     // The new one is the one to download.
     expect(weightOf(within(done).getByRole('link', { name: /^Download uam-backup-/ }))).toBe('primary');
   });
@@ -183,12 +193,12 @@ describe('Settings → Backups', () => {
     const bar = await screen.findByRole('progressbar', { name: 'Making backup…' });
     expect(bar.getAttribute('aria-valuenow')).toBe('61');
     expect(screen.getByText('Making backup… 60%')).toBeTruthy();
-    expect(screen.getByText('Export · 19.4 MB so far, about 32.0 MB in all')).toBeTruthy();
+    expect(screen.getByText('19.4 MB so far, about 32.0 MB in all')).toBeTruthy();
     const requests = capture();
     await user.click(button('Cancel making the backup'));
     await waitFor(() => expect(screen.queryByText('Making backup…')).toBeNull());
     expect(requests.sent.map((s) => `${s.method} ${s.path}`)).toEqual(['DELETE /api/backups/running']);
-    expect(button('Make backup').disabled).toBe(false);
+    expect(off(button('Make backup'))).toBe(false);
   });
 
   test('a failed backup keeps its row with why until Dismiss; it does not hold Make backup back', async () => {
@@ -196,7 +206,7 @@ describe('Settings → Backups', () => {
     expect(await screen.findByText('Backup failed')).toBeTruthy();
     expect(screen.getByText('write backup: no space left on device')).toBeTruthy();
     expect(screen.queryByRole('progressbar')).toBeNull();
-    expect(button('Make backup').disabled).toBe(false);
+    expect(off(button('Make backup'))).toBe(false);
     await user.click(button('Dismiss the failed backup'));
     await waitFor(() => expect(screen.queryByText('Backup failed')).toBeNull());
   });
@@ -224,7 +234,7 @@ describe('Settings → Backups', () => {
   test('busy Threads refuse a backup with the server message', async () => {
     const { user } = await openBackups('busy');
     await user.click(await screen.findByRole('button', { name: 'Make backup' }));
-    expect((await screen.findByRole('alert')).textContent).toBe(
+    expect((await screen.findByRole('alert')).textContent?.trim()).toBe(
       'Could not make a backup: 2 threads are running; stop them first',
     );
   });
@@ -233,29 +243,36 @@ describe('Settings → Backups', () => {
     const { user } = await openBackups('on');
     const make = await screen.findByRole<HTMLButtonElement>('button', { name: 'Make backup' });
     const keys = screen.getByRole('checkbox', { name: /Include keys and tokens/ });
+    // Find a setting jumps to these two by their id.
+    expect(keys.id).toBe('backup-keys');
+    expect(screen.getByRole('checkbox', { name: /Include the detailed usage database/ }).id).toBe('backup-usage');
     await user.click(keys);
-    expect(screen.getByText(withUam('UAM cannot recover this passphrase.'))).toBeTruthy();
-    expect(screen.getByLabelText('Passphrase').getAttribute('autocomplete')).toBe('new-password');
-    expect(make.disabled).toBe(true);
-    await fill(user, screen.getByLabelText('Passphrase'), 'long enough phrase');
+    // What is lost stays in view; the rule for the length is behind the mark of the field.
+    expect(screen.getByText('UAM cannot recover it.')).toBeTruthy();
+    expect(await about(user, 'Passphrase')).toBe('At least 12 characters.');
+    expect(screen.getByLabelText('Passphrase', { selector: 'input' }).getAttribute('autocomplete')).toBe(
+      'new-password',
+    );
+    expect(off(make)).toBe(true);
+    await fill(user, screen.getByLabelText('Passphrase', { selector: 'input' }), 'long enough phrase');
     await fill(user, screen.getByLabelText('Confirm passphrase'), 'long enough phrase!');
-    expect((await screen.findByRole('alert')).textContent).toBe('The passphrases do not match.');
-    expect(make.disabled).toBe(true);
+    expect(await screen.findByText('The passphrases do not match.')).toBeTruthy();
+    expect(off(make)).toBe(true);
     await user.click(keys);
     await user.click(keys);
-    expect(screen.getByLabelText<HTMLInputElement>('Passphrase').value).toBe('');
+    expect(screen.getByLabelText<HTMLInputElement>('Passphrase', { selector: 'input' }).value).toBe('');
     expect(screen.getByLabelText<HTMLInputElement>('Confirm passphrase').value).toBe('');
-    await fill(user, screen.getByLabelText('Passphrase'), 'long enough phrase');
+    await fill(user, screen.getByLabelText('Passphrase', { selector: 'input' }), 'long enough phrase');
     await fill(user, screen.getByLabelText('Confirm passphrase'), 'long enough phrase');
-    expect(make.disabled).toBe(false);
+    expect(off(make)).toBe(false);
     const requests = capture();
     await user.click(make);
-    expect(await screen.findByText('Making backup…', { selector: 'span.truncate' })).toBeTruthy();
+    expect(await screen.findByRole('progressbar', { name: 'Making backup…' })).toBeTruthy();
     expect(requests.posts(/^\/api\/backups$/)[0].body).toEqual({
       usage_detail: false,
       passphrase: 'long enough phrase',
     });
-    expect(screen.getByLabelText<HTMLInputElement>('Passphrase').value).toBe('');
+    expect(screen.getByLabelText<HTMLInputElement>('Passphrase', { selector: 'input' }).value).toBe('');
   });
 
   test('the import preview, then Replace: the restore runs as the server job, and after the restart the banner says what came in', async () => {
@@ -288,8 +305,8 @@ describe('Settings → Backups', () => {
     expect(screen.queryByRole('alert')).toBeNull();
     // Copilot is signed in here: no sign-in step.
     expect(screen.queryByRole('button', { name: 'Sign in to Copilot' })).toBeNull();
-    expect(list().getAllByRole('listitem')[0].textContent).toContain('Before import,');
-    await user.click(button('Dismiss'));
+    expect(list().getAllByRole('listitem')[0].textContent).toContain('Automatic, before the import');
+    await user.click(screen.getByRole('button', { name: /^(Close$|Dismiss)/ }));
     expect(screen.queryByText(IMPORTED)).toBeNull();
     expect(localStorage.getItem('uam.backups.seenImport')).toMatch(/^\d{4}-/);
   });
@@ -303,10 +320,9 @@ describe('Settings → Backups', () => {
       errors.mockRestore();
     });
     const { user } = await openBackups('on');
-    await user.click(await screen.findByRole('button', { name: `Restore ${AUTO}` }));
-    const dialog = within(await screen.findByRole('alertdialog', { name: `Restore ${AUTO}?` }));
+    await screen.findByText(OLD);
     const reads = meta.mock.calls.length;
-    await user.click(dialog.getByRole('button', { name: 'Restore' }));
+    await restoreAuto(user);
     expect(await screen.findByText(IMPORTED, undefined, { timeout: 5000 })).toBeTruthy();
     await waitFor(() => expect(meta.mock.calls.length).toBe(reads + 1));
     expect(errors.mock.calls.flat().filter((e) => /while rendering a different component/.test(String(e)))).toEqual([]);
@@ -314,16 +330,14 @@ describe('Settings → Backups', () => {
 
   test('while a restore runs everything else waits, and the restart row has no Cancel; a stalled wait can stop', async () => {
     const { user } = await openBackups('stuck');
-    await user.click(await screen.findByRole('button', { name: `Restore ${AUTO}` }));
-    const dialog = within(await screen.findByRole('alertdialog', { name: `Restore ${AUTO}?` }));
-    await user.click(dialog.getByRole('button', { name: 'Restore' }));
+    await restoreAuto(user);
     expect(await screen.findByRole('progressbar', { name: 'Restarting UAM…' })).toBeTruthy();
-    expect(screen.getByText(withUam('Restore · UAM restarts onto the restored data.'))).toBeTruthy();
+    expect(screen.getByText('UAM restarts onto the restored data.')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Cancel the restore' })).toBeNull();
-    expect(button('Make backup').disabled).toBe(true);
-    expect(button(`Restore ${AUTO}`).disabled).toBe(true);
-    expect(button('Upload backup').disabled).toBe(true);
-    await user.click(screen.getByRole('button', { name: `Actions for ${OLD}` }));
+    expect(off(button('Make backup'))).toBe(true);
+    expect(off(button(`Restore ${AUTO}`))).toBe(true);
+    expect(off(button('Upload backup'))).toBe(true);
+    await user.click(row(OLD).getByRole('button', { name: MORE }));
     expect((await screen.findByRole('menuitem', { name: 'Delete…' })).getAttribute('aria-disabled')).toBe('true');
     await user.keyboard('{Escape}');
 
@@ -356,9 +370,7 @@ describe('Settings → Backups', () => {
     expect(await screen.findByText(IMPORTED)).toBeTruthy();
     expect(screen.getByText('Threads cannot run until you sign in to GitHub Copilot.')).toBeTruthy();
     await user.click(button('Sign in to Copilot'));
-    await waitFor(() =>
-      expect(document.querySelector('[data-settings-page="copilot"]')?.getAttribute('aria-current')).toBe('page'),
-    );
+    await openPage('Accounts');
   });
 
   test('a dismissed import banner stays dismissed', async () => {
@@ -368,19 +380,17 @@ describe('Settings → Backups', () => {
     expect(screen.queryByText(IMPORTED)).toBeNull();
   });
 
-  test('a second press on Replace sends one restore, and the dialog stays while it runs', async () => {
+  test('a second press on Replace sends one restore, and the way back waits for its answer', async () => {
     const { user } = await openBackups('on');
     const page = await openPreview(user, OLD);
     const requests = capture(/\/restore$/);
-    await user.click(page.getByRole('button', { name: 'Replace UAM data' }));
-    const dialog = within(await screen.findByRole('alertdialog', { name: 'Replace UAM data?' }));
-    const confirm = dialog.getByRole('button', { name: 'Replace UAM data' });
-    await user.dblClick(confirm);
-    await user.keyboard('{Escape}');
-    expect(screen.getByRole('alertdialog', { name: 'Replace UAM data?' })).toBeTruthy();
-    // Behind the modal confirmation, so out of the accessibility tree.
-    expect(page.getByRole<HTMLButtonElement>('button', { name: 'Backups', hidden: true }).disabled).toBe(true);
-    expect(page.getByRole<HTMLButtonElement>('button', { name: 'Cancel', hidden: true }).disabled).toBe(true);
+    await user.click(page.getByRole('button', { name: 'Replace UAM data…' }));
+    // Cancel stands where the first press was, with the focus.
+    const cancel = page.getByRole('button', { name: /^Cancel: UAM replaces its projects, threads and settings/ });
+    await waitFor(() => expect(document.activeElement).toBe(cancel));
+    await user.dblClick(page.getByRole('button', { name: 'Replace UAM data' }));
+    expect(off(page.getByRole('button', { name: 'Backups' }))).toBe(true);
+    expect(off(page.getByRole('button', { name: 'Cancel' }))).toBe(true);
     requests.release();
     expect(await screen.findByRole('button', { name: 'Make backup' })).toBeTruthy();
     expect(requests.posts(/\/restore$/)).toHaveLength(1);
@@ -400,7 +410,7 @@ describe('Settings → Backups', () => {
     const page = await openPreview(user, OLD);
     answer(/\/restore$/, () => jsonResponse(422, { error: 'the archive fails its checks' }));
     await replace(user, page);
-    expect((await page.findByRole('alert')).textContent).toBe('Could not import: the archive fails its checks');
+    expect((await page.findByRole('alert')).textContent?.trim()).toBe('Could not import: the archive fails its checks');
     expect(page.queryByText(/Wrong passphrase/)).toBeNull();
   });
 
@@ -415,12 +425,12 @@ describe('Settings → Backups', () => {
     const ledger = within(page.getByRole('group', { name: 'ledger-app' }));
     await user.click(ledger.getByRole('button', { name: 'Skip ledger-app' }));
     expect(ledger.getByText('Skipped. It comes in archived, with its threads.')).toBeTruthy();
-    expect(page.getByRole<HTMLButtonElement>('button', { name: 'Replace UAM data' }).disabled).toBe(false);
+    expect(off(page.getByRole('button', { name: 'Replace UAM data…' }))).toBe(false);
     await user.click(ledger.getByRole('button', { name: 'Use a folder' }));
     const field = ledger.getByRole<HTMLInputElement>('textbox', { name: 'New folder for ledger-app' });
     await user.clear(field);
     expect(page.getByText('Choose a folder or Skip for 1 Project.')).toBeTruthy();
-    expect(page.getByRole<HTMLButtonElement>('button', { name: 'Replace UAM data' }).disabled).toBe(true);
+    expect(off(page.getByRole('button', { name: 'Replace UAM data…' }))).toBe(true);
 
     await user.click(ledger.getByRole('button', { name: 'Choose a folder for ledger-app' }));
     await user.click(await ledger.findByRole('button', { name: 'Use this folder' }));
@@ -457,21 +467,21 @@ describe('Settings → Backups', () => {
     await user.click(page.getByRole('button', { name: 'Skip old-tool' }));
     expect(page.getByText('5 tries left.')).toBeTruthy();
     expect(page.getByText('Unlock the keys and tokens, or import without them.')).toBeTruthy();
-    const field = page.getByLabelText<HTMLInputElement>('Passphrase');
+    const field = page.getByLabelText<HTMLInputElement>('Passphrase', { selector: 'input' });
     expect(field.getAttribute('autocomplete')).toBe('new-password');
     expect(field.getAttribute('spellcheck')).toBe('false');
     await fill(user, field, 'not the one');
     await user.click(page.getByRole('button', { name: 'Unlock' }));
-    expect((await page.findByRole('alert')).textContent).toBe('Wrong passphrase. 4 tries left.');
-    expect(page.getByLabelText<HTMLInputElement>('Passphrase').value).toBe('');
+    expect((await page.findByRole('alert')).textContent?.trim()).toBe('Wrong passphrase. 4 tries left.');
+    expect(page.getByLabelText<HTMLInputElement>('Passphrase', { selector: 'input' }).value).toBe('');
 
-    await fill(user, page.getByLabelText('Passphrase'), 'typed then dropped');
+    await fill(user, page.getByLabelText('Passphrase', { selector: 'input' }), 'typed then dropped');
     await user.click(page.getByRole('checkbox', { name: 'Import without keys and tokens' }));
-    expect(page.getByLabelText<HTMLInputElement>('Passphrase').value).toBe('');
-    expect(page.getByRole<HTMLButtonElement>('button', { name: 'Replace UAM data' }).disabled).toBe(false);
+    expect(page.getByLabelText<HTMLInputElement>('Passphrase', { selector: 'input' }).value).toBe('');
+    expect(off(page.getByRole('button', { name: 'Replace UAM data…' }))).toBe(false);
     await user.click(page.getByRole('checkbox', { name: 'Import without keys and tokens' }));
 
-    await fill(user, page.getByLabelText('Passphrase'), MOCK_PASSPHRASE);
+    await fill(user, page.getByLabelText('Passphrase', { selector: 'input' }), MOCK_PASSPHRASE);
     await user.click(page.getByRole('button', { name: 'Unlock' }));
     expect(await page.findByText(/^Unlocked\./)).toBeTruthy();
     // The whole MCP config comes only to a machine without one.
@@ -505,16 +515,16 @@ describe('Settings → Backups', () => {
     const page = await openPreview(user, KEYS);
     await user.click(page.getByRole('button', { name: 'Skip notes-site' }));
     await user.click(page.getByRole('button', { name: 'Skip old-tool' }));
-    await fill(user, page.getByLabelText('Passphrase'), MOCK_PASSPHRASE);
+    await fill(user, page.getByLabelText('Passphrase', { selector: 'input' }), MOCK_PASSPHRASE);
     await user.click(page.getByRole('button', { name: 'Unlock' }));
     await page.findByText(/^Unlocked\./);
     answer(/\/restore$/, () => jsonResponse(422, { error: 'wrong passphrase', tries_left: 0 }));
     await replace(user, page);
-    expect((await page.findByRole('alert')).textContent).toBe(
+    expect((await page.findByRole('alert')).textContent?.trim()).toBe(
       'Wrong passphrase. No tries left; import without keys and tokens.',
     );
-    expect(page.queryByLabelText('Passphrase')).toBeNull();
-    expect(page.getByRole<HTMLButtonElement>('button', { name: 'Replace UAM data' }).disabled).toBe(true);
+    expect(page.queryByLabelText('Passphrase', { selector: 'input' })).toBeNull();
+    expect(off(page.getByRole('button', { name: 'Replace UAM data…' }))).toBe(true);
   });
 
   test('a refused restore after an unlock locks the keys again', async () => {
@@ -522,25 +532,23 @@ describe('Settings → Backups', () => {
     const page = await openPreview(user, KEYS);
     await user.click(page.getByRole('button', { name: 'Skip notes-site' }));
     await user.click(page.getByRole('button', { name: 'Skip old-tool' }));
-    await fill(user, page.getByLabelText('Passphrase'), MOCK_PASSPHRASE);
+    await fill(user, page.getByLabelText('Passphrase', { selector: 'input' }), MOCK_PASSPHRASE);
     await user.click(page.getByRole('button', { name: 'Unlock' }));
     await page.findByText(/^Unlocked\./);
     answer(/\/restore$/, () => jsonResponse(409, { error: 'a newer UAM made this backup' }));
     await replace(user, page);
-    expect((await page.findByRole('alert')).textContent).toBe('Could not import: a newer UAM made this backup');
+    expect((await page.findByRole('alert')).textContent?.trim()).toBe('Could not import: a newer UAM made this backup');
     expect(page.getByText('Unlock the keys and tokens, or import without them.')).toBeTruthy();
   });
 
   test('a backup with a file outside the allowed paths cannot be previewed; the server says why', async () => {
     const { user } = await openBackups('on');
     answer(/\/preview$/, () => jsonResponse(422, { error: 'backup entry "uam/byom.key" is not allowed' }));
-    await user.click(await screen.findByRole('button', { name: `Actions for ${OLD}` }));
-    await user.click(await screen.findByRole('menuitem', { name: 'Import…' }));
-    const page = within(await screen.findByRole('region', { name: OLD }));
-    expect((await page.findByRole('alert')).textContent).toBe(
+    const page = await openPreview(user, OLD);
+    expect((await page.findByRole('alert')).textContent?.trim()).toBe(
       'Could not read this backup: backup entry "uam/byom.key" is not allowed',
     );
-    expect(page.queryByRole('button', { name: 'Replace UAM data' })).toBeNull();
+    expect(page.queryByRole('button', { name: 'Replace UAM data…' })).toBeNull();
   });
 
   test('a restore during a Copilot CLI update is refused, and the page says an update is running', async () => {
@@ -550,7 +558,7 @@ describe('Settings → Backups', () => {
       jsonResponse(409, { error: 'a Copilot CLI update is installing; restore again once it ends' }),
     );
     await replace(user, page);
-    expect((await page.findByRole('alert')).textContent).toBe(
+    expect((await page.findByRole('alert')).textContent?.trim()).toBe(
       'Could not import: a Copilot CLI update is installing; restore again once it ends',
     );
   });
@@ -565,7 +573,7 @@ describe('Settings → Backups', () => {
     const restore = { id: 'a-1202', kind: 'restore', phase: 'restart', done_bytes: 1, total_bytes: 1, note: '' };
     await send({ seq: 2_000_000, running: restore });
     expect(await screen.findByRole('progressbar', { name: 'Restarting UAM…' })).toBeTruthy();
-    expect(button('Make backup').disabled).toBe(true);
+    expect(off(button('Make backup'))).toBe(true);
     await send({
       seq: 2_000_001,
       running: { ...restore, phase: 'failed', note: 'The restart was cancelled, so the backup was not restored.' },
@@ -573,7 +581,7 @@ describe('Settings → Backups', () => {
     expect(await screen.findByText('Restore failed')).toBeTruthy();
     expect(screen.getByText('The restart was cancelled, so the backup was not restored.')).toBeTruthy();
     expect(button('Dismiss the failed restore')).toBeTruthy();
-    expect(button('Make backup').disabled).toBe(false);
+    expect(off(button('Make backup'))).toBe(false);
   });
 
   test('a protected backup can leave a sixth of its kind: every listed backup shows', async () => {
@@ -599,9 +607,9 @@ describe('Settings → Backups', () => {
   test('passphrase tries belong to the sealed keys: a second upload of the same backup shares them', async () => {
     const { user } = await openBackups('on');
     let page = await openPreview(user, KEYS);
-    await fill(user, page.getByLabelText('Passphrase'), 'not the one');
+    await fill(user, page.getByLabelText('Passphrase', { selector: 'input' }), 'not the one');
     await user.click(page.getByRole('button', { name: 'Unlock' }));
-    expect((await page.findByRole('alert')).textContent).toBe('Wrong passphrase. 4 tries left.');
+    expect((await page.findByRole('alert')).textContent?.trim()).toBe('Wrong passphrase. 4 tries left.');
     await user.click(page.getByRole('button', { name: 'Backups' }));
     // The same backup, uploaded again, keeps the count.
     const file = new File(['keys and more'], KEYS, { type: 'application/gzip' });
@@ -614,12 +622,12 @@ describe('Settings → Backups', () => {
     const { user } = await openBackups('on');
     const page = await openPreview(user, KEYS);
     answer(/\/preview$/, () => jsonResponse(500, { error: 'scrypt ran out of memory' }));
-    await fill(user, page.getByLabelText('Passphrase'), 'anything at all');
+    await fill(user, page.getByLabelText('Passphrase', { selector: 'input' }), 'anything at all');
     await user.click(page.getByRole('button', { name: 'Unlock' }));
-    expect((await page.findByRole('alert')).textContent).toBe(
+    expect((await page.findByRole('alert')).textContent?.trim()).toBe(
       'Could not check the passphrase: scrypt ran out of memory',
     );
-    expect(page.getByLabelText<HTMLInputElement>('Passphrase').value).toBe('');
+    expect(page.getByLabelText<HTMLInputElement>('Passphrase', { selector: 'input' }).value).toBe('');
   });
 
   test('Upload backup sends the raw file and opens its preview; Backups goes back to its row', async () => {
@@ -629,8 +637,8 @@ describe('Settings → Backups', () => {
     await user.upload(screen.getByLabelText('Backup file'), file);
     const page = within(await screen.findByRole('region', { name: 'from-laptop.tar.gz' }));
     await user.click(page.getByRole('button', { name: 'Backups' }));
-    expect(await screen.findByText('Export · 2 KB', { exact: false })).toBeTruthy();
-    expect(document.activeElement?.getAttribute('aria-label')).toMatch(/^Actions for uam-backup-upload-/);
+    expect(await screen.findByText('2 KB')).toBeTruthy();
+    expect(document.activeElement).toBe(list().getByRole('button', { name: MORE }));
   });
 
   test('an upload is application/octet-stream with the file as the body; Cancel and leaving the page abort it', async () => {
@@ -649,7 +657,7 @@ describe('Settings → Backups', () => {
 
     await user.upload(screen.getByLabelText('Backup file'), file);
     await screen.findByText('Uploading slow.tar.gz…');
-    await user.click(screen.getByRole('button', { name: 'Session stats', exact: true }));
+    await user.click(await pageRow('Session stats'));
     await waitFor(() => expect(seen.aborts).toBe(2));
   });
 });

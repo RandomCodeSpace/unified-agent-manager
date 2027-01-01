@@ -23,8 +23,8 @@ uam thread start --project shop --mode allow-all "Update the changelog"
 
 This prints the ID of the Thread and its address. The Thread is also in the sidebar, and
 its budget and approvals apply. `--project` takes the name, the ID or the folder of a
-Project that is in UAM. For options that you do not give, UAM uses **Settings → Threads →
-New threads**.
+Project that is in UAM. For options that you do not give, UAM uses **Settings → New
+threads**.
 
 | Command | What it does |
 |---|---|

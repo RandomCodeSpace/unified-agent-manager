@@ -6,14 +6,16 @@ import type { Changes, GitLabPipelineState, Project, SessionDetail } from '../..
 import { backgroundCommands, commandRunning, workCount } from '../../lib/subagents';
 import { changedTurns } from '../../lib/todos';
 import { checksResult, evidenceResult, type useTurnEvidence } from '../Finish';
+import { scheduleCount } from '../Schedules';
 import { hasGitLab } from '../GitLabStrip';
 import type { WorkCounts } from '../StatusLine';
-import type { WorkTab } from '../task/TabStrip';
+import type { WorkFacts } from '../task/ThreadTabs';
 import { useSpecFeature } from '../task/useSpecFeature';
 import { TaskList } from '../taskActions';
 import { childRow } from '../transcript/childThread';
 import { hasAgents } from './agents';
 import { changeTotals } from './changes';
+import { hasSetup, hasUsage } from './hasSetup';
 import { hasLinks, type WorkLinks } from './links';
 import { useCurrentTodos, useSame } from './useTodos';
 
@@ -53,14 +55,21 @@ export function useWorkContent({
   const linksShown = hasLinks(links, hasGitLab(gitlabState));
   const counts: WorkCounts = {
     todos: todoCounts?.total ? { done: todoCounts.done ?? 0, total: todoCounts.total } : undefined,
-    agents: hasAgents(session) ? workCount(session.subagents.map((s) => s.status === 'running')) : undefined,
+    agents: hasAgents(session)
+      ? {
+          ...workCount(session.subagents.map((s) => s.status === 'running')),
+          failed: session.subagents.filter((s) => s.status === 'failed').length,
+        }
+      : undefined,
     threads: threads?.length ? workCount(threads.map((t) => t.running)) : undefined,
+    schedules: scheduleCount(session.schedules, session.open),
     commands: commands.length ? workCount(commands.map(commandRunning)) : undefined,
     spec: spec ?? undefined,
     changes: totals ?? undefined,
     links: linksShown,
   };
   const any =
+    !!counts.schedules ||
     !!spec ||
     !!todos.view ||
     todoTurns.length > 0 ||
@@ -68,7 +77,9 @@ export function useWorkContent({
     !!totals ||
     !!session.computer ||
     linksShown;
-  const tab = useSame<WorkTab | undefined>(any ? { todos: counts.todos } : undefined);
+  const tab = useSame<WorkFacts | undefined>(
+    any || hasUsage(session) || hasSetup(session) ? { todos: counts.todos } : undefined,
+  );
   return {
     todos,
     spec,

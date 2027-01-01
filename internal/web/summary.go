@@ -36,9 +36,9 @@ func (m *Manager) summaryLocked(s *webSession) SessionSummary {
 	out := SessionSummary{
 		ID: s.id, ProjectID: s.projectID, Provider: s.provider, Model: s.model, Name: s.name, Title: s.title,
 		Effort: s.effort, ContextSize: cmp.Or(s.contextSize, "default"), Agent: s.agent, OutputStyle: s.style, Skills: s.skills.choice, Context: s.usage.context, Usage: s.usage.total, ModelsUsed: s.usage.models, Budget: m.budgetViewLocked(s), Handoff: s.budget.handoff,
-		LastModel: s.turn.model, SubagentsRunning: s.subagents.running(), BackgroundTasksRunning: s.runningBackgroundTasks(), Workdir: s.workdir, RealWorkdir: s.realWorkdir, ConversationID: s.convID,
+		LastModel: s.turn.model, SubagentsRunning: s.subagents.running(), BackgroundTasksRunning: s.commandsBehind(), Workdir: s.workdir, RealWorkdir: s.realWorkdir, ConversationID: s.convID,
 		Execution: s.shownExecution(), Sandbox: s.sandbox, State: s.state(), StateDetail: s.detail, InterruptedAt: s.resume.interruptedAt, Open: s.conv != nil, Pending: permissions + questions,
-		CreatedAt: s.createdAt, UpdatedAt: s.updatedAt, Capabilities: capabilities, Queued: len(s.queue.prompts), QueuePaused: s.queue.paused, Sending: s.queue.sending != nil || s.limit.starting || s.resume.interrupted != nil && s.queue.waitingResume() == nil,
+		CreatedAt: s.createdAt, UpdatedAt: s.updatedAt, OwnerAt: s.ownerAt, Capabilities: capabilities, Queued: len(s.queue.prompts), QueuePaused: s.queue.paused, Sending: s.queue.sending != nil || s.limit.starting || s.resume.interrupted != nil && s.queue.waitingResume() == nil,
 		Mode: string(s.mode), ModeUnknown: s.modeChange.unknown, Stage: s.stage, SettledAt: s.settle.at, SettledBy: s.settle.by, ArchivedAt: s.archivedAt, SpawnedBy: s.origin.spawnedBy, RoutineID: s.origin.routineID, Pinned: s.pinned, NoSettleSuggestion: s.settle.off,
 		Ask: s.asks.summary(), Denied: s.deniedLast(), GrantsClearedAt: s.asks.grantsClearedAt, EventAt: s.eventAt, Compacting: s.compaction.running && s.conv != nil, CompactingBackground: s.compaction.background && s.conv != nil, CompactThreshold: s.openCompactAt(), CompactFirstAt: s.compactFirstFrom(),
 		Diff:       s.files.diff,
@@ -85,12 +85,13 @@ func (m *Manager) detailControlsLocked(s *webSession) SessionDetail {
 	d := SessionDetail{
 		PlanVersion:      s.plan.version,
 		PlanPath:         s.plan.path,
+		FilesAt:          cmp.Or(s.files.toldAt, m.files.since),
 		SessionSummary:   m.summaryLocked(s),
 		Seq:              m.seq,
 		TurnTimings:      timings,
 		SteeredPeers:     slices.Clone(s.peers.steeredItems),
 		ChildThreads:     cloneChildThreads(s.family.childThreads),
-		Interactions:     make([]agentapi.Interaction, 0, len(s.asks.all)),
+		Interactions:     s.asks.public(),
 		HistoryTruncated: s.items.truncated,
 		Queue:            s.queue.snapshot(),
 		History:          s.history.reported(),
@@ -98,9 +99,6 @@ func (m *Manager) detailControlsLocked(s *webSession) SessionDetail {
 	}
 	if s.origin.fork != nil {
 		d.ForkWakes = s.origin.fork.Wakes
-	}
-	for _, ix := range s.asks.all {
-		d.Interactions = append(d.Interactions, ix.public())
 	}
 	if s.subagents.backgroundTasks != nil {
 		snapshot := *s.subagents.backgroundTasks

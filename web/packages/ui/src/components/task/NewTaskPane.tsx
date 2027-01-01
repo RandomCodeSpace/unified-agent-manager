@@ -1,71 +1,61 @@
-// A new thread before its first message: the composer, the folder and branch it will run in, when it starts, and the
-// list of open issues to start from.
+// The page of a new thread: the message field with all that is fixed at the start, the projects, and the open issues to
+// start from.
 
-import { useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import {
-  offers,
-  provider,
-  type Project,
-  type SessionDetail,
-  type SessionSummary,
-  type TaskDefaults,
-  type ThreadPlace,
-} from '../../api';
+import { Conversation } from '@nodaic/chat';
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
+import { offers, provider, type Project, type SessionDetail, type SessionSummary, type TaskDefaults } from '../../api';
+import { cn } from '../../lib/cn';
+import { moveFiles } from '../../lib/draftFiles';
+import { newTaskKey, type copyDraft } from '../../lib/drafts';
+import { usePage } from '../../lib/page';
 import { defaultPlace } from '../../lib/places';
 import { specKitFor } from '../../lib/specKit';
+import { forgetStart, keepStart, keptChoices, keptPlace } from '../../lib/startChoices';
+import { PageNotices } from '../app/PageNotices';
 import { Composer, type FirstMessage, type NewTask } from '../Composer';
 import { OpenIssuesList, OpenIssuesNotes, useOpenIssues, type StartIssue } from '../OpenIssues';
-import { DraftPlaceFoot, PlaceFoot } from '../PlacePicker';
+import { PlaceChoice } from '../PlacePicker';
 import { StartPicker } from '../StartPicker';
-import { BAR_BOX, BAR_ROW, ProjectBadge, useApp } from '../common';
+import { useApp } from '../common';
+import { StartAgent } from '../composer/StartAgent';
+import { ProjectRows } from '../newThread/ProjectRows';
 import { TaskList } from '../taskActions';
-import { NewTaskIntro } from './TaskConversation';
-
-/** The row under a new Thread's composer: where the Thread will run (PlacePicker) and when it starts (StartPicker). A Thread's branch and time split are on the composer's control row. */
-function ComposerFoot({ children }: Readonly<{ children: ReactNode }>) {
-  return (
-    // A phone gives the start a line of its own when it does not fit beside the place.
-    <div
-      data-composer-foot=""
-      className="flex h-8 min-w-0 items-center gap-1 pt-1.5 pointer-coarse:h-13 max-sm:h-auto max-sm:min-h-8 max-sm:flex-wrap max-sm:pointer-coarse:h-auto max-sm:pointer-coarse:min-h-13 max-sm:pointer-coarse:gap-y-2 empty:hidden"
-    >
-      {children}
-    </div>
-  );
-}
+import { PaneTitle } from './PaneTitle';
 
 const noRename = () => {};
 
-/**
- * A new Task before its first message: nothing exists on the service yet, so there is no
- * state, Changes or menu, only the Project's badge and a composer on the Project's
- * defaults. `onSend` creates the Task and delivers the message (App `createTask`).
- */
-export function NewTaskPane({
-  project,
-  defaults,
-  onSend,
-  onNotice,
-  onLeave,
-  leading,
-}: Readonly<{
+interface NewThreadProps {
   project: Project;
   defaults: TaskDefaults;
   /** Creates the Thread and sends its first message, or starts it from an open issue (`StartIssue`). */
   onSend: (projectId: string, first: FirstMessage, issue?: Parameters<StartIssue>[1]) => Promise<string>;
   onNotice: (text: string) => void;
+  /** Opens this page for another Project. */
+  onProject: (id: string) => void;
+  onAddProject: () => void;
+  /** Opens a new routine of the Project, in place of this page. */
+  onRoutine: (projectId: string) => void;
   /** Leaves the empty draft for Home (Esc in its composer). */
   onLeave?: () => void;
-  leading?: ReactNode;
-}>) {
-  const { meta, settings } = useApp();
+}
+
+/**
+ * A new Thread before its first message: nothing exists on the service yet, so there is no state, Changes or menu. The
+ * message field stands at the top, with all that is fixed at the start in its row; under it the Projects, and the open
+ * issues to start from. Another Project takes the text, the files and the settings along (`moveDraft`). `onSend` creates
+ * the Thread and delivers the message (App `createTask`).
+ */
+export function NewTaskPane({ leading, ...all }: Readonly<NewThreadProps & { leading?: ReactNode }>) {
+  const { project, defaults, onProject } = all;
+  const { meta } = useApp();
   const [session, setSession] = useState<SessionDetail>(() => ({
     id: '',
-    project_id: project.id,
+    project_id: '',
     provider: defaults.provider,
     name: '',
     title: '',
-    workdir: project.dir,
+    workdir: '',
     conversation_id: '',
     model: defaults.model,
     last_model: '',
@@ -105,6 +95,7 @@ export function NewTaskPane({
     subagents: [],
     history_truncated: false,
     last_submission: null,
+    ...keptChoices(project.id, defaults, meta),
   }));
   // The defaults change once a provider that was slow to start has answered. What the owner chose meanwhile stays.
   const [from, setFrom] = useState(defaults);
@@ -122,10 +113,73 @@ export function NewTaskPane({
       capabilities: provider(meta, defaults.provider)?.capabilities ?? d.capabilities,
     }));
   }
-  const onSettings = useCallback((s: SessionSummary) => setSession((d) => ({ ...d, ...s })), []);
-  // Where the Thread runs: chosen at the composer's foot, applied by the first message.
+  const onSettings = useCallback((s: Partial<SessionSummary>) => setSession((d) => ({ ...d, ...s })), []);
+  const [moving, setMoving] = useState(false);
+  const moveDraft = useRef<(to: string) => ReturnType<typeof copyDraft>>(null);
+  const move = (id: string) => {
+    if (id !== project.id) {
+      const [from, to] = [newTaskKey(project.id), newTaskKey(id)];
+      const result = moveDraft.current?.(to);
+      if (result === 'failed') return all.onNotice('Could not save the draft. The project has not changed.');
+      // A place is the Project's own, so none from an earlier draft there.
+      forgetStart(id);
+      // Closing the field puts its files away.
+      flushSync(() => setMoving(true));
+      if (result === 'copied') moveFiles(from, to);
+      // An agent and a list of skills are the Project's own.
+      onSettings({ agent: undefined, skills: undefined });
+      setMoving(false);
+    }
+    onProject(id);
+  };
+  const here = useMemo(
+    () => ({ ...session, project_id: project.id, workdir: project.dir }),
+    [session, project.id, project.dir],
+  );
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <PaneTitle leading={leading} project={project}>
+        New thread
+      </PaneTitle>
+      {!moving && (
+        <NewThread
+          key={project.id}
+          {...all}
+          session={here}
+          onSettings={onSettings}
+          onProject={move}
+          moveDraft={moveDraft}
+        />
+      )}
+    </div>
+  );
+}
+
+function NewThread({
+  moveDraft,
+  project,
+  defaults,
+  session,
+  onSettings,
+  onSend,
+  onNotice,
+  onProject,
+  onAddProject,
+  onRoutine,
+  onLeave,
+}: Readonly<
+  NewThreadProps & {
+    moveDraft: NewTask['moveDraft'];
+    session: SessionDetail;
+    onSettings: (change: Partial<SessionSummary>) => void;
+  }
+>) {
+  const { settings } = useApp();
+  const projects = usePage((s) => s.projects);
+  // Where the Thread runs: chosen in the field's row, applied by the first message.
   const placeable = !project.no_git && (['worktree', 'branch', 'switch'] as const).some((o) => offers(project, o));
-  const [pickedPlace, setPlace] = useState<ThreadPlace | null>(null);
+  const [pickedPlace, setPlace] = useState(() => keptPlace(project.id));
+  useEffect(() => keepStart(project.id, session, defaults, pickedPlace), [project.id, session, defaults, pickedPlace]);
   const place = pickedPlace ?? defaultPlace(project, settings);
   const placed = placeable && place.mode !== 'current';
   // The Thread it starts after; '' starts it at once.
@@ -162,6 +216,7 @@ export function NewTaskPane({
       if (issues.reading) throw new Error('UAM still reads the issue. Send again when it shows.');
       if (ticked) return issues.start(first);
       await onSend(project.id, placeIn(first));
+      forgetStart(project.id);
       return true;
     };
   });
@@ -169,6 +224,7 @@ export function NewTaskPane({
   const newTask = useMemo(
     () => ({
       projectId: project.id,
+      moveDraft,
       ...(filesBase ? { filesBase } : {}),
       ...(project.scratch ? { noFiles: true } : {}),
       send: (first: FirstMessage) => send.current(first),
@@ -176,41 +232,48 @@ export function NewTaskPane({
       specKit,
       onLeave,
     }),
-    [project.id, project.scratch, onLeave, filesBase, ticked, specKit],
+    [project.id, project.scratch, onLeave, filesBase, ticked, specKit, moveDraft],
   );
   return (
-    <div className="flex min-h-0 flex-1 flex-col animate-rise">
-      <header className={BAR_ROW}>
-        <div className={BAR_BOX}>
-          {leading}
-          <ProjectBadge badge={project.badge} />
-          <h1 className="min-w-0 truncate text-title text-ink">{`New thread in ${project.name}`}</h1>
-        </div>
-      </header>
-      <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain">
-        <div className="flex w-full flex-col gap-6 px-3 pt-6 pb-16 sm:px-4 md:px-6">
-          {issues.shown ? <OpenIssuesList control={issues} /> : <NewTaskIntro />}
-        </div>
-      </div>
-      <div className="transcript-dock -mt-10 w-full shrink-0 px-3 pt-10 pb-4 sm:px-4 md:px-6">
-        <OpenIssuesNotes control={issues} />
-        <Composer session={session} onRename={noRename} onSessionUpdate={onSettings} newTask={newTask} />
-        <ComposerFoot>
-          {placeable ? (
-            <DraftPlaceFoot
+    <Conversation place="own" size="large" width="full" label="New thread" atEnd onToEnd={() => {}}>
+      <PageNotices />
+      <Composer
+        session={session}
+        onRename={noRename}
+        onSessionUpdate={onSettings}
+        newTask={newTask}
+        startControls={
+          <>
+            <PlaceChoice
               project={project}
               place={place}
+              count={ticked}
               onPlace={(next) => {
                 issues.keepPlace();
                 setPlace(next);
               }}
             />
-          ) : (
-            <PlaceFoot session={session} project={project} />
-          )}
-          <StartPicker projectId={project.id} after={after} onAfter={setAfter} />
-        </ComposerFoot>
+            <StartPicker
+              projectId={project.id}
+              after={after}
+              onAfter={setAfter}
+              onRoutine={() => onRoutine(project.id)}
+            />
+            <StartAgent session={session} onChange={onSettings} />
+          </>
+        }
+      />
+      {issues.shown ? <OpenIssuesNotes control={issues} /> : <div className="h-4" />}
+      <div className={cn('grid gap-x-8 gap-y-6', issues.shown ? 'lg:grid-cols-[17rem_minmax(0,1fr)]' : 'max-w-175')}>
+        <ProjectRows
+          projects={projects}
+          chosen={project.id}
+          onPick={onProject}
+          onAdd={onAddProject}
+          folders={!issues.shown}
+        />
+        {issues.shown && <OpenIssuesList control={issues} />}
       </div>
-    </div>
+    </Conversation>
   );
 }

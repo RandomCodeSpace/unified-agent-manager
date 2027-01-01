@@ -1,8 +1,9 @@
 // A Thread's code is off the first load: what the app shows while it is on its way, and when it does not come.
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test, vi } from 'vitest';
-import { withUam } from './render';
+import { onScreen } from './look';
+import { rowAction, wide, withUam, type User } from './render';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -26,7 +27,7 @@ test('Home asks for the code of a Thread once it is up, and a draft opened befor
   const wait = new Promise<void>((resolve) => (come = resolve));
   const load = vi.fn(() => wait.then(() => vi.importActual('../../src/components/behindHome')));
   await open(load);
-  await screen.findByRole('region', { name: 'Home' });
+  await screen.findByRole('heading', { level: 1, name: /^All threads/ });
   await waitFor(() => expect(load).toHaveBeenCalled());
   const user = userEvent.setup();
   await user.click(await screen.findByRole('button', { name: /Fix re-attach redraw regression/ }));
@@ -61,36 +62,54 @@ test('a Thread of which neither the code nor the detail comes says so, and Try a
   expect(screen.queryByRole('heading', unloaded)).toBeNull();
 });
 
-const search = async () => userEvent.click(await screen.findByRole('button', { name: 'Search threads' }));
+/** Settle of t15, whose worktree has work that is saved nowhere else: the question before it is code of its own. */
+const settle = async () => {
+  await screen.findByRole('button', { name: /^Remove unused exports across packages/ });
+  await userEvent.click(await rowAction(userEvent.setup() as User, 't15', 'Settle…'));
+};
+/** The question: in the row on Home, and in a window beside another view. */
+const question = () =>
+  document.querySelector(
+    'nav [role="group"][aria-label="Remove unused exports across packages"], [role="alertdialog"]',
+  );
+const asked = () => waitFor(() => expect(question()).not.toBeNull(), { timeout: 8000 });
 
-test('a search pressed before its code is here opens with it', async () => {
+test('a search needs no more code: it opens and finds at once', async () => {
+  await open(() => new Promise(() => {}));
+  const field = await screen.findByRole('searchbox', { name: 'Search threads' });
+  await userEvent.type(field, 'zsh');
+  await waitFor(() => expect(onScreen('nav [data-key]')).toHaveLength(1));
+  expect(screen.getByRole('button', { name: /^Tidy zsh startup/ })).toBeTruthy();
+});
+
+test('a question pressed before its code is here opens with it', async () => {
   let come = () => {};
   const wait = new Promise<void>((resolve) => (come = resolve));
   await open(() => wait.then(() => vi.importActual('../../src/components/behindHome')));
-  await search();
-  expect(screen.queryByRole('dialog')).toBeNull();
+  await settle();
+  expect(question()).toBeNull();
   await act(async () => come());
-  expect(await screen.findByRole('dialog')).toBeTruthy();
+  // The code comes from the disk here, which takes its time on a busy machine.
+  await asked();
 });
 
 const reloads = () => vi.spyOn(window.location, 'reload').mockImplementation(() => {});
 
-test('a search whose code does not come loads the page anew', async () => {
+test('a question whose code does not come loads the page anew', async () => {
   const reload = reloads();
   await open(() => Promise.reject(new Error('a file of the last version')));
-  await screen.findByRole('region', { name: 'Home' });
-  await search();
+  await settle();
   await waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
 });
 
-test('a search whose code does not come takes no text of an open form: the page offers Reload', async () => {
+test('a question whose code does not come takes no text of an open form: the page offers Reload', async () => {
   const reload = reloads();
   let gone = () => {};
   const wait = new Promise<never>((_, reject) => (gone = () => reject(new Error('a file of the last version'))));
   await open(() => wait, '#routines');
   // The view's own code: on a busy machine it takes longer than a query waits.
   await import('../../src/components/Routines');
-  await search();
+  await settle();
   await userEvent.click(await screen.findByRole('button', { name: 'New routine' }));
   await userEvent.type(await screen.findByRole('textbox', { name: 'Name' }), 'Nightly check');
   await act(async () => gone());
@@ -118,19 +137,18 @@ test.each([
   ['a Thread', () => screen.getByRole('button', { name: /Fix re-attach redraw regression/ })],
   ['Settings', () => screen.getByRole('button', { name: 'Settings' })],
   ['Esc', null],
-])('a search that waits for its code is dropped by %s, and the next press asks again', async (_, target) => {
+])('a question that waits for its code is dropped by %s, and the next press asks again', async (_, target) => {
   const { load, come } = gate();
   await open(load);
-  await screen.findByRole('button', { name: /Fix re-attach redraw regression/ });
-  await search();
+  await settle();
   if (target) await userEvent.click(target());
   else await userEvent.keyboard('{Escape}');
   await come();
   await act(async () => {});
-  expect(screen.queryByRole('dialog', { name: 'Search threads' })).toBeNull();
+  expect(question()).toBeNull();
   if (target) return;
-  await search();
-  expect(await screen.findByRole('dialog', { name: 'Search threads' })).toBeTruthy();
+  await settle();
+  await asked();
 });
 
 test('Try again takes no open form with it: the page offers Reload, and the Thread Try again', async () => {
@@ -145,7 +163,7 @@ test('Try again takes no open form with it: the page offers Reload, and the Thre
   held = new Promise<never>((_, reject) => (gone = () => reject(lost())));
   await userEvent.click(await screen.findByRole('button', { name: 'Try again' }));
   await userEvent.click(screen.getByRole('button', { name: 'Settings' }));
-  await screen.findByRole('dialog', { name: 'Settings' });
+  await screen.findByRole('navigation', { name: 'Settings pages' });
   await act(async () => gone());
   expect(await screen.findByText(withUam('UAM was updated.'))).toBeTruthy();
   expect(reload).not.toHaveBeenCalled();
@@ -153,7 +171,7 @@ test('Try again takes no open form with it: the page offers Reload, and the Thre
   expect(await screen.findByRole('button', { name: 'Try again' })).toBeTruthy();
 });
 
-test('offline a search says that it did not open, and does not open by itself with the connection', async () => {
+test('offline a question says that it did not open, and does not open by itself with the connection', async () => {
   const reload = reloads();
   let there = false;
   const load = vi.fn(() =>
@@ -173,12 +191,12 @@ test('offline a search says that it did not open, and does not open by itself wi
       }
     };
   });
-  await screen.findByRole('region', { name: 'Home' });
+  await screen.findByRole('heading', { level: 1, name: /^All threads/ });
   await waitFor(() => expect(stream).toBeDefined());
   const { api } = await import('../../src/api');
   const meta = vi.spyOn(api, 'meta').mockRejectedValue(new Error('Could not reach the server'));
   act(() => stream!.onerror?.(new Event('error')));
-  await search();
+  await settle();
   expect(await screen.findByText('Could not open this: Could not reach the server')).toBeTruthy();
 
   // The connection and the code are back: the page asks for the code by itself, and opens nothing.
@@ -192,8 +210,86 @@ test('offline a search says that it did not open, and does not open by itself wi
   });
   await waitFor(() => expect(load).toHaveBeenCalled());
   await act(async () => void (await load.mock.results[0].value));
-  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(question()).toBeNull();
   expect(reload).not.toHaveBeenCalled();
-  await search();
-  expect(await screen.findByRole('dialog', { name: 'Search threads' })).toBeTruthy();
+  await settle();
+  await asked();
+});
+
+/** An entry of the menu of a row that the search of Home shows. */
+async function fromMenu(search: string, id: string, ...names: (string | RegExp)[]) {
+  const field = screen.getByRole('searchbox', { name: 'Search threads' });
+  await userEvent.clear(field);
+  await userEvent.type(field, search);
+  const row = await waitFor(() => {
+    const [found] = onScreen(`nav [data-key="${id}"]`);
+    expect(found).toBeTruthy();
+    return found;
+  });
+  fireEvent.contextMenu(row);
+  for (const name of names) await userEvent.click(await screen.findByRole('menuitem', { name }));
+  await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+}
+const dialogs = () => [...document.querySelectorAll('[role="dialog"], [role="alertdialog"]')];
+const askDelete = () => fromMenu('Node 24', 't12', 'Delete');
+const askModel = () => fromMenu('RSS template', 't13', 'Run again', 'With another model…');
+
+test('of two dialogs that wait for their code only the newest opens', async () => {
+  const { load, come } = gate();
+  await open(load);
+  await screen.findByRole('searchbox', { name: 'Search threads' });
+  await askDelete();
+  await askModel();
+  expect(dialogs()).toEqual([]);
+  await come();
+  await screen.findByRole('dialog');
+  // Also not behind it.
+  await act(() => new Promise((r) => setTimeout(r, 100)));
+  expect(document.querySelector('[role="alertdialog"]')).toBeNull();
+  expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1);
+});
+
+test('a question about unsaved work takes the place of a dialog that waits', async () => {
+  const { load, come } = gate();
+  await open(load);
+  await screen.findByRole('searchbox', { name: 'Search threads' });
+  await askDelete();
+  await userEvent.clear(screen.getByRole('searchbox', { name: 'Search threads' }));
+  await settle();
+  await come();
+  await asked();
+  expect(screen.queryByRole('alertdialog', { name: /^Delete / })).toBeNull();
+});
+
+test('a dialog that waits goes with a move to another page of Settings', async () => {
+  const { load, come } = gate();
+  await open(load, '#settings/archived');
+  await import('../../src/components/Settings');
+  await userEvent.click(
+    await screen.findByRole('button', { name: 'More actions for Pin GitHub Actions to Node 24' }, { timeout: 8000 }),
+  );
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Delete' }));
+  await userEvent.click(await screen.findByRole('link', { name: /^Alerts/ }));
+  await come();
+  await act(async () => {});
+  expect(screen.queryByRole('alertdialog')).toBeNull();
+});
+
+test('buttons that come into a row with their code take no press that was on its way', async () => {
+  wide();
+  const { load, come } = gate();
+  await open(load);
+  const { api } = await import('../../src/api');
+  const respond = vi.spyOn(api, 'respond').mockResolvedValue(undefined as never);
+  await screen.findByRole('button', { name: 'Review: Launch Sky Dodge and capture the page' });
+  // Longer than a new row takes none.
+  await act(() => new Promise((r) => setTimeout(r, 700)));
+  await come();
+  const allow = () => screen.getByRole('button', { name: 'Allow once: Launch Sky Dodge and capture the page' });
+  await waitFor(allow);
+  fireEvent.click(allow());
+  expect(respond).not.toHaveBeenCalled();
+  await act(() => new Promise((r) => setTimeout(r, 700)));
+  fireEvent.click(allow());
+  expect(respond).toHaveBeenCalledTimes(1);
 });

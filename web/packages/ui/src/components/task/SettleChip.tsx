@@ -1,10 +1,10 @@
+import { Popover } from '@nodaic/ui';
 import { useId, type ReactNode } from 'react';
 import type { SessionSummary } from '../../api';
 import { cn } from '../../lib/cn';
 import { relTime } from '../common';
 import { useTaskActions } from '../taskActions';
 import { Button } from '../ui/button';
-import { Popover } from '../ui/popover';
 import { Switch } from '../ui/switch';
 
 /** The decision model's picks, as the last check's result. */
@@ -38,49 +38,49 @@ export function SettleChip({
   const waits = !!busy[session.id];
   const on = !session.no_settle_suggestion;
   return (
-    <Popover.Root>
-      <Popover.Trigger
-        render={
+    <Popover
+      title="Settle suggestion"
+      className="w-72"
+      trigger={
+        <Button
+          size="sm"
+          variant="ghost"
+          // Its look is the state's alone: the button adds what the pointer and the keyboard show, and no room of its own.
+          // The window ends just above it, so a finger has the rest of its 44px below, over the name.
+          className={cn('-mr-1 pointer-coarse:after:inset-y-[-0.125rem_-1.375rem]', phone && '-ml-1')}
+        >
+          {children}
+        </Button>
+      }
+    >
+      <p id={id} aria-live="polite" className="text-caption text-muted [overflow-wrap:anywhere]">
+        {lastCheck(session)}
+      </p>
+      <div className="flex items-center gap-2 pointer-coarse:min-h-11">
+        {checkSettle && (
           <Button
             size="sm"
-            variant="ghost"
-            // Its look is the state's alone: the button adds what the pointer and the keyboard show, and no room of its own.
-            className={cn('-mr-1 px-1 font-normal [&_svg]:size-3.5', phone && '-ml-1')}
-          />
-        }
-      >
-        {children}
-      </Popover.Trigger>
-      <Popover.Content side="bottom" align="start" aria-label="Settle suggestion" className="w-72 gap-2">
-        <p id={id} aria-live="polite" className="text-caption text-muted [overflow-wrap:anywhere]">
-          {lastCheck(session)}
-        </p>
-        <div className="flex items-center gap-2 pointer-coarse:min-h-11">
-          {checkSettle && (
-            <Button
-              size="sm"
-              variant="secondary"
-              aria-describedby={id}
-              loading={waits}
-              disabled={waits || !on}
-              onClick={() => checkSettle(session.id)}
-            >
-              Check now
-            </Button>
-          )}
-          {settleSuggestions && (
-            <span className="ml-auto flex items-center gap-2 text-ui text-ink">
-              <span aria-hidden="true">Suggest settling</span>
-              <Switch
-                aria-label="Suggest settling"
-                checked={on}
-                disabled={waits}
-                onCheckedChange={(checked) => settleSuggestions(session.id, checked)}
-              />
-            </span>
-          )}
-        </div>
-      </Popover.Content>
-    </Popover.Root>
+            variant="secondary"
+            aria-describedby={id}
+            loading={waits}
+            disabled={waits || !on}
+            onClick={() => checkSettle(session.id)}
+          >
+            Check now
+          </Button>
+        )}
+        {settleSuggestions && (
+          <span className="ml-auto flex items-center gap-2 text-ui text-ink">
+            <span aria-hidden="true">Suggest settling</span>
+            <Switch
+              aria-label="Suggest settling"
+              checked={on}
+              disabled={waits}
+              onCheckedChange={(checked) => settleSuggestions(session.id, checked)}
+            />
+          </span>
+        )}
+      </div>
+    </Popover>
   );
 }

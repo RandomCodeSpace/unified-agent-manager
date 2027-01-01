@@ -1,13 +1,6 @@
 import type { Interaction, InteractionState, Item } from '../../api';
-import { isRealUserTurn } from '../turnState.ts';
+import { allowedFor } from '../requests.ts';
 import { ASK_TOOL, CANCELLED, askedText, questionOf, type AskedQuestion } from './asked.ts';
-
-/** Reveal roughly 100 more items, keeping the first turn whole (including steers). */
-export function transcriptWindowStart(items: Item[], before = items.length): number {
-  let start = Math.max(0, before - 100);
-  while (start > 0 && !isRealUserTurn(items[start])) start--;
-  return start;
-}
 
 /** Hidden rows keep their decisions; they must not reappear as unrelated loose requests. */
 export function windowInteractions(
@@ -48,6 +41,13 @@ const QUESTION_TONE: Record<InteractionState, 'ok' | 'denied' | 'gone'> = {
   rejected: 'denied',
   expired: 'gone',
 };
+
+/** What a request asked for, in one line: the first line of its detail with words. */
+export const askedFor = ({ detail }: Interaction): string | undefined =>
+  detail
+    ?.split('\n')
+    .map((line) => line.trim())
+    .find(Boolean);
 
 /** The word on a tool row's approval mark and the full resolution behind it. */
 export function approvalMark(ix: Interaction): { word: string; full: string; tone: 'ok' | 'denied' | 'gone' } {
@@ -219,7 +219,7 @@ export function sessionGrants(interactions: readonly Interaction[], clearedAt?: 
     if (ix.kind !== 'permission' || ix.state !== 'answered' || !option || ix.resolution !== option.label) continue;
     const at = ix.decided_at ?? ix.time;
     if (clearedAt && at <= clearedAt) continue;
-    const allows = /^Allows (.+) without asking until this Copilot session ends\.$/.exec(option.hint ?? '')?.[1];
+    const allows = allowedFor(option);
     const what = allows ? allows.charAt(0).toUpperCase() + allows.slice(1) : ix.title;
     if (out.some((g) => g.what === what)) continue;
     const first =
@@ -234,18 +234,6 @@ export function sessionGrants(interactions: readonly Interaction[], clearedAt?: 
 
 /** The request waits for the user: pending, and not one yolo mode is already answering. */
 export const awaitsUser = (ix: Interaction) => ix.state === 'pending' && !ix.auto;
-
-/**
- * A request the Thread shows where it is answered (its card, or the composer for one question) waits: the header's
- * state label and the live line's words leave the asking to it. A plan review is the composer's "Plan ready" instead.
- */
-export const askShown = (interactions: readonly Interaction[]) =>
-  interactions.some((ix) => awaitsUser(ix) && ix.kind !== 'plan_review');
-
-/** An agent's `sql` call on its own todo list (the session's `todos` and `todo_deps` tables): the todo card reports it. */
-export const todoSql = (item: Item) =>
-  item.tool?.name.toLowerCase() === 'sql' &&
-  /\btodo(?:s|_deps)\b/i.test(item.tool.input || item.tool.display_arg || '');
 
 /**
  * Work between two messages: thinking, tool calls, decided requests and questions that no longer wait. Prose, the user's

@@ -1,21 +1,32 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
-import type { Project, SessionDetail } from '../api';
-import type { State } from '../state';
-import { BAR_BOX, VIEW_BAR } from './common/status';
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  type ReactNode,
+  type RefObject,
+} from 'react';
+import { BEHIND, behind, leaveFocus } from '../lib/behind';
+import { cn } from '../lib/cn';
+import { BAR_BOX, BAR_ROW } from './common/status';
 import { Loading, Skeleton, TranscriptSkeleton, useLate } from './common/primitives';
 import { Spinner } from './ui/spinner';
-import { NO_DRAFT, draftKey, readDraft, writeDraft } from '../lib/drafts';
+import { NO_DRAFT, draftKey, keepDraft, readDraft } from '../lib/drafts';
+import { lostConnection, usePage } from '../lib/page';
+import { PaneContext, usePane, type PaneView as PaneFacts } from '../lib/shownPane';
+import type { PageCode } from '../lib/usePageCode';
 import { COMPOSER_ID, EARLY_ID } from '../lib/useTypeToCompose';
+import { projectOf, type ViewState } from '../lib/useViewState';
 import { Appear } from './ui/appear';
-import { usePresence } from './ui/collapse';
-import type { TerminalHandle } from './CommandRunner';
-import type { ThreadViews } from '../lib/useThreadViews';
+import { Tag } from '@nodaic/ui';
 
 /** On narrow screens the sidebar toggle already shows the brand. */
 /** A lost connection is the main pane's banner right above this header, so the header does not repeat it. */
-export function PaneHeader({ leading }: Readonly<{ leading: React.ReactNode }>) {
+function PaneHeader({ leading }: Readonly<{ leading: React.ReactNode }>) {
   return (
-    <header className={VIEW_BAR}>
+    <header className={BAR_ROW}>
       <div className={BAR_BOX}>{leading}</div>
     </header>
   );
@@ -25,16 +36,14 @@ export function EmptyPane({ leading, children }: Readonly<{ leading: React.React
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {leading && <PaneHeader leading={leading} />}
-      <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 pb-16 text-center animate-rise">
-        {children}
-      </div>
+      <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 pb-16 text-center">{children}</div>
     </div>
   );
 }
 
 /**
  * While the stream (re)opens past the quiet period: a `canvas` veil over the pane below its header
- * that takes the pointer, with a spinner at its centre. It fades both ways (Appear, without its scale); the header stays usable.
+ * that takes the pointer, with a spinner at its centre. It fades both ways (Appear); the header stays usable.
  */
 /** What takes no input in a pane that waits: all of it, or with a message box that does, all beside the way to that box. */
 function shut(pane: HTMLElement, box: Element | null): HTMLElement[] {
@@ -47,7 +56,7 @@ function shut(pane: HTMLElement, box: Element | null): HTMLElement[] {
 }
 
 /**
- * The workspace, under Settings and Routines. While it still shows the Thread being left (`stale`), it takes no
+ * The workspace, under Settings, Routines and the page of a project. While it still shows the Thread being left (`stale`), it takes no
  * input, but it turns inert only when someone reaches for it: a press or focus inside it, or focus already there
  * when the switch starts. A press is dropped. Setting `inert` restyles every node in the pane, which cost a quick
  * switch more than the switch itself; the new Thread usually replaces the pane first.
@@ -58,9 +67,18 @@ export function WorkspacePane({
   stale,
   own = false,
   covered,
+  below = false,
   className,
   children,
-}: Readonly<{ stale: boolean; own?: boolean; covered: boolean; className?: string; children: React.ReactNode }>) {
+}: Readonly<{
+  stale: boolean;
+  own?: boolean;
+  covered: boolean;
+  /** Covered only for a short time: its picture stays (lib/behind.ts). */
+  below?: boolean;
+  className?: string;
+  children: ReactNode;
+}>) {
   const pane = useRef<HTMLDivElement>(null);
   const reached = useRef(false);
   const inert = useRef<HTMLElement[]>([]);
@@ -80,20 +98,26 @@ export function WorkspacePane({
   useLayoutEffect(() => {
     const el = pane.current;
     if (!el) return;
-    const focus = document.activeElement;
-    reached.current = stale && (reached.current || (el.contains(focus) && !(own && focus?.id === COMPOSER_ID)));
-    el.inert = covered;
+    reached.current &&= stale;
+    if (covered) leaveFocus(el);
+    // A panel over the page holds all else out of reach until its own part is: only then is this worth its price.
+    el.inert = covered && !!el.querySelector('[aria-modal="true"]');
     if (reached.current) reach();
     return () => {
       for (const part of inert.current.splice(0)) part.inert = false;
     };
   }, [covered, stale, own, reach]);
+  // After EarlyText, which comes before the pane: it takes the focus out of the Thread being left, and then nothing in
+  // that has to turn inert.
+  useEffect(() => {
+    const focus = document.activeElement;
+    if (stale && pane.current?.contains(focus) && !(own && focus?.id === COMPOSER_ID)) reach();
+  }, [stale, own, reach]);
   return (
     <div
       ref={pane}
-      className={className}
-      inert={covered}
-      aria-hidden={covered || undefined}
+      className={cn(className, BEHIND)}
+      {...behind(covered && !below)}
       aria-busy={stale || undefined}
       data-stale={stale ? (own ? 'own' : 'left') : undefined}
       onPointerDownCapture={
@@ -107,6 +131,16 @@ export function WorkspacePane({
           : undefined
       }
       onFocusCapture={stale ? (e) => void (isBox(e.target) || reach()) : undefined}
+      onKeyDownCapture={
+        stale
+          ? (e) => {
+              // What is true of the Thread now is not known: nothing is sent, and the key that would send adds no line.
+              if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing) return;
+              e.preventDefault();
+              e.stopPropagation();
+            }
+          : undefined
+      }
     >
       {children}
     </div>
@@ -120,11 +154,13 @@ export function WorkspacePane({
 export function EarlyText({ id, focusTask }: Readonly<{ id: string; focusTask: RefObject<string | null> }>) {
   const box = useRef<HTMLTextAreaElement>(null);
   const key = draftKey(id);
+  const draft = useRef(NO_DRAFT);
   // Read once the composer that left with this change has written its draft (an unmount's effects run first).
   useEffect(() => {
     const el = box.current;
     if (!el) return;
-    el.value = readDraft(key)?.text ?? '';
+    draft.current = readDraft(key) ?? NO_DRAFT;
+    el.value = draft.current.text;
     if (focusTask.current === id) el.focus({ preventScroll: true });
   }, [key, id, focusTask]);
   return (
@@ -133,7 +169,11 @@ export function EarlyText({ id, focusTask }: Readonly<{ id: string; focusTask: R
       id={EARLY_ID}
       aria-label="Type while the thread loads"
       className="sr-only"
-      onChange={(e) => writeDraft(key, { ...NO_DRAFT, ...readDraft(key), text: e.target.value })}
+      onChange={(e) => {
+        if (!keepDraft(key, { ...draft.current, text: e.target.value })) return;
+        draft.current = readDraft(key) ?? NO_DRAFT;
+        e.target.value = draft.current.text;
+      }}
       onKeyDown={(e) => {
         // Nothing is sent from here, and a key meant to send adds no line.
         if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) e.preventDefault();
@@ -142,15 +182,19 @@ export function EarlyText({ id, focusTask }: Readonly<{ id: string; focusTask: R
   );
 }
 
-export function LoadingVeil({ show }: Readonly<{ show: boolean }>) {
+export function LoadingVeil() {
+  const { loading } = useContext(PaneContext);
+  const streamed = usePane((pane) => pane.streamed);
   return (
     <Appear
-      show={show}
-      className="absolute inset-x-0 top-header bottom-0 z-20 scale-100 items-center justify-center bg-canvas/70"
+      show={loading && streamed}
+      className="absolute inset-x-0 top-header bottom-0 z-20 items-center justify-center bg-canvas/70"
     >
-      <output className="flex items-center gap-2 rounded-full bg-canvas px-3 py-1.5 text-caption text-muted">
-        <Spinner />
-        Loading…
+      <output>
+        <Tag>
+          <Spinner />
+          Loading…
+        </Tag>
       </output>
     </Appear>
   );
@@ -160,7 +204,7 @@ export function LoadingVeil({ show }: Readonly<{ show: boolean }>) {
 export function ViewLoading({ leading }: Readonly<{ leading: React.ReactNode }>) {
   return (
     <div className="flex min-h-0 flex-1 flex-col" aria-busy="true">
-      <header className={VIEW_BAR}>
+      <header className={BAR_ROW}>
         <div className={BAR_BOX}>{leading}</div>
       </header>
       <Loading className="px-6" />
@@ -179,10 +223,10 @@ export function LoadingPane({ leading, thread }: Readonly<{ leading: React.React
       aria-busy="true"
       aria-label={thread ? 'Loading conversation' : 'Loading'}
     >
-      <header className={VIEW_BAR}>
+      <header className={BAR_ROW}>
         <div className={BAR_BOX}>{leading}</div>
       </header>
-      {thread ? <TranscriptSkeleton /> : <Skeleton label="Loading…" className="px-3 pt-6 sm:px-4 md:px-6" />}
+      {thread ? <TranscriptSkeleton /> : <Skeleton label="Loading…" className="gap-3 px-3 pt-6 sm:px-4 md:px-6" />}
     </div>
   );
 }
@@ -194,138 +238,51 @@ const QUIET_MS = 600;
 const FIRST_TRY_MS = 5000;
 
 /**
- * The main pane while a Thread is on its way: the veil for a load that lasts (`loading`) and the banner for a lost
- * connection that lasts (`connection`); the Thread whose first render, a transition, is done (`mountedId`, and
- * `detailId` once its detail is the one on screen); the Thread the pane holds until then (`held`), and whether
- * the wait has lasted (`lateLoad`).
+ * What the page shows besides its state (lib/shownPane.ts), with the page as `children`: a change of Thread connects for
+ * a moment, and that draws only this. A load that lasts gets the veil (`loading`), a lost connection that lasts the
+ * banner (`connection`), and a Thread that takes long the skeleton (`lateLoad`).
  */
-export function usePaneLoad({
-  state,
-  settingsOpen,
-  routinesFor,
-}: {
-  state: State;
-  settingsOpen: boolean;
-  routinesFor: string | null;
-}) {
-  // Opening a Task reopens the stream: a load that lasts veils the pane with a spinner; only a disconnect that lasts is shown as one.
-  const late = useLate(state.connection !== 'connected', QUIET_MS);
-  const down = state.connection === 'reconnecting' || state.connection === 'offline';
-  const never = useLate(!state.loaded && state.connection !== 'connected', FIRST_TRY_MS);
-  const lost = down && (state.loaded || never);
-  const loading = late && !lost;
-  const connection = late && lost ? state.connection : 'connected';
-  // Task mounts only the bottom viewport synchronously and defers older turns in a transition, so an
-  // arrived detail mounts immediately without an extra useEffect + transition round-trip.
-  const arrivedId = state.detail?.id ?? null;
-  const cachedId = state.previousCached && state.previous?.id === state.selectedId ? state.selectedId : null;
-  const mountedId = arrivedId ?? cachedId;
-  // The snapshot and the detail drop the Thread select() froze as they land; the pane keeps it until the new Thread has rendered.
-  // Keyed to the selection, so one made from Home or a draft holds nothing; let go once the Thread is on screen.
-  const [held, setHeld] = useState<{ id: string | null; detail: SessionDetail | null }>({ id: null, detail: null });
-  if (held.id !== state.selectedId || (state.previous && state.previous !== held.detail))
-    setHeld({ id: state.selectedId, detail: state.previous });
-  else if (held.detail && arrivedId && arrivedId === mountedId) setHeld({ id: held.id, detail: null });
-
-  const lateLoad = useLate(
-    !!state.selectedId && (!state.detail || state.detail.id !== mountedId) && !settingsOpen && !routinesFor,
-    QUIET_MS,
-  );
-
-  const detailId = arrivedId === mountedId ? arrivedId : undefined;
-  return { loading, connection, mountedId, detailId, held, lateLoad };
-}
-
-/**
- * The terminal docked under the Thread view: which Project's (or worktree Thread's) folder it runs in, the header
- * button that opens, moves or closes it, and the dock kept mounted while it slides out.
- */
-export function useTerminalDock({ state }: { state: State }) {
-  // The terminal docked under the Task view (TerminalDock): the Project it runs in, or null.
-  const [terminalId, setTerminalId] = useState<string | null>(null);
-  // The worktree Thread whose folder it runs in instead of the Project's, or null.
-  const [terminalTask, setTerminalTask] = useState<string | null>(null);
-  const nextTerminalTask = useRef<string | null>(null);
-  // Each opening is a dock of its own: one reopened while the last slides out starts over.
-  const [terminalOpens, setTerminalOpens] = useState(0);
-  // The header's Terminal opens a closed terminal; an open one closes, or moves to the pressed Task's Project, through the panel, which confirms while a command runs.
-  const terminalPanel = useRef<TerminalHandle>(null);
-  const pressed = state.sessions.find((s) => s.id === state.selectedId);
-  const toggleTerminal = useCallback(
-    (projectId: string) => {
-      // A Thread in a worktree opens the terminal in its worktree.
-      const task = pressed?.project_id === projectId && pressed.worktree ? pressed.id : null;
-      const to =
-        terminalId === projectId && terminalTask === task ? null : state.projects.find((p) => p.id === projectId);
-      nextTerminalTask.current = task;
-      // A dock not yet mounted has no command to confirm for.
-      if (terminalId && terminalPanel.current && to !== undefined) terminalPanel.current.end(to);
-      else {
-        if (!terminalId) setTerminalOpens((n) => n + 1);
-        setTerminalId(to === null ? null : projectId);
-        setTerminalTask(to === null ? null : task);
-      }
-    },
-    [terminalId, terminalTask, state.projects, pressed],
-  );
-  const closeTerminal = useCallback((to: Project | null) => {
-    setTerminalId(to?.id ?? null);
-    setTerminalTask(to ? nextTerminalTask.current : null);
-    if (!to) document.getElementById('terminal-link')?.focus();
-  }, []);
-  // Turning Settings → Terminal off ends every command on the service, and a removed Project takes its terminal: the dock leaves.
-  const terminalProject =
-    terminalId && state.settings.terminal ? state.projects.find((p) => p.id === terminalId) : undefined;
-  // The dock slides out showing the log it had, then unmounts (DESIGN.md Terminal).
-  const terminalDock = usePresence(!!terminalProject);
-  const [docked, setDocked] = useState<{ project: Project; task: string | null }>();
-  if (terminalProject && (terminalProject !== docked?.project || terminalTask !== docked.task))
-    setDocked({ project: terminalProject, task: terminalTask });
-  return {
-    terminalId,
-    setTerminalId,
-    terminalProject,
-    terminalOpens,
-    docked,
-    terminalDock,
-    terminalPanel,
-    toggleTerminal,
-    closeTerminal,
-  };
-}
-
-/** The dock itself. It shows under a Task only; elsewhere (and under a view) it is `hidden`, its shell kept. */
-export function DockedTerminal({
-  terminal: { terminalOpens, docked, terminalDock, terminalPanel, terminalProject, closeTerminal },
-  views,
-  sessions,
-  hidden,
+export function PaneView({
+  view: { page, viewOpen, newTask },
+  searchOpen,
+  mismatched,
+  code: { views, viewsFailed },
+  children,
 }: Readonly<{
-  terminal: ReturnType<typeof useTerminalDock>;
-  /** Its code, once it is here. */
-  views: ThreadViews | null;
-  sessions: State['sessions'];
-  hidden: boolean;
+  view: ViewState;
+  searchOpen: boolean;
+  mismatched: PaneFacts['mismatched'];
+  code: PageCode;
+  children: React.ReactNode;
 }>) {
-  const TerminalDock = views?.TerminalDock;
-  if (!TerminalDock || !terminalDock.mounted || !docked) return null;
-  return (
-    <TerminalDock
-      key={`${terminalOpens}:${docked.project.id}:${docked.task ?? ''}`}
-      project={docked.project}
-      thread={
-        docked.task
-          ? {
-              id: docked.task,
-              dir: sessions.find((s) => s.id === docked.task)?.workdir ?? docked.project.dir,
-            }
-          : undefined
-      }
-      open={!!terminalProject}
-      hidden={hidden}
-      panel={terminalPanel}
-      onClose={closeTerminal}
-      onClosed={terminalDock.onClosed}
-    />
+  const loaded = usePage((s) => s.loaded);
+  const down = usePage(lostConnection);
+  // Opening a Task moves the stream: a load that lasts veils the pane with a spinner; only a disconnect that lasts is shown as one.
+  const connecting = usePage((s) => s.connection !== 'connected');
+  const late = useLate(connecting, QUIET_MS);
+  const never = useLate(!loaded && connecting, FIRST_TRY_MS);
+  const lost = down && (loaded || never) ? down : null;
+  const loading = late && !lost;
+  const connection = (late && lost) || 'connected';
+  const waits = usePage((s) => !!s.selectedId && !s.detail);
+  const lateLoad = useLate(waits && !viewOpen, QUIET_MS);
+  const codeHere = !!views;
+  const openPage = page?.kind ?? null;
+  const openProject = projectOf(page);
+  const pane = useMemo<PaneFacts>(
+    () => ({
+      openPage,
+      openProject,
+      newTask,
+      searchOpen,
+      mismatched,
+      codeHere,
+      codeFailed: !codeHere && viewsFailed,
+      lateLoad,
+      loading,
+      connection,
+    }),
+    [openPage, openProject, newTask, searchOpen, mismatched, codeHere, viewsFailed, lateLoad, loading, connection],
   );
+  return <PaneContext value={pane}>{children}</PaneContext>;
 }

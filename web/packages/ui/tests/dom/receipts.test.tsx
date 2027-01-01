@@ -1,8 +1,11 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { useMemo } from 'react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { api, type Item, type Receipt, type TurnReceipts } from '../../src/api';
 import { NoRecord, Receipts, useReceipts } from '../../src/components/Receipts';
+import { openDetails } from './details';
+import { Talk } from './talk';
 
 /** A turn's claims as its details draw them: the contradicted stamps, then the line of claims with no record. */
 function Claims({
@@ -10,7 +13,8 @@ function Claims({
   reply,
   version = '',
 }: Readonly<{ session?: string; reply?: string; version?: string }>) {
-  const { contradicted, unrecorded } = useReceipts(session, reply ? [reply] : [], version);
+  const replies = useMemo(() => (reply ? [{ id: reply, version }] : []), [reply, version]);
+  const { contradicted = [], unrecorded = [] } = useReceipts(session, replies).get(reply ?? '') ?? {};
   return (
     <>
       <Receipts stamps={contradicted} />
@@ -72,9 +76,9 @@ describe('receipts', () => {
     await gone();
     rerender(<Claims reply="r1" version="5" />);
     await stamped();
-    // Item IDs are a Thread's own: another Thread's reply can have the same one.
+    // Item IDs are a Thread's own: another Thread's reply can have the same one. The page draws its conversation anew.
     read.mockReturnValueOnce(new Promise(() => {}));
-    rerender(<Claims session="other" reply="r1" version="5" />);
+    rerender(<Claims key="other" session="other" reply="r1" version="5" />);
     expect(screen.queryByRole('list', { name: 'Receipts' })).toBeNull();
   });
 
@@ -104,8 +108,8 @@ describe('receipts', () => {
     expect(line.getAttribute('aria-expanded')).toBe('true');
     const rows = within(screen.getByRole('list', { name: 'Claims with no record in this turn' }))
       .getAllByRole('listitem')
-      .map((li) => li.textContent);
-    expect(rows).toEqual(['npm test· not run this turn', 'inventory.py· not changed this turn']);
+      .map((li) => li.textContent!.trim());
+    expect(rows).toEqual(['npm test · not run this turn', 'inventory.py · not changed this turn']);
   });
 
   test('why a stamp is red is a tip its focusable stamp shows on focus, not a native title; a subagent is named', async () => {
@@ -121,13 +125,12 @@ describe('receipts', () => {
 
   test('a reply shortened to save memory keeps its receipts: the end line counts them, its details stamp them', async () => {
     answer({ contradicted: [command('make test')] });
-    const { Transcript } = await import('../../src/components/Transcript');
     const items: Item[] = [
       { id: 'u1', kind: 'user', time: '2026-10-12T00:00:00Z', text: 'Fix it' },
       { id: 'r1', kind: 'assistant', time: '2026-10-12T00:00:02Z', text: 'Fixed it; all tests pass.', clipped: true },
     ];
     render(
-      <Transcript
+      <Talk
         sessionId="task"
         items={items}
         turnTimings={[
@@ -147,13 +150,10 @@ describe('receipts', () => {
         workdir="/w"
       />,
     );
-    const line = await screen.findByRole('button', {
-      name: /1 claim contradicted\. (?:Show|Hide) this turn's details$/,
-    });
     // The count is on the line in the error tone; the stamps wait in the details.
-    expect(screen.getByText('1 claim contradicted').className).toContain('text-error');
+    expect((await screen.findByText('1 claim contradicted')).getAttribute('data-tone')).toBe('danger');
     expect(screen.queryByRole('list', { name: 'Receipts' })).toBeNull();
-    await userEvent.click(line);
+    openDetails();
     expect(await screen.findByRole('list', { name: 'Receipts' })).toBeTruthy();
   });
 });

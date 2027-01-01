@@ -4,7 +4,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { api } from '../../src/api';
 import * as data from '../../src/mock/data';
-import { composer, fill, pickInSubmenu, renderApp } from './render';
+import { composer, fill, pickInSubmenu, renderApp, checked } from './render';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -23,7 +23,7 @@ const box = async (name: RegExp) => (await list()).findByRole('checkbox', { name
 const field = async () =>
   (await list()).getByRole<HTMLInputElement>('searchbox', { name: 'Find, or paste an issue link' });
 const boxes = () => screen.queryAllByRole('checkbox').map((b) => b.getAttribute('aria-label'));
-const isTicked = (b: HTMLElement) => b.getAttribute('aria-checked') === 'true';
+const isTicked = (b: HTMLElement) => checked(b) === 'true';
 
 describe('the two lists', () => {
   test('Assigned to me is first and names each issue’s own project; a list is read only when it shows', async () => {
@@ -107,9 +107,11 @@ describe('an issue of another project', () => {
       project: 'shop/checkout',
     });
     await waitFor(() => expect(mock.received.filter((r) => r.route === 'prompt')).toHaveLength(1));
-    const opened = vi.spyOn(window, 'open').mockReturnValue(null);
-    await pickInSubmenu(user, 'Open on the web', 'Issue shop/checkout#12');
-    expect(opened.mock.calls[0][0]).toBe('https://gitlab.example.com/shop/checkout/-/issues/12');
+    expect(await pickInSubmenu(user, 'Open on the web', 'Issue shop/checkout#12')).toEqual({
+      href: 'https://gitlab.example.com/shop/checkout/-/issues/12',
+      target: '_blank',
+      rel: 'noopener noreferrer',
+    });
 
     // The list marks that one alone.
     window.location.hash = '#new=p3';

@@ -1,8 +1,18 @@
 import { refuseThreadWrites } from './state';
 // Sending while idle and while a turn runs: Enter, Shift+Enter, After this turn, Send now and Stop.
 import path from 'node:path';
-import { sendBy, sidebarRow } from './composer-helpers';
-import { conversation, expect, lastUserText, send, startThread, test, threadState } from './harness';
+import { ownForm, pressForm, sendBy, sidebarRow } from './composer-helpers';
+import {
+  turnsWithActions,
+  openTurnMenu,
+  conversation,
+  expect,
+  lastUserText,
+  send,
+  startThread,
+  test,
+  threadState,
+} from './harness';
 import { ownService } from './shell-helpers';
 import { capturedTurn } from './workspace-helpers';
 
@@ -49,7 +59,7 @@ test('After this turn queues two prompts; they run one turn each, oldest first',
   model.reply('queued one', 'Reply to queued one.');
   model.reply('queued two', 'Reply to queued two.');
   await startThread(page, project, 'first job');
-  const allow = conversation(page).getByRole('button', { name: 'Allow once' });
+  const allow = page.getByRole('button', { name: 'Allow once' });
   await expect(allow).toBeVisible();
 
   const box = page.getByRole('textbox', { name: 'Message' });
@@ -156,7 +166,7 @@ test('Enter during a turn steers it: the message reaches the model within the sa
   // The steer arrives as a user message after the tool result, so it is the last user message of the next request.
   model.reply('also mention bananas', 'Bananas mentioned, both steps done.');
   await startThread(page, project, 'do two steps');
-  const allow = conversation(page).getByRole('button', { name: 'Allow once' });
+  const allow = page.getByRole('button', { name: 'Allow once' });
   await expect(allow).toBeVisible();
 
   const box = page.getByRole('textbox', { name: 'Message' });
@@ -210,12 +220,12 @@ test('a message whose reply is lost goes again under its own request, and the co
   project,
   model,
 }) => {
-  model.reply('other words', 'Other opened.').title('other words', 'Other thread');
+  model.reply('other words', 'Other opened.').title('other words', 'Thread beside it');
   model.reply('opening words', 'Opened.').title('opening words', 'Lost replies');
   const ways = ['a switch', 'a reload during the send', 'a reload after the failure'];
   for (const way of ways) model.reply(`lost before ${way}`, `Answer before ${way}.`);
   await startThread(page, project, 'other words');
-  await expect(sidebarRow(page, 'Other thread')).toBeVisible();
+  await expect(sidebarRow(page, 'Thread beside it')).toBeVisible();
   const url = await startThread(page, project, 'opening words');
   await expect(threadState(page, 'Finished')).toBeVisible();
   await expect(sidebarRow(page, 'Lost replies')).toBeVisible();
@@ -249,7 +259,7 @@ test('a message whose reply is lost goes again under its own request, and the co
         page.getByText(/^Could not reach the server\. Nothing will be retried automatically\./),
       ).toBeVisible();
     if (way === 'a switch') {
-      await sidebarRow(page, 'Other thread').click();
+      await sidebarRow(page, 'Thread beside it').click();
       await expect(conv.getByText('Other opened.')).toBeVisible();
       await sidebarRow(page, 'Lost replies').click();
     } else await page.reload();
@@ -317,7 +327,7 @@ test('a message queued while the service cannot save stays in the box and queues
   try {
     const { page } = own;
     await startThread(page, own.project, 'hold for the save');
-    const allow = conversation(page).getByRole('button', { name: 'Allow once' });
+    const allow = page.getByRole('button', { name: 'Allow once' });
     await expect(allow).toBeVisible();
 
     const box = page.getByRole('textbox', { name: 'Message' });
@@ -362,7 +372,7 @@ test('a queue left by a service restart is Paused; Resume sends the next and Cle
   try {
     const { page } = own;
     await startThread(page, own.project, 'hold before the restart');
-    await expect(conversation(page).getByRole('button', { name: 'Allow once' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Allow once' })).toBeVisible();
     const box = page.getByRole('textbox', { name: 'Message' });
     for (const q of ['waiting one', 'waiting two', 'waiting three']) {
       await box.fill(q);
@@ -385,7 +395,7 @@ test('a queue left by a service restart is Paused; Resume sends the next and Cle
     expect(sent()).toEqual(['tools for hold before the restart']);
 
     await page.getByRole('button', { name: 'Resume', exact: true }).click();
-    const allow = conversation(page).getByRole('button', { name: 'Allow once' });
+    const allow = page.getByRole('button', { name: 'Allow once' });
     await expect(allow).toBeVisible();
     await expect(conversation(page).getByText('waiting one', { exact: true })).toBeVisible();
     await expect(page.getByText('2 waiting', { exact: true })).toBeVisible();
@@ -437,7 +447,7 @@ test('Branch from here copies the conversation through that reply into a new Thr
   await expect(conversation(page).getByText('First source answer.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
   await send(page, 'second of the source');
-  await conversation(page).getByRole('button', { name: 'Allow once' }).click();
+  await page.getByRole('button', { name: 'Allow once' }).click();
   await expect(conversation(page).getByText('Second source answer.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
   // uam refuses a branch while the Thread still changes ("the thread changed while reading its record; choose the
@@ -447,12 +457,13 @@ test('Branch from here copies the conversation through that reply into a new Thr
   const source = page.url();
   const calls = model.served().length;
 
-  await conversation(page).getByRole('button', { name: 'Turn actions' }).first().click();
+  await openTurnMenu(turnsWithActions(page).first());
   await page.getByRole('menuitem', { name: 'Branch from here' }).click();
-  const picker = page.getByRole('dialog', { name: 'Branch from here' });
-  await expect(picker).toContainText('Copies the conversation through this reply into a new thread.');
-  await expect(picker.getByRole('combobox', { name: 'Branch model' })).toHaveText('Mock');
-  await picker.getByRole('button', { name: 'Branch thread' }).click();
+  const form = ownForm(page, 'Branch');
+  await expect(form).toHaveAccessibleName('Branch: after “First source answer.”');
+  await expect(form).toContainText('A new thread gets the conversation up to this answer.');
+  await expect(form.getByRole('combobox', { name: 'Model' }).locator('option:checked')).toHaveText('Mock');
+  await pressForm(form, 'Branch thread');
 
   await expect(page).not.toHaveURL(source);
   await expect(page).toHaveURL(/#task=[0-9a-f-]{36}$/);

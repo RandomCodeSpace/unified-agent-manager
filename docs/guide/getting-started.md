@@ -133,10 +133,14 @@ next one. Then use that port in the steps below.
 ## 5. Open UAM and sign in
 
 On the same machine, also through Citrix, open `http://127.0.0.1:8260/`.
-Enter the access token. This browser stays signed in for 30 days.
+Enter the access token. The **i** beside the field tells how to see it again. This browser
+stays signed in for 30 days.
 
 Too many wrong tokens block sign-in for up to ten minutes. Wait a few
 minutes, then try again.
+
+If UAM says that the token is not the one of the computer, run `uam web` there again and
+copy the token that it prints.
 
 ### Connect from Windows
 
@@ -171,17 +175,17 @@ See [[guide/copilot#GitHub Copilot sign-in]] for a token or a problem.
 A Project is one folder on the Linux machine.
 
 1. Close Settings. On the first page, choose **Open a project**.
-2. Select the folder of your repository. Choose **Continue**.
+2. Select the folder of your repository.
 3. Check the name. Choose **Add project**.
 
-To try UAM without a repository, choose **Start without a project**. UAM then
-gives the Thread an empty folder of its own.
+To try UAM without a repository, choose **Start** beside **Work without a project**. UAM
+then gives the Thread an empty folder of its own.
 
 ## 8. Start the first Thread
 
 A Thread is one conversation with Copilot in a Project.
 
-1. Choose **New thread**. Select your Project.
+1. Choose **New thread**. The name of your Project is at the top.
 2. Keep the model and **Safe**.
 3. Type "Explain what this project does" and press Enter.
 
@@ -241,8 +245,7 @@ UAM does not look for its own new releases.
 
 1. Run the commands of [step 2](#2-install-uam) again. They replace
    `~/.local/bin/uam`.
-2. Choose **Settings → Server → UAM and access → Restart onto
-   \<version\>**. [[guide/running-the-service#Restart UAM]] tells what
+2. Choose **Settings → Health → Restart onto \<version\>**. [[guide/running-the-service#Restart UAM]] tells what
    happens to Threads that work.
 
 **After an update from a version before 0.24.40**, also run `uam web stop` one time, and

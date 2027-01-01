@@ -1,9 +1,9 @@
-import { fireEvent, render } from '@testing-library/react';
+import { cleanup, render } from '@testing-library/react';
 import { expect, test } from 'vitest';
 import type { Interaction, Item } from '../../src/api';
-import { ToolRow, Transcript } from '../../src/components/Transcript';
 import { ToolText } from '../../src/components/ui/uam';
-import { openDetails } from './details';
+import { actionNames, openDetails, stepsIn, titleOf } from './details';
+import { OneTurn } from './talk';
 
 const call = (id: string, name: string, input: string): Item => ({
   id,
@@ -12,39 +12,32 @@ const call = (id: string, name: string, input: string): Item => ({
   tool: { name, status: 'completed', input },
 });
 
-test("a UAM tool's row shows the Direction mark and its action, with its own name as the tooltip", () => {
-  const view = render(<ToolRow item={call('c1', 'uam_publish', '{"path":"report.html"}')} live={false} />);
-  const label = view.container.querySelector('[data-uam-tool]')!;
-  expect(label.getAttribute('data-uam-tool')).toBe('uam_publish');
-  expect(label.getAttribute('title')).toBe('uam_publish');
-  expect(label.classList.contains('text-accent')).toBe(true);
-  expect(label.querySelector('svg path.fill-direction')).toBeTruthy();
-  expect(label.querySelector('.animate-breathe')).toBeNull();
-  expect(label.textContent).toBe('UAM Publish');
-  const row = view.container.querySelector('button')!;
-  expect(row.textContent).toContain('report.html');
-  expect(row.textContent).not.toContain('uam_publish');
-  // Its actions still name the tool as it is called.
-  expect(view.getByRole('button', { name: 'Actions for uam_publish report.html' })).toBeTruthy();
+/** The step of a call in the open steps of its turn, and its icon. */
+function stepOfCall(item: Item) {
+  render(<OneTurn items={[item]} />);
+  openDetails();
+  const [step] = stepsIn();
+  return { step, icon: step.querySelector('svg')! };
+}
+
+test("a UAM tool's step has the mark of UAM and its action, and its actions still copy the call", async () => {
+  const { step, icon } = stepOfCall(call('c1', 'uam_publish', '{"path":"report.html"}'));
+  expect(icon.querySelector('path[data-arrow]')).toBeTruthy();
+  expect(titleOf(step)).toBe('Publish report.html');
+  expect(step.textContent).not.toContain('uam_publish');
+  expect(await actionNames(step)).toContain('Copy input');
 });
 
 test('a load of the uam skill reads UAM guide without repeating its argument; another skill and tool keep their names', () => {
-  const guide = render(<ToolRow item={call('c2', 'skill', '{"skill":"uam"}')} live={false} />);
-  const label = guide.container.querySelector('[data-uam-tool]')!;
-  expect(label.getAttribute('title')).toBe('skill');
-  expect(label.querySelector('.fill-direction')).toBeNull();
-  expect(label.textContent).toBe('UAM guide');
-  expect(guide.container.querySelector('button')!.textContent).not.toMatch(/guide.*uam/);
-  guide.unmount();
+  expect(titleOf(stepOfCall(call('c2', 'skill', '{"skill":"uam"}')).step)).toBe('UAM guide');
   for (const [name, input, text] of [
-    ['bash', '{"command":"ls"}', 'bashls'],
-    ['skill', '{"skill":"docs"}', 'skilldocs'],
+    ['bash', '{"command":"ls"}', 'Ran ls'],
+    ['skill', '{"skill":"docs"}', 'Loaded skill docs'],
   ]) {
-    const view = render(<ToolRow item={call(name, name, input)} live={false} />);
-    expect(view.container.querySelector('[data-uam-tool]')).toBeNull();
-    expect(view.container.querySelector('.text-accent')).toBeNull();
-    expect(view.container.querySelector('button')!.textContent).toContain(text);
-    view.unmount();
+    cleanup();
+    const { step, icon } = stepOfCall(call(name, name, input));
+    expect(icon.querySelector('path[data-arrow]')).toBeNull();
+    expect(titleOf(step)).toBe(text);
   }
 });
 
@@ -68,65 +61,38 @@ test('a caption naming a UAM tool draws it with the mark; any other caption stay
 test('a title without a matching tool identity never claims a UAM call', () => {
   const item = call('shell', '', '{}');
   item.tool!.title = 'uam_publish report.html';
-  const view = render(<ToolRow item={item} live={false} />);
-  expect(view.container.querySelector('[data-uam-tool]')).toBeNull();
+  expect(stepOfCall(item).icon.querySelector('path[data-arrow]')).toBeNull();
 });
 
 test('the running UAM calls of the thread are only in its steps, and those of a subagent stay in its own view', () => {
-  const running = (id: string, name: string, agent_id?: string): Item => {
-    const item = call(id, name, '{}');
+  const running = (agent_id?: string): Item => {
+    const item = call('repo', 'uam_repo', '{}');
     return { ...item, agent_id, tool: { ...item.tool!, status: 'running' } };
   };
-  const show = (agentId?: string) => (
-    <Transcript
-      sessionId="s"
-      agentId={agentId}
-      items={[
-        { id: 'u', kind: 'user', text: 'Check the project', time: '2026-12-13T09:59:59Z', agent_id: agentId },
-        running('repo', 'uam_repo', agentId),
-      ]}
-      interactions={[]}
-      subagents={[]}
-      live
-      working
-      provider="copilot"
-      workdir="/work"
-    />
-  );
-  const view = render(show());
-  const tools = () => view.container.querySelectorAll('[data-uam-tool]').length;
-  expect(tools()).toBe(0);
+  const view = render(<OneTurn items={[running()]} live />);
+  expect(stepsIn()).toHaveLength(0);
   openDetails();
-  expect(tools()).toBe(1);
+  expect(stepsIn()).toHaveLength(1);
   view.unmount();
-  const { container } = render(show('agent'));
-  expect(container.querySelectorAll('[data-uam-tool]')).toHaveLength(1);
+  render(<OneTurn agentId="agent" items={[running('agent')]} live />);
+  expect(stepsIn().map(titleOf)).toEqual([expect.stringMatching(/^Repo check/)]);
 });
 
-test('parallel UAM calls of a subagent move independently into Activity, with a pending approval shown only on its card', () => {
+test('parallel UAM calls of a subagent leave its conversation one by one, with a pending approval shown only on its card', () => {
   const mine = (item: Item): Item => ({ ...item, agent_id: 'agent' });
-  const prompt = mine({ id: 'u', kind: 'user', text: 'Check the project', time: '2026-12-13T09:59:59Z' });
   const project = mine(call('project', 'uam_add_project', '{"path":"/work"}'));
   const repo = mine(call('repo', 'uam_repo', '{"op":"status"}'));
   const running = (item: Item): Item => ({ ...item, tool: { ...item.tool!, status: 'running' } });
   const show = (items: Item[], live: boolean, interactions: Interaction[] = []) => (
-    <Transcript
-      sessionId="s"
-      agentId="agent"
-      items={[prompt, ...items]}
-      interactions={interactions}
-      subagents={[]}
-      live={live}
-      working={live}
-      provider="copilot"
-      workdir="/work"
-    />
+    <OneTurn agentId="agent" items={items} interactions={interactions} live={live} />
   );
   const view = render(show([running(project), running(repo)], true));
-  const tools = () =>
-    Array.from(view.container.querySelectorAll('[data-uam-tool]'), (node) => node.getAttribute('data-uam-tool'));
-  expect(tools()).toEqual(['uam_add_project', 'uam_repo']);
-  expect(view.container.querySelectorAll('[data-uam-tool] .animate-breathe')).toHaveLength(2);
+  /** The calls in the conversation, and those in the open steps. */
+  const steps = (place: string) =>
+    stepsIn(view.container.querySelector(place)!).map((step) => step.dataset.id!.replace('step:', ''));
+  const shown = () => steps('section');
+  expect(shown()).toEqual(['project', 'repo']);
+  expect(stepsIn().map((step) => step.dataset.state)).toEqual(['running', 'running']);
 
   view.rerender(
     show([running(project), running(repo)], true, [
@@ -141,16 +107,15 @@ test('parallel UAM calls of a subagent move independently into Activity, with a 
       },
     ]),
   );
-  expect(tools()).toEqual(['uam_repo']);
+  expect(shown()).toEqual(['repo']);
   view.rerender(show([project, running(repo)], true));
-  expect(tools()).toEqual(['uam_repo']);
-  // The running turn's live line opens its steps; their counts carry the UAM mark for the finished UAM call.
-  const activity = view.getByRole('button', { name: /the steps so far$/ });
-  fireEvent.click(activity);
-  expect(view.container.querySelector('[data-turn-details] svg[fill="currentColor"]')).toBeTruthy();
-  // An open timeline should not draw the still-running call a second time.
-  expect(tools().sort()).toEqual(['uam_add_project', 'uam_repo']);
+  expect(shown()).toEqual(['repo']);
+  // The steps of the running turn have the finished call too.
+  openDetails();
+  expect(steps('[data-live-sheet]')).toContain('project');
   view.rerender(show([project, repo], false));
-  expect(tools()).toEqual(['uam_add_project', 'uam_repo']);
-  expect(view.container.querySelector('[data-uam-tool] .animate-breathe')).toBeNull();
+  expect(shown()).toEqual([]);
+  openDetails();
+  expect(shown()).toEqual(['project', 'repo']);
+  expect(stepsIn().every((step) => !step.dataset.state)).toBe(true);
 });

@@ -1,6 +1,25 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { askArgs, conversation, expect, rowName, send, startThread, test, threadState, toolResult } from './harness';
+import {
+  askArgs,
+  conversation,
+  expect,
+  rowName,
+  send,
+  startThread,
+  test,
+  threadState,
+  toolResult,
+  liveLine,
+  request,
+  homeButton,
+  stepCalled,
+  contentOf,
+  askedLines,
+  openStep,
+} from './harness';
+import { pressForm } from './composer-helpers';
+import { settingsPages } from './settings-helpers';
 
 test('Allow once runs the shell command and shows its output', async ({ page, project, model, workdir }) => {
   model.toolRound(
@@ -15,7 +34,7 @@ test('Allow once runs the shell command and shows its output', async ({ page, pr
     'Marker written.',
   );
   await startThread(page, project, 'run the marker');
-  const card = conversation(page).getByRole('group', { name: 'Run shell command' });
+  const card = request(page, 'Run a shell command');
   await expect(card).toContainText('printf ran > ran.txt && echo wrote-marker');
   await expect(card).toContainText('Write the marker file');
   await expect(threadState(page, 'Needs permission')).toBeVisible();
@@ -27,16 +46,11 @@ test('Allow once runs the shell command and shows its output', async ({ page, pr
   expect(fs.readFileSync(path.join(workdir, 'ran.txt'), 'utf8')).toBe('ran');
   expect(toolResult(model, 'call_allow')).toContain('wrote-marker');
 
-  // The changes button sits on the same line: press the details at its left edge.
-  await conversation(page)
-    .getByRole('button', { name: /this turn's details$/ })
-    .click({ position: { x: 4, y: 8 } });
-  // The step opens onto the output. Its own label names the command, and so does the answered card while it closes.
-  const step = conversation(page)
-    .getByRole('listitem')
-    .filter({ has: page.getByRole('button', { name: /^Ran printf ran/ }) });
-  await step.getByRole('button', { name: /^Ran printf ran/ }).click();
-  await expect(step.getByText(/^wrote-marker\b/)).toBeVisible();
+  await conversation(page).locator('.nd-talk-open').click();
+  // The step opens onto the output.
+  const step = stepCalled(page, /^Ran\s*printf ran/);
+  await openStep(step);
+  await expect((await contentOf(step)).getByText(/^wrote-marker\b/)).toBeVisible();
 });
 
 test('Deny refuses the shell command and the turn ends cleanly', async ({ page, project, model, workdir }) => {
@@ -54,7 +68,7 @@ test('Deny refuses the shell command and the turn ends cleanly', async ({ page, 
     },
   );
   await startThread(page, project, 'run the denied');
-  const card = conversation(page).getByRole('group', { name: 'Run shell command' });
+  const card = request(page, 'Run a shell command');
   await card.getByRole('button', { name: 'Deny' }).click();
   await expect(threadState(page, 'Stopped').getByText('Stopped by you')).toBeVisible();
   await expect(card).toBeHidden();
@@ -75,9 +89,9 @@ test('a question is answered from the composer and the turn continues', async ({
     'Green it is.',
   );
   await startThread(page, project, 'ask me a colour');
-  const choices = page.getByRole('group', { name: 'Which colour?' });
+  const choices = page.getByRole('radiogroup', { name: 'Which colour?' });
   // The recommended option arrives staged; typed text replaces it.
-  await expect(choices.getByRole('radio', { name: 'Blue (Recommended)' })).toBeChecked();
+  await expect(choices.getByRole('radio', { name: 'Blue Recommended' })).toBeChecked();
   await expect(threadState(page, 'Needs answer')).toBeVisible();
 
   await page.getByRole('textbox', { name: 'Your answer' }).fill('Green');
@@ -112,19 +126,26 @@ test('the live line under an answered question keeps its words and its gap', asy
     },
   );
   await startThread(page, project, 'read then ask');
-  await conversation(page).getByRole('button', { name: 'Allow once' }).click();
+  // The two calls run together: when the question comes first, the permission waits below it.
+  const allow = page.getByRole('button', { name: 'Allow once' });
+  const waits = page.getByRole('button', { name: /^Read a file outside the project/ });
+  const form = page.locator('#composer-form');
+  await expect(allow.or(waits)).toBeVisible();
+  if (await waits.isVisible()) await pressForm(form, /^Read a file outside the project/);
+  await pressForm(form, 'Allow once');
   await expect(threadState(page, 'Needs answer')).toBeVisible();
-  // While the question waits on the owner the turn has no live line: the question says what waits.
-  const counts = conversation(page).locator('[data-live-line]');
-  await expect(counts).toHaveCount(0);
+  // While the question waits on the owner, its head stands in the place of the live line.
+  const counts = liveLine(page);
+  await expect(counts).toHaveText(/^Question/);
 
-  await page.getByRole('radio', { name: 'Spaces (Recommended)' }).click();
+  await page.getByRole('radio', { name: 'Spaces Recommended' }).click();
   await page.getByRole('button', { name: 'Answer', exact: true }).click();
-  const question = conversation(page).getByRole('region', { name: 'Question' });
+  const question = askedLines(page);
   // The settled question is one quiet line: the question, then the answer.
   await expect(question).toContainText('Spaces (Recommended)');
   // The turn goes on: it ends in its live line again, one row, its words never cut to an ellipsis.
   await expect(counts).toBeVisible();
+  await expect(counts).not.toHaveText(/^Question/);
   await expect(conversation(page).getByText(/^Working/)).toHaveCount(0);
   await expect(conversation(page).getByText('Spaces then.')).toBeHidden();
   expect(await counts.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
@@ -163,21 +184,37 @@ test('the live mark pauses while Settings covers the working Thread and runs aga
     latency: 250,
     chunkSize: 4,
   });
+  // Also on a machine that asks for less movement.
+  await page.addInitScript(() => localStorage.setItem('uam.motion', 'on'));
   await startThread(page, project, 'slow under settings');
   await expect(threadState(page, 'Working')).toBeVisible();
-  // The live line's step dots: Settings hides the Thread pane from readers, and the dots under it stop.
-  const dot = page.locator('[data-live-line] [data-step-dot]').first();
-  const play = () => dot.evaluate((el) => getComputedStyle(el).animationPlayState);
-  await expect.poll(play).toBe('running');
+  // The mark of the live line: Settings makes the Thread pane inert, and the mark under it stands still.
+  const mark = page.locator('.nd-live .nd-spinner');
+  await expect(mark).toHaveCount(1);
+  /** How often the mark changes in two seconds. */
+  const steps = () =>
+    mark.evaluate(
+      (el) =>
+        new Promise<number>((resolve) => {
+          let count = 0;
+          const seen = new MutationObserver((changes) => (count += changes.length));
+          seen.observe(el, { attributeFilter: ['data-dim'] });
+          setTimeout(() => {
+            seen.disconnect();
+            resolve(count);
+          }, 2000);
+        }),
+    );
+  await expect.poll(steps).toBeGreaterThan(1);
   await page
     .getByRole('navigation', { name: 'Threads' })
     .getByRole('button', { name: 'Settings', exact: true })
     .click();
-  await expect(page.getByRole('navigation', { name: 'Settings sections' })).toBeVisible();
-  await expect.poll(play).toBe('paused');
+  await expect(settingsPages(page)).toBeVisible();
+  await expect.poll(steps).toBe(0);
   await page.keyboard.press('Escape');
-  await expect(page.getByRole('navigation', { name: 'Settings sections' })).toBeHidden();
-  await expect.poll(play).toBe('running');
+  await expect(settingsPages(page)).toBeHidden();
+  await expect.poll(steps).toBeGreaterThan(1);
   await page.getByRole('button', { name: 'Stop turn' }).click();
   await expect(threadState(page, 'Stopped')).toBeVisible();
 });
@@ -193,24 +230,23 @@ test('a rate limit ends the turn, says when UAM tries again, and the next prompt
   await startThread(page, project, 'break please');
   // UAM goes on by itself, so nothing reads as an error: not the head, the row, the turn's line or the composer.
   await expect(threadState(page, 'Retrying')).toBeVisible({ timeout: 45_000 });
-  const cause = conversation(page).locator('[data-turn-end] [title^="Rate limit reached"]');
+  const cause = conversation(page).getByText(/^Rate limit reached\./);
   await expect(cause).toHaveText(/^Rate limit reached\. Retrying in \d+s \(1 of 3\)\.$/);
   await expect(conversation(page).getByRole('alert')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Resend last prompt' })).toHaveCount(0);
   const row = page
     .getByRole('list', { name: 'Unsettled threads' })
     .getByRole('button', { name: rowName({ project: project.name, state: 'Retrying' }) });
-  await expect(row.getByText('Retrying')).toBeVisible();
+  await expect(row).toBeVisible();
   await expect(conversation(page).getByText(/429 mock rate limit/)).toBeHidden();
   // A phone shows the whole cause, on more than one line where it has to.
   const desktop = page.viewportSize()!;
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(threadState(page, 'Retrying')).toBeVisible();
-  await page.getByRole('button', { name: /^Show sidebar/ }).click();
-  await page.mouse.move(195, 600); // a row under the pointer shows its button in place of the state
-  await expect(row.getByText('Retrying')).toBeVisible();
-  await page.keyboard.press('Escape');
-  await expect(row).toBeHidden();
+  await homeButton(page).click();
+  await expect(row).toBeVisible();
+  await row.click();
+  await expect(cause).toBeVisible();
   await page.setViewportSize({ width: 240, height: 640 });
   await expect
     .poll(() => cause.evaluate((el) => [el.scrollWidth - el.clientWidth, el.scrollHeight - el.clientHeight]))
@@ -218,10 +254,7 @@ test('a rate limit ends the turn, says when UAM tries again, and the next prompt
   expect((await cause.boundingBox())!.height).toBeGreaterThan(30);
   await page.setViewportSize(desktop);
   // The full text is in the turn's details.
-  await conversation(page)
-    .getByRole('button', { name: /this turn's details$/ })
-    .last()
-    .click({ position: { x: 4, y: 8 } });
+  await conversation(page).locator('.nd-talk-open').last().click();
   await expect(
     conversation(page)
       .getByText(/429 mock rate limit/)

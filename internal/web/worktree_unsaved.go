@@ -12,23 +12,26 @@ import (
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/displaytext"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 )
 
 // worktreePending reads the branch of the worktree at dir, its files a
 // removal would lose (changed, untracked, and ignored ones to keep, which
 // those in prepared are not) and its commits on no remote.
-func worktreePending(ctx context.Context, dir string, prepared map[store.WebPreparedFile]bool) (branch string, uncommitted, unpushed int) {
+func worktreePending(ctx context.Context, dir string, prepared map[store.WebPreparedFile]bool) (branch string, uncommitted *feature.Uncommitted, unpushed int) {
+	uncommitted = &feature.Uncommitted{Files: []feature.UncommittedFile{}}
 	repo, _, err := openRepo(ctx, dir)
 	if err != nil || repo == nil {
-		return "", 0, 0
+		uncommitted.Incomplete = !folderGone(dir)
+		return "", uncommitted, 0
 	}
 	branch, _ = readBranch(ctx, dir)
-	if entries, _, err := repo.status(ctx); err == nil {
-		uncommitted = len(entries)
+	err = repo.eachStatus(ctx, func(e statusEntry) { addUncommitted(uncommitted, e) }, "all")
+	ignored, ignoredErr := ignoredToKeep(ctx, repo.git, repo.top, prepared)
+	for _, path := range ignored {
+		addUncommitted(uncommitted, statusEntry{path: path, status: "ignored"})
 	}
-	if n, err := ignoredToKeep(ctx, repo.git, repo.top, prepared); err == nil {
-		uncommitted += n
-	}
+	uncommitted.Incomplete = err != nil || ignoredErr != nil
 	// Without a remote there is nowhere to push (readGitPending).
 	if remotes, code, _, err := runGit(ctx, repo.git, repo.top, 64<<10, "remote"); err != nil || code != 0 || len(strings.Fields(string(remotes))) == 0 {
 		return branch, uncommitted, 0
@@ -76,56 +79,37 @@ var regenerable = map[string]bool{
 // Kit writes it again with each feature, and no commit can have it.
 const specKitPointer = "/.specify/feature.json"
 
-// ignoredToKeep counts the ignored paths in the worktree at dir that are
+// ignoredToKeep lists the ignored paths in the worktree at dir that are
 // outside regenerable folders and hold more than prepared files, as the
 // preparation of the worktree left them (preparedSet): git removes a worktree
-// holding them without a word. An ignored folder counts once, and a list too
-// long to read as one more.
-func ignoredToKeep(ctx context.Context, git, dir string, prepared map[store.WebPreparedFile]bool) (int, error) {
-	paths, cut, err := ignoredPaths(ctx, git, dir)
-	if err != nil {
-		return 0, err
-	}
-	n := len(paths)
-	if cut {
-		n++
-	}
-	if n == 0 || len(prepared) == 0 {
-		return n, nil
+// holding them without a word. An ignored folder is one path.
+func ignoredToKeep(ctx context.Context, git, dir string, prepared map[store.WebPreparedFile]bool) ([]string, error) {
+	paths, err := ignoredPaths(ctx, git, dir)
+	if err != nil || len(paths) == 0 || len(prepared) == 0 {
+		return paths, err
 	}
 	root, err := os.OpenRoot(dir)
 	if err != nil {
-		return n, nil // what cannot be read is kept
+		return paths, nil // what cannot be read is kept
 	}
 	defer func() { _ = root.Close() }()
-	for _, path := range paths {
-		if eachFile(root, path, func(name string) bool {
+	return slices.DeleteFunc(paths, func(path string) bool {
+		return eachFile(root, path, func(name string) bool {
 			hash, _ := fileHash(root, name)
 			return prepared[store.WebPreparedFile{Path: name, Hash: hash}]
-		}) {
-			n--
-		}
-	}
-	return n, nil
+		})
+	}), nil
 }
 
 // ignoredPaths lists the ignored paths in the worktree at dir outside
-// regenerable folders and specKitPointer, a folder ending with a slash; cut is set when the list
-// was too long to read.
-func ignoredPaths(ctx context.Context, git, dir string) (paths []string, cut bool, err error) {
-	out, code, stderr, err := runGit(ctx, git, dir, maxStatusBytes+1, "status", "--porcelain=v1", "-z", "--ignored=matching")
-	if err != nil {
-		return nil, false, err
-	}
-	if code != 0 {
-		return nil, false, newError(http.StatusBadGateway, "git status failed: %s", gitMessage(stderr))
-	}
-	for field := range strings.SplitSeq(string(out), "\x00") {
-		if path, ok := strings.CutPrefix(field, "!! "); ok && !strings.HasSuffix("/"+path, specKitPointer) && !slices.ContainsFunc(strings.Split(strings.TrimSuffix(path, "/"), "/"), func(part string) bool { return regenerable[part] }) {
-			paths = append(paths, path)
+// regenerable folders and specKitPointer, a folder ending with a slash.
+func ignoredPaths(ctx context.Context, git, dir string) (paths []string, err error) {
+	err = (&gitRepo{git: git, top: dir}).eachStatus(ctx, func(e statusEntry) {
+		if e.x == '!' && !strings.HasSuffix("/"+e.path, specKitPointer) && !slices.ContainsFunc(strings.Split(strings.TrimSuffix(e.path, "/"), "/"), func(part string) bool { return regenerable[part] }) {
+			paths = append(paths, e.path)
 		}
-	}
-	return paths, len(out) > maxStatusBytes, nil
+	}, "normal", "--ignored=matching")
+	return paths, err
 }
 
 // offBranch refuses removing or putting away the worktree at path, made for

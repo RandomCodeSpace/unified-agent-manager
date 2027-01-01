@@ -5,7 +5,7 @@ import type { Item, Subagent } from '../api';
 import type { ActionOf, AgentTranscript, Frame, State } from '../state.ts';
 import { withBodyVersion } from './bodies.ts';
 import { frameChars, tooManyHeld, type HeldFrame } from './heldFrames.ts';
-import { appendDelta, appendToolOutput, trimItems, upsert } from './items.ts';
+import { applyFrame, upsert } from './items.ts';
 
 const withTranscript = (state: State, agentId: string, transcript: AgentTranscript): State => ({
   ...state,
@@ -146,12 +146,4 @@ function withAgentStep(state: State, agentId: string, frame: HeldFrame): State {
     step = { id: frame.item_id, kind: frame.kind, time: new Date().toISOString(), agent_id: agentId };
   }
   return step ? { ...state, agentSteps: { ...state.agentSteps, [agentId]: step } } : state;
-}
-
-function applyFrame(items: Item[], frame: HeldFrame, agentId: string): Item[] {
-  if (frame.name === 'item') return upsert(items, frame.item);
-  if (frame.name === 'delta') return appendDelta(items, frame.item_id, frame.kind, frame.text, agentId);
-  if (frame.name === 'tool_output') return appendToolOutput(items, frame.item_id, frame.text);
-  if (frame.name === 'items_trimmed') return trimItems(items, frame.items, agentId);
-  return items;
 }

@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 )
@@ -70,8 +71,15 @@ func resolvedPath(path string) string {
 // resolveEditPath also reports whether the target is known. Follow the
 // link itself even when its target is a file that has yet to be created.
 func resolveEditPath(path string) (string, bool) {
+	resolved, _, known := followLinks(path)
+	return resolved, known
+}
+
+// followLinks is resolveEditPath, and says when the newest of the links on the
+// way last changed: zero when there is none.
+func followLinks(path string) (resolved string, newest time.Time, known bool) {
 	if !filepath.IsAbs(path) {
-		return filepath.Clean(path), true
+		return filepath.Clean(path), newest, true
 	}
 	sep := string(filepath.Separator)
 	// Inspect one relative name at a time from a fixed filesystem root.
@@ -79,7 +87,7 @@ func resolveEditPath(path string) (string, bool) {
 	// destination against registered Projects and their worktrees.
 	root, err := os.OpenRoot(sep)
 	if err != nil {
-		return filepath.Clean(path), false
+		return filepath.Clean(path), newest, false
 	}
 	defer func() { _ = root.Close() }()
 	names := strings.Split(path, sep)
@@ -102,17 +110,20 @@ func resolveEditPath(path string) (string, bool) {
 			continue
 		}
 		if err != nil || links >= 40 {
-			return filepath.Clean(path), false
+			return filepath.Clean(path), newest, false
 		}
 		target, err := root.Readlink(next)
 		if err != nil {
-			return filepath.Clean(path), false
+			return filepath.Clean(path), newest, false
 		}
 		links++
+		if at := changeTime(info); at.After(newest) {
+			newest = at
+		}
 		if filepath.IsAbs(target) {
 			cur = "."
 		}
 		names = append(strings.Split(target, sep), names...)
 	}
-	return filepath.Join(sep, cur), true
+	return filepath.Join(sep, cur), newest, true
 }

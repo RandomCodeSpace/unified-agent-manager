@@ -141,7 +141,7 @@ export interface SessionSummary {
    */
   models_used?: ModelUsage[];
   /**
-   * The owner's spending limit (Tools → Usage): `credits` more AI units from when it was set, `spent` of them so far,
+   * The owner's spending limit (the page Context and usage): `credits` more AI units from when it was set, `spent` of them so far,
    * and the account quota used up to `quota_percent` (`quota_used` now, while known). Once `reached`, a running turn
    * wraps up (`wrapping_up`: tools denied, the agent writes a handoff), and uam refuses sends until the budget changes.
    */
@@ -258,6 +258,8 @@ export interface SessionSummary {
   event_at?: string;
   created_at: string;
   updated_at: string;
+  /** When the owner last sent, answered, resumed or moved something here: the list's order. Absent from an older instance. */
+  owner_at?: string;
   capabilities: Capabilities;
 }
 
@@ -330,8 +332,6 @@ export interface ToolCall {
   unasked?: boolean;
   /** The Thread's budget denied it: it never ran, so it did not fail. */
   budget_stopped?: boolean;
-  /** Client-only semantic outcome retained after page eviction. */
-  question_outcome?: 'pending' | 'answered' | 'declined' | 'cancelled' | 'none' | 'failed';
 }
 
 /** An image a tool's result returned, stored with the Task; served by the attachment route. */
@@ -538,6 +538,15 @@ export interface TurnActivity {
 }
 
 /**
+ * What a Thread does now, for its row in the list: `kind`, `tool` and `detail` as in `Phase`, `by` also `subagent` while
+ * only subagents call the model, and how far its todo list is.
+ */
+export interface Doing extends Pick<Phase, 'by' | 'tool' | 'detail'> {
+  kind?: 'model' | 'local';
+  todos?: TodoCounts;
+}
+
+/**
  * The snapshot's and the `model_calls` frame's counts across this service's Threads: those whose main agent has a
  * model call in flight (compaction included), the subagent calls in flight (in a turn or after it), the Background AI
  * calls in flight, and the Threads running a tool with no model call; live only. The lists name the Threads behind
@@ -689,6 +698,8 @@ export interface SessionDetail extends SessionSummary, Representation {
   background_tasks?: BackgroundTasks;
   turn_activity?: TurnActivity;
   plan_version?: number;
+  /** When the Thread's files last changed (the `files` event), or when the service started; absent from older services. */
+  files_at?: string;
   /** The provider's scratch plan file, once known. */
   plan_path?: string;
   schedules?: ScheduleSnapshot | null;

@@ -12,9 +12,9 @@ const ELSEWHERE = [/^mock\//, /^components\/composer\//, /^components\/Handoff\.
 const INSIDE = /[^\s.!?]["”')]?\s+Threads?\b/;
 
 /** Every text of a source file: strings, the parts of templates, and the text between tags; comments and code are none. */
-function texts(file: string): string[] {
+function texts(file: string, about: RegExp): string[] {
   const code = readFileSync(new URL(file, SRC), 'utf8');
-  if (!/\bThreads?\b/.test(code)) return [];
+  if (!about.test(code)) return [];
   const found: string[] = [];
   const visit = (node: unknown) => {
     if (Array.isArray(node)) return node.forEach(visit);
@@ -29,10 +29,23 @@ function texts(file: string): string[] {
   return found;
 }
 
+const FILES = readdirSync(SRC, { recursive: true })
+  .map((file) => String(file).replaceAll('\\', '/'))
+  .filter((file) => /\.tsx?$/.test(file));
+
+/** Places that the page had before: the menu Tools with its tabs, the strip over the message field, the list Active. */
+const GONE = /\bTools (?:→|>)|\bstatus strip\b|\bside panel\b|\bout of Active\b/;
+
+test('no text leads to a place that is gone', () => {
+  const wrong = FILES.flatMap((file) =>
+    texts(file, GONE).flatMap((text) => (GONE.test(text) ? `${file}: ${text.trim()}` : [])),
+  );
+  assert.deepEqual(wrong, []);
+});
+
 test('a thread has a small letter inside a sentence or a label: a capital stands only at its start', () => {
-  const wrong = readdirSync(SRC, { recursive: true })
-    .map((file) => String(file).replaceAll('\\', '/'))
-    .filter((file) => /\.tsx?$/.test(file) && !ELSEWHERE.some((area) => area.test(file)))
-    .flatMap((file) => texts(file).flatMap((text) => (INSIDE.test(text) ? `${file}: ${text.trim()}` : [])));
+  const wrong = FILES.filter((file) => !ELSEWHERE.some((area) => area.test(file))).flatMap((file) =>
+    texts(file, /\bThreads?\b/).flatMap((text) => (INSIDE.test(text) ? `${file}: ${text.trim()}` : [])),
+  );
   assert.deepEqual(wrong, []);
 });

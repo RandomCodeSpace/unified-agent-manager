@@ -335,11 +335,7 @@ func (m *Manager) configStats() []SessionStat {
 	// Every switch, so a new one is never forgotten here.
 	switches := st.All()
 	for _, key := range slices.Sorted(maps.Keys(switches)) {
-		name := key
-		if key == "secret_input" {
-			name = "hidden_input" // the tests prove with that word that no private text is in the file
-		}
-		out = append(out, SessionStat{"config." + name, onOff(switches[key])})
+		out = append(out, SessionStat{"config." + key, onOff(switches[key])})
 	}
 	m.cli.mu.Lock()
 	for _, name := range providers {

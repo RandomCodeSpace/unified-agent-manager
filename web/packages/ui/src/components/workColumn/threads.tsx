@@ -1,4 +1,4 @@
-import { CircleX } from 'lucide-react';
+import { Row } from '@nodaic/ui';
 import { memo, use } from 'react';
 import type { ChildThread, SubagentStatus } from '../../api';
 import { cn } from '../../lib/cn';
@@ -6,8 +6,8 @@ import { workCount, workCountText } from '../../lib/subagents';
 import { TaskList, useTaskActions } from '../taskActions';
 import { childRow, type ChildRow } from '../transcript/childThread';
 import { Button } from '../ui/button';
-import { GLYPH, Head, ROW, SECTION } from './parts';
-import { Elapsed, Runs } from './runs';
+import { Head, ROW, SECTION } from './parts';
+import { Elapsed, runMark, Runs } from './runs';
 
 function threadStatus(t: ChildRow): SubagentStatus {
   if (t.running) return 'running';
@@ -23,20 +23,25 @@ function ThreadRow({ t }: Readonly<{ t: ChildRow }>) {
   const actions = useTaskActions();
   return (
     <li className="relative">
-      <button type="button" className={ROW} onClick={() => actions.select(t.id)}>
-        {t.failed && <CircleX aria-hidden="true" className={cn(GLYPH, 'text-error')} />}
-        <span className="flex min-w-0 flex-1 flex-col">
-          <span className={cn('truncate', t.running ? 'text-ink' : 'text-body')}>{t.name}</span>{' '}
-          <span
-            className={cn('truncate text-meta', t.question ? 'pr-16 text-attention' : 'text-muted')}
-            title={t.question || undefined}
-          >
-            {t.question || t.state}
+      <Row
+        size="small"
+        className={ROW}
+        mark={runMark(threadStatus(t), !!t.question && 'Needs answer')}
+        detail={
+          <span className={cn(t.question && 'text-attention')} title={t.question || undefined}>
+            {t.question || t.state}{' '}
           </span>
-        </span>{' '}
-        <Elapsed start={t.started_at} end={t.ended_at} running={t.running} />
-        <span className="sr-only">{t.question && `, thread, ${t.state}`}. Open it</span>
-      </button>
+        }
+        end={
+          <>
+            <Elapsed start={t.started_at} end={t.ended_at} running={t.running} />
+            <span className="sr-only">{t.question && `, thread, ${t.state}`}. Open it</span>
+          </>
+        }
+        onClick={() => actions.select(t.id)}
+      >
+        {t.name}{' '}
+      </Row>
       {t.question && (
         <Button
           variant="subtle"
@@ -65,6 +70,7 @@ export const ThreadsSection = memo(function ThreadsSection({
       <Runs
         items={rows}
         status={threadStatus}
+        waits={(t) => !!t.question}
         row={(t) => <ThreadRow key={t.id} t={t} />}
         storageKey={`${sessionId}:threads`}
       />

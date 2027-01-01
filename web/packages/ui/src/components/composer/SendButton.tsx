@@ -1,12 +1,13 @@
+import { ButtonGroup, Menu } from '@nodaic/ui';
 import { ChevronDown } from 'lucide-react';
 import type { ReactNode } from 'react';
 import type { PromptMode } from '../../api';
 import { ASIDE_COMMAND } from '../AskAside';
-import { secretAction } from '../ComposerSecret';
 import { useMedia } from '../common';
 import { Button } from '../ui/button';
-import { PHONE } from '../ui/dialog';
-import { Menu, type ActionItem } from '../ui/menu';
+import { PHONE } from '../../lib/phone';
+import { secretAction, shapeOf } from '../../lib/requests';
+import { ActionItems, type ActionItem } from '../ui/actions';
 import { Tip } from '../ui/tooltip';
 import {
   AFTER_SETUP,
@@ -26,14 +27,12 @@ export interface HeldMessage {
   /** The command the text starts with, and whether it has arguments. */
   cmdName: string;
   cmdArgs: boolean;
-  /** `/btw` asks aside here. */
-  asideOK: boolean;
-  /** A past prompt is edited. */
-  editing: boolean;
+  /** What the button does while a past prompt is edited; '' without one. */
+  editing: string;
+  /** The text box answers the open request, and no option does. */
+  ownText: boolean;
   /** The options picked on the open question, or the plan's action. */
   staged: string[];
-  /** A question of the form was never opened: Enter opens it, and only the button sends. */
-  unopened: boolean;
 }
 
 /** What the buttons of the control row do. */
@@ -44,8 +43,6 @@ export interface SendHandlers {
   /** Any press of Send, also while it cannot send: a command list a close held back loads again. */
   onSendPress: () => void;
   onDecline: (how?: 'decline' | 'cancel') => void;
-  /** Answers a question of one choice with this choice at once. */
-  onChoice: (choice: string) => void;
 }
 
 interface SendProps {
@@ -59,7 +56,7 @@ interface SendProps {
 /** The send button's name: what Enter does now. */
 function describeSend({
   task: { newTask, answering, live },
-  message: { hasText, cmdName, cmdArgs, editing, staged },
+  message: { ownText, cmdName, cmdArgs, editing, staged },
   rules,
   busy,
 }: SendProps): string {
@@ -67,11 +64,12 @@ function describeSend({
     if (busy === 'answer') return 'Submitting…';
     const secret = secretOf(answering);
     if (secret) return secretAction(secret);
-    if (answering.kind === 'question') return 'Answer';
-    if (hasText) return 'Send plan feedback';
+    const { options, elicitation } = answering.interaction;
+    if (answering.kind === 'question') return options?.[0]?.label ?? (elicitation?.mode === 'url' ? 'Done' : 'Answer');
+    if (ownText) return 'Send feedback';
     return staged.includes('exit_only') ? 'Leave planning' : 'Approve plan';
   }
-  if (editing) return busy === 'send' ? 'Submitting…' : 'Rewind and send';
+  if (editing) return busy === 'send' ? 'Submitting…' : editing;
   if (busy === rules.enter) return 'Submitting…';
   // The ticked open issues, which Send starts a Thread from each.
   const issues = newTask?.issues;
@@ -88,7 +86,7 @@ const tokenReason = (tokens: string) => `${tokens} in the text: choose in the no
 
 /** The send button's tip: why it is blocked, or what Enter and Ctrl+Enter do. */
 function describeTip(
-  { task: { session, newTask, answering }, message: { cmdName, cmdArgs, unopened }, rules }: SendProps,
+  { task: { session, newTask, answering }, message: { cmdName, cmdArgs, editing }, rules }: SendProps,
   label: string,
 ): ReactNode {
   const secret = secretOf(answering);
@@ -108,7 +106,7 @@ function describeTip(
         {rules.primary === 'steer'
           ? 'Send now: the agent reads it before its next step (Enter)'
           : 'After this turn: sent when the current turn ends (Enter)'}
-        <span className="block text-on-primary/70">
+        <span className="block text-muted">
           {MODIFIED_KEY}: {CHOICE_LABEL[rules.other].toLowerCase()} · Shift+Enter adds a line
         </span>
       </>
@@ -117,9 +115,7 @@ function describeTip(
   return (
     <>
       {answering
-        ? unopened
-          ? 'Send every answer. Enter opens the next question first'
-          : 'Answer (Enter)'
+        ? 'Answer (Enter)'
         : cmdName === ASIDE_COMMAND
           ? cmdArgs
             ? 'Ask aside (Enter): never sent to the agent'
@@ -128,10 +124,10 @@ function describeTip(
             ? `Run /${cmdName} (Enter)`
             : rules.compactOffered
               ? 'Compact the conversation, then send (Enter)'
-              : newTask?.issues
+              : newTask?.issues || editing
                 ? `${label} (Enter)`
                 : 'Send (Enter)'}
-      <span className="block text-on-primary/70">Shift+Enter adds a line</span>
+      <span className="block text-muted">Shift+Enter adds a line</span>
     </>
   );
 }
@@ -173,6 +169,8 @@ function Submit({
   size,
   className,
   enterSends = true,
+  pressSays = false,
+  typedBefore = false,
   children,
   ...props
 }: Readonly<
@@ -181,8 +179,12 @@ function Submit({
     /** The request the button waits for. */
     loadingFor: string;
     size: 'md' | 'icon-md';
-    className: string;
+    className?: string;
     enterSends?: boolean;
+    /** A press while it cannot send goes on all the same: a form then says at each field what is missing. */
+    pressSays?: boolean;
+    /** The text was in the field before its form came, as in an edit. The form takes that for the draft of the one before, and refuses the first submit. */
+    typedBefore?: boolean;
     children: ReactNode;
   }
 >) {
@@ -191,8 +193,9 @@ function Submit({
   return (
     <Tip label={describeTip(props, label)}>
       <Button
-        type="submit"
+        type={typedBefore ? 'button' : 'submit'}
         size={size}
+        round={size === 'icon-md'}
         variant="primary"
         aria-label={why ? `${label}. ${why}` : label}
         aria-keyshortcuts={enterSends ? 'Enter' : undefined}
@@ -201,7 +204,8 @@ function Submit({
         aria-disabled={rules.sendOff || undefined}
         onClick={(e) => {
           handlers.onSendPress();
-          if (rules.sendOff) e.preventDefault();
+          if (rules.sendOff && !pressSays) e.preventDefault();
+          else if (typedBefore) handlers.onSend(rules.enter);
         }}
       >
         {children}
@@ -218,55 +222,63 @@ export function SendButton(props: Readonly<SendProps>) {
   const items = describeMenu(props);
   const Icon = rules.twoChoices ? CHOICE_ICON[rules.primary] : CHOICE_ICON.steer;
   return (
-    <span className="flex shrink-0 items-center">
+    <ButtonGroup label="Send" className="shrink-0">
       <Submit
         {...props}
         label={label}
         loadingFor={rules.twoChoices ? rules.primary : rules.enter}
         size={issues ? 'md' : 'icon-md'}
-        className={items ? 'rounded-l-full rounded-r-none' : 'rounded-full'}
       >
         {issues ? label : <Icon aria-hidden="true" strokeWidth={2.25} />}
       </Submit>
       {items && (
-        <Menu.Root modal={false}>
-          <Tip label="More send options">
-            <Menu.Trigger
-              render={
-                <Button
-                  size="icon-md"
-                  variant="primary"
-                  aria-label="More send options"
-                  className="w-6 rounded-l-none rounded-r-full border-l border-current/25 pointer-coarse:w-11"
-                  loading={busy === rules.other}
-                />
-              }
-            >
-              <ChevronDown aria-hidden="true" strokeWidth={2.25} />
-            </Menu.Trigger>
-          </Tip>
-          <Menu.Content side="top" align="end">
-            <Menu.Actions items={items} />
-          </Menu.Content>
-        </Menu.Root>
+        <Menu
+          side="top"
+          align="end"
+          trigger={
+            <Tip label="More send options">
+              <Button
+                size="icon-md"
+                variant="primary"
+                round={!issues}
+                aria-label="More send options"
+                className="w-6 pointer-coarse:w-11"
+                loading={busy === rules.other}
+              >
+                <ChevronDown aria-hidden="true" strokeWidth={2.25} />
+              </Button>
+            </Tip>
+          }
+        >
+          <ActionItems items={items} />
+        </Menu>
       )}
-    </span>
+    </ButtonGroup>
   );
 }
 
-/** The answer's own Send: its name in words, so Answer never reads as another Send. */
+/** The Send of an answer and of an edit: its name in words, so that neither reads as another Send. */
 export function AnswerButton(props: Readonly<SendProps>) {
   const phone = useMedia(PHONE);
   const label = describeSend(props);
-  // Enter is its key once no question is unopened.
-  const enterSends = !props.message.unopened && secretOf(props.task.answering)?.input !== 'confirm';
+  const { answering } = props.task;
+  // A yes to a program, and a link that was opened, have no field to press Enter in.
+  const enterSends = secretOf(answering)?.input !== 'confirm' && answering?.interaction.elicitation?.mode !== 'url';
   return (
-    <Submit {...props} label={label} loadingFor="answer" size="md" className="px-3" enterSends={enterSends}>
+    <Submit
+      {...props}
+      label={label}
+      loadingFor={answering ? 'answer' : 'send'}
+      size="md"
+      enterSends={enterSends}
+      pressSays={!!answering && shapeOf(answering.interaction) === 'fields'}
+      typedBefore={!answering}
+    >
       <span>{label}</span>
       {!phone && enterSends && (
-        <kbd aria-hidden="true" className="font-sans text-caption opacity-70">
+        <span aria-hidden="true" className="text-caption">
           ↵
-        </kbd>
+        </span>
       )}
     </Submit>
   );
@@ -279,9 +291,10 @@ export function NoSendButton() {
       <Button
         size="icon-md"
         variant="primary"
+        round
         aria-disabled="true"
         aria-label="Send. Subagents take no messages"
-        className="shrink-0 rounded-full aria-disabled:opacity-30"
+        className="shrink-0"
       >
         <CHOICE_ICON.steer aria-hidden="true" strokeWidth={2.25} />
       </Button>

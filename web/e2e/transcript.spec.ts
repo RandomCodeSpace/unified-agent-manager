@@ -1,6 +1,5 @@
 import { conversation, expect, startThread, test, threadState } from './harness';
-
-const line = (n: number) => `stream line ${String(n).padStart(3, '0')}`;
+import { line, readThrough } from './transcript-helpers';
 
 test('a reply whose stream breaks off is shown once, whole, when the CLI retries it, live and after a reload', async ({
   page,
@@ -61,11 +60,13 @@ test('a streaming reply stays pinned to the bottom, and a reload shows the conve
   await expect.poll(() => gap(150)).toBeLessThan(32);
   await expect(conv.getByText(line(150), { exact: true })).toBeInViewport();
   await expect(conv.getByText(line(1), { exact: true })).not.toBeInViewport();
-  await expect(page.getByRole('button', { name: /Jump to bottom/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /newest message/ })).toHaveCount(0);
 
   await page.reload();
   await expect(threadState(page, 'Finished')).toBeVisible();
   await expect(conv.getByText(line(150), { exact: true })).toBeInViewport();
-  for (const n of [1, 75, 150]) await expect(conv.getByText(line(n), { exact: true })).toHaveCount(1);
-  await expect(conv.getByText('stream please', { exact: true })).toHaveCount(1);
+  expect(await readThrough(page, /stream please|stream line \d{3}/)).toEqual([
+    'stream please',
+    ...Array.from({ length: 150 }, (_, i) => line(i + 1)),
+  ]);
 });

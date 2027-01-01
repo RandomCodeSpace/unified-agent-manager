@@ -1,12 +1,11 @@
 // A thread on screen. Each subject of it has its own file in task/ and workColumn/; here they are put together, in the
 // order in which their effects must run.
 
-import { Suspense, memo, useCallback, useRef, useState, type ReactNode } from 'react';
+import { memo, useCallback, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   LIVE,
   type Badge,
   type Interaction,
-  type Item,
   type Project,
   type PromptMode,
   type SessionDetail,
@@ -14,30 +13,33 @@ import {
 } from '../api';
 import { sameFacts } from '../lib/sameProps';
 import { turnBusy } from '../lib/turnState';
-import type { AgentTranscript, HistoryRequest } from '../state';
-import { Composer, type Fill } from './Composer';
+import type { Fault } from '../lib/undrawn';
+import type { HistoryRequest } from '../state';
+import { Composer } from './Composer';
 import { useWorkColumnOpen } from './WorkColumn';
+import { Contained } from './VisualBoundary';
 import { useApp } from './common';
-import { SinceLine, useSinceYouLeft } from './task/SinceLine';
+import { SinceLine } from './task/SinceLine';
 import { TaskConversation } from './task/TaskConversation';
 import { TaskDock } from './task/TaskDock';
 import { TaskHeader } from './task/TaskHeader';
 import { TaskLinks } from './task/TaskLinks';
-import { TaskSidePanels, useTaskSidePanels } from './task/TaskSidePanels';
+import { OpenImage, ThreadPanel } from './task/ThreadPanel';
+import { ThreadFrame } from './task/ThreadFrame';
 import { useAnswering } from './task/useAnswering';
-import { useBranchAndRewind } from './task/useBranchAndRewind';
-import { useEditResend } from './task/useEditResend';
+import { useFillIn } from './task/useFillIn';
 import { useGitLabItems } from './task/useGitLabItems';
-import { useKeepPlace } from './task/useKeepPlace';
-import { useRequestCards } from './task/useRequestCards';
+import { useMessagePlace } from './task/useMessagePlace';
+import { useOwnQuestion } from './task/useOwnQuestion';
 import { useStopCause } from './task/useStopCause';
-import { useSubagentPlace } from './task/useSubagentPlace';
 import { useTaskHistory } from './task/useTaskHistory';
 import { useTaskStatus } from './task/useTaskStatus';
+import { useThreadPanel } from './task/useThreadPanel';
 import { useTurnOver } from './task/useTurnOver';
 import { useTaskActions } from './taskActions';
-import { PanelWidth, TaskColumns } from './ui/side-panel';
+import { useLiveDock } from './transcript/liveLine';
 import { TaskWork } from './workColumn/TaskWork';
+import { OpenPage } from './workColumn/OpenPage';
 import { useEvidence } from './workColumn/useEvidence';
 import { useWorkColumn } from './workColumn/useWorkColumn';
 import { useWorkContent } from './workColumn/useWorkContent';
@@ -48,30 +50,17 @@ const SubagentBar = lazyAgain(() => import('./SubagentView').then((m) => ({ defa
 interface Props {
   session: SessionDetail;
   project: Project | undefined;
-  agents: Record<string, AgentTranscript>;
-  /** Each subagent's latest step from live frames, for its row's summary before its transcript is open. */
-  agentSteps: Record<string, Item>;
   snapshotSeq: number;
   historyGeneration: number;
   active: boolean;
   /** The event stream is up (the status line and transcript tell a turn the service cut off from one they lost track of). */
   connected: boolean;
   historyRequest: HistoryRequest | null;
-  historyItemSeq: Record<string, number>;
-  /** The newest frame that changed the transcript's items (State.itemSeq): a page read ahead is used only if read after it. */
-  itemSeq: number;
   onHistoryReset: (id: string) => void;
-  expanded: boolean;
-  onExpand?: (expanded: boolean) => void;
-  /** Changes covers the page, or not; as it opens (no value) the window decides. */
-  onCover: (cover?: boolean) => void;
-  /** Side panels (Changes, Files) sit beside the column (wide) rather than over it. */
+  /** The panel sits beside the conversation (wide) rather than over it. */
   sidePanelInline: boolean;
   /** A request from outside (the unsaved-work confirmation) to open this Thread's Changes, with when it was made. */
   changesRequest?: { id: string; at: number } | null;
-  /** The terminal docked under the app (App.tsx): whether it is open, and the toggle that opens it in a Project's folder or closes it. */
-  terminalOpen: boolean;
-  onTerminal: (projectId: string) => void;
   onSessionUpdate: (s: SessionSummary) => void;
   onInteractionUpdate: (sessionId: string, i: Interaction) => void;
   /** Leading header control (the drawer button on narrow screens). */
@@ -79,8 +68,6 @@ interface Props {
   /** The Thread that started this one (`spawned_by`), with its Project's badge; undefined when that Thread is gone. */
   spawnerName?: string;
   spawnerBadge?: Badge;
-  /** When the owner last had the Task on screen, before this visit; "Since you left" counts from it. */
-  since?: string;
   /** The name of the Task whose last message this one runs again (`rerun_of`); empty when that Task is gone or unnamed. */
   rerunOf?: string;
   /** Whether the Thread this one branched from (`fork_of`) still exists. */
@@ -88,161 +75,163 @@ interface Props {
   /** The subagent shown in the Conversation pane in the Thread's place (`#task=…&agent=…`), and the way to show one or (null) go back. */
   subagent?: string | null;
   onSubagent: (agentId: string | null) => void;
-  /** Outgoing frozen snapshot being held inert while another Thread loads: skip re-rendering it before unmount. */
-  leaving?: boolean;
 }
 
 /** The conversation pane: a 44px header, the transcript scrolling across the pane, the composer pinned below. */
-export const Task = memo(
-  function Task({
+export const Task = memo(function Task({
+  session,
+  project,
+  snapshotSeq,
+  historyGeneration,
+  active,
+  connected,
+  historyRequest,
+  onHistoryReset,
+  sidePanelInline,
+  changesRequest,
+  onSessionUpdate,
+  onInteractionUpdate,
+  leading,
+  spawnerName,
+  spawnerBadge,
+  rerunOf,
+  forkSourceLive,
+  subagent,
+  onSubagent,
+}: Readonly<Props>) {
+  const { dispatch, settings } = useApp();
+  const { startRename } = useTaskActions();
+  const question = useOwnQuestion(session);
+
+  const live = LIVE.includes(session.state);
+  const working = turnBusy(session.state);
+  const liveItems = session.recent_items ?? session.items;
+  // Without git there is nothing for Changes or Files to show: a warning stands in their place (DESIGN.md D3).
+  const noGit = project?.no_git;
+  const turnOver = useTurnOver(session, working, liveItems);
+  // "Since you left" is about the visit before what the owner does now.
+  const clearSince = useCallback(() => dispatch({ type: 'since_read' }), [dispatch]);
+
+  const scroller = useRef<HTMLElement>(null);
+  const control = useThreadPanel({
     session,
     project,
-    agents,
-    agentSteps,
+    live,
+    active,
+    inline: sidePanelInline,
+    changesRequest,
+    scrollerRef: scroller,
+  });
+  const liveDock = useLiveDock();
+  const [fault, setFault] = useState<Fault | null>(null);
+  const history = useTaskHistory({
+    session,
+    working,
+    active,
     snapshotSeq,
     historyGeneration,
-    active,
-    connected,
     historyRequest,
-    historyItemSeq,
-    itemSeq,
+    dispatch,
     onHistoryReset,
-    expanded,
-    onExpand,
-    onCover,
-    sidePanelInline,
-    changesRequest,
-    terminalOpen,
-    onTerminal,
-    onSessionUpdate,
+    onClearSince: clearSince,
+  });
+  // A prompt sent or queued from the composer brings the latest into view; a steer leaves the reader where they are.
+  const { scrollToBottom } = history;
+  const onSent = useCallback(
+    (mode: PromptMode) => {
+      clearSince();
+      if (mode !== 'steer') scrollToBottom();
+    },
+    [scrollToBottom, clearSince],
+  );
+  const { gitlabState, gitlabItems } = useGitLabItems(session, working);
+  const renameInHeader = useCallback(() => startRename(session.id, 'header'), [startRename, session.id]);
+  const { fill, explain } = useFillIn();
+  const { leave, expanded } = control;
+  const addToMessage = useCallback(
+    (text: string) => {
+      explain(text, 'text');
+      // Over the page, the message is under the panel.
+      if (!sidePanelInline) leave();
+    },
+    [explain, sidePanelInline, leave],
+  );
+  const { requests, replied, workOn } = useAnswering({
+    session,
+    autopilotOffered: !!settings.autopilot,
+    clearSince,
     onInteractionUpdate,
-    leading,
-    spawnerName,
-    spawnerBadge,
-    since,
-    rerunOf,
-    forkSourceLive,
-    subagent,
-    onSubagent,
-  }: Readonly<Props>) {
-    const { dispatch, settings } = useApp();
-    const { startRename } = useTaskActions();
-    const branching = useBranchAndRewind();
-    const editResend = useEditResend(session);
-    const { editing } = editResend;
+  });
+  // A subagent in the Conversation pane (DESIGN.md subagent view): the Thread's conversation stays beneath, where it was.
+  const viewed = subagent ? session.subagents.find((s) => s.id === subagent) : undefined;
+  // Its composer is locked meanwhile: what is picked and typed for a request waits there.
+  const shownRequests = useMemo(() => (viewed ? { ...requests, open: null } : requests), [viewed, requests]);
+  const stopCause = useStopCause(session, liveItems, settings.custom_models);
+  const { changes } = control;
+  const { historyLoading, state, compacting, turnEvidence, failures, line } = useTaskStatus({
+    session,
+    live,
+    working,
+    liveItems,
+    connected,
+    changes,
+  });
 
-    const live = LIVE.includes(session.state);
-    const working = turnBusy(session.state);
-    const liveItems = session.recent_items ?? session.items;
-    // Without git there is nothing for Changes or Files to show: a warning stands in their place (DESIGN.md D3).
-    const noGit = project?.no_git;
-    const turnOver = useTurnOver(session, working, liveItems);
-    const sinceLeft = useSinceYouLeft(session, since);
-    const { setSinceMark } = sinceLeft;
+  const columnOpen = useWorkColumnOpen();
+  const work = useWorkContent({ session, live, changes, noGit, turnEvidence, gitlabState });
+  const { evidence, workActions } = useEvidence(turnEvidence, liveItems, control);
+  const column = useWorkColumn(columnOpen, work.any, sidePanelInline, control);
+  // The count line is away while the composer has a question of the owner's or shows a plan.
+  const countsHidden = !!question.own || requests.open?.kind === 'plan';
+  const oneLine = expanded && sidePanelInline && !viewed;
+  const { foot, draw } = useMessagePlace(oneLine);
+  const backToThread = useCallback(() => onSubagent(null), [onSubagent]);
 
-    const scroller = useRef<HTMLElement>(null);
-    const panels = useTaskSidePanels({
-      session,
-      live,
-      liveItems,
-      active,
-      expanded,
-      onCover,
-      sidePanelInline,
-      changesRequest,
-      scrollerRef: scroller,
-    });
-    const history = useTaskHistory({
-      session,
-      compactWindow: session.representation === 'compact-v1',
-      working,
-      active,
-      snapshotSeq,
-      historyGeneration,
-      historyRequest,
-      itemSeq,
-      dispatch,
-      onHistoryReset,
-      scrollerRef: scroller,
-      onClearSince: () => setSinceMark(undefined),
-    });
-    // A prompt sent or queued from the composer brings the latest into view; a steer leaves the reader where they are.
-    const { scrollToBottom } = history;
-    const onSent = useCallback(
-      (mode: PromptMode) => {
-        setSinceMark(undefined);
-        if (mode !== 'steer') scrollToBottom();
-      },
-      [scrollToBottom, setSinceMark],
-    );
-    const { gitlabState, gitlabItems } = useGitLabItems(session, working);
-    const renameInHeader = useCallback(() => startRename(session.id, 'header'), [startRename, session.id]);
-    // "Tell the agent why" after a Deny puts the start of a reply in the composer; `n` tells one press from the next.
-    const [fill, setFill] = useState<Fill | undefined>();
-    const explain = useCallback(
-      (text: string, how?: Fill['how']) => setFill((f) => ({ text, how, n: (f?.n ?? 0) + 1 })),
-      [],
-    );
-    const { question, answering, replied, workOn, onCardDecided } = useAnswering({
-      session,
-      autopilotOffered: !!settings.autopilot,
-      setSinceMark,
-      onInteractionUpdate,
-    });
-    // A subagent in the Conversation pane (DESIGN.md subagent view): the Thread's conversation stays beneath, where it was.
-    const viewed = subagent ? session.subagents.find((s) => s.id === subagent) : undefined;
-    const requests = useRequestCards(session, answering?.interaction.id);
-    const stopCause = useStopCause(session, liveItems, history.visibleItems, settings.custom_models);
-    const { changes } = panels;
-    const { historyLoading, state, compacting, turnEvidence, failures, line } = useTaskStatus({
-      session,
-      live,
-      working,
-      liveItems,
-      connected,
-      changes,
-    });
-
-    const columnOpen = useWorkColumnOpen();
-    const work = useWorkContent({ session, live, changes, noGit, turnEvidence, gitlabState });
-    const { evidence, workActions } = useEvidence(turnEvidence, liveItems, panels, !!work.counts.changes);
-    const column = useWorkColumn(columnOpen, work.any, sidePanelInline, panels);
-    // What opens a published page besides the actions menu: the work column, also closed, or the count
-    // line's Links, which is away while the composer edits or shows a plan.
-    const countsHidden = !!editing || answering?.kind === 'plan';
-    const linksReached = (sidePanelInline && work.any) || (!!work.counts.links && !countsHidden);
-    useKeepPlace(scroller);
-    const backToThread = useSubagentPlace(viewed, onSubagent, scroller);
-
-    return (
-      <TaskLinks
-        session={session}
-        agents={agents}
-        agentSteps={agentSteps}
-        snapshotSeq={snapshotSeq}
-        historyGeneration={historyGeneration}
-        active={active}
-        scroller={scroller}
-        gitlabItems={gitlabItems}
-        history={history}
-        panels={panels}
+  return (
+    <TaskLinks
+      session={session}
+      snapshotSeq={snapshotSeq}
+      historyGeneration={historyGeneration}
+      active={active}
+      scroller={scroller}
+      gitlabItems={gitlabItems}
+      history={history}
+      control={control}
+      column={column}
+      shown={sidePanelInline ? viewed?.id : undefined}
+      onSubagent={onSubagent}
+    >
+      <ThreadFrame
+        inline={sidePanelInline}
+        control={control}
         column={column}
-        todos={work.todos}
-        onSubagent={onSubagent}
+        field={foot}
+        work={work.tab}
+        sections={<TaskWork session={session} noGit={noGit} content={work} actions={workActions} control={control} />}
+        page={<OpenPage column={column} session={session} todos={work.todos} />}
+        tabs={
+          <ThreadPanel
+            session={session}
+            project={project}
+            active={active}
+            inline={sidePanelInline}
+            evidence={evidence}
+            control={control}
+            onAdd={addToMessage}
+          />
+        }
       >
-        <TaskColumns inline={sidePanelInline}>
-          <div className="task-chat flex min-w-0 flex-1 flex-col" inert={expanded && sidePanelInline}>
-            {viewed ? (
-              <Suspense fallback={null}>
-                <SubagentBar
-                  session={session}
-                  subagent={viewed}
-                  badge={project?.badge}
-                  leading={leading}
-                  onBack={backToThread}
-                />
-              </Suspense>
-            ) : (
+        <div className="task-chat flex min-w-0 flex-1 flex-col">
+          {viewed ? (
+            <SubagentBar
+              session={session}
+              subagent={viewed}
+              badge={project?.badge}
+              leading={leading}
+              onBack={backToThread}
+            />
+          ) : (
+            <Contained what="The head of this thread" of={session.id}>
               <TaskHeader
                 spawnerName={spawnerName}
                 spawnerBadge={spawnerBadge}
@@ -253,106 +242,89 @@ export const Task = memo(
                 changes={changes}
                 failures={failures}
                 failureCause={stopCause.why?.cause}
-                onOpenChanges={panels.openChanges}
-                onRefreshChanges={panels.refreshChanges}
-                artifactsOpen={panels.artifactsOpen}
-                onToggleArtifacts={panels.toggleArtifacts}
-                terminal={settings.terminal}
-                terminalOpen={terminalOpen}
-                onTerminal={onTerminal}
-                linksShown={linksReached}
+                onOpenChanges={control.openChanges}
+                onRefreshChanges={control.refreshChanges}
+                onOpenFiles={control.openFiles}
+                terminalOpen={control.panel.front === 'terminal'}
+                terminalRuns={control.commandRuns}
+                onTerminal={control.toggleTerminal}
                 evidence={!!work.links.checks}
                 column={column.columnButton}
               />
-            )}
-            {!historyLoading && !viewed && <SinceLine left={sinceLeft} onJump={(ids) => void history.jumpTo(ids)} />}
-            <TaskConversation
-              session={session}
-              viewed={viewed}
-              scrollerRef={scroller}
-              history={history}
-              historyLoading={historyLoading}
-              historyRequest={historyRequest}
-              historyGeneration={historyGeneration}
-              historyItemSeq={historyItemSeq}
-              snapshotSeq={snapshotSeq}
-              liveItems={liveItems}
-              rerunOf={rerunOf}
-              forkSourceLive={forkSourceLive}
-              active={active}
-              connected={connected}
-              live={live}
-              working={working}
-              turnOver={turnOver}
-              compacting={compacting}
-              noGit={noGit}
-              answering={!!answering}
-              panels={panels}
-              branching={branching}
-              editResend={editResend}
-              requests={requests}
-              stopCause={stopCause}
-              onSessionUpdate={onSessionUpdate}
-              onInteractionUpdate={onCardDecided}
-              onExplain={explain}
-              secretAsked={!!question?.secret}
-            />
-            <TaskDock
-              session={session}
-              viewed={viewed}
-              line={line}
-              counts={work.counts}
-              showCounts={!column.columnShown}
-              countsHidden={countsHidden}
-              onOpenSection={column.openSection}
-              history={history}
-              scroller={scroller}
-              carded={requests.carded}
-              replied={replied}
-              onWork={workOn}
-              onThread={backToThread}
-            >
-              <Composer
-                key={session.id}
+            </Contained>
+          )}
+          {!historyLoading && !viewed && <SinceLine session={session} onJump={history.jumpTo} />}
+          <TaskConversation
+            session={session}
+            viewed={viewed}
+            scrollerRef={scroller}
+            history={history}
+            historyLoading={historyLoading}
+            historyGeneration={historyGeneration}
+            snapshotSeq={snapshotSeq}
+            liveItems={liveItems}
+            rerunOf={rerunOf}
+            forkSourceLive={forkSourceLive}
+            active={active}
+            connected={connected}
+            live={live}
+            working={working}
+            turnOver={turnOver}
+            compacting={compacting}
+            noGit={noGit}
+            answering={!!requests.open}
+            control={control}
+            question={question}
+            stopCause={stopCause}
+            onExplain={explain}
+            secretAsked={!!requests.open?.interaction.secret}
+            liveDock={liveDock}
+            onFault={setFault}
+            dock={
+              <TaskDock
                 session={session}
-                onRename={renameInHeader}
-                onSessionUpdate={onSessionUpdate}
-                answering={viewed ? null : answering}
-                onCommandOutput={panels.showOutput}
-                editing={editing?.sessionId === session.id && !viewed ? editing : null}
-                subagent={viewed}
+                viewed={viewed}
+                line={line}
+                counts={work.counts}
+                showCounts={!column.columnShown}
+                countsHidden={countsHidden}
+                onOpenSection={column.openSection}
+                history={history}
+                scroller={scroller}
+                replied={replied}
+                onWork={workOn}
                 onThread={backToThread}
-                project={project}
-                onSent={onSent}
-                fill={fill}
-                spec={work.spec}
-                waiting={!active}
-              />
-            </TaskDock>
-          </div>
-          <PanelWidth open={panels.panels.tabs.length > 0}>
-            <TaskWork
-              session={session}
-              noGit={noGit}
-              content={work}
-              actions={workActions}
-              column={column}
-              panels={panels}
-            />
-            <TaskSidePanels
-              session={session}
-              active={active}
-              expanded={expanded}
-              onExpand={onExpand}
-              sidePanelInline={sidePanelInline}
-              evidence={evidence}
-              panels={panels}
-              work={work.tab}
-            />
-          </PanelWidth>
-        </TaskColumns>
-      </TaskLinks>
-    );
-  },
-  (prev, next) => (!!next.leaving && prev.session === next.session) || sameFacts(prev, next),
-);
+                liveDock={liveDock}
+                fault={fault}
+              >
+                {draw(
+                  <Composer
+                    key={session.id}
+                    session={session}
+                    onRename={renameInHeader}
+                    onSessionUpdate={onSessionUpdate}
+                    requests={shownRequests}
+                    onCommandOutput={control.showPrinted}
+                    own={viewed ? null : question.own}
+                    subagent={viewed}
+                    onThread={backToThread}
+                    project={project}
+                    onSent={onSent}
+                    fill={fill}
+                    spec={work.spec}
+                    waiting={!active}
+                    liveDock={liveDock}
+                    counts={!column.columnShown && !countsHidden && !oneLine ? work.counts : undefined}
+                    onOpenSection={column.openSection}
+                    oneLine={oneLine}
+                  />,
+                )}
+              </TaskDock>
+            }
+          />
+        </div>
+        <OpenImage session={session} control={control} />
+      </ThreadFrame>
+    </TaskLinks>
+  );
+}, sameFacts);

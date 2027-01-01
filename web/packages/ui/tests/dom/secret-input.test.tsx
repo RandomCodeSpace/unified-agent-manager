@@ -1,6 +1,6 @@
 // A command that waits for a password or a token is answered on the composer in a field of its own. The value goes
 // to the answer route only: never into the message box, the tab's or the browser's storage, or the transcript.
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { createEvent, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, onTestFinished, test } from 'vitest';
 import type { Interaction, ToolCall } from '../../src/api';
 import { questionOf } from '../../src/lib/transcript';
@@ -21,12 +21,12 @@ const stored = () => JSON.stringify([{ ...localStorage }, { ...sessionStorage }]
 describe('a command that waits for a secret', () => {
   test('shows the exact command, masks the value, and sends it to the command only', async () => {
     const { user, mock, box, send } = await openSecret('token');
-    expect(box.getByText('npm publish --access public')).toBeTruthy();
+    expect(box.getByRole('group', { name: 'Command' }).textContent).toBe('npm publish --access public');
     expect(box.getByText('The agent asks')).toBeTruthy();
     expect(composer()).toBeNull(); // no message box for the value to end up in
     expect(send.getAttribute('aria-disabled')).toBe('true');
 
-    const input = box.getByLabelText<HTMLInputElement>('NPM_TOKEN');
+    const input = box.getByLabelText<HTMLInputElement>('NPM_TOKEN', { selector: 'input' });
     expect(input.type).toBe('password');
     await user.type(input, VALUE);
     expect(send.getAttribute('aria-disabled')).toBeNull();
@@ -68,7 +68,8 @@ describe('a command that waits for a secret', () => {
   test('a host key check is a yes or a decline, with nothing to type', async () => {
     const { user, mock, box, send } = await openSecret('host');
     expect(box.queryByRole('textbox')).toBeNull();
-    expect(box.getByText(/ED25519 key fingerprint/)).toBeTruthy();
+    expect(box.getByText('ED25519 key')).toBeTruthy();
+    expect(box.getByText('Trust this server?', { ignore: '[data-request] *' })).toBeTruthy();
     await user.click(send);
     await waitFor(() => expect(mock.received).toHaveLength(1));
     expect(mock.received[0].body).toEqual({ answers: [['yes']] });
@@ -86,7 +87,7 @@ describe('a command that waits for a secret', () => {
       secret: { program: 'ssh', command: 'ssh build.example.org', input: 'confirm' },
     };
     mock.broadcast('interaction', { session_id: 't-secret', interaction: second });
-    await user.type(box.getByLabelText('NPM_TOKEN'), VALUE);
+    await user.type(box.getByLabelText('NPM_TOKEN', { selector: 'input' }), VALUE);
     expect(screen.queryByText('Are you sure you want to continue connecting?')).toBeNull();
     // The first one ends elsewhere while the owner is about to press Enter.
     mock.broadcast('interaction', {
@@ -102,10 +103,18 @@ describe('a command that waits for a secret', () => {
 
   test('Decline gives no value', async () => {
     const { user, mock, box } = await openSecret('token');
-    await user.type(box.getByLabelText('NPM_TOKEN'), VALUE);
+    await user.type(box.getByLabelText('NPM_TOKEN', { selector: 'input' }), VALUE);
     await user.click(box.getByRole('button', { name: 'Decline' }));
     await waitFor(() => expect(mock.received).toHaveLength(1));
     expect(mock.received[0].body).toEqual({ reject: true });
+  });
+
+  test('takes no file, and a file that is dropped on it does not open in place of UAM', async () => {
+    const { box, send } = await openSecret('token');
+    expect(box.queryByRole('button', { name: /^Attach/ })).toBeNull();
+    const over = createEvent.dragOver(send, { dataTransfer: { types: ['Files'], dropEffect: 'copy' } });
+    fireEvent(send, over);
+    expect(over.defaultPrevented).toBe(true);
   });
 
   test('a draft written before the request comes back after it', async () => {
@@ -122,7 +131,11 @@ describe('a command that waits for a secret', () => {
       secret,
     };
     mock.broadcast('interaction', { session_id: 't1', interaction: asked });
-    await screen.findByLabelText('NPM_TOKEN');
+    // The words stay until the owner goes to the request.
+    const go = await screen.findByRole('button', { name: 'Answer it' });
+    expect(composer().value).toBe('my own words');
+    await user.click(go);
+    await screen.findByLabelText('NPM_TOKEN', { selector: 'input' });
     expect(screen.getByText('Draft kept: my own words')).toBeTruthy();
     mock.broadcast('interaction', { session_id: 't1', interaction: { ...asked, state: 'expired' } });
     await waitFor(() => expect(composer()?.value).toBe('my own words'));

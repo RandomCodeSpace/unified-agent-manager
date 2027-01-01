@@ -1,5 +1,5 @@
-import { ArrowUp, ListEnd, ShieldAlert, ShieldCheck, ShieldHalf, ShieldOff } from 'lucide-react';
-import { type DragEvent, type ReactNode } from 'react';
+import { ArrowUp, ListEnd } from 'lucide-react';
+import { type ReactNode, type Ref } from 'react';
 import { useApi } from '../../ApiContext';
 import {
   describeError,
@@ -23,34 +23,34 @@ import {
   type ThreadPlace,
 } from '../../api';
 import { type Kind } from '../../lib/attachments';
+import type { copyDraft } from '../../lib/drafts';
+import type { OwnQuestion } from '../../lib/ownQuestion';
 import { isConstitution, splitSpecKit } from '../../lib/specKit';
 import { peerText } from '../../lib/transcript';
+import { sameData } from '../../lib/sameProps';
+import type { WorkCounts, WorkSection } from '../StatusLine';
+import type { LiveDock } from '../transcript/liveLine';
 import { sameOutsideTranscript } from '../../state/same';
 import { type Pending } from '../Attachments';
-import { type CommandOutput } from '../CommandOutput';
-import { type Editing } from '../EditResend';
+import { type CommandOutput } from '../../lib/commandOutput';
+import { sizeLabel } from '../../lib/models';
 
 /** Why the send button and the execution mode wait while the Thread starts. */
 export const WAIT_START = 'Wait for this thread to start.';
 export const AFTER_SETUP = 'Sent after the setup (Enter)';
-/** On a phone the composer's pickers span the viewport (less the 8px collision gutters): a menu wider than the room beside its trigger would otherwise be shoved sideways and hang off it. */
-export const PHONE_PICKER = 'max-sm:w-[calc(100vw-16px)] max-sm:max-w-none';
 
 /** How freely the agent acts, from permissions and execution together (DESIGN.md Permissions and execution): safest to riskiest. */
 export const RISKS = [
-  { Icon: ShieldCheck, tone: 'text-success', text: 'Safest: asks before risky actions and waits for each message.' },
+  { tone: 'text-success', text: 'Safest: asks before risky actions and waits for each message.' },
   {
-    Icon: ShieldHalf,
     tone: 'text-warning',
     text: 'Keeps working between turns by itself, but still asks before risky actions.',
   },
   {
-    Icon: ShieldOff,
     tone: 'text-attention',
     text: 'High risk. UAM approves eligible permission requests automatically.',
   },
   {
-    Icon: ShieldAlert,
     tone: 'text-error',
     text: 'High risk. The agent automatically approves eligible requests and continues across turns.',
   },
@@ -59,12 +59,10 @@ export const RISKS = [
 /** Assisted sits between Safe and Yolo: a reviewer model decides, so it is never shown as safest. */
 export const ASSISTED_RISKS = [
   {
-    Icon: ShieldHalf,
     tone: 'text-warning',
     text: 'A reviewer model allows the permission requests it approves; the rest ask you. Waits for each message.',
   },
   {
-    Icon: ShieldHalf,
     tone: 'text-warning',
     text: 'Keeps working between turns by itself; a reviewer model allows the permission requests it approves.',
   },
@@ -78,23 +76,16 @@ export const PERMISSION_LABEL: Record<PermissionMode, string> = {
 
 /** A failed change left the mode unread: it is never shown as the old one. */
 export const UNKNOWN_RISK = {
-  Icon: ShieldAlert,
   tone: 'text-warning',
   text: 'The permission mode could not be confirmed. Nothing is allowed automatically until you choose a mode again.',
 } as const;
 
 /** What each permission lets through, wherever a mode is chosen; the guide says the rest (docs/guide/approvals-and-safety.md). */
 export const MODE_TEXT = {
-  safe: 'Asks before risky actions',
-  assisted: 'A small model approves; the rest ask you',
-  yolo: 'Approves by itself, within spending limits; in threads you start, the agent can also work in other projects and start threads',
+  safe: 'Safe asks before risky actions.',
+  assisted: 'With Assisted a small model approves, and the rest ask you.',
+  yolo: 'Allow all approves by itself, within spending limits. In threads you start, the agent can also work in other projects and start threads.',
 } as const;
-
-export function sizeLabel(id: string): string {
-  if (id === 'long_context') return 'Long context';
-  if (id === 'default') return 'Default';
-  return id;
-}
 
 /** A context size in a sentence: "Long context" as it is, "Default context" and a raw id with "context" after it. */
 export function sizeWords(id: string): string {
@@ -129,7 +120,6 @@ export const queuedLabel = (q: QueuedPrompt): string =>
   [...(q.attachments ?? []).map((a) => a.name), ...(q.files ?? [])].join(', ');
 
 export const MAX_FILE_REFS = 20;
-export const LIST_ID = 'composer-picker';
 /** The composer's form: Try again on the new thread page sends it. */
 export const COMPOSER_FORM = 'composer-form';
 export const LIMITS_TEXT =
@@ -163,20 +153,9 @@ export const storedUpload = (
   ...(a.kind === 'image' ? { preview: api.attachmentUrl(sessionId, a.id) } : {}),
 });
 
-export interface Choice {
-  value: string;
-  label: ReactNode;
-  description?: ReactNode;
-  disabled?: boolean;
-  /** Choices with a group are listed after the others under its label, e.g. a custom model's provider. */
-  group?: string;
-}
-
-export const hasFiles = (e: DragEvent) => Array.from(e.dataTransfer?.types ?? []).includes('Files');
-
 /** A new Task's first message with the settings chosen for it; attachments are the files themselves, uploaded once the Task exists. */
 export interface FirstMessage {
-  /** `budget` and `autopilot` are the draft's Tools > Usage budget and Execution mode, set at the launch. */
+  /** `budget` and `autopilot` are the draft's budget and Execution mode, set at the launch. */
   settings: TaskSettings & {
     agent?: string;
     output_style?: string;
@@ -200,6 +179,7 @@ export interface FirstMessage {
 /** A composer for a Task that does not exist yet: `send` creates it and delivers the message, and throws while nothing was created. */
 export interface NewTask {
   projectId: string;
+  moveDraft?: Ref<(to: string) => ReturnType<typeof copyDraft>>;
   /** The branch the `@` picker lists files from: a new worktree's base, whose files the Thread will hold. */
   filesBase?: string;
   /** No Project: there is no file for `@` to add. */
@@ -217,33 +197,33 @@ export interface NewTask {
 /** A new Task has no provider conversation yet, so no commands or skills; its execution mode is chosen in the draft and set at the launch. */
 export const NO_COMMANDS: Command[] = [];
 
-/**
- * A pending question or native plan review answered from the composer's isolated buffer. A question's form has one
- * or more questions; the composer shows one at a time, with a tab for each when there are several.
- */
-export type Answering = ({ kind: 'question'; questions: Question[] } | { kind: 'plan'; plan: PlanReview }) & {
+/** A request that waits, as its form on the message field gets it. */
+interface Asked {
   interaction: Interaction;
+  /** The provider takes its answer from here. */
+  permitted: boolean;
   onAnswered: (i: Interaction) => void;
-};
+}
+/** One whose answer has the message field to itself, or its own fields in the field's place: the draft waits meanwhile. */
+type Answering = Asked & ({ kind: 'question'; questions: Question[] } | { kind: 'plan'; plan: PlanReview });
+/** A permission is answered with a button: the message field keeps the message, which can guide the turn. */
+export type Asking = Answering | (Asked & { kind: 'permission' });
 
-/** The password or token a command waits for (`ComposerSecret`), when that is what is asked. */
-export const secretOf = (answering: Answering | null) =>
-  answering?.kind === 'question' ? answering.interaction.secret : undefined;
+/** The requests that wait, in their order. */
+export interface Requests {
+  list: readonly Asking[];
+  /** The one that is open on the message field; each other one is a line. */
+  open: Asking | null;
+  show: (id: string) => void;
+}
 
-/** The card that waits for the owner's browser (`ComposerBrowser`), which UAM itself asks for. */
-export const asksBrowser = (answering: Answering | null) =>
-  answering?.kind === 'question' && answering.interaction.id.startsWith('uam-browser-');
-
-/** The question whether a command can run on the owner's computer (`ComposerComputer`), which UAM itself asks. */
-export const asksComputer = (answering: Answering | null) =>
-  answering?.kind === 'question' && answering.interaction.id.startsWith('uam-computer-');
+/** The password or token a command waits for (`SecretBody`), when that is what is asked. */
+export const secretOf = (asking: Asking | null) => asking?.interaction.secret;
 
 /** No option chosen: one array, so nothing derived from it changes between renders. */
 export const NO_CHOICES: string[] = [];
 /** Why files cannot be added while a question waits: an answer is an option or typed text, nothing else. */
 export const ANSWER_FIRST = 'Answer the question first.';
-/** While a form card waits (a form with its own actions, or a question while a plan holds the composer): the card is where it is answered. */
-export const CARD_FIRST = 'Answer in the card above';
 /** Why other files are left out of an answer whose question takes images. */
 export const IMAGES_ONLY = 'An answer takes images only.';
 
@@ -252,7 +232,9 @@ export interface ComposerTask {
   session: SessionDetail;
   /** Set for a new Task's draft. */
   newTask?: NewTask;
-  /** Set while a question or plan is answered from here. */
+  /** The request whose form is on the message field. */
+  asking: Asking | null;
+  /** The same one while its answer has the field: not a permission. */
   answering: Answering | null;
   /** The subagent on screen: it takes no messages. */
   subagent?: Subagent;
@@ -271,12 +253,13 @@ export interface ComposerTask {
 
 /**
  * Text for the message box, one per press (`n`): the start of a reply ("Tell the agent why" after a Deny), or, with
- * `how`, text selected in a reply (QuoteBar), to quote in the message or to ask aside about.
+ * `how`, text selected in a reply (QuoteBar), to quote in the message or to ask aside about, or text that goes after the
+ * draft as it is (a command with its output).
  */
 export interface Fill {
   text: string;
   n: number;
-  how?: 'quote' | 'aside';
+  how?: 'quote' | 'aside' | 'text';
 }
 
 export interface ComposerProps {
@@ -285,12 +268,14 @@ export interface ComposerProps {
   onSessionUpdate: (s: SessionSummary) => void;
   /** Set for a new Task: its settings are `session`'s, changed locally through `onSessionUpdate`. */
   newTask?: NewTask;
-  /** Set while a question is answered from here. */
-  answering?: Answering | null;
+  /** What else is fixed at the start of a new Task, beside the model: where it runs, when it starts, and its agent. */
+  startControls?: ReactNode;
+  /** The requests that wait for the owner. */
+  requests?: Requests;
   /** Shows a command's longer output in the Task's side panel; without it, the output stays under the composer. */
   onCommandOutput?: (output: CommandOutput) => void;
-  /** Set while a past owner prompt is edited here, to rewind to before it and send the edit. */
-  editing?: Editing | null;
+  /** The question that the owner started on one of their messages: it has the field, except while a request of the agent has it. */
+  own?: OwnQuestion | null;
   /** A subagent fills the Conversation pane: the composer stays, read-only, showing its settings; `onThread` goes back to write. */
   subagent?: Subagent;
   onThread?: () => void;
@@ -304,6 +289,14 @@ export interface ComposerProps {
   waiting?: boolean;
   /** The feature the Thread builds with Spec Kit, when it has one. */
   spec?: SpecFeature | null;
+  /** What the turn does now, for the live head of the field; absent for a new Task. */
+  liveDock?: LiveDock;
+  /** What the live head counts where the work column is not on screen. */
+  counts?: WorkCounts;
+  /** Opens the work column, or its sheet, at a section. */
+  onOpenSection?: (section: WorkSection) => void;
+  /** The field with Stop and Send alone, in one line: at the foot of a panel that covers the conversation. */
+  oneLine?: boolean;
 }
 
 /**
@@ -322,16 +315,21 @@ export function sameComposerProps(a: ComposerProps, b: ComposerProps): boolean {
     a.onRename !== b.onRename ||
     a.onSessionUpdate !== b.onSessionUpdate ||
     a.newTask !== b.newTask ||
-    a.answering !== b.answering ||
+    a.startControls !== b.startControls ||
+    a.requests !== b.requests ||
     a.onCommandOutput !== b.onCommandOutput ||
-    a.editing !== b.editing ||
+    a.own !== b.own ||
     a.subagent !== b.subagent ||
     a.onThread !== b.onThread ||
     a.project !== b.project ||
     a.onSent !== b.onSent ||
     a.fill !== b.fill ||
     a.spec !== b.spec ||
-    a.waiting !== b.waiting
+    a.waiting !== b.waiting ||
+    a.liveDock !== b.liveDock ||
+    a.onOpenSection !== b.onOpenSection ||
+    a.oneLine !== b.oneLine ||
+    !sameData(a.counts, b.counts)
   )
     return false;
   if (a.session === b.session) return true;

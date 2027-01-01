@@ -1,9 +1,22 @@
-// Settings → Custom providers: the environment-variable key source, editing and removing, and the vision mark.
+// Settings → Models, the providers of the owner: the environment-variable key source, editing and removing, and the vision mark.
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { type Page } from '@playwright/test';
-import { conversation, expect, lastUserMessage, newThread, openHome, send, test, threadState } from './harness';
-import { binaryWith, keepSettings, openSettings, pickModel, readSettings, tag } from './settings-helpers';
+import { closeModels, modelButton, modelMenu, openModels, pickModel, works } from './composer-helpers';
+import {
+  conversation,
+  expect,
+  explained,
+  freshPointer,
+  lastUserMessage,
+  newThread,
+  newThreadPage,
+  openHome,
+  send,
+  test,
+  threadState,
+} from './harness';
+import { answers, binaryWith, keepSettings, openSettings, readSettings, settingsPage, tag } from './settings-helpers';
 import { ownService } from './shell-helpers';
 
 type Api = { api: (method: string, route: string, body?: unknown) => Promise<unknown> };
@@ -14,20 +27,16 @@ const PNG = Buffer.from(
   'base64',
 );
 
-const providers = (page: Page) => page.getByRole('region', { name: 'Custom providers' });
-const saveError = (page: Page) =>
-  page
-    .getByRole('dialog', { name: 'Settings', exact: true })
-    .getByRole('alert')
-    .filter({ hasText: 'Could not save the custom models:' });
+const providers = (page: Page) => page.getByRole('region', { name: 'Models' });
+const saveError = (page: Page) => answers(page).filter({ hasText: 'Not saved.' });
 const modelsOf = async (uam: Api, name: string) =>
   (await readSettings(uam)).custom_models!.filter((m) => m.name === name);
 
 /** Adds the typed model ID to the open provider form's checklist, checked. */
 async function addId(page: Page, id: string) {
   const form = providers(page).getByRole('form');
-  await form.getByRole('textbox', { name: 'Add a model ID the endpoint does not list' }).fill(id);
-  await form.getByRole('button', { name: 'Add ID' }).click();
+  await form.getByRole('textbox', { name: 'An ID that the endpoint does not list' }).fill(id);
+  await form.getByRole('button', { name: 'Add an ID' }).click();
   await expect(
     form.getByRole('group', { name: 'Models to offer' }).getByRole('checkbox', { name: id, exact: true }),
   ).toBeChecked();
@@ -42,35 +51,35 @@ test('a key from an environment variable: the service refuses a name outside UAM
   try {
     const name = `env${tag()}`;
     const variable = `UAM_BYOM_PACK_${tag().toUpperCase()}`;
-    await openSettings(page, 'Custom providers');
+    await openSettings(page, 'Models');
     await providers(page).getByRole('button', { name: 'Add provider' }).click();
     const form = providers(page).getByRole('form', { name: 'Add a provider' });
     await form.getByRole('textbox', { name: 'Provider name' }).fill(name);
     await form.getByRole('textbox', { name: 'Base URL' }).fill(`${uam.mock.url}/v1`);
     await form
-      .getByRole('radiogroup', { name: 'API key source' })
+      .getByRole('radiogroup', { name: 'Key from' })
       .getByRole('radio', { name: 'Environment variable' })
       .click();
     await expect(form.getByRole('textbox', { name: 'API key', exact: true })).toHaveCount(0);
-    await expect(
-      form.getByText('Export this variable where the service starts, then restart the service.'),
-    ).toBeVisible();
+    expect(await explained(page, 'Name of the variable', form)).toBe(
+      'Set it where the service starts, then restart UAM.',
+    );
     await addId(page, 'env-1');
 
     // Any other variable of the service's environment stays out of reach.
-    await form.getByRole('textbox', { name: 'API key variable' }).fill('HOME');
+    await form.getByRole('textbox', { name: 'Name of the variable' }).fill('HOME');
     await form.getByRole('button', { name: 'Save provider' }).click();
-    await expect(saveError(page)).toHaveText(
-      "Could not save the custom models: API key variable must be named UAM_BYOM_<NAME>, with letters, digits and '_' after the prefix, at most 64 bytes; only such variables are sent to custom model endpoints",
+    await expect(saveError(page)).toContainText(
+      "Not saved. API key variable must be named UAM_BYOM_<NAME>, with letters, digits and '_' after the prefix, at most 64 bytes; only such variables are sent to custom model endpoints",
     );
     await expect(form).toBeVisible();
     expect(await modelsOf(uam, name)).toEqual([]);
 
-    await form.getByRole('textbox', { name: 'API key variable' }).fill(variable);
+    await form.getByRole('textbox', { name: 'Name of the variable' }).fill(variable);
     await form.getByRole('textbox', { name: 'Base URL' }).fill('http://user:secret@127.0.0.1:9/v1');
     await form.getByRole('button', { name: 'Save provider' }).click();
-    await expect(saveError(page)).toHaveText(
-      'Could not save the custom models: base URL must be an http or https URL of at most 512 bytes, without credentials, query or fragment',
+    await expect(saveError(page)).toContainText(
+      'Not saved. base URL must be an http or https URL of at most 512 bytes, without credentials, query or fragment',
     );
     expect(await modelsOf(uam, name)).toEqual([]);
 
@@ -78,30 +87,22 @@ test('a key from an environment variable: the service refuses a name outside UAM
     await form.getByRole('button', { name: 'Save provider' }).click();
     await expect(form).toBeHidden();
     await expect(saveError(page)).toHaveCount(0);
-    const saved = providers(page).getByRole('region', { name: `${name} models` });
-    await expect(saved.getByText(`${variable} is not set in the service's environment`, { exact: true })).toBeVisible();
+    const saved = providers(page).getByRole('group', { name });
+    await expect(saved).toContainText(
+      `The key is missing${variable} is not set where the service starts. Set it there and restart UAM, or enter the key here.`,
+    );
     expect(await modelsOf(uam, name)).toMatchObject([{ model_id: 'env-1', api_key_env: variable, key_present: false }]);
-    // The rail marks the page, and Models says it beside the provider's models.
-    await expect(
-      page
-        .getByRole('navigation', { name: 'Settings sections' })
-        .getByRole('button', { name: 'Custom providers', exact: true }),
-    ).toHaveAccessibleDescription(new RegExp(`^API key missing: .*${name}`));
-    await openSettings(page, 'Models');
-    await expect(
-      page
-        .getByRole('group', { name: `${name} models` })
-        .getByText(`${variable} is not set in the service's environment. Check it in Custom providers.`),
-    ).toBeVisible();
+    // The list of the pages says it at Models.
+    await expect(settingsPage(page, 'Models')).toHaveAccessibleName('Models No key');
+    await expect(settingsPage(page, 'Models').getByTitle(new RegExp(`^API key missing: .*${name}`))).toBeVisible();
 
     // The edit form reads the source back.
-    await openSettings(page, 'Custom providers');
-    await saved.getByRole('button', { name: 'Edit', exact: true }).click();
-    const edit = providers(page).getByRole('form', { name: `Edit provider ${name}` });
+    await saved.getByRole('button', { name: `Edit ${name}` }).click();
+    const edit = providers(page).getByRole('form', { name: `Edit ${name}` });
     await expect(
-      edit.getByRole('radiogroup', { name: 'API key source' }).getByRole('radio', { name: 'Environment variable' }),
+      edit.getByRole('radiogroup', { name: 'Key from' }).getByRole('radio', { name: 'Environment variable' }),
     ).toBeChecked();
-    await expect(edit.getByRole('textbox', { name: 'API key variable' })).toHaveValue(variable);
+    await expect(edit.getByRole('textbox', { name: 'Name of the variable' })).toHaveValue(variable);
     await edit.getByRole('button', { name: 'Cancel' }).click();
 
     // Chosen for a Thread, the model fails with the variable's name.
@@ -117,7 +118,7 @@ test('a key from an environment variable: the service refuses a name outside UAM
         ),
     ).toBeVisible();
     // The draft stays, with the message, to send once the model is changed.
-    await expect(page.getByText(`New thread in ${project.name}`, { exact: true })).toBeVisible();
+    await expect(newThreadPage(page, project)).toBeVisible();
     await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue('run without the key');
   } finally {
     await restore();
@@ -160,7 +161,7 @@ test('a key from an environment variable that is set: the provider says where it
       { userMessage: 'use the variable key', model: 'envset-1' },
       { content: 'Answered with the variable key.' },
     );
-    await openSettings(page, 'Custom providers');
+    await openSettings(page, 'Models');
     await providers(page).getByRole('button', { name: 'Add provider' }).click();
     const form = providers(page).getByRole('form', { name: 'Add a provider' });
     await form.getByRole('textbox', { name: 'Provider name' }).fill(name);
@@ -168,25 +169,20 @@ test('a key from an environment variable that is set: the provider says where it
       .getByRole('textbox', { name: 'Base URL' })
       .fill(`http://127.0.0.1:${(endpoint.address() as AddressInfo).port}/v1`);
     await form
-      .getByRole('radiogroup', { name: 'API key source' })
+      .getByRole('radiogroup', { name: 'Key from' })
       .getByRole('radio', { name: 'Environment variable' })
       .click();
-    await form.getByRole('textbox', { name: 'API key variable' }).fill(variable);
-    await form.getByRole('combobox', { name: 'Chat API' }).click();
-    await page.getByRole('option', { name: 'Responses', exact: true }).click();
+    await form.getByRole('textbox', { name: 'Name of the variable' }).fill(variable);
+    await form.getByRole('combobox', { name: 'Chat API' }).selectOption({ label: 'Responses' });
     await addId(page, 'envset-1');
-    await form.getByText('Reasoning effort').click();
+    await form.getByText('Reasoning effort of envset-1').click();
     await form.getByRole('checkbox', { name: 'Extra high' }).check();
     await form.getByRole('button', { name: 'Save provider' }).click();
     await expect(form).toBeHidden();
-    const saved = providers(page).getByRole('region', { name: `${name} models` });
-    await expect(saved.getByText(`Key from ${variable}`, { exact: true })).toBeVisible();
-    await expect(saved.getByText(/is not set in the service's environment/)).toHaveCount(0);
-    await expect(
-      page
-        .getByRole('navigation', { name: 'Settings sections' })
-        .getByRole('button', { name: 'Custom providers', exact: true }),
-    ).not.toHaveAccessibleDescription(/API key missing/);
+    const saved = providers(page).getByRole('group', { name });
+    await expect(saved.getByText(`, key from ${variable}`)).toBeVisible();
+    await expect(saved.getByText('The key is missing')).toHaveCount(0);
+    await expect(settingsPage(page, 'Models')).toHaveAccessibleName('Models');
     const stored = (
       (await (await own.context.request.get(`${own.url}/api/settings`)).json()) as {
         custom_models: Record<string, unknown>[];
@@ -199,11 +195,10 @@ test('a key from an environment variable that is set: the provider says where it
     await openHome(page);
     await newThread(page, own.project);
     await pickModel(page, 'envset-1', name);
-    await page.getByRole('button', { name: 'Model: envset-1' }).click();
-    await page.getByRole('menuitemradio', { name: 'Extra high' }).click();
-    // An effort leaves the menu open for the next choice.
-    await page.keyboard.press('Escape');
-    await expect(page.getByRole('button', { name: 'Model: envset-1 · Extra high effort' })).toBeVisible();
+    await openModels(page);
+    await modelMenu(page).getByRole('listbox', { name: 'Effort' }).getByRole('option', { name: 'Extra high' }).click();
+    await closeModels(page);
+    await expect(modelButton(page)).toHaveAccessibleName(works('envset-1 Extra high'));
     await send(page, 'use the variable key');
     await expect(conversation(page).getByText('Answered with the variable key.')).toBeVisible();
     await expect(threadState(page, 'Finished')).toBeVisible();
@@ -219,7 +214,7 @@ test('a key from an environment variable that is set: the provider says where it
   }
 });
 
-test('Edit keeps the saved models checked; unchecking one asks before it is removed; a model and the provider are removed after a confirmation', async ({
+test('Edit keeps the saved models checked; unchecking one asks before it is removed; the provider is removed after a question that names its models', async ({
   page,
   uam,
 }) => {
@@ -242,66 +237,66 @@ test('Edit keeps the saved models checked; unchecking one asks before it is remo
     });
     const ids = async () => (await modelsOf(uam, name)).map((m) => m.model_id);
 
-    await openSettings(page, 'Custom providers');
-    const saved = providers(page).getByRole('region', { name: `${name} models` });
-    await saved.getByRole('button', { name: 'Edit', exact: true }).click();
-    const form = providers(page).getByRole('form', { name: `Edit provider ${name}` });
+    await openSettings(page, 'Models');
+    const saved = providers(page).getByRole('group', { name, exact: true });
+    const edit = providers(page).getByRole('button', { name: `Edit ${name}` });
+    await edit.click();
+    const form = providers(page).getByRole('form', { name: `Edit ${name}` });
     const offered = form.getByRole('group', { name: 'Models to offer' });
     await expect(form.getByRole('textbox', { name: 'Provider name' })).toHaveValue(name);
     await expect(form.getByRole('textbox', { name: 'Base URL' })).toHaveValue(`${uam.mock.url}/v1`);
     for (const id of ['a-1', 'a-2', 'a-3'])
       await expect(offered.getByRole('checkbox', { name: id, exact: true })).toBeChecked();
-    await expect(form.getByText('3 selected', { exact: true })).toBeVisible();
+    await expect(form.getByText('3 chosen', { exact: true })).toBeVisible();
 
     await offered.getByRole('checkbox', { name: 'a-3', exact: true }).uncheck();
-    await expect(form.getByText('2 selected', { exact: true })).toBeVisible();
+    await expect(form.getByText('2 chosen', { exact: true })).toBeVisible();
     await form.getByRole('button', { name: 'Save provider' }).click();
-    const replace = page.getByRole('alertdialog', { name: 'Remove models from this provider?' });
-    await expect(replace.getByText(`${name}/a-3`, { exact: true })).toBeVisible();
-    await expect(replace.getByText(`${name}/a-2`, { exact: true })).toHaveCount(0);
+    // The question at the place of the press names what goes.
+    const replace = form.getByRole('group', { name: `${name}/a-3 leaves the menus.` });
+    await expect(replace).toBeVisible();
     // Cancel saves nothing and keeps the form as it was.
-    await replace.getByRole('button', { name: 'Cancel' }).click();
+    await freshPointer(page);
+    await replace.getByRole('button', { name: /^Cancel/ }).click();
     await expect(replace).toBeHidden();
     await expect(form).toBeVisible();
     await expect(offered.getByRole('checkbox', { name: 'a-3', exact: true })).not.toBeChecked();
     expect(await ids()).toEqual(['a-1', 'a-2', 'a-3']);
 
+    await freshPointer(page);
     await form.getByRole('button', { name: 'Save provider' }).click();
-    await replace.getByRole('button', { name: 'Save and remove models' }).click();
+    await expect(replace).toBeVisible();
+    await freshPointer(page);
+    await replace.getByRole('button', { name: 'Save and remove the model' }).click();
     await expect(form).toBeHidden();
-    await expect(saved.getByRole('button', { name: `Remove ${name}/a-3` })).toHaveCount(0);
-    await expect(saved.getByRole('button', { name: `Remove ${name}/a-2` })).toBeVisible();
+    await expect(saved.getByRole('switch', { name: 'Show a-3' })).toHaveCount(0);
+    await expect(saved.getByRole('switch', { name: 'Show a-2' })).toBeVisible();
     // The key was left blank: the saved one stays with the models kept.
-    await expect(saved.getByText('API key saved')).toBeVisible();
+    await expect(saved.getByText(/, key saved$/)).toBeVisible();
     expect(await modelsOf(uam, name)).toMatchObject([
       { model_id: 'a-1', key_present: true },
       { model_id: 'a-2', key_present: true },
     ]);
 
-    await saved.getByRole('button', { name: `Remove ${name}/a-2` }).click();
-    const one = page.getByRole('alertdialog', { name: `Remove ${name}/a-2?` });
-    await expect(one).toContainText(
-      'It leaves the model menus. Threads already using it keep it until their model is changed.',
-    );
-    await one.getByRole('button', { name: 'Cancel' }).click();
-    await expect(one).toBeHidden();
-    expect(await ids()).toEqual(['a-1', 'a-2']);
-    await saved.getByRole('button', { name: `Remove ${name}/a-2` }).click();
-    await one.getByRole('button', { name: 'Remove model' }).click();
-    await expect(saved.getByRole('button', { name: `Remove ${name}/a-2` })).toHaveCount(0);
-    await expect.poll(ids).toEqual(['a-1']);
-
-    await saved.getByRole('button', { name: `Remove provider ${name}` }).click();
-    const all = page.getByRole('alertdialog', { name: `Remove provider ${name}?` });
+    const remove = saved.getByRole('button', { name: `Remove ${name}` });
+    await remove.click();
+    const all = saved.getByRole('group', { name: '2 models leave the menus:' });
+    await expect(all).toContainText('a-1');
+    await expect(all).toContainText('a-2');
     await expect(all).toContainText(
-      'Its one model leaves the model menus. Threads already using one keep it until their model is changed.',
+      'Threads that use one keep it until you change their model. The saved key is lost too.',
     );
-    await all.getByRole('button', { name: 'Remove provider' }).click();
+    await freshPointer(page);
+    await saved.getByRole('button', { name: /^Cancel/ }).click();
+    await expect(all).toBeHidden();
+    expect(await ids()).toEqual(['a-1', 'a-2']);
+    await remove.click();
+    await all.getByRole('button', { name: `Remove ${name}` }).click();
     await expect(saved).toHaveCount(0);
     await expect.poll(ids).toEqual([]);
     await page.reload();
-    await openSettings(page, 'Custom providers');
-    await expect(providers(page).getByRole('region', { name: 'mock models' })).toBeVisible();
+    await openSettings(page, 'Models');
+    await expect(providers(page).getByRole('group', { name: 'mock' })).toBeVisible();
     await expect(saved).toHaveCount(0);
   } finally {
     await restore();
@@ -319,7 +314,7 @@ test('Enable vision is offered for checked models only and saved per model: the 
     const name = `vis${tag()}`;
     model.on({ userMessage: 'what is in the picture', model: 'see-1' }, { content: 'A tiny square.' });
 
-    await openSettings(page, 'Custom providers');
+    await openSettings(page, 'Models');
     await providers(page).getByRole('button', { name: 'Add provider' }).click();
     const form = providers(page).getByRole('form', { name: 'Add a provider' });
     await form.getByRole('textbox', { name: 'Provider name' }).fill(name);
@@ -333,7 +328,7 @@ test('Enable vision is offered for checked models only and saved per model: the 
     await expect(vision('see-1')).not.toBeChecked();
     // A model that is not offered cannot be marked.
     await offered.getByRole('checkbox', { name: 'blind-1', exact: true }).uncheck();
-    await expect(vision('blind-1')).toBeDisabled();
+    await expect(vision('blind-1')).toHaveCount(0);
     await offered.getByRole('checkbox', { name: 'blind-1', exact: true }).check();
     await expect(vision('blind-1')).toBeEnabled();
     await vision('see-1').check();
@@ -345,10 +340,9 @@ test('Enable vision is offered for checked models only and saved per model: the 
 
     // The edit form reads the marks back.
     await providers(page)
-      .getByRole('region', { name: `${name} models` })
-      .getByRole('button', { name: 'Edit', exact: true })
+      .getByRole('button', { name: `Edit ${name}` })
       .click();
-    const edit = providers(page).getByRole('form', { name: `Edit provider ${name}` });
+    const edit = providers(page).getByRole('form', { name: `Edit ${name}` });
     await expect(edit.getByRole('checkbox', { name: 'Enable vision for see-1' })).toBeChecked();
     await expect(edit.getByRole('checkbox', { name: 'Enable vision for blind-1' })).not.toBeChecked();
     await edit.getByRole('button', { name: 'Cancel' }).click();

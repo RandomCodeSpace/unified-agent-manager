@@ -1,5 +1,5 @@
-// The Terminal's logic without its view (components/CommandRunner.tsx): the stream of a running
-// command, the history of the commands run, and the cap on the output kept.
+// What the owner's terminal (lib/terminals.ts) needs of a command: its stream, the history of the commands run, and the cap
+// on the output kept.
 
 /**
  * Reads server-sent events from `body` until it ends, calling `onEvent` with each event's name and
@@ -35,9 +35,6 @@ export async function streamSse(
 export const MAX_RUNS = 100;
 /** How much output the log keeps across its commands, in characters. */
 export const MAX_OUTPUT = 512 * 1024;
-/** The most one chunk of output grows to before the next starts: a new chunk is a new node, so the ones before it are not laid out again. */
-const CHUNK = 16 * 1024;
-
 /**
  * The commands run, oldest first, stepped through with ↑ and ↓. What was being typed when the
  * stepping began comes back past the newest entry.
@@ -72,40 +69,45 @@ export function formatDuration(ms: number): string {
   return `${Math.floor(seconds / 60)}m ${String(seconds % 60).padStart(2, '0')}s`;
 }
 
-export interface OutputChunk {
-  stream: 'stdout' | 'stderr';
-  data: string;
-}
-
 /** What the cap needs of a logged command: its output, and whether its start was dropped. */
 export interface Logged {
-  chunks: OutputChunk[];
+  output: string;
+  /** The parts of the combined output that came from standard error. */
+  stderr?: readonly { start: number; end: number }[];
   cut?: boolean;
 }
 
-/** `chunks` with `chunk` at its end, joined to the last one while that is the same stream and short. */
-export function appendChunk(chunks: OutputChunk[], chunk: OutputChunk): OutputChunk[] {
-  const last = chunks.at(-1);
-  if (last?.stream !== chunk.stream || last.data.length + chunk.data.length > CHUNK) return [...chunks, chunk];
-  return [...chunks.slice(0, -1), { stream: last.stream, data: last.data + chunk.data }];
+export function appendOutput<R extends Logged>(run: R, stream: 'stdout' | 'stderr', data: string): R {
+  const output = run.output + data;
+  if (stream === 'stdout' || !data) return { ...run, output };
+  const stderr = [...(run.stderr ?? [])];
+  const start = run.output.length;
+  const last = stderr.at(-1);
+  if (last?.end === start) stderr[stderr.length - 1] = { start: last.start, end: output.length };
+  else stderr.push({ start, end: output.length });
+  return { ...run, output, stderr };
 }
 
-/** The newest MAX_RUNS of `runs` with MAX_OUTPUT of output at most: the oldest output goes first, and a command that lost some is marked `cut`. */
-export function capRuns<R extends Logged>(runs: R[]): R[] {
-  const kept = runs.slice(-MAX_RUNS);
-  let over = kept.reduce((total, run) => total + run.chunks.reduce((n, c) => n + c.data.length, 0), 0) - MAX_OUTPUT;
-  if (over <= 0) return kept;
+/**
+ * The newest MAX_RUNS of `runs` with MAX_OUTPUT of output at most: the oldest output goes first, and a command that lost
+ * some is marked `cut`. A quarter goes at a time, at the end of a line: a text that loses its start with each letter that
+ * comes would be laid out again each time.
+ */
+export function capRuns<R extends Logged>(runs: readonly R[]): readonly R[] {
+  const kept = runs.length > MAX_RUNS ? runs.slice(-MAX_RUNS) : runs;
+  const total = kept.reduce((n, run) => n + run.output.length, 0);
+  if (total <= MAX_OUTPUT) return kept;
+  let over = total - (MAX_OUTPUT * 3) / 4;
   return kept.map((run) => {
-    if (over <= 0 || !run.chunks.length) return run;
-    const chunks: OutputChunk[] = [];
-    for (const chunk of run.chunks) {
-      if (over <= 0) chunks.push(chunk);
-      else if (chunk.data.length <= over) over -= chunk.data.length;
-      else {
-        chunks.push({ stream: chunk.stream, data: chunk.data.slice(over) });
-        over = 0;
-      }
-    }
-    return { ...run, chunks, cut: true };
+    if (over <= 0 || !run.output) return run;
+    const end = over < run.output.length ? run.output.indexOf('\n', over) + 1 || over : run.output.length;
+    over -= end;
+    const stderr = run.stderr
+      ?.filter((part) => part.end > end)
+      .map((part) => ({
+        start: Math.max(0, part.start - end),
+        end: part.end - end,
+      }));
+    return { ...run, output: run.output.slice(end), stderr, cut: true };
   });
 }

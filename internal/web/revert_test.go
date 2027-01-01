@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"errors"
 	"io/fs"
 	"net/http"
@@ -15,6 +16,28 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi/agenttest"
 )
+
+// revertFile puts the file of HEAD at path, as the revert of a whole file does.
+func revertFile(ctx context.Context, repo *gitRepo, path string) error {
+	root, err := os.OpenRoot(repo.top)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = root.Close() }()
+	put, err := openPut(root, path, maxUndoFile)
+	if err != nil {
+		return revertFailed(path, err)
+	}
+	defer put.close()
+	file, err := repo.committed(ctx, "HEAD", path)
+	if err == nil {
+		err = repo.stageCommitted(ctx, put, file)
+	}
+	if err == nil {
+		err = putFiles([]*filePut{put})
+	}
+	return err
+}
 
 // A staged removal makes a new file at the same path untracked. If it is
 // ignored, neither restore may overwrite it with the copy in HEAD.
@@ -35,7 +58,7 @@ func TestRestoreKeepsIgnoredFiles(t *testing.T) {
 	}
 	repo, _, err := openRepo(t.Context(), dir)
 	noErr(t, err)
-	if err := revertFile(t.Context(), repo, name, "HEAD"); err == nil || !strings.Contains(err.Error(), name) {
+	if err := revertFile(t.Context(), repo, name); err == nil || !strings.Contains(err.Error(), name) {
 		t.Errorf("revert = %v", err)
 	}
 	data, err := os.ReadFile(filepath.Join(dir, name))
@@ -47,11 +70,12 @@ func TestRestoreKeepsIgnoredFiles(t *testing.T) {
 	noErr(t, os.Rename(filepath.Join(dir, name), filepath.Join(dir, "saved.md")))
 	_, err = f.m.previewGit(t.Context(), f.s, a)
 	noErr(t, err)
-	noErr(t, revertFile(t.Context(), repo, name, "HEAD"))
+	noErr(t, revertFile(t.Context(), repo, name))
 }
 
 // Git also deletes what is where a folder of the file was, and a folder where
-// the file was. Only an ignored file in there stops the restore.
+// the file was. A discard stops only for an ignored file in there; a revert takes
+// none of them away.
 func TestRestoreLooksAtWhatIsInTheWay(t *testing.T) {
 	t.Parallel()
 	link := func(t *testing.T, dir string) {
@@ -66,15 +90,16 @@ func TestRestoreLooksAtWhatIsInTheWay(t *testing.T) {
 		path    string // committed, then gone
 		instead func(t *testing.T, dir string)
 		ignored string
-		want    string // the file that stops it
+		want    string // the ignored file that stops a discard
+		revert  string // what stops a revert
 	}{
-		"a file for the folder":            {path: "docs/a.md", instead: file("docs")},
-		"a link for the folder":            {path: "docs/a.md", instead: link},
-		"a folder for the file":            {path: "a.md", instead: file("a.md/new.txt")},
-		"an ignored file for the folder":   {path: "docs/a.md", instead: file("docs"), ignored: "docs", want: "docs"},
-		"an ignored link for the folder":   {path: "docs/a.md", instead: link, ignored: "docs", want: "docs"},
-		"a folder with an ignored file":    {path: "a.md", instead: file("a.md/keys.env"), ignored: "*.env", want: "a.md/keys.env"},
-		"an ignored folder for the file":   {path: "a.md", instead: file("a.md/keys"), ignored: "a.md/", want: "a.md/keys"},
+		"a file for the folder":            {path: "docs/a.md", instead: file("docs"), revert: "docs is in the place of a folder"},
+		"a link for the folder":            {path: "docs/a.md", instead: link, revert: "docs is in the place of a folder"},
+		"a folder for the file":            {path: "a.md", instead: file("a.md/new.txt"), revert: "a.md is a folder with files in it"},
+		"an ignored file for the folder":   {path: "docs/a.md", instead: file("docs"), ignored: "docs", want: "docs", revert: "docs is in the place of a folder"},
+		"an ignored link for the folder":   {path: "docs/a.md", instead: link, ignored: "docs", want: "docs", revert: "docs is in the place of a folder"},
+		"a folder with an ignored file":    {path: "a.md", instead: file("a.md/keys.env"), ignored: "*.env", want: "a.md/keys.env", revert: "a.md is a folder with files in it"},
+		"an ignored folder for the file":   {path: "a.md", instead: file("a.md/keys"), ignored: "a.md/", want: "a.md/keys", revert: "a.md is a folder with files in it"},
 		"an ignored file beside the other": {path: "docs/a.md", instead: file("docs/b.env"), ignored: "*.env"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -87,26 +112,34 @@ func TestRestoreLooksAtWhatIsInTheWay(t *testing.T) {
 			writeRepoFile(t, dir, ".git/info/exclude", c.ignored+"\n")
 			repo, _, err := openRepo(t.Context(), dir)
 			noErr(t, err)
+			before := treeOf(t, dir)
 			_, discard := f.m.previewGit(t.Context(), f.s, &ownerApproval{dir: dir, approvalArgs: approvalArgs{Action: "discard_changes"}})
-			revert := revertFile(t.Context(), repo, c.path, "HEAD")
-			if c.want == "" {
+			if c.want != "" && discard == nil {
+				t.Error("discard would delete the ignored file")
+			}
+			revert := revertFile(t.Context(), repo, c.path)
+			if c.revert == "" {
 				noErr(t, revert)
 				if data, err := os.ReadFile(filepath.Join(dir, c.path)); err != nil || string(data) != "committed\n" {
 					t.Fatalf("restored %q, %v", data, err)
 				}
 				return
 			}
-			if revert == nil || !strings.Contains(revert.Error(), "Move the ignored file "+c.want+" ") {
+			if revert == nil || !strings.Contains(revert.Error(), c.revert) {
 				t.Errorf("revert = %v", revert)
 			}
-			if discard == nil {
-				t.Error("discard would delete the ignored file")
-			}
-			if _, err := os.Lstat(filepath.Join(dir, c.want)); err != nil {
-				t.Fatal("the ignored file is gone:", err)
+			if after := treeOf(t, dir); after != before {
+				t.Fatalf("after the refused revert\n%s\nbefore\n%s", after, before)
 			}
 		})
 	}
+}
+
+// revertChange reverts a hunk or a file as a page without Undo asks for it.
+func revertChange(t *testing.T, m *Manager, id, path, hunk, digest, oldPath string) error {
+	t.Helper()
+	_, err := m.RevertChange(t.Context(), id, RevertRequest{Path: path, Hunk: hunk, Digest: digest, OldPath: oldPath})
+	return err
 }
 
 func TestRevertChange(t *testing.T) {
@@ -143,7 +176,7 @@ func TestRevertChange(t *testing.T) {
 				m.sessions[sum.ID].stage = StageArchived
 				m.mu.Unlock()
 			}
-			err = m.RevertChange(t.Context(), sum.ID, tc.path, tc.hunk, "", "")
+			err = revertChange(t, m, sum.ID, tc.path, tc.hunk, "", "")
 			if got := statusOf(err); tc.status == 0 && err != nil || tc.status != 0 && got != tc.status {
 				t.Fatalf("revert = %v (status %d), want status %d", err, got, tc.status)
 			}
@@ -220,7 +253,7 @@ func TestRevertKeepsWhatTheThreadDidNotWrite(t *testing.T) {
 					}
 				}
 			}
-			err = m.RevertChange(t.Context(), sum.ID, tc.path, tc.hunk, digest, "")
+			err = revertChange(t, m, sum.ID, tc.path, tc.hunk, digest, "")
 			if got := statusOf(err); tc.status == 0 && err != nil || tc.status != 0 && got != tc.status {
 				t.Fatalf("revert = %v (status %d), want status %d", err, got, tc.status)
 			}
@@ -312,7 +345,7 @@ func TestChangesMarkWhatRevertRefuses(t *testing.T) {
 				if i < 0 || list.Files[i].NoRevert != refused {
 					t.Fatalf("listed files = %+v; want %s with no_revert %v", list.Files, path, refused)
 				}
-				err = m.RevertChange(t.Context(), sum.ID, path, "", "", "")
+				err = revertChange(t, m, sum.ID, path, "", "", "")
 				if got := statusOf(err) == http.StatusConflict; got != refused {
 					t.Fatalf("revert = %v; want refused %v", err, refused)
 				}

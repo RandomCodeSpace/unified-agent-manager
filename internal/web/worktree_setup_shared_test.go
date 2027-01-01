@@ -322,9 +322,9 @@ func TestSetupReplacesTheRecordOfACopyItChanged(t *testing.T) {
 		t.Helper()
 		git, err := lookGit()
 		noErr(t, err)
-		n, err := ignoredToKeep(t.Context(), git, sum.Worktree.Path, preparedSet(&place))
+		ignored, err := ignoredToKeep(t.Context(), git, sum.Worktree.Path, preparedSet(&place))
 		noErr(t, err)
-		return n
+		return len(ignored)
 	}
 	if n := kept(); n != 0 {
 		t.Fatalf("as the setup left it, %d files are kept", n)
@@ -437,7 +437,6 @@ func TestTerminalBehindALinkCountsAsInTheWorktree(t *testing.T) {
 		t.Fatalf("the worktree %s is not behind a link", resolved)
 	}
 	submitText(t, ts.m, sum.ID, "first", SubmissionQueued)
-	setTerminal(t, ts.m, true)
 	if res := runCommand(t, ts, project, map[string]string{"command": "cd '" + resolved + "'"}); res.done.Cwd != resolved {
 		t.Fatalf("cd = %+v", res)
 	}

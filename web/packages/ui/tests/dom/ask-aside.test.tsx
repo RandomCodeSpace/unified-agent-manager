@@ -1,34 +1,39 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { api, type Aside, type AsideAnswer, type Command } from '../../src/api';
 import { ASIDE_COMMAND, withAside } from '../../src/components/AskAside';
 import { forgetAsides, keepAside } from '../../src/lib/asides';
-import { Transcript } from '../../src/components/Transcript';
 import { ASIDE_FOLLOW_UPS, ASIDE_QUESTION_BYTES, asideQuestion, asideTurn } from '../../src/lib/aside';
+import { about } from './about';
+import { openDetails } from './details';
 import { composer, openTask, type User } from './render';
+import { Talk } from './talk';
 
 afterEach(() => {
   vi.restoreAllMocks();
   forgetAsides();
 });
 
-const TASK = 'Asides in this thread';
-const TURN = 'Asides in this turn';
-const reader = (name = TASK) => screen.queryByRole('dialog', { name });
-/** t3's three kept asides (src/mock/asides.ts), oldest first. */
+const page = () => screen.queryByRole('region', { name: 'Asides' });
+/** t3's three kept asides (src/mock/asides.ts), oldest first, and as the page has them: the newest first. */
 const KEPT = [
   'Will the new row also show in uam doctor --json?',
   'Where does term.Describe() get the glyph set from?',
   'Would anything change for an SSH session without a TTY?',
 ];
-const questions = (dialog: HTMLElement) =>
-  within(dialog)
-    .getAllByRole('article')
-    .map((a) => a.querySelector('p')?.textContent);
+const NEWEST = [...KEPT].reverse();
+/** The page Asides, once it has its list. A new question is the first. */
+async function asides() {
+  await waitFor(() => expect(within(page()!).getAllByRole('list', { name: 'Asides' }).length).toBeGreaterThan(0));
+  return page()!;
+}
+const questions = (of: HTMLElement) =>
+  within(of)
+    .getAllByRole('list', { name: 'Asides' })
+    .flatMap((list) => [...list.querySelectorAll('button[aria-expanded]')].map((row) => row.textContent!.trim()));
 
 /** Types `/btw <question>` (or a bare `/btw`) in the composer and presses Enter. */
 async function btw(user: User, question = '') {
-  await waitFor(() => expect(reader()).toBeNull());
   await user.click(composer());
   // A bare `/btw ` past the command list: Enter on `/btw` alone picks the command first, as any does.
   await user.type(composer(), `/btw ${question}`);
@@ -37,41 +42,25 @@ async function btw(user: User, question = '') {
   await user.keyboard('{Enter}');
 }
 
-async function dismiss(user: User, name = TASK) {
+async function goBack(user: User) {
   await user.keyboard('{Escape}');
-  await waitFor(() => expect(reader(name)).toBeNull());
+  await waitFor(() => expect(page()).toBeNull());
 }
 
 /**
- * The asides chips in message feet and in the turns' details (each turn's details opened first), with the transcript
- * item each belongs to.
+ * The buttons that open the asides of a turn, at a message of the owner and in the turns' details (each opened first), with
+ * the message or the line that each belongs to.
  */
 function chips() {
-  for (const line of document.querySelectorAll<HTMLButtonElement>(
-    '[data-turn-end] [data-turn-steps][aria-expanded="false"]',
-  ))
-    act(() => line.click());
-  // A message's foot names its message; a turn's chip (in its details once the turn has ended), the turn's last reply:
-  // the last row before its end line.
-  const reply = (chip: Element) => {
-    const turn = chip.closest('[data-reply]');
-    const end = turn?.querySelector('[data-turn-end]');
-    return [...(turn?.querySelectorAll('[data-history-anchor]:not([data-history-anchor^="turn-head-"])') ?? [])]
-      .filter((row) => !end || row.compareDocumentPosition(end) & Node.DOCUMENT_POSITION_FOLLOWING)
-      .at(-1);
-  };
-  return screen.queryAllByRole('button', { name: /asides? in this turn/ }).map((chip) => ({
-    chip,
-    item: (
-      chip.closest('[data-history-anchor]:not([data-history-anchor^="turn-head-"])') ??
-      chip.closest('.group\\/copy')?.querySelector('[data-history-anchor]') ??
-      reply(chip)
-    )?.getAttribute('data-history-anchor'),
-  }));
+  act(() => openDetails());
+  const place = (chip: Element) => chip.closest<HTMLElement>('.nd-talk-user, .nd-talk-detail')!.dataset.id;
+  return screen
+    .queryAllByRole('button', { name: (name) => /asides? in this turn/.test(name) || /side questions?$/.test(name) })
+    .map((chip) => ({ chip, item: place(chip) }));
 }
 
 describe('/btw', () => {
-  test("is the first command and asks aside: the answer lands in the Task's asides and nothing goes to the agent", async () => {
+  test('is the first command and asks aside: the answer lands on the page Asides and nothing goes to the agent', async () => {
     // The answer waits until the test has seen that it is waited for.
     const askAside = api.askAside.bind(api);
     let answer = () => {};
@@ -84,34 +73,34 @@ describe('/btw', () => {
     const command = vi.spyOn(api, 'command');
     const { user } = await openTask('t3');
     await user.type(composer(), '/');
-    const list = within(await screen.findByRole('listbox', { name: 'Commands' }));
-    await list.findByRole('option', { name: /^\/review/ });
+    const commands = within(await screen.findByRole('listbox', { name: 'Commands' }));
+    await commands.findByRole('option', { name: /^\/review/ });
     expect(
-      list.getAllByRole('option')[0].getAttribute('aria-label') ?? list.getAllByRole('option')[0].textContent,
+      commands.getAllByRole('option')[0].getAttribute('aria-label') ?? commands.getAllByRole('option')[0].textContent,
     ).toMatch(/^\/btw/);
     await user.clear(composer());
     await btw(user, 'did the tests pass?');
-    const dialog = await screen.findByRole('dialog', { name: TASK });
-    const shown = within(dialog);
+    const list = await asides();
+    const shown = within(list);
     expect(shown.getByText('did the tests pass?')).toBeTruthy();
     expect(shown.getByText('Waiting for the answer…')).toBeTruthy();
     // The wait is words here; the ring is the chip's alone.
-    expect(dialog.querySelector('[data-spinner]')).toBeNull();
+    expect(list.querySelector('.nd-spinner')).toBeNull();
     answer();
     expect(await shown.findByText(/TestDoctorDumbTerminal/)).toBeTruthy();
-    expect(shown.getByRole('button', { name: 'About Asides', description: 'Never sent to the agent.' })).toBeTruthy();
-    expect(questions(dialog)).toEqual([...KEPT, 'did the tests pass?']);
+    expect(await about(user, 'Asides')).toMatch(/^Never sent to the agent\. Write \/btw/);
+    expect(questions(list)).toEqual(['did the tests pass?', ...NEWEST]);
     expect(ask).toHaveBeenCalledTimes(1);
     expect(ask.mock.calls[0][0]).toBe('t3');
     expect(ask.mock.calls[0][2]).toBe('did the tests pass?');
     expect(prompt).not.toHaveBeenCalled();
     expect(command).not.toHaveBeenCalled();
     expect(composer().value).toBe('');
-    await dismiss(user);
+    await goBack(user);
     expect(document.activeElement).toBe(composer());
     // Kept with the latest turn: its reply's chip counts it.
     await waitFor(() =>
-      expect(chips().find((c) => c.item === 'i6')?.chip.textContent).toBe('btw 2 asides in this turn'),
+      expect(chips().find((c) => c.item === 'turn:i6')?.chip.textContent).toBe('btw 2 asides in this turn'),
     );
   });
 
@@ -120,8 +109,8 @@ describe('/btw', () => {
     vi.spyOn(api, 'askAside').mockReturnValue(new Promise((resolve) => (answer = resolve)));
     const { user } = await openTask('t3');
     await btw(user, 'Is it done?');
-    const dialog = await screen.findByRole('dialog', { name: TASK });
-    await waitFor(() => expect(questions(dialog)).toEqual([...KEPT, 'Is it done?']));
+    const list = await asides();
+    await waitFor(() => expect(questions(list)).toEqual(['Is it done?', ...NEWEST]));
     const at = new Date().toISOString();
     const aside: Aside = {
       id: 'early',
@@ -130,32 +119,38 @@ describe('/btw', () => {
       asked_at: at,
       answered_at: at,
       working: false,
-      turn: 'u1',
+      turn: 'i5',
     };
     act(() => keepAside(api, 't3', aside));
-    expect(questions(dialog)).toEqual([...KEPT, 'Is it done?']);
-    expect(within(dialog).getByText('Yes, it is.')).toBeTruthy();
+    expect(questions(list)).toEqual(['Is it done?', ...NEWEST]);
+    expect(within(list).getByText('Yes, it is.')).toBeTruthy();
     await act(async () => answer({ answer: aside.answer, aside }));
-    expect(questions(dialog)).toEqual([...KEPT, 'Is it done?']);
+    expect(questions(list)).toEqual(['Is it done?', ...NEWEST]);
   });
 
-  test('chips each turn with its asides, and the chip lists them oldest first', async () => {
+  test('chips each turn with its asides, and a press opens the page Asides at them, each below its message', async () => {
     const { user } = await openTask('t3');
     await waitFor(() =>
       expect(chips().map((c) => [c.item, c.chip.textContent])).toEqual([
-        ['i4', 'btw 2 asides in this turn'],
-        ['i6', 'btw 1 aside in this turn'],
+        ['turn:r1', 'btw 2 asides in this turn'],
+        ['turn:i6', 'btw 1 aside in this turn'],
       ]),
     );
     const [first] = chips();
-    expect(first.chip.textContent).toBe('btw 2 asides in this turn');
     await user.click(first.chip);
-    const dialog = await screen.findByRole('dialog', { name: TURN });
-    expect(questions(dialog)).toEqual(KEPT.slice(0, 2));
-    expect(within(dialog).getByText('while the agent worked')).toBeTruthy();
-    expect(within(dialog).getByText('after the turn ended')).toBeTruthy();
-    expect(within(dialog).getByText(/^From the CPR probe/)).toBeTruthy();
-    await dismiss(user, TURN);
+    const page = () => within(screen.getByRole('region', { name: 'Asides' }));
+    // By message, the newest first, all of this turn open.
+    const asked = () => page().getAllByRole('button', { expanded: true });
+    await waitFor(() => expect(asked().map((row) => row.textContent!.trim())).toEqual(NEWEST));
+    expect(page().getAllByText(/while the agent worked$/)).toHaveLength(1);
+    expect(page().getAllByText(/after the turn ended$/)).toHaveLength(2);
+    expect(page().getByText(/^From the CPR probe/)).toBeTruthy();
+    // A press closes one, and Escape goes back to the chip.
+    await user.click(asked()[1]);
+    expect(page().queryByText(/^From the CPR probe/)).toBeNull();
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Asides' })).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(first.chip));
   });
 
   test("a turn without a reply foot yet carries its chip in its message's foot", async () => {
@@ -174,7 +169,7 @@ describe('/btw', () => {
       { id: 'a1', kind: 'assistant' as const, text: 'Running it.', time: at },
     ];
     const view = render(
-      <Transcript
+      <Talk
         sessionId="live"
         provider="copilot"
         workdir="/w"
@@ -185,12 +180,10 @@ describe('/btw', () => {
         working
       />,
     );
-    await waitFor(() =>
-      expect(chips().map((c) => [c.item, c.chip.textContent])).toEqual([['u1', 'btw 1 aside in this turn']]),
-    );
+    await waitFor(() => expect(chips().map((c) => [c.item, c.chip.textContent])).toEqual([['u1', '1 side question']]));
     // Once the turn ends, its details take the chip.
     view.rerender(
-      <Transcript
+      <Talk
         sessionId="live"
         provider="copilot"
         workdir="/w"
@@ -201,42 +194,43 @@ describe('/btw', () => {
         working={false}
       />,
     );
-    await waitFor(() => expect(chips().map((c) => c.item)).toEqual(['a1']));
+    await waitFor(() => expect(chips().map((c) => c.item)).toEqual(['turn:a1']));
   });
 
-  test("a bare /btw opens the Task's asides without asking", async () => {
+  test('a bare /btw opens the page Asides without asking', async () => {
     const ask = vi.spyOn(api, 'askAside');
     const { user } = await openTask('t3');
     await btw(user);
-    const dialog = await screen.findByRole('dialog', { name: TASK });
-    await waitFor(() => expect(questions(dialog)).toEqual(KEPT));
-    expect(within(dialog).getByText(/^3 asides, oldest first/)).toBeTruthy();
+    const list = await asides();
+    await waitFor(() => expect(questions(list)).toEqual(NEWEST));
     expect(ask).not.toHaveBeenCalled();
-    await dismiss(user);
+    await goBack(user);
   });
 
-  test('a bare /btw opens the asides at the newest one, also once they are read', async () => {
-    // Happy DOM lays nothing out: every list is as tall as this.
-    vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(2000);
+  test('the newest question of each message is open, and one that is asked while the page is open comes first', async () => {
+    // The page is beside the conversation, so the field stays in use.
+    const before = window.innerWidth;
+    onTestFinished(() => void (window.innerWidth = before));
+    window.innerWidth = 1440;
     const { user } = await openTask('t3');
-    for (let round = 0; round < 2; round++) {
-      await btw(user);
-      const dialog = await screen.findByRole('dialog', { name: TASK });
-      await waitFor(() => expect(questions(dialog)).toEqual(KEPT));
-      const list = within(dialog).getAllByRole('article')[0].parentElement!;
-      await waitFor(() => expect(list.scrollTop).toBe(2000));
-      await dismiss(user);
-    }
+    await btw(user);
+    const open = (of: HTMLElement) =>
+      within(of)
+        .getAllByRole('button', { expanded: true })
+        .map((row) => row.textContent!.trim());
+    expect(open(await asides())).toEqual([KEPT[2], KEPT[1]]);
+    await btw(user, 'one more');
+    await waitFor(() => expect(open(page()!)).toEqual(['one more', KEPT[1]]));
+    await goBack(user);
+    expect(document.activeElement).toBe(composer());
   });
 
   test('a follow-up carries the kept asides, also after a reload', async () => {
     const ask = vi.spyOn(api, 'askAside');
     const { user } = await openTask('t3');
     await btw(user, 'first question');
-    expect(
-      await within(await screen.findByRole('dialog', { name: TASK })).findByText(/TestDoctorDumbTerminal/),
-    ).toBeTruthy();
-    await dismiss(user);
+    expect(await within(await asides()).findByText(/TestDoctorDumbTerminal/)).toBeTruthy();
+    await goBack(user);
     // A reload forgets the page; the Task kept the aside.
     forgetAsides();
     history.pushState(null, '', '/#task=t4');
@@ -249,13 +243,13 @@ describe('/btw', () => {
     );
     await waitFor(() => expect(composer()?.disabled).toBe(false));
     await waitFor(() =>
-      expect(chips().find((c) => c.item === 'i6')?.chip.textContent).toBe('btw 2 asides in this turn'),
+      expect(chips().find((c) => c.item === 'turn:i6')?.chip.textContent).toBe('btw 2 asides in this turn'),
     );
     await btw(user, 'second question');
-    const dialog = await screen.findByRole('dialog', { name: TASK });
-    await waitFor(() => expect(questions(dialog)).toEqual([...KEPT, 'first question', 'second question']));
-    // The reader shows only what was typed, never the wrapped question.
-    expect(within(dialog).queryByText(/Earlier by-the-way/)).toBeNull();
+    const list = await asides();
+    await waitFor(() => expect(questions(list)).toEqual(['second question', 'first question', ...NEWEST]));
+    // The page shows only what was typed, never the wrapped question.
+    expect(within(list).queryByText(/Earlier by-the-way/)).toBeNull();
     expect(ask).toHaveBeenCalledTimes(2);
     const followUp = ask.mock.calls[1][1];
     expect(
@@ -266,7 +260,7 @@ describe('/btw', () => {
     expect(ask.mock.calls[1][2]).toBe('second question');
   });
 
-  test("a question still waiting rings its turn's chip and goes on after the reader closes; leaving the Task drops it", async () => {
+  test("a question still waiting rings its turn's chip and goes on after the page closes; leaving the Task drops it", async () => {
     let deliver!: (a: AsideAnswer) => void;
     const ask = vi.spyOn(api, 'askAside').mockImplementation(
       () =>
@@ -276,14 +270,14 @@ describe('/btw', () => {
     );
     const { user } = await openTask('t3');
     await btw(user, 'slow question');
-    await screen.findByRole('dialog', { name: TASK });
-    await dismiss(user);
+    await asides();
+    await goBack(user);
     const signal = ask.mock.calls[0][3]!;
     expect(signal.aborted).toBe(false);
-    const chip = chips().find((c) => c.item === 'i6')!.chip;
+    const chip = chips().find((c) => c.item === 'turn:i6')!.chip;
     expect(chip.textContent).toBe('btw 2 asides in this turn, one waiting for its answer');
     // The turn's ring is enough: the waiting aside is a still hourglass.
-    expect(chip.querySelector('[data-spinner]')).toBeNull();
+    expect(chip.querySelector('.nd-spinner')).toBeNull();
     expect(chip.querySelector('.lucide-hourglass')).not.toBeNull();
     // One question waits at a time; the history still opens.
     await user.type(composer(), '/btw another{Enter}');
@@ -298,27 +292,27 @@ describe('/btw', () => {
     window.dispatchEvent(new HashChangeEvent('hashchange'));
     await waitFor(() => expect(composer()?.disabled).toBe(false));
     await waitFor(() =>
-      expect(chips().find((c) => c.item === 'i6')?.chip.textContent).toBe('btw 1 aside in this turn'),
+      expect(chips().find((c) => c.item === 'turn:i6')?.chip.textContent).toBe('btw 1 aside in this turn'),
     );
     await btw(user);
-    const dialog = await screen.findByRole('dialog', { name: TASK });
-    expect(questions(dialog)).toEqual(KEPT);
-    expect(within(dialog).queryByText('obsolete answer')).toBeNull();
+    const list = await asides();
+    expect(questions(list)).toEqual(NEWEST);
+    expect(within(list).queryByText('obsolete answer')).toBeNull();
   });
 
-  test('an error stays in the reader, bounded, and is not kept or context for the next aside', async () => {
+  test('an error stays on the page, bounded, and is not kept or context for the next aside', async () => {
     const ask = vi
       .spyOn(api, 'askAside')
       .mockRejectedValueOnce(new Error('Connected failure: ' + 'x'.repeat(2_000_000)))
       .mockResolvedValueOnce({ text: 'ok' });
     const { user } = await openTask('t3');
     await btw(user, 'q1');
-    const shown = within(await screen.findByRole('dialog', { name: TASK }));
+    const shown = within(await asides());
     await waitFor(() => expect(shown.getByRole('status').textContent?.startsWith('Connected failure: ')).toBe(true));
     expect(shown.getByRole('status').textContent?.length).toBe(512);
-    await dismiss(user);
+    await goBack(user);
     await btw(user, 'q2');
-    expect(await within(await screen.findByRole('dialog', { name: TASK })).findByText('ok')).toBeTruthy();
+    expect(await within(await asides()).findByText('ok')).toBeTruthy();
     expect(ask.mock.calls[1][1]).not.toContain('q1');
     expect(ask.mock.calls[1][2]).toBe('q2');
   });

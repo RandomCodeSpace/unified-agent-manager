@@ -1,135 +1,82 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, test, vi } from 'vitest';
-import { Field, FieldHelpProvider } from '../../src/components/TaskDefaults';
+import { Field } from '../../src/components/TaskDefaults';
 import { SwitchRow } from '../../src/components/settings/parts';
-import { HelpTip } from '../../src/components/ui/tooltip';
 import { isShown } from './look';
-import { renderApp } from './render';
+import { withMouse } from './render';
 
-const tooltip = () => document.querySelector<HTMLElement>('[data-popup="tooltip"]');
-const openTooltip = () =>
-  waitFor(() => {
-    const popup = tooltip();
-    expect(popup).not.toBeNull();
-    return popup!;
-  });
+const tip = () => screen.findByRole('tooltip');
+const noTip = () => waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
+const row = (more?: string) => (
+  <SwitchRow id="gate" title="Gate" help="Runs the check." more={more} on={false} patch={() => {}} />
+);
+const mark = () => screen.getByRole('button', { name: 'About Gate' });
 
 describe('settings help', () => {
-  test('field help opens on keyboard focus and Escape closes it without changing the control', async () => {
-    const user = userEvent.setup();
-    const submitted = vi.fn();
-    render(
-      <form onSubmit={submitted}>
-        <FieldHelpProvider>
-          <Field id="example" label="Example" hint="Optional field guidance.">
-            <input id="example" aria-describedby="example-hint" defaultValue="Unchanged" />
-          </Field>
-        </FieldHelpProvider>
-      </form>,
-    );
-    const help = screen.getByRole('button', { name: 'About Example' });
-    const input = screen.getByRole('textbox', { name: 'Example' }) as HTMLInputElement;
-    expect(help.closest('label')).toBeNull();
-    const hint = document.getElementById(input.getAttribute('aria-describedby')!)!;
-    expect(hint.textContent).toBe('Optional field guidance.');
-    expect(isShown(hint)).toBe(false);
-    expect(tooltip()).toBeNull();
+  test('the help of a setting is not on the page but behind a mark at its name, with the longer rule, and describes the control', async () => {
+    const { rerender } = render(row('It asks nothing. Off by default.'));
+    expect(screen.queryAllByText(/Runs the check\./).filter(isShown)).toEqual([]);
+    const rule = /^Runs the check\.\s*It asks nothing\. Off by default\.$/;
+    expect(screen.getByRole('switch', { name: 'Gate', description: rule })).toBeTruthy();
+    await userEvent.setup().click(mark());
+    expect((await tip()).textContent).toMatch(rule);
+    rerender(row());
+    expect((await tip()).textContent).toBe('Runs the check.');
+  });
+
+  test('the mark opens on the keyboard focus, and Escape closes it without a change of the setting', async () => {
+    const user = withMouse(userEvent.setup());
+    const keys = vi.fn();
+    render(<div onKeyDown={keys}>{row()}</div>);
     await user.tab();
-    expect(document.activeElement).toBe(help);
-    expect((await openTooltip()).textContent).toBe('Optional field guidance.');
+    expect(document.activeElement).toBe(mark());
+    expect((await tip()).textContent).toBe('Runs the check.');
     await user.keyboard('{Escape}');
-    await waitFor(() => expect(tooltip()).toBeNull());
-    expect(document.activeElement).toBe(help);
-    expect(input.value).toBe('Unchanged');
-    expect(submitted).not.toHaveBeenCalled();
+    await noTip();
+    expect(document.activeElement).toBe(mark());
     await user.tab();
-    expect(document.activeElement).toBe(input);
+    const gate = screen.getByRole<HTMLInputElement>('switch', { name: 'Gate' });
+    expect(document.activeElement).toBe(gate);
+    expect(gate.checked).toBe(false);
   });
 
-  test('an info icon opens on hover and closes after leaving', async () => {
-    const user = userEvent.setup();
-    render(<HelpTip label="A setting">More about this setting.</HelpTip>);
-    const help = screen.getByRole('button', { name: 'About A setting' });
-    await user.hover(help);
-    expect((await openTooltip()).textContent).toBe('More about this setting.');
-    await user.unhover(help);
-    await waitFor(() => expect(tooltip()).toBeNull());
+  test('the mark opens below the pointer and closes as the pointer leaves', async () => {
+    const user = withMouse(userEvent.setup());
+    render(row());
+    await user.hover(mark());
+    expect((await tip()).textContent).toBe('Runs the check.');
+    await user.unhover(mark());
+    await noTip();
   });
 
-  test('a long help in sight is its first sentence; the control is described by all of it, behind the tip', () => {
-    const row = (help: string) => (
-      <SwitchRow id="gate" label="Gate" helpVisible help={help} checked={false} disabled={false} onChange={() => {}} />
-    );
-    const { rerender } = render(row('Runs the check, e.g. a test. It asks nothing. Off by default.'));
-    expect(screen.getByText('Runs the check, e.g. a test.')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'About Gate' })).toBeTruthy();
-    expect(screen.getByRole('switch', { description: /^Runs the check.*Off by default\.$/ })).toBeTruthy();
-    // One sentence is whole in sight: no tip that says it again.
-    rerender(row('Runs the check.'));
-    expect(screen.queryByRole('button', { name: 'About Gate' })).toBeNull();
-    expect(screen.getByRole('switch', { description: 'Runs the check.' })).toBeTruthy();
-  });
-
-  test('touch taps toggle help and an outside press dismisses it', async () => {
-    const user = userEvent.setup();
+  test('a tap opens and closes it, a tap elsewhere closes it, and no tap changes the setting', async () => {
+    const user = withMouse(userEvent.setup());
     render(
       <>
-        <HelpTip label="A setting">Touch guidance.</HelpTip>
+        {row()}
         <button type="button">Elsewhere</button>
       </>,
     );
-    const help = screen.getByRole('button', { name: 'About A setting' });
-    const tap = () => user.pointer([{ keys: '[TouchA]', target: help }]);
-    await tap();
-    expect((await openTooltip()).textContent).toBe('Touch guidance.');
-    await tap();
-    await waitFor(() => expect(tooltip()).toBeNull());
-    await tap();
-    await openTooltip();
-    await user.pointer([{ keys: '[TouchA]', target: screen.getByRole('button', { name: 'Elsewhere' }) }]);
-    await waitFor(() => expect(tooltip()).toBeNull());
+    const tap = (target: Element) => user.pointer([{ keys: '[TouchA]', target }]);
+    await tap(mark());
+    expect((await tip()).textContent).toBe('Runs the check.');
+    await tap(mark());
+    await noTip();
+    await tap(mark());
+    await tip();
+    await tap(screen.getByRole('button', { name: 'Elsewhere' }));
+    await noTip();
+    expect(screen.getByRole<HTMLInputElement>('switch', { name: 'Gate' }).checked).toBe(false);
   });
 
-  test('field guidance outside Settings and disabled reasons stay inline', () => {
+  test('the hint of a field in the forms of projects and routines is always in sight', () => {
     render(
-      <>
-        <Field id="project" label="Project" hint="Required project guidance.">
-          <input id="project" />
-        </Field>
-        <FieldHelpProvider>
-          <Field id="unavailable" label="Unavailable" hint="This model does not offer this option." hintVisible>
-            <input id="unavailable" disabled aria-describedby="unavailable-hint" />
-          </Field>
-        </FieldHelpProvider>
-      </>,
+      <Field id="project" label="Project" hint="Required project guidance.">
+        <input id="project" aria-describedby="project-hint" />
+      </Field>,
     );
-    expect(screen.queryByRole('button', { name: /^About / })).toBeNull();
     expect(isShown(screen.getByText('Required project guidance.'))).toBe(true);
-    expect(isShown(screen.getByText('This model does not offer this option.'))).toBe(true);
-  });
-
-  test('settings rows and sections expose help beside labels while service warnings remain visible', async () => {
-    const { user } = renderApp('#settings');
-    await user.click(await screen.findByRole('button', { name: 'Conversation', exact: true }));
-    const help = await screen.findByRole('button', { name: 'About Suggest replies' });
-    const composer = within(screen.getByRole('region', { name: 'Conversation' }));
-    const toggle = composer.getByRole('switch', { name: 'Suggest replies' });
-    expect(isShown(document.getElementById(toggle.getAttribute('aria-describedby')!)!)).toBe(false);
-    await user.pointer([{ keys: '[TouchA]', target: help }]);
-    expect((await openTooltip()).textContent).toContain('written by the Utility model');
-    expect(toggle.getAttribute('aria-checked')).toBe('true');
-    await user.keyboard('{Escape}');
-    await waitFor(() => expect(tooltip()).toBeNull());
-    await user.click(screen.getByRole('button', { name: 'Background AI', exact: true }));
-    const background = within(screen.getByRole('region', { name: 'Background AI' }));
-    expect((await background.findByRole('status')).textContent).toMatch(/^Background AI is paused/);
-    expect(background.getByRole('button', { name: 'About Background AI' })).toBeTruthy();
-    const limit = background.getByRole('spinbutton', { name: 'Daily limit (calls)' });
-    expect(isShown(document.getElementById(limit.getAttribute('aria-describedby')!)!)).toBe(false);
-    await user.click(screen.getByRole('button', { name: 'Custom providers', exact: true }));
-    const providers = within(screen.getByRole('region', { name: 'Custom providers', exact: true }));
-    expect(providers.getByRole('button', { name: 'About Custom providers' })).toBeTruthy();
-    expect(isShown(providers.getByText("UAM_BYOM_OPENROUTER is not set in the service's environment"))).toBe(true);
+    expect(screen.getByRole('textbox', { name: 'Project', description: 'Required project guidance.' })).toBeTruthy();
   });
 });

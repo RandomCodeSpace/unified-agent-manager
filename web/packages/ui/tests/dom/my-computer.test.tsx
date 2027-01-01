@@ -2,7 +2,9 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import { api, type ComputerCommand, type ComputerStatus } from '../../src/api';
+import { askForm, describedBy } from './ask';
 import { composer, renderApp, wide } from './render';
+import { openSettings, setting, toPage } from './settings-page';
 
 afterEach(() => void vi.restoreAllMocks());
 
@@ -31,31 +33,27 @@ const command = (extra: Partial<ComputerCommand>): ComputerCommand => ({
   ...extra,
 });
 
-/** Settings with the switch turned on, and the page open. */
+/** Settings with the switch turned on, and the page open: its part of the connection. */
 async function openPage(first?: ComputerStatus) {
   const read = vi.spyOn(api, 'computer');
   if (first) read.mockResolvedValue(first);
-  const { user } = renderApp('#settings');
-  const rail = within(await screen.findByRole('navigation', { name: 'Settings sections' }));
-  expect(rail.queryByRole('button', { name: 'My computer' })).toBeNull();
-  await user.click(rail.getByRole('button', { name: 'Features' }));
-  await user.click(await screen.findByRole('switch', { name: 'My computer' }));
-  await user.click(await rail.findByRole('button', { name: 'My computer' }));
-  const page = within(await screen.findByRole('region', { name: 'My computer' }));
-  return { user, read, page };
+  const { user } = await openSettings('Features');
+  await user.click(screen.getByRole('switch', { name: 'My computer' }));
+  await toPage(user, 'Browser and computer');
+  return { user, read, page: within(setting('my-computer-state')) };
 }
 
 test('the page shows the computer, and gives the script by Copy and by download', async () => {
   const saved = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:x');
   const { user, read, page } = await openPage();
-  expect(await page.findByText('WORK-PC answers on port 9223')).toBeTruthy();
-  expect(page.getByText(/^Windows PowerShell 5\.1.* Commands run as me\.$/)).toBeTruthy();
+  expect(await page.findByText(/^WORK-PC answers\. Commands run as me, in Windows PowerShell 5\.1.*\.$/)).toBeTruthy();
+  expect(page.getByText('WORK-PC answers on port 9223.')).toBeTruthy();
   await user.click(page.getByRole('button', { name: 'Copy the script' }));
   expect(await page.findByRole('button', { name: 'Copied' })).toBeTruthy();
   expect(await navigator.clipboard.readText()).toContain('# UAM on your computer');
   await user.click(page.getByRole('button', { name: 'Download the script' }));
   await waitFor(() => expect(saved).toHaveBeenCalledOnce());
-  await user.click(page.getByRole('button', { name: 'Check again' }));
+  await user.click(screen.getByRole('button', { name: 'Check again' }));
   await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
 });
 
@@ -71,47 +69,57 @@ test.each<[ComputerStatus['state'], string]>([
   expect(!!page.queryByRole('button', { name: 'Copy -R 9223:localhost:9223' })).toBe(state === 'closed');
 });
 
-test('the key goes in and never comes back, and a refused change says why', async () => {
+test('the key goes in and never comes back, a refused change says why, and Remove asks first', async () => {
   const change = vi.spyOn(api, 'changeComputer').mockRejectedValueOnce(new Error('this is not the key'));
   const { user, page } = await openPage(status({ has_key: false, state: 'no_key' }));
-  const field = await page.findByLabelText('Key');
+  const field = await page.findByLabelText('Key', { selector: 'input' });
   expect(field.getAttribute('type')).toBe('password');
   await user.type(field, 'abc{Enter}');
-  expect((await page.findByRole('alert')).textContent).toContain('this is not the key');
+  expect(await page.findByText(/this is not the key/)).toBeTruthy();
   change.mockResolvedValue(status());
-  await user.click(page.getAllByRole('button', { name: 'Save' })[0]);
-  expect(await page.findByText('A key is saved')).toBeTruthy();
+  const key = within(setting('computer-key'));
+  await user.click(key.getByRole('button', { name: 'Save' }));
+  expect(await key.findByText('A key is saved.')).toBeTruthy();
   expect(change).toHaveBeenLastCalledWith({ key: 'abc' });
-  await user.click(page.getByRole('button', { name: 'Change' }));
-  expect((page.getByLabelText('Key') as HTMLInputElement).value).toBe('');
-  await user.click(page.getByRole('button', { name: 'Cancel' }));
+  await user.click(key.getByRole('button', { name: 'Change' }));
+  expect((page.getByLabelText('Key', { selector: 'input' }) as HTMLInputElement).value).toBe('');
+  await user.click(key.getByRole('button', { name: 'Cancel' }));
   const port = page.getByRole('spinbutton', { name: 'Port' });
   await user.clear(port);
   await user.type(port, '9333{Enter}');
   await waitFor(() => expect(change).toHaveBeenLastCalledWith({ port: 9333 }));
-  await user.click(page.getAllByRole('button', { name: 'Remove' })[0]);
+  await user.click(key.getByRole('button', { name: 'Remove…' }));
+  const asks = within(await key.findByRole('group', { name: /^The saved key will be lost/ }));
+  expect(change).toHaveBeenLastCalledWith({ port: 9333 });
+  await user.click(asks.getByRole('button', { name: 'Remove the key' }));
   await waitFor(() => expect(change).toHaveBeenLastCalledWith({ key: '' }));
 });
 
-test('commands are added to the list and removed from it', async () => {
+test('commands are added to the list and removed from it, with Undo except for an exact one', async () => {
   const { user, page } = await openPage();
-  const list = within(await page.findByRole('region', { name: 'Allowed commands' }));
-  expect(list.getByText('only this text')).toBeTruthy();
-  await user.click(list.getByRole('button', { name: 'Add' }));
-  const field = list.getByRole('textbox', { name: 'Command to allow' });
+  await page.findByText('WORK-PC answers on port 9223.');
+  const rules = within(setting('computer-rules'));
+  expect(rules.getByText('Only this text')).toBeTruthy();
+  await user.click(rules.getByRole('button', { name: 'Add command' }));
+  const form = () => within(rules.getByRole('form', { name: 'Allow a command' }));
+  const field = form().getByRole('textbox', { name: 'Command' });
   expect(document.activeElement).toBe(field);
   await user.type(field, '* x{Enter}');
-  expect((await page.findByRole('alert')).textContent).toContain('must name the program');
+  expect((await form().findByRole('alert')).textContent).toContain('must name the program');
   await user.clear(field);
   await user.type(field, 'npm run *{Enter}');
-  await user.click(await list.findByRole('button', { name: 'Remove npm run *' }));
-  await waitFor(() => expect(list.queryByText('npm run *')).toBeNull());
-  await user.click(list.getByRole('button', { name: 'Add' }));
-  await user.click(list.getByRole('button', { name: 'Cancel' }));
-  expect(list.queryByRole('textbox')).toBeNull();
+  await user.click(await rules.findByRole('button', { name: 'Remove npm run *' }));
+  await user.click(await rules.findByRole('button', { name: /^Undo/ }));
+  expect(await rules.findByRole('button', { name: 'Remove npm run *' })).toBeTruthy();
+  await user.click(rules.getByRole('button', { name: 'Remove Remove-Item C:\\Temp\\build\\*' }));
+  await waitFor(() => expect(rules.queryByText('Remove-Item C:\\Temp\\build\\*')).toBeNull());
+  expect(rules.queryByRole('button', { name: /^Undo/ })).toBeNull();
+  await user.click(rules.getByRole('button', { name: 'Add command' }));
+  await user.click(form().getByRole('button', { name: 'Cancel' }));
+  expect(rules.queryByRole('textbox')).toBeNull();
 });
 
-test('the history says how each command was decided and how it ended', async () => {
+test('What ran says how each command was decided and how it ended', async () => {
   const old = new Date(Date.now() - 3 * 24 * 3600_000).toISOString();
   const read = vi.spyOn(api, 'computerHistory').mockResolvedValue({
     commands: [
@@ -128,39 +136,42 @@ test('the history says how each command was decided and how it ended', async () 
       command({ command: 'k', ended: 'running' }),
     ],
   });
-  const { user, page } = await openPage(status());
-  const history = within(await page.findByRole('region', { name: 'History' }));
-  await waitFor(() => expect(history.getAllByRole('listitem')).toHaveLength(11));
-  const ends = history.getAllByRole('listitem').map((row) => row.querySelector('code + span')!.textContent);
+  const { user } = await openPage(status());
+  const history = within(setting('computer-history'));
+  await waitFor(() => expect(history.getAllByRole('row')).toHaveLength(12));
+  const ends = history
+    .getAllByRole('row')
+    .slice(1)
+    .map((row) => [...row.querySelectorAll('td, th')].slice(-2).map((cell) => cell.textContent));
   expect(ends).toEqual([
-    'you, onceruns',
-    'on the listexit 3, 12 s',
-    'you, oncetime limit, < 0.1 s',
-    'you, onceend not known',
-    'you, oncestopped, 0.2 s',
-    'refused',
-    'did not run',
-    'waits for you',
-    'you, onceerrors, 0.2 s',
-    'you, onceerrors, exit 2, 0.2 s',
-    'you, oncecan still run',
+    ['you, once', 'runs'],
+    ['the list', 'exit 3, 12 s'],
+    ['you, once', 'time limit, < 0.1 s'],
+    ['you, once', 'end not known'],
+    ['you, once', 'stopped, 0.2 s'],
+    ['refused', ''],
+    ['did not run', ''],
+    ['waits for you', ''],
+    ['you, once', 'errors, 0.2 s'],
+    ['you, once', 'errors, exit 2, 0.2 s'],
+    ['you, once', 'can still run'],
   ]);
+  // What runs now is said above, with the way to end it.
+  expect(within(setting('my-computer-state')).getByText('1 command runs on WORK-PC now')).toBeTruthy();
   read.mockResolvedValue({ commands: [] });
-  await user.type(history.getByRole('searchbox', { name: 'Find in the history' }), 'zz');
+  await user.type(history.getByRole('searchbox', { name: 'Find a command' }), 'zz');
   expect(await history.findByText('No command has this text.')).toBeTruthy();
   expect(read).toHaveBeenLastCalledWith('zz', expect.anything());
   vi.spyOn(api, 'computerHistoryFile').mockRejectedValue(new Error('offline'));
   await user.click(history.getByRole('button', { name: 'Download' }));
-  expect((await history.findByRole('alert')).textContent).toBe('Could not download the history: offline');
+  expect((await history.findByRole('alert')).textContent?.trim()).toBe('Could not download the history: offline');
 });
 
 test('a page that cannot be read says so', async () => {
   vi.spyOn(api, 'computerHistory').mockRejectedValue(new Error('offline'));
   const read = vi.spyOn(api, 'computer').mockRejectedValue(new Error('offline'));
-  const { user } = renderApp('#settings');
-  const rail = within(await screen.findByRole('navigation', { name: 'Settings sections' }));
-  await user.click(rail.getByRole('button', { name: 'Features' }));
-  await user.click(await screen.findByRole('switch', { name: 'My computer' }));
+  const { user } = await openSettings('Features');
+  await user.click(screen.getByRole('switch', { name: 'My computer' }));
   await user.click(await screen.findByRole('button', { name: 'Connect the computer' }));
   await waitFor(() => expect(read).toHaveBeenCalled());
   expect(await screen.findByText('Could not read the state of your computer: offline')).toBeTruthy();
@@ -181,13 +192,13 @@ test.each([
   const { user, mock } = await openThread('ask');
   const button = await screen.findByRole('button', { name });
   const card = within(button.closest('form')!);
-  expect(card.getByText('Run this command on your computer?')).toBeTruthy();
-  expect(card.getByRole('region', { name: 'Command' }).textContent).toBe(
+  expect(card.getAllByText('Run this command on your computer?').length).toBeGreaterThan(0);
+  expect(card.getByRole('group', { name: 'Command' }).textContent).toBe(
     "Start-Process ssh -ArgumentList '-N -L 5173:localhost:5173 you@server'",
   );
-  expect(card.getByText(/^Always allow adds/).textContent).toBe(
-    "Always allow adds Start-Process ssh -ArgumentList '-N -L * you@server'",
-  );
+  // What a rule allows from now on belongs to its own button.
+  const always = card.getByRole('button', { name: 'Always allow' });
+  expect(describedBy(always)).toBe("Always allow adds Start-Process ssh -ArgumentList '-N -L * you@server'");
   expect(composer()).toBeNull();
   await user.keyboard('{Enter}');
   expect(mock.received).toHaveLength(0);
@@ -199,16 +210,16 @@ test.each([
 
 test('a long command is there with all its lines', async () => {
   await openThread('long');
-  const region = await screen.findByRole('region', { name: 'Command' });
-  expect(region.textContent!.split('\n')).toHaveLength(40);
-  expect(screen.getByText('Always allow adds this exact command.')).toBeTruthy();
+  const command = await screen.findByRole('group', { name: 'Command' });
+  expect(command.textContent!.split('\n')).toHaveLength(40);
+  expect(screen.getAllByText('Always allow adds this exact command.').length).toBeGreaterThan(0);
 });
 
 test('the next question starts at the top, and shows each space of the rule', async () => {
   const { user, mock } = await openThread('long');
-  const first = await screen.findByRole('region', { name: 'Command' });
-  const line = screen.getByText('Always allow adds this exact command.');
-  first.scrollTop = line.scrollTop = 500;
+  await screen.findByRole('group', { name: 'Command' });
+  const area = () => askForm().querySelector('.nd-composer-above')!;
+  area().scrollTop = 500;
   act(() =>
     mock.broadcast('interaction', {
       session_id: 't-computer',
@@ -230,11 +241,13 @@ test('the next question starts at the top, and shows each space of the rule', as
     }),
   );
   await user.click(screen.getByRole('button', { name: 'Run once' }));
-  await waitFor(() => expect(screen.getByRole('region', { name: 'Command' }).textContent).toBe('Get-Item  b'));
-  const rule = screen.getByText((_, el) => el?.tagName === 'CODE' && el.textContent === 'Get-Item  *');
+  await waitFor(() => expect(screen.getByRole('group', { name: 'Command' }).textContent).toBe('Get-Item  b'));
+  const rule = document.getElementById(
+    screen.getByRole('button', { name: 'Always allow' }).getAttribute('aria-describedby')!,
+  )!;
+  expect(rule.textContent).toBe('Always allow adds Get-Item  *');
   expect(rule.className).toContain('whitespace-pre-wrap');
-  expect(screen.getByRole('region', { name: 'Command' }).scrollTop).toBe(0);
-  expect(rule.parentElement!.scrollTop).toBe(0);
+  expect(area().scrollTop).toBe(0);
 });
 
 test('the work column has the name and the number of commands', async () => {

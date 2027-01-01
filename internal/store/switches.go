@@ -21,14 +21,6 @@ type WebSwitches struct {
 	// AutoModeRecovery lets the provider offer to finish a rate-limited
 	// request on Fusion, after the owner agrees (agentapi.ProviderSettings).
 	AutoModeRecovery bool `json:"auto_mode_recovery,omitempty"`
-	// SecretInput sends password prompts of agents' commands to the owner and
-	// gives Threads the uam_run_with_secret tool, whose value the agent does
-	// not see (secret_run.go).
-	SecretInput bool `json:"secret_input,omitempty"`
-	// TokenWarning has the browser hold a message with a token of a known form
-	// until the owner takes it out or sends it anyway. Only the browser reads
-	// the text (web/packages/ui/src/lib/tokens.ts).
-	TokenWarning bool `json:"token_warning,omitempty"`
 	// CIFixLoop sends a Thread's failed pipeline back to it as a uam turn
 	// (ci_loop.go).
 	CIFixLoop bool `json:"ci_fix_loop,omitempty"`
@@ -66,25 +58,12 @@ type WebSwitches struct {
 	// ThreadMessages lets Threads message each other with uam_send
 	// (messages.go).
 	ThreadMessages bool `json:"thread_messages,omitempty"`
-	// HandoffEvidence adds a child Thread's outcome, failed or unverified
-	// checks, commits ahead and merge check to its creator's end notes
-	// (handoff.go).
-	HandoffEvidence bool `json:"handoff_evidence,omitempty"`
-	// KeepCache keeps the prompt cache of a Thread active while its main agent
-	// waits for subagents, with very small messages (the Copilot adapter's
-	// keep_cache.go).
-	KeepCache bool `json:"keep_cache,omitempty"`
-	// ProviderIcons shows on each Thread's sidebar row the brands of the
-	// models it used (SessionSummary.Usage).
-	ProviderIcons bool `json:"provider_icons,omitempty"`
 	// MyBrowser gives Threads the uam_browser tool, which gets the browser on
 	// the owner's own computer ready for playwright-cli (browser).
 	MyBrowser bool `json:"my_browser,omitempty"`
-	// ServerBrowser gives Threads the same tool for a Chrome that uam runs on
-	// this server.
-	ServerBrowser bool `json:"server_browser,omitempty"`
-	// ServerBrowserNoSandbox starts that Chrome without its sandbox, for a server
-	// on which it cannot make one, as in many containers.
+	// ServerBrowserNoSandbox starts the Chrome that uam runs on this server
+	// without its sandbox, for a server on which it cannot make one, as in many
+	// containers.
 	ServerBrowserNoSandbox bool `json:"server_browser_no_sandbox,omitempty"`
 	// MyComputer gives Threads the uam_powershell tool, which runs commands on
 	// the owner's own Windows computer (computer).

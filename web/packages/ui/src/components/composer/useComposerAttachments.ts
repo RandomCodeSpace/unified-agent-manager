@@ -5,7 +5,6 @@ import {
   useState,
   type ClipboardEvent,
   type Dispatch,
-  type DragEvent,
   type SetStateAction,
 } from 'react';
 import { useApi } from '../../ApiContext';
@@ -15,7 +14,7 @@ import { changeChip, filesAway, openingChips, showFiles } from '../../lib/draftF
 import { NO_DRAFT } from '../../lib/drafts';
 import { imageWork, smallerImage } from '../../lib/smallerImage';
 import { type Pending } from '../Attachments';
-import { ANSWER_FIRST, IMAGES_ONLY, hasFiles, sentence, storedUpload, type ComposerTask } from './shared';
+import { ANSWER_FIRST, IMAGES_ONLY, sentence, storedUpload, type ComposerTask } from './shared';
 import { type MessageBoxState } from './useMessageBox';
 import { type NextSettings } from './useNextSettings';
 import { useStableHandlers } from './stable';
@@ -48,7 +47,6 @@ export function useComposerAttachments({
   );
   // The service drops an upload left unsent for a day, so a draft's chip may be gone when Send names it.
   const [restored] = useState(() => new Set((draft?.attachments ?? []).map((a) => a.id)));
-  const [dragging, setDragging] = useState(0);
   const media = selectedModel?.media;
   const gateNote = mediaNote(media, modelLabel);
   const activeKinds = uploads.filter((u) => u.status !== 'error').map((u) => u.kind);
@@ -219,38 +217,9 @@ export function useComposerAttachments({
     box.textarea.current?.focus();
   }
 
-  const dragProps = {
-    onDragEnter: (e: DragEvent) => {
-      if (shut || !hasFiles(e)) return;
-      e.preventDefault();
-      setDragging((d) => d + 1);
-    },
-    onDragOver: (e: DragEvent) => {
-      if (shut || !hasFiles(e)) return;
-      e.preventDefault();
-      e.dataTransfer.dropEffect = 'copy';
-    },
-    onDragLeave: (e: DragEvent) => {
-      if (shut || !hasFiles(e)) return;
-      setDragging((d) => Math.max(0, d - 1));
-    },
-    onDrop: (e: DragEvent) => {
-      if (shut || !hasFiles(e)) return;
-      e.preventDefault();
-      setDragging(0);
-      addFiles(Array.from(e.dataTransfer.files));
-    },
-  };
-
+  /** The composer takes the files of a paste itself; this is for its text. */
   function onPaste(e: ClipboardEvent<HTMLTextAreaElement>) {
-    if (shut) return;
-    const pasted = Array.from(e.clipboardData.files);
-    if (pasted.length) {
-      // A spreadsheet range or a document selection carries its text beside an image of it: the text pastes too.
-      if (!e.clipboardData.types.includes('text/plain')) e.preventDefault();
-      addFiles(pasted);
-      return;
-    }
+    if (shut || e.clipboardData.files.length) return;
     // A long paste goes as a file the agent reads in parts; an answer carries no files, so it keeps the text.
     const t = e.clipboardData.getData('text/plain');
     const file = new File([t], 'pasted-text.txt', { type: 'text/plain' });
@@ -280,13 +249,11 @@ export function useComposerAttachments({
     uploads,
     setUploads,
     restoreUploads,
-    dragging,
     gateNote,
     held,
     removeUpload,
     expireRestored,
     keepAsText,
-    dragProps,
     onPaste,
     uploading,
     refused,

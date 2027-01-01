@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
+import { isBehind } from '../../lib/behind';
 import { useApi } from '../../ApiContext';
 import { describeError } from '../../api';
 import { COARSE, type ComposerTask } from './shared';
@@ -9,7 +10,7 @@ import { useChildWork } from './childWork';
 /** Stop: whether something runs that it can stop (the turn, background work, Threads this one started), and the press. */
 export function useStop({
   task: { session, subagent, live },
-  request: { busy, action, setError },
+  request: { busy, action, isSecondClick, setError },
   textarea,
 }: {
   task: ComposerTask;
@@ -42,7 +43,7 @@ export function useStop({
     const active = document.activeElement;
     if (
       window.matchMedia(COARSE).matches ||
-      (active && active !== document.body && active !== button.current && !active.closest('[inert]'))
+      (active && active !== document.body && active !== button.current && !isBehind(active))
     )
       return;
     textarea.current?.focus();
@@ -50,6 +51,7 @@ export function useStop({
 
   const { stop } = useStableHandlers({
     stop: () => {
+      if (isSecondClick()) return;
       if (sends) {
         if (stopping) return;
         setStopping(true);

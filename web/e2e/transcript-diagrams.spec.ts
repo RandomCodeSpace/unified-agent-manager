@@ -17,7 +17,7 @@ const watchGap = (page: Page) =>
       const gaps: number[] = [];
       Object.assign(window, { gaps });
       const look = () => {
-        const p = [...document.querySelectorAll('[role="log"] p')];
+        const p = [...document.querySelectorAll('.nd-conversation-view p')];
         const [a, u] = [above, under].map((text) => p.find((el) => el.textContent === text)?.getBoundingClientRect());
         if (a && u && u.top < innerHeight && u.bottom > 0) {
           const gap = Math.round(u.top - a.bottom);
@@ -55,16 +55,34 @@ test('a diagram scrolled to or shown again takes its height at once, and the tex
   await expect(conversation(page).getByText(line(120), { exact: true })).toBeAttached();
   await expect(threadState(page, 'Finished')).toBeVisible();
 
-  // A browser that never drew it: scrolled up to, fast enough that the card arrives before a drawing begun on the way would.
+  // A browser that never drew it: the parts near the view are in the page, so the drawing is ready when it comes into view.
   const reader = await freshReader(browser, url, uam.token);
   await reader.goto(url);
   const conv = conversation(reader);
   await expect(conv.getByText(line(120), { exact: true })).toBeInViewport();
-  await expect.poll(() => reader.evaluate(() => localStorage.getItem('uam.diagramHeights'))).toMatch(/\d{3}/);
-  await conv.evaluate((el) => (el.scrollTop = 0));
-  await expect(conv.getByRole('figure', { name: 'Diagram' }).getByText('Store', { exact: true })).toBeVisible();
+  const store = conv.getByRole('application', { name: 'Flowchart, 4 steps' }).getByText('Store', { exact: true });
+  await conv.hover();
+  for (let i = 0; i < 40 && (await settledScrollTop(reader)) > 0; i++) {
+    await reader.mouse.wheel(0, -300);
+    // Once it is in the page, its height is found ahead of the view. A slow computer reads the code for it a little later.
+    if (await conv.getByText(ABOVE, { exact: true }).count())
+      await expect.poll(() => reader.evaluate(() => localStorage.getItem('uam.graphHeights'))).toMatch(/\d{3}/);
+  }
+  await expect(store).toBeInViewport();
   await settledScrollTop(reader);
   expect(await gaps(reader), 'gap while scrolled to').toHaveLength(1);
+  // Shown again after a jump, and after another view took its place.
+  await conv.evaluate((el) => (el.scrollTop = el.scrollHeight));
+  await expect(store).not.toBeInViewport();
+  await conv.evaluate((el) => (el.scrollTop = 0));
+  await expect(store).toBeInViewport();
+  await settledScrollTop(reader);
+  await reader.evaluate(() => (location.hash = '#settings'));
+  await expect(store).toHaveCount(0);
+  await reader.goBack();
+  await expect(store).toBeInViewport();
+  await settledScrollTop(reader);
+  expect(await gaps(reader), 'gap when shown again').toHaveLength(1);
   const drawn = (await gaps(reader))[0];
   expect(drawn).toBeGreaterThan(200);
   await reader.context().close();
@@ -85,12 +103,15 @@ for (const [what, source] of [
     const url = await startThread(page, project, 'draw it');
     await expect(threadState(page, 'Finished')).toBeVisible();
     const reader = await freshReader(browser, url, uam.token);
-    const drawing = conversation(reader)
-      .getByRole('figure', { name: 'Diagram' })
-      .getByText('Store', { exact: true })
-      .or(conversation(reader).getByRole('img', { name: 'Diagram' }));
+    const conv = conversation(reader);
+    const drawing =
+      source === FLOW
+        ? conv.getByRole('application', { name: 'Flowchart, 4 steps' }).getByText('Store', { exact: true })
+        : conv.getByRole('img', { name: /^State diagram/ });
     await reader.goto(url);
     await expect(drawing).toBeVisible({ timeout: 30_000 });
+    // The browser notes the height of the drawing, and one frame later the one of its card.
+    await expect.poll(() => reader.evaluate(() => Number(localStorage.getItem('uam.graphFrame')))).toBeGreaterThan(0);
     await reader.reload();
     await expect(drawing).toBeVisible({ timeout: 30_000 });
     expect(await gaps(reader), 'gap after the reload').toHaveLength(1);

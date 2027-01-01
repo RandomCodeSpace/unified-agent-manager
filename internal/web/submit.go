@@ -156,6 +156,9 @@ func (m *Manager) admitLocked(p *incoming, back bool) error {
 	if p.behind && p.in.command != "" {
 		return errMessageWaits
 	}
+	if p.in.owner {
+		s.ownerAt = m.now()
+	}
 	return nil
 }
 

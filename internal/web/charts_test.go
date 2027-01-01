@@ -89,7 +89,7 @@ func TestPinnedChartsStayInTheFile(t *testing.T) {
 
 func TestEChartsSafeModeInlineAndRoutes(t *testing.T) {
 	t.Parallel()
-	ts := newTestServer(t, ServerConfig{Assets: frameAssets()})
+	ts := newTestServer(t, ServerConfig{Assets: staticAssets()})
 	task, conv, dir := chartTask(t, ts.m, ts.prov, "safe")
 	marker := filepath.Join(dir, "command-ran")
 	res := chartCall(t, conv, "refused", fmt.Sprintf(`{"title":"Pie","kind":"echarts","command":"touch %s","format":"json"}`, marker))

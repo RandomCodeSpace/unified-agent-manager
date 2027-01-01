@@ -1,19 +1,22 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { Dot, Row, Separator, type Tone, flash } from '@nodaic/ui';
+import { CircleDashed } from 'lucide-react';
 import { useApi } from '../ApiContext';
 import type { Item, Reference } from '../api';
 import { cn } from '../lib/cn';
 import { citesReferences, mismatched, referenceName, referenceSummary, referenceWords } from '../lib/references';
+import { pickReference, putReferences, referencesOf, watchReferences } from '../lib/replyReferences';
 import { useDisclosure } from './Details';
-import { held, put, useHeld } from './ReferenceCite';
 import { useLocateItem } from './Subagents';
 import { Blocks, type Block, type BlockTone } from './ui/blocks';
-import { rowClass } from './ui/button';
-import { Collapse, EXIT_MS, FLASH_MS } from './ui/collapse';
+import { Collapse } from './ui/collapse';
 
 // References ledger (DESIGN.md turn outcome): the numbered items the reply that ends a turn cites
 // ("issues 4, 8 and 17"), each resolved by the service to where the Thread itself defined it.
 // One disclosure on the sign-off counts them by recorded state; open, a row per item in the reply's
 // order jumps to its definition. Each cited number in the reply's prose opens the list on its row.
+
+const NONE: Reference[] = [];
 
 /* ---------- the ledger on the sign-off ---------- */
 
@@ -29,77 +32,66 @@ export interface Ledger {
   list: ReactNode;
 }
 
-/**
- * The references of `reply`, the main agent's reply that ends its turn (undefined otherwise), read
- * when its text cites a numbered item and again when that text or the turn's end changes. A failed
- * read shows nothing.
- */
-export function useReferenceLedger({
-  id,
-  sessionId,
-  reply,
-  end,
-}: Readonly<{
-  /** The sign-off's DOM id: the list's is made from it. */ id: string;
-  sessionId?: string;
-  reply?: Item;
-  end?: string;
-}>): Ledger {
-  const api = useApi();
-  const replyId = reply && !reply.agent_id ? reply.id : undefined;
-  const text = reply?.text ?? '';
-  const ended = end ?? '';
-  const want = !!replyId && citesReferences(text);
-  const [key, entry] = useHeld(sessionId, replyId);
-  useEffect(() => {
-    if (!want || !key || !sessionId || !replyId) return;
-    const before = held.get(key);
-    if (before && before.text === text && before.end === ended) return;
-    const controller = new AbortController();
-    api.references(sessionId, replyId, controller.signal).then(
-      (answer) => put(key, { text, end: ended, refs: answer.references ?? [], pick: held.get(key)?.pick }),
-      () => {
-        if (!controller.signal.aborted) put(key, { text, end: ended, refs: [], pick: held.get(key)?.pick });
-      },
-    );
-    return () => controller.abort();
-  }, [api, key, want, sessionId, replyId, text, ended]);
-  const answered = entry?.refs;
-  const refs = useMemo(() => (want ? (answered ?? []) : []), [want, answered]);
+/** What the service answered of the items that a reply cites. */
+const useReferences = (sessionId: string, reply = '') =>
+  useSyncExternalStore(watchReferences, () => referencesOf(sessionId, reply));
 
-  const [open, setOpen] = useDisclosure(`references:${key}`);
+/**
+ * Asks the service for the items that each reply cites (the main agent's last one of a turn that ended), again
+ * when its text or the turn's end changes. Returns the replies of which it knows an item. A failed read shows nothing.
+ */
+export function useCitedItems(sessionId: string, replies: readonly { item: Item; end: string }[]): ReadonlySet<string> {
+  const api = useApi();
+  useEffect(() => {
+    for (const { item, end } of replies) {
+      const { id: reply, text = '' } = item;
+      const before = referencesOf(sessionId, reply);
+      if (!citesReferences(text) || (before && before.text === text && before.end === end)) continue;
+      const answered = (refs: Reference[]) =>
+        putReferences(sessionId, reply, { text, end, refs, pick: referencesOf(sessionId, reply)?.pick });
+      // The answer of the time before stands until this one comes, and nobody asks for the same again.
+      answered(before?.refs ?? []);
+      api.references(sessionId, reply).then(
+        (answer) => answered(answer.references ?? []),
+        () => answered([]),
+      );
+    }
+  }, [api, sessionId, replies]);
+  const known = useSyncExternalStore(watchReferences, () =>
+    replies.flatMap(({ item }) => (referencesOf(sessionId, item.id)?.refs.length ? [item.id] : [])).join('\n'),
+  );
+  return useMemo(() => new Set(known ? known.split('\n') : []), [known]);
+}
+
+/** The ledger of a reply, for the details of its turn. `id`: the list's name in the page is made from it. */
+export function useReferenceLedger(id: string, sessionId: string, reply?: string): Ledger {
+  const entry = useReferences(sessionId, reply);
+  const refs = entry?.refs ?? NONE;
+  const [open, setOpen] = useDisclosure(`references:${sessionId}\n${reply}`);
   const [opened, setOpened] = useState(open);
   const listId = `${id}-references`;
-  // A number in the prose opens the list on its row; a pick from before this mounted is not a new one.
+  // A number in the prose opens the list on its row.
   const pick = entry?.pick;
-  const [handled, setHandled] = useState(pick?.seq ?? 0);
-  const [flash, setFlash] = useState<{ index: number; seq: number } | null>(null);
-  if (pick && pick.seq !== handled) {
-    setHandled(pick.seq);
+  if (pick !== undefined && !open) {
     setOpened(true);
     setOpen(true);
-    setFlash(pick);
   }
   useEffect(() => {
-    if (!flash) return;
-    // The list may be opening: the row lands where it ends up.
-    const timer = window.setTimeout(() => {
-      const row = document.getElementById(`${listId}-${flash.index}`);
-      if (!row) return;
-      row.scrollIntoView({ block: 'nearest' });
-      row.classList.add('animate-flash');
-      window.setTimeout(() => row.classList.remove('animate-flash'), FLASH_MS);
-    }, EXIT_MS);
-    return () => window.clearTimeout(timer);
-  }, [flash, listId]);
+    if (pick === undefined || !open || !reply) return;
+    const row = document.getElementById(`${listId}-${pick}`);
+    if (!row) return;
+    row.scrollIntoView({ block: 'nearest' });
+    flash(row);
+    pickReference(sessionId, reply);
+  }, [pick, open, listId, sessionId, reply]);
 
   const toggle = () => {
     setOpened(true);
     setOpen((o) => !o);
   };
   const list = opened && refs.length > 0 && (
-    <Collapse open={open} appear className="-mt-3" inner="pt-3">
-      <div aria-hidden="true" className="fade-rule" />
+    <Collapse open={open} className="-mt-3" inner="pt-3">
+      <Separator />
       <ul id={listId} aria-label="References this reply cites" className="flex flex-col py-1 text-caption">
         {refs.map((r, i) => (
           <ReferenceRow key={`${r.label}:${i}`} id={`${listId}-${i}`} r={r} />
@@ -117,15 +109,14 @@ function stateTone(state: string): BlockTone {
   if (s === 'closed' || s === 'merged' || s === 'done' || s === 'fixed' || s === 'resolved') return 'accent';
   return 'none';
 }
-const DOT: Record<BlockTone, string> = {
-  success: 'bg-success',
-  accent: 'bg-accent',
-  warning: 'bg-warning',
-  error: 'bg-error',
-  attention: 'bg-attention',
-  none: 'bg-faint',
+const DOT: Record<BlockTone, Tone> = {
+  success: 'success',
+  accent: 'info',
+  warning: 'warning',
+  error: 'danger',
+  attention: 'attention',
+  none: 'neutral',
 };
-const ROW = 'flex w-full min-w-0 min-h-7 items-center gap-2 rounded-sm px-1 py-0.5 text-left pointer-coarse:min-h-11';
 
 /** One cited item: state dot · "#4" · title · state; a mismatch with the reply's own state word in `error`. */
 function ReferenceRow({ id, r }: Readonly<{ id: string; r: Reference }>) {
@@ -145,58 +136,38 @@ function ReferenceRow({ id, r }: Readonly<{ id: string; r: Reference }>) {
     : [];
   const resolved = r.status === 'resolved';
   const words = referenceWords(r);
-  const body = (
-    <>
-      <span
-        aria-hidden="true"
-        className={cn('size-2 shrink-0 rounded-full', resolved ? DOT[tone] : 'border border-dashed border-faint')}
-      />
-      <span className="shrink-0 font-semibold tabular-nums text-ink">{referenceName(r)}</span>
-      <span className={cn('min-w-0 flex-1 break-words', !resolved ? 'text-muted' : bad ? 'text-error' : 'text-body')}>
-        {words}
-        {bad && <span className="whitespace-nowrap"> · reply says {r.claimed}</span>}
-      </span>
-      <Blocks items={chip} />
-    </>
-  );
   const target = r.source?.item_id;
+  const jump = target && locate && r.status !== 'ambiguous';
   return (
-    <li id={id} className={cn('min-w-0 rounded-sm', bad && 'text-error')}>
-      {target && locate && r.status !== 'ambiguous' ? (
-        <button
-          type="button"
-          title="Show where this thread defined it"
-          className={cn(rowClass, ROW, 'text-[length:inherit] text-[color:inherit]')}
-          onClick={() => locate(target)}
-        >
-          {body}
-        </button>
-      ) : (
-        <div className={ROW}>{body}</div>
-      )}
+    <li id={id} className={cn('min-w-0', bad && 'text-error')}>
+      <Row
+        size="small"
+        onClick={jump ? () => locate(target) : undefined}
+        mark={resolved ? <Dot tone={DOT[tone]} /> : <CircleDashed aria-hidden="true" className="size-2.5 text-faint" />}
+        end={state ? <Blocks items={chip} /> : undefined}
+      >
+        <span className="flex gap-2 whitespace-normal">
+          <span className="shrink-0 font-semibold tabular-nums text-ink">{referenceName(r)}</span>{' '}
+          <span
+            className={cn('min-w-0 flex-1 break-words', !resolved ? 'text-muted' : bad ? 'text-error' : 'text-body')}
+          >
+            {words}
+            {bad && <span className="whitespace-nowrap"> · reply says {r.claimed}</span>}
+          </span>
+        </span>{' '}
+      </Row>
       {r.status === 'ambiguous' && !!r.candidates?.length && (
         <ul aria-label={`Matches for ${referenceName(r)}`} className="flex flex-col pl-7">
           {r.candidates.map((c, k) => {
-            const words = (
-              <span className="min-w-0 break-words">
-                {c.noun ? <span className="text-muted">{c.noun} · </span> : null}
-                {c.title}
-              </span>
-            );
+            const jumpTo = c.item_id && locate ? () => locate(c.item_id!) : undefined;
             return (
               <li key={`${c.item_id ?? ''}:${k}`} className="min-w-0">
-                {c.item_id && locate ? (
-                  <button
-                    type="button"
-                    title="Show where this thread defined it"
-                    className={cn(rowClass, ROW, 'text-[length:inherit] text-body')}
-                    onClick={() => locate(c.item_id!)}
-                  >
-                    {words}
-                  </button>
-                ) : (
-                  <div className={cn(ROW, 'text-body')}>{words}</div>
-                )}
+                <Row size="small" onClick={jumpTo}>
+                  <span className="block break-words whitespace-normal text-body">
+                    {c.noun ? <span className="text-muted">{c.noun} · </span> : null}
+                    {c.title}
+                  </span>
+                </Row>
               </li>
             );
           })}

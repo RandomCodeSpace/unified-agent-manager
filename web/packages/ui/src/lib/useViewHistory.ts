@@ -2,21 +2,19 @@
 // of a new thread.
 import { useEffect, useRef, type RefObject } from 'react';
 import type { Meta } from '../api';
-import type { State } from '../state';
+import { usePage } from './page';
 import { hashNewTask, useHashRoute } from './useHashRoute';
 import type { ViewOpeners } from './useViewOpeners';
-import type { ViewState } from './useViewState';
+import { agentOf, type ViewState } from './useViewState';
 
 export function useViewHistory({
-  state,
-  view: { shownAgent, settingsOpen, routinesFor, newTask, set },
-  openers: { showSettings, showRoutines },
+  view: { page, agentView, newTask, set },
+  openers: { showPage },
   pushView: pushViewRef,
   select,
   startTask,
   meta,
 }: {
-  state: State;
   view: ViewState;
   openers: ViewOpeners;
   /** Set by a move between views. */
@@ -25,16 +23,17 @@ export function useViewHistory({
   startTask: (projectId: string) => void;
   meta: Meta | null;
 }) {
+  const selectedId = usePage((s) => s.selectedId);
+  const loaded = usePage((s) => s.loaded);
+  const projects = usePage((s) => s.projects);
   useHashRoute({
     pushView: pushViewRef,
-    selectedId: state.selectedId,
-    shownAgent,
-    settingsOpen,
-    routinesFor,
+    selectedId,
+    shownAgent: agentOf({ agentView }, selectedId),
+    page,
     newTaskFor: newTask?.projectId ?? null,
     select,
-    showSettings,
-    showRoutines,
+    showPage,
     startTask,
     setAgentView: set.setAgentView,
   });
@@ -42,10 +41,10 @@ export function useViewHistory({
   const draftOnLoad = useRef(hashNewTask());
   useEffect(() => {
     const projectId = draftOnLoad.current;
-    if (!projectId || !meta || !state.loaded) return;
+    if (!projectId || !meta || !loaded) return;
     draftOnLoad.current = null;
-    if (!state.projects.some((p) => p.id === projectId)) return;
+    if (!projects.some((p) => p.id === projectId)) return;
     startTask(projectId);
     pushViewRef.current = false;
-  }, [meta, state.loaded, state.projects, startTask, pushViewRef]);
+  }, [meta, loaded, projects, startTask, pushViewRef]);
 }

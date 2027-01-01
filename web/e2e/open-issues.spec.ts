@@ -3,7 +3,17 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Page } from '@playwright/test';
-import { conversation, expect, lastUserText, newThread, openHome, tempRoot, test, threadState } from './harness';
+import {
+  conversation,
+  expect,
+  lastUserText,
+  newThread,
+  openHome,
+  placeButton,
+  tempRoot,
+  test,
+  threadState,
+} from './harness';
 import { ownService } from './shell-helpers';
 import { git, worktrees } from './workspace-helpers';
 
@@ -26,16 +36,20 @@ const issueURL = (n: number) => `https://git.example.test/team/app/-/issues/${n}
 
 /** The open Thread links issue `n` from its actions menu. */
 async function expectIssue(page: Page, n: number) {
-  await page.evaluate(() => {
-    window.open = (url) => {
-      document.body.dataset.opened = String(url);
-      return null;
-    };
-  });
   await page.getByRole('button', { name: 'Thread actions' }).click();
   await page.getByRole('menuitem', { name: 'Open on the web' }).click();
-  await page.getByRole('menuitem', { name: `Issue #${n}` }).click();
-  await expect(page.locator('body')).toHaveAttribute('data-opened', issueURL(n));
+  const issue = page.getByRole('menuitem', { name: 'Issue #' + n, exact: true });
+  await expect(issue).toHaveAttribute('href', issueURL(n));
+  await expect(issue).toHaveAttribute('target', '_blank');
+  // A link opens a tab directly, without calling window.open.
+  await page
+    .context()
+    .route(issueURL(n), (route) => route.fulfill({ contentType: 'text/html', body: 'Issue' }), { times: 1 });
+  const opened = page.waitForEvent('popup');
+  await issue.click();
+  const tab = await opened;
+  await expect(tab).toHaveURL(issueURL(n));
+  await tab.close();
 }
 
 test('ticked issues each start a Thread with the title and link, one that fails is named and tried again', async ({
@@ -64,7 +78,7 @@ test('ticked issues each start a Thread with the title and link, one that fails 
     await ofProject();
     for (const name of ['#12 Login fails after an hour', '#15 Export as CSV', '#9 Add a feed'])
       await list.getByRole('checkbox', { name }).click();
-    await expect(page.getByText('Each thread gets its own worktree.')).toBeVisible();
+    await expect(placeButton(page)).toHaveAccessibleName(/^Place: 3 new worktrees from /);
     await page.getByRole('textbox', { name: 'Message' }).fill('Fix this.');
     await page.getByRole('button', { name: 'Start 3 threads' }).click();
 

@@ -3,7 +3,7 @@ import { expect, onTestFinished, test, vi } from 'vitest';
 import { CountLine, liveLine, statusLine } from '../../src/components/StatusLine';
 import type { SessionDetail } from '../../src/api';
 import * as data from '../../src/mock/data';
-import { openTask } from './render';
+import { liveLines, openTask } from './render';
 
 test('while the conversation compacts, the live line says so with the breathing dot', () => {
   const session = {
@@ -21,15 +21,17 @@ test('while the conversation compacts, the live line says so with the breathing 
 
 test("a Task compacting mid-turn says so on its turn's live line, not in the header", async () => {
   await openTask('t7');
-  // The live step moved from the strip to the end of the running turn (the strip's copy is the frame's to remove).
-  const log = await screen.findByRole('log');
-  await waitFor(() => expect(within(log).getAllByText('Compacting the conversation')).toHaveLength(1));
-  expect(within(log).getByText('Compacting the conversation').closest('[data-live-line]')).not.toBeNull();
+  // The live line over the message field says it, once.
+  const log = await screen.findByRole('region', { name: 'Conversation' });
+  await waitFor(() =>
+    expect(liveLines().map((l) => l.textContent)).toEqual([expect.stringMatching(/^Compacting the conversation/)]),
+  );
+  expect(log.textContent).not.toContain('Compacting the conversation');
   expect(log.textContent).not.toContain('Thinking…');
-  // The header keeps Working, in blue.
+  // The header only has the state in its name: the live line shows it.
   const header = screen.getByRole('group', { name: /^State: / });
   expect(header.getAttribute('aria-label')).toBe('State: Working');
-  expect(within(header).getByText('Working').getAttribute('data-rung')).toBe('live');
+  expect(within(header).queryByText('Working')).toBeNull();
   expect(header.textContent).not.toContain('Compacting');
   expect(document.querySelector('[data-count-line]')?.textContent ?? '').not.toContain('Compacting');
 });
@@ -41,12 +43,10 @@ test('a compaction between two turns has its own live line at the end, and the t
   onTestFinished(() => vi.restoreAllMocks());
   await openTask('t20');
   const conversation = await screen.findByRole('region', { name: 'Conversation' });
-  const line = await within(conversation).findByText('Compacting the conversation');
-  expect(line.closest('[data-live-line]')).not.toBeNull();
-  expect(conversation.querySelectorAll('[data-live-line]')).toHaveLength(1);
-  const end = within(conversation)
-    .getAllByRole('button', { name: /this turn's details$/ })
-    .at(-1)!;
+  await waitFor(() => expect(liveLines()).toHaveLength(1));
+  const [line] = liveLines();
+  expect(line.textContent).toMatch(/^Compacting the conversation/);
+  const end = [...conversation.querySelectorAll('.nd-talk-turn')].at(-1)!;
   expect(end.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });
 
@@ -60,12 +60,11 @@ test('subagents that outlive the turn have a live line of their own at the end',
   onTestFinished(() => vi.restoreAllMocks());
   await openTask('t20');
   const conversation = await screen.findByRole('region', { name: 'Conversation' });
-  const line = (await within(conversation).findByText('In the background: 2 subagents')).closest('[data-live-line]')!;
-  expect(line.querySelector('[data-step-mark]')).not.toBeNull();
-  expect(conversation.querySelectorAll('[data-live-line]')).toHaveLength(1);
-  const end = within(conversation)
-    .getAllByRole('button', { name: /this turn's details$/ })
-    .at(-1)!;
+  await waitFor(() => expect(liveLines()).toHaveLength(1));
+  const [line] = liveLines();
+  expect(line.textContent).toMatch(/^In the background: 2 subagents/);
+  expect(line.querySelector('.nd-spinner')).not.toBeNull();
+  const end = [...conversation.querySelectorAll('.nd-talk-turn')].at(-1)!;
   expect(end.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });
 
@@ -95,5 +94,5 @@ test('automatic compaction beside the turn is a quiet note on the count line, no
   expect(container.textContent).not.toContain('Reading the files');
   expect(container.textContent).not.toContain('Compacting the conversation');
   expect(screen.getByText('Compacting in background', { selector: '.sr-only' })).toBeTruthy();
-  expect(container.querySelector('[data-spinner]')).toBeNull();
+  expect(container.querySelector('.nd-spinner')).toBeNull();
 });

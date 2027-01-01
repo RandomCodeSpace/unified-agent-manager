@@ -204,9 +204,9 @@ func missing(state string, port int) string {
 	case stateNoAnswer:
 		return goOn + fmt.Sprintf("the tunnel for port %d is there, but the script does not answer. Start uam-windows.ps1 on your computer.", port)
 	case stateNoKey, stateWrongKey:
-		return goOn + "UAM does not have the key of your computer. Paste it in Settings, My computer."
+		return goOn + "UAM does not have the key of your computer. Paste it in Settings → Browser and computer."
 	}
-	return goOn + fmt.Sprintf("a different program answers on port %d. Stop it, or set a different port in Settings, My computer.", port)
+	return goOn + fmt.Sprintf("a different program answers on port %d. Stop it, or set a different port in Settings → Browser and computer.", port)
 }
 
 // text is the result as the agent reads it.

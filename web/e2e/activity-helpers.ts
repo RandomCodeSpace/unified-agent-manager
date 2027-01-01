@@ -46,7 +46,7 @@ export const spawn = (
 ];
 /** Starts the Thread the model's uam_create_task call asks for, on its launch card. */
 export async function startLaunched(page: Page) {
-  const launch = page.getByRole('group', { name: /^Start a new thread in project / });
+  const launch = page.getByRole('radiogroup', { name: /^Start a new thread in project / });
   await launch.getByRole('radio', { name: 'Start thread' }).check();
   const answer = page.getByRole('button', { name: 'Answer', exact: true });
   await answer.click();
@@ -58,6 +58,12 @@ export const row = (page: Page, projectName: string, name: string) =>
   page
     .getByRole('navigation', { name: 'Threads' })
     .getByRole('button', { name: rowName({ title: name, project: projectName }) });
+
+/** The sidebar row of a Thread in the card of the one that started it. */
+export const childRow = (page: Page, name: string) =>
+  page
+    .getByRole('navigation', { name: 'Threads' })
+    .getByRole('button', { name: rowName({ title: name, child: true }) });
 
 /** The prompt uam gives a subagent ends with the parent's `task` prompt. */
 export const subagentAsked = (prompt: string): FixtureMatch => ({
@@ -83,16 +89,6 @@ export function delegate(model: Model, match: FixtureMatch, steps: Step[], name:
   script(model, match, steps, {}, label);
 }
 
-/** Picks a permission in the composer's permission menu ("Allow all", ...), or presses its Autopilot switch. */
-export async function pickMode(page: Page, item: string) {
-  await page.getByRole('button', { name: /^Permissions:/ }).click();
-  const autopilot = item === 'Autopilot';
-  await page.getByRole(autopilot ? 'menuitemcheckbox' : 'menuitemradio', { name: new RegExp(`^${item} `) }).click();
-  // The switch leaves the menu open, so it is seen to move; a choice closes it, as the Model menu does.
-  if (autopilot) await page.keyboard.press('Escape');
-  await expect(page.getByRole('menu', { name: /^Permissions:/ })).toBeHidden();
-}
-
 /** One of the work column's sections of work: a row per subagent, started thread or background command, running first, ended ones folded. */
 const workSection = (page: Page, name: string) =>
   page.getByRole('complementary', { name: 'Work' }).getByRole('region', { name });
@@ -100,10 +96,38 @@ export const agentsSection = (page: Page) => workSection(page, 'Agents');
 export const threadsSection = (page: Page) => workSection(page, 'Threads');
 export const commandsSection = (page: Page) => workSection(page, 'Commands');
 
+/** The head of the section Agents or Commands, which opens its page; `count` is what it says, such as "1 running". */
+export const agentsHead = (page: Page, count = '\\d.*') =>
+  agentsSection(page).getByRole('button', { name: new RegExp(`^Agents ${count} ?\\. Show every agent$`) });
+export const commandsHead = (page: Page, count = '\\d.*') =>
+  commandsSection(page).getByRole('button', { name: new RegExp(`^Commands ${count} ?\\. Show every command$`) });
+
+/** The page Agents of the work column. */
+export const agentsPage = (page: Page) =>
+  page.getByRole('region', { name: 'Agents', exact: true }).and(page.locator('.nd-pane-page'));
+
 /** A subagent's row in the Agents section; `status` is a word or a pattern ("running", /^(finished|stopped)$/). */
 export const agentRow = (page: Page, name: string, status: string | RegExp = /\w+/) =>
   agentsSection(page).getByRole('button', {
     name: new RegExp(
-      `^${name} ?(?: .*)?, ${typeof status === 'string' ? status : `(?:${status.source.replace(/^\^|\$$/g, '')})`}\\. Show it$`,
+      `^${name} ?(?: .*)?, ${typeof status === 'string' ? status : `(?:${status.source.replace(/^\^|\$$/g, '')})`}$`,
     ),
   });
+
+/** Opens a subagent in its row, and from there its conversation in the middle. */
+export async function openAgent(page: Page, name: string, status?: string | RegExp) {
+  const row = agentRow(page, name, status);
+  // One that was opened before is open still.
+  if ((await row.getAttribute('aria-expanded')) !== 'true') await row.click();
+  await agentsSection(page).getByRole('button', { name: 'Open the conversation' }).click();
+}
+
+/** A background command's row in the section Commands. */
+export const commandRow = (page: Page, name: string, status = 'running') =>
+  commandsSection(page).getByRole('button', { name: new RegExp(`^${name} .*background command, (?:${status})$`) });
+
+/** Opens a background command in its row, and its output in Terminal. */
+export async function openOutput(page: Page, name: string) {
+  await commandRow(page, name).click();
+  await commandsSection(page).getByRole('button', { name: 'Show the output' }).click();
+}

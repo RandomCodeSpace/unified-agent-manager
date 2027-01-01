@@ -438,7 +438,6 @@ func TestAllowAllStoppedCallerCannotCreate(t *testing.T) {
 func TestAChildDoesAllButStartThreads(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	m, prov, _ := newTestManager(t)
-	secretOn(t, m)
 	parent, _ := createTask(t, m, prov, "yolo")
 	child := launchNamed(t, m, parent.ProjectID, "child", func(r *CreateRequest) { r.spawnedBy, r.Mode = parent.ID, "yolo" })
 	conv := taskConv(t, prov, child.ID)

@@ -1,10 +1,22 @@
 import remarkGfm from 'remark-gfm';
 import remarkParse from 'remark-parse';
 import { unified } from 'unified';
+import { namesPage } from './plainPaths.ts';
 import { UAM_NAME } from './words.ts';
 
-// Text shown as typed (user messages and the draft) keeps dollar signs literal.
-export const plainParser = unified().use(remarkParse).use(remarkGfm).freeze();
+// What UAM must know about a Markdown text apart from its picture, which Nodaic draws.
+
+const parser = unified().use(remarkParse).use(remarkGfm).freeze();
+type Root = ReturnType<typeof parser.parse>;
+interface MdNode {
+  type: string;
+  value?: string;
+  children?: MdNode[];
+  position?: Root['position'];
+}
+/** What the text itself says at a node. */
+const written = (text: string, node: MdNode) =>
+  text.slice(node.position?.start.offset ?? 0, node.position?.end.offset ?? 0);
 
 const names = new RegExp(UAM_NAME.source, 'gu');
 
@@ -22,161 +34,98 @@ export function uamMentions(text: string): { index: number; text: string }[] {
     collect(0, text.length);
     return found;
   }
-  const root = plainParser.parse(text);
-  type DraftNode = { type: string; children?: DraftNode[]; position?: typeof root.position };
-  function visit(node: DraftNode) {
+  function visit(node: MdNode) {
     if (node.type === 'link' || node.type === 'linkReference') return;
     if (node.type === 'text' && node.position) {
       const { start, end } = node.position;
       if (start.offset != null && end.offset != null) collect(start.offset, end.offset);
     } else node.children?.forEach(visit);
   }
-  visit(root);
+  visit(parser.parse(text));
   return found;
 }
 
-// Streaming markdown in blocks (ADR 0004 renders provider text as markdown while it streams).
-// A block that a blank line and an unindented line have closed cannot change as more text
-// arrives, so it is parsed once; only the tail block is parsed again per delta. No DOM.
-
-// The fence run is whole (the lookaheads), so the rest cannot take its characters back.
-const FENCE = /^ {0,3}((?:`{3,}(?!`))|(?:~{3,}(?!~)))(.*)$/;
-const LIST_ITEM = /^([*+-]|\d{1,9}[.)])([ \t]|$)/;
-// Constructs that reach across blank lines at the top level (reference and footnote
-// definitions, HTML blocks of CommonMark types 1–5): such a text is one block.
-const WHOLE = /^ {0,3}(\[[^\]]+\]:|<!--|<\?|<![a-z]|<!\[CDATA\[|<(pre|script|style|textarea)(\s|>|$))/im;
-
-/**
- * The text split into top-level blocks whose markdown renders exactly as the whole text does.
- * A boundary is a blank line outside a code fence followed by a line that is neither
- * indented (a list item's continuation, indented code) nor a list item (a loose list
- * stays one list). The blank lines themselves are dropped.
- */
-const LABEL_LINE = /^\*\*[^*\n]{1,60}(?::\*\*|\*\*:)/;
-// The second label of a side-by-side pair ("**Cons**" after "**Pros**" and its list) stays in the pair's block.
-// Paragraphs that open `**1. …**`, `**2. …**` stay in one block, with the text between them: they render as one step list.
-const NUMBERED_LINE = /^\*\*\d{1,2}\.\s/;
-// A heading or rule ends a step run (richMarkdown.ts numberedSteps).
-const RUN_END = /^ {0,3}(#{1,6}(\s|$)|([-*_])( *\3){2,} *$)/;
-const PAIR_SECOND = /^\*\*(cons|drop|don['’]t|disadvantages|against)(?::\*\*|\*\*:?)\s*$/i;
-
-export function splitBlocks(text: string): string[] {
-  if (WHOLE.test(text)) return [text];
-  const lines = text.split('\n');
-  const blocks: string[] = [];
-  let start = 0;
-  let fence: { char: string; size: number } | null = null;
-  let blank = -1;
-  // stepAhead[i]: a numbered step line is at or after i, before any heading or rule.
-  const stepAhead: boolean[] = [];
-  for (let i = lines.length - 1, ahead = false; i >= 0; i--) {
-    if (NUMBERED_LINE.test(lines[i])) ahead = true;
-    else if (RUN_END.test(lines[i])) ahead = false;
-    stepAhead[i] = ahead;
-  }
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
-    if (fence) {
-      const m = FENCE.exec(line);
-      if (m?.[1].startsWith(fence.char) && m[1].length >= fence.size && !m[2].trim()) fence = null;
-      continue;
-    }
-    if (!line.trim()) {
-      if (blank < 0) blank = i;
-      continue;
-    }
-    // The last line may still be arriving: bare digits may yet become an ordered list item.
-    const undecided = i === lines.length - 1 && /^\d{1,9}$/.test(line);
-    // A run of `**Label:** value` paragraphs stays one block: it renders as one facts grid (richMarkdown.ts); so do a Pros/Cons pair and numbered bold steps.
-    const labels =
-      (LABEL_LINE.test(line) && LABEL_LINE.test(lines[start])) ||
-      (NUMBERED_LINE.test(lines[start]) && stepAhead[i]) ||
-      PAIR_SECOND.test(line);
-    if (blank >= 0 && blank > start && !undecided && !labels && !/^[ \t]/.test(line) && !LIST_ITEM.test(line)) {
-      blocks.push(lines.slice(start, blank).join('\n'));
-      start = i;
-    }
-    blank = -1;
-    const m = FENCE.exec(line);
-    if (m && !(m[1].startsWith('`') && m[2].includes('`'))) fence = { char: m[1][0], size: m[1].length };
-  }
-  blocks.push(lines.slice(start).join('\n'));
-  return blocks;
+/** The first block of a text, and the rest. A text whose links stand in definitions stays whole. */
+export function firstBlock(text: string): [string, string] {
+  const { children } = parser.parse(text) as MdNode;
+  const [first] = children ?? [];
+  if (!first?.position || children?.some((node) => /definition/i.test(node.type))) return [text, ''];
+  const end = first.position.end.offset ?? text.length;
+  return [text.slice(0, end).trim(), text.slice(end).trim()];
 }
 
-export type SimpleInline =
-  | { kind: 'text'; value: string }
-  | { kind: 'code'; value: string }
-  | { kind: 'strong'; value: string };
+const hasImage = (node: MdNode): boolean =>
+  node.type === 'image' || node.type === 'imageReference' || !!node.children?.some(hasImage);
 
-const BLOCK_OPEN = /^(?:[-+*#>|=]|\d{1,9}[.)](?:\s|$))/;
-const UNSAFE_PROSE = /[<>[\]&~\\_@|]|:\/\/|www\.|mailto:|xmpp:/i;
-const ALNUM = /^[A-Za-z0-9]$/;
+/** The text's blocks when each of them is a paragraph of words: no list, table, code, quote or formula of its own. */
+function paragraphs(text: string): MdNode[] | null {
+  const { children = [] } = parser.parse(text) as MdNode;
+  const isWords = (node: MdNode) => node.type === 'paragraph' && !/^\s*(?:\$\$|\\\[)/m.test(written(text, node));
+  return children.length && children.every(isWords) ? children : null;
+}
+
+/** `**Label:** value`, `**Label**: value` or `**Label** — value`. */
+const LABELLED = /^\*\*([^*\n]{1,60}?)(?::\*\*|\*\*:|\*\*\s+[—–](?=\s))\s*\S/;
+/** A label that opens with a date or a time is an event, not a fact. */
+const isFact = (line: string) => !/^(?:\d{4}-\d\d-\d\d|\d{1,2}:\d\d)/.test(LABELLED.exec(line)?.[1] ?? '0:00');
+const LEAD = /^(?:tl;?dr|summary|result|in short|bottom line)$/i;
+/** A count, never an item's number: "#2213456789 passed" and "pipeline 2283401 failed" name GitLab items. */
+const TALLY =
+  /(?<![#!&\w,]|\b(?:pipeline|job|issue|MR|merge request|epic)\s+)\d[\d,]*\s+(passed|failed|skipped|error)s?\b/gi;
+
+/** Whether paragraphs show as a form of their own: facts, a lead or numbered steps. */
+function hasForm(texts: string[]): boolean {
+  const facts = texts.map((text) => text.split('\n').every(isFact));
+  return (
+    LEAD.test(LABELLED.exec(texts[0])?.[1] ?? '') ||
+    facts.some((is, i) => is && (facts[i + 1] || texts[i].includes('\n'))) ||
+    (texts.some((text) => /^\*\*1\.\s/.test(text)) && texts.some((text) => /^\*\*2\.\s/.test(text)))
+  );
+}
+/** Whether a paragraph has counts of a test run, of more than one kind. */
+const isTally = (text: string) => new Set([...text.matchAll(TALLY)].map((m) => m[1].toLowerCase())).size > 1;
 
 /**
- * Zero-alloc scanner for a single-line paragraph containing only plain text, single-backtick
- * `inline code`, and unambiguous `**bold**` (flanked by alphanumeric characters inside, matching
- * CommonMark §6.2). Returns null whenever any block syntax, link, URL, HTML, entity, escape,
- * underline emphasis, strikethrough, or unclosed delimiter may apply so the caller falls back to unified.
+ * Whether a reply is prose alone (DESIGN.md process notes): every block of its Markdown is a plain paragraph. A heading,
+ * list, table, code block (a chart's or a diagram's fence is one), display math, quote, rule or image makes it more than
+ * prose, and so do a form of paragraphs (`hasForm`) and the counts of a test run; so does no text.
  */
-export function parseSimpleParagraph(raw: string): SimpleInline[] | null {
-  if (!raw || raw.includes('\n') || raw.includes('\r') || raw[0] === ' ' || raw[0] === '\t') return null;
-  const text = raw.trimEnd();
-  if (!text || BLOCK_OPEN.test(text)) return null;
-  const out: SimpleInline[] = [];
-  let start = 0;
-  const pushPlain = (end: number): boolean => {
-    if (end <= start) return true;
-    const value = text.slice(start, end);
-    if (UNSAFE_PROSE.test(value)) return false;
-    out.push({ kind: 'text', value });
-    return true;
-  };
-  for (let i = 0; i < text.length;) {
-    const ch = text[i];
-    if (ch === '`') {
-      if (text[i + 1] === '`') return null;
-      const close = text.indexOf('`', i + 1);
-      if (close <= i + 1 || text[close + 1] === '`') return null;
-      const code = text.slice(i + 1, close);
-      if (code.length >= 2 && code[0] === ' ' && code[code.length - 1] === ' ') return null;
-      if (!pushPlain(i)) return null;
-      out.push({ kind: 'code', value: code });
-      i = close + 1;
-      start = i;
-    } else if (ch === '*') {
-      if (text[i + 1] !== '*' || !ALNUM.test(text[i + 2] ?? '')) return null;
-      const close = text.indexOf('**', i + 2);
-      if (close < 0 || text[close + 2] === '*') return null;
-      const inner = text.slice(i + 2, close);
-      if (
-        inner.includes('*') ||
-        inner.includes('`') ||
-        !ALNUM.test(inner[inner.length - 1]) ||
-        UNSAFE_PROSE.test(inner)
-      )
-        return null;
-      if (!pushPlain(i)) return null;
-      out.push({ kind: 'strong', value: inner });
-      i = close + 2;
-      start = i;
-    } else {
-      i++;
-    }
-  }
-  if (!pushPlain(text.length)) return null;
-  return out;
+export function proseOnly(text: string): boolean {
+  const blocks = paragraphs(text);
+  const texts = blocks?.map((node) => written(text, node)) ?? [];
+  return !!blocks && !blocks.some(hasImage) && !hasForm(texts) && !texts.some(isTally);
+}
+
+const LINKS = new Set(['link', 'linkReference', 'image', 'imageReference']);
+const hasLink = ({ type, value, children }: MdNode): boolean =>
+  LINKS.has(type) || (!!value && namesPage(value, type === 'inlineCode')) || !!children?.some(hasLink);
+
+/**
+ * Whether a text is plain paragraphs, without a link, an image, or the path of a file to look at (a page, a PDF, a table).
+ * A path to source only names what the agent works on.
+ */
+export function plainWords(text: string): boolean {
+  const blocks = paragraphs(text);
+  return !!blocks && !blocks.some(hasLink) && !hasForm(blocks.map((node) => written(text, node)));
+}
+
+/** One command of a shell fence and the output lines under it. */
+export interface Command {
+  command: string;
+  output: string[];
 }
 
 /**
- * True when the fenced block spanning `text[start, end)` has its closing fence: same character,
- * at least as long as the opening (CommonMark). While a reply streams, an open fence parses as
- * a code block that runs to the end of the text, and a diagram of half a fence is noise.
+ * A shell fence written as a session: its first line and at least one more start with `$ `, each
+ * command followed by its output lines (blank lines dropped). Null for any other fence.
  */
-export function fenceClosed(text: string, start: number, end: number): boolean {
-  const block = text.slice(start, end);
-  const open = /^[ \t>]*(`{3,}|~{3,})/.exec(block);
-  if (!open) return true; // an indented code block has no fence to close
-  const close = /\n[ \t>]*(`{3,}|~{3,})[ \t]*$/.exec(block);
-  return !!close && close[1].startsWith(open[1][0]) && close[1].length >= open[1].length;
+export function commandsOf(text: string): Command[] | null {
+  const lines = text.replace(/\n$/, '').split('\n');
+  if (!lines[0]?.startsWith('$ ')) return null;
+  const out: Command[] = [];
+  for (const line of lines) {
+    if (line.startsWith('$ ')) out.push({ command: line.slice(2), output: [] });
+    else if (line.trim()) out.at(-1)!.output.push(line);
+  }
+  return out.length >= 2 ? out : null;
 }

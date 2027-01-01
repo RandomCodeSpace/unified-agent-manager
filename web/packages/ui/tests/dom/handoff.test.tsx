@@ -20,10 +20,8 @@ test('a Thread at its budget is Working, with no handoff yet', async () => {
   await openBudgetTask('t-wrap');
   // Wrapping up is a phase of the work, no state: the header reads Working.
   screen.getByRole('group', { name: 'State: Working' });
-  const row = within(screen.getByRole('navigation', { name: 'Threads' })).getByRole('button', {
-    name: /Port the pager tests/,
-  });
-  expect(within(row).getByText('Working')).toBeTruthy();
+  const list = within(screen.getByRole('navigation', { name: 'Threads' }));
+  expect(list.getByRole('button', { name: /^Port the pager tests.* Working, / })).toBeTruthy();
   expect(screen.queryByRole('region', { name: 'Handoff' })).toBeNull();
 });
 
@@ -38,7 +36,7 @@ test('a handoff shows uam facts under the reply, and Continue only opens a new T
 
   const fetch = vi.spyOn(window, 'fetch');
   await user.click(card.getByRole('button', { name: 'Continue in a new thread' }));
-  await screen.findByRole('heading', { name: /^New thread in / });
+  await screen.findByRole('heading', { name: 'New thread' });
   await waitFor(() =>
     expect(composer().value).toContain(
       'Continue the work from this handoff. It comes from the Thread "Split the dashboard tone table"',
@@ -98,9 +96,8 @@ test('a Thread at its budget shows no estimate, disables Send with the reason be
   expect(mock.received.filter((r) => r.route === 'prompt')).toHaveLength(0);
   expect(composer().value).toBe('One more fixture');
   await user.click(screen.getByRole('button', { name: 'Change budget' }));
-  const tab = await screen.findByRole('tab', { name: 'Usage' });
-  expect(tab.getAttribute('aria-selected')).toBe('true');
-  expect(await screen.findByRole('region', { name: 'Budget' })).toBeTruthy();
+  const page = () => within(screen.getByRole('region', { name: 'Context and usage' }));
+  await waitFor(() => expect(page().getByRole('region', { name: 'Budget' })).toBeTruthy());
 });
 
 test('a Thread wrapping up at its budget says so and refuses sends', async () => {

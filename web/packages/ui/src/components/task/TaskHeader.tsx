@@ -1,18 +1,20 @@
+import { Menu, MenuGroup, MenuItem, Popover } from '@nodaic/ui';
 import {
-  AppWindow,
+  Bot,
   ChevronRight,
   CheckCheck,
   CircleDot,
   CircleStop,
   Ellipsis,
   FileDiff,
+  Folder,
   PanelRight,
   Pencil,
   Settings,
   SquareTerminal,
   TriangleAlert,
 } from 'lucide-react';
-import { memo, useContext, type ReactNode } from 'react';
+import { memo, useContext, type ComponentProps, type ReactNode } from 'react';
 import {
   readOnly,
   stageLabel,
@@ -25,20 +27,20 @@ import {
 } from '../../api';
 import { PHONE_LINES, cn } from '../../lib/cn';
 import { THREAD_ACTIONS } from '../../lib/overlays';
-import { failureWords } from '../../lib/failure';
+import { failureCause as failureCauseOf } from '../../lib/failure';
 import { threadIssueName } from '../../lib/issues';
 import { plural } from '../../lib/plural';
 import { SHIP_STUCK, shipStuck } from '../../lib/ship';
 import { BUDGET_REACHED, STOPPED_BY_YOU, WAITING, commandsLeft, waitingWhy, type ShownState } from '../../lib/tasks';
+import { usePane } from '../../lib/shownPane';
 import { stopWords } from '../../lib/stop';
+import { PAGE_TITLE } from '../../lib/workPages';
 import { awaitsUser } from '../../lib/transcript';
 import { turnBusy } from '../../lib/turnState';
 import { sameOutsideTranscript } from '../../state/same';
 import { GitLabItemsContext, KindGlyph } from '../GitLabStrip';
 import { SetUpGitButton } from '../SetUpGitButton';
 import {
-  BAR_BOX,
-  BAR_ROW,
   HostMark,
   InlineName,
   ProjectBadge,
@@ -48,12 +50,13 @@ import {
   useMedia,
   type StatusWord,
 } from '../common';
+import { useActions } from '../Subagents';
 import { canRename, shipActions, taskMenuItems, useTaskActions } from '../taskActions';
+import { hasSetup } from '../workColumn/hasSetup';
 import { SettleChip } from './SettleChip';
 import { Button } from '../ui/button';
-import { PHONE } from '../ui/dialog';
-import { Menu, type ActionItem } from '../ui/menu';
-import { Popover } from '../ui/popover';
+import { PHONE } from '../../lib/phone';
+import { ActionItems, type ActionItem } from '../ui/actions';
 import { Tip } from '../ui/tooltip';
 
 export interface HeaderProps {
@@ -70,17 +73,15 @@ export interface HeaderProps {
   onOpenChanges: () => void;
   /** Reads Changes again: after Set up git here, so the panel does not wait for its next poll. Stable across renders. */
   onRefreshChanges: () => void;
-  artifactsOpen: boolean;
-  onToggleArtifacts: () => void;
-  terminal: boolean;
+  onOpenFiles: () => void;
   terminalOpen: boolean;
-  onTerminal: (projectId: string) => void;
+  /** A command of the owner runs in it, also while it is closed. */
+  terminalRuns: boolean;
+  onTerminal: () => void;
   /** The finished turn has evidence to read (checks, claims, files), or it failed to load: without git the menu leads to it. */
   evidence?: boolean;
-  /** Published pages and the spec have a way of their own on the screen: the work column, or the count line's Links. A phone has them in the menu too. */
-  linksShown: boolean;
-  /** The work column's button, while the column can sit beside the conversation: whether it shows, how many panels wait behind it, and the toggle. */
-  column?: { shown: boolean; waiting: number; onToggle: () => void } | null;
+  /** The work column's button, while the column can sit beside the conversation: whether it shows, what a press does, and the press. */
+  column?: { shown: boolean; label: string; onToggle: () => void } | null;
   /** The Thread that started this one, as the trail's first crumb (`session.spawned_by`): its name, undefined once it is gone, and its Project's badge. */
   spawnerName?: string;
   spawnerBadge?: Badge;
@@ -105,8 +106,6 @@ function headerState(
   // "Stopped", with what stopped it when it was not you (lib/stop).
   const stop = state === 'cancelled' ? stopWords(session) : null;
   if (session.waiting) return { word: WAITING, detail: waitingWhy(session.waiting) };
-  // Working is a still dot in its tone: the one moving mark in the pane is the strip's live line.
-  if (turnBusy(state)) icon = <span aria-hidden="true" className="mx-1 size-1.5 rounded-full bg-activity" />;
   if (!turnBusy(state) && shipStuck(session)) return { word: SHIP_STUCK, detail: session.ship?.reason };
   if (state === 'working' && session.budget?.wrapping_up) {
     detail = 'Wrapping up: budget reached, tools are denied and the agent is writing a handoff';
@@ -119,7 +118,7 @@ function headerState(
     detail = 'Branched; starts with your first message';
   } else if (state === 'failed' || state === 'retrying') {
     // Why it failed, when known (lib/failure); its own text stays in the conversation.
-    detail = failureCause ?? failureWords(session)?.cause;
+    detail = failureCause ?? failureCauseOf(session);
   } else if (state !== session.state) {
     detail = `${session.subagents_running} ${session.subagents_running === 1 ? 'subagent' : 'subagents'} running`;
   } else if (state === 'completed' && session.denied && !session.budget?.reached) {
@@ -155,30 +154,20 @@ function ParentCrumb({
   if (name === undefined) crumb = <span className="shrink-0 px-1.5 text-ui text-muted">Another thread</span>;
   else if (phone) {
     crumb = (
-      <Menu.Root modal={false}>
-        <Menu.Trigger
-          render={
-            <Button size="icon" aria-label="Show the thread that started this one" className="shrink-0 text-muted" />
-          }
-        >
-          <Ellipsis />
-        </Menu.Trigger>
-        <Menu.Content align="start" className="max-w-72">
-          <Menu.Item onClick={open}>
-            <span className="truncate">{name || 'New thread'}</span>
-          </Menu.Item>
-        </Menu.Content>
-      </Menu.Root>
+      <Menu
+        trigger={
+          <Button size="icon" aria-label="Show the thread that started this one" className="shrink-0" tone="neutral">
+            <Ellipsis />
+          </Button>
+        }
+      >
+        <MenuItem onClick={open}>{name || 'New thread'}</MenuItem>
+      </Menu>
     );
   } else {
     crumb = (
       <Tip label={`Started by ${name || 'New thread'}. Open it`}>
-        <Button
-          variant="ghost"
-          size="sm"
-          className="flex min-w-0 max-w-60 shrink justify-start px-1.5 font-normal pointer-coarse:min-h-11"
-          onClick={open}
-        >
+        <Button variant="ghost" size="sm" className="flex min-w-0 max-w-60 shrink justify-start" onClick={open}>
           {badge && <ProjectBadge badge={badge} />}
           <span className="truncate">{name || 'New thread'}</span>
         </Button>
@@ -196,7 +185,7 @@ function ParentCrumb({
   );
 }
 
-/** The header's state chip: a read-only Thread's stage, else the state unless a request's card or the composer's question already says it (`askShown`). */
+/** The header's state chip: a read-only Thread's stage, a request that waits, else the state of a Thread at rest. */
 function HeaderState({
   session,
   state,
@@ -222,6 +211,8 @@ function HeaderState({
         className={cn(!phone && 'ml-1')}
       />
     );
+  // The live line over the message field says that it works, and at what: here it would be said twice.
+  if (turnBusy(state) && !session.waiting) return null;
   const finished = shown.word === STATE_LABELS.completed;
   const stopped = shown.word === STOPPED_BY_YOU;
   // Where its settle check is, of a thread that the service checks: completed, and not about to go on.
@@ -238,10 +229,9 @@ function HeaderState({
       text={shown.word}
       icon={shown.icon}
       title={shown.detail ?? (finished ? 'Turn finished' : undefined)}
-      className={cn(
-        !phone && !settles && 'ml-1',
-        (finished || stopped || shown.word === BUDGET_REACHED) && 'text-muted',
-      )}
+      // Done asks nothing: the glyph alone keeps the colour of the state.
+      tint={finished || stopped || shown.word === BUDGET_REACHED ? 'neutral' : undefined}
+      className={cn(!phone && !settles && 'ml-1')}
     />
   );
   if (!settles) return label;
@@ -252,12 +242,54 @@ function HeaderState({
   );
 }
 
+/** Without git there is no Changes: the warning says why, and offers to set git up. */
+function NoGitWarning({
+  session,
+  noGit,
+  onDone,
+}: Readonly<{
+  session: SessionSummary;
+  noGit: NonNullable<Project['no_git']>;
+  onDone: ComponentProps<typeof SetUpGitButton>['onDone'];
+}>) {
+  return (
+    <Popover
+      side="top"
+      className="w-80"
+      title={noGit === 'not_installed' ? 'Git is not installed' : 'Not a Git repository'}
+      description={
+        <>
+          {noGit === 'not_installed' ? (
+            'The server has no git in a standard location'
+          ) : (
+            <>
+              <code className="font-mono text-caption break-all">{session.workdir}</code> is not in a Git repository
+            </>
+          )}
+          , so this thread has no Changes view.
+          {noGit === 'not_installed' &&
+            ' Install it there, for example with sudo apt install git or sudo dnf install git.'}
+        </>
+      }
+      trigger={
+        <Button id="no-git" size="md" tone="warning">
+          <TriangleAlert />
+          <span className="max-sm:sr-only">
+            {noGit === 'not_installed' ? 'Git not installed' : 'Not a Git repository'}
+          </span>
+        </Button>
+      }
+    >
+      {noGit === 'not_repository' && <SetUpGitButton session={session} onDone={onDone} />}
+    </Popover>
+  );
+}
+
 /**
- * The Thread's 44px header: its icon, name and state, then the work column's button, Terminal and the actions menu.
- * Changes and the pages on the web are in the work column, and in the actions menu too, so they stay near while the
- * column is closed; published pages are in the menu only where nothing else on the screen opens them,
- * and on a phone, where the count line that does is away at times. A phone folds Terminal into the menu. The branch is
- * on the composer's control row (PlaceFoot).
+ * The Thread's header: its Project and state, small, over its name; then the work column's button, Terminal and the actions menu.
+ * Changes, Files with the published pages, and the pages on the web are in the actions menu too, so they stay near while
+ * the panel and the column are closed. A phone folds Terminal into the menu. The branch is on the composer's control row
+ * (PlaceFoot).
  */
 export const TaskHeader = memo(
   function TaskHeader({
@@ -270,20 +302,21 @@ export const TaskHeader = memo(
     failureCause,
     onOpenChanges,
     onRefreshChanges,
-    artifactsOpen,
-    onToggleArtifacts,
-    terminal,
+    onOpenFiles,
     terminalOpen,
+    terminalRuns,
     onTerminal,
     evidence,
-    linksShown,
     column,
     spawnerName,
     spawnerBadge,
   }: Readonly<HeaderProps>) {
     const actions = useTaskActions();
+    const ways = useActions();
     const renaming = actions.renaming?.id === session.id && actions.renaming.place === 'header';
     const busy = !!actions.busy[session.id];
+    // Its last copy shows for longer than a moment, until the present one comes.
+    const refreshing = usePane((pane) => pane.refreshing);
     const name = taskName(session);
     const noGit = project?.no_git;
     // Below `sm` the title keeps the row: the state shows its glyph alone, and Terminal moves into the actions menu.
@@ -304,20 +337,17 @@ export const TaskHeader = memo(
     } else if (evidence)
       work.push({ key: 'changes', label: 'Evidence', icon: <FileDiff />, takesFocus: true, onSelect: onOpenChanges });
     work.push(...shipActions(session, actions));
-    const elsewhere = linksShown && !phone;
-    const published = session.artifacts ?? 0;
-    if (published > 0 && !elsewhere)
-      work.push({
-        key: 'artifacts',
-        label: artifactsOpen ? 'Close published pages' : 'Published pages',
-        hint: artifactsOpen ? undefined : String(published),
-        icon: <AppWindow />,
-        takesFocus: !artifactsOpen,
-        onSelect: onToggleArtifacts,
-      });
+    work.push({
+      key: 'files',
+      label: 'Files',
+      hint: session.artifacts ? plural(session.artifacts, 'page') : undefined,
+      icon: <Folder />,
+      takesFocus: true,
+      onSelect: onOpenFiles,
+    });
     const web: ActionItem[] = [];
     const page = (key: string, label: string, alone: string, icon: ReactNode, url: string) =>
-      web.push({ key, label, alone, icon, onSelect: () => window.open(url, '_blank', 'noopener,noreferrer') });
+      web.push({ key, label, alone, icon, href: url });
     // The server fills the Project's branch link with the Thread's branch, or origin's default one while it is not pushed.
     const branchHref = session.branch_link_url;
     const branch = session.branch ?? project?.branch;
@@ -361,156 +391,153 @@ export const TaskHeader = memo(
         projectWeb,
       );
 
-    const onPhone: ActionItem[] = [];
-    if (phone && terminal && project)
-      onPhone.push({
+    const more: ActionItem[] = [];
+    if (phone && project)
+      more.push({
         key: 'terminal',
         label: terminalOpen ? 'Close terminal' : 'Open terminal',
+        hint: terminalRuns ? 'a command runs' : undefined,
         icon: <SquareTerminal />,
         takesFocus: !terminalOpen,
-        onSelect: () => onTerminal(project.id),
+        onSelect: onTerminal,
       });
-    // A phone has Search behind the list of threads: three steps from here, where a desktop has two.
+    // The message field of a phone has no room for "…" beside the ring.
+    if (phone && ways && hasSetup(session))
+      more.push({
+        key: 'setup',
+        label: PAGE_TITLE.setup,
+        icon: <Bot />,
+        takesFocus: true,
+        onSelect: () => ways.open({ kind: 'setup' }),
+      });
+    // The way over Search and the list of projects has three steps.
     const { editProject } = actions;
-    if (phone && editProject && project)
-      onPhone.push({
+    if (editProject && project)
+      more.push({
         key: 'project-settings',
         label: 'Project settings…',
         icon: <Settings />,
-        onSelect: () => editProject(project.id),
+        onSelect: () => editProject(project.id, document.getElementById(THREAD_ACTIONS)),
       });
-    const items = taskMenuItems(session, actions, 'header', { work, web, phone: onPhone });
+    const items = taskMenuItems(session, actions, 'header', { work, web, more });
     const renamable = canRename(session, actions);
     // The state is the card's still fill and its name (DESIGN.md Thread header); a read-only Thread's stage chip stands for it.
     const shown = headerState(session, state, failures, failureCause);
     const word = readOnly(session) ? stageLabel(session) : shown.word;
-    const columnLabel = column?.waiting
-      ? `Back to ${column.waiting === 1 ? 'the open panel' : `${column.waiting} open tabs`}`
-      : column?.shown
-        ? 'Close the work column'
-        : 'Open the work column';
 
     return (
-      <header className={BAR_ROW}>
-        <div role="group" aria-label={`State: ${word}`} className={BAR_BOX}>
+      <header className="relative z-10 flex shrink-0 border-b border-hairline px-1.5 py-1.5 sm:px-2 [@media(max-height:40rem)]:py-0.5">
+        <div
+          role="group"
+          aria-label={`State: ${word}`}
+          className={cn('flex min-w-0 flex-1 items-center gap-1.5 pl-1.5 sm:pr-1', !leading && 'sm:pl-4')}
+        >
           {leading}
-          <div className="group/title flex min-w-28 flex-1 items-center gap-1.5">
-            {session.spawned_by && (
-              <ParentCrumb id={session.spawned_by} name={spawnerName} badge={spawnerBadge} phone={phone} />
-            )}
-            {project && <ProjectBadge badge={project.badge} />}
-            {renaming ? (
-              <InlineName
-                initial={taskName(session)}
-                label="Thread name"
-                className="h-8 max-w-md text-title"
-                onSave={(v) => void actions.rename(session.id, v)}
-                onCancel={actions.cancelRename}
-                onSuggest={actions.regenerateTitle && (() => actions.regenerateTitle!(session.id))}
-                suggesting={!!session.title_pending || !!actions.titling?.[session.id]}
-              />
-            ) : (
-              <h1
-                className={cn('min-w-0 truncate text-title text-ink max-sm:leading-[18px]', PHONE_LINES)}
-                title={name || undefined}
-                onDoubleClick={() => renamable && actions.startRename(session.id, 'header')}
-              >
-                <TaskTitle session={session} />
-              </h1>
-            )}
-            {/* The state, in the Thread list's label (StateLabel); a finished thread's opens its settle check. A phone keeps the glyph alone, and a settled or archived one says so in its composer row, so the squeezed title keeps the room. */}
-            <HeaderState session={session} state={state} shown={shown} phone={phone} />
-            {/* A Task action in flight is words: nothing in the header turns. */}
-            {busy && <output className="shrink-0 text-caption text-muted">Updating…</output>}
-            {/* The pencil keeps its slot after the state chip and only fades in when the title is hovered or it is focused: nothing beside it moves. */}
-            {renamable && !renaming && (
-              <Tip label="Rename">
-                <Button
-                  size="icon"
-                  aria-label="Rename thread"
-                  className="shrink-0 text-muted opacity-0 transition-opacity duration-100 group-hover/title:opacity-100 focus-visible:opacity-100 max-sm:hidden"
-                  onClick={() => actions.startRename(session.id, 'header')}
+          {/* In a low pane, such as a phone held sideways, both lines are one: the title, then the project and the state. */}
+          <div className="group/title flex min-w-28 flex-1 flex-col [@container_(height<20rem)]:flex-row-reverse [@container_(height<20rem)]:items-center [@container_(height<20rem)]:justify-end [@container_(height<20rem)]:gap-3">
+            {/* Where it belongs and how it is, small; then its name. */}
+            <div className="flex h-5 min-w-0 items-center gap-1.5 text-meta text-muted">
+              {session.spawned_by && (
+                <ParentCrumb id={session.spawned_by} name={spawnerName} badge={spawnerBadge} phone={phone} />
+              )}
+              {project && (
+                <>
+                  <ProjectBadge badge={project.badge} size="s" />
+                  <span className="min-w-0 truncate">{project.name}</span>
+                </>
+              )}
+              {/* The state, in the Thread list's label (StateLabel); a finished thread's opens its settle check. A phone keeps the glyph alone, and a settled or archived one says so in its composer row. */}
+              <HeaderState session={session} state={state} shown={shown} phone={phone} />
+              {/* A Task action in flight is words: nothing in the header turns. */}
+              {(busy || refreshing) && (
+                <output className="shrink-0">{refreshing ? 'Refreshing thread…' : 'Updating…'}</output>
+              )}
+            </div>
+            <div className="flex min-w-0 items-center gap-1 sm:gap-1.5">
+              {renaming ? (
+                <InlineName
+                  initial={taskName(session)}
+                  label="Thread name"
+                  className="h-8 max-w-md text-title"
+                  onSave={(v) => void actions.rename(session.id, v)}
+                  onCancel={actions.cancelRename}
+                  onSuggest={actions.regenerateTitle && (() => actions.regenerateTitle!(session.id))}
+                  suggesting={!!session.title_pending || !!actions.titling?.[session.id]}
+                />
+              ) : (
+                <h1
+                  className={cn('min-w-0 truncate text-heading text-ink max-sm:text-title', PHONE_LINES)}
+                  title={name || undefined}
+                  onDoubleClick={() => renamable && actions.startRename(session.id, 'header')}
                 >
-                  <Pencil />
-                </Button>
-              </Tip>
-            )}
+                  <TaskTitle session={session} />
+                </h1>
+              )}
+              {/* The pencil keeps its slot after the title and only fades in when the title is hovered or it is focused: nothing beside it moves. */}
+              {renamable && !renaming && (
+                <Tip label="Rename">
+                  <Button
+                    size="icon"
+                    aria-label="Rename thread"
+                    className="shrink-0 opacity-0 group-hover/title:opacity-100 focus-visible:opacity-100 max-sm:hidden"
+                    tone="neutral"
+                    onClick={() => actions.startRename(session.id, 'header')}
+                  >
+                    <Pencil />
+                  </Button>
+                </Tip>
+              )}
+            </div>
           </div>
-          {/* Without git there is no Changes: the warning says why, and offers to set git up. */}
-          {noGit && (
-            <Popover.Root>
-              <Popover.Trigger render={<Button id="no-git" size="md" className="px-2 text-warning" />}>
-                <TriangleAlert />
-                <span className="max-sm:sr-only">
-                  {noGit === 'not_installed' ? 'Git not installed' : 'Not a Git repository'}
-                </span>
-              </Popover.Trigger>
-              <Popover.Content className="w-80 gap-2">
-                <Popover.Title>
-                  {noGit === 'not_installed' ? 'Git is not installed' : 'Not a Git repository'}
-                </Popover.Title>
-                <Popover.Description>
-                  {noGit === 'not_installed' ? (
-                    'The server has no git in a standard location'
-                  ) : (
-                    <>
-                      <code className="font-mono text-code-sm break-all">{session.workdir}</code> is not in a Git
-                      repository
-                    </>
-                  )}
-                  , so this thread has no Changes view.
-                  {noGit === 'not_installed' &&
-                    ' Install it there, for example with sudo apt install git or sudo dnf install git.'}
-                </Popover.Description>
-                {noGit === 'not_repository' && <SetUpGitButton session={session} onDone={onRefreshChanges} />}
-              </Popover.Content>
-            </Popover.Root>
-          )}
+          {noGit && <NoGitWarning session={session} noGit={noGit} onDone={onRefreshChanges} />}
           {column && (
-            <Tip label={columnLabel}>
+            <Tip label={column.label}>
               <Button
                 id="work-column-toggle"
                 size="icon-md"
                 aria-label="Work column"
-                aria-pressed={column.shown}
                 // The column itself shows that it is open: no pressed fill beside it.
-                className="text-muted aria-pressed:not-hover:bg-transparent aria-pressed:text-muted"
+                aria-expanded={column.shown}
+                tone="neutral"
                 onClick={column.onToggle}
               >
                 <PanelRight />
               </Button>
             </Tip>
           )}
-          {terminal && project && !phone && (
-            <Tip label={`Terminal in ${project.name}`}>
+          {project && !phone && (
+            <Tip label={`Terminal in ${project.name}${terminalRuns ? ', a command runs' : ''}`}>
               <Button
                 id="terminal-link"
                 size="icon-md"
                 aria-pressed={terminalOpen}
-                aria-label="Terminal"
-                className="text-muted"
-                onClick={() => onTerminal(project.id)}
+                aria-label={terminalRuns ? 'Terminal, a command runs' : 'Terminal'}
+                tone={terminalRuns ? 'work' : 'neutral'}
+                onClick={onTerminal}
               >
                 <SquareTerminal />
               </Button>
             </Tip>
           )}
-          <Menu.Root modal={false}>
-            <Menu.Trigger
-              render={<Button id={THREAD_ACTIONS} size="icon-md" aria-label="Thread actions" className="text-muted" />}
-            >
-              <Ellipsis />
-            </Menu.Trigger>
-            <Menu.Content align="end">
-              {/* More than a phone's two lines hold: the whole name is one tap away. */}
-              {phone && name.length > 50 && (
-                <Menu.Group>
-                  <Menu.Label className="[overflow-wrap:anywhere]">{name}</Menu.Label>
-                </Menu.Group>
-              )}
-              <Menu.Actions items={items} />
-            </Menu.Content>
-          </Menu.Root>
+          <Menu
+            align="end"
+            trigger={
+              <Button id={THREAD_ACTIONS} size="icon-md" aria-label="Thread actions" tone="neutral">
+                <Ellipsis />
+              </Button>
+            }
+          >
+            {() =>
+              // More than a phone's two lines hold: the whole name is one tap away.
+              phone && name.length > 50 ? (
+                <MenuGroup label={name}>
+                  <ActionItems items={items} />
+                </MenuGroup>
+              ) : (
+                <ActionItems items={items} />
+              )
+            }
+          </Menu>
         </div>
       </header>
     );

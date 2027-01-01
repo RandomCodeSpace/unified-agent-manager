@@ -1,4 +1,4 @@
-// The in-browser fake's two browsers for agents (Settings → Server → My browser): the owner's one behind the forwarding,
+// The in-browser fake's two browsers for agents (Settings → Browser and computer): the owner's one behind the forwarding,
 // and a Chrome on the server, each with threads in it until Disconnect or Close it.
 import type { BrowserStatus, Settings } from '../api';
 
@@ -18,7 +18,7 @@ export function mockBrowser(path: string, settings: Settings): Response {
     return new Response(null, { status: 204 });
   }
   if (path.endsWith('/check')) cut = false;
-  const threads = settings.server_browser ? serverThreads : 0;
+  const threads = serverThreads;
   const status: BrowserStatus = {
     cli: { state: 'ready', path: '/usr/local/bin/playwright-cli', version: '0.1.26', minimum: '0.1.20' },
     server: { program: '/usr/bin/google-chrome', version: 'Chrome 149', runs: threads > 0, threads },

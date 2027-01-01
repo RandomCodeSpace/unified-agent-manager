@@ -3,8 +3,10 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { api, type PlanReview } from '../../src/api';
+import { COMPOSER_FORM } from '../../src/components/composer/shared';
 import * as data from '../../src/mock/data';
-import { composer, fill, openTask, readIt, renderApp, type User } from './render';
+import { actionsOf } from './details';
+import { composer, fill, findNewThread, openTask, renderApp, type User } from './render';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -14,15 +16,15 @@ const NPM = `npm${'_'}${'UamFake12'.repeat(4)}`;
 const TEXT = `Publish it with ${TOKEN} please`;
 const TAKEN_OUT = 'Publish it with [GitLab token] please';
 
-/** The mock with the setting on, and what `change` does to it. */
+/** The mock, and what `change` does to it. */
 function seed(change: (state: data.MockState) => void = () => {}) {
   const state = data.seed();
-  state.settings.token_warning = true;
   change(state);
   vi.spyOn(data, 'seed').mockReturnValue(state);
 }
 
-const box = () => within(composer().form!);
+const form = () => document.getElementById(COMPOSER_FORM) as HTMLFormElement;
+const box = () => within(form());
 const note = () => box().queryByRole('alert');
 const button = (name: string | RegExp) => box().getByRole<HTMLButtonElement>('button', { name });
 /** Enter, Ctrl+Enter and the button: the ways to send that the note stops. */
@@ -34,14 +36,6 @@ async function trySending(user: User, send: RegExp) {
 }
 
 describe('a thread', () => {
-  test('is off by default: the message goes as it is', async () => {
-    const { user, mock } = await openTask('t3');
-    await fill(user, composer(), TEXT);
-    expect(note()).toBeNull();
-    await user.keyboard('{Enter}');
-    await waitFor(() => expect(mock.received.map((r) => r.body.text)).toEqual([TEXT]));
-  });
-
   test('the note says what it found, once, and leaves the focus in the text; its buttons are before the text for Tab', async () => {
     seed();
     const { user } = await openTask('t3');
@@ -92,8 +86,10 @@ describe('a thread', () => {
     seed();
     const insert = vi.fn((_command: string, _ui?: boolean, words?: string) => {
       const el = composer();
-      el.setRangeText(words!, el.selectionStart, el.selectionEnd, 'end');
-      fireEvent.input(el);
+      const [start, end] = [el.selectionStart, el.selectionEnd];
+      // Past the `value` that React watches, as a browser writes: by it, React would take the text for its own.
+      fireEvent.input(el, { target: { value: el.value.slice(0, start) + words + el.value.slice(end) } });
+      el.setSelectionRange(start + words!.length, start + words!.length);
       return true;
     });
     Object.assign(document, { execCommand: insert });
@@ -106,6 +102,8 @@ describe('a thread', () => {
     expect(insert.mock.calls).toEqual([['insertText', false, '[GitLab token] two [npm token]']]);
     expect(composer().value).toBe('One [GitLab token] two [npm token] three');
     expect(composer().value.slice(0, composer().selectionStart)).toBe('One [GitLab token] two');
+    // The message that would go has none either, not only the field.
+    expect(note()).toBeNull();
   });
 
   test('Send anyway sends this text once; the next token is held again', async () => {
@@ -191,14 +189,11 @@ describe('a thread', () => {
     });
     const resend = vi.spyOn(api, 'resend').mockRejectedValue(new TypeError('Failed to fetch'));
     const { user } = await openTask('t3');
-    await user.click(
-      within(document.querySelector<HTMLElement>('[data-history-anchor="i5"]')!).getByRole('button', {
-        name: 'Edit message',
-      }),
-    );
+    const menu = await actionsOf(document.querySelector('.nd-talk-user[data-id="i5"]')!);
+    await user.click(menu.getByRole('menuitem', { name: 'Edit message' }));
     await waitFor(() => expect(composer().value).toBe(TEXT));
     await waitFor(() => expect(button('Send anyway').disabled).toBe(false));
-    await trySending(user, /^Rewind and send\. /);
+    await trySending(user, /^Rewind 1 message, then send\. /);
     expect(resend).not.toHaveBeenCalled();
     await user.click(button('Send anyway'));
     await waitFor(() => expect(resend).toHaveBeenCalledOnce());
@@ -210,7 +205,7 @@ test('the first message of a new thread is held too', async () => {
   seed();
   const create = vi.spyOn(api, 'createSession');
   const { user, mock } = renderApp('#new=p3');
-  await screen.findByText('New thread in notes-site');
+  await findNewThread('notes-site');
   await fill(user, composer(), TEXT);
   await trySending(user, /^Send\. /);
   expect(create).not.toHaveBeenCalled();
@@ -226,7 +221,6 @@ describe('an answer', () => {
     seed();
     const { user, mock } = await openTask('t16');
     await fill(user, composer(), TEXT);
-    await readIt();
     expect(note()!.textContent).toMatch(/^GitLab token in your answer\./);
     await trySending(user, /^Answer\. /);
     expect(mock.received).toEqual([]);
@@ -234,21 +228,22 @@ describe('an answer', () => {
     await waitFor(() => expect(mock.received.map((r) => r.body.answers)).toEqual([[[TEXT]]]));
   });
 
-  test('on another tab of a form is held, and Take it out takes it out there', async () => {
+  test('in a field of a form is held, and Take it out takes it out there', async () => {
     seed();
     const { user, mock } = await openTask('t2');
     await user.click(box().getByRole('checkbox', { name: 'GNOME Terminal' }));
-    await user.click(box().getAllByRole('tab')[1]);
-    await fill(user, composer(), TEXT);
-    await user.click(box().getAllByRole('tab')[0]);
-    expect(composer().value).toBe('');
+    const field = box().getByRole<HTMLInputElement>('textbox', { name: /^Anything specific/ });
+    await fill(user, field, TEXT);
     expect(note()).not.toBeNull();
-    await trySending(user, /^Answer\. /);
+    await user.keyboard('{Enter}{Control>}{Enter}{/Control}');
+    await user.click(button(/^Answer\. /));
+    fireEvent.submit(form());
     expect(mock.received).toEqual([]);
     await user.click(button('Take it out'));
     expect(note()).toBeNull();
-    // The open tab has no text to change, and the focus still goes to its text box.
-    expect(document.activeElement).toBe(composer());
+    // The owner goes on in the field that changed.
+    expect(document.activeElement).toBe(field);
+    expect(field.value).toBe(TAKEN_OUT);
     await user.click(button('Answer'));
     await waitFor(() => expect(mock.received).toHaveLength(1));
     expect(mock.received[0].body.answers).toEqual([['GNOME Terminal'], [TAKEN_OUT]]);
@@ -272,8 +267,7 @@ describe('an answer', () => {
     });
     const { user, mock } = await openTask('t16');
     await fill(user, composer(), TEXT);
-    await readIt();
-    await trySending(user, /^Send plan feedback\. /);
+    await trySending(user, /^Send feedback\. /);
     expect(mock.received).toEqual([]);
     await user.click(button('Send anyway'));
     await waitFor(() => expect(mock.received.map((r) => r.body.plan)).toEqual([{ feedback: TEXT }]));
@@ -284,7 +278,7 @@ describe('an answer', () => {
     history.replaceState(null, '', '/?secret=token#task=t-secret');
     const { user, mock } = renderApp();
     const send = await screen.findByRole('button', { name: 'Run with secret' });
-    await user.type(within(send.closest('form')!).getByLabelText('NPM_TOKEN'), NPM);
+    await user.type(within(send.closest('form')!).getByLabelText('NPM_TOKEN', { selector: 'input' }), NPM);
     expect(within(send.closest('form')!).queryByText(/in your answer/)).toBeNull();
     await user.click(send);
     await waitFor(() => expect(mock.received.map((r) => r.body.answers)).toEqual([[[NPM]]]));
@@ -342,16 +336,4 @@ describe('a message that waits', () => {
     expect(note()!.textContent).toMatch(/^GitLab token in your message\./);
     expect(mock.received.map((r) => r.route)).toEqual(['answer']);
   });
-});
-
-test('the switch is found in Settings, off, and saves', async () => {
-  const { user } = renderApp('#settings');
-  await user.type(await screen.findByRole('searchbox', { name: 'Find a setting' }), 'leak');
-  await user.click(await screen.findByRole('button', { name: /Warn before you send a token/ }));
-  const toggle = await screen.findByRole('switch', { name: 'Warn before you send a token' });
-  expect(toggle.getAttribute('aria-checked')).toBe('false');
-  const save = vi.spyOn(api, 'updateWebSettings');
-  await user.click(toggle);
-  await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('true'));
-  expect(save).toHaveBeenCalledWith({ token_warning: true });
 });

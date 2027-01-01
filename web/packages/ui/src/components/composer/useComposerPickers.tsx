@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent } from 'react';
+import { ChoicePopup, type Choice } from '@nodaic/ui';
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useApi } from '../../ApiContext';
 import { LIVE, describeError, type Command, type FileEntry } from '../../api';
 import {
@@ -11,11 +12,25 @@ import {
   enterInPicker,
 } from '../../lib/composer';
 import { withAside } from '../AskAside';
-import { type PickerItem, InlinePicker } from '../InlinePicker';
-import { CommandRow, FileRow, commandLabel } from './Picker';
-import { LIST_ID, MAX_FILE_REFS, NO_COMMANDS, WAIT_START, sentence, type ComposerTask } from './shared';
+import { FileIcon } from '../FileIcon';
+import { CommandRow, FilePath, commandLabel } from './Picker';
+import { MAX_FILE_REFS, NO_COMMANDS, WAIT_START, sentence, type ComposerTask } from './shared';
 import { type MessageBoxState } from './useMessageBox';
 import { type ComposerRequest } from './useRequest';
+
+/** The keys of the list, under its rows. */
+const HINTS = [
+  { keys: '↑↓', label: 'Move' },
+  { keys: '↵', label: 'Use' },
+  { keys: 'Esc', label: 'Close' },
+];
+
+/** One row: what it shows, and all of it in words for a screen reader. */
+const row = (value: string, name: string, shown: ReactNode) => ({
+  value,
+  label: name,
+  content: <span className="flex min-w-0 items-baseline gap-2">{shown}</span>,
+});
 
 /** The list a `/`, `$` or `@` in the text opens (commands, skills, files), and the Task's commands it reads. */
 export function useComposerPickers({
@@ -33,10 +48,8 @@ export function useComposerPickers({
   const { text, caret, files } = box;
   /** The trigger whose list the owner closed: it stays closed until the text has another. */
   const [dismissed, setDismissed] = useState<string | null>(null);
-  const [highlight, setHighlight] = useState(0);
   /** The settings menu shows the execution modes, which are a command of the Task. */
   const [executionOpen, setExecutionOpen] = useState(false);
-  const popup = useRef<HTMLDivElement>(null);
   const [commandVersion, setCommandVersion] = useState(0);
   const commandKey = `${session.id}:${session.stage}:${session.open}:${live}:${session.mode}:${session.execution?.mode}:${commandVersion}`;
   const [commandList, setCommandList] = useState<{
@@ -134,21 +147,12 @@ export function useComposerPickers({
     return () => window.clearTimeout(timer);
   }, [fileKey, fileQuery, session.id, projectId, filesBase, api]);
 
-  const items = useMemo<PickerItem[]>(() => {
+  const items = useMemo<Choice[]>(() => {
     if (!trigger) return [];
     if (argument) {
       return (argument.command.input_choices ?? [])
         .filter((c) => c.name.toLowerCase().includes(trigger.query.toLowerCase()))
-        .map((c) => ({
-          key: c.name,
-          label: `${c.name}. ${c.description}`,
-          render: (
-            <>
-              <span className="text-caption">{c.name}</span>{' '}
-              <span className="min-w-0 text-caption text-muted">{c.description}</span>
-            </>
-          ),
-        }));
+        .map((c) => ({ value: c.name, label: c.name, detail: c.description }));
     }
     if (trigger.kind === '/' || trigger.kind === '$') {
       const matched = filterCommands(
@@ -157,89 +161,65 @@ export function useComposerPickers({
         ),
         trigger.query,
       );
-      return [...matched.filter((c) => c.kind !== 'skill'), ...matched.filter((c) => c.kind === 'skill')].map((c) => ({
-        key: c.name,
-        group: c.kind === 'skill' ? 'Skills' : 'Commands',
-        label: commandLabel(c, live),
-        disabled: !!commandReason(c, live),
-        render: <CommandRow c={c} />,
-      }));
+      return [...matched.filter((c) => c.kind !== 'skill'), ...matched.filter((c) => c.kind === 'skill')].map((c) => {
+        const reason = commandReason(c, live);
+        return {
+          ...row(c.name, commandLabel(c, live), <CommandRow c={c} off={!!reason} />),
+          group: c.kind === 'skill' ? 'Skills' : 'Commands',
+          disabled: !!reason,
+          reason,
+        };
+      });
     }
-    return (fileList?.files ?? []).map((f) => ({
-      key: f.path,
-      label: `${f.type === 'directory' ? 'Directory' : 'File'} ${f.path}`,
-      render: <FileRow f={f} />,
-    }));
+    return (fileList?.files ?? []).map((f) => {
+      const folder = f.type === 'directory';
+      return {
+        ...row(f.path, `${folder ? 'Directory' : 'File'} ${f.path}`, <FilePath f={f} />),
+        mark: <FileIcon path={f.path} folder={folder} />,
+        group: 'Files',
+      };
+    });
   }, [trigger, argument, commands, fileList, live, autopilotOffered]);
-  const hi = Math.min(highlight, Math.max(0, items.length - 1));
   const filesLoading = fileQuery !== null && !fileList;
   const commandsLoading = !!wantCommands && !commands && !commandsError;
 
-  function pick(item: PickerItem) {
+  function pick(value: string) {
     if (!trigger) return;
-    if (item.disabled) {
-      setError(
-        commandReason(
-          commands?.find((c) => c.name === item.key),
-          live,
-        ),
-      );
-      return;
-    }
-    if (trigger.kind === '@' && !files.includes(item.key) && files.length >= MAX_FILE_REFS) {
+    if (trigger.kind === '@' && !files.includes(value) && files.length >= MAX_FILE_REFS) {
       setError(`A message references at most ${MAX_FILE_REFS} files.`);
       return;
     }
-    const next = applyPick(text, trigger, argument ? item.key : `${trigger.kind}${item.key}`);
-    if (trigger.kind === '@') box.setFiles((f) => (f.includes(item.key) ? f : [...f, item.key]));
+    const next = applyPick(text, trigger, argument ? value : `${trigger.kind}${value}`);
+    if (trigger.kind === '@') box.setFiles((f) => (f.includes(value) ? f : [...f, value]));
     box.placeCaret(next.caret);
     box.put(next.text, next.caret);
-    setHighlight(0);
     box.textarea.current?.focus();
   }
 
-  /** The text box's keys go to an open list first; true when the list took the key. */
-  function takeKey(e: KeyboardEvent): boolean {
-    if (!trigger) return false;
-    if (e.key === 'Escape') {
-      e.preventDefault();
-      e.stopPropagation();
-      setDismissed(triggerKey);
-      return true;
-    }
-    if (items.length > 0) {
-      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-        e.preventDefault();
-        setHighlight(e.key === 'ArrowDown' ? (hi + 1) % items.length : (hi - 1 + items.length) % items.length);
-        return true;
-      }
-      if ((e.key === 'Enter' && !e.shiftKey) || e.key === 'Tab') {
-        e.preventDefault();
-        pick(items[hi]);
-        return true;
-      }
-    }
-    // An empty list (no match, a reason, still loading): Enter closes it rather than sending a half-typed token.
-    if (e.key === 'Enter' && !e.shiftKey && enterInPicker(items.length, !!argument) === 'close') {
-      e.preventDefault();
-      setDismissed(triggerKey);
-      return true;
-    }
-    return false;
-  }
+  const close = () => setDismissed(triggerKey);
 
-  /** Focus that leaves the text box for anything but the list closes it. */
-  function onBlur(e: FocusEvent) {
-    if (popup.current?.contains(e.relatedTarget as Node | null)) return;
-    if (triggerKey) setDismissed(triggerKey);
+  /** The list takes its keys itself; true when a key is for it all the same. */
+  function takeKey(e: KeyboardEvent): boolean {
+    if (!trigger || e.key !== 'Enter' || e.shiftKey) return false;
+    // An empty list (no match, a reason, still loading): Enter closes it rather than sending a half-typed token.
+    if (items.length === 0) {
+      if (enterInPicker(0, !!argument) !== 'close') return false;
+      close();
+    }
+    e.preventDefault();
+    // With Ctrl or Cmd too, Enter takes the marked row and sends nothing: the list itself knows only the plain key.
+    if (items.length && (e.ctrlKey || e.metaKey))
+      e.currentTarget.dispatchEvent(
+        new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }),
+      );
+    return true;
   }
 
   /** Opens the list again that the owner closed, for the next text that asks for one. */
   const reopen = () => setDismissed(null);
 
-  /** The text changed to `next`: its list starts at the top, and one that was closed is over once its token is. */
+  /** The text changed to `next`: a list that was closed is over once its token is. */
   function onText(next: string, nextCaret: number) {
-    setHighlight(0);
     if (!triggerAt(next, nextCaret)) reopen();
   }
 
@@ -250,13 +230,7 @@ export function useComposerPickers({
         return trigger.kind === '$'
           ? 'Skills are available after the first message.'
           : 'Commands are available after the first message. /plan with a task starts the thread in Plan.';
-      if (commandsError) return commandsError;
-      return items[hi]?.disabled
-        ? commandReason(
-            commands?.find((c) => c.name === items[hi].key),
-            live,
-          )
-        : null;
+      return commandsError;
     }
     if (trigger?.kind === '@' && fileList?.reason) return sentence(fileList.reason);
     return null;
@@ -284,17 +258,6 @@ export function useComposerPickers({
     return 'Files';
   }
 
-  const combo = trigger
-    ? {
-        role: 'combobox' as const,
-        'aria-expanded': true,
-        'aria-haspopup': 'listbox' as const,
-        'aria-autocomplete': 'list' as const,
-        'aria-controls': LIST_ID,
-        'aria-activedescendant': items[hi] ? `${LIST_ID}-${items[hi].key}` : undefined,
-      }
-    : {};
-
   return {
     commands,
     commandsError,
@@ -315,22 +278,26 @@ export function useComposerPickers({
     },
     onText,
     takeKey,
-    onBlur,
     reopen,
-    /** The text box as the list's combobox, while it is open. */
-    combo,
     list: trigger && (
-      <InlinePicker
-        id={LIST_ID}
-        title={describePickerTitle()}
-        items={items}
-        highlighted={hi}
+      <ChoicePopup
+        data-popup=""
+        size="large"
+        field={box.textarea}
+        anchor={box.form}
+        open
+        // A new Thread's field stands at the top of the page.
+        side={newTask ? 'bottom' : 'top'}
+        onClose={close}
+        label={describePickerTitle()}
+        // The commands, the skills and the files have a title each.
+        title={argument ? describePickerTitle() : undefined}
+        options={items}
+        onTake={pick}
         loading={trigger.kind !== '@' ? commandsLoading : filesLoading}
         empty={describePickerEmpty()}
         note={describePickerNote()}
-        onHighlight={setHighlight}
-        onPick={pick}
-        popupRef={popup}
+        hints={HINTS}
       />
     ),
   };

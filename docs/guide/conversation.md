@@ -42,13 +42,18 @@ changed, and how many subagents and other Threads took part.
 - The line also tells if the last turn failed or stopped, and what to do. An earlier turn
   that failed or stopped keeps a short line at its place, but not if UAM tried it again
   and that went well.
-- Point at the line for **Copy message** and the turn's menu. In the details, each turn
-  has its own.
+- **Copy message** is always on the line. Point at the line for the turn's menu. In the
+  details, each turn has its own.
 - A turn that a routine or another Thread started, with no message of yours before it,
   has its own line.
 
-While a turn runs, the line shows what happens now, for example `Running tests go test
-./... 12s`. Select it to see the steps so far.
+While a turn runs, the **live line** is the top edge of the message field. It shows what
+happens now and what it is for, for example **Running tests** and the todo that the agent
+works on, with the time. At its end, the bar and **3 of 8** show how many todos are done:
+select them to open [[#Each turn's todo list|the list]]. The line stays there while you
+scroll. Select it to see the steps so far at the end of the conversation. In a narrow
+window, a second line counts the agents, the changed files and what else the work column
+holds.
 
 **Short remarks go into the details.** While it works, the agent says things such as "I
 look at the tests now". When the turn ends, its short remarks before the last text go
@@ -60,15 +65,15 @@ subagents that the agent waited for are done.
 **What happens between agents is in the details**: the ends of subagents, the messages of
 other Threads, the Threads that the agent started, and what UAM did, such as a restart. The
 line gives their number, or the name if it is only one Thread. What you must act on stays in
-the conversation. The search, the marks at the left edge and links open the details when the
+the conversation. The search, the marks at the right edge and links open the details when the
 place that you look for is there.
 
-You can scroll up while Copilot writes. **Jump to bottom** follows the reply
-again. A very long reply shows only its start until it is complete. **Show full
+You can scroll up while Copilot writes. The round button with an arrow, above the
+message field, goes to the newest message and follows the reply again. A very long reply shows only its start until it is complete. **Show full
 message** opens a shortened one.
 
-From eight messages on, a wide window with a mouse shows **your messages** as thin marks at
-the left edge. Point at one to read it, and click to go there. With the keyboard, Tab to
+From four messages on, a wide window with a mouse shows **your messages** as thin marks at
+the right edge. Point at one to read it, and click to go there. With the keyboard, Tab to
 the marks, use the arrow keys and press Enter.
 
 ## Composer layout
@@ -79,21 +84,33 @@ subject.
 | Button | What you do there |
 |---|---|
 | **Attach**, the paper clip | Add files. |
-| **The model**, such as **GPT-6 Luna Low** | Choose who works and how hard: the [[guide/copilot#Models|model]], its [[guide/copilot#Effort|effort]] and, if the model has a choice, the [[guide/copilot#Context size|context size]]. |
-| **The shield**, such as **Safe** | Choose what the agent may do: the [[guide/approvals-and-safety|permission]] and, if it is on in Settings, **Autopilot**. |
-| **The ring**, such as **42%** | See how full the context is. It opens the **Tools** panel: context, usage, agent, style, skills and folders. Under **Agent** are also the MCP servers and **Close conversation…**. |
+| **The model**, such as **GPT-6 Luna Low** | Choose who works and how hard: the [[guide/copilot#Models|model]], its [[guide/copilot#Effort|effort]] and, if the model has a choice, the [[guide/copilot#Context size|context size]]. At the foot of the same menu, choose what the agent may do: the [[guide/approvals-and-safety|permission]] and, if it is on in Settings, **Autopilot**. |
+| **The ring**, such as **42%** | See how full the context is. It opens the page [[guide/usage-and-budgets|Context and usage]] in the work column. |
+| **…** | Open the page **Agent and MCP servers**: the agent, the style, the skills and folders, the MCP servers and **Close conversation…**. |
+
+On a phone the ring has the place of **…**. **Agent and MCP servers** is then the last
+line of **Work**, and it is in the menu **…** at the top of the Thread.
 
 At the right are the branch, **Stop** while a turn runs, and Send.
 
-- **Two colours warn you.** **Allow all** and **Autopilot** have the attention colour.
-  The ring changes its colour from 80%.
-- No word for the effort means that the model uses its default.
-- Before Copilot reports the context, **…** opens the **Tools** panel. An
-  [[guide/copilot#Agent|agent of your own]] shows its name beside the ring.
-- **On a phone or in a narrow window**, the branch goes first, then the effort and a
-  part of the model's name. **Safe** is only the shield, and Autopilot beside
-  **Allow all** is a sign with two arrows. While a turn runs and you type on a very
-  small phone, the ring comes back after you send.
+While the agent waits for you, the message box shows
+[[guide/approvals-and-safety#Approvals and questions|its request]], and the row has the
+answers instead: **⋯**, **Attach** and **Stop** at the left, then no, and yes at the
+place of Send. **⋯** also opens the two pages and the model menu with the permissions. The
+other buttons come back after the answer.
+
+- **The shield on the logo is the permission.** Green and empty is **Safe**, blue with a
+  check mark is **Assisted**, orange with **!** is **Allow all**. A round orange mark beside
+  it is **Autopilot**. Point at the button to read it in words.
+- The ring changes its colour from 80%.
+- The menu stays open, so you can set all of it in one visit. Type some letters to find a
+  model.
+- Before Copilot reports the context, there is no ring. An
+  [[guide/copilot#Agent|agent of your own]] shows its name in the place of **…**.
+- **On a phone or in a narrow window**, **…** goes first: its page is also the last line of
+  the work column. Then go the branch, the effort and a part of the model's name. The logo
+  and its marks stay. While a turn runs and you type on a very small phone, the ring comes
+  back after you send.
 - **To continue a settled Thread, write to it.** Send opens it again with your message. If
   UAM cannot give the message to the agent, the Thread stays settled. Your text stays in the
   box with the reason, and Send tries again. Reading the Thread or typing a draft does not
@@ -110,19 +127,19 @@ still loads. Send waits until it has loaded.
 ## Work column
 
 The column at the right of the conversation shows the Thread's **Todos**,
-**Agents**, **Threads**, **Commands**, **Changes**, the commands that it ran on
-[[guide/my-computer|your computer]], and its checks and links. A section is there only
-when it has something.
+**Agents**, **Threads**, **Commands**, **Scheduled**, **Spec**, **Changes**,
+**Your computer** (commands on [[guide/my-computer|your computer]]), and its checks
+and links. A section is there only when it has something.
 
-- Select an item to open it.
-- **Agents** has the subagents. Select the word **Agents** to see all of them.
+- Select an item to open it in its place.
 - **Threads** has the Threads that this one started, with their state. If one asks
   you something, its question is there with **Answer**.
-- **Commands** has the commands that run in the background. Select the word **Commands**
-  to see all of them. The square on a running command stops it, after a question.
+- **Commands** has the commands that run in the background. Select a command to open
+  it in its place: **Show the output** opens it in **Terminal**, and **Stop** stops a
+  running command after a question.
+- The last lines are **Asides**, **Context and usage** and **Agent and MCP servers**.
 
-While a file, Changes or another panel is open, the column is the tab **Work**
-beside it. See [[#Side panels]].
+While the panel is open, the column is its tab **Work**. See [[#Side panels]].
 
 The panel button in the header closes and opens the column. When the column is
 closed, or on a phone, the line above the message box counts the same things,
@@ -133,6 +150,20 @@ If Copilot does not confirm a stop, UAM can close the conversation. Look for wor
 that still runs before you send another message. See
 [[guide/threads#Stop turn]].
 
+## Pages of the work column
+
+Select a name with an arrow, such as **Agents**, **Commands** or **Todos**, to see all of
+it. The list opens in the same column, and the conversation stays. The arrow at the top
+and Escape go back. If the column was closed, it closes again.
+
+- The counts at the top, such as **2 running**, show only these. Press again to see all.
+- The items stand below the message that they belong to. Select the message to go there.
+- **Agents**: select an agent to see its task, each time that it worked, its result or
+  error, its model and its tokens. **Open the conversation** shows it in the middle, and
+  the list stays beside it. The magnifier searches the agents.
+- **Commands**: select a command to read all of it, to copy it or to stop it. **Show the
+  output** opens it in **Terminal**.
+
 ## Model or local
 
 The live line tells what the turn waits for.
@@ -142,32 +173,33 @@ The live line tells what the turn waits for.
   machine, and no model call runs.
 - **Waiting on you**: a request needs you.
 - **In the background: 2 subagents**: the agent ended its turn, and its subagents
-  still work. The line stays at the end of the conversation until the last one ends.
+  still work. The line stays above the message field until the last one ends.
 
-**4 working** at the bottom of the [[guide/threads#Sidebar|sidebar]] says the same for
-all Threads that work now.
+**4 working** above the list in the [[guide/threads#Sidebar|sidebar]] counts all Threads
+that work now. Select it to see only these Threads.
 
 ## Each turn's todo list
 
 Copilot plans longer work with a todo list. **Todos** in the work column shows
-the current one: the item in work first, then the open and the blocked items. A
-blocked item says why. **N done** opens the finished ones. Select an
-item to see what it waits on, its history and the agent that wrote it. UAM adds
+the current one. **N done** is at the top and opens the finished ones, with their
+times. Then come the items in work, with a teal dot, and then the open and the
+blocked items. A blocked item says why it waits. Select an
+item to see what it waits for, what then comes, when it changed and the agent that
+wrote it. The names of other items lead to them. UAM adds
 an item for each subagent. If the subagent fails or is stopped, its item is
 blocked and tells the reason.
 
-**Earlier turns** shows the list as each earlier turn left it. When a turn
-changed only a part of the list, it says **Changed in this turn**. **History**
-lists all changes and removed items.
+Select the word **Todos** or **Earlier turns** to see the items of all turns, also those
+that the agent took off. Each item is there once, below the message that added it.
 
 ## Diagrams and code
 
-Ask for a fenced Mermaid diagram to explore a flow. A flowchart opens as a
-**Diagram** whose nodes you can move. **Reset layout** puts them back. All other
-types, such as state, class, ER, C4, block and mindmap diagrams, are a **Static**
-picture. A flowchart with more than 60 nodes, or one that UAM cannot read, is
-also **Static**. No diagram uses a model. If drawing fails, copy the error and the
-**Source**, and ask for a correction.
+Ask for a fenced Mermaid diagram to explore a flow. Its card has up to three views.
+**Live** is a flowchart that you can move and zoom, if it has at most 60 steps.
+**Picture** is a drawing, and **Text** is the source. A button shows the diagram as
+large as the window. A diagram takes its colors from the look of the page. No diagram
+uses a model. If drawing fails, the card shows the text and the reason. Copy them and
+ask for a correction.
 
 A reply shows raw HTML as text. For an interactive page, ask the agent to save
 an HTML file or to [[guide/agents-and-automation#Published pages|publish it]].
@@ -200,8 +232,8 @@ style sheets, scripts and images. UAM does not open files of `.git`, files with
 credentials such as `.env`, or files of the worktrees of other Threads.
 
 A preview shows the file as it is now, also from an old reply. It has the first
-64 KiB. **Open in new tab** and **Download** give the whole file. Markdown and
-HTML have a **Preview** and a **Source**.
+64 KiB. **Open in new tab** and **Download** in the **…** menu give the whole file.
+Markdown and HTML have a **Preview** and a **Source**.
 
 **Open an HTML file only if you trust who wrote it.** It has no access to
 your UAM sign-in. A script in a page from the Thread's folder can share the
@@ -279,9 +311,13 @@ in the queue, and only some of them run during a turn.
 
 Ask a question without disturbing the work: `/btw What does that error mean?`
 The current model answers from the conversation, without tools. The agent never
-sees the question or the answer.
+sees the question or the answer. While you write it, the message box says **Ask aside**
+and has **Cancel**. Escape cancels too. A question that you cancel, or leave when you
+open another Thread, stays above the message box: **Put it back** gives it back to you.
 
-`/btw` alone opens the saved answers of the Thread. Ask one question at a time.
+The answer comes on the page **Asides** in the work column, which has all questions by
+message, the newest first. `/btw` alone opens it too, and the **btw** mark below a reply
+opens it at the asides of that message. Ask one question at a time.
 Copilot reports no usage for them, so the Thread's
 [[guide/usage-and-budgets#Budget|budget]] does not count them.
 
@@ -317,7 +353,7 @@ turn. It is off when the message has another model, effort or context size, and
 its tooltip says so. With a limit of working Threads, the line also tells
 [[guide/threads#Threads that wait to start|why the message waits]].
 
-**Settings → Threads → Conversation → Enter while a thread is running** sets
+**Settings → Conversation → Enter while a thread is running** sets
 what Enter and Send do. The default is **Send now**. Ctrl+Enter (Cmd+Enter on a
 Mac) does the other. The arrow beside Send opens a menu with both.
 
@@ -342,15 +378,16 @@ The check gate runs your Project's tests after a turn that changed files, and
 sends the failures back to the agent. It works only in Threads in **Allow all**.
 
 1. Turn on **Settings → Features → Check gate**. It is off by default.
-2. Choose **Check commands** there and look at the command of each Project. UAM
+2. Open **Settings → Projects and worktrees → Check command of each project** (or
+   select **Check commands** below the switch) and look at the commands. UAM
    suggests a test target of a Makefile, a test script of a package, or
    `go test ./...`. Without a command there is no check.
 
 **Use it only for Projects you trust.** The check runs as your user without
 approval, also scripts that the agent just changed.
 
-A check can run for ten minutes. Its result is in the details of the turn, where **Show
-output** shows a part of its output. When the check still fails and UAM does not send it
+A check can run for ten minutes. Its result is a step in the details of the turn: open
+the step to read a part of its output. When the check still fails and UAM does not send it
 back again, the conversation says so. A failure can start a turn that costs credits, at
 most twice for each message you send. Then it waits for you. UAM runs no check when the
 turn failed or stopped, when a message waits, or when the budget is reached. A new
@@ -363,7 +400,7 @@ prompt** puts the last message back into the message box. Nothing is sent until
 you do it.
 
 **UAM continues some turns by itself.** This is on by default. To turn it off, use
-**Settings → Threads → Conversation → Retry failed turns**. UAM asks the agent to
+**Settings → Conversation → Retry failed turns**. UAM asks the agent to
 continue. It never sends a message again that the agent has. Messages that wait in
 the queue follow. The queue waits for you when it was paused before that turn, or
 when one of its messages may have arrived: the failed turn gave it back, and then
@@ -383,7 +420,7 @@ the time of the next try.
 - To continue at once, send a message.
 - **Stop**, a new message, settling, archiving and a reached budget end the wait. A
   restart of UAM does not end it.
-- The Thread does not count under **Needs you** and sends no notification. Its
+- The Thread does not count as one that needs you and sends no notification. Its
   creator, or the routine that started it, waits too. The time limit of a routine
   still applies.
 - With a limit of working Threads, the try can also
@@ -394,9 +431,9 @@ When UAM gives up, the Thread shows **Error**, you get the notification, and the
 queue stays paused. UAM gives up after the last try, when you are signed out, when
 compacting fails, or when the agent possibly has the retry already.
 
-**Fusion for a rate limit.** With Fusion, Copilot chooses the models itself. With **Settings → Threads → Conversation → Offer
+**Fusion for a rate limit.** With Fusion, Copilot chooses the models itself. With **Settings → Conversation → Offer
 Fusion when a model is rate-limited**, Copilot asks you if Fusion may finish the
-request. It is off by default. The question is a **Fusion fallback** card. The cost
+request. It is off by default. The question is **Fusion fallback**. The cost
 on Fusion can be different. This is a preview feature of Copilot. Open Threads get
 it when they reopen.
 
@@ -410,8 +447,7 @@ stops it and tells the main agent. If the main agent waits, UAM starts a new tur
 
 UAM can suggest your next message in the empty message box. Press Right Arrow,
 or tap the arrow, to take it. Nothing is sent. The Utility model writes it, which
-costs credits. Turn it off with **Settings → Threads → Conversation → Suggest
-replies**.
+costs credits. Turn it off with **Settings → Conversation → Suggest replies**.
 
 ## Outcome line
 
@@ -422,8 +458,9 @@ Read the tests and the failed commands in the details of the turn's line.
 
 Continue from an earlier reply in a new Thread. The first Thread does not change.
 
-1. Open the menu of a finished reply. Choose **Branch from here**.
-2. Select a model.
+1. Open the menu of a finished reply. Choose **Branch from here**. The message box asks,
+   and names the reply that the new Thread starts after.
+2. Select a model, then **Branch thread**. **Cancel** or Escape changes nothing.
 3. Write in the new Thread. It waits for your first message.
 
 **The files are those of now, not of that reply.** Both Threads normally use the
@@ -435,13 +472,17 @@ branch**. **Dismiss** lets you start again. A Copilot session can remain.
 ## Rewind to before this prompt
 
 A rewind removes a message and everything after it. The Thread must be idle,
-with an empty queue. Choose it in the menu of the reply. UAM shows how many
-messages you lose.
+with an empty queue. Choose it in the menu of the reply.
 
+In the conversation, a red line shows where it is cut, and all that goes away is pale. The
+message box asks, and its red button says how much goes away, for example **Rewind 1
+message and 3 files**. Nothing changes until you press it. **Cancel** or Escape leaves all
+as it is, and the text that you wrote before is still in the message box.
+
+- **Conversation and files** also takes the files back. The list says for each file if it
+  goes back, comes back, or is new and goes away. A file that somebody changed after
+  Copilot stays. You cannot choose it when another active Thread uses the folder.
 - **Conversation only** does not change files.
-- **Conversation and files** also restores the files in the list. It does not
-  touch a file that somebody changed after Copilot. It is not available when
-  another active Thread uses the folder.
 
 **UAM can restore files before the conversation changes.** Look at the result of
 each file if a rewind stops in the middle. When UAM does not know the result, it
@@ -453,8 +494,10 @@ Credits that you spent stay spent.
 
 **Edit** on a message that started a turn puts it back into the message box.
 Change it and send. UAM first rewinds to before that message, then sends the new
-one. **Conversation only** is the default. You can also restore the files, as in
-[[#Rewind to before this prompt]]. Cancel brings back your draft.
+one. The button says how much goes away, for example **Rewind 1 message, then send**.
+**Conversation only** is the default. You can also restore the files, as in
+[[#Rewind to before this prompt]]. **Cancel** or Escape brings back your draft. If you
+changed the text, the change is there when you edit the message again.
 
 If sending fails after the rewind, the conversation is already shorter. Read the
 reason before you try again.
@@ -464,7 +507,7 @@ reason before you try again.
 **Run again** in the Thread's menu starts a new Thread in the same folder with
 your last message, but without its attachments and without the conversation.
 **With the same model** sends at once. **With another model…** asks for the
-model first.
+model first, and says how many files of your last message do not go along.
 
 ## Export as Markdown
 
@@ -489,7 +532,8 @@ when it cannot read all calls of a subagent, as in a very long Thread.
 ## Finish evidence
 
 UAM collects what a turn did, so that you can compare it with the reply. Select
-the checks in the work column, or open **Changes → Evidence**.
+the checks in the work column, or the checks button at the foot of **Changes**.
+Without Git, open **Evidence** from the Thread's menu.
 
 - **Tests, builds, linters and type checks** with their results. **Show output**
   opens the command. **Unclear** means that UAM cannot see the result, for
@@ -501,27 +545,26 @@ the checks in the work column, or open **Changes → Evidence**.
 
 ## Side panels
 
-Changes, a file, an output and pages open in a panel at the right. Drag
-the line beside the panel to change its width. A double click resets it.
+The panel at the right has four tabs that are always there. Drag the line beside
+the panel to change its width. A double click resets it. The button with the two
+arrows shows the panel in the full width, and Escape brings the Thread back.
 
-Each open thing has a tab, and it stays where you left it until you load the page
-again. A Thread keeps up to five tabs: a sixth replaces the one you did not look
-at for the longest time. **×** on a tab closes that tab, and **X** at the right end
-closes them all. A narrow window has no tabs and shows the last one.
+- **Work** is the [[#Work column]]. It has the number of finished todos, such as
+  **3/8**. The panel button in the header goes to **Work** and back to the last tab.
+- **Changes** has [[guide/git-and-gitlab#Changes|the changed files]].
+- **Files** has the files of the Thread's folder and its published pages. An open
+  file or page has its name at the top. Select the name to go to another open one.
+  The arrow before it goes back to the list. **Files** keeps up to five open: a sixth
+  replaces the one that you did not look at for the longest time.
+- **Terminal** has your [[guide/approvals-and-safety#Terminal|terminal]] and the
+  outputs of commands. Select the name at the top to go to another output. A teal dot
+  on the tab says that your command runs.
 
-The first tab is **Work**, with the number of finished todos, such as **3/8**. It
-shows the [[#Work column]] in the panel. What you open from there gets a tab beside
-it. The panel button in the header goes to **Work** and back to the last tab.
-**Work** has no **×** and is not one of the five. It is not there when the work
-column has nothing to show. Then one open thing has no tab.
-
-When you close the last tab, the work column is at its place again. If you closed
-the column before, it stays closed, but **Work** is still a tab while something is
-open.
-
-A page behind another tab rests: it makes no sound, and it goes on when you come
-back to it.
+Each tab stays where you left it until you load the page again. **X** at the right
+end closes the panel, and the work column is at its place again. A page behind another
+tab makes no sound. It goes on when you come back to it. A narrow window has no tabs
+and shows the last one.
 
 On a phone, Back closes the panel first. The next Back leaves the Thread.
-Back also closes an open menu, and it goes from a file that you opened in
-Changes, or from a page of Settings, to the list.
+Back also closes an open menu and the list of files in Changes, and it goes from a
+page of Settings to the list.

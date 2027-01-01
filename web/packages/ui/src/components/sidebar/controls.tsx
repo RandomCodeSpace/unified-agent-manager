@@ -1,24 +1,30 @@
-import { CheckCheck, ChevronRight, Inbox, Plus, Search, Settings as SettingsIcon } from 'lucide-react';
-import { useId, type ReactNode } from 'react';
-import { readOnly, taskName, type Project, type SessionSummary } from '../../api';
+import { Count } from '@nodaic/ui';
+import { CheckCheck, House, Plus, Search, Settings as SettingsIcon } from 'lucide-react';
+import { memo, useId, type ReactNode } from 'react';
+import type { Project } from '../../api';
 import { cn } from '../../lib/cn';
 import { accountProblem, cliProblem } from '../../lib/health';
 import { MOTION_NOTICE, motionNoticeDue } from '../../lib/motion';
+import { usePage } from '../../lib/page';
+import { usePane } from '../../lib/shownPane';
+import { canSettle, needsYouCount } from '../../lib/tasks';
+import type { Only } from '../../lib/useListView';
 import { BUILD_VERSION, shortVersion } from '../../lib/update';
 import { diskLowText } from '../../lib/worktrees';
 import { Dot } from '../common/status';
 import { useApp } from '../common/primitives';
-import type { SettingsPage } from '../SettingsNav';
-import { useTaskActions } from '../taskActions';
-import { Button, iconBadgeClass, rowClass } from '../ui/button';
-import { Popover } from '../ui/popover';
+import type { SettingsPlace } from '../../lib/useViewState';
+import { Button } from '../ui/button';
 import { Tip } from '../ui/tooltip';
-import { uamText } from '../ui/uam';
+import { UamMark } from '../ui/uam';
 import { restartNotice } from '../../lib/restart';
 
 /** Project-level navigation and actions. */
 export interface WorkspaceActions {
-  searchOpen: boolean;
+  /** Which threads the list shows. */
+  only: Only;
+  onOnly: (only: Only) => void;
+  /** Opens or closes the search over another view than Home, whose field is always there. */
   onSearchChange: (open: boolean) => void;
   /** Opens the New palette for threads, projects and routines. */
   onNewTask: () => void;
@@ -30,23 +36,21 @@ export interface WorkspaceActions {
   /** The Project the sidebar is filtered to; null shows every Project. Remembered per browser. */
   filter: string | null;
   onFilter: (id: string | null) => void;
-  /** Whether the sidebar (or, on a narrow screen, the drawer) is showing. */
+  /** Whether the sidebar is showing, and not only its rail. */
   sidebarOpen: boolean;
   onToggleSidebar: () => void;
-  /** Whether Home (the Needs you overview) is the active view. */
-  homeOpen: boolean;
-  /** Opens actionable Home without collapsing the desktop sidebar. */
+  /** Opens Home, the list of threads in the full width. */
   onHome: () => void;
   settingsOpen: boolean;
   /** Opens Settings, or with a target on that page: Token costs' prices, or a page at one of its settings. */
-  onSettings: (target?: 'token-prices' | { page: SettingsPage; setting?: string }) => void;
+  onSettings: (at?: SettingsPlace) => void;
   /** Starts the settle check of every finished Thread not checked yet and resolves to how many it checks; rejects once the failure is shown. From the logo's right-click menu. */
   onSuggestSettle?: () => Promise<number>;
 }
 
 export type TipSide = 'top' | 'right';
 
-export function NewTaskButton({
+export const NewTaskButton = memo(function NewTaskButton({
   actions,
   id,
   side,
@@ -56,7 +60,7 @@ export function NewTaskButton({
       side={side}
       label={
         <>
-          New thread, project or routine<span className="block text-on-primary/70">New thread · Alt+N</span>
+          New thread<span className="block text-muted">Alt+N</span>
         </>
       }
     >
@@ -65,89 +69,42 @@ export function NewTaskButton({
         variant="ghost"
         size="icon"
         aria-label="New thread"
-        aria-description="Also add a project or manage routines"
-        aria-haspopup="dialog"
         aria-keyshortcuts="Alt+N"
-        className="text-muted"
+        tone="neutral"
         onClick={actions.onNewTask}
       >
         <Plus />
       </Button>
     </Tip>
   );
+});
+
+/** How many finished Threads can settle, on the rail; it opens Home with only these. */
+export const CanSettleButton = memo(function CanSettleButton({ actions }: Readonly<{ actions: WorkspaceActions }>) {
+  const ready = usePage((s) => s.sessions.filter(canSettle).length);
+  if (!ready) return null;
+  const label = `${ready} can settle`;
+  return (
+    <Count count={ready} tone="success" label={false}>
+      <Tip label={label} side="right">
+        <Button size="icon" aria-label={label} tone="success" onClick={() => showOnHome(actions, 'settle')}>
+          <CheckCheck />
+        </Button>
+      </Tip>
+    </Count>
+  );
+});
+
+/** Shows only these threads. Their count has those of all projects, so the list has them too. */
+export function showOnly({ onOnly, onFilter }: WorkspaceActions, only: Only) {
+  onFilter(null);
+  onOnly(only);
 }
 
-/**
- * How many finished Threads can settle, and the list to settle them from. In the sidebar it is a line above Settled,
- * where they go; the collapsed rail has room for its icon and the count alone.
- */
-export function CanSettleButton({ sessions, rail }: Readonly<{ sessions: SessionSummary[]; rail?: boolean }>) {
-  const a = useTaskActions();
-  const ready = sessions.filter((s) => (s.stage ?? 'active') === 'active' && !!s.settle_suggestion && !readOnly(s));
-  if (ready.length === 0) return null;
-  const label = `${ready.length} can settle`;
-  return (
-    <Popover.Root>
-      {rail ? (
-        <Tip label={label} side="right">
-          <Popover.Trigger render={<Button size="icon" aria-label={label} className="text-positive" />}>
-            <CheckCheck />
-            <span
-              aria-hidden="true"
-              className={cn(iconBadgeClass, '-top-2.5 rounded-[4px] bg-positive text-on-positive')}
-            >
-              {ready.length}
-            </span>
-          </Popover.Trigger>
-        </Tip>
-      ) : (
-        <Popover.Trigger
-          className={cn(
-            rowClass,
-            'mt-1 h-7 shrink-0 py-0 text-caption text-positive hover:text-positive focus-visible:-outline-offset-2 pointer-coarse:h-11',
-          )}
-        >
-          <CheckCheck aria-hidden="true" className="size-3.5" />
-          {label}
-          <ChevronRight aria-hidden="true" className="ml-auto size-3.5 text-faint" />
-        </Popover.Trigger>
-      )}
-      <Popover.Content
-        side={rail ? 'right' : 'top'}
-        sideOffset={rail ? 8 : 4}
-        className="w-72 max-h-(--available-height) overflow-y-auto"
-      >
-        <Popover.Title className="text-eyebrow text-muted uppercase">Can settle</Popover.Title>
-        <ul className="flex flex-col">
-          {ready.map((s) => {
-            const name = taskName(s) || 'New thread';
-            return (
-              <li key={s.id} className="flex min-h-8 items-center gap-2">
-                <button
-                  type="button"
-                  className="min-w-0 flex-1 truncate text-left text-ui text-ink hover:underline"
-                  onClick={() => a.select(s.id)}
-                >
-                  {uamText(name)}
-                </button>
-                <Button
-                  size="xs"
-                  variant="link"
-                  className="px-1.5 font-medium text-muted"
-                  aria-label={`Settle ${name}`}
-                  loading={!!a.busy[s.id]}
-                  onClick={() => a.settle(s.id)}
-                >
-                  <CheckCheck aria-hidden="true" />
-                  Settle
-                </Button>
-              </li>
-            );
-          })}
-        </ul>
-      </Popover.Content>
-    </Popover.Root>
-  );
+/** Opens Home with only these threads. */
+export function showOnHome(actions: WorkspaceActions, only: Only) {
+  showOnly(actions, only);
+  actions.onHome();
 }
 
 export function SearchButton({
@@ -161,52 +118,49 @@ export function SearchButton({
   return (
     <Tip label={label} side={rail ? 'right' : undefined}>
       <Button
+        id={rail ? 'search-rail' : 'search-threads'}
         size={rail ? 'icon' : 'sm'}
         variant={rail ? 'ghost' : 'secondary'}
         aria-label={named ? `Search threads in ${named}` : 'Search threads'}
         aria-description={named ? undefined : label}
-        aria-haspopup="dialog"
-        className={cn(
-          'text-muted',
-          !rail && 'mx-1.5 h-8 min-w-0 flex-1 justify-start px-2',
-          project && 'bg-tint-selected text-ink',
-        )}
+        aria-pressed={project ? true : undefined}
+        className={cn(!rail && 'mx-1.5 min-w-0 flex-1 justify-start')}
+        tone={project ? undefined : 'neutral'}
         onClick={() => actions.onSearchChange(true)}
       >
         <Search />
-        {!rail && <span className="truncate">{named ?? 'Search'}</span>}
+        {!rail && <span className={cn('truncate', !named && 'font-normal text-muted')}>{named ?? 'Search'}</span>}
       </Button>
     </Tip>
   );
 }
 
-/** The header and collapsed rail open Home without changing the sidebar width. */
-export function NeedsYouButton({
-  count,
+/** The number of the threads that need the owner. */
+const useNeedsYou = () => usePage((s) => needsYouCount(s.sessions));
+
+/** Home, on the rail or at the start of a phone's header, with the number of the threads that need the owner. */
+export function HomeButton({
   actions,
-  rail = false,
-}: Readonly<{ count: number; actions: WorkspaceActions; rail?: boolean }>) {
-  const label = count > 0 ? `Needs you, ${count}` : 'Needs you';
+  phone = false,
+}: Readonly<{ actions: Pick<WorkspaceActions, 'onHome'>; phone?: boolean }>) {
+  const count = useNeedsYou();
+  const home = usePane((pane) => pane.home);
+  const need = count === 1 ? '1 needs you' : `${count} need you`;
   return (
-    <Tip label={count > 0 ? `Needs you (${count})` : 'Needs you'} side="right">
-      <Button
-        size="icon"
-        aria-label={label}
-        aria-current={actions.homeOpen ? 'page' : undefined}
-        className={count > 0 ? 'text-attention not-aria-disabled:hover:text-attention' : 'text-muted'}
-        onClick={actions.onHome}
-      >
-        <Inbox />
-        {count > 0 && (
-          <span
-            aria-hidden="true"
-            className={cn(iconBadgeClass, 'bg-attention-fill text-on-attention-fill', rail && '-top-2.5')}
-          >
-            {count}
-          </span>
-        )}
-      </Button>
-    </Tip>
+    <Count count={count} tone="attention" label={false}>
+      <Tip label={count > 0 ? `Home: ${need}` : 'Home'} side={phone ? undefined : 'right'}>
+        <Button
+          id={phone ? 'home' : undefined}
+          size={phone ? 'icon-md' : 'icon'}
+          aria-label={count > 0 ? `Home, ${need}` : 'Home'}
+          aria-current={home ? 'page' : undefined}
+          tone={count > 0 && !phone ? 'attention' : 'neutral'}
+          onClick={actions.onHome}
+        >
+          {phone ? <UamMark className="size-5 text-ink" /> : <House />}
+        </Button>
+      </Tip>
+    </Count>
   );
 }
 
@@ -217,7 +171,7 @@ export function NeedsYouButton({
 function FooterButton({
   label,
   icon,
-  pressed,
+  open,
   onClick,
   side,
   notice,
@@ -225,7 +179,8 @@ function FooterButton({
 }: Readonly<{
   label: string;
   icon: ReactNode;
-  pressed: boolean;
+  /** Its page is open. */
+  open: boolean;
   onClick: () => void;
   side?: TipSide;
   notice?: string;
@@ -239,7 +194,7 @@ function FooterButton({
           notice ? (
             <>
               {label}
-              <span className="block text-on-primary/70">{notice}</span>
+              <span className="block text-muted">{notice}</span>
             </>
           ) : (
             label
@@ -248,11 +203,12 @@ function FooterButton({
         side={side}
       >
         <Button
+          id="open-settings"
           size="icon"
           aria-label={label}
-          aria-pressed={pressed}
+          aria-current={open ? 'page' : undefined}
           aria-describedby={notice ? noticeId : undefined}
-          className="text-muted"
+          tone="neutral"
           onClick={onClick}
         >
           {icon}
@@ -280,7 +236,7 @@ export function SettingsButton({ actions, side }: Readonly<{ actions: WorkspaceA
     <FooterButton
       label="Settings"
       icon={<SettingsIcon />}
-      pressed={actions.settingsOpen}
+      open={actions.settingsOpen}
       onClick={() => actions.onSettings()}
       side={side}
       notice={notice || undefined}
@@ -299,7 +255,7 @@ export function VersionMeta({ version }: Readonly<{ version: string }>) {
         <>
           UAM {version}
           {build && (
-            <span className="block text-on-primary/70">{`${build[2]} ${build[2] === '1' ? 'commit' : 'commits'} after ${build[1]}, build ${build[3]}${build[4] ? ', with local changes' : ''}`}</span>
+            <span className="block text-muted">{`${build[2]} ${build[2] === '1' ? 'commit' : 'commits'} after ${build[1]}, build ${build[3]}${build[4] ? ', with local changes' : ''}`}</span>
           )}
         </>
       }

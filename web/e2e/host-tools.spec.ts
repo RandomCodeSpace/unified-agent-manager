@@ -1,6 +1,6 @@
 // uam's own tool that is gone: uam_surface drew cards until 2026-12-24. An old conversation can still call it, and holds
 // the owner's presses of a card's button.
-import { conversation, expect, send, startThread, test, threadState, toolResult } from './harness';
+import { conversation, expect, send, startThread, test, threadState, toolResult, stepCalled } from './harness';
 
 test('a call of the removed uam_surface gets an answer and the turn goes on; an old button press reads in words', async ({
   page,
@@ -30,16 +30,13 @@ test('a call of the removed uam_surface gets an answer and the turn goes on; an 
   model.reply('[uam_surface action]', 'The load test runs.');
   await send(page, `[uam_surface action] ${JSON.stringify({ version: '1.0', action })}`);
   await expect(conv.getByText('The load test runs.')).toBeVisible();
-  const press = conv.getByRole('group', { name: 'You: Pressed Run · Load test' });
+  const press = conv.getByRole('article', { name: 'Your message' }).filter({ hasText: 'Pressed Run · Load test' });
   await expect(press.getByRole('term')).toHaveText('Concurrent users');
   await expect(press.getByRole('definition')).toHaveText('250');
 
   await page.reload();
   await expect(press).toBeVisible();
   await expect(conv.getByText('[uam_surface action]')).toHaveCount(0);
-  await conv
-    .getByRole('button', { name: /this turn's details$/ })
-    .first()
-    .click();
-  await expect(conv.getByRole('button', { name: /^UAM Card/ })).toBeVisible();
+  await conv.locator('.nd-talk-open').first().click();
+  await expect(stepCalled(page, /^Card\b/)).toHaveAttribute('data-state', 'failed');
 });

@@ -1,186 +1,315 @@
-// What every Settings page shares: its cards, its rows, and how a change is saved.
-import { useRef, useState, type ReactNode, type SubmitEvent } from 'react';
-import { useApi } from '../../ApiContext';
-import { firstSentence } from '../../lib/firstSentence';
-import { describeError, type Settings, type SettingsPatch } from '../../api';
+// What every page of Settings shares: its head, its rows, and the rows that save.
+import { AlertIcon, CircleCrossIcon, Disclosure, flash, Note as NdNote, Setting } from '@nodaic/ui';
+import { ChevronLeft, Settings as Gear } from 'lucide-react';
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useRef,
+  type ComponentProps,
+  type ReactElement,
+  type ReactNode,
+  type RefObject,
+  type SubmitEvent,
+} from 'react';
+import type { Settings, SettingsPatch } from '../../api';
 import type { Motion } from '../../lib/motion';
 import type { Theme } from '../../lib/theme';
 import { Note, Skeleton, useApp } from '../common';
-import { SETTINGS_PAGES, type settingSearch } from '../SettingsNav';
-import { Row, SectionActionSlot } from '../TaskDefaults';
+import type { settingEntries } from '../SettingsNav';
+import { PageHead } from '../common/PageHead';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
-import { Switch } from '../ui/switch';
-import { HelpTip } from '../ui/tooltip';
+import { Tip } from '../ui/tooltip';
+import { useKept, useRows } from './save';
 
-// Fit short choices to their labels. On a phone, let longer labels like “Match system” wrap within the track.
-export const SETTINGS_SEGMENTS =
-  'h-auto min-h-7 w-fit max-w-full pointer-coarse:h-auto pointer-coarse:min-h-11 [&_[role=radio]]:px-1.5 [&_[role=radio]]:whitespace-normal';
+/** What the head of the open page needs from the view around it. */
+export interface PageFrame {
+  title: string;
+  /** Back to the list, on a phone. */
+  onList?: () => void;
+  onClose: () => void;
+  /** The setting to show; a new object asks again. */
+  at: { setting?: string };
+}
+export const PageFrameContext = createContext<PageFrame>({ title: '', onClose: () => {}, at: {} });
+
+/** What takes the focus for a setting that was asked for: the choice that is on, else the first control of its row. */
+const controlOf = (row: HTMLElement) =>
+  row.querySelector<HTMLElement>('[role="switch"], input[type="radio"]:checked') ??
+  // The control of a row stands after its "More".
+  row.querySelector<HTMLElement>('.nd-setting-control :is(input, select, textarea, button)') ??
+  row.querySelector<HTMLElement>('input, select, summary, button');
+
+/** Brings the setting `at` names into view once it is there: some parts read their data after the page opens. */
+function useJump(area: RefObject<HTMLElement | null>, at: PageFrame['at']) {
+  useEffect(() => {
+    const box = area.current;
+    if (!at.setting || !box) return;
+    const key = CSS.escape(at.setting);
+    const observer = new MutationObserver(locate);
+    function locate() {
+      const row = box?.querySelector<HTMLElement>(`[data-setting="${key}"], #${key}`);
+      if (!row) return;
+      observer.disconnect();
+      row.scrollIntoView({ block: 'center' });
+      const control = controlOf(row);
+      // A group whose controls are still on their way takes the focus itself.
+      if (!control && row.tabIndex < 0) row.tabIndex = -1;
+      (control ?? row).focus({ preventScroll: true });
+      flash(row);
+    }
+    observer.observe(box, { childList: true, subtree: true, attributeFilter: ['data-setting'] });
+    locate();
+    return () => observer.disconnect();
+  }, [area, at]);
+}
 
 /**
- * One titled group inside the Settings dialog. Its Add button reaches the header's right through `SectionAction`.
+ * One page: its head, with `tools` for the whole page, over the box that scrolls. On a phone the tools stand below the
+ * head. `info` explains the page. `ready` is false while the settings are on their way. `part` is something that stands in the place of the page.
  */
-export function Section({
-  id,
-  title,
-  subtitle,
-  help,
-  hidden = false,
+export function Page({
+  part,
+  info,
+  tools,
+  ready,
   children,
-}: Readonly<{
-  id: string;
-  title: string;
-  subtitle?: string;
-  help?: ReactNode;
-  hidden?: boolean;
-  children?: ReactNode;
-}>) {
-  const [slot, setSlot] = useState<HTMLDivElement | null>(null);
-  const pageTitle = SETTINGS_PAGES.some((p) => p.label === title);
+}: Readonly<{ part?: string; info?: ReactNode; tools?: ReactNode; ready?: boolean; children: ReactNode }>) {
+  const { title, onList, onClose, at } = useContext(PageFrameContext);
+  const { loaded } = useApp();
+  const area = useRef<HTMLElement>(null);
+  const back = useRef<HTMLButtonElement>(null);
+  useJump(area, at);
+  // A phone comes from the row of the list, which is gone. A page that its address loads needs no focus.
+  useEffect(() => {
+    if (!part && navigator.userActivation?.hasBeenActive !== false) back.current?.focus();
+  }, [part]);
   return (
-    // Plain `flex`: `not-hidden:flex` never applied (the cards stayed display block and lost their gaps); preflight keeps `[hidden]` at display none.
-    <section
-      hidden={hidden}
-      aria-labelledby={`${id}-title`}
-      className="flex flex-col gap-4 px-1 [&_button[role=combobox]]:w-fit [&_button[role=combobox]]:min-w-40 [&_button[role=combobox]]:max-w-80"
-    >
-      {/* On a phone, the head goes with its title: an empty line would leave a gap (Settings.tsx). */}
-      <div data-page-head={(pageTitle && !subtitle && !help) || undefined} className="flex items-start gap-3">
-        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          {/* A page's own title: a phone shows it in the sheet's head already, and says the first sentence of its help
-              in its place (`data-page-title`, `data-page-help`: Settings.tsx). */}
-          <div className="flex items-center gap-1">
-            <h2
-              id={`${id}-title`}
-              data-page-title={pageTitle || undefined}
-              tabIndex={id === 'token-prices' || id === 'trusted-domains' || id.startsWith('account-') ? -1 : undefined}
-              className="text-display-sm text-ink"
-            >
-              {title}
-            </h2>
-            {pageTitle && typeof help === 'string' && (
-              <p data-page-help aria-hidden="true" className="hidden text-caption text-muted">
-                {firstSentence(help)}
-              </p>
-            )}
-            {help && (
-              <HelpTip label={title} id={`${id}-help`}>
-                {help}
-              </HelpTip>
-            )}
+    <section ref={area} aria-label={title} className="@container/page flex min-w-0 flex-1 flex-col">
+      <PageHead
+        leading={
+          onList && (
+            <Tip label="All settings">
+              <Button ref={back} size="icon-md" tone="neutral" aria-label="All settings" onClick={onList}>
+                <ChevronLeft />
+              </Button>
+            </Tip>
+          )
+        }
+        above={
+          <>
+            <Gear aria-hidden="true" className="size-4" />
+            {part ? `Settings, ${title}` : 'Settings'}
+          </>
+        }
+        title={part ?? title}
+        info={info}
+        close="Close Settings"
+        onClose={onClose}
+      >
+        {!onList && tools && (
+          <div className="flex flex-wrap items-center gap-2 @max-[40rem]/page:order-1 @max-[40rem]/page:w-full @max-[40rem]/page:pb-1">
+            {tools}
           </div>
-          {subtitle && <p className="text-caption text-muted">{subtitle}</p>}
+        )}
+      </PageHead>
+      <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-6 pt-2.5 [scrollbar-gutter:stable] max-[820px]:px-4 max-[820px]:pt-1">
+        {/* The space at the end is in the content, so that the foot of a long form stands on the lower edge. */}
+        <div className="flex max-w-[96rem] flex-col gap-3 pb-8 max-[820px]:pb-6">
+          {onList && tools && <div className="flex flex-wrap items-center gap-2 pt-2">{tools}</div>}
+          {loaded && ready !== false ? (
+            children
+          ) : (
+            <Skeleton label="Loading settings…" rows={4} size="row" className="gap-3 pt-3" />
+          )}
         </div>
-        <div ref={setSlot} className="flex shrink-0 items-center gap-2 empty:hidden" />
       </div>
-      <SectionActionSlot value={slot}>{children}</SectionActionSlot>
     </section>
   );
 }
 
-/** A section whose content is still on its way (the first snapshot, the catalogs): the card with its title over a skeleton. */
-export function PendingSection({
+type Answer = NonNullable<ComponentProps<typeof Setting>['answer']>;
+/** What a row or the head of a group asks before a loss. */
+export type RowQuestion = NonNullable<ComponentProps<typeof Setting>['question']>;
+
+type RowProps = Readonly<{
+  /** Find a setting comes to it by this. */
+  id: string;
+  title: ReactNode;
+  icon?: ReactElement;
+  /** What it does, in one line: behind the info icon after its name. */
+  help?: ReactNode;
+  /** The complete rule, after `help`. */
+  more?: ReactNode;
+  /** What is so now, always in view: why it is off, what is saved, an error. */
+  fact?: ReactNode;
+  question?: ComponentProps<typeof Setting>['question'];
+}>;
+
+/** An explanation is one press away, so that the page is a list of names and controls. */
+const info = (help: ReactNode, more: ReactNode) =>
+  help && more ? (
+    <>
+      {help} {more}
+    </>
+  ) : (
+    help || more
+  );
+
+/** One setting with its own control, and what became of its last change. */
+export function SettingRow({
   id,
   title,
-  label,
-  hidden = false,
-}: Readonly<{ id: string; title: string; label: string; hidden?: boolean }>) {
+  help,
+  more,
+  fact,
+  answer,
+  ...row
+}: RowProps & Readonly<{ answer?: ComponentProps<typeof Setting>['answer']; children: ReactNode }>) {
+  const { answerOf } = useRows();
   return (
-    <section hidden={hidden} aria-labelledby={`${id}-title`} aria-busy="true" className="flex flex-col gap-4 px-1">
-      <h2 id={`${id}-title`} className="text-display-sm text-ink">
-        {title}
-      </h2>
-      <Skeleton label={label} rows={3} />
-    </section>
+    <Setting
+      {...row}
+      data-setting={id}
+      title={title as string}
+      info={info(help, more)}
+      help={fact}
+      answer={answer ?? answerOf(id)}
+    />
   );
 }
 
-/** A setting that is on or off. Find a setting comes to it by its `id`. */
+/** A setting that is on or off, saved with the press. `risk`: on, it can do harm. */
 export function SwitchRow({
   id,
-  label,
+  title,
   help,
-  helpVisible,
-  checked,
+  more,
+  fact,
+  on,
+  risk = false,
   disabled,
-  onChange,
-}: Readonly<{
-  id: string;
-  label: string;
-  help: ReactNode;
-  helpVisible?: boolean;
-  checked: boolean;
-  disabled: boolean;
-  onChange: (on: boolean) => void;
-}>) {
+  patch,
+  ...row
+}: RowProps &
+  Readonly<{
+    on: boolean;
+    risk?: boolean;
+    disabled?: boolean;
+    /** What the service saves, or what a press does. */
+    patch: (on: boolean) => SettingsPatch | void;
+  }>) {
+  const { answerOf, save } = useRows();
   return (
-    <Row id={id} label={label} help={help} helpVisible={helpVisible}>
-      <Switch
-        aria-label={label}
-        aria-describedby={`${id}-help`}
-        checked={checked}
-        disabled={disabled}
-        onCheckedChange={onChange}
-      />
-    </Row>
+    <Setting
+      {...row}
+      data-setting={id}
+      title={title as string}
+      info={info(help, more)}
+      help={fact}
+      answer={answerOf(id)}
+      risk={risk && on}
+      checked={on}
+      disabled={disabled}
+      onCheckedChange={(next) => {
+        const change = patch(next);
+        if (change) void save(id, change);
+      }}
+    />
   );
 }
 
-/** A whole number from 0 with its Save; an empty field is null, which `empty` names. The field, `<id>-input`, keeps what is typed until it is saved. */
-export function NumberRow({
+/**
+ * A text or a number that is saved with Save or Enter. What is typed stays until then, also while the page is closed, and
+ * after a refusal. `beside` is another button of the field.
+ */
+export function TextRow({
   id,
-  name,
-  label,
-  help,
-  empty,
-  value: saved,
-  disabled,
+  value,
   onSave,
-}: Readonly<{
-  id: string;
-  /** The form's name. */
-  name: string;
-  label: string;
-  help: ReactNode;
-  empty: string;
-  value: number | null;
-  disabled: boolean;
-  onSave: (value: number | null) => Promise<unknown>;
-}>) {
-  // `unread`: the field holds text that is no number, which it reports as empty; that is never null.
-  const [draft, setDraft] = useState<{ text: string; unread: boolean } | null>(null);
-  const value = draft?.text ?? (saved === null ? '' : String(saved));
-  const parsed = value.trim() === '' ? null : Number(value);
-  const valid = !draft?.unread && (parsed === null || (Number.isInteger(parsed) && parsed >= 0));
-  async function save(e: SubmitEvent) {
+  width = 'w-60',
+  type = 'text',
+  valid = () => true,
+  beside,
+  field,
+  ...row
+}: RowProps &
+  Readonly<{
+    value: string;
+    onSave: (value: string) => Promise<boolean>;
+    width?: string;
+    type?: 'text' | 'number';
+    valid?: (value: string) => boolean;
+    beside?: ReactNode;
+    field?: Partial<ComponentProps<typeof Input>>;
+  }>) {
+  const { answerOf, waits } = useRows();
+  // `unread`: the field holds text that is no number, which it reports as empty; that is never "no value".
+  const [draft, setDraft] = useKept<{ text: string; unread?: boolean } | null>(`row ${id}`, null);
+  const text = draft?.text ?? value;
+  const ok = !draft?.unread && valid(text.trim());
+  const busy = waits(id);
+  async function submit(e: SubmitEvent) {
     e.preventDefault();
-    if (!valid) return;
-    await onSave(parsed);
-    setDraft(null);
+    if (!busy && ok && text.trim() !== value && (await onSave(text.trim()))) setDraft(null);
   }
   return (
-    // The label in the label column, the field and its Save together beside it.
-    <form aria-label={name} onSubmit={(e) => void save(e)}>
-      <Row id={id} label={label} htmlFor={`${id}-input`} help={help}>
+    <SettingRow {...row} id={id}>
+      <form className="flex min-w-0 items-center gap-2 max-sm:flex-wrap" onSubmit={(e) => void submit(e)}>
         <Input
-          id={`${id}-input`}
-          className="w-28"
-          type="number"
-          inputMode="numeric"
-          min={0}
-          step={1}
-          placeholder={empty}
-          aria-describedby={`${id}-help`}
-          aria-invalid={!valid || undefined}
-          disabled={disabled}
-          value={value}
-          onChange={(e) => setDraft({ text: e.target.value, unread: e.target.validity.badInput })}
+          {...(field as object)}
+          className={`${width} max-w-full min-w-0`}
+          spellCheck={false}
+          autoComplete="off"
+          {...(type === 'number' ? { type, inputMode: 'numeric' as const, step: 1 } : {})}
+          value={text}
+          readOnly={busy}
+          aria-invalid={!ok || answerOf(id)?.kind === 'refused' || undefined}
+          onChange={(e) => {
+            const next = { text: e.target.value, unread: e.target.validity?.badInput };
+            setDraft(next.text === value && !next.unread ? null : next);
+          }}
         />
-        <Button type="submit" variant="primary" size="lg" disabled={disabled || !valid || parsed === saved}>
+        {/* Not `disabled`: after a save that would take the focus from it. */}
+        <Button type="submit" variant="secondary" aria-disabled={busy || !ok || text.trim() === value || undefined}>
           Save
         </Button>
-      </Row>
-    </form>
+        {beside}
+      </form>
+    </SettingRow>
+  );
+}
+
+/** A whole number from `min`; an empty field is null, which `empty` names. */
+export function NumberRow({
+  value,
+  empty,
+  onSave,
+  min = 0,
+  max,
+  ...row
+}: Omit<ComponentProps<typeof TextRow>, 'value' | 'onSave' | 'type' | 'valid' | 'width' | 'field'> &
+  Readonly<{
+    value: number | null;
+    empty: string;
+    onSave: (value: number | null) => Promise<boolean>;
+    min?: number;
+    max?: number;
+  }>) {
+  return (
+    <TextRow
+      {...row}
+      type="number"
+      width="w-24"
+      field={{ min, max, placeholder: empty }}
+      value={value === null ? '' : String(value)}
+      valid={(text) => {
+        const n = Number(text);
+        return text === '' || (Number.isInteger(n) && n >= min && (max === undefined || n <= max));
+      }}
+      onSave={(text) => onSave(text === '' ? null : Number(text))}
+    />
   );
 }
 
@@ -189,20 +318,94 @@ export function CatalogError() {
   const { metaError, refreshMeta } = useApp();
   if (!metaError) return null;
   return (
-    <Note tone="error" role="alert" className="flex flex-wrap items-center gap-2">
-      <span className="min-w-0 flex-1">Could not load the model catalog: {metaError}</span>
-      <Button size="sm" variant="secondary" onClick={refreshMeta}>
-        Retry
-      </Button>
+    <Fault
+      tone="danger"
+      title="The model catalog did not load"
+      action={
+        <Button size="sm" variant="secondary" onClick={refreshMeta}>
+          Try again
+        </Button>
+      }
+    >
+      {metaError}
+    </Fault>
+  );
+}
+
+/** What is wrong, what still works, and the one step that helps, as an area of its colour. */
+export function Fault({
+  tone,
+  title,
+  action,
+  children,
+  ...rest
+}: Readonly<{
+  tone: 'danger' | 'warning' | 'neutral';
+  title: string;
+  action?: ReactNode;
+  children?: ReactNode;
+  role?: 'alert' | 'status';
+}>) {
+  const icon = { danger: <CircleCrossIcon />, warning: <AlertIcon />, neutral: undefined }[tone];
+  return (
+    <NdNote {...rest} form="area" tone={tone} title={title} icon={icon} action={action}>
+      {children}
+    </NdNote>
+  );
+}
+
+/** Why something was refused, at its row, with the way to try once more. */
+export function Refusal({ text, again }: Readonly<{ text: string; again?: () => void }>) {
+  return (
+    <Note tone="error" role="alert">
+      {text}{' '}
+      {again && (
+        <Button size="xs" variant="secondary" onClick={again}>
+          Try again
+        </Button>
+      )}
     </Note>
   );
 }
 
+/** What a form or a group says about its last change, if the service refused it. A row of a list has `answer` for it. */
+export function RowAnswer({ id }: Readonly<{ id: string }>) {
+  const answer = useRows().answerOf(id);
+  return answer?.kind === 'refused' ? <Refusal text={answer.text} again={answer.onRetry} /> : null;
+}
+
+/** For a row that has its own words for what was done: only the reason of a refusal. */
+export const ifRefused = (answer: Answer | null) => (answer?.kind === 'refused' ? answer : undefined);
+
+/** A sentence about a list or a group, where a row would stand. */
+export const Said = (props: ComponentProps<typeof Note>) => (
+  <div className="py-2">
+    <Note {...props} />
+  </div>
+);
+
+/** One closed line: more of the same, one press away, with what it holds in words. */
+export const ClosedLine = ({
+  title,
+  holds,
+  ...rest
+}: Omit<ComponentProps<typeof Disclosure>, 'summary' | 'end' | 'title'> &
+  Readonly<{ title: string; holds?: ReactNode }>) => (
+  <Disclosure
+    {...(rest as object)}
+    summary={
+      <>
+        {title}
+        {holds && <span className="ml-2 text-caption font-normal text-muted tabular-nums">{holds}</span>}
+      </>
+    }
+  />
+);
+
 export type Catalog = ReturnType<typeof useApp>['meta'];
 
-/** "2 of 4 on": a page of switches in the list of pages. */
-export const onCount = (settings: Settings, keys: readonly (keyof Settings)[]) =>
-  `${keys.filter((k) => settings[k]).length} of ${keys.length} on`;
+/** "2 of 4 on": a group of switches in words. */
+export const onCount = (switches: readonly unknown[]) => `${switches.filter(Boolean).length} of ${switches.length} on`;
 
 /** What Find a setting reads beside the pages' own words: each page adds its settings from it (`search…`). */
 export interface SearchSources {
@@ -213,85 +416,4 @@ export interface SearchSources {
   /** This browser can log out: the service asks for an access token. */
   access: boolean;
 }
-export type AddSetting = ReturnType<typeof settingSearch>['add'];
-
-/** How a page saves. One change is saved at a time: `saving` turns the controls off. */
-export interface SettingsSave {
-  saving: boolean;
-  save: (patch: Partial<Settings>, onSaved?: () => void) => Promise<boolean>;
-  saveList: (patch: SettingsPatch, what: string) => Promise<boolean>;
-  saveChecked: (patch: SettingsPatch) => Promise<string | null>;
-}
-
-/** The Settings window's save state: `error` is the last refused save, for the line under the pages. */
-export function useSettingsSave(): SettingsSave & { error: string | null } {
-  const api = useApi();
-  const { settings, dispatch, refreshMeta } = useApp();
-  const saveSequence = useRef(0);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  /** Saves patch and says whether the service took it. `onSaved` runs as the stored settings come in. */
-  async function save(patch: Partial<Settings>, onSaved?: () => void): Promise<boolean> {
-    const sequence = ++saveSequence.current;
-    const before = settings;
-    dispatch({ type: 'settings', settings: { ...settings, ...patch } });
-    setError(null);
-    setSaving(true);
-    try {
-      const saved = await api.updateWebSettings(patch);
-      if (sequence === saveSequence.current) {
-        dispatch({ type: 'settings', settings: saved });
-        onSaved?.();
-      }
-      // Hiding a model or choosing the Utility model can change a provider's cheapest_model and utility_note, which only the service computes.
-      if (patch.hidden_models || patch.title_model) refreshMeta();
-      return true;
-    } catch (e) {
-      if (sequence === saveSequence.current) {
-        dispatch({ type: 'settings', settings: before });
-        setError(`Could not save the setting: ${describeError(e)}`);
-      }
-      return false;
-    } finally {
-      if (sequence === saveSequence.current) setSaving(false);
-    }
-  }
-
-  /** Custom models and GitLab hosts are saved without the optimistic step: the page shows what the service stored (keys and tokens never come back). */
-  async function saveList(patch: SettingsPatch, what: string) {
-    const sequence = ++saveSequence.current;
-    setError(null);
-    setSaving(true);
-    try {
-      const saved = await api.updateWebSettings(patch);
-      if (sequence === saveSequence.current) dispatch({ type: 'settings', settings: saved });
-      return true;
-    } catch (e) {
-      if (sequence === saveSequence.current) setError(`Could not save ${what}: ${describeError(e)}`);
-      return false;
-    } finally {
-      if (sequence === saveSequence.current) setSaving(false);
-    }
-  }
-
-  /**
-   * Trusted domains save without the optimistic step, so a server validation error leaves the saved value untouched; the refusal comes back for the field to show.
-   */
-  async function saveChecked(patch: SettingsPatch): Promise<string | null> {
-    const sequence = ++saveSequence.current;
-    setError(null);
-    setSaving(true);
-    try {
-      const saved = await api.updateWebSettings(patch);
-      if (sequence === saveSequence.current) dispatch({ type: 'settings', settings: saved });
-      return null;
-    } catch (e) {
-      return describeError(e);
-    } finally {
-      if (sequence === saveSequence.current) setSaving(false);
-    }
-  }
-
-  return { saving, error, save, saveList, saveChecked };
-}
+export type AddSetting = ReturnType<typeof settingEntries>['add'];

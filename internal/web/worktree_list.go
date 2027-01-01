@@ -12,6 +12,7 @@ import (
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/displaytext"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 )
 
 // WorktreeEntry is one folder <worktrees folder>/<project>/uam-… and the
@@ -29,9 +30,11 @@ type WorktreeEntry struct {
 	SizePartial bool   `json:"size_partial,omitempty"`
 	// Uncommitted counts the files a removal loses: changed ones, untracked
 	// ones, and ignored ones outside regenerable folders. Unpushed counts
-	// commits on no remote.
-	Uncommitted int `json:"uncommitted"`
-	Unpushed    int `json:"unpushed"`
+	// commits on no remote. Incomplete says that not all of those files could be
+	// read: there can be more than Uncommitted.
+	Uncommitted int  `json:"uncommitted"`
+	Incomplete  bool `json:"incomplete,omitempty"`
+	Unpushed    int  `json:"unpushed"`
 	// Unavailable holds optionRemove while RemoveWorktree would refuse
 	// whatever the owner confirms: its Thread is working, it is not on its
 	// Thread's branch, it has commits on no branch, git has it locked, or it
@@ -95,7 +98,11 @@ func (m *Manager) ListWorktrees(ctx context.Context) (Worktrees, error) {
 	var wg sync.WaitGroup
 	for i := range out.Worktrees {
 		e := &out.Worktrees[i]
-		wg.Go(func() { e.Branch, e.Uncommitted, e.Unpushed = worktreePending(ctx, e.Path, prepared[i]) })
+		wg.Go(func() {
+			var uncommitted *feature.Uncommitted
+			e.Branch, uncommitted, e.Unpushed = worktreePending(ctx, e.Path, prepared[i])
+			e.Uncommitted, e.Incomplete = uncommitted.Total, uncommitted.Incomplete
+		})
 	}
 	m.mu.Lock()
 	threads := m.worktreeThreadsLocked()

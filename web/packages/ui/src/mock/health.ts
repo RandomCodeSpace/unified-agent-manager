@@ -1,4 +1,4 @@
-// The in-browser fake's Health page (Settings → Server → Health): a server with one broken check and two to look at.
+// The in-browser fake's Health page (Settings → Health): a server with one broken check and two to look at.
 import type { Health } from '../api';
 
 export function mockHealth(): Health {

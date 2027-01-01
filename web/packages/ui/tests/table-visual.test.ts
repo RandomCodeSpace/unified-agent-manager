@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { barColumns, cellStatus, magnitude, numeric, rowsBelow, statusColumns } from '../src/lib/table-visual.ts';
+import { barColumns, cellStatus, cellTone, magnitude, numeric, statusColumns } from '../src/lib/table-visual.ts';
 
 // A table as MarkdownTable builds it: column names and each row's cell text.
 const table = (names, ...rows) => [names.map((name) => ({ name })), rows.map((values) => ({ values }))];
@@ -132,22 +132,6 @@ test('status columns: every non-empty cell, two or more, is a status word or mar
   ]);
 });
 
-test('rowsBelow counts rows starting at or past the visible bottom, and none at the end or without overflow', () => {
-  const tops = [0, 30, 60, 90, 120];
-  assert.equal(rowsBelow({ scrollTop: 0, scrollHeight: 150, clientHeight: 90 }, 90, tops), 2);
-  assert.equal(rowsBelow({ scrollTop: 0, scrollHeight: 150, clientHeight: 89 }, 89, tops), 2);
-  // Scrolled to within a pixel of the end, or not overflowing at all.
-  assert.equal(
-    rowsBelow(
-      { scrollTop: 59.5, scrollHeight: 150, clientHeight: 90 },
-      90,
-      tops.map((top) => top - 59.5),
-    ),
-    0,
-  );
-  assert.equal(rowsBelow({ scrollTop: 0, scrollHeight: 90, clientHeight: 90 }, 90, tops), 0);
-});
-
 test('compact dates, label headers and overflowing quantities remain unmarked', () => {
   for (const name of ['orderId', 'ZIP code', 'SKU', 'Event date', 'Timestamp']) {
     assert.deepEqual(bars([name], [1234], [1236], [1237], [1238]), [null]);
@@ -170,4 +154,18 @@ test('known series can compare small values without turning category codes or ne
     [830, null, 2],
   ].map((values) => ({ values }));
   assert.deepEqual(barColumns(columns, rows), [null, 64, null]);
+});
+
+test('a level or an outcome has its color only in a column that is headed so', () => {
+  const tones = (column, ...cells) => cells.map((cell) => cellTone(column, cell));
+  assert.deepEqual(tones('Severity', 'High', 'low', 'Unknown'), ['text-error', 'text-muted', undefined]);
+  assert.deepEqual(tones('Status', 'Passed', '✅ Fixed', 'done', 'FAILED', 'a sentence', null), [
+    'text-success',
+    'text-success',
+    'text-success',
+    'text-error',
+    undefined,
+    undefined,
+  ]);
+  assert.deepEqual(tones('Notes', 'High', 'Passed'), [undefined, undefined]);
 });

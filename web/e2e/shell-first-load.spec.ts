@@ -5,16 +5,18 @@ import {
   conversation,
   expect,
   newThread,
+  newThreadPage,
   openHome,
   send,
   startThread,
   test,
+  threadList,
   threadState,
   type Model,
   type Project,
 } from './harness';
 
-/** The code of a Thread, open or new: Home shows none of it. */
+/** The code of a Thread, open or new, and of the windows. Home and its search are there without it. */
 const THREAD_CODE = /\/assets\/behindHome-[\w-]+\.js$/;
 
 /** Holds that code back until `answer`; `asked` resolves when the page asks for it. */
@@ -69,7 +71,7 @@ test('a Thread opened before its code is there shows a skeleton, then its reply 
   await expect(threadState(page, 'Finished')).toBeVisible();
   const { answer } = await hold(page);
   await openHome(page);
-  await page.locator(`button[data-nav="${url.split('#task=')[1]}"]`).click();
+  await page.locator(`button[data-key="${url.split('#task=')[1]}"]`).click();
   await expect(page.getByLabel('Loading conversation')).toBeVisible();
   await expect(conversation(page)).toHaveCount(0);
   answer();
@@ -89,7 +91,7 @@ test("a new Thread's draft on a page without its code waits for it, then takes t
   await expect(page.getByLabel('Loading', { exact: true })).toBeVisible();
   await expect(page.getByRole('textbox', { name: 'Message' })).toHaveCount(0);
   answer();
-  await expect(page.getByText(`New thread in ${project.name}`, { exact: true })).toBeVisible();
+  await expect(newThreadPage(page, project)).toBeVisible();
   await expect(page.getByRole('textbox', { name: 'Message' })).toBeFocused();
 });
 
@@ -150,7 +152,7 @@ test('another Thread is asked for by itself after one whose code did not load', 
   await expect(unloaded(page)).toBeVisible();
   await mark();
   await page.unroute(THREAD_CODE);
-  await page.locator(`button[data-nav="${one}"]`).click();
+  await page.locator(`button[data-key="${one}"]`).click();
   await expect(conversation(page).getByText('One is said.')).toBeVisible();
   expect(await same()).toBe(true);
 });
@@ -180,7 +182,7 @@ test('with neither code nor detail a Thread says so, and opens by itself when th
   expect(await same()).toBe(true);
 });
 
-test('a search whose code does not load loads the page anew once, and opens when its code is there', async ({
+test('the projects whose code does not load load the page anew once, and open when their code is there', async ({
   page,
 }) => {
   // How often the page on screen asked for the code.
@@ -195,8 +197,8 @@ test('a search whose code does not load loads the page anew once, and opens when
   await expect(connected).toBeAttached();
   const mark = () => page.evaluate(() => void ((window as unknown as { same: boolean }).same = true));
   await mark();
-  const search = page.getByRole('button', { name: 'Search threads' });
-  await search.click();
+  const button = threadList(page).getByRole('button', { name: /^Projects: / });
+  await button.click();
   await page.waitForFunction(() => !(window as unknown as { same?: boolean }).same);
   // The new page asks for the code by itself, and again if the connection came after that. It gets none and stays:
   // only a press loads a page anew.
@@ -204,24 +206,25 @@ test('a search whose code does not load loads the page anew once, and opens when
   await expect.poll(() => asked).toBeGreaterThan(0);
   await mark();
   await page.unroute(THREAD_CODE);
-  await search.click();
-  await expect(page.getByRole('dialog', { name: 'Search threads' })).toBeVisible();
+  await button.click();
+  await expect(page.getByRole('dialog', { name: 'Projects' })).toBeVisible();
   expect(await page.evaluate(() => !!(window as unknown as { same?: boolean }).same)).toBe(true);
 });
 
 test('Settings whose code did not come once opens at the next press', async ({ page }) => {
-  let lost = 0;
+  // One press can ask for it two times: ahead, and again once its styles are there.
+  let lost = true;
   await page.route(/\/assets\/Settings-[\w-]+\.js$/, (route) =>
-    lost++ ? route.continue() : route.abort('connectionfailed'),
+    lost ? route.abort('connectionfailed') : route.continue(),
   );
   await openHome(page);
-  const settings = page.getByRole('button', { name: /^Settings/ });
-  const failure = page.getByText('Settings could not be shown.');
+  const settings = page.getByRole('button', { name: 'Settings', exact: true });
+  const failure = page.getByText('Settings cannot be drawn.');
   await settings.click();
   await expect(failure).toBeVisible();
-  await page.getByRole('button', { name: 'Close settings' }).click();
+  await page.getByRole('button', { name: 'Close Settings' }).click();
   await expect(failure).toHaveCount(0);
+  lost = false;
   await settings.click();
   await expect(page.getByRole('searchbox', { name: 'Find a setting' })).toBeVisible();
-  expect(lost).toBe(2);
 });

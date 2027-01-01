@@ -72,12 +72,12 @@ The main agent can also change these things in UAM. Subagents can only read.
 - **Its own Thread:** the name. It can add a budget or make it smaller. Only you can
   raise or remove one. In Allow all, it can ask you for more before the
   limit, but not in the Thread of a routine or of an automatic investigation. You decide
-  on the card.
+  on its question.
 - **The [[#Routines|routines]] of its Project**, in a Thread that you started: create,
-  change, pause, start and delete them. In Allow all this needs no card, except where
+  change, pause, start and delete them. In Allow all this needs no question, except where
   [[guide/approvals-and-safety#Launch confirmations|a new Thread needs one]], for
   example when the Thread has a budget, because the runs spend outside it. To pause or
-  delete never needs one there. In Safe and Assisted, one card shows the time, the mode,
+  delete never needs one there. In Safe and Assisted, one question shows the time, the mode,
   the model and the message. A routine never gets a higher mode than the Thread that
   writes it.
 - **The Threads that it started:** settle and archive them. If unsaved Git work blocks
@@ -95,9 +95,9 @@ If you say "delegate" or "in parallel", or if the work is in another Project, th
 does not start a Thread for this reason. It uses [[#Subagents]] or works there itself.
 
 In **Allow all**, the main agent of a Thread that you started starts Threads without a
-card. "Make a Thread for each of these four" starts all four. The agent can also start
+question. "Make a Thread for each of these four" starts all four. The agent can also start
 one by itself when work needs its own conversation.
-[[guide/approvals-and-safety#Launch confirmations]] tells when a card still shows.
+[[guide/approvals-and-safety#Launch confirmations]] tells when UAM still asks.
 
 In **Safe** and **Assisted**, you review every requested launch. On **Start a new
 thread**, check the Project, the folder, the model, the mode and the first
@@ -140,9 +140,8 @@ If the child asks you something, its question is there with **Answer**. The end 
 is in the details of the turn: its name, how it ended and the first words of its last
 reply. Select the name to open the child. Select the rest of the line to read the reply.
 
-**Settings → Threads → Conversation → Report child threads' checks and merge
-conflicts** adds failed checks, conflicting files and a merge order to that note.
-It changes no branch. It is off by default.
+The note also has failed checks, conflicting files and a merge order, from a check that
+changes no branch.
 
 ## Messages between Threads
 
@@ -180,8 +179,6 @@ What to know:
 - **Each Thread pays for its own work.** UAM does not limit how many messages two Threads
   send each other, also in Allow all: if the agents go on, only a
   [[guide/usage-and-budgets#Budget|budget]] or **Stop** ends it.
-- **Pairs that you declined** in an earlier version stay refused. This ends when you
-  settle, archive or delete one of the two Threads.
 
 The turn's line in the conversation names the other Thread, or gives the number of
 Threads. In the details, a message and an answer are one line each: the name of the other
@@ -194,10 +191,11 @@ message box, with the name of its sender. You can cancel it there.
 Subagents work inside the Thread, at the same time, and use its budget. The agent starts
 them only when you ask for them. You can talk to the main agent while they work.
 
-- Open **Agents** in the work column to see each one: its task, its steps, its
-  permissions and its result.
+- Open **Agents** in the work column to see each one: its task, its result and its
+  tokens. **Open the conversation** shows its steps and its permissions.
 - **Stop** on a subagent ends only that one. No new work starts: UAM tells the main agent with
   your next message, or with its next step if it works. The details of the turn show this note.
+  If the stop fails, a red line below the head of the subagent says why.
 - To change its task, tell the main agent. What the main agent writes to the subagent
   shows in the subagent's view at once. It has the note **waits for its next step** until
   the subagent reads it.
@@ -218,7 +216,8 @@ Commands can run on after the turn, for example a server. **Commands** in the wo
 column lists them. Select one to see its output. Copilot does not keep the output for ever, so
 save what you need.
 
-The square stops a command. **Stop requested** means that it still runs. If
+Open a command and choose **Stop** (or **Stop…** in **Terminal**) to end it.
+**Requested** or **Stop requested** means that it still runs. If
 Copilot refuses to stop it, **it may still be running even after UAM stops
 counting it**. End it on the machine.
 
@@ -228,15 +227,17 @@ Ask for a chart and say what to compare, for example "Show commits per day for
 the last month". **Chart tools** shows the numbers as a **Table** or as **Data**
 that you can copy.
 
+A chart takes its colors from the look of the page. A color in a chart option
+changes to the nearest color of the look and keeps its meaning: red for a fault,
+green for success.
+
 ## Forms
 
-When the agent needs several decisions, it can ask them in one form. Each field
-has a tab above the message box. **Answer** sends all fields. **Decline** tells
-the agent that you do not answer. Do not type passwords in a form. UAM removes
-the form when you stop the turn or UAM restarts.
-
-Agents cannot draw cards with buttons since 24 December 2026. In an older Thread, such
-a card is a line in the details of its turn. Your press of a button stays readable.
+When the agent needs several decisions, it can ask them in one form. The form takes
+the place of the message box and shows all its fields. **Answer** sends all fields.
+**Decline** tells the agent that you do not answer. **Cancel** in **⋯** closes the form
+of a server without an answer. Do not type passwords in a form. UAM removes the form
+when you stop the turn or UAM restarts.
 
 ## Published pages
 
@@ -245,16 +246,16 @@ Thread's folder. The conversation shows the start of the page as a picture. Choo
 **Open**, or select the picture, to read and use the page in the panel. An older
 version, and a file that is not HTML, is one row with **Open**.
 
-In the panel, **version** has the other versions, and the **…** menu has **Reload**,
-**Download**, **Source**, **Phone width**, **Wide panel** and **Delete this version**.
-The work column has the newest five pages of the Thread below **Published pages**,
-which opens the list of all pages and versions.
+In the panel, **version** has the other versions, and the **…** menu has **Read again**,
+**Download**, **Source**, **Phone width** and **Delete this version**. The work column
+has the newest five pages of the Thread below **Published pages**, which opens
+[[guide/conversation#Side panels|Files]] with all pages and versions.
 
 - UAM keeps a copy, so the page stays when the files are gone. A new page with
   the same title becomes a new version.
 - A Thread keeps 20 pages with 10 versions each. A page can have 500 files and
   25 MiB. Deleting the Thread deletes its pages.
-- A page can use the colours of UAM, which follow its theme: `--uam-bg`,
+- A page can use the colours of UAM, which follow its look and its theme: `--uam-bg`,
   `--uam-surface`, `--uam-ink`, `--uam-muted`, `--uam-border`, `--uam-accent`,
   `--uam-success`, `--uam-warning` and `--uam-error`.
 
@@ -276,13 +277,22 @@ it.** A link in it can send data to any host.
 
 A routine starts a Thread with the same message at set times.
 
-1. Choose **New thread → New routine**.
-2. Choose the Project, a name, the message, the time and the model.
-3. Check the mode, the folder and the limits. Choose **Create routine**.
+1. Choose **New thread**. Below the message box, open **Start now** and choose **On a
+   schedule: new routine…**.
+2. Enter the message. If you leave **Name** empty, UAM uses the first words.
+3. Check the Project and folder. Open the model menu for the model, permissions
+   and **Autopilot**. Set the time and limits. Choose **Create routine**.
 4. Choose **Run now** in the list to try it.
 
-**All routines** in the same menu lists them. The menu of a routine has **Pause**,
-**Edit**, **History** and **Delete**.
+**Next routines** on [[guide/threads#Home|Home]] opens all routines: failures first,
+paused routines last. Filter by Project to start a new routine there. If you close the
+form, **New routine** with the same filter brings back the draft until you reload.
+
+Open a row to change the routine or see its runs. UAM saves a field when you
+leave it and a choice when you make it. **Undo** reverses the last change.
+Use the switch to pause or resume. The row menu also has **Run now**, **Edit**,
+**History** and **Delete**. After **Delete**, choose **Undo** before the row
+goes away or you leave the page. If deleting fails, the row comes back with the reason.
 
 A good first routine looks for flaky tests every weekday and reports new failures. You
 can also ask the agent of a Thread to [[#Acting through UAM|make a routine]].
@@ -305,26 +315,27 @@ answer still uses the run's time allowance.
 more. A routine can use it also when Autopilot is off in Settings.
 
 **Subagents** lets a run start [[#Subagents|subagents]] when the message asks for them.
-It is off in a new routine, because each subagent costs more while nobody watches. A
-routine from before this switch keeps its subagents. The switch counts until the run ends,
-also for what you write during the run. You can change it while a run works. After the run,
-its agent can use subagents when you ask for them, as in any other Thread.
+It is off in a new routine, because each subagent costs more while nobody watches.
+The switch counts until the run ends, also for what you write during the run. You can
+change it while a run works. After the run, its agent can use subagents when you ask
+for them, as in any other Thread.
 
 **My computer** and **My browser** let a run use [[guide/my-computer|your own computer]] and
 [[guide/my-browser|the browser on it]]. **High risk:** a run works while nobody watches, and
 a command on your list runs without a question, also in Safe. Both are off in each routine
-until you turn them on, also in a routine from before these switches. The form shows a switch
-only while its feature is on in **Settings → Features**. Agents cannot turn them on.
+until you turn them on. The form shows a switch only while its feature is on in
+**Settings → Features**. Agents cannot turn them on.
 
 These two also count until the run ends. If you turn one off during a run, UAM ends the
 command or the connection at once. If you turn one on, the next run has it. After the run,
 its Thread is like any other when its conversation opens again. The
 [[guide/my-browser#Browser on the server|browser on the server]] needs no switch.
 
-**Runs in** decides the folder.
+Choose the folder beside the model.
 
-- **Project folder** uses the branch and the local changes that are there.
-- **New worktree** gives each run its own branch, from the default branch of origin, and
+- **Project folder** has the branch and the local changes that are there.
+- **New worktree from …** gives each run its own branch, from the default branch of origin
+  or from the Project folder's branch, and
   [[guide/git-and-gitlab#Worktree setup|prepares it]]. You cannot select another
   branch. When ten earlier
   worktrees are still there, UAM skips the run. Settle old Threads to free them.
@@ -332,9 +343,9 @@ its Thread is like any other when its conversation opens again. The
 
 | Limit | Default |
 |---|---|
-| **Daily run limit** | 24 |
-| **Stop a run after** | 30 minutes, with the time that a run waits for you |
-| **Budget for each run** | None |
+| **Runs a day** | 24 |
+| **Minutes for a run** | 30 minutes, with the time that a run waits for you |
+| **AI credits for a run** | None |
 
 UAM skips a run while the Thread of the last run still works. Each try to start a
 Thread counts for the daily limit, also **Run now** and a try that fails. Skipped runs
@@ -370,10 +381,9 @@ repositories.** Anybody can write the title of an issue.
 
 UAM can give a failed pipeline back to the Thread that pushed the branch.
 
-Turn on **Settings → Threads → Pipelines & reviews → Send failed pipelines back to the
-thread**. It is off by default. UAM then sends the failed jobs to the Thread. This starts
+Turn on **Settings → Git and pipelines → Failed pipelines**. It is off by default. UAM then sends the failed jobs to the Thread. This starts
 a turn that costs credits, and the agent can edit files, commit and push. It stops if its
-branch did not cause the failure. **Show log** shows what UAM sent.
+branch did not cause the failure. Select the step in the conversation to read the log that UAM sent.
 
 The Thread of an automatic investigation never has [[guide/my-computer|your computer]] or
 [[guide/my-browser|your browser]].
@@ -392,9 +402,9 @@ reached its budget. **Stop** ends a round and holds the next ones until you writ
 
 ## Review comments and merging
 
-**Send review comments back to the thread** asks the agent to address new
+**Settings → Git and pipelines → Review comments** asks the agent to address new
 unresolved feedback, push justified changes and explain disagreements.
-Use **Show comments** to check what it received. It considers reviewers
+Select the step in the conversation to read the comments that UAM sent. It considers reviewers
 with write access, including requests for changes, and skips the signed-in
 account's own comments. Large reviews can take multiple rounds.
 

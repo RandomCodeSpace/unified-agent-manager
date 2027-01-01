@@ -1,19 +1,32 @@
 import { savedThreads, writeThreads } from './state';
 import type { Locator } from '@playwright/test';
 import path from 'node:path';
-import { conversation, expect, newThread, openHome, send, test, threadState, rowName } from './harness';
+import {
+  switchTarget,
+  conversation,
+  expect,
+  newThread,
+  openHome,
+  send,
+  test,
+  threadState,
+  rowName,
+  freshPointer,
+  settleOf,
+  threadList,
+} from './harness';
 import { ownService } from './shell-helpers';
 import { openSettings } from './settings-helpers';
 
 const REASON = 'The work you asked for looks finished, and nothing waits on you.';
 
 /** A row's Settle is its icon in the state's place; its tip has the word. */
-async function expectRowSettle(action: Locator, icon: 'check' | 'check-check') {
+async function expectRowSettle(action: Locator) {
   await action.hover();
   await expect(action).toHaveText('');
-  await expect(action).toContainClass('text-muted');
-  await expect(action.locator(`svg.lucide-${icon}`)).toBeVisible();
-  await expect(action.page().getByRole('tooltip', { name: 'Settle', exact: true })).toBeVisible();
+  await expect(action).toHaveAttribute('data-variant', 'quiet');
+  await expect(action.locator(`svg.lucide-check-check`)).toBeVisible();
+  await expect(action).toHaveAttribute('title', 'Settle');
 }
 
 // The pack runs signed out, so no decision model judges a turn: the verdict it would leave is written into the
@@ -60,13 +73,16 @@ test('a stored "done" verdict marks the Thread Can settle after a restart; a new
     const second = rows.getByRole('button', { name: rowName({ title: 'Second note', state: 'Can settle' }) });
     await expect(first).toBeVisible({ timeout: 30_000 });
     await expect(second).toBeVisible();
-    // A line above Settled counts them and lists them, each with its Settle.
-    await page.getByRole('button', { name: '2 can settle', exact: true }).click();
-    const list = page.getByRole('dialog', { name: 'Can settle' });
-    await expect(list.getByRole('button', { name: 'Settle First note', exact: true })).toHaveText('Settle');
-    await expect(list.getByRole('button', { name: 'Settle Second note', exact: true })).toBeVisible();
-    await page.keyboard.press('Escape');
-    await expect(list).toHaveCount(0);
+    // A line above Settled counts them; a press shows only them, on Home each with its reason and its Settle.
+    const ready = page.getByRole('button', { name: '2 can settle', exact: true });
+    await ready.click();
+    await page.getByRole('group', { name: 'Show only' }).getByRole('button', { name: 'Home' }).click();
+    await expect(threadList(page).getByRole('heading', { level: 1, name: '2 can settle' })).toBeVisible();
+    await expect(first).toContainText(REASON);
+    for (const name of ['First note', 'Second note'])
+      await expect(threadList(page).getByRole('button', { name: `Settle: ${name}`, exact: true })).toHaveText('Settle');
+    await ready.click();
+    await rows.getByRole('button', { name: rowName({ title: 'Second note' }) }).click();
     // The open Thread says it once, in its header's state.
     await expect(threadState(page, 'Can settle')).toBeVisible();
     await first.hover();
@@ -82,16 +98,19 @@ test('a stored "done" verdict marks the Thread Can settle after a restart; a new
     await expect(second).toHaveCount(0);
     await expect(first).toBeVisible();
 
-    // Only suggested rows show the double check.
-    await rows.getByRole('button', { name: rowName({ title: 'Second note', state: 'Finished' }) }).hover();
-    const plainSettle = page.getByRole('button', { name: 'Settle Second note', exact: true });
-    await expectRowSettle(plainSettle, 'check');
-    await first.hover();
-    const suggestedSettle = page.getByRole('button', { name: 'Settle First note', exact: true });
-    await expectRowSettle(suggestedSettle, 'check-check');
+    // A row that is not suggested has the same Settle.
+    const plainSettle = await settleOf(
+      rows.getByRole('button', { name: rowName({ title: 'Second note', state: 'Finished' }) }),
+    );
+    await expectRowSettle(plainSettle);
+    const suggestedSettle = await settleOf(first);
+    await expectRowSettle(suggestedSettle);
 
     // Acting on it is the row's existing Settle.
     await suggestedSettle.click();
+    // Its place says so, with Undo, until some time after the pointer has left the list.
+    await expect(rows.getByRole('button', { name: /^Undo/ })).toBeVisible();
+    await freshPointer(page);
     await expect(rows.getByRole('button', { name: /First note/ })).toHaveCount(0);
     await expect(rows.getByRole('button', { name: rowName({ title: 'Second note', state: 'Finished' }) })).toHaveCount(
       1,
@@ -122,7 +141,7 @@ test("the logo's menu and the state in the header start the settle check, which 
     await expect(threadState(page, 'Finished')).toBeVisible();
 
     // The logo's hidden menu.
-    await page.locator('#sidebar-hide').click({ button: 'right' });
+    await page.locator('#sidebar-hide').filter({ visible: true }).click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'Suggest auto settle' }).click();
     await expect(page.getByText(/^Could not suggest auto settle:/)).toBeVisible();
 
@@ -139,8 +158,10 @@ test("the logo's menu and the state in the header start the settle check, which 
         });
       writeThreads(config, state);
     });
-    const row = rows.getByRole('button', { name: /Started by a routine: The note/ });
+    const row = rows.getByRole('button', { name: /^The note .*Started by a routine/ });
     await expect(row).toBeVisible({ timeout: 30_000 });
+    // A row that comes under a still pointer shows no tip.
+    await freshPointer(page);
     await row.hover();
     await expect(page.getByRole('tooltip')).toContainText('Started by a routine');
 
@@ -154,10 +175,10 @@ test("the logo's menu and the state in the header start the settle check, which 
     await expect(page.getByText(/^Could not check the thread:/)).toBeVisible();
     // Out of the check, and in it again.
     const suggest = settle.getByRole('switch', { name: 'Suggest settling' });
-    await suggest.click();
+    await switchTarget(suggest).click();
     await expect(suggest).not.toBeChecked();
     await expect(settle.getByRole('button', { name: 'Check now' })).toBeDisabled();
-    await suggest.click();
+    await switchTarget(suggest).click();
     await expect(suggest).toBeChecked();
     await expect(settle.getByRole('button', { name: 'Check now' })).toBeEnabled();
     await page.keyboard.press('Escape');
@@ -167,7 +188,6 @@ test("the logo's menu and the state in the header start the settle check, which 
     // The interval: under the switch, kept across a reload, gone with the switch.
     await openSettings(page, 'Conversation');
     const every = page.getByRole('radiogroup', { name: 'Check finished threads every' });
-    await expect(every).toHaveAccessibleDescription('15 min by default');
     await expect(every.getByRole('radio')).toHaveCount(4);
     await expect(every.getByRole('radio', { name: '15 min' })).toBeChecked();
     const halfHour = every.getByRole('radio', { name: '30 min' });
@@ -176,7 +196,7 @@ test("the logo's menu and the state in the header start the settle check, which 
     await page.reload();
     await openSettings(page, 'Conversation');
     await expect(halfHour).toBeChecked();
-    await page.getByRole('switch', { name: 'Suggest settling' }).click();
+    await switchTarget(page.getByRole('switch', { name: 'Suggest settling' })).click();
     await expect(every).toHaveCount(0);
   } finally {
     await own.stop();

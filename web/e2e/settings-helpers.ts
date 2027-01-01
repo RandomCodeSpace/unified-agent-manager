@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { expect, type Page } from '@playwright/test';
-import { binary, tempRoot } from './harness';
+import { binary, sidebar, tempRoot } from './harness';
 
 type Api = { api: (method: string, route: string, body?: unknown) => Promise<unknown> };
 
@@ -24,16 +24,12 @@ const UNSET: Record<string, unknown> = {
   send_default: 'steer',
   suggest_replies: true,
   thread_messages: false,
-  terminal: false,
   autopilot: false,
   spec_kit: false,
-  secret_input: false,
   my_browser: false,
-  server_browser: false,
   server_browser_no_sandbox: false,
   browser_port: null,
   my_computer: false,
-  token_warning: false,
   check_gate: false,
   routine_events: false,
   ci_fix_loop: false,
@@ -125,24 +121,33 @@ export async function addMockModels(
   });
 }
 
-/** Picks `item` of the composer's model menu, under the provider group `provider` when given. */
-export async function pickModel(page: Page, item: string, provider?: string) {
-  await page.getByRole('button', { name: /^Model:/ }).click();
-  const menu = page.getByRole('menu');
-  await (provider ? menu.getByRole('group', { name: provider }) : menu)
-    .getByRole('menuitemradio', { name: item })
-    .click();
-  await expect(page.getByRole('button', { name: `Model: ${item}` })).toBeVisible();
+/** The list of the pages of Settings, with Find a setting. */
+export const settingsPages = (page: Page) => page.getByRole('navigation', { name: 'Settings pages' });
+
+/** The row of the page `label`: a link that says its name, and at its end what needs the owner. */
+export const settingsPage = (page: Page, label: string) =>
+  settingsPages(page).getByRole('link', { name: new RegExp(`^${label}( |$)`) });
+
+/** Opens Settings on the page `label` of its list. */
+export async function openSettings(page: Page, label: string) {
+  if (!page.url().includes('#settings')) await page.goto('/#settings');
+  await settingsPage(page, label).click();
 }
 
-/** Opens Settings on the page named `label` in its rail. */
-export async function openSettings(page: Page, label: string) {
-  if (!page.url().endsWith('#settings')) await page.goto('/#settings');
-  await page
-    .getByRole('navigation', { name: 'Settings sections' })
-    .getByRole('button', { name: label, exact: true })
-    .click();
+/** Goes back to the thread, or to the page that was open before Settings. */
+export async function closeSettings(page: Page) {
+  const close = page.getByRole('button', { name: 'Close Settings' });
+  await close.click();
+  // It goes back in the history, so the address changes a moment after the press.
+  await expect(close).toHaveCount(0);
+  await expect(page).not.toHaveURL(/#settings/);
 }
+
+/** What a row of Settings says about its last change: saved, or why not. */
+export const answers = (page: Page) => page.getByRole('main').getByRole('alert');
+
+/** The Usage button at the foot of the list, or on the rail of a closed sidebar. */
+export const usageButton = (page: Page) => sidebar(page).getByRole('button', { name: /^Usage/ });
 
 /** A scripted reply whose usage the model reports as these token counts. */
 export const withUsage = (content: string, prompt_tokens: number, completion_tokens: number) => ({

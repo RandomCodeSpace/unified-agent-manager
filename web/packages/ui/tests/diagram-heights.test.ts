@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-const store = new Map<string, string>([['uam.diagramHeights', '{"dbad":"tall"}']]);
+const store = new Map<string, string>([['uam.graphHeights', '{"dbad":"tall"}']]);
 Object.assign(globalThis, {
   localStorage: {
     getItem: (key: string) => store.get(key) ?? null,
@@ -10,17 +10,17 @@ Object.assign(globalThis, {
   },
 });
 const { drawnHeight, keepDrawnHeight, KEPT_HEIGHTS } = await import('../src/lib/diagramHeights.ts');
-const saved = () => JSON.parse(store.get('uam.diagramHeights')!) as Record<string, unknown>;
+const saved = () => JSON.parse(store.get('uam.graphHeights')!) as Record<string, unknown>;
 
 test('a drawn height comes back for the same source, and only a hash of the source is stored', () => {
   assert.equal(drawnHeight('graph TD; Secret-->B'), undefined);
   keepDrawnHeight('graph TD; Secret-->B', 196);
   assert.equal(drawnHeight('graph TD; Secret-->B'), 196);
   assert.equal(drawnHeight('graph TD; Secret-->C'), undefined);
-  assert.doesNotMatch(store.get('uam.diagramHeights')!, /Secret/);
-  const writes = store.get('uam.diagramHeights');
+  assert.doesNotMatch(store.get('uam.graphHeights')!, /Secret/);
+  const writes = store.get('uam.graphHeights');
   keepDrawnHeight('graph TD; Secret-->B', 196);
-  assert.equal(store.get('uam.diagramHeights'), writes);
+  assert.equal(store.get('uam.graphHeights'), writes);
 });
 
 test('the oldest heights give way to new ones, and one drawn again counts as new', () => {

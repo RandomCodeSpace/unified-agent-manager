@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Page } from '@playwright/test';
-import { pickMode } from './activity-helpers';
+import { pickMode } from './composer-helpers';
 import {
   conversation,
   expect,
@@ -14,9 +14,10 @@ import {
   threadState,
   toggleDetails,
   type Project,
+  liveLine,
 } from './harness';
 import { keepSettings } from './settings-helpers';
-import { bash, chain, worktrees } from './workspace-helpers';
+import { bash, chain, worktrees, pickNewWorktree } from './workspace-helpers';
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
@@ -55,7 +56,7 @@ const writes = (dir: string, folder: string, name: string) => [
 async function start(page: Page, project: Project, text: string, choice: string, worktree = false) {
   await openHome(page);
   await newThread(page, project);
-  if (worktree) await page.getByRole('radio', { name: 'New worktree' }).click();
+  if (worktree) await pickNewWorktree(page);
   await row(page).getByRole('button', { name: 'Use' }).click();
   await row(page).getByRole('radio', { name: choice }).click();
   await pickMode(page, 'Allow all');
@@ -88,11 +89,11 @@ test('one message builds a feature: the constitution first, a stop after the tas
 
     await start(page, project, 'Export the report as CSV', 'Stop after the tasks');
     const chat = conversation(page);
-    await expect(chat.locator('[data-live-line]')).toContainText('Preparing Spec Kit');
+    await expect(liveLine(page)).toContainText('Preparing Spec Kit');
     await expect(chat.getByText('The constitution has five principles.')).toBeVisible();
     await expect(chat.getByText('This is the plan.')).toBeVisible();
     // UAM's own prompt is in the details of the turn that it began, before the owner's.
-    await toggleDetails(chat.getByRole('button', { name: /this turn's details$/ }).first());
+    await toggleDetails(chat.locator('.nd-talk-open').first());
     await expect(chat.getByText('asked the agent for the constitution first')).toBeVisible();
     // The message shows the owner's words; what UAM added is folded.
     await expect(chat.getByText('Export the report as CSV', { exact: true })).toBeVisible();

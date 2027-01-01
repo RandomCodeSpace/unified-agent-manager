@@ -20,9 +20,8 @@ import { createLowlight } from 'lowlight';
 
 /**
  * Code highlighting, loaded on the first code block that names a language. lowlight runs
- * highlight.js and returns a tree rather than HTML, so the page never sets innerHTML; the
- * `hljs-*` classes are coloured with the tokens in `index.css`. Grammars carry their own
- * aliases (`ts`, `sh`, `yml`, `html`, `golang`, ...).
+ * highlight.js and returns a tree rather than HTML, so the page never sets innerHTML;
+ * `codeLines` reads its `hljs-*` classes. Grammars carry their own aliases (`ts`, `sh`, `yml`, `html`, `golang`, ...).
  */
 const lowlight = createLowlight({
   bash,

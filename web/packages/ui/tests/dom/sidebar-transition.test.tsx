@@ -1,20 +1,12 @@
 import { act, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { SessionSummary } from '../../src/api';
-import { renderApp, sidebar } from './render';
+import { renderApp, sidebar, taskRow } from './render';
+import { made } from './rowsMade';
 
-// Which Tasks' sidebar rows rendered: each row builds its menu items once per render.
-const rowRenders = vi.hoisted(() => [] as string[]);
-vi.mock('../../src/components/taskActions', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../../src/components/taskActions')>();
-  return {
-    ...actual,
-    taskMenuItems: (...args: Parameters<typeof actual.taskMenuItems>) => {
-      if (args[2] === 'row') rowRenders.push(args[0].id);
-      return actual.taskMenuItems(...args);
-    },
-  };
-});
+vi.mock('../../src/components/sidebar/items', async (original) =>
+  (await import('./rowsMade')).watched(await original()),
+);
 
 // happy-dom has no View Transitions API: this stand-in counts the transitions React starts and runs their update.
 const startViewTransition = vi.fn(({ update }: { update: () => void }) => {
@@ -31,9 +23,9 @@ afterEach(() => {
   delete (document as { startViewTransition?: unknown }).startViewTransition;
 });
 
-/** The app on Home with its Task list loaded, and a way to send Task list events down its stream. */
+/** The app with the list beside a Thread, and a way to send Task list events down its stream. */
 async function home() {
-  renderApp();
+  renderApp('#task=t10');
   const Source = window.EventSource;
   let sessions: SessionSummary[] = [];
   let snapshot: Record<string, unknown> = {};
@@ -64,32 +56,26 @@ async function home() {
   return { send, active, completed: sessions.find((s) => s.id === 't3')!, sessions, snapshot };
 }
 
-const row = (id: string) => document.querySelector(`nav[aria-label="Threads"] [data-task-row="${id}"]`);
+const row = (id: string) => document.querySelector(`nav[aria-label="Threads"] [data-key="${id}"]`);
 
 describe('Task list quiet regrouping', () => {
   test('a minute refreshes an unchanged Task time without a view transition', async () => {
-    // Keep the mock's request timeouts real; only the relative-time interval advances.
-    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    const { send, completed: active } = await home();
+    vi.useFakeTimers({ toFake: ['Date'] });
     const now = Date.now();
-    const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
     try {
-      // A finished Thread: its row shows the time (a Working row does not).
-      const { send, completed: active } = await home();
       const updatedAt = new Date(now - 3 * 60_000).toISOString();
       send('session', { session: { ...active, updated_at: updatedAt } });
       await waitFor(() => expect(row(active.id)?.querySelector('time')?.textContent).toBe('3m'));
-      await act(async () => {});
       startViewTransition.mockClear();
 
-      clock.mockReturnValue(now + 60_000);
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(60_000);
-      });
+      vi.setSystemTime(now + 60_000);
+      // The clock of the page looks at the time when somebody sees the page again.
+      act(() => void document.dispatchEvent(new Event('visibilitychange')));
       expect(row(active.id)?.querySelector('time')?.textContent).toBe('4m');
       expect(row(active.id)?.querySelector('time')?.getAttribute('datetime')).toBe(updatedAt);
       expect(startViewTransition).not.toHaveBeenCalled();
     } finally {
-      clock.mockRestore();
       vi.useRealTimers();
     }
   });
@@ -99,122 +85,51 @@ describe('Task list quiet regrouping', () => {
     send('session', {
       session: { ...active, state: 'failed', name: 'Changed in place', updated_at: new Date().toISOString() },
     });
-    await waitFor(() => expect(row(active.id)?.textContent).toMatch(/Changed in place.*Error/));
+    await waitFor(() => expect(row(active.id)?.textContent).toMatch(/Changed in place.*Stopped with an error/));
+    expect((row(active.id) as HTMLElement).dataset.tone).toBe('danger');
     await act(async () => {});
     expect(startViewTransition).not.toHaveBeenCalled();
   });
 
-  test('an automatic Settled move waits for ten quiet seconds while status stays live', async () => {
+  test('an automatic Settled move takes the row to Settled at once, without an animation; resumed work brings it back', async () => {
     const { send, completed } = await home();
-    // The list times its hold with Date.now(), so Date is faked too: real time passing on a slow runner must not shorten it.
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
-    try {
-      send('session', {
-        session: { ...completed, stage: 'settled', settled_by: 'auto', settled_at: new Date().toISOString() },
-      });
-      await act(async () => {});
-      expect(
-        document.querySelector(`ul[aria-label="Unsettled threads"] [data-task-row="${completed.id}"]`),
-      ).not.toBeNull();
-      expect(row(completed.id)?.textContent).toContain('Settled');
-      expect(startViewTransition).not.toHaveBeenCalled();
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(9999);
-      });
-      expect(
-        document.querySelector(`ul[aria-label="Unsettled threads"] [data-task-row="${completed.id}"]`),
-      ).not.toBeNull();
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(1);
-      });
-      expect(document.querySelector(`ul[aria-label="Unsettled threads"] [data-task-row="${completed.id}"]`)).toBeNull();
-      expect(startViewTransition).not.toHaveBeenCalled();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  test('automatic regrouping waits until keyboard focus leaves the list and it stays quiet', async () => {
-    const { send, completed } = await home();
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
-    try {
-      row(completed.id)!.querySelector<HTMLButtonElement>('[data-nav]')!.focus();
-      send('session', {
-        session: { ...completed, stage: 'settled', settled_by: 'auto', settled_at: new Date().toISOString() },
-      });
-      await act(async () => {});
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(12000);
-      });
-      expect(
-        document.querySelector(`ul[aria-label="Unsettled threads"] [data-task-row="${completed.id}"]`),
-      ).not.toBeNull();
-      document.querySelector<HTMLButtonElement>('button[aria-label="Search threads"]')!.focus();
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(9999);
-      });
-      expect(
-        document.querySelector(`ul[aria-label="Unsettled threads"] [data-task-row="${completed.id}"]`),
-      ).not.toBeNull();
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(1);
-      });
-      expect(document.querySelector(`ul[aria-label="Unsettled threads"] [data-task-row="${completed.id}"]`)).toBeNull();
-      expect(startViewTransition).not.toHaveBeenCalled();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  test('resumed work cancels a pending automatic move', async () => {
-    const { send, completed } = await home();
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    try {
-      send('session', {
-        session: { ...completed, stage: 'settled', settled_by: 'auto', settled_at: new Date().toISOString() },
-      });
-      await act(async () => {});
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(2000);
-      });
-      send('session', { session: { ...completed, state: 'working' } });
-      await act(async () => {});
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(12000);
-      });
-      expect(
-        document.querySelector(`ul[aria-label="Unsettled threads"] [data-task-row="${completed.id}"]`),
-      ).not.toBeNull();
-      expect(row(completed.id)?.textContent).toContain('Working');
-      expect(startViewTransition).not.toHaveBeenCalled();
-    } finally {
-      vi.useRealTimers();
-    }
+    const listed = () => document.querySelector(`ul[aria-label="Unsettled threads"] [data-key="${completed.id}"]`);
+    send('session', {
+      session: { ...completed, stage: 'settled', settled_by: 'auto', settled_at: new Date().toISOString() },
+    });
+    await waitFor(() => expect(listed()).toBeNull());
+    send('session', { session: { ...completed, state: 'working' } });
+    await waitFor(() => expect((listed() as HTMLElement | null)?.dataset.tone).toBe('work'));
+    expect(startViewTransition).not.toHaveBeenCalled();
   });
 
   test('the order by activity holds while the list is in use and lands ten seconds after the last use', async () => {
     const { send, sessions } = await home();
     const order = () =>
-      [...document.querySelectorAll('ul[aria-label="Unsettled threads"] [data-task-row]')].map((r) =>
-        r.getAttribute('data-task-row'),
+      [...document.querySelectorAll('ul[aria-label="Unsettled threads"] [data-key]')].map((r) =>
+        r.getAttribute('data-key'),
       );
     const before = order();
     expect(before.length).toBeGreaterThan(2);
     const last = before.at(-1)!;
-    const list = document.querySelector('nav[aria-label="Threads"] [class*="@container/threads"]')!;
+    const list = document.querySelector('ul[aria-label="Unsettled threads"]')!.parentElement!;
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
     try {
+      // The pointer comes into the list and leaves it.
+      list.dispatchEvent(new Event('pointerenter'));
+      list.dispatchEvent(new Event('pointerleave'));
+      await act(async () => {});
       // The last row works again: its row repaints in place at once, and the list keeps its order.
       const now = new Date(Date.now() + 60_000).toISOString();
       send('session', { session: { ...sessions.find((s) => s.id === last)!, state: 'failed', updated_at: now } });
       await act(async () => {});
-      expect(row(last)?.textContent).toContain('Error');
+      expect(row(last)?.textContent).toContain('Stopped with an error');
       expect(order()).toEqual(before);
       await act(async () => {
         await vi.advanceTimersByTimeAsync(5000);
       });
-      // A pointer moving over the list starts the ten seconds again.
-      list.dispatchEvent(new Event('pointermove', { bubbles: true }));
+      // A key in the list starts the ten seconds again.
+      list.dispatchEvent(new KeyboardEvent('keydown', { key: 'Shift' }));
       await act(async () => {
         await vi.advanceTimersByTimeAsync(9900);
       });
@@ -232,8 +147,8 @@ describe('Task list quiet regrouping', () => {
     const { send, sessions, snapshot } = await home();
     const twice = sessions[0];
     send('snapshot', { ...snapshot, sessions: [...sessions, { ...twice }] });
-    await waitFor(() => expect(document.querySelectorAll(`[data-task-row="${twice.id}"]`)).toHaveLength(1));
-    expect(document.body.textContent).not.toContain('UAM could not show this page');
+    await waitFor(() => expect(document.querySelectorAll(`[data-key="${twice.id}"]`)).toHaveLength(1));
+    expect(document.body.textContent).not.toContain('UAM cannot draw this page');
   });
 
   test('a Task entering the list appears immediately without an animation', async () => {
@@ -254,28 +169,26 @@ describe('Task list quiet regrouping', () => {
     const { send, active } = await home();
     send('session', { session: { ...active, stage: 'settled', settled_at: new Date().toISOString() } });
     await waitFor(() =>
-      expect(document.querySelector(`ul[aria-label="Unsettled threads"] [data-task-row="${active.id}"]`)).toBeNull(),
+      expect(document.querySelector(`ul[aria-label="Unsettled threads"] [data-key="${active.id}"]`)).toBeNull(),
     );
     expect(startViewTransition).not.toHaveBeenCalled();
   });
 });
 
 describe('Task list rendering', () => {
-  test('opening a Thread re-renders only the rows it selects and unselects, though its stream starts with a new snapshot', async () => {
-    const { user } = renderApp();
+  test('opening a Thread changes the data of its own row and of the one before at most, though its stream starts with a new snapshot', async () => {
+    const { user } = renderApp('#task=t10');
     const side = await sidebar();
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 300));
     });
-    const first = document.querySelector('nav[aria-label="Threads"] [data-task-row]')!.getAttribute('data-task-row')!;
-    rowRenders.length = 0;
+    made.length = 0;
     await user.click(side.getByRole('button', { name: /Set up the dependency lockfile/ }));
     await waitFor(() => expect(document.querySelector('main section[aria-label="Conversation"]')).not.toBeNull());
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 300));
     });
-    expect(rowRenders.length).toBeGreaterThan(0);
-    // The opened row, and the first row, which held the list's one tab stop.
-    expect(new Set(rowRenders).difference(new Set(['t17', first]))).toEqual(new Set());
+    expect(taskRow('t17')!.getAttribute('aria-current')).toBe('true');
+    expect(new Set(made).difference(new Set(['t10', 't17']))).toEqual(new Set());
   });
 });

@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
@@ -7,7 +7,11 @@ import { AppProvider, type AppContextValue } from '../../src/components/common';
 import { RoutinesView } from '../../src/components/Routines';
 import { seed } from '../../src/mock/data';
 import { install } from '../../src/mock/install';
-import { renderApp, sidebar } from './render';
+import { about } from './about';
+import { checked, openProjects, pickOption, renderApp, sidebar } from './render';
+
+/** The branch that the folder of the mock's p1 is on. */
+const BRANCH = 'feat/web-project-defaults-and-sidebar-revamp';
 
 /** The Routines view alone over the mock service, filtered to one Project or (null) listing every one. */
 function Routines({
@@ -55,56 +59,98 @@ async function choose(user: ReturnType<typeof userEvent.setup>, row: Row, item: 
   await user.click(row.getByRole('button', { name: /^Actions for / }));
   await user.click(await screen.findByRole('menuitem', { name: item }));
 }
-/** The fact a routine's open details give under `label`. */
-const fact = (row: Row, label: string) => row.getByText(label, { selector: 'dt' }).nextElementSibling?.textContent;
+const rowOfFilter = async () => within(await screen.findByRole('dialog', { name: 'Project filter' }));
+const rowOf = async (name: string) => within(await screen.findByRole('region', { name }));
+async function modelMenu(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(document.getElementById('routine-model')!);
+  return within(await screen.findByRole('dialog', { name: 'Model and permissions' }));
+}
+const createButton = (page: Row) => page.getAllByRole('button', { name: 'Create routine' })[0];
 
 describe('routines', () => {
-  test('a Project is one card with one row per routine: what it does, when, how it went and what it runs with', async () => {
+  test('one list orders the next runs before paused routines and shows the latest outcome and mode', async () => {
     renderRoutines(null);
-    const card = await screen.findByRole('region', { name: 'unified-agent-manager' });
-    const rows = within(within(card).getByRole('list')).getAllByRole('region');
-    expect(rows.map((r) => within(r).getByRole('heading').textContent)).toEqual([
+    const list = within(await screen.findByRole('list', { name: 'Routines' }));
+    expect(list.getAllByRole('heading').map((h) => h.textContent)).toEqual([
       'Dependency check',
+      'Broken link check',
       'Flaky test sweep',
     ]);
-    const [on, paused] = rows.map((r) => within(r));
-    expect(on.getByText(/^Every weekday at 09:00/)).toBeTruthy();
-    expect(on.getByText(/^Next in 15 h/)).toBeTruthy();
-    expect(on.getByText('Finished')).toBeTruthy();
-    expect(on.getByText('GPT-5 mini · Safe')).toBeTruthy();
-    expect(on.getByText(/^Check go\.mod/)).toBeTruthy();
-    expect(on.queryByText('Paused')).toBeNull();
-    expect(paused.getByText('Paused')).toBeTruthy();
-    expect(paused.getByText('Allow all')).toBeTruthy();
-    expect(paused.getByText('No next run')).toBeTruthy();
-    expect(paused.getByText('Not run yet')).toBeTruthy();
-    // On the row itself: Run now and the menu. The limits, the place and the runs are in the details.
-    expect(on.getAllByRole('button').map((b) => b.textContent || b.getAttribute('aria-label'))).toEqual([
-      'Dependency check',
-      'Run now',
-      'Actions for Dependency check',
-    ]);
-    expect(on.queryByText(/runs a day/)).toBeNull();
+    const row = await rowOf('Dependency check');
+    expect(row.getByText(/^Check go.mod/)).toBeTruthy();
+    expect(row.getByText(/^Every weekday at 09:00/)).toBeTruthy();
+    expect(row.getByText(/^in 15 h/)).toBeTruthy();
+    for (const word of ['Finished', 'GPT-5 mini', 'Safe']) expect(row.getByText(word)).toBeTruthy();
+    expect(row.queryByLabelText('Daily run limit')).toBeNull();
+    const paused = await rowOf('Flaky test sweep');
+    for (const word of ['Paused', 'Not run yet', 'Allow all']) expect(paused.getByText(word)).toBeTruthy();
+    expect(checked(paused.getByRole('switch'))).toBe('false');
+    expect(row.getByRole('button', { name: 'Run now' })).toBeTruthy();
   });
 
-  test('a press on the row opens its details and history in place, and closes them', async () => {
+  test('an earlier failure leads the list and its reason takes the place of the prompt', async () => {
+    install();
+    const list = (await api.allRoutines()).routines;
+    const failure = {
+      id: 'failed',
+      trigger: 'schedule',
+      outcome: 'failed',
+      at: '2026-01-01',
+      reason: 'Missing files',
+    } as const;
+    list[2].runs = [failure];
+    const read = vi.spyOn(api, 'allRoutines').mockResolvedValue({ routines: list });
+    onTestFinished(() => read.mockRestore());
+    render(<Routines scope={null} />);
+    expect((await screen.findAllByRole('heading', { level: 2 }))[0].textContent).toBe('Broken link check');
+    expect((await rowOf('Broken link check')).getByText('Missing files')).toBeTruthy();
+  });
+
+  test('opening a row puts the editable prompt, limits and history in place without duplicate runs', async () => {
     const { user } = renderRoutines('p1');
-    const row = within(await screen.findByRole('region', { name: 'Dependency check' }));
-    const name = row.getByRole('button', { name: 'Dependency check' });
-    expect(name.getAttribute('aria-expanded')).toBe('false');
-    await user.click(name);
-    expect(name.getAttribute('aria-expanded')).toBe('true');
-    expect(fact(row, 'Prompt')).toMatch(/^Check go\.mod .* open no pull request\.$/);
-    // The prompt is there once: in full under the row, not also cut on it.
-    expect(row.getAllByText(/^Check go\.mod/)).toHaveLength(1);
-    expect(fact(row, 'Limits')).toBe('At most 2 runs a day, stopped after 30 min, without subagents');
-    expect(fact(row, 'Runs in')).toBe('Project folder');
-    const runs = within(row.getByRole('list', { name: 'Dependency check runs' }));
-    expect(runs.getAllByRole('listitem')).toHaveLength(4);
-    expect(runs.getByText('cancelled after the limit of 30 minutes')).toBeTruthy();
-    await user.click(name);
-    expect(name.getAttribute('aria-expanded')).toBe('false');
-    await waitFor(() => expect(row.queryByRole('list', { name: 'Dependency check runs' })).toBeNull());
+    const row = await rowOf('Dependency check');
+    expect(screen.getByText('Last runs')).toBeTruthy();
+    const name = () => row.getByRole('button', { name: 'Dependency check' });
+    expect(name().getAttribute('aria-expanded')).toBe('false');
+    await user.click(name());
+    expect(name().getAttribute('aria-expanded')).toBe('true');
+    expect(screen.queryByText('Last runs')).toBeNull();
+    expect(row.getByLabelText<HTMLTextAreaElement>('What the agent should do').value).toMatch(
+      /^Check go.mod .* open no pull request\.$/,
+    );
+    expect(row.getByLabelText('Daily run limit')).toHaveProperty('value', '2');
+    expect(row.getByLabelText('Stop a run after (minutes)')).toHaveProperty('value', '30');
+    expect(checked(row.getByRole('switch', { name: 'Subagents' }))).toBe('false');
+    expect(row.getByRole('button', { name: /^Place: Project folder/ })).toBeTruthy();
+    expect(within(row.getByRole('list', { name: 'Dependency check runs' })).getAllByRole('listitem')).toHaveLength(4);
+    expect(row.getByText('cancelled after the limit of 30 minutes')).toBeTruthy();
+    await user.click(name());
+    expect(name().getAttribute('aria-expanded')).toBe('false');
+    expect(row.queryByRole('list')).toBeNull();
+  });
+
+  test('a failed prompt save blocks a run and keeps the words until the retry succeeds', async () => {
+    const { user } = renderRoutines('p1');
+    const row = await rowOf('Dependency check');
+    await user.click(row.getByRole('button', { name: 'Dependency check' }));
+    const write = vi.spyOn(api, 'updateRoutine').mockRejectedValueOnce(new Error('offline'));
+    const run = vi.spyOn(api, 'runRoutine');
+    onTestFinished(() => {
+      write.mockRestore();
+      run.mockRestore();
+    });
+    const prompt = row.getByLabelText<HTMLTextAreaElement>('What the agent should do');
+    fireEvent.change(prompt, { target: { value: 'Keep these words.' } });
+    fireEvent.blur(prompt);
+    expect(await row.findByRole('alert')).toHaveProperty('textContent', 'offline');
+    await user.click(row.getByRole('button', { name: 'Run now' }));
+    await row.findByText(/Save your changes before/);
+    expect(run).not.toHaveBeenCalled();
+    expect(prompt.value).toBe('Keep these words.');
+    await user.click(row.getByRole('button', { name: 'Save changes' }));
+    await row.findByText('Saved');
+    expect(write).toHaveBeenLastCalledWith('r1', { prompt: 'Keep these words.' });
+    expect(row.queryByText('Unsaved changes')).toBeNull();
   });
 
   test('the row menu has Pause or Resume, Edit, History and Delete; History opens the runs and goes to them', async () => {
@@ -112,8 +158,9 @@ describe('routines', () => {
     const row = within(await screen.findByRole('region', { name: 'Dependency check' }));
     await user.click(row.getByRole('button', { name: 'Actions for Dependency check' }));
     expect((await screen.findAllByRole('menuitem')).map((i) => i.textContent)).toEqual([
-      'Pause',
+      'Run now',
       'Edit',
+      'Pause',
       'History',
       'Delete',
     ]);
@@ -141,15 +188,10 @@ describe('routines', () => {
     run.mockRestore();
   });
 
-  test('Search opens a project’s routines with their next run and last outcome', async () => {
+  test('the projects of Home open a project’s routines with their next run and last outcome', async () => {
     const { user } = renderApp();
-    const side = await sidebar();
-    const search = side.getByRole('button', { name: 'Search threads' });
-    await user.click(search);
-    await user.click(
-      within(await screen.findByRole('dialog')).getByRole('button', { name: 'Routines of unified-agent-manager' }),
-    );
-    expect(await screen.findByRole('heading', { level: 1, name: 'Routines' })).toBeTruthy();
+    await user.click((await openProjects(user)).getByRole('button', { name: 'Routines of unified-agent-manager' }));
+    expect(await screen.findByRole('heading', { level: 1, name: /^Routines/ })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Project: unified-agent-manager' })).toBeTruthy();
     const card = within(await screen.findByRole('region', { name: 'Dependency check' }));
     // Filtered to one Project: another Project's routines are not listed.
@@ -159,9 +201,9 @@ describe('routines', () => {
     expect(window.location.hash).toBe('#routines=p1');
     const paused = within(screen.getByRole('region', { name: 'Flaky test sweep' }));
     expect(paused.getByText('Paused')).toBeTruthy();
-    expect(paused.getByText('No next run')).toBeTruthy();
+    expect(checked(paused.getByRole('switch'))).toBe('false');
     await user.click(screen.getByRole('button', { name: 'Close routines' }));
-    await waitFor(() => expect(document.activeElement).toBe(search));
+    await waitFor(() => expect(document.activeElement?.id).toBe('projects'));
   });
 
   // Whether a firing runs or is skipped is the service's rule (routines_test.go); the mock stands in for it. This checks the
@@ -179,44 +221,28 @@ describe('routines', () => {
     expect(card.getAllByText('still running')).toHaveLength(2);
   });
 
-  test('Allow all has the shield it has in the composer', async () => {
-    renderRoutines('p1');
-    const row = within(await screen.findByRole('region', { name: 'Flaky test sweep' }));
-    expect(row.getByText('Allow all').querySelector('svg')!.getAttribute('class')).toContain('lucide-shield');
-  });
-
-  test('a new routine is Allow all without Autopilot; Autopilot is a choice, with the risk spelled out', async () => {
+  test('a routine uses the shared model and permission menu, without unsupported choices', async () => {
     const { user } = renderRoutines('p1');
-    await screen.findByRole('region', { name: 'Dependency check' });
-    await user.click(screen.getByRole('button', { name: 'New routine' }));
-    const dialog = within(await screen.findByRole('dialog', { name: 'New routine' }));
-    expect((dialog.getByRole('radio', { name: 'Allow all' }) as HTMLElement).getAttribute('aria-checked')).toBe('true');
-    expect(dialog.getByText(/edit files while unattended.*spending limits still apply/)).toBeTruthy();
-    const autopilot = dialog.getByRole('switch', { name: 'Autopilot' });
-    expect(autopilot.getAttribute('aria-checked')).toBe('false');
-    expect(dialog.getByText(/one turn: it ends when the agent first stops/)).toBeTruthy();
-    expect(dialog.queryByText(/High risk/)).toBeNull();
-    await user.click(dialog.getByRole('radio', { name: 'Safe' }));
-    expect(dialog.getByText(/waits for you/)).toBeTruthy();
-    expect(dialog.queryByText(/edit files while unattended/)).toBeNull();
-    await user.click(dialog.getByRole('radio', { name: 'Allow all' }));
+    await user.click(await screen.findByRole('button', { name: 'New routine' }));
+    const page = await rowOf('New routine');
+    expect(await about(user, 'how the runs work')).toMatch(/edits files, and nobody watches/);
+    const menu = await modelMenu(user);
+    expect(menu.getByRole('listbox', { name: 'Model and permissions' })).toBeTruthy();
+    expect(menu.queryByRole('radio', { name: 'Assisted' })).toBeNull();
+    expect(checked(menu.getByRole('radio', { name: 'Allow all' }))).toBe('true');
+    const autopilot = menu.getByRole('switch', { name: /^Autopilot/ });
+    expect(checked(autopilot)).toBe('false');
+    expect(await about(user, 'Permissions')).toMatch(/waits for you/);
+    await user.click(menu.getByRole('radio', { name: 'Safe' }));
+    await user.click(menu.getByRole('radio', { name: 'Allow all' }));
     await user.click(autopilot);
-    expect(autopilot.getAttribute('aria-checked')).toBe('true');
-    expect(
-      dialog.getByText(
-        /High risk\. The run keeps working, turn after turn, until the thread is done or the time limit stops it\. Nobody is there to stop it sooner\. Allow all approves eligible permission requests automatically\./,
-      ),
-    ).toBeTruthy();
-    await user.type(dialog.getByRole('textbox', { name: 'Name' }), 'Nightly smoke');
-    await user.type(
-      dialog.getByRole('textbox', { name: 'What the agent should do' }),
-      'Run the smoke tests and report failures.',
-    );
-    await user.click(dialog.getByRole('button', { name: 'Create routine' }));
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'New routine' })).toBeNull());
-    const card = within(await screen.findByRole('region', { name: 'Nightly smoke' }));
-    expect(card.getByText('Allow all with autopilot')).toBeTruthy();
-    expect(card.getAllByText(/Allow all with autopilot/)).toHaveLength(1);
+    expect(checked(autopilot)).toBe('true');
+    await user.keyboard('{Escape}');
+    expect(await about(user, 'how the runs work')).toMatch(/nobody watches.*keeps working, turn after turn/);
+    await user.type(page.getByLabelText('What the agent should do'), 'Nightly smoke');
+    await user.click(createButton(page));
+    const card = await rowOf('Nightly smoke');
+    expect(card.getAllByText('Allow all with autopilot')).toHaveLength(1);
     expect(card.getByText(/Every weekday at 09:00/)).toBeTruthy();
   });
 
@@ -227,21 +253,19 @@ describe('routines', () => {
     onTestFinished(() => sent.mockRestore());
     const create = async (name: string, on: boolean) => {
       await user.click(screen.getByRole('button', { name: 'New routine' }));
-      const dialog = within(await screen.findByRole('dialog', { name: 'New routine' }));
+      const dialog = within(await screen.findByRole('region', { name: 'New routine' }));
       const subagents = dialog.getByRole('switch', { name: 'Subagents' });
-      expect(subagents.getAttribute('aria-checked')).toBe('false');
-      expect(dialog.getByText('The agent does all the work itself.')).toBeTruthy();
-      expect(dialog.queryByText(/They cost more/)).toBeNull();
+      expect(checked(subagents)).toBe('false');
+      expect(subagents).toHaveProperty('checked', false);
       if (on) {
         await user.click(subagents);
-        expect(subagents.getAttribute('aria-checked')).toBe('true');
-        expect(dialog.getByText(/They cost more and use the budget of the run\./)).toBeTruthy();
-        expect(dialog.queryByText('The agent does all the work itself.')).toBeNull();
+        expect(checked(subagents)).toBe('true');
+        expect(await about(user, 'Subagents')).toMatch(/They cost more and use the budget of the run\./);
       }
       await user.type(dialog.getByRole('textbox', { name: 'Name' }), name);
       await user.type(dialog.getByRole('textbox', { name: 'What the agent should do' }), 'Sweep the flaky tests.');
-      await user.click(dialog.getByRole('button', { name: 'Create routine' }));
-      await waitFor(() => expect(screen.queryByRole('dialog', { name: 'New routine' })).toBeNull());
+      await user.click(createButton(dialog));
+      await waitFor(() => expect(screen.queryByRole('region', { name: 'New routine' })).toBeNull());
       return sent.mock.calls.at(-1)![1];
     };
     expect(await create('Alone', false)).toMatchObject({ name: 'Alone', subagents: false });
@@ -276,15 +300,13 @@ describe('routines', () => {
     ] as const) {
       const row = within(await screen.findByRole('region', { name }));
       await user.click(row.getByRole('button', { name }));
-      const says = () => fact(row, 'Limits')!.endsWith(', without subagents');
-      expect(says(), name).toBe(!on);
-      await choose(user, row, 'Edit');
-      const dialog = within(await screen.findByRole('dialog', { name: 'Edit routine' }));
-      expect(dialog.getByRole('switch', { name: 'Subagents' }).getAttribute('aria-checked'), name).toBe(String(on));
-      await user.click(dialog.getByRole('button', { name: 'Save' }));
-      await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Edit routine' })).toBeNull());
-      expect(update.mock.calls.at(-1)![1], name).toHaveProperty('subagents', on);
-      expect(says(), name).toBe(!on);
+      expect(checked(row.getByRole('switch', { name: 'Subagents' })), name).toBe(String(on));
+      const prompt = row.getByLabelText('What the agent should do');
+      fireEvent.change(prompt, { target: { value: 'An updated prompt.' } });
+      fireEvent.blur(prompt);
+      await row.findByText('Saved');
+      expect(update.mock.calls.at(-1)![1]).toEqual({ prompt: 'An updated prompt.' });
+      expect(checked(row.getByRole('switch', { name: 'Subagents' })), name).toBe(String(on));
     }
   });
 
@@ -298,25 +320,27 @@ describe('routines', () => {
     const switches = ['My computer', 'My browser'] as const;
     const create = async (name: string, shown: readonly string[], press: readonly string[]) => {
       await user.click(screen.getByRole('button', { name: 'New routine' }));
-      const dialog = within(await screen.findByRole('dialog', { name: 'New routine' }));
+      const dialog = within(await screen.findByRole('region', { name: 'New routine' }));
       for (const label of switches) {
         const toggle = dialog.queryByRole('switch', { name: label });
-        expect(toggle?.getAttribute('aria-checked'), label).toBe(shown.includes(label) ? 'false' : undefined);
+        expect(checked(toggle), label).toBe(shown.includes(label) ? 'false' : undefined);
         if (!press.includes(label)) continue;
         await user.click(toggle!);
-        expect(toggle!.getAttribute('aria-checked')).toBe('true');
+        expect(checked(toggle)).toBe('true');
       }
       // Each switch says what the agent can do with it, and that nobody watches.
-      expect(dialog.queryByText(/runs the commands on your list on your Windows computer/) !== null).toBe(
-        press.includes('My computer'),
-      );
-      expect(dialog.queryByText(/uses the Edge or Chrome on your computer, with your sign-ins/) !== null).toBe(
-        press.includes('My browser'),
-      );
+      if (shown.includes('My computer'))
+        expect(await about(user, 'My computer')).toMatch(
+          /commands on your list on your Windows computer.*nobody watches/,
+        );
+      if (shown.includes('My browser'))
+        expect(await about(user, 'My browser')).toMatch(
+          /Edge or Chrome on your computer, with your sign-ins.*nobody watches/,
+        );
       await user.type(dialog.getByRole('textbox', { name: 'Name' }), name);
       await user.type(dialog.getByRole('textbox', { name: 'What the agent should do' }), 'Open the page.');
-      await user.click(dialog.getByRole('button', { name: 'Create routine' }));
-      await waitFor(() => expect(screen.queryByRole('dialog', { name: 'New routine' })).toBeNull());
+      await user.click(createButton(dialog));
+      await waitFor(() => expect(screen.queryByRole('region', { name: 'New routine' })).toBeNull());
       return sent.mock.calls.at(-1)![1];
     };
     const none = { my_computer: false, my_browser: false };
@@ -326,7 +350,7 @@ describe('routines', () => {
     expect(await create('Browser', switches, ['My browser'])).toMatchObject({ ...none, my_browser: true });
     // The switches are off again for the next routine.
     expect(await create('Both', switches, switches)).toMatchObject({ my_computer: true, my_browser: true });
-    rerender(<Routines scope="p1" on={{ my_computer: true, server_browser: true }} />);
+    rerender(<Routines scope="p1" on={{ my_computer: true }} />);
     expect(await create('Computer', ['My computer'], ['My computer'])).toMatchObject({ ...none, my_computer: true });
   });
 
@@ -340,66 +364,48 @@ describe('routines', () => {
     onTestFinished(() => update.mockRestore());
     const row = within(await screen.findByRole('region', { name: 'Dependency check' }));
     await user.click(row.getByRole('button', { name: 'Dependency check' }));
-    const save = async (press?: string) => {
-      await choose(user, row, 'Edit');
-      const dialog = within(await screen.findByRole('dialog', { name: 'Edit routine' }));
-      const shown = dialog
-        .getAllByRole('switch')
-        .map((s) => `${s.getAttribute('aria-label')} ${s.getAttribute('aria-checked')}`);
-      if (press) await user.click(dialog.getByRole('switch', { name: press }));
-      await user.click(dialog.getByRole('button', { name: 'Save' }));
-      await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Edit routine' })).toBeNull());
-      return { shown: shown.slice(2), sent: update.mock.calls.at(-1)![1] };
-    };
-    // Off in Settings: nothing to see, and nothing lost.
-    expect(fact(row, 'Limits')).toMatch(/, without subagents$/);
-    expect(await save()).toMatchObject({ shown: [], sent: { my_computer: true, my_browser: true } });
+    for (const label of ['My computer', 'My browser']) expect(row.queryByRole('switch', { name: label })).toBeNull();
+    await user.click(row.getByRole('switch', { name: 'Subagents' }));
+    await row.findByText('Saved');
+    expect(update.mock.calls[0][1]).toEqual({ subagents: true });
     rerender(<Routines scope="p1" on={{ my_computer: true, my_browser: true }} />);
-    expect(fact(row, 'Limits')).toMatch(/, without subagents, with My computer and My browser$/);
-    expect(await save('My computer')).toMatchObject({
-      shown: ['My computer true', 'My browser true'],
-      sent: { my_computer: false, my_browser: true },
-    });
-    expect(fact(row, 'Limits')).toMatch(/, without subagents, with My browser$/);
+    for (const label of ['My computer', 'My browser'])
+      expect(checked(row.getByRole('switch', { name: label }))).toBe('true');
+    await user.click(row.getByRole('switch', { name: 'My computer' }));
+    await row.findByText('Saved');
+    expect(update.mock.calls[1][1]).toEqual({ my_computer: false });
+    expect(checked(row.getByRole('switch', { name: 'My browser' }))).toBe('true');
     // A routine from before the switches has neither.
     const old = within(screen.getByRole('region', { name: 'Flaky test sweep' }));
     await choose(user, old, 'Edit');
-    const dialog = within(await screen.findByRole('dialog', { name: 'Edit routine' }));
+    const dialog = old;
     for (const label of ['My computer', 'My browser'])
-      expect(dialog.getByRole('switch', { name: label }).getAttribute('aria-checked'), label).toBe('false');
+      expect(checked(dialog.getByRole('switch', { name: label })), label).toBe('false');
   });
 
   test('a routine’s budget for each run is set in its form, shown on its card, and removed by emptying it', async () => {
     const { user } = renderRoutines('p1');
     await screen.findByRole('region', { name: 'Dependency check' });
     await user.click(screen.getByRole('button', { name: 'New routine' }));
-    let dialog = within(await screen.findByRole('dialog', { name: 'New routine' }));
+    const dialog = within(await screen.findByRole('region', { name: 'New routine' }));
     const budget = dialog.getByRole('spinbutton', { name: 'Budget for each run (AI credits)' }) as HTMLInputElement;
     expect(budget.value).toBe('');
     expect(budget.placeholder).toBe('No limit');
     await user.type(dialog.getByRole('textbox', { name: 'Name' }), 'Capped sweep');
     await user.type(dialog.getByRole('textbox', { name: 'What the agent should do' }), 'Sweep the flaky tests.');
     await user.type(budget, '7.5');
-    await user.click(dialog.getByRole('button', { name: 'Create routine' }));
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'New routine' })).toBeNull());
+    await user.click(createButton(dialog));
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'New routine' })).toBeNull());
     const card = within(await screen.findByRole('region', { name: 'Capped sweep' }));
     await user.click(card.getByRole('button', { name: 'Capped sweep' }));
-    expect(card.getByText(/stopped after 30 min, budget 7\.5 AI credits a run/)).toBeTruthy();
-    // A routine without one says nothing about a budget.
-    const other = within(screen.getByRole('region', { name: 'Dependency check' }));
-    await user.click(other.getByRole('button', { name: 'Dependency check' }));
-    expect(fact(other, 'Limits')).not.toContain('budget');
-
-    await choose(user, card, 'Edit');
-    dialog = within(await screen.findByRole('dialog', { name: 'Edit routine' }));
-    const saved = dialog.getByRole('spinbutton', { name: 'Budget for each run (AI credits)' }) as HTMLInputElement;
+    const saved = card.getByLabelText<HTMLInputElement>('Budget for each run (AI credits)');
     expect(saved.value).toBe('7.5');
     await user.clear(saved);
-    await user.click(dialog.getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Edit routine' })).toBeNull());
-    await waitFor(() =>
-      expect(within(screen.getByRole('region', { name: 'Capped sweep' })).queryByText(/budget/)).toBeNull(),
-    );
+    fireEvent.blur(saved);
+    await card.findByText('Saved');
+    expect((await api.allRoutines()).routines.find((r) => r.name === 'Capped sweep')?.budget).toBeUndefined();
+    await user.click(card.getByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(saved.value).toBe('7.5'));
   });
 
   // A quota limit is set through the API only; the form's copy of it may be old, so the form never sends it.
@@ -409,117 +415,79 @@ describe('routines', () => {
     await user.click(card.getByRole('button', { name: 'Dependency check' }));
     await api.updateRoutine('r1', { budget: { credits: 5, quota_percent: 80 } });
     const update = vi.spyOn(api, 'updateRoutine');
-    const save = async (credits?: string) => {
-      await choose(user, card, 'Edit');
-      const dialog = within(await screen.findByRole('dialog', { name: 'Edit routine' }));
-      if (credits !== undefined) {
-        await user.clear(dialog.getByRole('spinbutton', { name: 'Budget for each run (AI credits)' }));
-        await user.type(dialog.getByRole('spinbutton', { name: 'Budget for each run (AI credits)' }), credits);
-      }
-      await user.click(dialog.getByRole('button', { name: 'Save' }));
-      await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Edit routine' })).toBeNull());
-      return update.mock.calls.at(-1)![1];
-    };
-    // The page still shows the routine without a budget: an untouched field sends none, and the newer limits stay.
-    expect(await save()).not.toHaveProperty('budget');
-    expect(await save('9')).toHaveProperty('budget', { credits: 9 });
-    await card.findByText(/budget 9 AI credits a run, stops at 80% of the account quota/);
-    update.mockRestore();
+    onTestFinished(() => update.mockRestore());
+    const prompt = card.getByLabelText('What the agent should do');
+    fireEvent.change(prompt, { target: { value: 'Check for outdated packages.' } });
+    fireEvent.blur(prompt);
+    await card.findByText('Saved');
+    expect(update.mock.calls[0][1]).not.toHaveProperty('budget');
+    const credit = card.getByLabelText('Budget for each run (AI credits)');
+    expect(credit).toHaveProperty('value', '5');
+    fireEvent.change(credit, { target: { value: '9' } });
+    fireEvent.blur(credit);
+    await card.findByText('Saved');
+    expect(update.mock.calls[1][1]).toEqual({ budget: { credits: 9 } });
+    expect(card.getByText(/Stops at 80%/)).toBeTruthy();
   });
 
-  test('a routine saved before autopilot keeps its mode, shown on its card and in its form', async () => {
-    const { user } = renderRoutines('p1');
-    const safe = within(await screen.findByRole('region', { name: 'Dependency check' }));
-    expect(safe.getByText(/ · Safe$/)).toBeTruthy();
-    const yolo = within(screen.getByRole('region', { name: 'Flaky test sweep' }));
-    expect(yolo.getByText('Allow all')).toBeTruthy();
-    expect(yolo.queryByText(/autopilot/)).toBeNull();
-    await choose(user, yolo, 'Edit');
-    const dialog = within(await screen.findByRole('dialog', { name: 'Edit routine' }));
-    expect((dialog.getByRole('radio', { name: 'Allow all' }) as HTMLElement).getAttribute('aria-checked')).toBe('true');
-    expect(dialog.getByRole('switch', { name: 'Autopilot' }).getAttribute('aria-checked')).toBe('false');
-    expect(dialog.getByText(/one turn/)).toBeTruthy();
+  test('a saved routine keeps its mode, including Safe with Autopilot, through a rename', async () => {
+    install();
+    await api.updateRoutine('r1', { autopilot: true });
+    render(<Routines scope="p1" />);
+    const user = userEvent.setup();
+    for (const [name, mode, on] of [
+      ['Flaky test sweep', 'Allow all', false],
+      ['Dependency check', 'Safe', true],
+    ] as const) {
+      const row = await rowOf(name);
+      expect(row.getByText(mode + (on ? ' with autopilot' : ''))).toBeTruthy();
+      await choose(user, row, 'Edit');
+      const menu = await modelMenu(user);
+      expect(checked(menu.getByRole('radio', { name: mode }))).toBe('true');
+      expect(checked(menu.getByRole('switch', { name: /^Autopilot/ }))).toBe(String(on));
+      await user.keyboard('{Escape}');
+      const input = await row.findByLabelText('Name');
+      await user.type(input, ' updated{Enter}');
+      await row.findByText('Saved');
+      expect((await api.allRoutines()).routines.find((r) => r.name === name + ' updated')).toMatchObject({
+        mode: on ? 'safe' : 'yolo',
+        autopilot: on,
+      });
+    }
   });
 
-  // The form once read Safe with autopilot as Safe: saving an edit dropped the autopilot.
-  test('a Safe routine with Autopilot keeps both through an edit, on its card and in what Save sends', async () => {
+  test('opening the other routine shows its own fields and closes the first', async () => {
     const { user } = renderRoutines('p1');
-    await screen.findByRole('region', { name: 'Dependency check' });
-    await user.click(screen.getByRole('button', { name: 'New routine' }));
-    const created = within(await screen.findByRole('dialog', { name: 'New routine' }));
-    await user.click(created.getByRole('radio', { name: 'Safe' }));
-    await user.click(created.getByRole('switch', { name: 'Autopilot' }));
-    await user.type(created.getByRole('textbox', { name: 'Name' }), 'Watched sweep');
-    await user.type(created.getByRole('textbox', { name: 'What the agent should do' }), 'Sweep the flaky tests.');
-    await user.click(created.getByRole('button', { name: 'Create routine' }));
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'New routine' })).toBeNull());
-    const card = within(await screen.findByRole('region', { name: 'Watched sweep' }));
-    expect(card.getByText('Safe with autopilot')).toBeTruthy();
-    const update = vi.spyOn(api, 'updateRoutine');
-    await choose(user, card, 'Edit');
-    const dialog = within(await screen.findByRole('dialog', { name: 'Edit routine' }));
-    expect((dialog.getByRole('radio', { name: 'Safe' }) as HTMLElement).getAttribute('aria-checked')).toBe('true');
-    expect(dialog.getByRole('switch', { name: 'Autopilot' }).getAttribute('aria-checked')).toBe('true');
-    expect(dialog.getByText(/High risk\..*Nobody is there to stop it sooner\./)).toBeTruthy();
-    await user.click(dialog.getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Edit routine' })).toBeNull());
-    expect(update.mock.calls.at(-1)![1]).toMatchObject({ mode: 'safe', autopilot: true });
-    expect(within(screen.getByRole('region', { name: 'Watched sweep' })).getByText('Safe with autopilot')).toBeTruthy();
-    update.mockRestore();
-  });
-
-  // The dialog stays mounted through its close animation: opened on another routine meanwhile, it must show that one.
-  test('Edit opened on another routine while the last one still closes shows the other routine', async () => {
-    const { user } = renderRoutines('p1');
-    const first = within(await screen.findByRole('region', { name: 'Dependency check' }));
+    const first = await rowOf('Dependency check');
     await choose(user, first, 'Edit');
-    const open = within(await screen.findByRole('dialog', { name: 'Edit routine' }));
-    expect((open.getByRole('textbox', { name: 'Name' }) as HTMLInputElement).value).toBe('Dependency check');
-    // No wait for the close: the other routine's Edit is pressed while the dialog is still there.
-    act(() => {
-      open.getByRole('button', { name: 'Cancel' }).click();
-      screen.getByRole('button', { name: 'Actions for Flaky test sweep', hidden: true }).click();
-    });
-    act(() => screen.getByRole('menuitem', { name: 'Edit', hidden: true }).click());
-    await waitFor(() =>
-      expect(
-        (
-          within(screen.getByRole('dialog', { name: 'Edit routine' })).getByRole('textbox', {
-            name: 'Name',
-          }) as HTMLInputElement
-        ).value,
-      ).toBe('Flaky test sweep'),
-    );
+    expect(first.getByLabelText('Name')).toHaveProperty('value', 'Dependency check');
+    const second = await rowOf('Flaky test sweep');
+    await choose(user, second, 'Edit');
+    expect(second.getByLabelText('Name')).toHaveProperty('value', 'Flaky test sweep');
+    expect(first.queryByLabelText('Name')).toBeNull();
   });
 
-  test('the sidebar’s Routines lists every project’s routines under its name, and closes again', async () => {
+  test('Home’s Next routines lists every project’s routines under its name, and closes again', async () => {
     const { user } = renderApp();
-    const side = await sidebar();
-    const button = side.getByRole('button', { name: 'New thread' });
-    await user.click(button);
-    await user.click(await screen.findByRole('button', { name: 'All routines' }));
-    expect(await screen.findByRole('heading', { level: 1, name: 'Routines' })).toBeTruthy();
+    await user.click(await screen.findByRole('button', { name: 'Next routines' }));
+    expect(await screen.findByRole('heading', { level: 1, name: /^Routines/ })).toBeTruthy();
     expect(window.location.hash).toBe('#routines');
-    const uam = within(await screen.findByRole('region', { name: 'unified-agent-manager' }));
-    expect(uam.getByRole('heading', { level: 3, name: 'Dependency check' })).toBeTruthy();
-    expect(uam.getByRole('region', { name: 'Flaky test sweep' })).toBeTruthy();
-    const notes = within(screen.getByRole('region', { name: 'notes-site' }));
-    expect(notes.getByRole('region', { name: 'Broken link check' })).toBeTruthy();
+    for (const name of ['Dependency check', 'Flaky test sweep', 'Broken link check'])
+      expect((await rowOf(name)).getByRole('heading', { name })).toBeTruthy();
     // A Project without routines gets no heading.
     expect(screen.queryByRole('region', { name: 'dotfiles' })).toBeNull();
     await user.click(screen.getByRole('button', { name: /^Close/ }));
-    await waitFor(() => expect(screen.queryByRole('heading', { level: 1, name: 'Routines' })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('heading', { level: 1, name: /^Routines/ })).toBeNull());
+    const button = await screen.findByRole('button', { name: 'Next routines' });
     await waitFor(() => expect(document.activeElement).toBe(button));
   });
 
-  test('the collapsed rail has Routines too', async () => {
-    localStorage.setItem('uam.sidebar', 'false');
+  test('with a project filter, Home opens the routines of that project', async () => {
+    localStorage.setItem('uam.projectFilter', JSON.stringify('p3'));
     const { user } = renderApp();
-    const rail = within(await screen.findByRole('navigation', { name: 'Sidebar' }));
-    await user.click(await rail.findByRole('button', { name: 'New thread' }));
-    await user.click(await screen.findByRole('button', { name: 'All routines' }));
-    expect(await screen.findByRole('region', { name: 'notes-site' })).toBeTruthy();
-    expect(window.location.hash).toBe('#routines');
+    await user.click(await screen.findByRole('button', { name: 'Next routines' }));
+    expect(await screen.findByRole('region', { name: 'Broken link check' })).toBeTruthy();
+    expect(window.location.hash).toBe('#routines=p3');
   });
 
   test('the project filter narrows the list, kept in the URL', async () => {
@@ -529,49 +497,49 @@ describe('routines', () => {
     const filter = screen.getByRole('button', { name: 'Project: All projects' });
     expect(within(filter).getByText('All projects').className).not.toMatch(/hidden|sr-only/);
     await user.click(filter);
-    await user.click(within(await screen.findByRole('dialog')).getByRole('option', { name: /notes-site/ }));
+    await user.click((await rowOfFilter()).getByRole('button', { name: /notes-site/ }));
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Dependency check' })).toBeNull());
     expect(screen.getByRole('region', { name: 'Broken link check' })).toBeTruthy();
     expect(window.location.hash).toBe('#routines=p3');
     await user.click(screen.getByRole('button', { name: 'Project: notes-site' }));
-    await user.click(within(await screen.findByRole('dialog')).getByRole('option', { name: /All projects/ }));
+    await user.click((await rowOfFilter()).getByRole('button', { name: /^All projects/ }));
     expect(await screen.findByRole('region', { name: 'Dependency check' })).toBeTruthy();
     expect(window.location.hash).toBe('#routines');
   });
 
-  test('a project’s own New routine creates it there, with no project to choose', async () => {
-    const { user } = renderRoutines(null);
-    await screen.findByRole('region', { name: 'notes-site' });
-    await user.click(screen.getByRole('button', { name: 'New routine in notes-site' }));
-    const dialog = within(await screen.findByRole('dialog', { name: 'New routine' }));
-    expect(dialog.getByText('Each run starts a thread in notes-site.')).toBeTruthy();
+  test('New routine uses the project filter and the title names the target', async () => {
+    const { user } = renderRoutines('p3');
+    await screen.findByRole('region', { name: 'Broken link check' });
+    await user.click(screen.getByRole('button', { name: 'New routine' }));
+    const dialog = within(await screen.findByRole('region', { name: 'New routine' }));
+    expect(dialog.getByRole('button', { name: 'Project: notes-site' })).toBeTruthy();
     expect(dialog.queryByRole('combobox', { name: 'Project' })).toBeNull();
     await user.type(dialog.getByRole('textbox', { name: 'Name' }), 'Spell check');
     await user.type(
       dialog.getByRole('textbox', { name: 'What the agent should do' }),
       'Check the spelling of every page.',
     );
-    await user.click(dialog.getByRole('button', { name: 'Create routine' }));
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'New routine' })).toBeNull());
-    expect(
-      await within(screen.getByRole('region', { name: 'notes-site' })).findByRole('region', { name: 'Spell check' }),
-    ).toBeTruthy();
+    await user.click(createButton(dialog));
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'New routine' })).toBeNull());
+    expect(await screen.findByRole('region', { name: 'Spell check' })).toBeTruthy();
   });
 
   test('with Event triggers on, When offers the events; an issue label routine sends its label and says how it is checked', async () => {
-    const { user } = renderRoutines(null, true);
-    await screen.findByRole('region', { name: 'notes-site' });
-    await user.click(screen.getByRole('button', { name: 'New routine in notes-site' }));
-    const dialog = within(await screen.findByRole('dialog', { name: 'New routine' }));
+    const { user } = renderRoutines('p3', true);
+    await screen.findByRole('region', { name: 'Broken link check' });
+    await user.click(screen.getByRole('button', { name: 'New routine' }));
+    const dialog = within(await screen.findByRole('region', { name: 'New routine' }));
     await user.type(dialog.getByRole('textbox', { name: 'Name' }), 'Triage new bugs');
     await user.type(dialog.getByRole('textbox', { name: 'What the agent should do' }), 'Reproduce the issue.');
-    await user.click(dialog.getByRole('combobox', { name: 'When' }));
+    const when = dialog.getByRole('combobox', { name: 'When' });
     for (const name of ['When a pull request or merge request opens', 'When a pipeline fails on the default branch'])
-      expect(screen.getByRole('option', { name })).toBeTruthy();
-    await user.click(screen.getByRole('option', { name: 'When an issue gets a label' }));
-    expect(dialog.getByText("Checked every 5 minutes with gh or glab for this Project's repository.")).toBeTruthy();
+      expect(within(when).getByRole('option', { name })).toBeTruthy();
+    await pickOption(user, when, 'When an issue gets a label');
+    expect(await about(user, 'the event')).toBe(
+      "Checked every 5 minutes with gh or glab for this project's repository.",
+    );
     expect(dialog.queryByLabelText('At')).toBeNull();
-    const create = dialog.getByRole('button', { name: 'Create routine' });
+    const create = createButton(dialog);
     expect((create as HTMLButtonElement).disabled).toBe(true);
     await user.type(dialog.getByRole('textbox', { name: 'Label' }), 'bug');
     const sent = vi.spyOn(api, 'createRoutine');
@@ -580,7 +548,7 @@ describe('routines', () => {
     expect(sent.mock.calls[0][1].schedule).toEqual({ kind: 'issue_label', label: 'bug' });
     sent.mockRestore();
     const card = within(
-      await within(screen.getByRole('region', { name: 'notes-site' })).findByRole('region', {
+      await screen.findByRole('region', {
         name: 'Triage new bugs',
       }),
     );
@@ -591,24 +559,25 @@ describe('routines', () => {
   });
 
   test('with Event triggers off, When offers only the clock', async () => {
-    const { user } = renderRoutines(null);
-    await screen.findByRole('region', { name: 'notes-site' });
-    await user.click(screen.getByRole('button', { name: 'New routine in notes-site' }));
-    const dialog = within(await screen.findByRole('dialog', { name: 'New routine' }));
-    await user.click(dialog.getByRole('combobox', { name: 'When' }));
-    expect(screen.getByRole('option', { name: 'Every few hours' })).toBeTruthy();
-    expect(screen.queryByRole('option', { name: /When an issue gets a label/ })).toBeNull();
+    const { user } = renderRoutines('p3');
+    await screen.findByRole('region', { name: 'Broken link check' });
+    await user.click(screen.getByRole('button', { name: 'New routine' }));
+    const dialog = within(await screen.findByRole('region', { name: 'New routine' }));
+    const when = within(dialog.getByRole('combobox', { name: 'When' }));
+    expect(when.getByRole('option', { name: 'Every few hours' })).toBeTruthy();
+    expect(when.queryByRole('option', { name: /When an issue gets a label/ })).toBeNull();
   });
 
   test('Once takes a date and a time, tomorrow at first, and says what happens when UAM is off then', async () => {
     const { user } = renderRoutines('p1');
     await screen.findByRole('region', { name: 'Dependency check' });
     await user.click(screen.getByRole('button', { name: 'New routine' }));
-    const dialog = within(await screen.findByRole('dialog', { name: 'New routine' }));
+    const dialog = within(await screen.findByRole('region', { name: 'New routine' }));
     expect(dialog.queryByLabelText('Date')).toBeNull();
-    await user.click(dialog.getByRole('combobox', { name: 'When' }));
-    await user.click(screen.getByRole('option', { name: 'Once, on a date' }));
-    expect(dialog.getByText(/If UAM is off then, it runs at the next start, up to 12 hours later\./)).toBeTruthy();
+    await pickOption(user, dialog.getByRole('combobox', { name: 'When' }), 'Once, on a date');
+    expect(await about(user, 'the first run')).toMatch(
+      /If UAM is off then, it runs at the next start, up to 12 hours later\./,
+    );
     const date = dialog.getByLabelText<HTMLInputElement>('Date');
     const tomorrow = new Date();
     tomorrow.setDate(tomorrow.getDate() + 1);
@@ -618,7 +587,7 @@ describe('routines', () => {
     await user.type(dialog.getByRole('textbox', { name: 'Name' }), 'Tonight');
     await user.type(dialog.getByRole('textbox', { name: 'What the agent should do' }), 'Run the long tests.');
     const create = vi.spyOn(api, 'createRoutine');
-    await user.click(dialog.getByRole('button', { name: 'Create routine' }));
+    await user.click(createButton(dialog));
     const row = within(await screen.findByRole('region', { name: 'Tonight' }));
     expect(create.mock.calls[0][1].schedule).toEqual({ kind: 'once', date: '2099-12-24', time: '02:00' });
     expect(row.getByText(/^Once on .*2099/)).toBeTruthy();
@@ -661,9 +630,9 @@ describe('routines', () => {
     const update = vi.spyOn(api, 'updateRoutine');
     onTestFinished(() => update.mockRestore());
     await user.click(screen.getByRole('menuitem', { name: 'Edit' }));
-    const dialog = within(await screen.findByRole('dialog', { name: 'Edit routine' }));
+    const dialog = ran;
     fireEvent.change(dialog.getByLabelText('Date'), { target: { value: '2099-01-02' } });
-    await user.click(dialog.getByRole('button', { name: 'Save' }));
+    fireEvent.blur(dialog.getByLabelText('Date'));
     await waitFor(() => expect(update).toHaveBeenCalled());
     expect(update.mock.calls[0][1]).toMatchObject({ schedule: { kind: 'once', date: '2099-01-02', time: '02:00' } });
     expect(update.mock.calls[0][1]).not.toHaveProperty('enabled');
@@ -677,10 +646,10 @@ describe('routines', () => {
     render(<Routines scope="p1" />);
     const save = async (name: string, change: (dialog: Row) => Promise<void>) => {
       await choose(user, within(await screen.findByRole('region', { name })), 'Edit');
-      const dialog = within(await screen.findByRole('dialog', { name: 'Edit routine' }));
+      const dialog = await rowOf(name);
       await change(dialog);
-      await user.click(dialog.getByRole('button', { name: 'Save' }));
-      await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Edit routine' })).toBeNull());
+      fireEvent.blur(dialog.getByLabelText(name.endsWith(' later') ? 'Date' : 'Name'));
+      await dialog.findByText('Saved');
     };
     await save('Dependency check', (dialog) => user.type(dialog.getByRole('textbox', { name: 'Name' }), ' later'));
     const row = within(await screen.findByRole('region', { name: 'Dependency check later' }));
@@ -694,15 +663,16 @@ describe('routines', () => {
 
   test('with no routines anywhere, the view says what one is and New routine asks for the project', async () => {
     const { user } = renderApp();
-    const side = await sidebar();
+    await sidebar();
     for (const id of ['r1', 'r2', 'r3']) await fetch(`/api/routines/${id}`, { method: 'DELETE' });
-    await user.click(side.getByRole('button', { name: 'New thread' }));
-    await user.click(await screen.findByRole('button', { name: 'All routines' }));
+    await screen.findByText('No routine has a next run.');
+    await user.click(screen.getByRole('button', { name: 'Next routines' }));
     expect(await screen.findByRole('heading', { name: 'No routines yet' })).toBeTruthy();
-    expect(screen.getByText(/Start a thread on a schedule/)).toBeTruthy();
+    expect(screen.queryByText(/starts a thread on a schedule/)).toBeNull();
+    expect(await about(user, 'Routines')).toMatch(/^A routine starts a thread on a schedule or on an event/);
     await user.click(screen.getByRole('button', { name: 'New routine' }));
-    const dialog = within(await screen.findByRole('dialog', { name: 'New routine' }));
-    expect(dialog.getByRole('combobox', { name: 'Project' })).toBeTruthy();
+    const dialog = within(await screen.findByRole('region', { name: 'New routine' }));
+    expect(dialog.getByRole('button', { name: /^Project: / })).toBeTruthy();
     // The Project field names where runs start; the subtitle does not repeat it.
     expect(dialog.queryByText(/^Each run starts a thread in/)).toBeNull();
   });
@@ -717,11 +687,9 @@ describe('routines', () => {
 
   test('Edit project → Routines opens that project’s routines', async () => {
     const { user } = renderApp();
-    const side = await sidebar();
-    await user.click(side.getByRole('button', { name: 'Search threads' }));
-    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Edit notes-site' }));
-    const edit = within(await screen.findByRole('dialog', { name: /Edit project/ }));
-    await user.click(edit.getByRole('button', { name: 'Routines' }));
+    await user.click((await openProjects(user)).getByRole('button', { name: 'Settings of notes-site' }));
+    const page = within(await screen.findByRole('region', { name: 'Edit project' }));
+    await user.click(await page.findByRole('button', { name: /^Broken link check/ }));
     expect(await screen.findByRole('button', { name: 'Project: notes-site' })).toBeTruthy();
     expect(await screen.findByRole('region', { name: 'Broken link check' })).toBeTruthy();
     expect(window.location.hash).toBe('#routines=p3');
@@ -734,55 +702,49 @@ describe('routines', () => {
     // A routine saved before the choice existed runs in the Project folder.
     const old = within(await screen.findByRole('region', { name: 'Dependency check' }));
     await user.click(old.getByRole('button', { name: 'Dependency check' }));
-    expect(fact(old, 'Runs in')).toBe('Project folder');
+    expect(old.getByRole('button', { name: /^Place: Project folder/ })).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'New routine' }));
-    const dialog = within(await screen.findByRole('dialog', { name: 'New routine' }));
-    const where = within(dialog.getByRole('radiogroup', { name: 'Where each run works' }));
-    expect(where.getByRole('radio', { name: 'Project folder' }).getAttribute('aria-checked')).toBe('true');
-    expect(dialog.getByText(/works in the Project folder/)).toBeTruthy();
-    // An unattended run takes the folder as it is: no branch to switch it to.
-    expect(dialog.queryByRole('button', { name: /^Branch / })).toBeNull();
-    await user.click(where.getByRole('radio', { name: 'New worktree' }));
-    expect(await dialog.findByText(/gets its own worktree and branch/)).toBeTruthy();
-    await user.click(dialog.getByRole('button', { name: /^Branch / }));
-    const menu = within(await screen.findByRole('dialog', { name: 'Worktree branch' }));
-    // A run never takes over an existing branch: New branch is the only row.
+    const dialog = within(await screen.findByRole('region', { name: 'New routine' }));
+    expect(dialog.getByRole('button', { name: /^Place: Project folder on / })).toBeTruthy();
+    expect(dialog.getByText('Project folder')).toBeTruthy();
+    await user.click(dialog.getByRole('button', { name: /^Place: / }));
+    const menu = within(await screen.findByRole('dialog', { name: 'Where each run works' }));
     await waitFor(() => expect(menu.queryByText('Reading branches…')).toBeNull());
-    expect(menu.getAllByRole('option').map((o) => o.textContent)).toEqual(['New branch from origin/main']);
-    await user.keyboard('{Escape}');
+    // An unattended run takes the folder as it is and never takes over an existing branch.
+    expect(menu.getAllByRole('option').map((o) => o.textContent)).toEqual([
+      'origin/mainthe newest commit there',
+      `${BRANCH}as the folder has it`,
+      `As it is, on ${BRANCH}`,
+    ]);
+    await user.click(menu.getAllByRole('option')[0]);
+    expect(await about(user, 'how the runs work')).toMatch(/gets its own worktree and branch/);
     await user.type(dialog.getByRole('textbox', { name: 'Name' }), 'Nightly smoke');
     await user.type(
       dialog.getByRole('textbox', { name: 'What the agent should do' }),
       'Run the smoke tests and report failures.',
     );
-    await user.click(dialog.getByRole('button', { name: 'Create routine' }));
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'New routine' })).toBeNull());
+    await user.click(createButton(dialog));
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'New routine' })).toBeNull());
     expect(create.mock.calls[0][1].place).toEqual({ mode: 'worktree', base: 'main', remote: true });
     const card = within(await screen.findByRole('region', { name: 'Nightly smoke' }));
     await user.click(card.getByRole('button', { name: 'Nightly smoke' }));
-    expect(card.getByText('New worktree from main')).toBeTruthy();
-    // Its form opens on the saved choice, and saves a change back to the Project folder.
-    await choose(user, card, 'Edit');
-    const edit = within(await screen.findByRole('dialog', { name: 'Edit routine' }));
-    expect(edit.getByRole('radio', { name: 'New worktree' }).getAttribute('aria-checked')).toBe('true');
-    expect(edit.getByRole('button', { name: 'Branch New branch from origin/main' })).toBeTruthy();
-    await user.click(edit.getByRole('radio', { name: 'Project folder' }));
-    await user.click(edit.getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Edit routine' })).toBeNull());
+    await user.click(card.getByRole('button', { name: 'Place: New worktree from origin/main' }));
+    await user.click(await screen.findByRole('option', { name: /^Project folder / }));
+    await card.findByText('Saved');
     expect(update.mock.calls[0][1].place).toEqual({ mode: 'current' });
-    expect(fact(card, 'Runs in')).toBe('Project folder');
+    expect(card.getByRole('button', { name: /^Place: Project folder/ })).toBeTruthy();
   });
 
   test('in a project without Git there is no place to choose: a run works in the Project folder', async () => {
     const create = vi.spyOn(api, 'createRoutine');
     const { user } = renderRoutines('p2');
     await user.click(await screen.findByRole('button', { name: 'New routine' }));
-    const dialog = within(await screen.findByRole('dialog', { name: 'New routine' }));
+    const dialog = within(await screen.findByRole('region', { name: 'New routine' }));
     expect(dialog.queryByText('Runs in')).toBeNull();
-    expect(dialog.queryByRole('radio', { name: 'New worktree' })).toBeNull();
+    expect(dialog.queryByRole('button', { name: /^Place: / })).toBeNull();
     await user.type(dialog.getByRole('textbox', { name: 'Name' }), 'Tidy');
     await user.type(dialog.getByRole('textbox', { name: 'What the agent should do' }), 'Tidy the dotfiles.');
-    await user.click(dialog.getByRole('button', { name: 'Create routine' }));
+    await user.click(createButton(dialog));
     await waitFor(() => expect(create).toHaveBeenCalled());
     expect(create.mock.calls[0][1].place).toEqual({ mode: 'current' });
   });
@@ -804,18 +766,107 @@ describe('routines', () => {
     const user = userEvent.setup();
     const scratch = within(await screen.findByRole('region', { name: 'Tidy' }));
     await user.click(scratch.getByRole('button', { name: 'Tidy' }));
-    expect(fact(scratch, 'Runs in')).toBe('New folder for each run');
+    expect(scratch.getByText('New folder for each run')).toBeTruthy();
     const project = within(screen.getByRole('region', { name: 'Dependency check' }));
     await user.click(project.getByRole('button', { name: 'Dependency check' }));
-    expect(fact(project, 'Runs in')).toBe('Project folder');
+    expect(project.getByRole('button', { name: /^Place: Project folder/ })).toBeTruthy();
   });
 
-  test('Delete asks first, then removes the routine', async () => {
+  test('Delete stops the schedule immediately and Undo restores the same ID, history and enabled state', async () => {
+    const { user, unmount } = renderRoutines('p1');
+    const row = await rowOf('Dependency check');
+    await choose(user, row, 'Delete');
+    const undo = await screen.findByRole('button', { name: /^Undo/ });
+    expect(screen.queryByRole('region', { name: 'Dependency check' })).toBeNull();
+    expect((await api.allRoutines()).routines[0].enabled).toBe(false);
+    await user.click(undo);
+    await rowOf('Dependency check');
+    const restored = (await api.allRoutines()).routines[0];
+    expect(restored).toMatchObject({ id: 'r1', enabled: true });
+    expect(restored.runs).toHaveLength(4);
+    await choose(user, await rowOf('Flaky test sweep'), 'Delete');
+    await screen.findByRole('button', { name: /^Undo/ });
+    unmount();
+    await waitFor(async () => expect((await api.allRoutines()).routines.some((r) => r.id === 'r2')).toBe(false));
+  });
+
+  test('a delete that fails turns the routine on again, and its row says why', async () => {
     const { user } = renderRoutines('p1');
-    const card = within(await screen.findByRole('region', { name: 'Flaky test sweep' }));
-    await choose(user, card, 'Delete');
-    const confirm = within(await screen.findByRole('alertdialog', { name: 'Delete Flaky test sweep?' }));
-    await user.click(confirm.getByRole('button', { name: 'Delete routine' }));
-    await waitFor(() => expect(screen.queryByRole('region', { name: 'Flaky test sweep' })).toBeNull());
+    const refuse = vi.spyOn(api, 'deleteRoutine').mockRejectedValue(new Error('the state file is read-only'));
+    onTestFinished(() => refuse.mockRestore());
+    const enabled = async () => (await api.allRoutines()).routines.find((r) => r.id === 'r1')!.enabled;
+    await choose(user, await rowOf('Dependency check'), 'Delete');
+    await screen.findByRole('button', { name: /^Undo/ });
+    expect(await enabled()).toBe(false);
+    fireEvent(window, new Event('pagehide'));
+    const row = await rowOf('Dependency check');
+    expect(row.getByRole('alert').textContent).toBe('Not deleted: the state file is read-only');
+    expect(checked(row.getByRole('switch'))).toBe('true');
+    expect(await enabled()).toBe(true);
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+    // The next change of the routine ends the message.
+    await user.click(row.getByRole('switch'));
+    await waitFor(() => expect(row.queryByRole('alert')).toBeNull());
+  });
+
+  test('a routine that cannot be turned on again after a failed delete says that it is paused', async () => {
+    const { user } = renderRoutines('p1');
+    await choose(user, await rowOf('Dependency check'), 'Delete');
+    await screen.findByRole('button', { name: /^Undo/ });
+    const spies = [vi.spyOn(api, 'deleteRoutine'), vi.spyOn(api, 'updateRoutine')];
+    for (const spy of spies) spy.mockRejectedValue(new Error('Could not reach the server'));
+    onTestFinished(() => spies.forEach((spy) => spy.mockRestore()));
+    fireEvent(window, new Event('pagehide'));
+    const row = await rowOf('Dependency check');
+    expect(row.getByRole('alert').textContent).toBe('Not deleted: Could not reach the server. It stays paused.');
+    await waitFor(() => expect(checked(row.getByRole('switch'))).toBe('false'));
+  });
+
+  test('a page that closes before Undo ends deletes the routine with a request that outlives it', async () => {
+    const { user } = renderRoutines('p1');
+    const sent = vi.spyOn(window, 'fetch');
+    onTestFinished(() => sent.mockRestore());
+    await choose(user, await rowOf('Dependency check'), 'Delete');
+    await screen.findByRole('button', { name: /^Undo/ });
+    fireEvent(window, new Event('pagehide'));
+    await waitFor(() =>
+      expect(sent).toHaveBeenCalledWith(
+        '/api/routines/r1',
+        expect.objectContaining({ method: 'DELETE', keepalive: true }),
+      ),
+    );
+    await waitFor(async () => expect((await api.allRoutines()).routines.some((r) => r.id === 'r1')).toBe(false));
+  });
+
+  test('what is chosen for a new routine stays before it has words', async () => {
+    const { user } = renderRoutines('p1');
+    const open = async () => {
+      await user.click(await screen.findByRole('button', { name: 'New routine' }));
+      return rowOf('New routine');
+    };
+    const close = (page: Row) => user.click(page.getByRole('button', { name: 'Close new routine' }));
+    let page = await open();
+    await user.click((await modelMenu(user)).getByRole('radio', { name: 'Safe' }));
+    await user.keyboard('{Escape}');
+    await user.click(page.getByRole('switch', { name: 'Subagents' }));
+    await close(page);
+    page = await open();
+    expect(checked(page.getByRole('switch', { name: 'Subagents' }))).toBe('true');
+    expect(checked((await modelMenu(user)).getByRole('radio', { name: 'Safe' }))).toBe('true');
+  });
+
+  test('close and reopen a draft without losing any values, then use the prompt as its name', async () => {
+    const { user } = renderRoutines('p1');
+    await user.click(await screen.findByRole('button', { name: 'New routine' }));
+    const page = await rowOf('New routine');
+    await user.type(page.getByLabelText('What the agent should do'), 'Verify local changes');
+    await user.click(page.getByRole('switch', { name: 'Subagents' }));
+    await user.click(page.getByRole('button', { name: 'Close new routine' }));
+    await user.click(screen.getByRole('button', { name: 'New routine' }));
+    const again = await rowOf('New routine');
+    expect(again.getByLabelText('What the agent should do')).toHaveProperty('value', 'Verify local changes');
+    expect(checked(again.getByRole('switch', { name: 'Subagents' }))).toBe('true');
+    await user.click(createButton(again));
+    expect(await rowOf('Verify local changes')).toBeTruthy();
   });
 });

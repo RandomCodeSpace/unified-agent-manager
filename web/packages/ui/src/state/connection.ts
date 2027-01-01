@@ -5,10 +5,12 @@ import { initialWindow } from '../lib/historyState.ts';
 import type { Settings } from '../api';
 import type { ActionOf, Connection, State } from '../state.ts';
 import { inNameOrder } from './lists.ts';
-import { keepSame, same } from './same.ts';
+import { keepSame, same, sameEntries } from './same.ts';
+import { NO_VERSIONS } from './bodies.ts';
+import { newRecord } from './thread.ts';
 
 /** The service's defaults, in force until its snapshot arrives (and on a service too old to send one). */
-export const DEFAULT_SETTINGS: Settings = { send_default: 'steer', terminal: false };
+export const DEFAULT_SETTINGS: Settings = { send_default: 'steer' };
 
 export function connectionChanged(state: State, status: Connection): State {
   if (state.connection === status) return state;
@@ -46,7 +48,9 @@ export function connectionChanged(state: State, status: Connection): State {
           ...(state.detail.schedules ? { schedules: null } : {}),
         }
       : state.detail;
-  return { ...state, connection: status, detail };
+  // What the threads do is not known while the link is down.
+  const doing = status === 'reconnecting' || status === 'offline' ? {} : state.doing;
+  return { ...state, connection: status, detail, doing };
 }
 
 export function snapshotArrived(state: State, { data }: ActionOf<'snapshot'>): State {
@@ -58,12 +62,13 @@ export function snapshotArrived(state: State, { data }: ActionOf<'snapshot'>): S
     settings,
     usage,
     model_calls,
+    doing,
     save_error,
     unreadable,
     disk_low,
     next_runs,
   } = data;
-  const detail = session?.id === state.selectedId ? initialWindow(session) : null;
+  const detail = session?.id === state.selectedId ? initialWindow(session, state.detail ?? state.previous) : null;
   // A stream opened on another Thread than the one selected since: a thread frame brings this one, the pane loads until then.
   const pending = !!state.selectedId && !detail;
   // A fresh snapshot invalidates subagent transcripts loaded under the old stream;
@@ -77,10 +82,11 @@ export function snapshotArrived(state: State, { data }: ActionOf<'snapshot'>): S
     detail,
     previous: pending ? state.previous : null,
     previousCached: pending && state.previousCached,
+    held: pending ? state.held : null,
     snapshotSeq: seq,
     detailSeq: seq,
-    bodyVersions: {},
-    detailGeneration: state.detailGeneration + 1,
+    bodyVersions: NO_VERSIONS,
+    ...newRecord(state),
     historyRequest: null,
     historyItemSeq: {},
     itemSeq: -1,
@@ -91,6 +97,7 @@ export function snapshotArrived(state: State, { data }: ActionOf<'snapshot'>): S
     settings: same(state.settings, settings ?? DEFAULT_SETTINGS),
     usage: same(state.usage, usage ?? null),
     modelCalls: same(state.modelCalls, model_calls ?? null),
+    doing: sameEntries(state.doing, doing ?? {}),
     saveError: save_error ?? '',
     unreadable: unreadable ?? '',
     diskLow: disk_low ?? null,

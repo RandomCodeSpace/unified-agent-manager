@@ -1,15 +1,15 @@
 import { useState } from 'react';
 import { enterActions } from '../../lib/composer';
-import { awaitsUser } from '../../lib/transcript';
 import { ASIDE_COMMAND } from '../AskAside';
 import { useSettings } from '../common';
 import { usePassed } from './CompactFirst';
-import { AFTER_SETUP, CARD_FIRST, type ComposerTask } from './shared';
+import { AFTER_SETUP, type ComposerTask } from './shared';
 import type { ComposerAttachments } from './useComposerAttachments';
 import type { ComposerPickers } from './useComposerPickers';
-import type { ComposerEdit } from './useEdit';
 import type { MessageBoxState } from './useMessageBox';
 import type { TypedCommand } from './typedCommand';
+import type { Editing } from '../../lib/ownQuestion';
+import type { RewindRead } from './useRewind';
 
 /** What Send does now, and why it cannot: nothing is sent here (useSend), only decided. */
 export function useSendRules({
@@ -18,7 +18,8 @@ export function useSendRules({
   attachments,
   pickers,
   command,
-  edit,
+  editing: edited,
+  rewind,
   busy,
   selectionChanged,
   answerEmpty,
@@ -31,7 +32,9 @@ export function useSendRules({
   attachments: ComposerAttachments;
   pickers: ComposerPickers;
   command: TypedCommand;
-  edit: ComposerEdit;
+  editing: Editing | null;
+  /** What the edit takes away: it is read before the edit can go. */
+  rewind: RewindRead;
   busy: string | null;
   selectionChanged: boolean;
   /** Nothing is picked or typed that would answer the request that waits. */
@@ -44,22 +47,15 @@ export function useSendRules({
   const appSettings = useSettings();
   const [steerUnavailable, setSteerUnavailable] = useState('');
   const cacheExpired = usePassed(session.compact_first_at);
-  const editing = !!edit.editing;
+  const editing = !!edited;
   const issues = newTask?.issues ?? 0;
   const { cmd } = command;
 
-  // A form with its own actions is answered in its card: the one way to answer it, so no message competes.
-  const cardWaits =
-    !answering &&
-    !newTask &&
-    !!session.capabilities.questions &&
-    session.interactions.some((i) => awaitsUser(i) && i.kind === 'question' && !!i.options?.length);
   /** Why nothing can be sent now; empty when it can. */
   function describeBlocked(): string {
     if (waiting) return 'Wait for the thread to load';
     // Its commands, `/btw` with them, are the open conversation's; only a message reopens it.
     if (locked && pickers.pendingCommand) return 'Reopen the thread first to run a command';
-    if (cardWaits && !cmd) return CARD_FIRST;
     // An aside is a model call too; a bare `/btw` only shows the kept ones.
     if (atBudget && !answering && (!cmd || (cmd.name === ASIDE_COMMAND && !!cmd.args))) return 'The budget is reached';
     if (attachments.uploading) return 'Wait for the upload to finish';
@@ -85,13 +81,17 @@ export function useSendRules({
     : !issues && !text.trim() && !files.length && !attachments.uploads.some((u) => u.status === 'done');
   /** Nothing can go, also not with the token note's Send anyway. */
   const notReady =
-    !!busy || shut || (session.state === 'starting' && !settingUp) || empty || !!blocked || (editing && !edit.preview);
+    !!busy ||
+    shut ||
+    (session.state === 'starting' && !settingUp) ||
+    empty ||
+    !!blocked ||
+    (editing && !rewind.preview);
   const cannotSubmit = notReady || !!tokens;
   // Enter does the setting's action, Ctrl/Cmd+Enter the other (issue #183); when a steer is impossible both queue.
   const { enter, modified } = enterActions(live, appSettings.send_default, !!steerBlocked);
   const primary: 'steer' | 'queue' = enter === 'steer' ? 'steer' : 'queue';
   return {
-    cardWaits,
     blocked,
     steerUnavailable,
     setSteerUnavailable,
@@ -108,7 +108,7 @@ export function useSendRules({
     enter,
     modified,
     // While a turn runs a message has one Send for Enter's action, named and drawn for it, and a menu beside it with the other.
-    twoChoices: live && !settingUp && !cmd && !answering && !locked && !newTask && !cardWaits,
+    twoChoices: live && !settingUp && !cmd && !answering && !locked && !newTask,
     primary,
     other: primary === 'steer' ? ('queue' as const) : ('steer' as const),
     // Send looks disabled but stays hoverable and focusable (`aria-disabled`), so its tooltip can say why.

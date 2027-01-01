@@ -129,7 +129,7 @@ func TestTokenPricesAPIValidation(t *testing.T) {
 
 func TestTokenPricesCustomModelSelector(t *testing.T) {
 	t.Parallel()
-	ts := newTestServer(t, ServerConfig{Assets: frameAssets()})
+	ts := newTestServer(t, ServerConfig{Assets: staticAssets()})
 	auth := withCookie(ts)
 	model := acme
 	model.Name = strings.Repeat("p", store.MaxCustomModelNameBytes)

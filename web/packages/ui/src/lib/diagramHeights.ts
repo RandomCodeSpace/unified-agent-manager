@@ -4,7 +4,10 @@ import { readJSON, writeJSON } from './storage.ts';
  * How tall each diagram was last drawn in this browser: its card stands that tall before the drawing is in, so the
  * text under it does not move. Kept by a hash of the source, never the source itself.
  */
-const KEY = 'uam.diagramHeights';
+const KEY = 'uam.graphHeights';
+/** The height of what stands around each drawing: the head of its card and the edges. */
+const FRAME = 'uam.graphFrame';
+let frame = readJSON<unknown>(FRAME, 0);
 /** How many are kept, the last drawn ones. */
 export const KEPT_HEIGHTS = 200;
 const heights: Record<string, unknown> = readJSON<Record<string, unknown> | null>(KEY, null) ?? {};
@@ -19,6 +22,16 @@ function hash(source: string): string {
 export function drawnHeight(source: string): number | undefined {
   const height = heights[hash(source)];
   return typeof height === 'number' && height > 0 ? height : undefined;
+}
+
+/** The height of the whole card, while the code that draws it is on its way. */
+export function cardHeight(source: string): number | undefined {
+  const height = drawnHeight(source);
+  return height && height + (typeof frame === 'number' ? frame : 0);
+}
+
+export function keepFrame(height: number) {
+  if (height !== frame) writeJSON(FRAME, (frame = height));
 }
 
 export function keepDrawnHeight(source: string, height: number) {

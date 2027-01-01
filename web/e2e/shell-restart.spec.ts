@@ -1,7 +1,7 @@
 import { savedRoutines, writeRoutines } from './state';
 import path from 'node:path';
-import { conversation, expect, newThread, openHome, send, test, threadState, rowName } from './harness';
-import { pickMode } from './activity-helpers';
+import { pickMode } from './composer-helpers';
+import { conversation, expect, newThread, openHome, send, test, threadState, rowName, threadList } from './harness';
 import { ownService } from './shell-helpers';
 
 const LOST = 'Connection lost, reconnecting. Work continues on the server.';
@@ -151,11 +151,10 @@ test('a routine of a newer version is told once and stays saved unchanged', asyn
     await page.goto('/');
     const notice = page.getByRole('status').filter({ hasText: 'cannot use 1 routine' });
     await expect(notice).toBeVisible();
-    await notice.getByRole('button', { name: 'Dismiss' }).click();
+    await notice.getByRole('button', { name: 'Close' }).click();
     await expect(notice).toHaveCount(0);
     await page.reload();
-    // Once the first data says there are no Threads, the sidebar is closed to its rail.
-    await expect(page.getByRole('button', { name: 'Show sidebar' })).toBeVisible();
+    await expect(threadList(page)).not.toHaveAttribute('aria-busy');
     await expect(notice).toHaveCount(0);
 
     // A save of anything else writes the routine back as it was.

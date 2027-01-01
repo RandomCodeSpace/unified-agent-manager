@@ -19,17 +19,18 @@ import (
 // Hand-off evidence and read-only merge checks for child Threads
 // (docs/guide/agents-and-automation.md "Threads started by an agent").
 //
-// When Settings.HandoffEvidence is on, a child Thread's end note carries a
-// short, capped data block marked with uamDataPrefix: its outcome line,
-// failed and unverified checks (reusing turn_evidence.go), commits ahead of
-// its creator's branch, a read-only `git merge-tree --write-tree --name-only`
-// check for worktree branches, and a suggested merge order when several
-// children of the same creator have ended.
+// A child Thread's end note carries a short, capped data block marked with
+// uamDataPrefix: its outcome line, failed and unverified checks (reusing
+// turn_evidence.go) and, for a child with a folder of its own in its
+// creator's Project, commits ahead of its creator's branch, a read-only
+// `git merge-tree --write-tree --name-only` check, and a suggested merge
+// order when several children of the same creator have ended.
 //
 // All git invocations run outside Manager.mu through the hardened runGit
-// helper in changes.go. Any missing branch, non-git folder or older git
-// without --write-tree degrades to "merge check unavailable" and never blocks
-// the creator wake.
+// helper in changes.go. The note without them waits for the creator from the
+// end itself, so a kill loses no end. Any missing branch or older git without
+// --write-tree degrades to "merge check unavailable" and never blocks the
+// creator wake.
 
 const (
 	// maxHandoffChecks bounds how many failed or unverified checks a hand-off
@@ -80,19 +81,22 @@ type childMergeState struct {
 // handoffInput is the lock-free snapshot copied in childEndLocked before
 // releasing Manager.mu to run git.
 type handoffInput struct {
-	session          *webSession
-	parentID         string
-	seq              uint64
-	baseText         string
-	wake             bool
-	code             string
-	outcome          string
-	checkLines       []string
-	report           store.WebHandoffReport
-	childWorkdir     string
-	parentWorkdir    string
-	projectDir       string
-	sameProject      bool
+	session       *webSession
+	parentID      string
+	seq           uint64
+	baseText      string
+	wake          bool
+	code          string
+	outcome       string
+	checkLines    []string
+	report        store.WebHandoffReport
+	childWorkdir  string
+	parentWorkdir string
+	projectDir    string
+	sameProject   bool
+	// apart is set when the child and its creator work in different folders of
+	// one Project: only then can one have work that the other does not.
+	apart            bool
 	childBranch      string
 	creatorBranch    string
 	inWorktree       bool
@@ -153,6 +157,7 @@ func (m *Manager) captureHandoffLocked(s, parent *webSession, after SessionSumma
 		parentWorkdir:    parent.workdir,
 		projectDir:       projectDir,
 		sameProject:      sameProject,
+		apart:            sameProject && s.projectID != "" && s.workdir != parent.workdir,
 		childBranch:      childBranch,
 		creatorBranch:    creatorBranch,
 		inWorktree:       s.folder.place != nil && s.folder.place.Mode == placeWorktree,
@@ -160,21 +165,27 @@ func (m *Manager) captureHandoffLocked(s, parent *webSession, after SessionSumma
 	}
 }
 
-// queueChildHandoffLocked schedules the lock-free git check for a child's end
-// note when HandoffEvidence is on. The caller holds mu.
+// queueChildHandoffLocked queues a child's end note: at once when there is
+// nothing to merge, else plain at once and with the lock-free git check when
+// that ends, which also wakes the creator. The caller holds mu.
 func (m *Manager) queueChildHandoffLocked(s, parent *webSession, after SessionSummary, baseText string, wake bool, code string) {
 	in := m.captureHandoffLocked(s, parent, after, baseText, wake, code)
-	if m.closed || m.ctx == nil {
-		m.deliverChildHandoffLocked(in, childMergeState{
-			creatorBranch: in.creatorBranch,
-			childBranch:   in.childBranch,
-			status:        mergeUnavailable,
-			changedFiles:  in.changedFilesHint,
-		})
+	if !in.apart || m.closed || m.ctx == nil {
+		res := childMergeState{creatorBranch: in.creatorBranch, childBranch: in.childBranch, changedFiles: in.changedFilesHint}
+		if in.apart {
+			res.status = mergeUnavailable
+		}
+		m.deliverChildHandoffLocked(in, res)
 		return
 	}
+	m.queueChildNoteLocked(s, in.note(baseText))
 	m.wg.Add(1)
 	go m.finishChildHandoff(in)
+}
+
+// note is the end note of the child with text.
+func (in handoffInput) note(text string) store.WebChildNote {
+	return store.WebChildNote{Key: in.session.id + "/end", Text: text, Wake: in.wake, End: in.code}
 }
 
 func (m *Manager) finishChildHandoff(in handoffInput) {
@@ -186,6 +197,13 @@ func (m *Manager) finishChildHandoff(in handoffInput) {
 	// Shutdown waits for this worker before saving the creator's notes.
 	if in.session.removed || in.session.family.handoffSeq != in.seq {
 		return
+	}
+	// A turn of the creator that took the plain note has heard of the end, and
+	// a stop of the creator took its wake back: neither is woken for the check.
+	in.wake = false
+	if parent := m.sessions[in.parentID]; parent != nil {
+		key := in.note("").Key
+		in.wake = slices.ContainsFunc(parent.family.childNotes, func(n store.WebChildNote) bool { return n.Key == key && n.Wake })
 	}
 	m.deliverChildHandoffLocked(in, res)
 }
@@ -206,7 +224,7 @@ func (m *Manager) deliverChildHandoffLocked(in handoffInput, res childMergeState
 	}
 	order := m.suggestedMergeOrderLocked(parent)
 	text := formatHandoffNote(in.baseText, in.outcome, in.checkLines, res, order)
-	if m.queueChildNoteLocked(in.session, store.WebChildNote{Key: in.session.id + "/end", Text: text, Wake: in.wake, End: in.code}) {
+	if m.queueChildNoteLocked(in.session, in.note(text)) {
 		m.count("child_end_notes")
 		m.wakeCreatorLocked(parent)
 	}

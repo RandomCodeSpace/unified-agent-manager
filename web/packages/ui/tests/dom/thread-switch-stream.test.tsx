@@ -1,12 +1,14 @@
 // One event stream per page: a Thread switch moves it (POST /api/events/watch) instead of reopening it, so the
 // workspace is not sent again; a stream that drops or a service that cannot move it still ends on the selected Thread.
 import { act, render, waitFor } from '@testing-library/react';
-import { useReducer, useRef, type Dispatch } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { ApiError, type ApiClient, type SessionDetail, type SessionSummary } from '../../src/api';
 import { RecentTasks } from '../../src/lib/recentTasks';
 import { useEventStream, type SweptMembership } from '../../src/lib/useEventStream';
-import { initialState, reducer, type Action, type State } from '../../src/state';
+import { Page, usePage } from '../../src/lib/page';
+import { initialState, type State } from '../../src/state';
+import { createPageStore } from '../../src/state/pageStore';
 
 class FakeSource {
   static readonly CONNECTING = 0;
@@ -100,36 +102,44 @@ function setup(
     auth: async () => ({ authenticated: true, required: true }),
     session,
   } as unknown as ApiClient;
-  const setNotice = vi.fn();
-  const view: { state: State; dispatch: Dispatch<Action> } = { state: initialState, dispatch: () => {} };
+  const onGone = vi.fn();
+  const store = createPageStore({ ...initialState, selectedId: 't1' }, { append: noop, set: noop, delete: noop });
+  /** What a part of the page draws from the state. */
+  const view = {} as { state: State };
+  function Reader() {
+    const state = usePage((s) => s);
+    useLayoutEffect(() => {
+      view.state = state;
+    });
+    return null;
+  }
   function Harness() {
-    const [state, dispatch] = useReducer(reducer, initialState, (s) => ({ ...s, selectedId: 't1' }));
     const sweptMembership = useRef<SweptMembership>(null);
-    const confirmedDetail = useRef<SessionDetail | null>(null);
     const recentTasks = useRef(new RecentTasks()).current;
-    view.state = state;
-    view.dispatch = dispatch;
     useEventStream({
       api,
       auth: 'in',
-      selectedId: state.selectedId,
-      dispatch,
+      store,
       recentTasks,
       sweptMembership,
-      confirmedDetail,
       checkVersion: noop,
       markLooked: noop,
       setAuth: noop,
-      setNotice,
+      onGone,
       setFilter: noop,
       FILTER_KEY: 'filter',
       LOOKED_KEY: 'looked',
     });
     return null;
   }
-  render(<Harness />);
-  const select = (id: string | null) => act(() => view.dispatch({ type: 'select', id }));
-  return { view, select, watchEvents, setNotice };
+  render(
+    <Page value={store}>
+      <Harness />
+      <Reader />
+    </Page>,
+  );
+  const select = (id: string | null) => act(() => store.dispatch({ type: 'select', id }));
+  return { view, select, watchEvents, onGone };
 }
 const noop = () => {};
 
@@ -191,9 +201,9 @@ test('a stream that reconnects on the Thread it opened on is moved to the select
   expect(stream.closed).toBe(true);
 });
 
-test('a failed watch reopens the stream on the selected Thread; a missing Thread is dropped with a notice', async () => {
+test('a failed watch reopens the stream on the selected Thread; a missing Thread is dropped and told', async () => {
   let answer: unknown = new ApiError(502, 'bad gateway');
-  const { view, select, setNotice } = setup(async () => {
+  const { view, select, onGone } = setup(async () => {
     throw answer;
   });
   FakeSource.opened[0].emit('snapshot', snapshot(5, 't1', 'stream-a'));
@@ -205,13 +215,13 @@ test('a failed watch reopens the stream on the selected Thread; a missing Thread
 
   answer = new ApiError(404, 'session not found');
   select('t3');
-  await waitFor(() => expect(setNotice).toHaveBeenCalledWith('That thread no longer exists.'));
+  await waitFor(() => expect(onGone).toHaveBeenCalledTimes(1));
   expect(view.state.selectedId).toBeNull();
   expect(FakeSource.opened).toHaveLength(2);
 });
 
-test('a stream opened on a deleted Thread is dropped with a notice and reopens at once on no Thread', async () => {
-  const { view, setNotice } = setup(
+test('a stream opened on a deleted Thread is dropped and told and reopens at once on no Thread', async () => {
+  const { view, onGone } = setup(
     async () => {},
     async () => {
       throw new ApiError(404, 'session not found');
@@ -219,7 +229,7 @@ test('a stream opened on a deleted Thread is dropped with a notice and reopens a
   );
   // A cold open of a deleted Thread's address: the service answers the stream with 404 before any snapshot.
   FakeSource.opened[0].fail();
-  await waitFor(() => expect(setNotice).toHaveBeenCalledWith('That thread no longer exists.'));
+  await waitFor(() => expect(onGone).toHaveBeenCalledTimes(1));
   expect(view.state.selectedId).toBeNull();
   // The Thread list and Home need a snapshot: a new stream opens without a Thread, not after the offline retry.
   await waitFor(() => expect(FakeSource.opened).toHaveLength(2));
@@ -227,6 +237,21 @@ test('a stream opened on a deleted Thread is dropped with a notice and reopens a
   FakeSource.opened[1].emit('snapshot', snapshot(5, null, 'stream-b'));
   expect(view.state.sessions.map((s) => s.id)).toEqual(['t1', 't2', 't3']);
   expect(view.state.connection).toBe('connected');
+});
+
+test('a Thread chosen while the service looks for the one before stays: the late 404 opens the stream on it', async () => {
+  let gone!: (reason: unknown) => void;
+  const { view, select, onGone } = setup(
+    async () => {},
+    () => new Promise((_, reject) => (gone = reject)),
+  );
+  FakeSource.opened[0].fail();
+  select('t2');
+  await act(async () => gone(new ApiError(404, 'session not found')));
+  expect(view.state.selectedId).toBe('t2');
+  expect(onGone).not.toHaveBeenCalled();
+  expect(FakeSource.opened).toHaveLength(2);
+  expect(FakeSource.opened[1].session).toBe('t2');
 });
 
 test("a deleted Thread's draft and review marks leave this browser with it, not at the next snapshot", async () => {

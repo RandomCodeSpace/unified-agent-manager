@@ -66,6 +66,8 @@ type snapshotEvent struct {
 	Settings   Settings     `json:"settings"`
 	Usage      AccountUsage `json:"usage"`
 	ModelCalls ModelCalls   `json:"model_calls"`
+	// Doing is what each Thread at work does now, by its ID (doing.go).
+	Doing map[string]Doing `json:"doing"`
 	// Sessions are written by encodeFrame through summaries' cache, as
 	// "sessions", the payload's first member.
 	Sessions  []SessionSummary `json:"-"`
@@ -361,7 +363,7 @@ func (m *Manager) captureSubscription(sessionID, stream string, toolDeltas, rece
 		}
 		detail = m.streamDetailLocked(s, recentHistory, compact)
 	}
-	snapshot := snapshotEvent{Seq: m.seq, Projects: m.projectsLocked(), Settings: snapshotSettings(m.settings), Usage: m.accountUsageLocked(), ModelCalls: m.modelCallsLocked(), Sessions: m.summariesLocked(), summaries: &m.summaryJSON, SaveError: m.saveError, Unreadable: m.store.Unreadable(), DiskLow: m.diskLow, NextRuns: m.nextRuns, Stream: stream}
+	snapshot := snapshotEvent{Seq: m.seq, Projects: m.projectsLocked(), Settings: snapshotSettings(m.settings), Usage: m.accountUsageLocked(), ModelCalls: m.modelCallsLocked(), Doing: m.doingLocked(), Sessions: m.summariesLocked(), summaries: &m.summaryJSON, SaveError: m.saveError, Unreadable: m.store.Unreadable(), DiskLow: m.diskLow, NextRuns: m.nextRuns, Stream: stream}
 	for i := range snapshot.Sessions {
 		snapshot.Sessions[i] = snapshotSummary(snapshot.Sessions[i])
 	}
@@ -514,6 +516,7 @@ func (m *Manager) leaveSessionLocked(sub *Subscriber) {
 		delete(set, sub)
 		if len(set) == 0 {
 			delete(m.sessionSubs, sub.session)
+			m.dropFilesMarksLocked()
 		}
 	}
 	// The idle close counts from when the last viewer left.

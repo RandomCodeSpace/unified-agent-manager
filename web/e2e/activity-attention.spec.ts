@@ -10,6 +10,7 @@ import {
   openHome,
   send,
   startThread,
+  tally,
   test,
   threadState,
   toggleDetails,
@@ -17,8 +18,12 @@ import {
   turnDetails,
   type Model,
   rowName,
+  request,
+  stepCalled,
+  openStep,
 } from './harness';
 import { script } from './activity-helpers';
+import { settingsPages } from './settings-helpers';
 
 test('questions: the recommended choice arrives staged, Enter sends it, several choices go together, and Decline declines', async ({
   page,
@@ -46,7 +51,7 @@ test('questions: the recommended choice arrives staged, Enter sends it, several 
   ]);
   await startThread(page, project, 'ask the colour');
   const answer = page.getByRole('textbox', { name: 'Your answer' });
-  const blue = page.getByRole('group', { name: 'Which colour?' }).getByRole('radio', { name: 'Blue (Recommended)' });
+  const blue = page.getByRole('radiogroup', { name: 'Which colour?' }).getByRole('radio', { name: 'Blue Recommended' });
   // The recommended option arrives staged (owner, 2026-12-17): Enter in the empty box sends it.
   await expect(blue).toBeChecked();
   await expect(answer).toBeFocused();
@@ -78,7 +83,7 @@ test('questions: the recommended choice arrives staged, Enter sends it, several 
   expect(toolResult(model, 'call_size')).not.toMatch(/Small|Large/);
 });
 
-/** Answers `ask three things` with a form: two choices with a recommendation, then an optional note. */
+/** Answers `ask three things` with one request of three questions: two choices with a recommendation, then an optional note. */
 function askThreeThings(model: Model) {
   const choice = (value: string, title: string) => ({ const: value, title });
   script(model, { userMessage: 'ask three things' }, [
@@ -115,28 +120,24 @@ function askThreeThings(model: Model) {
   ]);
 }
 
-test('a form of several questions: a tab each on the composer, recommended picks, a click moves on, a double click confirms', async ({
+test('a request of several questions shows all of them: recommended picks, and a double click on an option answers', async ({
   page,
   project,
   model,
 }) => {
   askThreeThings(model);
   await startThread(page, project, 'ask three things');
-  const tabs = page.getByRole('tablist', { name: 'Questions' }).getByRole('tab');
-  await expect(tabs).toHaveText(['Approach, answered', 'Target, Recommended picked', 'Notes, not answered']);
-  await expect(page.getByText('1 of 3 answered')).toBeVisible();
-  // A click picks and the next question to answer opens; a double click confirms, opening the one still unopened.
+  await expect(page.getByText('2 of 3 answered')).toBeVisible();
+  await expect(page.getByRole('radio', { name: /^Rebase onto main/ })).toBeChecked();
+  await expect(page.getByRole('radio', { name: /^staging/ })).toBeChecked();
+  // The message field has no part in it.
+  await expect(page.locator('#composer-text')).toBeHidden();
   await page.getByRole('radio', { name: 'Merge main into the branch' }).click();
-  await expect(tabs.nth(1)).toHaveAttribute('aria-selected', 'true');
-  await expect(tabs).toHaveText(['Approach, answered', 'Target, answered', 'Notes, not answered']);
-  // Clicks right after a question opens are ignored: try until the double click lands.
-  await expect(async () => {
-    await page.getByRole('radio', { name: 'production' }).dblclick();
-    await expect(tabs.nth(2)).toHaveAttribute('aria-selected', 'true', { timeout: 500 });
-  }).toPass();
+  await page.getByRole('textbox', { name: /^Notes/ }).fill('Mention the rollout');
+  await expect(page.getByText('3 of 3 answered')).toBeVisible();
+  // A second click on the same option sends nothing by itself.
   expect(toolResult(model, 'call_form')).toBeUndefined();
-  await page.getByRole('textbox', { name: 'Your answer' }).fill('Mention the rollout');
-  await page.getByRole('button', { name: 'Answer', exact: true }).click();
+  await page.getByRole('radio', { name: 'production' }).dblclick();
   await expect(conversation(page).getByText('Form noted.')).toBeVisible();
   const result = toolResult(model, 'call_form') ?? '';
   expect(result).toContain('a_approach=merge');
@@ -144,27 +145,18 @@ test('a form of several questions: a tab each on the composer, recommended picks
   expect(result).toContain('c_notes=Mention the rollout');
 });
 
-test('Enter in a form of several questions opens each question never opened, then sends', async ({
-  page,
-  project,
-  model,
-}) => {
+test('Enter in several questions goes on to the end of them, then sends', async ({ page, project, model }) => {
+  // So low that the last question is out of sight.
+  await page.setViewportSize({ width: 1280, height: 500 });
   askThreeThings(model);
   await startThread(page, project, 'ask three things');
-  const tabs = page.getByRole('tablist', { name: 'Questions' }).getByRole('tab');
-  const answer = page.getByRole('button', { name: 'Answer', exact: true });
-  await expect(tabs).toHaveText(['Approach, answered', 'Target, Recommended picked', 'Notes, not answered']);
-  await expect(page.getByRole('textbox', { name: 'Your answer' })).toBeFocused();
-  // The button names Enter as its key only once Enter sends.
-  await expect(answer).not.toHaveAttribute('aria-keyshortcuts', 'Enter');
-  for (const next of [1, 2]) {
-    await enterOnRequest(page, (timeout) =>
-      expect(tabs.nth(next)).toHaveAttribute('aria-selected', 'true', { timeout }),
-    );
-    expect(toolResult(model, 'call_form')).toBeUndefined();
-  }
-  await expect(answer).toHaveAttribute('aria-keyshortcuts', 'Enter');
-  await enterOnRequest(page, (timeout) => expect(tabs).toHaveCount(0, { timeout }));
+  const first = page.getByRole('radio', { name: /^Rebase onto main/ });
+  await expect(first).toBeFocused();
+  const notes = page.getByRole('textbox', { name: /^Notes/ });
+  await expect(notes).not.toBeInViewport();
+  await enterOnRequest(page, (timeout) => expect(notes).toBeInViewport({ timeout }));
+  expect(toolResult(model, 'call_form')).toBeUndefined();
+  await enterOnRequest(page, (timeout) => expect(notes).toHaveCount(0, { timeout }));
   await expect(conversation(page).getByText('Form noted.')).toBeVisible();
   const result = toolResult(model, 'call_form') ?? '';
   expect(result).toContain('a_approach=rebase');
@@ -188,8 +180,8 @@ test('Needs you: a Thread waiting on permission is flagged in the sidebar while 
   // Another case can leave a Thread that needs you on this service.
   await openHome(page);
   await expect(page.getByRole('status').filter({ hasText: /^Connected$/ })).toBeAttached();
-  const inbox = page.getByRole('button', { name: /^Needs you(, \d+)?$/ });
-  const others = Number(/\d+/.exec((await inbox.getAttribute('aria-label')) ?? '')?.[0] ?? 0);
+  const inbox = tally(page, 'need you');
+  const others = (await inbox.count()) ? Number.parseInt(await inbox.innerText(), 10) : 0;
   await startThread(page, project, 'needs a permission');
   await expect(threadState(page, 'Needs permission')).toBeVisible();
 
@@ -204,21 +196,18 @@ test('Needs you: a Thread waiting on permission is flagged in the sidebar while 
   await expect(rows.filter({ hasText: 'Other thread' })).toHaveAccessibleName(
     rowName({ title: 'Other thread', state: 'Finished' }),
   );
-  await expect(inbox).toHaveAccessibleName(`Needs you, ${others + 1}`);
+  await expect(inbox).toHaveText(others ? `${others + 1} need you` : '1 needs you');
 
   await waiting.click();
-  await conversation(page)
-    .getByRole('group', { name: 'Run shell command' })
-    .getByRole('button', { name: 'Allow once' })
-    .click();
+  await request(page, 'Run a shell command').getByRole('button', { name: 'Allow once' }).click();
   await expect(conversation(page).getByText('Said hi.')).toBeVisible();
   await expect(waiting).toHaveAccessibleName(rowName({ title: 'Waiting thread', state: 'Finished' }));
-  await expect(inbox).toHaveAccessibleName(others ? `Needs you, ${others}` : 'Needs you');
+  if (others) await expect(inbox).toHaveText(new RegExp(`^${others} needs? you$`));
+  else await expect(inbox).toHaveCount(0);
   expect(fs.readFileSync(path.join(workdir, 'hi.txt'), 'utf8')).toBe('hi');
 });
 
-// Product bug: once allowed, the older Thread's row jumps above the newer one until a reload (DESIGN.md "Sidebar": creation order, whatever their state).
-test.fixme('a sidebar row keeps its creation-order place when its Thread starts working again', async ({
+test('a sidebar row keeps its creation-order place when its Thread starts working again', async ({
   page,
   project,
   model,
@@ -289,14 +278,18 @@ test('the same Thread in two pages: both stream, a permission answered in one le
   // The second page shows the reply while it still streams.
   await expect(conversation(other).getByText('shared line 3', { exact: true })).toBeVisible();
   await expect(conversation(other).getByText('shared line 12', { exact: true })).toHaveCount(0);
-  const card = (p: typeof page) => conversation(p).getByRole('group', { name: 'Run shell command' });
+  const card = (p: typeof page) => request(p, 'Run a shell command');
   await expect(card(page)).toBeVisible();
   await card(other).getByRole('button', { name: 'Allow once' }).click();
   await expect(card(page)).toHaveCount(0);
   for (const p of [page, other]) {
     await expect(conversation(p).getByText('Both done.')).toBeVisible();
-    // The short text before the answer is in the details now, once.
+    // Only an ended turn has details to open.
+    await expect(threadState(p, 'Finished')).toBeVisible();
+    // The text before the answer is in the details now, once: a step that opens to all of it.
     await toggleDetails(turnDetails(p));
+    await expect(conversation(p).getByText('shared line 12', { exact: true })).toHaveCount(0);
+    await openStep(stepCalled(p, /^shared line 1$/));
     await expect(conversation(p).getByText('shared line 12', { exact: true })).toHaveCount(1);
   }
   const answers = model
@@ -306,7 +299,7 @@ test('the same Thread in two pages: both stream, a permission answered in one le
 
   const third = await context.newPage();
   await third.goto('/#settings');
-  await expect(third.getByRole('navigation', { name: 'Settings sections' })).toBeVisible();
+  await expect(settingsPages(third)).toBeVisible();
   await third.close();
   await other.close();
 });
@@ -332,6 +325,8 @@ test('a draft typed before a question comes back once it is answered, and a past
   await startThread(page, project, 'ask after a while');
   await expect(threadState(page, 'Working')).toBeVisible();
   await page.getByRole('textbox', { name: 'Message' }).fill('my kept draft');
+  // The question leaves the field to the draft until the owner goes to it.
+  await page.getByRole('button', { name: 'Answer it' }).click();
   const answer = page.getByRole('textbox', { name: 'Your answer' });
   await expect(answer).toBeVisible();
   await expect(answer).toHaveValue('');
@@ -344,7 +339,7 @@ test('a draft typed before a question comes back once it is answered, and a past
   });
   await expect(page.getByText('Answer the question first.')).toBeVisible();
 
-  await page.getByRole('radio', { name: '8080 (Recommended)' }).click();
+  await page.getByRole('radio', { name: '8080 Recommended' }).click();
   await page.getByRole('button', { name: 'Answer', exact: true }).click();
   await expect(conversation(page).getByText('Port noted.')).toBeVisible();
   await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue('my kept draft');

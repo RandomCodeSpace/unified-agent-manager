@@ -1,11 +1,12 @@
+import { Tag, type Tone } from '@nodaic/ui';
 import type { LucideIcon } from 'lucide-react';
 import type { ComponentProps, ReactNode } from 'react';
 import { cn } from '../../lib/cn';
 
 /**
- * DESIGN.md blocks: a 20px capsule of joined neutral cells, each a glyph and a number (or a short word).
- * A cell is a fact, so its fill is neutral and its tone is on the glyph; a broken or act-now cell (warning, error,
- * attention) also sets its word in the tone, and a cell with no glyph carries the tone on its word.
+ * DESIGN.md blocks: a few tags in a row, each a glyph and a number (or a short word).
+ * A tag is a fact, so it is neutral and its tone is on the glyph; a broken or act-now one (warning, error, attention)
+ * is a tag of that tone, and so is one with no glyph.
  * The status strip's todo and subagent counts, the footer's phase and time split and a turn's
  * outcome (Todo, GitLab state, a step's result) all speak this one language, so a count reads
  * the same wherever it appears. The glyph keeps a cell readable without its colour.
@@ -32,28 +33,29 @@ const TONES: Record<BlockTone, string> = {
 /** The tones whose word stays `ink` beside a toned glyph: what is done and what is in motion. */
 const QUIET: ReadonlySet<BlockTone> = new Set<BlockTone>(['success', 'accent']);
 
+const TAG: Record<BlockTone, Tone> = {
+  success: 'success',
+  accent: 'info',
+  warning: 'warning',
+  error: 'danger',
+  attention: 'attention',
+  none: 'neutral',
+};
+
 export function Blocks({ items, className, ...props }: { items: Block[] } & ComponentProps<'span'>) {
   if (!items.length) return null;
   return (
-    <span
-      className={cn('inline-flex h-5 shrink-0 gap-px overflow-hidden rounded-full align-middle', className)}
-      {...props}
-    >
-      {items.map(({ key, tone, Icon, label, title }) => (
-        <span
-          key={key}
-          title={title}
-          data-tone={tone}
-          className={cn(
-            'inline-flex items-center gap-1 bg-tint-hover px-1.5 text-caption font-medium whitespace-nowrap tabular-nums',
-            Icon && QUIET.has(tone) ? 'text-ink' : TONES[tone],
-          )}
-        >
-          {Icon && <Icon aria-hidden className={cn('size-3 shrink-0', TONES[tone])} strokeWidth={2.5} />}
-          <span aria-hidden>{label}</span>
-          <span className="sr-only">{title}</span>
-        </span>
-      ))}
+    <span className={cn('inline-flex shrink-0 gap-0.5 align-middle', className)} {...props}>
+      {items.map(({ key, tone, Icon, label, title }) => {
+        const quiet = !!Icon && QUIET.has(tone);
+        return (
+          <Tag key={key} title={title} tone={quiet ? 'neutral' : TAG[tone]} className="tabular-nums">
+            {Icon && <Icon aria-hidden className={cn('size-3 shrink-0', quiet && TONES[tone])} strokeWidth={2.5} />}
+            <span aria-hidden>{label}</span>
+            <span className="sr-only">{title}</span>
+          </Tag>
+        );
+      })}
     </span>
   );
 }

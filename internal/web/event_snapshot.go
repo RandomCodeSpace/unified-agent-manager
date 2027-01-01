@@ -75,6 +75,9 @@ func snapshotSummary(summary SessionSummary) SessionSummary {
 	summary.Handoff = snapshotValue(summary.Handoff)
 	summary.Sandbox = snapshotValue(summary.Sandbox)
 	summary.Ask = snapshotValue(summary.Ask)
+	if summary.Ask != nil {
+		summary.Ask.Options, summary.Ask.Choices = slices.Clone(summary.Ask.Options), slices.Clone(summary.Ask.Choices)
+	}
 	summary.Diff = snapshotValue(summary.Diff)
 	summary.Retry = snapshotValue(summary.Retry)
 	summary.GitPending = snapshotValue(summary.GitPending)
@@ -98,7 +101,7 @@ func sameSummary(a, b *SessionSummary) bool {
 		!samePtr(a.Context, b.Context) || !samePtrFunc(a.Usage, b.Usage, func(x, y *agentapi.Usage) bool { return sameFloat(x.AIUnits, y.AIUnits) && *x == *y }) ||
 		!samePtrFunc(a.ModelsUsed, b.ModelsUsed, func(x, y *[]agentapi.ModelUsage) bool { return sameModels(*x, *y) }) ||
 		!samePtrFunc(a.Budget, b.Budget, sameBudget) || !samePtr(a.Handoff, b.Handoff) || !samePtr(a.Sandbox, b.Sandbox) ||
-		!samePtr(a.Ask, b.Ask) || !samePtr(a.Diff, b.Diff) || !samePtr(a.Retry, b.Retry) || !samePtr(a.GitPending, b.GitPending) || !samePtrFunc(a.Execution, b.Execution, sameExecution) ||
+		!samePtrFunc(a.Ask, b.Ask, (*Ask).same) || !samePtr(a.Diff, b.Diff) || !samePtr(a.Retry, b.Retry) || !samePtr(a.GitPending, b.GitPending) || !samePtrFunc(a.Execution, b.Execution, sameExecution) ||
 		!samePtrFunc(a.Capabilities.DecisionModels, b.Capabilities.DecisionModels, func(x, y *[]agentapi.DecisionModelChoice) bool { return sameSlice(*x, *y) }) {
 		return false
 	}

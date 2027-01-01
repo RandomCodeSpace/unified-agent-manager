@@ -45,17 +45,10 @@ func (m *Manager) checkSwitch(ctx context.Context, repo *gitRepo, existing bool)
 }
 
 // folderUncommitted counts the tracked files changed in repo's working tree or
-// index (trackedChanges); untracked files do not count.
-func folderUncommitted(ctx context.Context, repo *gitRepo) (int, error) {
-	out, code, stderr, err := runGit(ctx, repo.git, repo.top, maxPendingStatus, "status", "--porcelain=v2", "-z", "--untracked-files=no")
-	if err != nil {
-		return 0, err
-	}
-	if code != 0 {
-		return 0, newError(http.StatusBadGateway, "git status failed: %s", gitMessage(stderr))
-	}
-	n, _ := trackedChanges(out, 0)
-	return n, nil
+// index; untracked files do not count.
+func folderUncommitted(ctx context.Context, repo *gitRepo) (n int, err error) {
+	err = repo.eachStatus(ctx, func(statusEntry) { n++ }, "no")
+	return n, err
 }
 
 // switchBranch lets git check for files it would overwrite as it switches.

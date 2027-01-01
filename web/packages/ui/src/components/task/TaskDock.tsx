@@ -1,15 +1,17 @@
-// The foot of the thread, over the end of the conversation: the counts of the work, the way to the next thread that
-// waits, schedules, why a jump did not land, a request that is out of view, and the composer (`children`).
+// The foot of the thread, below the conversation: the counts of the work while no turn runs, the way to the next thread that
+// waits, why a jump did not land, the requests while a subagent is on screen, and the composer (`children`).
 
-import { X } from 'lucide-react';
 import type { ReactNode, RefObject } from 'react';
 import type { Interaction, SessionDetail, Subagent } from '../../api';
+import type { Fault } from '../../lib/undrawn';
 import { awaitsUser } from '../../lib/transcript';
+import { NoticeLine, PageNotices } from '../app/PageNotices';
 import { NextThread } from '../NextThread';
-import { Schedules } from '../Schedules';
 import { CountLine, type Line, type WorkCounts, type WorkSection } from '../StatusLine';
+import { UndrawnConversation } from '../Undrawn';
 import { WaitingLine } from '../WaitingLine';
-import { Button } from '../ui/button';
+import { useDocked, type LiveDock } from '../transcript/liveLine';
+import { FieldBoundary } from './FieldBoundary';
 import type { TaskHistory } from './useTaskHistory';
 
 const NO_WAITING: Interaction[] = [];
@@ -24,10 +26,11 @@ export function TaskDock({
   onOpenSection,
   history,
   scroller,
-  carded,
   replied,
   onWork,
   onThread,
+  liveDock,
+  fault,
   children,
 }: Readonly<{
   session: SessionDetail;
@@ -40,65 +43,58 @@ export function TaskDock({
   onOpenSection: (section: WorkSection) => void;
   history: TaskHistory;
   scroller: RefObject<HTMLElement | null>;
-  /** Whether a request is a card in the conversation. */
-  carded: (i: Interaction) => boolean;
   /** The owner answered here and did not work on since. */
   replied: boolean;
   onWork: () => void;
   onThread: () => void;
+  /** The live line, which the message field shows: while it is there, it has the counts too. */
+  liveDock: LiveDock;
+  /** Why the conversation shows only its plain text. */
+  fault: Fault | null;
   children: ReactNode;
 }>) {
+  const live = !!useDocked(liveDock).now;
+  const asks = !viewed && session.interactions.some(awaitsUser);
   return (
-    // The floating control plane: the dock overlaps the transcript's foot by 40px and fades it out beneath the composer.
     // A press here leaves the side panels open: the next message or command about them is typed here.
-    <div onInput={onWork} className="transcript-dock -mt-10 w-full shrink-0 px-3 pt-10 pb-3 sm:px-4 md:px-6">
-      {/* The count line sits just above the composer, in the overlap, so it moves neither; "Jump to bottom" is an arrow at its end. */}
-      <div className="pointer-events-none absolute inset-x-0 top-0 flex h-8 items-center gap-2 px-3 sm:px-4 md:px-6 pointer-coarse:-top-1 pointer-coarse:h-11 *:pointer-events-auto max-sm:has-data-next-thread:[&_[data-counts]]:hidden max-sm:has-data-status:[&_[data-next-thread]]:max-w-1/2">
+    <div onInput={onWork} className="[@container_(height<20rem)]:-mb-2">
+      {/* Without a line of counts, the way to the next thread stands over the foot of the conversation, which does not move. */}
+      <div className="relative flex min-h-3 items-center gap-2 [@container_(height<20rem)]:min-h-0 not-has-data-count-line:[&>[data-next-thread]]:absolute max-sm:flex-wrap max-sm:has-data-next-thread:[&_[data-counts]]:hidden max-sm:has-data-status:[&_[data-next-thread]]:max-w-1/2">
         <CountLine
           line={line}
           session={session}
           counts={counts}
-          showCounts={showCounts}
+          showCounts={showCounts && !live}
           hidden={countsHidden}
-          error={history.locateError}
-          jump={history.jump && !viewed}
-          onJump={history.jumpToBottom}
           onOpen={onOpenSection}
         />
-        {replied && !viewed && !session.interactions.some(awaitsUser) && (
-          <NextThread after={session.id} scroller={scroller} onWork={onWork} />
-        )}
-        <Schedules snapshot={session.schedules} open={session.open} />
+        {replied && !viewed && !asks && <NextThread after={session.id} scroller={scroller} onWork={onWork} />}
       </div>
       {history.locateError && (
-        <div
-          ref={history.locateNote}
-          tabIndex={-1}
-          role="alert"
-          className="mb-2 flex items-start gap-2 rounded-md bg-raised py-1.5 pr-1.5 pl-3 text-caption text-warning shadow-raised outline-hidden"
-        >
-          <span className="min-w-0 flex-1 py-0.5">{history.locateError}</span>
-          <Button size="icon-sm" aria-label="Dismiss" className="text-muted" onClick={() => history.setLocateError('')}>
-            <X />
-          </Button>
+        <div className="pb-1.5">
+          <NoticeLine
+            at={history.locateNote}
+            line={{
+              tone: 'warning',
+              role: 'alert',
+              text: history.locateError,
+              onClose: () => history.setLocateError(''),
+            }}
+          />
         </div>
       )}
-      {/* A request out of view (a subagent fills the pane, or the conversation is scrolled away) still shows here; Show brings it back. */}
+      {/* While a subagent fills the pane, the message field does not have the requests; Show goes back to them. */}
       <WaitingLine
-        waiting={
-          viewed
-            ? session.interactions.filter(awaitsUser)
-            : history.jump
-              ? session.interactions.filter(carded)
-              : NO_WAITING
-        }
+        waiting={viewed ? session.interactions.filter(awaitsUser) : NO_WAITING}
         subagents={session.subagents}
         onShow={() => {
           if (viewed) onThread();
           history.scrollToBottom();
         }}
       />
-      {children}
+      {fault && <UndrawnConversation fault={fault} />}
+      <PageNotices asks={asks} />
+      <FieldBoundary session={session}>{children}</FieldBoundary>
     </div>
   );
 }

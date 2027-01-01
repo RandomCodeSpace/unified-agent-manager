@@ -1,45 +1,36 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { waitFor, within } from '@testing-library/react';
 import { expect, onTestFinished, test, vi } from 'vitest';
-import * as data from '../../src/mock/data';
-import { renderApp } from './render';
+import { checked } from './render';
+import { explains, lastPatch, openSettings, savedSettings, setting } from './settings-page';
 
-test('Allow all has one launch preference and no separate switch for routine choices', async () => {
-  const name = 'Start threads without confirmation in Allow all';
+test('Allow all has one launch preference, with the other risks, and no separate switch for routine choices', async () => {
   const opened = async () => {
-    const view = renderApp('#settings');
-    await view.user.click(await screen.findByRole('button', { name: 'Conversation', exact: true }));
-    const card = within(await screen.findByRole('region', { name: 'High risk' }));
-    expect(card.queryByRole('switch', { name: /takes recommended choices/ })).toBeNull();
-    return { ...view, toggle: card.getByRole('switch', { name }) };
+    const view = await openSettings('Features');
+    const risks = within(view.page.getByRole('group', { name: 'High risk' }));
+    expect(risks.getAllByRole('switch')).toHaveLength(5);
+    expect(risks.queryByRole('switch', { name: /takes recommended choices/ })).toBeNull();
+    return { ...view, risks, toggle: risks.getByRole('switch', { name: 'Start threads without confirmation' }) };
   };
-
   const { user, toggle, unmount } = await opened();
-  expect(toggle.getAttribute('aria-checked')).toBe('true');
+  expect(checked(toggle)).toBe('true');
   expect(document.getElementById(toggle.getAttribute('aria-describedby')!)?.textContent).toMatch(
-    /starts the threads you ask for.*without asking you first, up to five active ones.*A thread with a budget always asks.*On by default/,
+    /starts the threads that it finds necessary, up to five at a time/,
   );
+  // The complete rule is one press away.
+  expect(await explains(user, 'allow-all-launch')).toMatch(/A thread with a budget always asks.*On by default/);
+  // On, it has the ground of a warning; off, it has not.
+  expect(setting('allow-all-launch').hasAttribute('data-risk')).toBe(true);
 
   const fetch = vi.spyOn(window, 'fetch');
   onTestFinished(() => fetch.mockRestore());
   await user.click(toggle);
-  await waitFor(() =>
-    expect(
-      fetch.mock.calls.some(
-        ([url, init]) =>
-          url === '/api/settings' &&
-          init?.method === 'PATCH' &&
-          init.body === JSON.stringify({ allow_all_launch: false }),
-      ),
-    ).toBe(true),
-  );
-  await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('false'));
+  await waitFor(() => expect(lastPatch(fetch)).toBe('{"allow_all_launch":false}'));
+  await waitFor(() => expect(checked(toggle)).toBe('false'));
+  expect(setting('allow-all-launch').hasAttribute('data-risk')).toBe(false);
   fetch.mockRestore();
   unmount();
 
   // A reload uses the saved choice.
-  const state = data.seed();
-  state.settings.allow_all_launch = false;
-  const seed = vi.spyOn(data, 'seed').mockReturnValue(state);
-  onTestFinished(() => seed.mockRestore());
-  expect((await opened()).toggle.getAttribute('aria-checked')).toBe('false');
+  savedSettings({ allow_all_launch: false });
+  expect(checked((await opened()).toggle)).toBe('false');
 });

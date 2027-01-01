@@ -14,10 +14,10 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 )
 
-// taskToolsLocked is the Manager's hostTools: owner approvals, launch, add project and, while
-// the owner's setting is on, uam_run_with_secret (secret_run.go) unless
+// taskToolsLocked is the Manager's hostTools: owner approvals, launch, add project and
+// uam_run_with_secret (secret_run.go) unless
 // spawned (that tool or a routine's run created the Task), uam_chart
-// (charts), uam_browser while one of its settings is on (browser), uam_powershell while its setting is on (computer), uam_publish (artifacts.go) and the uam read tool.
+// (charts), uam_browser (browser), uam_powershell while its setting is on (computer), uam_publish (artifacts.go) and the uam read tool.
 // The owner's own browser and computer are there only when own allows them too;
 // their calls look again, as that can change. CallTool dispatches by tool name.
 // The caller holds mu.
@@ -27,18 +27,13 @@ func (m *Manager) taskToolsLocked(taskID string, starts, automated bool, own own
 		tools = append(tools, createTaskTool)
 	}
 	if !automated {
-		tools = append(tools, addProjectTool, approvalTool)
-		if m.settings.SecretInput {
-			tools = append(tools, secretTool)
-		}
+		tools = append(tools, addProjectTool, approvalTool, secretTool)
 	}
 	if m.settings.ThreadMessages {
 		tools = append(tools, sendTool)
 	}
-	browsers := browser.Offer{Owner: m.settings.MyBrowser && own.browser, Server: m.settings.ServerBrowser}
-	if browsers.Owner || browsers.Server {
-		tools = append(tools, browsers.Tool())
-	}
+	browsers := browser.Offer{Owner: m.settings.MyBrowser && own.browser}
+	tools = append(tools, browsers.Tool())
 	if m.settings.MyComputer && own.computer {
 		tools = append(tools, computer.Tool)
 	}

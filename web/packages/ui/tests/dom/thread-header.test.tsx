@@ -2,8 +2,8 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import * as data from '../../src/mock/data';
-import { PHONE } from '../../src/components/ui/dialog';
-import { composer, openMenu, openTask, sidebar } from './render';
+import { PHONE } from '../../src/lib/phone';
+import { composer, liveLines, openMenu, openTask, sidebar, taskRow } from './render';
 import { STATE_LABELS } from '../../src/components/common';
 
 afterEach(() => vi.restoreAllMocks());
@@ -13,7 +13,6 @@ const bar = () => screen.getByRole('group', { name: /^State: / });
 // The label's rung says how much the state asks of the owner (StateLabel): `now` is the one filled tag, `live` and `bad`
 // colour the glyph and the word, `done` the glyph alone, `off` nothing.
 test.each([
-  ['t8', 'Working', 'live'],
   ['t5', 'Interrupted', 'bad'],
   ['t4', 'Error', 'bad'],
   ['t-chart', 'Finished', 'done'],
@@ -23,11 +22,18 @@ test.each([
   expect(within(bar()).getByText(word).dataset.rung).toBe(rung);
 });
 
+test('a Thread at work has its state in the name of the bar alone: the live line over the message field shows it', async () => {
+  await openTask('t8');
+  expect(bar().getAttribute('aria-label')).toBe('State: Working');
+  expect(within(bar()).queryByText('Working')).toBeNull();
+  expect(liveLines()).toHaveLength(1);
+});
+
 test('a finished turn says Finished once, muted, and the menu has names alone', async () => {
   const { user } = await openTask('t-chart');
   const finished = within(bar()).getByText('Finished');
   expect(finished.title).toBe('Turn finished');
-  expect(finished.className).toContain('text-muted');
+  expect(finished.dataset.tone).toBe('neutral');
   // The sidebar row and the composer already say a reply is welcome.
   expect(bar().textContent).not.toContain('You can reply');
   const menu = await openMenu(user, 'Thread actions');
@@ -45,13 +51,15 @@ test('a Thread held at its budget says Budget reached in the header, its sidebar
   expect(within(bar()).getByText('Budget reached')).toBeTruthy();
   expect(within(bar()).queryByText('Finished')).toBeNull();
   expect(bar().textContent).not.toContain('You can reply');
-  const row = (await sidebar()).getAllByRole('button', { name: /Chart this month's commits/ })[0];
-  // Shown on the row, not only read out: the glyph alone cannot say the Thread is held.
-  expect(within(row).getByText('Budget reached').classList.contains('sr-only')).toBe(false);
+  // Its row says it in quiet words after its Project: it asks for nothing.
+  await sidebar();
+  expect(taskRow('t-chart')!.querySelector('.nd-items-detail')!.textContent).toBe(
+    'unified-agent-manager, budget reached',
+  );
   await waitFor(() => expect(document.title).toContain("Chart this month's commits · Budget reached"));
 });
 
-test('a finished Thread whose queue waits for Resume says Queue paused on its sidebar row, before Budget reached, with no time', async () => {
+test('a finished Thread whose queue waits for Resume says queue paused on its sidebar row, before Budget reached', async () => {
   const state = data.seed();
   const task = state.tasks.find((t) => t.id === 't-chart')!;
   task.budget = { credits: 0.3, spent: 0.39, reached: true };
@@ -60,13 +68,10 @@ test('a finished Thread whose queue waits for Resume says Queue paused on its si
   task.queue_paused = true;
   vi.spyOn(data, 'seed').mockReturnValue(state);
   await openTask('t-chart');
-  const row = (await sidebar()).getAllByRole('button', { name: /Chart this month's commits/ })[0];
-  const slot = row.querySelector('[data-slot]')!;
-  const label = within(slot as HTMLElement).getByText('Queue paused');
-  expect(label.classList.contains('sr-only')).toBe(false);
-  expect(label.className).toContain('text-warning');
-  expect(within(row).queryByText('Budget reached')).toBeNull();
-  expect(slot.querySelector('time')).toBeNull();
+  await sidebar();
+  expect(taskRow('t-chart')!.querySelector('.nd-items-detail')!.textContent).toBe(
+    'unified-agent-manager, queue paused',
+  );
 });
 
 // A request waiting on you keeps its pill beside the title: a permission card scrolls out of view with the conversation.
@@ -85,7 +90,7 @@ test('a turn the owner ended with a Deny says Stopped by you, muted, in the head
   vi.spyOn(data, 'seed').mockReturnValue(state);
   const { user } = await openTask('t-chart');
   const word = within(bar()).getByText('Stopped by you');
-  expect(word.className).toContain('text-muted');
+  expect(word.dataset.tone).toBe('neutral');
   expect(word.title).toBe('You denied git status --short');
   expect(within(bar()).queryByText('Finished')).toBeNull();
   const row = (await sidebar()).getAllByRole('button', { name: /Chart this month's commits/ })[0];

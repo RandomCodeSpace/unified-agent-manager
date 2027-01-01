@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useApi } from '../../../ApiContext';
 import { describeError, isStatus, type BackupPreview } from '../../../api';
 import { initialRemap, remapBody } from '../../../lib/backups';
-import { useConfirm } from '../../ui/dialog';
+import { useKept } from '../save';
 
 /**
  * What the preview holds: the backup as the server reads it, the folder chosen for each Project, the passphrase that
@@ -12,7 +12,9 @@ export function useImportPreview(id: string, onRestore: (run: () => Promise<unkn
   const api = useApi();
   const [preview, setPreview] = useState<BackupPreview | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [remap, setRemap] = useState<Record<string, string>>({});
+  /** Null until the preview names the projects. */
+  const [folders, setRemap] = useKept<Record<string, string> | null>(`backup folders ${id}`, null);
+  const remap = folders ?? {};
   // The field; the passphrase that unlocked the keys moves out of it into `unlocked`, sent with the restore.
   const [passphrase, setPassphrase] = useState('');
   const unlocked = useRef('');
@@ -22,7 +24,7 @@ export function useImportPreview(id: string, onRestore: (run: () => Promise<unkn
   const [busy, setBusy] = useState(false);
   const inFlight = useRef(false);
   const [error, setError] = useState<string | null>(null);
-  const replace = useConfirm<true>();
+  const [asked, setAsked] = useState(false);
   const title = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
@@ -32,14 +34,14 @@ export function useImportPreview(id: string, onRestore: (run: () => Promise<unkn
       (p) => {
         if (!alive) return;
         setPreview(p);
-        setRemap(initialRemap(p.projects));
+        setRemap((was) => was ?? initialRemap(p.projects));
       },
       (e: unknown) => alive && setLoadError(describeError(e)),
     );
     return () => {
       alive = false;
     };
-  }, [api, id]);
+  }, [api, id, setRemap]);
 
   async function unlock() {
     const typed = passphrase;
@@ -59,6 +61,7 @@ export function useImportPreview(id: string, onRestore: (run: () => Promise<unkn
 
   async function restore(p: BackupPreview) {
     if (inFlight.current) return;
+    setAsked(false);
     inFlight.current = true;
     setBusy(true);
     setError(null);
@@ -72,7 +75,6 @@ export function useImportPreview(id: string, onRestore: (run: () => Promise<unkn
         }),
       );
     } catch (e) {
-      replace.close();
       if (isStatus(e, 422) && typeof e.body.tries_left === 'number') {
         const tries = e.body.tries_left;
         setPreview((prev) => prev && { ...prev, secrets: 'wrong_passphrase', tries_left: tries });
@@ -102,9 +104,9 @@ export function useImportPreview(id: string, onRestore: (run: () => Promise<unkn
     unlockError,
     unlock,
     busy,
-    inFlight,
     error,
-    replace,
+    asked,
+    setAsked,
     restore,
     /** The heading, which takes the focus as the preview opens. */
     title,

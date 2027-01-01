@@ -1,9 +1,10 @@
-import { act, screen, waitFor, within } from '@testing-library/react';
+// The list of the pages of Settings: its order, what it says at a page, and the list of a phone.
+import { screen, waitFor, within } from '@testing-library/react';
 import { expect, onTestFinished, test, vi } from 'vitest';
+import { SETTINGS_PAGES } from '../../src/components/SettingsNav';
 import { MOTION_KEY, MOTION_NOTICED_KEY } from '../../src/lib/motion';
-import { renderApp } from './render';
-
-const rail = () => within(screen.getByRole('navigation', { name: 'Settings sections' }));
+import { renderApp, sidebar } from './render';
+import { closeSettings, openPage, openSettings, pageList, pageRow, toPage } from './settings-page';
 
 /** The text a control's aria-describedby points at. */
 const description = (el: HTMLElement) =>
@@ -13,170 +14,127 @@ const description = (el: HTMLElement) =>
     .map((id) => document.getElementById(id)?.textContent)
     .join(' ');
 
-/** A browser whose OS asks for reduced motion, until the returned spy is restored. */
-function reducedMotion() {
+/** A browser that answers `query` with `matches`, until the test ends. */
+function media(query: string, matches: boolean) {
   const original = window.matchMedia.bind(window);
-  return vi
+  const spy = vi
     .spyOn(window, 'matchMedia')
-    .mockImplementation((query) =>
-      query === '(prefers-reduced-motion: reduce)'
-        ? ({ matches: true, addEventListener() {}, removeEventListener() {} } as unknown as MediaQueryList)
-        : original(query),
+    .mockImplementation((asked) =>
+      asked === query
+        ? ({ matches, addEventListener() {}, removeEventListener() {} } as unknown as MediaQueryList)
+        : original(asked),
     );
+  onTestFinished(() => spy.mockRestore());
 }
+const reducedMotion = () => media('(prefers-reduced-motion: reduce)', true);
+const phone = () => media('(min-width: 821px)', false);
+/** The pages that the search finds, by their names. */
+const foundPages = async () =>
+  (await pageList())
+    .queryAllByRole('option', { name: /, page$/ })
+    .map((option) => option.getAttribute('aria-label') ?? option.textContent);
 
-test('every rail group is named by its label, a label with spaces too', async () => {
-  renderApp('#settings');
-  await screen.findByRole('heading', { level: 1, name: 'Settings' });
-  const names = [
-    ...screen.getByRole('navigation', { name: 'Settings sections' }).querySelectorAll('[role="group"]'),
-  ].map((g) => {
-    // `aria-labelledby` is a list of ids: each one must exist.
-    const parts = (g.getAttribute('aria-labelledby') ?? '')
-      .split(/\s+/)
-      .map((id) => document.getElementById(id)?.textContent);
-    return parts.includes(undefined) ? undefined : parts.join(' ');
-  });
-  expect(names).toEqual(expect.arrayContaining([expect.stringMatching(/^Models & AI/), 'This browser']));
-  expect(names.every(Boolean)).toBe(true);
+test('all 16 pages stand in one order, each with an address, and none goes away while its feature is off', async () => {
+  await openSettings();
+  const links = (await pageList()).getAllByRole('link');
+  expect(links.map((link) => link.getAttribute('href'))).toEqual(SETTINGS_PAGES.map((page) => `#settings/${page.id}`));
+  expect(links).toHaveLength(16);
+  expect((await pageRow('Features')).getAttribute('aria-current')).toBe('page');
+  expect((await pageRow('Backups')).textContent).toContain('Off');
 });
 
-test('Output styles is a page of its own under Threads, and Find a setting finds it', async () => {
-  const { user } = renderApp('#settings');
-  await screen.findByRole('heading', { level: 1, name: 'Settings' });
-  const group = rail().getByRole('group', { name: 'Threads' });
-  await user.click(within(group).getByRole('button', { name: 'Output styles' }));
-  expect(await screen.findByRole('region', { name: 'Output styles' })).toBeTruthy();
-  // Commits & pull requests does not hold the styles card.
-  await user.click(rail().getByRole('button', { name: 'Commits & pull requests', exact: true }));
-  await screen.findByRole('region', { name: 'Commits & pull requests' });
-  expect(screen.queryByRole('region', { name: 'Output styles' })).toBeNull();
-  for (const words of ['output style', 'tone', 'simplified technical english']) {
-    await user.clear(rail().getByRole('searchbox', { name: 'Find a setting' }));
-    await user.type(rail().getByRole('searchbox', { name: 'Find a setting' }), words);
-    expect(rail().getByRole('button', { name: 'Output styles' })).toBeTruthy();
-    expect(rail().queryByRole('button', { name: 'Commits & pull requests', exact: true })).toBeNull();
+test('an address from before leads to the page that has its content now', async () => {
+  for (const [former, name] of [
+    ['output-styles', 'New threads'],
+    ['providers', 'Models'],
+    ['copilot', 'Accounts'],
+    ['my-computer', 'Browser and computer'],
+    ['uam', 'Health'],
+    ['no-such-page', 'Features'],
+  ]) {
+    const { unmount } = renderApp(`#settings/${former}`);
+    await openPage(name);
+    await waitFor(() => expect(location.hash).toBe(`#settings/${SETTINGS_PAGES.find((p) => p.label === name)!.id}`));
+    unmount();
   }
 });
 
-test('the two pages about alerts say where an alert goes, and the words of their old names still find them', async () => {
-  const { user } = renderApp('#settings');
-  await screen.findByRole('heading', { level: 1, name: 'Settings' });
-  const find = rail().getByRole('searchbox', { name: 'Find a setting' });
-  const pages = () =>
-    [...document.querySelectorAll<HTMLElement>('[data-settings-page]')].map((page) => page.dataset.settingsPage);
-  expect(rail().getByRole('button', { name: 'Alerts to a web address' })).toBeTruthy();
-  await user.type(find, 'alerts');
-  await waitFor(() => expect(pages()).toEqual(expect.arrayContaining(['alerts', 'browser'])));
-  await user.clear(find);
-  await user.type(find, 'Appearance & alerts');
-  await waitFor(() => expect(pages()).toEqual(['browser']));
+test('the search finds a page by the words of its content and by its old names', async () => {
+  const { user } = await openSettings();
+  const find = (await pageList()).getByRole('searchbox', { name: 'Find a setting' });
+  for (const [words, name] of [
+    ['output style', 'New threads'],
+    ['simplified technical english', 'New threads'],
+    ['custom provider', 'Models'],
+    ['webhook', 'Alerts'],
+    ['restart uam', 'Health'],
+  ]) {
+    await user.clear(find);
+    await user.type(find, words);
+    await waitFor(async () => expect(await foundPages(), words).toContain(`${name}, page`));
+  }
 });
 
-test('with the OS asking for reduced motion, Settings → Motion carries a dot until it is viewed, once', async () => {
-  const media = reducedMotion();
+test('the list is one tab stop, on the open page; the arrow keys, Home and End move in it and open nothing', async () => {
+  const { user } = await openSettings('Conversation');
+  const rows = (await pageList()).getAllByRole('link');
+  const stops = () => rows.filter((row) => row.tabIndex === 0).map((row) => row.textContent.trim());
+  await waitFor(() => expect(stops()).toEqual(['Conversation']));
+  (await pageRow('Conversation')).focus();
+  await user.keyboard('{ArrowDown}');
+  expect(document.activeElement).toBe(await pageRow('Projects and worktrees'));
+  await user.keyboard('{ArrowUp}{ArrowUp}');
+  expect(document.activeElement).toBe(await pageRow('New threads'));
+  await user.keyboard('{End}');
+  expect(document.activeElement).toBe(await pageRow('Appearance'));
+  await user.keyboard('{Home}');
+  expect(document.activeElement).toBe(await pageRow('Features'));
+  expect((await pageRow('Conversation')).getAttribute('aria-current')).toBe('page');
+});
+
+test('while the system asks for reduced motion, Appearance says it until it was on screen, once', async () => {
+  reducedMotion();
   localStorage.setItem(MOTION_KEY, 'on');
-  try {
-    const { user } = renderApp();
-    const gear = await screen.findByRole('button', { name: 'Settings' });
-    expect(description(gear)).toContain('Your system asks for reduced motion');
-    await user.click(gear);
-    await screen.findByRole('heading', { level: 1, name: 'Settings' });
-    const page = rail().getByRole('button', { name: 'Appearance & notifications' });
-    expect(description(page)).toBe('Your system asks for reduced motion; Motion can match it');
-    await user.click(page);
-    await waitFor(() => expect(page.getAttribute('aria-describedby')).toBeNull());
-    expect(localStorage.getItem(MOTION_NOTICED_KEY)).toBe('1');
-    // Motion stays Always on: the dot points at the choice, it does not make it.
-    expect(localStorage.getItem(MOTION_KEY)).toBe('on');
-    await user.click(screen.getByRole('button', { name: 'Close settings' }));
-    await waitFor(() =>
-      expect(description(screen.getByRole('button', { name: 'Settings' }))).not.toContain('reduced motion'),
-    );
-  } finally {
-    media.mockRestore();
-  }
+  const { user } = renderApp();
+  const gear = (await sidebar()).getByRole('button', { name: 'Settings' });
+  expect(description(gear)).toContain('Your system asks for reduced motion');
+  await user.click(gear);
+  const row = await pageRow('Appearance');
+  expect(within(row).getByTitle('Your system asks for reduced motion; Motion can match it').textContent).toBe('Motion');
+  await toPage(user, 'Appearance');
+  await waitFor(() => expect(row.textContent.trim()).toBe('Appearance'));
+  expect(localStorage.getItem(MOTION_NOTICED_KEY)).toBe('1');
+  // Motion stays on: the word points at the choice, it does not make it.
+  expect(localStorage.getItem(MOTION_KEY)).toBe('on');
+  await closeSettings(user);
+  await waitFor(() =>
+    expect(description(screen.getByRole('button', { name: 'Settings' }))).not.toContain('reduced motion'),
+  );
 });
 
-test('no Motion dot without the OS request', async () => {
-  renderApp('#settings');
-  await screen.findByRole('heading', { level: 1, name: 'Settings' });
-  expect(
-    rail().getByRole('button', { name: 'Appearance & notifications' }).getAttribute('aria-describedby'),
-  ).toBeNull();
-});
-
-test('no Motion dot with Match system already chosen', async () => {
+test('no word about motion without the request of the system, or with Match system chosen', async () => {
+  const first = await openSettings();
+  expect((await pageRow('Appearance')).textContent.trim()).toBe('Appearance');
+  first.unmount();
   localStorage.setItem(MOTION_KEY, 'system');
-  const media = reducedMotion();
-  try {
-    renderApp('#settings');
-    await screen.findByRole('heading', { level: 1, name: 'Settings' });
-    expect(
-      rail().getByRole('button', { name: 'Appearance & notifications' }).getAttribute('aria-describedby'),
-    ).toBeNull();
-  } finally {
-    media.mockRestore();
-  }
+  reducedMotion();
+  await openSettings();
+  expect((await pageRow('Appearance')).textContent.trim()).toBe('Appearance');
 });
 
-test('the rail says More below while pages are below its foot, and not once it is read to its end', async () => {
-  const watched = new Map<Element, (visible: boolean) => void>();
-  vi.stubGlobal(
-    'IntersectionObserver',
-    class {
-      constructor(private callback: IntersectionObserverCallback) {}
-      observe(target: Element) {
-        const report = (visible: boolean) =>
-          this.callback([{ target, isIntersecting: visible } as IntersectionObserverEntry], this as never);
-        watched.set(target, report);
-        report(false);
-      }
-      unobserve() {}
-      disconnect() {}
-    },
-  );
-  onTestFinished(() => vi.unstubAllGlobals());
-  renderApp('#settings');
-  await screen.findByRole('heading', { level: 1, name: 'Settings' });
-  const nav = screen.getByRole('navigation', { name: 'Settings sections' });
-  await waitFor(() => expect(within(nav).getByText('More below')).toBeTruthy());
-  const end = [...watched.keys()].find((el) => el.parentElement === nav)!;
-  act(() => watched.get(end)!(true));
-  await waitFor(() => expect(within(nav).queryByText('More below')).toBeNull());
-});
-
-test('on a phone a page shows its title once, in the head, and a switch sits on its label line', async () => {
-  const original = window.matchMedia.bind(window);
-  const media = vi
-    .spyOn(window, 'matchMedia')
-    .mockImplementation((query) =>
-      query === '(min-width: 768px)'
-        ? ({ matches: false, addEventListener() {}, removeEventListener() {} } as unknown as MediaQueryList)
-        : original(query),
-    );
-  onTestFinished(() => media.mockRestore());
-  const { user } = renderApp('#settings');
-  await screen.findByRole('heading', { level: 1, name: 'Settings' });
-  await user.click(rail().getByRole('button', { name: /^Conversation/ }));
-  const page = await screen.findByRole('region', { name: 'Conversation' });
-  // The section's own heading names the region; the phone hides its row, as the sheet's head names the page.
-  const title = within(page).getByRole('heading', { level: 2, name: 'Conversation' }).closest('[data-page-title]');
-  expect(title).not.toBeNull();
-  expect(title!.closest('[class*="[data-page-title]]:hidden"]')).not.toBeNull();
-  const row = within(page).getByRole('switch', { name: 'Suggest replies' }).closest('[data-setting]')!;
-  expect(row.className).toContain('max-sm:flex-nowrap');
-  // A switch with a number beside it when it is on sits there too.
-  const limit = within(page).getByRole('switch', { name: 'Limit the threads that work at the same time' });
-  expect(limit.closest('[data-setting]')!.className).toContain('max-sm:flex-nowrap');
-  // The hidden title leaves no empty line, and a page with help says its first sentence instead, the whole behind its tip.
-  expect(title!.closest('[data-page-head]')).not.toBeNull();
-  await user.click(screen.getByRole('button', { name: 'All settings' }));
-  await user.click(rail().getByRole('button', { name: /^Models/ }));
-  const models = await screen.findByRole('region', { name: 'Models' });
-  expect(models.querySelector('[data-page-help]')?.textContent).toBe(
-    'Hidden models leave the selection menus, and agents cannot use them for subagents.',
-  );
-  expect(within(models).getByRole('button', { name: 'About Models' })).toBeTruthy();
-  expect(models.querySelector('[data-page-head]')).toBeNull();
+test('a phone shows the list first, each page with its state, then the page, and All settings leads back', async () => {
+  phone();
+  const { user } = renderApp('#settings/');
+  expect(await screen.findByRole('heading', { level: 1, name: 'Settings' })).toBeTruthy();
+  const conversation = await pageRow('Conversation');
+  expect(conversation.textContent).toContain('Enter while running:');
+  await user.click(conversation);
+  const page = await openPage('Conversation');
+  expect(page.getByRole('heading', { level: 1, name: 'Conversation' })).toBeTruthy();
+  expect(screen.queryByRole('navigation', { name: 'Settings pages' })).toBeNull();
+  const back = page.getByRole('button', { name: 'All settings' });
+  expect(document.activeElement).toBe(back);
+  await user.click(back);
+  // The focus comes back to the row of the page.
+  await waitFor(async () => expect(document.activeElement).toBe(await pageRow('Conversation')));
 });

@@ -1,22 +1,24 @@
-// A question with one question is the composer's extension: its options are chosen there, the
-// composer holds the typed answer, Decline and Answer sit in its action row, and the answer is
-// exactly one of the chosen options or the typed text, with nothing sent beside it.
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+// The agent's questions on the message field: the options are chosen there, the field holds the typed answer, Decline and
+// Answer stand in its foot, and the answer is exactly one of the chosen options or the typed text, with nothing sent
+// beside it.
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import * as data from '../../src/mock/data';
+import { COMPOSER_FORM } from '../../src/components/composer/shared';
 import { ARRIVAL_GUARD_MS } from '../../src/lib/arrivalGuard';
-import { ADVANCE_MS } from '../../src/components/composer/usePicks';
-import { LATE_CLICK_MS } from '../../src/components/interactions/composerQuestion';
-import { PHONE } from '../../src/components/ui/dialog';
-import { composer, log, openMenu, openTask, readIt } from './render';
+import { PHONE } from '../../src/lib/phone';
+import { checked, composer, log, modelButton, off, openTask, renderApp, said } from './render';
 
 /** The composer's surface, where the question sits (the transcript's question block repeats the text once answered). */
-const box = () => within(composer().form!);
+const box = () => within(document.getElementById(COMPOSER_FORM)!);
 // Within the composer: the sidebar's Needs you row has its own Answer.
 const answerButton = () => box().getByRole('button', { name: /^Answer|^Submitting/ });
 const declineButton = () => box().getByRole('button', { name: 'Decline' });
 /** The composer holds a question: its options are there. */
-const asked = () => box().queryAllByRole('radio').length + box().queryAllByRole('checkbox').length > 0;
+const asked = () => {
+  const form = document.getElementById(COMPOSER_FORM);
+  return !!form?.querySelector('[type="radio"], [type="checkbox"]');
+};
 const textFile = () => new File(['hello from a log\n'], 'build.log', { type: 'text/plain' });
 
 /** Opens another Task by its hash, as the sidebar does; the composer remounts for it. */
@@ -27,13 +29,21 @@ async function switchTo(id: string, title?: string) {
   else await waitFor(() => expect(asked()).toBe(true));
 }
 
+/** The Thread with a request of several questions: it has no use for the message field. */
+async function openSeveral() {
+  const rendered = renderApp('#task=t2');
+  await waitFor(() => expect(asked()).toBe(true));
+  return rendered;
+}
+
 describe('answering from the composer', () => {
   test('the question sits on the composer: an option is chosen there, another replaces it, choosing it again keeps it, and Answer sends it', async () => {
     const { user, mock } = await openTask('t16');
     expect(screen.queryByRole('group', { name: 'How should the retry be bounded?' })).toBeNull();
     // The header and the Thread row say Needs answer; the card does not repeat it (V2-07).
     expect(box().queryByText('Needs answer')).toBeNull();
-    expect(box().getByText('Pick a bound for the retry, or describe one')).toBeTruthy();
+    // The head has the question; where that is too narrow for it, the body has it too.
+    expect(box().getAllByText('Pick a bound for the retry, or describe one').length).toBeGreaterThan(0);
     // Nothing arrives staged: Answer waits for a pick or typed text; the text field is the other way to answer.
     expect(composer().placeholder).toBe('Or type your own answer…');
     expect(answerButton().getAttribute('aria-disabled')).toBe('true');
@@ -42,22 +52,22 @@ describe('answering from the composer', () => {
     expect(declineButton().textContent).toBe('Decline');
     const once = box().getByRole('radio', { name: 'Retry once' });
     const thrice = box().getByRole('radio', { name: 'Retry up to 3 times' });
-    expect(once.getAttribute('aria-checked')).toBe('false');
+    expect(checked(once)).toBe('false');
     await user.click(once);
     expect(composer().placeholder).toBe('Or type your own answer…');
     expect(answerButton().getAttribute('aria-disabled')).toBeNull();
     await user.click(thrice);
-    expect(once.getAttribute('aria-checked')).toBe('false');
-    expect(thrice.getAttribute('aria-checked')).toBe('true');
+    expect(checked(once)).toBe('false');
+    expect(checked(thrice)).toBe('true');
     await user.click(once);
-    expect(once.getAttribute('aria-checked')).toBe('true');
-    expect(thrice.getAttribute('aria-checked')).toBe('false');
+    expect(checked(once)).toBe('true');
+    expect(checked(thrice)).toBe('false');
     await user.click(thrice);
-    expect(thrice.getAttribute('aria-checked')).toBe('true');
+    expect(checked(thrice)).toBe('true');
     // A second click on the chosen option sends nothing; a double click confirms it, as Answer does (owner, 2026-12-17).
     expect(box().queryByText('Click again to answer')).toBeNull();
     await user.click(thrice);
-    expect(thrice.getAttribute('aria-checked')).toBe('true');
+    expect(checked(thrice)).toBe('true');
     expect(mock.received).toEqual([]);
     await user.dblClick(once);
     await waitFor(() => expect(box().queryByRole('radio')).toBeNull());
@@ -100,7 +110,6 @@ describe('answering from the composer', () => {
   test('Enter in the chosen option answers with it, as a native radio submits its form; Space does not', async () => {
     const { user, mock } = await openTask('t16');
     box().getByRole('radio', { name: 'Retry once' }).focus();
-    await readIt();
     await user.keyboard(' ');
     expect(mock.received).toEqual([]);
     await user.keyboard('{Enter}');
@@ -110,42 +119,40 @@ describe('answering from the composer', () => {
 
   test('a question that takes several says so, and its checkboxes toggle without sending', async () => {
     const { user, mock } = await openTask('t19');
-    expect(box().getByText('Choose any that apply')).toBeTruthy();
+    expect(box().getByText('0 of 12 picked')).toBeTruthy();
     expect(box().queryByText('Click again to answer')).toBeNull();
     const arm = box().getByRole('checkbox', { name: 'linux/arm64' });
     await user.click(arm);
+    expect(box().getByText('1 of 12 picked')).toBeTruthy();
     await user.click(arm);
-    expect(arm.getAttribute('aria-checked')).toBe('false');
+    expect(checked(arm)).toBe('false');
     expect(mock.received).toEqual([]);
   });
 
-  test('the action row reads Decline, Answer; Stop waits in More actions, away from them', async () => {
-    const { user } = await openTask('t16');
-    const order = within(screen.getByRole('main'))
+  test('the foot reads More actions, Stop, Decline, Answer: what answers is away from Stop', async () => {
+    await openTask('t16');
+    const order = box()
       .getAllByRole('button')
       .map((b) => b.getAttribute('aria-label') ?? b.textContent?.trim() ?? '')
       .filter((name) => ['More actions', 'Stop turn', 'Decline', 'Answer'].includes(name));
-    expect(order).toEqual(['More actions', 'Decline', 'Answer']);
+    expect(order).toEqual(['More actions', 'Stop turn', 'Decline', 'Answer']);
     // The model and the settings wait for the answer: the row holds what answers.
     expect(document.getElementById('composer-model')).toBeNull();
     expect(declineButton().textContent).toBe('Decline');
     expect(answerButton().textContent).toContain('Answer');
-    const menu = await openMenu(user, 'More actions');
-    expect(menu.getByRole('menuitem', { name: 'Stop turn' })).toBeTruthy();
   });
 
-  test('in Allow all the settings chip stays on the answer row, in the attention colour; in Safe it waits', async () => {
+  test('in Allow all the button of the model menu stays on the answer row, with its mark; in Safe it waits', async () => {
     const state = data.seed();
     state.tasks.find((t) => t.id === 't16')!.mode = 'yolo';
     const seed = vi.spyOn(data, 'seed').mockReturnValue(state);
     onTestFinished(() => seed.mockRestore());
     await openTask('t16');
-    const chip = await screen.findByRole('button', { name: /^Permissions: (.+ · )?Allow all$/ });
-    expect(within(chip).getByText('Allow all').className).toContain('text-attention');
-    expect(document.getElementById('composer-model')).toBeNull();
+    const button = await modelButton(/, Permissions: Allow all$/);
+    expect(button.querySelector('.nd-marked-mark')!.getAttribute('data-tone')).toBe('attention');
   });
 
-  test('on a phone Decline is a word and Stop leaves the row while the question waits', async () => {
+  test('on a phone Decline is a word and Stop stays at the other end of the foot', async () => {
     const original = window.matchMedia.bind(window);
     const media = vi
       .spyOn(window, 'matchMedia')
@@ -157,14 +164,13 @@ describe('answering from the composer', () => {
     onTestFinished(() => media.mockRestore());
     await openTask('t16');
     expect(declineButton().textContent).toBe('Decline');
-    expect(within(screen.getByRole('main')).queryByRole('button', { name: 'Stop turn' })).toBeNull();
+    expect(box().getByRole('button', { name: 'Stop turn' })).toBeTruthy();
   });
 
   test('typed text answers a free-text question on Enter; nothing is steered', async () => {
     const { user, mock } = await openTask('t18');
     expect(composer().placeholder).toBe('Type your answer…');
     await user.type(composer(), 'Copilot web goes stable');
-    await readIt();
     await user.keyboard('{Enter}');
     await waitFor(() => expect(box().queryByText('Name the headline change for v0.12 in a sentence')).toBeNull());
     expect(mock.received.map((r) => r.route)).toEqual(['answer']);
@@ -180,10 +186,9 @@ describe('answering from the composer', () => {
     expect(
       box()
         .getAllByRole('radio')
-        .some((r) => r.getAttribute('aria-checked') === 'true'),
+        .some((r) => checked(r) === 'true'),
     ).toBe(false);
     expect(answerButton().getAttribute('aria-disabled')).toBeNull();
-    await readIt();
     await user.keyboard('{Enter}');
     await waitFor(() => expect(box().queryByText('Pick a bound for the retry, or describe one')).toBeNull());
     expect(mock.received.map((r) => r.route)).toEqual(['answer']);
@@ -194,21 +199,21 @@ describe('answering from the composer', () => {
     const { user, mock } = await openTask('t16');
     const thrice = box().getByRole('radio', { name: 'Retry up to 3 times' });
     await user.click(thrice);
-    expect(thrice.getAttribute('aria-checked')).toBe('true');
+    expect(checked(thrice)).toBe('true');
     await user.type(composer(), 'Only on CI');
-    expect(thrice.getAttribute('aria-checked')).toBe('false');
-    await readIt();
+    expect(checked(thrice)).toBe('false');
     await user.keyboard('{Enter}');
     await waitFor(() => expect(box().queryByRole('radio')).toBeNull());
     expect(mock.received.map((r) => r.route)).toEqual(['answer']);
     expect(mock.received[0].body.answers).toEqual([['Only on CI']]);
   });
 
-  test('choosing an option after typing clears the text and sends only the option', async () => {
+  test('choosing an option after typing keeps the text and sends only the option', async () => {
     const { user, mock } = await openTask('t16');
     await user.type(composer(), 'Only on CI');
     await user.click(box().getByRole('radio', { name: 'Retry up to 3 times' }));
-    expect(composer().value).toBe('');
+    expect(composer().value).toBe('Only on CI');
+    expect(box().getByText('Your text stays here. The choice above is sent, not the text.')).toBeTruthy();
     await user.click(answerButton());
     await waitFor(() => expect(box().queryByRole('radio')).toBeNull());
     expect(mock.received.map((r) => r.route)).toEqual(['answer']);
@@ -223,18 +228,18 @@ describe('answering from the composer', () => {
     expect(
       box()
         .getAllByRole('checkbox')
-        .some((c) => c.getAttribute('aria-checked') === 'true'),
+        .some((c) => checked(c) === 'true'),
     ).toBe(false);
     await user.click(answerButton());
     await waitFor(() => expect(box().queryByRole('checkbox')).toBeNull());
     expect(mock.received[0].body.answers).toEqual([['linux only']]);
   });
 
-  test('files cannot go with an answer: there is no Attach and a file is refused', async () => {
+  test('files cannot go with an answer: Attach is off and a file is refused, with the reason', async () => {
     const { user, mock } = await openTask('t16');
-    expect(box().queryByRole('button', { name: /^Attach files/ })).toBeNull();
+    expect(off(box().getByRole('button', { name: 'Attach files' }))).toBe(true);
     await user.upload(document.querySelector<HTMLInputElement>('form input[type="file"]')!, textFile());
-    expect(await screen.findByRole('alert')).toHaveProperty('textContent', 'Answer the question first.');
+    expect(await box().findByText('Answer the question first.')).toBeTruthy();
     expect(box().queryByRole('button', { name: 'Remove build.log' })).toBeNull();
     expect(mock.received).toEqual([]);
   });
@@ -250,8 +255,7 @@ describe('answering from the composer', () => {
     localStorage.setItem('uam.draft.t16', JSON.stringify({ text: 'later', files: [], attachments: [draftImage] }));
     const { user, mock } = await openTask('t16');
     expect(box().queryByRole('button', { name: 'Remove draft.png' })).toBeNull();
-    const attach = box().getByRole('button', { name: /^Attach files/ });
-    expect(attach.getAttribute('aria-disabled')).toBeNull();
+    expect(off(box().getByRole('button', { name: 'Attach files' }))).toBe(false);
     const input = document.querySelector<HTMLInputElement>('form input[type="file"]')!;
     expect(input.accept).toBe('image/png');
     fireEvent.paste(composer(), { clipboardData: { files: [textFile()], getData: () => '' } });
@@ -291,7 +295,7 @@ describe('answering from the composer', () => {
     await user.click(answerButton());
     await waitFor(() => expect(box().queryByRole('checkbox')).toBeNull());
     expect(mock.received.map((r) => r.route)).toEqual(['answer']);
-    expect(mock.received[0].body.answers).toEqual([['linux/arm64', 'linux/amd64']]);
+    expect(mock.received[0].body.answers).toEqual([['linux/amd64', 'linux/arm64']]);
   });
 
   test('Decline in the action row ends answer mode', async () => {
@@ -341,68 +345,28 @@ describe('answering from the composer', () => {
     expect(composer().value).toBe('see the CI log');
   });
 
-  test('a request with several questions sits on the composer too, one tab per question, each keeping its own answer', async () => {
-    const { user, mock } = await openTask('t2');
-    // No card: the composer holds the form (owner, 2026-12-17).
+  test('a request with several questions shows all of them, each with its own answer', async () => {
+    const { user, mock } = await openSeveral();
     expect(screen.queryByRole('group', { name: 'Which terminals should the explanation cover?' })).toBeNull();
-    expect(composer().placeholder).not.toBe('Answer in the card above…');
-    const tabs = box().getAllByRole('tab');
-    expect(tabs.map((t) => t.textContent)).toEqual([
-      'Pick the terminals to cover, not answered',
-      'Anything specific the doctor line should say?, not answered',
-    ]);
-    expect(tabs[0].getAttribute('aria-selected')).toBe('true');
+    expect(box().queryByRole('tab')).toBeNull();
+    // Each question names its own options and its own field.
+    const first = box().getByRole('group', { name: /^Pick the terminals to cover/ });
+    const say = box().getByRole('textbox', { name: /^Anything specific the doctor line should say/ });
+    // The message field has no part in it.
+    expect(composer()).toBeNull();
     expect(box().getByText('0 of 2 answered')).toBeTruthy();
-    // A question that takes several never moves on by itself.
-    await user.click(box().getByRole('checkbox', { name: 'GNOME Terminal' }));
-    await user.click(box().getByRole('checkbox', { name: 'tmux inside either' }));
-    expect(box().getAllByRole('tab')[0].getAttribute('aria-selected')).toBe('true');
+    await user.click(within(first).getByRole('checkbox', { name: 'GNOME Terminal' }));
+    await user.click(within(first).getByRole('checkbox', { name: 'tmux inside either' }));
     expect(box().getByText('1 of 2 answered')).toBeTruthy();
-    await user.click(box().getAllByRole('tab')[1]);
-    expect(box().queryByRole('checkbox')).toBeNull();
-    expect(composer().value).toBe('');
-    await user.type(composer(), 'Say which glyph set won');
+    await user.type(say, 'Say which glyph set won');
     expect(box().getByText('2 of 2 answered')).toBeTruthy();
-    // The textarea answers the open tab: going back shows the first tab's picks and an empty textarea, then the text returns.
-    await user.click(box().getAllByRole('tab')[0]);
-    expect(composer().value).toBe('');
-    expect(box().getByRole('checkbox', { name: 'GNOME Terminal' }).getAttribute('aria-checked')).toBe('true');
-    await user.click(box().getAllByRole('tab')[1]);
-    expect(composer().value).toBe('Say which glyph set won');
+    expect(checked(within(first).getByRole('checkbox', { name: 'GNOME Terminal' }))).toBe('true');
     expect(mock.received).toEqual([]);
     await user.click(answerButton());
-    await waitFor(() => expect(box().queryByRole('tab')).toBeNull());
+    await waitFor(() => expect(asked()).toBe(false));
     const sent = mock.received;
     expect(sent.map((r) => r.route)).toEqual(['answer']);
     expect(sent[0].body.answers).toEqual([['GNOME Terminal', 'tmux inside either'], ['Say which glyph set won']]);
-  });
-
-  test('options below the foot of their box show a fade that says so, gone once the list is read to its end', async () => {
-    const watched = new Map<Element, (visible: boolean) => void>();
-    vi.stubGlobal(
-      'IntersectionObserver',
-      class {
-        constructor(private callback: IntersectionObserverCallback) {}
-        observe(target: Element) {
-          const report = (visible: boolean) =>
-            this.callback(
-              [{ target, isIntersecting: visible } as IntersectionObserverEntry],
-              this as unknown as IntersectionObserver,
-            );
-          watched.set(target, report);
-          report(false);
-        }
-        unobserve() {}
-        disconnect() {}
-      },
-    );
-    onTestFinished(() => vi.unstubAllGlobals());
-    await openTask('t16');
-    await waitFor(() => expect(box().getByText('More below')).toBeTruthy());
-    // The list's end: the last thing in the options' box, in the composer.
-    const end = [...watched.keys()].find((el) => composer().form!.contains(el) && !el.nextElementSibling)!;
-    act(() => watched.get(end)!(true));
-    await waitFor(() => expect(box().queryByText('More below')).toBeNull());
   });
 });
 
@@ -433,25 +397,25 @@ describe('the question card', () => {
     await openTask('t16');
     // The agent's text before the question stays in the conversation; the card does not repeat it.
     expect(box().queryByRole('region', { name: 'Why the agent asks' })).toBeNull();
-    expect(box().getByText('Asked by').textContent).toContain('Sales region analysis');
-    const remove = box().getByRole('radio', { name: 'Yes, delete it — The 12 Dec snapshot is gone.' });
-    const keep = box().getByRole('radio', { name: 'No, keep it (Recommended) — The file stays.' });
+    expect(box().getByText('Question from Sales region analysis')).toBeTruthy();
+    const remove = box().getByRole('radio', { name: said('Yes, delete it — The 12 Dec snapshot is gone.') });
+    const keep = box().getByRole('radio', { name: said('No, keep it (Recommended) — The file stays.') });
     // One line each: the label, then its effect, where Recommended and Destructive are words, not badges.
-    expect(remove.closest('label')!.textContent).toBe('Yes, delete itDestructive. The 12 Dec snapshot is gone.');
-    expect(keep.closest('label')!.textContent).toBe('No, keep itRecommended. The file stays.');
-    expect(remove.closest('label')!.querySelector('.text-warning')).not.toBeNull();
-    expect([remove, keep].map((r) => r.getAttribute('aria-checked'))).toEqual(['false', 'true']);
+    expect(remove.closest('label')!.textContent).toBe('Yes, delete it Destructive. The 12 Dec snapshot is gone.');
+    expect(keep.closest('label')!.textContent).toBe('No, keep it Recommended. The file stays.');
+    expect(remove.closest('label')!.querySelector('[data-tone="warning"]')).not.toBeNull();
+    expect([remove, keep].map((r) => checked(r))).toEqual(['false', 'true']);
     expect(answerButton().getAttribute('aria-disabled')).toBeNull();
   });
 });
 
 describe('a recommended option', () => {
-  const recommended = () => box().getByRole('radio', { name: 'pnpm (Recommended)' });
+  const recommended = () => box().getByRole('radio', { name: said('pnpm (Recommended)') });
 
   test('is marked Recommended and staged as the question arrives; Answer sends its label as offered', async () => {
     const { user, mock } = await openTask('t17');
-    expect(recommended().getAttribute('aria-checked')).toBe('true');
-    expect(recommended().closest('label')!.textContent).toBe('pnpmRecommended');
+    expect(checked(recommended())).toBe('true');
+    expect(recommended().closest('label')!.textContent).toBe('pnpm Recommended');
     expect(answerButton().getAttribute('aria-disabled')).toBeNull();
     await user.click(answerButton());
     await waitFor(() => expect(box().queryByRole('radio')).toBeNull());
@@ -460,13 +424,12 @@ describe('a recommended option', () => {
   });
 
   test('an Enter that lands as the question arrives sends nothing, on an empty composer too; a moment later it does', async () => {
-    const { user, mock } = await openTask('t17');
+    const { user, hasty, mock } = await openTask('t17');
     expect(composer().value).toBe('');
     composer().focus();
-    await user.keyboard('{Enter}');
+    await hasty.keyboard('{Enter}');
     expect(mock.received).toEqual([]);
-    expect(recommended().getAttribute('aria-checked')).toBe('true');
-    await readIt();
+    expect(checked(recommended())).toBe('true');
     await user.keyboard('{Enter}');
     await waitFor(() => expect(box().queryByRole('radio')).toBeNull());
     expect(mock.received.map((r) => r.route)).toEqual(['answer']);
@@ -475,7 +438,7 @@ describe('a recommended option', () => {
   test('another option replaces it', async () => {
     const { user, mock } = await openTask('t17');
     await user.click(box().getByRole('radio', { name: 'yarn' }));
-    expect(recommended().getAttribute('aria-checked')).toBe('false');
+    expect(checked(recommended())).toBe('false');
     await user.click(answerButton());
     await waitFor(() => expect(box().queryByRole('radio')).toBeNull());
     expect(mock.received[0].body.answers).toEqual([['yarn']]);
@@ -485,7 +448,7 @@ describe('a recommended option', () => {
     const { user, mock } = await openTask('t17');
     expect(box().queryByText('Click again to answer')).toBeNull();
     await user.click(recommended());
-    expect(recommended().getAttribute('aria-checked')).toBe('true');
+    expect(checked(recommended())).toBe('true');
     expect(mock.received).toEqual([]);
     await user.click(answerButton());
     await waitFor(() => expect(box().queryByRole('radio')).toBeNull());
@@ -493,19 +456,17 @@ describe('a recommended option', () => {
     expect(mock.received[0].body.answers).toEqual([['pnpm (Recommended)']]);
   });
 
-  test('cleared by typing, it is not staged again after a task switch', async () => {
+  test('a typed text answers in its place, and it is staged again once the text is deleted', async () => {
     const { user } = await openTask('t17');
     await user.type(composer(), 'x');
-    await user.keyboard('{Backspace}');
-    expect(recommended().getAttribute('aria-checked')).toBe('false');
+    expect(checked(recommended())).toBe('false');
     await switchTo('t4', 'Bump GitHub Actions pins');
     await switchTo('t17');
-    expect(
-      box()
-        .getAllByRole('radio')
-        .some((r) => r.getAttribute('aria-checked') === 'true'),
-    ).toBe(false);
-    expect(answerButton().getAttribute('aria-disabled')).toBe('true');
+    expect(composer().value).toBe('x');
+    expect(checked(recommended())).toBe('false');
+    await user.type(composer(), '{Backspace}');
+    expect(composer().value).toBe('');
+    expect(checked(recommended())).toBe('true');
   });
 
   test('another option picked stays staged after a task switch', async () => {
@@ -513,8 +474,8 @@ describe('a recommended option', () => {
     await user.click(box().getByRole('radio', { name: 'yarn' }));
     await switchTo('t4', 'Bump GitHub Actions pins');
     await switchTo('t17');
-    expect(box().getByRole('radio', { name: 'yarn' }).getAttribute('aria-checked')).toBe('true');
-    expect(recommended().getAttribute('aria-checked')).toBe('false');
+    expect(checked(box().getByRole('radio', { name: 'yarn' }))).toBe('true');
+    expect(checked(recommended())).toBe('false');
     await user.click(answerButton());
     await waitFor(() => expect(box().queryByRole('radio')).toBeNull());
     expect(mock.received[0].body.answers).toEqual([['yarn']]);
@@ -525,7 +486,7 @@ describe('a recommended option', () => {
     expect(
       box()
         .getAllByRole('radio')
-        .map((r) => r.getAttribute('aria-checked') === 'true'),
+        .map((r) => checked(r) === 'true'),
     ).toEqual([false, false, false]);
     expect(answerButton().getAttribute('aria-disabled')).toBe('true');
     await switchTo('t4', 'Bump GitHub Actions pins');
@@ -533,7 +494,7 @@ describe('a recommended option', () => {
     expect(
       box()
         .getAllByRole('checkbox')
-        .some((c) => c.getAttribute('aria-checked') === 'true'),
+        .some((c) => checked(c) === 'true'),
     ).toBe(false);
   });
 
@@ -567,7 +528,7 @@ describe('a recommended option', () => {
     // Wait past both the 250ms draft debounce and the 600ms arrival guard (the question arrived over a saved draft).
     await vi.advanceTimersByTimeAsync(ARRIVAL_GUARD_MS + 50);
     expect(composer().value).toBe('bun');
-    expect(recommended().getAttribute('aria-checked')).toBe('false');
+    expect(checked(recommended())).toBe('false');
     expect(localStorage.getItem('uam.draft.t17')).toContain('half a thought');
     await user.keyboard('{Enter}');
     await waitFor(() => expect(box().queryByRole('radio')).toBeNull());
@@ -605,183 +566,146 @@ describe('a form of several questions', () => {
     const seed = vi.spyOn(data, 'seed').mockReturnValue(state);
     onTestFinished(() => seed.mockRestore());
   }
-  const tabNames = () =>
-    box()
-      .getAllByRole('tab')
-      .map((t) => t.textContent);
-  const open = (i: number) => box().getAllByRole('tab')[i].getAttribute('aria-selected') === 'true';
+  const radio = (choice: string) => box().getByRole('radio', { name: said(choice) });
+  const note = () => box().getByRole('textbox', { name: /Anything the commit message/ });
+  /** The box that scrolls the questions, as a page has it: 200 px of 600 show. */
+  function lowWindow() {
+    const area = document.querySelector<HTMLElement>(`#${COMPOSER_FORM} > .nd-composer-above`)!;
+    area.style.overflowY = 'auto';
+    let top = 0;
+    Object.defineProperties(area, {
+      scrollHeight: { value: 600 },
+      clientHeight: { value: 200 },
+      scrollTop: { get: () => top },
+      scrollBy: {
+        value: ({ top: by }: { top: number }) => {
+          top = Math.min(400, top + by);
+          fireEvent.scroll(area);
+        },
+      },
+    });
+    return () => top;
+  }
 
-  test('each question starts on its recommended option, marked until opened; a click moves on, a double click confirms', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'], shouldAdvanceTime: true });
-    onTestFinished(() => vi.useRealTimers());
+  test('each question starts on its recommended option; a pick changes only its own question and sends nothing', async () => {
     seedForm();
-    const { user, mock } = await openTask('t2');
-    expect(tabNames()).toEqual(['Approach, answered', 'Target, Recommended picked', 'Notes, not answered']);
-    expect(box().getByText('1 of 3 answered')).toBeTruthy();
-    expect(box().getByRole('radio', { name: 'Rebase onto main (Recommended)' }).getAttribute('aria-checked')).toBe(
-      'true',
-    );
-    // A click picks, and a moment later the next question to answer opens: the one never opened.
-    await user.click(box().getByRole('radio', { name: 'Merge main into the branch' }));
-    expect(open(0)).toBe(true);
-    await vi.advanceTimersByTimeAsync(ADVANCE_MS);
-    await waitFor(() => expect(open(1)).toBe(true));
-    expect(tabNames()).toEqual(['Approach, answered', 'Target, answered', 'Notes, not answered']);
+    const { user, mock } = await openSeveral();
+    expect(checked(radio('Rebase onto main (Recommended)'))).toBe('true');
+    expect(checked(radio('staging (Recommended)'))).toBe('true');
+    // The optional note may stay empty, so the form can go.
     expect(box().getByText('2 of 3 answered')).toBeTruthy();
-    await vi.advanceTimersByTimeAsync(LATE_CLICK_MS);
-    // A double click confirms the pick; a question is still unopened, so it opens and nothing is sent.
-    await user.dblClick(box().getByRole('radio', { name: 'production' }));
-    await waitFor(() => expect(open(2)).toBe(true));
+    expect(answerButton().getAttribute('aria-disabled')).toBeNull();
+    await user.click(radio('production'));
+    expect(checked(radio('Rebase onto main (Recommended)'))).toBe('true');
+    await user.type(note(), 'Mention the rollout');
+    expect(box().getByText('3 of 3 answered')).toBeTruthy();
     expect(mock.received).toEqual([]);
-    await user.type(composer(), 'Mention the rollout');
     await user.click(answerButton());
-    await waitFor(() => expect(box().queryByRole('tab')).toBeNull());
+    await waitFor(() => expect(asked()).toBe(false));
     expect(mock.received[0].body.answers).toEqual([
-      ['Merge main into the branch'],
+      ['Rebase onto main (Recommended)'],
       ['production'],
       ['Mention the rollout'],
     ]);
   });
 
-  test('once every question has been opened, a double click on an option sends the whole form', async () => {
+  test('an own answer takes the place of the option of its question, and a pick after it is what goes', async () => {
     seedForm();
-    const { user, mock } = await openTask('t2');
-    await user.click(box().getAllByRole('tab')[2]);
-    await user.click(box().getAllByRole('tab')[1]);
-    expect(tabNames()).toEqual(['Approach, answered', 'Target, answered', 'Notes, not answered']);
-    await user.click(box().getAllByRole('tab')[0]);
-    await new Promise((r) => setTimeout(r, LATE_CLICK_MS));
-    await user.dblClick(box().getByRole('radio', { name: 'Rebase onto main (Recommended)' }));
-    await waitFor(() => expect(box().queryByRole('tab')).toBeNull());
-    expect(mock.received.map((r) => r.route)).toEqual(['answer']);
-    expect(mock.received[0].body.answers).toEqual([['Rebase onto main (Recommended)'], ['staging (Recommended)'], []]);
-  });
-
-  test('Enter opens each question never opened before it sends; a second press right after, or a held key, does nothing', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'], shouldAdvanceTime: true });
-    onTestFinished(() => vi.useRealTimers());
-    seedForm();
-    const { user, mock } = await openTask('t2');
-    await vi.advanceTimersByTimeAsync(ARRIVAL_GUARD_MS);
-    composer().focus();
-    // The button says what Enter does while a question is unopened.
-    expect(answerButton().getAttribute('aria-keyshortcuts')).toBeNull();
-    await user.keyboard('{Enter}');
-    expect(open(1)).toBe(true);
-    await user.keyboard('{Enter}');
-    expect(open(1)).toBe(true);
-    await vi.advanceTimersByTimeAsync(LATE_CLICK_MS);
-    fireEvent.keyDown(composer(), { key: 'Enter', repeat: true });
-    expect(open(1)).toBe(true);
-    // From an option as from the text.
-    box().getByRole('radio', { name: 'staging (Recommended)' }).focus();
-    await user.keyboard('{Enter}');
-    expect(open(2)).toBe(true);
-    expect(mock.received).toEqual([]);
-    expect(answerButton().getAttribute('aria-keyshortcuts')).toBe('Enter');
-    await vi.advanceTimersByTimeAsync(LATE_CLICK_MS);
-    composer().focus();
-    await user.keyboard('{Enter}');
-    await waitFor(() => expect(box().queryByRole('tab')).toBeNull());
-    expect(mock.received.map((r) => r.body.answers)).toEqual([
-      [['Rebase onto main (Recommended)'], ['staging (Recommended)'], []],
-    ]);
-  });
-
-  test('Answer sends every question at once, also with one never opened', async () => {
-    seedForm();
-    const { user, mock } = await openTask('t2');
+    const { user, mock } = await openSeveral();
+    const own = box().getByRole('textbox', { name: /^Target Where should it deploy/ });
+    await user.type(own, 'the test server');
+    expect(checked(radio('staging (Recommended)'))).toBe('false');
+    expect(checked(radio('Rebase onto main (Recommended)'))).toBe('true');
+    await user.click(radio('production'));
+    // The text stays and the form says that it does not go.
+    expect((own as HTMLInputElement).value).toBe('the test server');
+    expect(box().getByText('Your text stays here. The choice above is sent, not the text.')).toBeTruthy();
     await user.click(answerButton());
-    await waitFor(() => expect(box().queryByRole('tab')).toBeNull());
+    await waitFor(() => expect(asked()).toBe(false));
+    expect(mock.received[0].body.answers).toEqual([['Rebase onto main (Recommended)'], ['production'], []]);
+  });
+
+  test('a double click on an option sends the whole form', async () => {
+    seedForm();
+    const { user, mock } = await openSeveral();
+    await user.dblClick(radio('Merge main into the branch'));
+    await waitFor(() => expect(asked()).toBe(false));
+    expect(mock.received.map((r) => r.body.answers)).toEqual([
+      [['Merge main into the branch'], ['staging (Recommended)'], []],
+    ]);
+  });
+
+  test('Enter and a double click go on in the form until its end was on screen; a held key does nothing', async () => {
+    seedForm();
+    const { user, mock } = await openSeveral();
+    const top = lowWindow();
+    radio('Rebase onto main (Recommended)').focus();
+    await user.keyboard('{Enter}');
+    expect(top()).toBe(160);
+    await user.dblClick(radio('Rebase onto main (Recommended)'));
+    expect(top()).toBe(320);
+    fireEvent.keyDown(radio('Rebase onto main (Recommended)'), { key: 'Enter', repeat: true });
+    expect(top()).toBe(320);
+    radio('staging (Recommended)').focus();
+    await user.keyboard('{Enter}');
+    expect(top()).toBe(400);
+    expect(mock.received).toEqual([]);
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(asked()).toBe(false));
     expect(mock.received.map((r) => r.body.answers)).toEqual([
       [['Rebase onto main (Recommended)'], ['staging (Recommended)'], []],
     ]);
   });
 
-  test('keys move between options without moving on to the next question', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'], shouldAdvanceTime: true });
-    onTestFinished(() => vi.useRealTimers());
+  test('Answer sends every question at once, also with a part never on screen', async () => {
     seedForm();
-    const { user } = await openTask('t2');
-    box().getByRole('radio', { name: 'Rebase onto main (Recommended)' }).focus();
-    await user.keyboard('{ArrowDown}');
-    expect(box().getByRole('radio', { name: 'Merge main into the branch' }).getAttribute('aria-checked')).toBe('true');
-    await vi.advanceTimersByTimeAsync(ADVANCE_MS * 2);
-    expect(open(0)).toBe(true);
+    const { user, mock } = await openSeveral();
+    lowWindow();
+    await user.click(answerButton());
+    await waitFor(() => expect(asked()).toBe(false));
+    expect(mock.received.map((r) => r.body.answers)).toEqual([
+      [['Rebase onto main (Recommended)'], ['staging (Recommended)'], []],
+    ]);
   });
 
-  test('a pick then another tab cancels the move on: coming back later stays put', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'], shouldAdvanceTime: true });
-    onTestFinished(() => vi.useRealTimers());
+  test('keys move between the options of one question', async () => {
     seedForm();
-    const { user } = await openTask('t2');
-    await user.click(box().getByRole('radio', { name: 'Merge main into the branch' }));
-    await user.click(box().getAllByRole('tab')[2]);
-    await vi.advanceTimersByTimeAsync(ADVANCE_MS * 2);
-    expect(open(2)).toBe(true);
-    await user.click(box().getAllByRole('tab')[0]);
-    await vi.advanceTimersByTimeAsync(ADVANCE_MS * 2);
-    expect(open(0)).toBe(true);
-  });
-
-  test('typing right after a pick keeps the owner on that question', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'], shouldAdvanceTime: true });
-    onTestFinished(() => vi.useRealTimers());
-    seedForm();
-    const { user } = await openTask('t2');
-    await user.click(box().getByRole('radio', { name: 'Merge main into the branch' }));
-    await user.type(composer(), 'Squash first');
-    await vi.advanceTimersByTimeAsync(ADVANCE_MS * 2);
-    expect(open(0)).toBe(true);
-    expect(composer().value).toBe('Squash first');
-  });
-
-  test('keys still choose right after another question opens', async () => {
-    seedForm();
-    const { user } = await openTask('t2');
-    await user.click(box().getAllByRole('tab')[1]);
-    box().getByRole('radio', { name: 'staging (Recommended)' }).focus();
-    await user.keyboard('{ArrowDown}');
-    expect(box().getByRole('radio', { name: 'production' }).getAttribute('aria-checked')).toBe('true');
-  });
-
-  test('a click ignored after a question opens never makes the next click a double click that sends', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'], shouldAdvanceTime: true });
-    onTestFinished(() => vi.useRealTimers());
-    seedForm();
-    const { user, mock } = await openTask('t2');
-    // Every question opened, so a real double click would send the form.
-    await user.click(box().getAllByRole('tab')[2]);
-    await user.click(box().getAllByRole('tab')[1]);
-    const row = () => box().getByRole('radio', { name: 'production' }).closest('label')!;
-    fireEvent.click(row(), { detail: 1 });
-    expect(box().getByRole('radio', { name: 'production' }).getAttribute('aria-checked')).toBe('false');
-    await vi.advanceTimersByTimeAsync(LATE_CLICK_MS);
-    fireEvent.click(row(), { detail: 2 });
-    fireEvent.dblClick(row());
-    await vi.advanceTimersByTimeAsync(ADVANCE_MS);
+    const { user, mock } = await openSeveral();
+    radio('Rebase onto main (Recommended)').focus();
+    // They stand beside each other.
+    await user.keyboard('{ArrowRight}');
+    expect(checked(radio('Merge main into the branch'))).toBe('true');
+    expect(checked(radio('staging (Recommended)'))).toBe('true');
     expect(mock.received).toEqual([]);
-    expect(box().getAllByRole('tab')).toHaveLength(3);
   });
 
-  test('the open question keeps its typed text across a task switch', async () => {
+  test('picks and typed texts stay across a task switch and a new version of the request', async () => {
     seedForm();
-    const { user } = await openTask('t2');
-    await user.click(box().getAllByRole('tab')[2]);
-    await user.type(composer(), 'Mention the rollout');
+    const { user, mock } = await openSeveral();
+    await user.click(radio('production'));
+    await user.type(note(), 'Mention the rollout');
     await switchTo('t4', 'Bump GitHub Actions pins');
-    await switchTo('t2', 'Explain how the CPR probe decides the glyph set');
-    await waitFor(() => expect(open(2)).toBe(true));
-    expect(composer().value).toBe('Mention the rollout');
-    expect(tabNames()[2]).toBe('Notes, answered');
+    await switchTo('t2');
+    expect((note() as HTMLInputElement).value).toBe('Mention the rollout');
+    expect(checked(radio('production'))).toBe('true');
+    await user.click(answerButton());
+    await waitFor(() => expect(asked()).toBe(false));
+    expect(mock.received[0].body.answers).toEqual([
+      ['Rebase onto main (Recommended)'],
+      ['production'],
+      ['Mention the rollout'],
+    ]);
   });
 });
 
 test("another MCP server's form starts with nothing picked, even an option it marks (Recommended)", async () => {
   const state = data.seed();
-  state.tasks.find((t) => t.id === 't17')!.interactions[0].elicitation = { mode: 'form', source: 'deploy-server' };
+  const [form] = state.tasks.find((t) => t.id === 't17')!.interactions;
+  form.elicitation = { mode: 'form', source: 'deploy-server' };
+  // The service lets a server's choice take no text.
+  form.questions![0].custom = false;
   const seed = vi.spyOn(data, 'seed').mockReturnValue(state);
   onTestFinished(() => seed.mockRestore());
-  await openTask('t17');
-  expect(box().getByRole('radio', { name: 'pnpm (Recommended)' }).getAttribute('aria-checked')).toBe('false');
+  renderApp('#task=t17');
+  expect(checked(await screen.findByRole('radio', { name: said('pnpm (Recommended)') }))).toBe('false');
 });

@@ -243,6 +243,7 @@ func (m *Manager) ResumeQueue(id string) error {
 	case s.stage != StageActive:
 		return s.readOnlyLocked()
 	}
+	s.ownerAt = m.now()
 	m.resumeQueueLocked(s)
 	if !busy(s.state()) {
 		m.kickDrainLocked(s)

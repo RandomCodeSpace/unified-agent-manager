@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { turnRecords } from '../src/lib/transcript/blocks.ts';
 import {
   BUDGET_STOPPED,
   DECLINED_ANSWER,
@@ -7,6 +8,8 @@ import {
   DECLINED_OUTPUT,
   approvalMark,
   callProduct,
+  callWords,
+  changedFiles,
   firstLine,
   interruptedCall,
   isFileDeclaration,
@@ -22,9 +25,8 @@ import {
   readableInput,
   sessionGrants,
   subagentSummary,
-  summarizeTurn,
+  timelineRows,
   toolLabel,
-  transcriptWindowStart,
   UAM_TOOL_WORDS,
   uamCallParts,
   doingLine,
@@ -70,10 +72,10 @@ test('a recorded file declaration folds into activity without a separate file ca
     promoted({ item: call }, { live: false, approvals: new Map() }, (item) => callProduct(item) === 'chart'),
     false,
   );
-  // The call itself is counted on the turn line (and drawn in its timeline) like any other tool.
+  // The call itself is a step like that of any other tool.
   assert.deepEqual(
-    summarizeTurn([{ item: call }], { live: false }).parts.map((p) => p.text),
-    ['1 tool'],
+    timelineRows([{ item: call }], { live: false }).map((row) => row.key),
+    ['call-1'],
   );
   assert.equal(call.agent_id, 'child-1');
   for (const tool of [
@@ -103,24 +105,9 @@ test('a call that returned images folds; only its images stand in the answer', (
   assert.equal(callProduct({ id: 'm1', kind: 'assistant', time: view.time, text: 'Done.', images: shot.images }), null);
   assert.equal(promoted({ item: shot }, { live: false }), true);
   assert.deepEqual(
-    summarizeTurn([{ item: shot }], { live: false }).parts.map((p) => p.text),
-    ['1 file read', '1 image'],
+    timelineRows([{ item: shot }], { live: false }).map((row) => row.key),
+    ['v1'],
   );
-});
-
-test('recent history starts at a whole turn and paging reveals every retained item', () => {
-  const items = Array.from({ length: 345 }, (_, index) => ({
-    id: String(index),
-    kind: index % 30 === 0 ? 'user' : 'assistant',
-  }));
-  items[240].delivery = 'steer';
-  assert.equal(transcriptWindowStart(items), 210);
-  assert.equal(transcriptWindowStart(items, 210), 90);
-  assert.equal(transcriptWindowStart(items, 90), 0);
-  assert.equal(transcriptWindowStart([]), 0);
-  assert.equal(transcriptWindowStart(items.slice(0, 60)), 0);
-  // A long single turn keeps its complete summary and timing.
-  assert.equal(transcriptWindowStart(items.map((it, i) => ({ ...it, kind: i === 0 ? 'user' : 'tool' }))), 0);
 });
 
 test('older interactions stay with their hidden rows, including decisions made later', () => {
@@ -391,6 +378,13 @@ test("an ask_user form reads back its question, choices and answer in the owner'
     elicitation: { mode: 'form' },
   };
   assert.equal(questionOf(undefined, live, true).questions[0].text, 'The build passed. Where should it go?');
+  // The CLI names no field when one alone was answered: the value still reads as its choice.
+  const bare = questionOf(tool('ask_user', single, { output: 'User responded: beta' }), undefined, false);
+  assert.equal(bare.answer, 'Beta (Recommended)');
+  assert.deepEqual(bare.chosen, ['Beta (Recommended)']);
+  const own = questionOf(tool('ask_user', single, { output: 'User responded: beta, but later' }), undefined, false);
+  assert.equal(own.answer, 'beta, but later');
+  assert.deepEqual(own.chosen, []);
   // A typed answer stays as typed, even one that looks like another field.
   const typed = questionOf(
     tool('ask_user', single, { output: 'User responded: target=dev, target=prod' }),
@@ -426,6 +420,13 @@ test("an ask_user form reads back its question, choices and answer in the owner'
   ]);
   assert.equal(got.answer, 'Target: Beta; Platforms: linux, windows');
   assert.deepEqual(got.chosen, ['Beta', 'linux', 'windows']);
+  // One field of several answered: the one that lists the value; a typed text names none.
+  const part = questionOf(tool('ask_user', several, { output: 'User responded: beta' }), undefined, false);
+  assert.equal(part.answer, 'Target: Beta');
+  assert.deepEqual(part.chosen, ['Beta']);
+  const note = questionOf(tool('ask_user', several, { output: 'User responded: neither' }), undefined, false);
+  assert.equal(note.answer, 'neither');
+  assert.deepEqual(note.chosen, []);
   // The CLI's words for a declined form, and UAM's refusal of a bare one before it was shown.
   const away = 'The user is not available to respond and will review your work later. Work autonomously.';
   assert.equal(questionOf(tool('ask_user', single, { output: away }), undefined, false).outcome, 'declined');
@@ -520,15 +521,6 @@ test('a question interaction alone drives the block, so any provider gets it', (
   );
   assert.equal(linked.get('prt_q')[0].id, 'que_1');
   assert.deepEqual(questions, []);
-});
-
-test('elapsed time uses a recorded start and rejects unknown times', async () => {
-  const { elapsedSince } = await import('../src/lib/transcript.ts');
-  const start = '2026-09-24T12:00:00Z';
-  assert.equal(elapsedSince(start, Date.parse('2026-09-24T12:13:00Z')), '13m');
-  assert.equal(elapsedSince(undefined, Date.now()), null);
-  assert.equal(elapsedSince('invalid', Date.now()), null);
-  assert.equal(elapsedSince(start, Date.parse('2026-09-24T11:59:00Z')), null);
 });
 
 test('completed duration excludes recorded time waiting for user input', async () => {
@@ -650,15 +642,14 @@ test('the turns between two messages of the owner are one block, and its time is
 });
 
 test('a turn and its thoughts are timed alike, so a part never reads longer than its whole', async () => {
-  const { completedDuration, formatMs, itemTook } = await import('../src/lib/transcript.ts');
+  const { completedDuration, formatMs, workOf } = await import('../src/lib/transcript.ts');
   const at = (ms) => new Date(Date.parse('2026-10-06T00:41:32Z') + ms).toISOString();
   // The turn ran 1.73s and its thought 1.62s inside it.
   const turn = { id: 'turn', user_item_id: 'u', state: 'completed', started_at: at(251), ended_at: at(1981) };
   const reasoning = { id: 'r', kind: 'reasoning', time: at(336), ended_at: at(1956), text: 'Thinking' };
   assert.equal(completedDuration(turn), '2s');
-  // The thought's step reads its time; the turn line counts it without one.
-  assert.equal(itemTook(reasoning), '2s');
-  assert.equal(summarizeTurn([{ item: reasoning }], { live: false }).parts[0].text, '1 thought');
+  // The thought's step has its time in its tooltip.
+  assert.equal(formatMs(workOf(reasoning, undefined).work.took), '2s');
   // Past a minute both keep the seconds, and past an hour both read hours and minutes.
   assert.equal(completedDuration({ ...turn, ended_at: at(251 + 64_400) }), '1m 4s');
   assert.equal(formatMs(64_400), '1m 4s');
@@ -687,15 +678,15 @@ test('all current turn segments stay live across steer, while earlier turns stay
 });
 
 test('recorded final duration is stable and unknown history has no invented interval', async () => {
-  const { completedDuration, timingForTurn } = await import('../src/lib/transcript.ts');
+  const { completedDuration } = await import('../src/lib/transcript.ts');
   const working = { id: 'turn', user_item_id: 'user', started_at: '2026-09-24T12:00:00Z', state: 'working' };
   assert.equal(completedDuration(working), null);
   for (const state of ['completed', 'cancelled', 'failed']) {
     const ended = { ...working, ended_at: '2026-09-24T12:00:42Z', state };
     assert.equal(completedDuration(ended), '42s');
-    assert.deepEqual(timingForTurn([ended], 'user'), ended);
+    assert.deepEqual(turnRecords([ended], () => true).get('user')?.own, ended);
   }
-  assert.equal(timingForTurn([working], 'imported-user'), undefined);
+  assert.equal(turnRecords([working], () => true).get('imported-user')?.own, undefined);
   assert.equal(completedDuration(undefined), null);
   assert.equal(completedDuration({ ...working, state: 'unknown' }), null);
   assert.equal(completedDuration({ ...working, state: 'completed', ended_at: 'invalid' }), null);
@@ -703,7 +694,7 @@ test('recorded final duration is stable and unknown history has no invented inte
 });
 
 test('autopilot user continuations retain the original foreground across prose segments', async () => {
-  const { foregroundItems, timingForTurn } = await import('../src/lib/transcript.ts');
+  const { foregroundItems } = await import('../src/lib/transcript.ts');
   const items = [
     { id: 'old-user', kind: 'user' },
     { id: 'old-reply', kind: 'assistant' },
@@ -720,7 +711,7 @@ test('autopilot user continuations retain the original foreground across prose s
     foreground.map((item) => item.id),
     ['user', 'progress', 'auto', 'later', 'steer', 'final'],
   );
-  assert.equal(timingForTurn([timing], foreground[0].id), timing);
+  assert.equal(turnRecords([timing], () => true).get(foreground[0].id)?.own, timing);
 });
 
 test('an empty response keeps its recorded duration after the next ordinary prompt arrives', async () => {
@@ -821,30 +812,6 @@ test('a settled question belongs to the timeline; a pending question stays an ac
     assert.equal(isWork({ interaction: q('q1', 'And?', { state }) }), true);
   // A question still waiting is the action card, not work.
   assert.equal(isWork({ interaction: q('q1', 'And?', { state: 'pending' }) }), false);
-});
-
-test('completed edit, write and create calls are counted for the live Changes count; running, failed and other tools are not', async () => {
-  const { completedChanges } = await import('../src/lib/transcript.ts');
-  const t = (name, status) => ({
-    id: `${name}-${status}`,
-    kind: 'tool',
-    time: '2026-09-25T00:00:00Z',
-    tool: { name, status, input: '{"path":"a.go"}' },
-  });
-  assert.equal(
-    completedChanges([
-      t('edit', 'completed'),
-      t('Write', 'completed'),
-      t('create', 'completed'),
-      t('edit', 'running'),
-      t('write', 'failed'),
-      t('bash', 'completed'),
-      t('read', 'completed'),
-      { id: 'u', kind: 'user', time: '', text: 'edit' },
-    ]),
-    3,
-  );
-  assert.equal(completedChanges([]), 0);
 });
 
 test('the first line of a report reads as plain text, whatever markdown it wore', () => {
@@ -958,13 +925,7 @@ test('compact tool labels and exact semantic paths preserve summaries without de
   };
   const b = { ...a, id: 'b', tool: { ...a.tool, display_arg: 'a different clipped label' } };
   assert.deepEqual(toolLabel(a.tool), { name: 'edit', arg: '/long/exact/…' });
-  assert.equal(
-    summarizeTurn(
-      [a, b].map((item) => ({ item })),
-      { live: false },
-    ).label,
-    '1 file changed',
-  );
+  assert.deepEqual(changedFiles([a, b].map((item) => ({ item }))), ['/long/exact/path.ts']);
   assert.equal(
     subagentSummary({ status: 'running', preview: 'Reviewing parser behavior' }, undefined, undefined),
     'Reviewing parser behavior',
@@ -997,7 +958,7 @@ test("a done subagent's line is its own result, never a generated summary an old
   assert.equal(subagentSummary({ ...child, status: 'cancelled' }, undefined, undefined), 'The check failed.');
 });
 
-test('a cancelled elicitation counts and marks as cancelled, not declined', () => {
+test('a cancelled elicitation marks as cancelled, not declined', () => {
   const form = (id, resolution) => ({
     id,
     kind: 'question',
@@ -1011,12 +972,7 @@ test('a cancelled elicitation counts and marks as cancelled, not declined', () =
   assert.equal(questionOf(undefined, form('c', 'cancelled'), false).outcome, 'cancelled');
   assert.equal(questionOf(undefined, form('d', 'declined'), false).outcome, 'declined');
   assert.equal(approvalMark(form('c', 'cancelled')).word, 'cancelled');
-  assert.deepEqual(
-    summarizeTurn([{ interaction: form('c', 'cancelled') }, { interaction: form('d', 'declined') }], {
-      live: false,
-    }).parts.map((p) => p.text),
-    ['1 question declined', '1 question cancelled'],
-  );
+  assert.equal(approvalMark(form('d', 'declined')).word, 'declined');
 });
 
 test("interruptedCall names the last turn's started call that never ended", () => {
@@ -1220,10 +1176,8 @@ test('a call the budget denied reads as stopped by the budget, not as a failure'
     tool: { name: 'bash', status: 'failed', display_arg: 'echo w2', budget_stopped: true },
   };
   assert.deepEqual(stepResult(denied.tool), { kind: 'budget' });
-  assert.deepEqual(
-    summarizeTurn([{ item: denied }], { live: false }).parts.map((p) => [p.text, p.tone]),
-    [[`1 ${BUDGET_STOPPED}`, 'muted']],
-  );
+  const words = callWords(denied, false);
+  assert.deepEqual([words.result, words.tone], [[{ text: BUDGET_STOPPED, tone: 'muted' }], 'muted']);
   const failed = { ...denied, id: 'c3', tool: { ...denied.tool, budget_stopped: undefined } };
   assert.deepEqual(stepResult(failed.tool), { kind: 'failed' });
 });

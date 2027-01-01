@@ -122,9 +122,10 @@ const REFUSED = /^Denied by preToolUse hook:\s*/;
 const DECLINED_FORM = 'The user is not available to respond';
 
 /**
- * An `ask_user` form's answer in the owner's words, and the choices it picked. The CLI hands the
- * model "name=value, ..." (CLI 1.0.129): each value reads as its choice's label, and with several
- * fields each is named by its title ("Target: Beta; Ready: Yes"). Null when the answer is not that.
+ * An `ask_user` form's answer in the owner's words, and the choices it picked. The CLI hands the model the value
+ * alone when one field was answered, and "name=value, ..." for more (CLI 1.0.129): each value reads as its choice's
+ * label, and in a form of several fields each is named by its title ("Target: Beta; Ready: Yes"). Null when the answer
+ * is not that.
  */
 function askFormAnswer(fields: AskField[], answer: string): { text: string; chosen: string[] } | null {
   const read = (f: AskField, raw: string) => {
@@ -134,12 +135,16 @@ function askFormAnswer(fields: AskField[], answer: string): { text: string; chos
   };
   if (fields.length === 1) {
     const prefix = `${fields[0].name}=`;
-    return answer.startsWith(prefix) ? read(fields[0], answer.slice(prefix.length)) : null;
+    return read(fields[0], answer.startsWith(prefix) ? answer.slice(prefix.length) : answer);
   }
   // Split at each known field name, in the order the fields come back.
   const names = fields.map((f) => f.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
   const hits = [...answer.matchAll(new RegExp(`(?:^|, )(${names.join('|')})=`, 'g'))];
-  if (!hits.length || hits[0].index !== 0) return null;
+  if (!hits.length || hits[0].index !== 0) {
+    // One field of several was answered: its value names no field, so it is the one field that lists that value.
+    const listed = fields.map((f) => ({ f, ...read(f, answer) })).filter((x) => x.chosen.length);
+    return listed.length === 1 ? { text: `${listed[0].f.title}: ${listed[0].text}`, chosen: listed[0].chosen } : null;
+  }
   const parts = hits.map((m, i) => {
     const f = fields.find((x) => x.name === m[1])!;
     const raw = answer.slice(m.index! + m[0].length, i + 1 < hits.length ? hits[i + 1].index : undefined);
@@ -178,12 +183,6 @@ export function questionOf(
   // A form refused before it was shown is an ordinary failed call.
   if (isForm && !interaction && tool.status === 'failed') return null;
   const q: AskedQuestion = { questions: [], chosen: [], outcome: 'pending' };
-  if (tool?.question_outcome && !tool.input && !interaction)
-    return {
-      ...q,
-      outcome: tool.question_outcome === 'pending' && !live ? 'none' : tool.question_outcome,
-      ...(isForm ? { form: true } : {}),
-    };
   if (isForm) {
     const title = inputOf(tool)?.title;
     q.form = true;
@@ -346,4 +345,43 @@ function answered(q: AskedQuestion, answer: string, chosen?: string[]): AskedQue
   const all = q.questions.flatMap((x) => x.choices);
   q.chosen = all.filter((c) => c === answer || parts.has(c));
   return q;
+}
+
+/** What a settled question got, in plain words: a marker ("You chose", "You wrote") and the answer, or the outcome alone. */
+export function settledAnswer(asked: AskedQuestion): { marker?: string; answer: string; failed?: boolean } {
+  const answer = asked.answer ?? '';
+  switch (asked.outcome) {
+    case 'declined':
+      return { answer: asked.error ? `Declined: ${asked.error}` : 'Declined' };
+    case 'cancelled':
+      return { answer: asked.form ? 'Dismissed' : 'Cancelled' };
+    case 'failed':
+      return { answer: asked.error ? `Failed: ${asked.error}` : 'Failed', failed: true };
+    case 'answered':
+      break;
+    default:
+      return { answer: 'Not answered' };
+  }
+  if (asked.link) return { answer: 'Done' };
+  if (!answer) return { answer: 'Answered' };
+  if (asked.questions.length > 1 || asked.form) return { marker: 'You answered', answer };
+  // Picked: the answer is chosen labels and nothing else; anything more was typed.
+  const choices = asked.questions[0]?.choices ?? [];
+  const picked =
+    asked.chosen.length > 0 &&
+    (asked.chosen.includes(answer) || answer.split(/;\s*|,\s*/).every((p) => choices.includes(p.trim())));
+  return picked ? { marker: 'You chose', answer: asked.chosen.join(', ') } : { marker: 'You wrote', answer };
+}
+
+/** What a question asked, as one line of plain words: strong text shows as strong in the full question alone. */
+export function askedLine({ questions }: AskedQuestion): { lead: string; question: string } {
+  const flat = (s: string) =>
+    s
+      .replaceAll(/\*\*|__(?=\S)|(?<=\S)__/g, '')
+      .replaceAll(/\s+/g, ' ')
+      .trim();
+  return {
+    lead: questions.length > 1 ? `${questions.length} questions` : '',
+    question: questions.map((q) => flat(q.text)).join(' · ') || 'The agent asked a question.',
+  };
 }

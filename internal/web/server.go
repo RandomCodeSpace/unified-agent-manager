@@ -105,8 +105,6 @@ type Server struct {
 	terminalOrigins []string
 	// mcpCallbackOrigins are configured HTTPS origins indexed by exact Host.
 	mcpCallbackOrigins map[string]string
-	// frameSecurity and frameETag are framePolicy's for the embedded frame document.
-	frameSecurity, frameETag string
 	// publicOrigins are the normalised public origins.
 	publicOrigins []string
 	// health is the last run of the Health page's checks.
@@ -154,10 +152,6 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 			return nil, errors.New("web assets are not built; run make build or make install, or install a release tag")
 		}
 		s.assets = sub
-		s.frameSecurity, s.frameETag = embeddedFramePolicy(sub)
-	} else {
-		frame, _ := fs.ReadFile(s.assets, frameDocument)
-		s.frameSecurity, s.frameETag = framePolicy(frame)
 	}
 	if s.m.store == nil || s.m.ctx == nil {
 		return nil, errors.New("web server needs persistent manager state")
@@ -389,9 +383,15 @@ func decodeOptionalBody(w http.ResponseWriter, r *http.Request, v any) bool {
 	return decodeBody(w, r, v)
 }
 
+// utcOffset is how far t's clock is ahead of UTC, in minutes.
+func utcOffset(t time.Time) int {
+	_, seconds := t.Zone()
+	return seconds / 60
+}
+
 func (s *Server) handleMeta(w http.ResponseWriter, _ *http.Request) {
 	s.m.RefreshModels()
-	meta := Meta{Version: s.version, Providers: s.m.Providers(), RecentWorkdirs: s.m.RecentWorkdirs(), Service: s.m.serviceMeta(), Disk: s.m.Disk(), OutputStyles: builtinOutputStyles, Started: s.started}
+	meta := Meta{Version: s.version, Providers: s.m.Providers(), RecentWorkdirs: s.m.RecentWorkdirs(), Service: s.m.serviceMeta(), Disk: s.m.Disk(), OutputStyles: builtinOutputStyles, Started: s.started, UTCOffset: utcOffset(time.Now())}
 	if roots, err := s.grants.rootsForUse(); err == nil {
 		meta.TempRoot, meta.TempRootAliases = roots.canonical, roots.aliases
 	}

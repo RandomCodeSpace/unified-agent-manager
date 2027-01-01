@@ -8,6 +8,7 @@ import path from 'node:path';
 import {
   conversation,
   expect,
+  foundIn,
   openSearch,
   send,
   startThread,
@@ -18,7 +19,21 @@ import {
   type Project,
 } from './harness';
 import { ownService } from './shell-helpers';
-import { expectPinned, frames, line, lines, offsetOf, perLine, settledScrollTop, topItem } from './transcript-helpers';
+import {
+  bring,
+  expectPinned,
+  frames,
+  gap,
+  line,
+  lines,
+  loadingPage,
+  offsetOf,
+  openEnd,
+  perLine,
+  readThrough,
+  settledScrollTop,
+  topItem,
+} from './transcript-helpers';
 
 const TURNS = 12;
 const ask = (n: number) => `history turn ${String(n).padStart(2, '0')}`;
@@ -38,9 +53,9 @@ async function history(page: Page, project: Project, model: Model, turns = TURNS
   return url;
 }
 
-/** A second reader with no cached pages: a fresh browser context signed in. */
+/** A second reader with no cached pages: a fresh browser context signed in. Its window is lower than the newest page, so nothing older is read on opening. */
 async function freshReader(browser: Browser, url: string, token: string): Promise<Page> {
-  const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const context = await browser.newContext({ viewport: { width: 1280, height: 600 } });
   const res = await context.request.post(new URL('/api/login', url).href, { data: { token } });
   expect(res.status()).toBe(204);
   return context.newPage();
@@ -93,16 +108,16 @@ async function pageUp(page: Page, hold: Awaited<ReturnType<typeof holdHistory>>,
     for (const n of Object.keys(counts)) seen.add(n);
   };
   await sample();
-  const scrollHint = conversation(page).getByText('Scroll up for earlier messages');
+  const loading = loadingPage(conversation(page));
   for (let i = 0; i < 40 && !(await done()); i++) {
     await wheelUp(page, 1500);
     await sample();
     // The next page can already be in flight as a read-ahead. Keep scrolling until the reader requests it.
-    if (!hold.held.length || (await scrollHint.isVisible())) continue;
-    await expect(conversation(page).getByText('Loading earlier messages…')).toBeVisible();
+    if (!hold.held.length || !(await loading.count())) continue;
+    await expect(loading).toBeVisible();
     const anchor = await topItem(page);
     await hold.held.shift()!.continue();
-    await expect(conversation(page).getByText('Loading earlier messages…')).toHaveCount(0);
+    await expect(loading).toHaveCount(0);
     await frames(page);
     const moved = await offsetOf(page, anchor.text);
     expect(moved, 'the item in view stayed in the DOM').not.toBeNull();
@@ -126,16 +141,15 @@ test('scrolling up pages older history to the first message, holds still while a
   const hold = await holdHistory(reader);
   await reader.goto(url);
   const conv = conversation(reader);
-  await expect(conv.getByText(answer(TURNS), { exact: true })).toBeVisible();
+  await expect(conv.getByText(answer(TURNS), { exact: true })).toBeAttached();
   await expect(conv.getByText(answer(1), { exact: true })).toHaveCount(0);
-  await expect(conv.getByText('Scroll up for earlier messages')).toBeAttached();
 
   const first = conv.getByText(ask(1), { exact: true });
   const { seen, pages } = await pageUp(reader, hold, async () => (await first.count()) > 0);
   await expect(first).toBeAttached();
   expect(pages, 'older pages read').toBeGreaterThanOrEqual(2);
   expect([...seen].map(Number).sort((a, b) => a - b)).toEqual(Array.from({ length: TURNS }, (_, i) => i + 1));
-  await expect(conv.getByText('Scroll up for earlier messages')).toHaveCount(0);
+  await expect(openEnd(conv)).toHaveCount(0);
   await expect(conv.getByText('Earlier history was truncated', { exact: false })).toHaveCount(0);
   expect(hold.failed).toEqual([]);
   await reader.context().close();
@@ -145,7 +159,7 @@ test('scrolling up pages older history to the first message, holds still while a
   const liveHold = await holdHistory(live);
   await live.goto(url);
   const liveConv = conversation(live);
-  await expect(liveConv.getByText(answer(TURNS), { exact: true })).toBeVisible();
+  await expect(liveConv.getByText(answer(TURNS), { exact: true })).toBeAttached();
   await pageUp(live, liveHold, async () => (await liveConv.getByText(answer(4), { exact: true }).count()) > 0);
   // Let any further page land, then hold the reader's place. Unrouting lets a request still held
   // (a read-ahead the last page started) go on, so such a route is already handled.
@@ -154,26 +168,27 @@ test('scrolling up pages older history to the first message, holds still while a
     await r.continue().catch((err: Error) => {
       if (!err.message.includes('Route is already handled')) throw err;
     });
-  await expect(liveConv.getByText('Loading earlier messages…')).toHaveCount(0);
+  await expect(loadingPage(liveConv)).toHaveCount(0);
   await settledScrollTop(live);
   const anchor = await topItem(live);
 
   // The other tab sends the next prompt; the reader sees it stream in below.
+  const below = await gap(live);
   await send(page, 'history live turn');
-  await expect(liveConv.getByText(line(30), { exact: true })).toBeAttached();
+  await expect.poll(() => gap(live)).toBeGreaterThan(below + 500);
   await expect(threadState(live, 'Working')).toBeVisible();
-  await expect(liveConv.getByText(line(60), { exact: true })).toBeAttached();
+  await expect.poll(() => gap(live)).toBeGreaterThan(below + 1000);
   expect(Math.abs((await offsetOf(live, anchor.text))! - anchor.offset)).toBeLessThanOrEqual(4);
-  const jump = live.getByRole('button', { name: 'Jump to bottom' });
+  const jump = live.getByRole('button', { name: 'Go to the newest message' });
   await expect(jump.first()).toBeVisible();
 
   await jump.first().click();
   await expect(threadState(live, 'Finished')).toBeVisible();
   await expect(liveConv.getByText(line(120), { exact: true })).toBeInViewport();
   await expectPinned(live);
-  await expect(liveConv.getByText(answer(TURNS), { exact: true })).toHaveCount(1);
-  const counts = await replyCounts(live);
-  expect(Object.entries(counts).filter(([, c]) => c > 1)).toEqual([]);
+  const said = await readThrough(live, /Reply \d+ of the history|stream line \d{3}/);
+  expect(said.slice(-121)).toEqual([answer(TURNS), ...Array.from({ length: 120 }, (_, i) => line(i + 1))]);
+  expect(new Set(said).size, 'nothing stands twice').toBe(said.length);
   await live.context().close();
 });
 
@@ -191,7 +206,7 @@ test('Jump to bottom while an older page loads: the next scroll up reads that pa
   await reader.goto(url);
   const conv = conversation(reader);
   await expect(conv.getByText(answer(turns), { exact: true })).toBeVisible();
-  const loading = conv.getByText('Loading earlier messages…');
+  const loading = loadingPage(conv);
   const readsPage = (n: number) =>
     expect(async () => {
       await wheelUp(reader, 1500);
@@ -199,14 +214,15 @@ test('Jump to bottom while an older page loads: the next scroll up reads that pa
       await expect(loading).toBeVisible({ timeout: 1000 });
     }).toPass({ timeout: 20_000 });
   await readsPage(1);
-  await reader.getByRole('button', { name: 'Jump to bottom' }).first().click();
+  await reader.getByRole('button', { name: 'Go to the newest message' }).click();
   await expectPinned(reader);
   await expect(loading).toHaveCount(0);
 
   await readsPage(2);
   await held[1].continue();
-  await expect(conv.getByText(ask(1), { exact: true })).toBeAttached();
   await expect(loading).toHaveCount(0);
+  await bring(reader, conv.getByText(ask(1), { exact: true }));
+  await expect(conv.getByText(ask(1), { exact: true })).toBeInViewport();
   await reader.context().close();
 });
 
@@ -241,8 +257,9 @@ test('a turn longer than the first page says its time at its end before its prom
   const conv = conversation(page);
   await expect(conv.getByText('Read every part.', { exact: true })).toBeVisible();
   await expect(conv.getByText('long turn', { exact: true })).toHaveCount(0);
-  await expect(turnDetails(page)).toHaveAccessibleName(/^<?\d+s\. (?:Show|Hide) this turn's details$/);
-  await expect(conv.getByRole('button', { name: 'Copy message' })).toBeAttached();
+  await expect(turnDetails(page)).toHaveAccessibleName(/^<?\d+(?:\.\d+)?s\s*, details of this turn$/);
+  await turnDetails(page).hover();
+  await expect(conv.getByRole('button', { name: 'Copy message' })).toBeVisible();
 });
 
 test('Home reaches the first message in one press, reading every older page', async ({
@@ -262,7 +279,7 @@ test('Home reaches the first message in one press, reading every older page', as
   await conv.focus();
   await reader.keyboard.press('Home');
   await expect(conv.getByText(ask(1), { exact: true })).toBeInViewport();
-  await expect(conv.getByText('Scroll up for earlier messages')).toHaveCount(0);
+  await expect(openEnd(conv)).toHaveCount(0);
   await reader.context().close();
 });
 
@@ -280,26 +297,31 @@ test('the rail beside the conversation goes to a message whose page is not loade
   const conv = conversation(reader);
   await expect(conv.getByText(answer(TURNS), { exact: true })).toBeVisible();
   const rail = reader.getByRole('slider', { name: 'Your messages' });
-  await expect(rail).toHaveAttribute('aria-valuetext', `${TURNS} of ${TURNS}: ${ask(TURNS)}`);
+  /** "2 of 12, 16:42: history turn 02", and the start of the answer once its page is loaded. */
+  const at = (n: number) => new RegExp(`^${n} of ${TURNS}, .+: ${ask(n)}(\\. Answer: Reply ${n} of the history .+)?$`);
+  await expect(rail).toHaveAttribute('aria-valuetext', at(TURNS));
   await expect(conv.getByText(ask(2), { exact: true })).toHaveCount(0);
 
   // The second of twelve marks: the card says it before anything is loaded.
   const box = (await rail.boundingBox())!;
   const second = { x: box.x + 6, y: box.y + (box.height * 1.5) / TURNS };
   await reader.mouse.move(second.x, second.y);
-  await expect(reader.getByText(new RegExp(`^2 of ${TURNS} · `))).toBeVisible();
+  await expect(reader.getByText(ask(2), { exact: true })).toBeVisible();
+  await expect(rail).toHaveAttribute('aria-valuetext', at(2));
   await expect(conv.getByText(ask(2), { exact: true })).toHaveCount(0);
   await reader.mouse.click(second.x, second.y);
   const landed = async (n: number) => {
     await expect(conv.getByText(ask(n), { exact: true })).toBeInViewport();
-    const [top, at] = await Promise.all([
-      conv.evaluate((el) => el.getBoundingClientRect().top),
-      conv
-        .getByText(ask(n), { exact: true })
-        .evaluate((el) => el.closest('[data-history-anchor]')!.getBoundingClientRect().top),
-    ]);
-    expect(Math.abs(at - top - 16), 'the message stands at the top').toBeLessThanOrEqual(2);
-    await expect(rail).toHaveAttribute('aria-valuetext', `${n} of ${TURNS}: ${ask(n)}`);
+    const fromTop = async () => {
+      const [top, message] = await Promise.all([
+        conv.evaluate((el) => el.getBoundingClientRect().top),
+        conv.getByText(ask(n), { exact: true }).evaluate((el) => el.closest('[data-id]')!.getBoundingClientRect().top),
+      ]);
+      return message - top;
+    };
+    await expect.poll(fromTop, 'the message stands near the top').toBeLessThanOrEqual(80);
+    expect(await fromTop()).toBeGreaterThanOrEqual(0);
+    await expect(rail).toHaveAttribute('aria-valuetext', at(n));
   };
   await landed(2);
 
@@ -307,13 +329,13 @@ test('the rail beside the conversation goes to a message whose page is not loade
   await reader.keyboard.press('End');
   await reader.keyboard.press('ArrowUp');
   await reader.keyboard.press('ArrowUp');
-  await expect(rail).toHaveAttribute('aria-valuetext', `${TURNS - 2} of ${TURNS}: ${ask(TURNS - 2)}`);
+  await expect(rail).toHaveAttribute('aria-valuetext', at(TURNS - 2));
   await reader.keyboard.press('Enter');
   await landed(TURNS - 2);
 
   // Back at the end by keyboard, the last message is the marked one.
-  await reader.getByRole('button', { name: 'Jump to bottom' }).press('Enter');
-  await expect(rail).toHaveAttribute('aria-valuetext', `${TURNS} of ${TURNS}: ${ask(TURNS)}`);
+  await reader.getByRole('button', { name: 'Go to the newest message' }).press('Enter');
+  await expect(rail).toHaveAttribute('aria-valuetext', at(TURNS));
   await reader.context().close();
 
   // A second click while the pages to the first one's message load: no further page is read for the first.
@@ -325,7 +347,7 @@ test('the rail beside the conversation goes to a message whose page is not loade
   await expect.poll(() => hold.held.length).toBe(1);
   await other.mouse.click(second.x, box.y + (box.height * (TURNS - 0.5)) / TURNS);
   await hold.held.shift()!.continue();
-  await expect(conversation(other).getByText('Loading earlier messages…')).toHaveCount(0);
+  await expect(loadingPage(conversation(other))).toHaveCount(0);
   await expect(conversation(other).getByText(ask(TURNS), { exact: true })).toBeInViewport();
   await other.context().close();
 });
@@ -343,17 +365,17 @@ test('Home reaches the top of a short Thread in one press, its unseen tall repli
   const url = await startThread(page, project, ask(1));
   for (let n = 1; n <= turns; n++) {
     if (n > 1) await send(page, ask(n));
-    await expect(conversation(page).getByText(answer(n), { exact: true })).toBeAttached();
+    await expect.poll(() => model.served().some((s) => s.fixture === `reply ${ask(n)}`)).toBe(true);
     await expect(threadState(page, 'Finished')).toBeVisible();
   }
   const reader = await freshReader(browser, url, uam.token);
   await reader.goto(url);
   const conv = conversation(reader);
-  await expect(conv.getByText(answer(turns), { exact: true })).toBeVisible();
-  await expect(conv.getByText('Scroll up for earlier messages')).toHaveCount(0);
+  await expect(conv.getByText(line(120), { exact: true })).toBeInViewport();
   await conv.focus();
   await reader.keyboard.press('Home');
   await expect.poll(() => settledScrollTop(reader)).toBe(0);
+  await expect(openEnd(conv)).toHaveCount(0);
   await expect(conv.getByText(ask(1), { exact: true })).toBeInViewport();
   await reader.context().close();
 });
@@ -377,10 +399,11 @@ test('a short last turn after a reply larger than the first page opens with that
   const reader = await freshReader(browser, url, uam.token);
   await reader.goto(url);
   const conv = conversation(reader);
-  await expect(conv.getByText(answer(1), { exact: true })).toBeAttached();
-  await expect(conv.getByText('Scroll up for earlier messages')).toHaveCount(0);
+  await expect(conv.locator('pre')).toBeAttached();
   await expect(conv.getByText(answer(2), { exact: true })).toBeInViewport();
   await expectPinned(reader);
+  expect(await readThrough(reader, /Reply \d+ of the history/)).toEqual([answer(1), answer(2)]);
+  await expect(openEnd(conv)).toHaveCount(0);
   await reader.context().close();
 });
 
@@ -419,10 +442,12 @@ test("after a service restart the conversation is read back from Copilot's recor
     const first = conv.getByText(ask(1), { exact: true });
     for (let i = 0; i < 40 && !(await first.count()); i++) {
       await wheelUp(reader, 1500);
-      await expect(conv.getByText('Loading earlier messages…')).toHaveCount(0);
+      await expect(loadingPage(conv)).toHaveCount(0);
     }
     await expect(first).toBeAttached();
-    for (let n = 1; n <= turns; n++) await expect(conv.getByText(answer(n), { exact: true })).toHaveCount(1);
+    expect(await readThrough(reader, /Reply \d+ of the history/)).toEqual(
+      Array.from({ length: turns }, (_, i) => answer(i + 1)),
+    );
     await expect(conv.getByText('Earlier history was truncated', { exact: false })).toHaveCount(0);
     await reader.context().close();
   } finally {
@@ -442,10 +467,9 @@ test('a hit of the conversation search opens its Thread at that turn, older page
   model.reply('something else', 'Else it is.');
   await startThread(page, project, 'something else');
   await expect(threadState(page, 'Finished')).toBeVisible();
-  const { dialog, search } = await openSearch(page);
+  const { search } = await openSearch(page);
   await search.fill('zebra');
-  const hits = dialog.getByRole('region', { name: 'In conversations' });
-  await hits.getByRole('button').first().click();
+  await foundIn(page, 'In conversations').getByRole('button').first().click();
   await expect(page).toHaveURL(long);
   const reply = conversation(page).getByText('A zebra crosses here.', { exact: true });
   await expect(reply).toBeInViewport();

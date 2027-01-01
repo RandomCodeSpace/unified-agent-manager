@@ -274,3 +274,14 @@ test('forgetting a task cancels its idle writes and leaves other tasks alone', a
   await new Promise((resolve) => setImmediate(resolve));
   assert.deepEqual(written, ['kept']);
 });
+
+test('a page that was asked before a sign-out leaves no mark after it', async () => {
+  storage.clear();
+  let answer;
+  const asked = historyPage('t1', '', 'a.eA', 'older', 'e1', () => new Promise((resolve) => (answer = resolve)));
+  while (!answer) await new Promise((resolve) => setTimeout(resolve, 5));
+  clearArchive();
+  answer(page([item('i1')], '', { archive: true }));
+  assert.equal((await asked).items.length, 1);
+  assert.deepEqual(marks(), {});
+});

@@ -26,7 +26,7 @@ func TestSettingsDefaultStoredAndStreamed(t *testing.T) {
 	started := onDisk(t, st)
 	sub, snap, err := m.Subscribe("")
 	noErr(t, err)
-	if f := parseFrame(t, snap); string(f.data["settings"]) != `{"send_default":"steer","terminal":false,"utility_daily_limit":400,"allow_all_launch":true}` {
+	if f := parseFrame(t, snap); string(f.data["settings"]) != `{"send_default":"steer","utility_daily_limit":400,"allow_all_launch":true}` {
 		t.Fatalf("snapshot settings = %s", f.data["settings"])
 	}
 
@@ -41,7 +41,7 @@ func TestSettingsDefaultStoredAndStreamed(t *testing.T) {
 		t.Fatalf("set queue = %+v, %v", got, err)
 	}
 	f := frameOf(t, sub, "settings")
-	if string(f.data["settings"]) != `{"send_default":"queue","terminal":false,"utility_daily_limit":400,"allow_all_launch":true}` || f.seq == 0 {
+	if string(f.data["settings"]) != `{"send_default":"queue","utility_daily_limit":400,"allow_all_launch":true}` || f.seq == 0 {
 		t.Fatalf("settings frame = %+v", f.data)
 	}
 	cfg, err := st.Load()
@@ -84,7 +84,7 @@ func TestSettingsRoutes(t *testing.T) {
 	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	auth := withCookie(ts)
-	queue, queued := `{"send_default":"queue"}`, `{"send_default":"queue","terminal":false,"utility_daily_limit":400,"allow_all_launch":true}`
+	queue, queued := `{"send_default":"queue"}`, `{"send_default":"queue","utility_daily_limit":400,"allow_all_launch":true}`
 	ts.want(t, http.StatusUnauthorized, http.MethodGet, "/api/settings", "")
 	for name, opts := range map[string][]reqOpt{
 		"no sign-in":   nil,
@@ -105,7 +105,7 @@ func TestSettingsRoutes(t *testing.T) {
 		}
 		return strings.TrimSpace(w.Body.String())
 	}
-	if got := get(); got != `{"send_default":"steer","terminal":false,"utility_daily_limit":400,"allow_all_launch":true}` {
+	if got := get(); got != `{"send_default":"steer","utility_daily_limit":400,"allow_all_launch":true}` {
 		t.Fatalf("GET default = %s", got)
 	}
 	patch := func(body string, want int) string {
@@ -149,7 +149,7 @@ func TestSettingsRoutes(t *testing.T) {
 	if got := patch(`{}`, http.StatusOK); got != queued {
 		t.Fatalf("empty PATCH = %s", got)
 	}
-	if got := patch(`{"send_default":"steer"}`, http.StatusOK); got != `{"send_default":"steer","terminal":false,"utility_daily_limit":400,"allow_all_launch":true}` || get() != got {
+	if got := patch(`{"send_default":"steer"}`, http.StatusOK); got != `{"send_default":"steer","utility_daily_limit":400,"allow_all_launch":true}` || get() != got {
 		t.Fatalf("PATCH steer = %s", got)
 	}
 }
@@ -174,7 +174,7 @@ func TestHiddenModelsStoredStreamedAndNotEnforced(t *testing.T) {
 		t.Fatalf("hide = %+v, %v", got, err)
 	}
 	f := frameOf(t, sub, "settings")
-	if string(f.data["settings"]) != `{"send_default":"steer","terminal":false,"hidden_models":{"fake":["b","c","gone"],"other":["x"]},"utility_daily_limit":400,"allow_all_launch":true}` {
+	if string(f.data["settings"]) != `{"send_default":"steer","hidden_models":{"fake":["b","c","gone"],"other":["x"]},"utility_daily_limit":400,"allow_all_launch":true}` {
 		t.Fatalf("settings frame = %s", f.data["settings"])
 	}
 
@@ -250,7 +250,7 @@ func TestHiddenModelsRoute(t *testing.T) {
 		}
 		return strings.TrimSpace(w.Body.String())
 	}
-	hidden := `{"send_default":"steer","terminal":false,"hidden_models":{"fake":["a","b"]},"utility_daily_limit":400,"allow_all_launch":true}`
+	hidden := `{"send_default":"steer","hidden_models":{"fake":["a","b"]},"utility_daily_limit":400,"allow_all_launch":true}`
 	if got := patch(`{"hidden_models":{"fake":["b","a"]}}`, http.StatusOK); got != hidden {
 		t.Fatalf("PATCH hidden_models = %s", got)
 	}
@@ -269,7 +269,7 @@ func TestHiddenModelsRoute(t *testing.T) {
 	if got := patch(`{"hidden_models":{}}`, http.StatusOK); got != hidden {
 		t.Fatalf("empty hidden_models = %s", got)
 	}
-	if got := patch(`{"hidden_models":{"fake":[]}}`, http.StatusOK); got != `{"send_default":"steer","terminal":false,"utility_daily_limit":400,"allow_all_launch":true}` {
+	if got := patch(`{"hidden_models":{"fake":[]}}`, http.StatusOK); got != `{"send_default":"steer","utility_daily_limit":400,"allow_all_launch":true}` {
 		t.Fatalf("clear hidden_models = %s", got)
 	}
 }
@@ -428,47 +428,6 @@ func TestAutoModeRecoverySetting(t *testing.T) {
 	again := &autoRecoveryProvider{Provider: agenttest.NewProvider("fake", allCaps)}
 	if !startManager(t, st, again).Settings().AutoModeRecovery || !slices.Equal(again.given(), []bool{true}) {
 		t.Fatalf("after a restart the provider was given %v", again.given())
-	}
-}
-
-// Hand-off evidence is off until Settings turns it on; only on is stored and
-// returned, non-bool PATCH values are rejected, and on is kept across restart.
-func TestHandoffEvidenceSetting(t *testing.T) {
-	t.Parallel()
-	st := openTestStore(t)
-	m := startManager(t, st, agenttest.NewProvider("fake", allCaps))
-	if m.Settings().HandoffEvidence {
-		t.Fatalf("default = %v, want false", m.Settings().HandoffEvidence)
-	}
-	srv, err := NewServer(ServerConfig{Manager: m, Token: testToken, Version: "test"})
-	noErr(t, err)
-	t.Cleanup(srv.Close)
-	ts := &testServer{srv: srv, m: m}
-	patch := func(body string, want int) string {
-		t.Helper()
-		w := ts.do(http.MethodPatch, "/api/settings", body, withCookie(ts))
-		if w.Code != want {
-			t.Fatalf("PATCH %s = %d %s, want %d", body, w.Code, w.Body, want)
-		}
-		return strings.TrimSpace(w.Body.String())
-	}
-	for _, body := range []string{`{"handoff_evidence":null}`, `{"handoff_evidence":"true"}`} {
-		if got := patch(body, http.StatusBadRequest); !strings.Contains(got, "handoff_evidence must be true or false") {
-			t.Fatalf("PATCH %s = %s", body, got)
-		}
-	}
-	if got := patch(`{"handoff_evidence":false}`, http.StatusOK); strings.Contains(got, "handoff_evidence") {
-		t.Fatalf("PATCH handoff_evidence false = %s", got)
-	}
-	if got := patch(`{"handoff_evidence":true}`, http.StatusOK); !strings.Contains(got, `"handoff_evidence":true`) {
-		t.Fatalf("PATCH handoff_evidence true = %s", got)
-	}
-	if cfg, err := st.Load(); err != nil || !cfg.WebSettings.HandoffEvidence {
-		t.Fatalf("turned on: stored %v, %v", cfg.WebSettings.HandoffEvidence, err)
-	}
-	noErr(t, m.Shutdown(context.Background()))
-	if !startManager(t, st, agenttest.NewProvider("fake", allCaps)).Settings().HandoffEvidence {
-		t.Fatal("after a restart handoff_evidence was lost")
 	}
 }
 

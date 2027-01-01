@@ -7,6 +7,21 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/displaytext"
 )
 
+// commandsBehind counts the commands that run behind the agents: not the ones
+// an agent waits on, which are steps of its work.
+func (s *webSession) commandsBehind() int {
+	if s.conv == nil || s.subagents.backgroundTasks == nil {
+		return 0
+	}
+	n := 0
+	for _, task := range s.subagents.backgroundTasks.Tasks {
+		if task.Running() && !task.Sync {
+			n++
+		}
+	}
+	return n
+}
+
 // runningBackgroundTasks counts the background shells of s's open
 // conversation last reported as running. A closed conversation runs
 // none, whatever its last snapshot said.
@@ -29,6 +44,9 @@ func (m *Manager) backgroundTasksLocked(s *webSession, snapshot agentapi.Backgro
 		task := &snapshot.Tasks[i]
 		task.Command = clampText(displaytext.Sanitize(task.Command), maxToolText)
 		task.Description = clampText(displaytext.Sanitize(task.Description), maxLabelText)
+	}
+	if commandEnded(s.subagents.backgroundTasks, snapshot) {
+		m.filesChangedLocked(s.workdir, false)
 	}
 	s.subagents.backgroundTasks = &snapshot
 	m.broadcastLocked("background_tasks", s.id, func(seq uint64) any {

@@ -1,37 +1,42 @@
 import { useApi } from '../ApiContext';
 import {
   ArrowLeft,
-  ArrowUp,
   ChevronDown,
   ChevronUp,
+  Copy,
   Download,
+  Ellipsis,
   ExternalLink,
   MessageSquarePlus,
   RotateCw,
   Undo2,
 } from 'lucide-react';
-import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import { describeError, type ChangeFile, type Changes, type FileList } from '../api';
+import { useContext, useEffect, useState, type ReactNode } from 'react';
+import { ButtonLink, Dialog, DiffCount, Lightbox, Menu, Tag, Text, useBackButton } from '@nodaic/ui';
+import { describeError, readOnly, type ChangeFile, type Changes, type FileDiff, type SessionSummary } from '../api';
 import { formatSize } from '../lib/attachments';
+import { useCopied } from '../lib/clipboard';
 import { cn } from '../lib/cn';
-import { PlaceContext, markPlace, type PanelPlace } from '../lib/panelTabs';
+import { PlaceContext, markPlace, type FileTarget, type PanelPlace } from '../lib/threadPanel';
+import { plural } from '../lib/plural';
 import { downloadUrl, projectPlace } from '../lib/preview';
-import { usePreview, type PreviewTarget } from '../lib/previewContext';
 import { useFilePreview } from '../lib/useFilePreview';
-import { Lightbox } from './Attachments';
-import { FileLink, FileMedia, IMAGE_FILE, Note, Spinner } from './common';
+import { FileMedia, Note, Spinner } from './common';
 import { CodeView } from './CodeView';
-import { FileIcon } from './FileIcon';
-import { lensChanges, runText, type Hunk, type LensChange } from '../lib/lens';
+import { lensChanges, runHunk, type LensChange } from '../lib/lens';
 import { fileDigest, lensFile } from '../lib/review';
 import { useFileVersion } from './FileReferences';
 import { isMarkdown, MarkdownFile } from './MarkdownFile';
 import { PageFailure, PageFrame } from './PageFrame';
-import { PublishedHead } from './PublishedHead';
-import { PanelClose, PanelHeader, SidePanel, TakesFocus, useKeptScroll } from './ui/side-panel';
-import { Button, buttonVariants, rowClass } from './ui/button';
-import { AlertDialog, useConfirm } from './ui/dialog';
+import { PublishedBar } from './PublishedBar';
+import { ActionItems, type ActionItem } from './ui/actions';
+import { PanelBar, PanelLine, useKeptScroll } from './ui/side-panel';
+import { Button } from './ui/button';
 import { Segmented } from './ui/segmented';
+import { Tip } from './ui/tooltip';
+import { NameMenu, type NameGroup } from './panel/NameMenu';
+import { RevertDialog, useReverts, type Part } from './changes/useReverts';
+import type { DiffHunk } from './changes/patch';
 
 /** What Changes says of the file at `path`, when this Thread changed it. */
 function ownChange(workdir: string, path: string | undefined, changes: Changes | null | undefined) {
@@ -56,181 +61,77 @@ function useLens(sessionId: string, file: ChangeFile | undefined, text: string |
   const changed = file?.path;
   const digest = file?.digest ?? '';
   const key = changed && text !== undefined ? `${changed}\n${digest}\n${text.length}` : '';
-  const [lens, setLens] = useState<{ key: string; path: string; hunks: Hunk[]; changes: LensChange[] } | null>(null);
-  // Session tracking does not prove who wrote a file, so only edit-tool changes revert, and not a file the service
-  // refuses to revert (as in Changes).
-  const revertible = !file?.session_tracked && !file?.no_revert;
+  const [lens, setLens] = useState<{
+    key: string;
+    path: string;
+    diff: FileDiff;
+    hunks: DiffHunk[];
+    changes: LensChange[];
+  } | null>(null);
   useEffect(() => {
-    // It is here already as its tab comes back to the front.
+    // It is here already as it comes to the front again.
     if (!key || !changed || lens?.key === key) return;
     const controller = new AbortController();
     void Promise.all([api.changeFile(sessionId, 'task', changed, controller.signal), import('diff')]).then(
       ([diff, { parsePatch }]) => {
         const hunks = diff.patch && !diff.binary ? (parsePatch(diff.patch)[0]?.hunks ?? []) : [];
-        if (!controller.signal.aborted) setLens({ key, path: changed, hunks, changes: lensChanges(hunks) });
+        if (!controller.signal.aborted) setLens({ key, path: changed, diff, hunks, changes: lensChanges(hunks) });
       },
       () => {},
     );
     return () => controller.abort();
   }, [api, sessionId, changed, key, lens?.key]);
-  return key && lens && lens.path === changed ? { ...lens, revertible } : null;
+  return key && lens && lens.path === changed ? lens : null;
 }
 
-/**
- * One folder of the Thread's folder as the tree route lists it (git decides what is in it, so ignored files are
- * left out): a file opens in this preview, a folder lists in its place.
- */
-function FolderList({
-  sessionId,
-  dir,
-  onFolder,
-}: Readonly<{ sessionId: string; dir: string; onFolder: (dir: string, opener: HTMLElement) => void }>) {
-  const api = useApi();
-  const preview = usePreview();
-  const [list, setList] = useState<{ dir: string; files?: FileList; error?: string } | null>(null);
-  // An image opens over the folder, which stays listed beneath it; closing it returns focus to its row.
-  const [image, setImage] = useState<{ name: string; path: string; url: string; open: boolean } | null>(null);
-  useEffect(() => {
-    const controller = new AbortController();
-    api.tree(sessionId, dir, controller.signal).then(
-      (files) => {
-        if (!controller.signal.aborted) setList({ dir, files });
-      },
-      (error) => {
-        if (!controller.signal.aborted) setList({ dir, error: describeError(error) });
-      },
-    );
-    return () => controller.abort();
-  }, [api, sessionId, dir]);
-  if (list?.dir !== dir)
-    return (
-      <output className="flex items-center gap-2 text-caption text-muted">
-        <Spinner />
-        Listing folder…
-      </output>
-    );
-  if (list.error || !list.files) return <Note tone="error">{list.error}</Note>;
-  const { files, reason, from_project: from } = list.files;
-  return (
-    <>
-      {from && <Note>{projectPlace(from, 'folder')}</Note>}
-      {reason && <Note>{reason.charAt(0).toUpperCase() + reason.slice(1)}.</Note>}
-      {files.length > 0 && (
-        <ul aria-label={`Files in ${dir || 'this folder'}`} className="flex flex-col">
-          {files.map((f) => {
-            const name = f.path.split('/').pop() || f.path;
-            const folder = f.type === 'directory';
-            return (
-              <li key={f.path}>
-                <button
-                  type="button"
-                  className={cn(rowClass, 'pointer-coarse:min-h-11')}
-                  title={f.path}
-                  onClick={(event) => {
-                    if (folder) onFolder(f.path, event.currentTarget);
-                    else if (IMAGE_FILE.test(f.path))
-                      setImage({ name, path: f.path, url: api.viewFileUrl(sessionId, f.path), open: true });
-                    else
-                      preview?.(
-                        {
-                          url: api.viewFileUrl(sessionId, f.path),
-                          name,
-                          description: f.path,
-                          path: f.path,
-                          frameable: true,
-                          from: dir,
-                        },
-                        event.currentTarget,
-                      );
-                  }}
-                >
-                  <span className="-my-0.5 flex min-w-0 flex-1">
-                    <FileLink row path={f.path} kind={folder ? 'folder' : 'file'} />
-                  </span>
-                  {f.status && <span className="shrink-0 text-caption text-muted">{f.status}</span>}
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-      {!files.length && !reason && <Note>Nothing is listed in this folder.</Note>}
-      {image && (
-        <Lightbox
-          open={image.open}
-          onOpenChange={(next) => !next && setImage({ ...image, open: false })}
-          onClosed={() => setImage(null)}
-          title={image.name}
-          description={image.path}
-          src={image.url}
-          alt={image.name}
-          footer={
-            <div className="flex flex-wrap items-center justify-end gap-2">
-              {from && <p className="mr-auto text-caption text-muted">{projectPlace(from)}</p>}
-              <a
-                href={image.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className={buttonVariants({ variant: 'secondary', size: 'sm' })}
-              >
-                <ExternalLink />
-                Open original
-              </a>
-              <a
-                href={downloadUrl(image.url)}
-                download={image.name}
-                className={buttonVariants({ variant: 'secondary', size: 'sm' })}
-              >
-                <Download />
-                Download
-              </a>
-            </div>
-          }
-        />
-      )}
-    </>
-  );
+/** The other files that are open, by their names, for the menu of the name at the top. */
+export interface OpenNames {
+  /** The key of this one. */
+  value: string;
+  groups: readonly NameGroup[];
+  onShow: (key: string) => void;
 }
 
+/** One open file: its name with the others that are open, what can be done with it, and what is in it. */
 export function FilePreview({
   target: asked,
   open,
   active = true,
-  sessionId,
-  workdir,
+  session,
   inline,
+  names,
+  onBack,
   onClose,
-  onCloseImage = onClose,
   onClosed,
+  finalFocus,
   changes,
-  readOnly = false,
-  onChanges,
   onComment,
   onReverted,
 }: Readonly<{
-  target: PreviewTarget;
-  /** False while it leaves; `onClosed` follows, and the owner unmounts it. */
+  target: FileTarget;
+  /** Whether it is in front. */
   open: boolean;
   /** Whether the Thread is the one shown, so that its files can be read. */
   active?: boolean;
-  sessionId: string;
-  workdir: string;
+  session: SessionSummary;
   inline: boolean;
+  /** Absent for an image over the page. */
+  names?: OpenNames;
+  /** To Changes, or to the list of the files. */
+  onBack?: () => void;
+  /** Takes it away: its page was deleted, or it is an image, which shows over the page. */
   onClose: () => void;
-  /** A file that turns out to be an image shows over the page: closing it closes no panel. */
-  onCloseImage?: () => void;
-  onClosed: () => void;
+  /** An image over the page is out of view. */
+  onClosed?: () => void;
+  finalFocus?: () => HTMLElement | null;
   /** This Thread's changed files: a file among them shows its changes (Lens). */
   changes?: Changes | null;
-  readOnly?: boolean;
-  /** Back to the Thread's Changes. */
-  onChanges?: () => void;
   /** Comment on a line of a changed file, in Changes. */
   onComment?: (path: string, line: number) => void;
   onReverted?: () => void;
 }>) {
   const api = useApi();
-  const closeButton = useRef<HTMLButtonElement>(null);
+  const { id: sessionId, workdir } = session;
   const scroller = useKeptScroll();
   // Read again when the agent changed the file, or for a page any file in its folder, and when anything else did.
   const page = !!asked.published || /\.html?$/i.test(asked.path ?? '');
@@ -241,7 +142,8 @@ export function FilePreview({
   const { target, file, error } = selection;
   // The marks and Revert are those of the Thread's own file, not of the Project's under the same path.
   const own = file?.fromProject ? undefined : change;
-  const lens = useLens(sessionId, own, file?.kind === 'text' ? file.text : undefined);
+  const text = file?.kind === 'text' ? file.text : undefined;
+  const lens = useLens(sessionId, own, text);
   const place = useContext(PlaceContext);
   const line = Number(/#L(\d+)(?:-L?\d+)?$/.exec(target.url ?? '')?.[1]) || undefined;
   // What the reader chose since the file was last asked for (its place is new then): the change they went to, and
@@ -258,45 +160,30 @@ export function FilePreview({
     return next < 0 ? all.length - 1 : next;
   };
   const at = lens?.changes.length ? Math.min(since.focus ?? nearest(lens.changes), lens.changes.length - 1) : -1;
-  const [reverting, setReverting] = useState(false);
-  const [revertError, setRevertError] = useState('');
-  // A revert cannot be undone, so it is confirmed; the change asked about is the one reverted.
-  const confirm = useConfirm<{ path: string; hunk: string }>();
-  const revert = () => {
-    const asked = confirm.target;
-    if (!asked) return;
-    setReverting(true);
-    setRevertError('');
-    api
-      .revertChange(sessionId, asked.path, asked.hunk)
-      .then(
-        () => {
-          reload();
-          onReverted?.();
-        },
-        (e: unknown) => setRevertError(`Could not revert: ${describeError(e)}`),
-      )
-      .finally(() => {
-        setReverting(false);
-        confirm.close();
-      });
+  const reverts = useReverts(
+    session,
+    () => {
+      reload();
+      onReverted?.();
+    },
+    own ? [own] : [],
+  );
+  /** The change in view as a part of the diff, for Revert. */
+  const part = (): Part => {
+    const { hunk, run } = lens!.changes[at];
+    return { file: lens!.diff, hunk: runHunk(lens!.hunks[hunk], run) };
   };
-  const dir = target.folder;
-  // A folder goes up to its parent, a file opened from a folder listing back up to that listing.
-  const up = dir ? dir.split('/').slice(0, -1).join('/') : dir === undefined ? target.from : undefined;
-  const preview = usePreview();
-  const top = workdir.split('/').filter(Boolean).pop() || workdir;
-  const name = dir === undefined ? target.name : dir.split('/').pop() || top;
-  const takesFocus = useContext(TakesFocus);
-  useEffect(() => {
-    if (!takesFocus) return;
-    // Another version of a page, chosen in the panel's own menu, leaves the focus there.
-    if (target.published && document.activeElement?.closest('[role="menu"], [aria-haspopup="menu"]')) return;
-    closeButton.current?.focus({ preventScroll: true });
-  }, [target, takesFocus]);
-  // A folder lists in the place of the one before it.
-  const browse = (folder: string, from: HTMLElement) =>
-    preview?.({ folder, name: folder.split('/').pop() || top, description: folder }, from);
+  // With its last change the file leaves the list of changes, and what brings it back must not go with it.
+  const revertedPath =
+    asked.path && !file?.fromProject
+      ? lensFile(
+          reverts.reverted.map((r) => r.path),
+          changes?.prefix ?? '',
+          workdir,
+          asked.path,
+        )
+      : null;
+  const taken = reverts.reverted.filter((r) => r.path === revertedPath);
   // A page and Markdown show rendered or as their source, a page at the panel's width or a phone's.
   const view = since.view ?? (line ? 'source' : 'preview');
   const changeView = (view: string) => {
@@ -328,68 +215,82 @@ export function FilePreview({
     );
     return () => controller.abort();
   }, [api, sourceKey, address, source?.key]);
+  const [, copy] = useCopied();
   const { published } = target;
   const image = !error && (target.image || file?.kind === 'image');
   const temporary = target.temporary || target.tempPath !== undefined;
   const limitation =
-    "This file's contents can change. Temporary-file access expires after five minutes, or when this preview closes or goes behind another tab, including in a new browser tab. Sibling assets are unavailable.";
-  const reloadable = !temporary && !image && file;
-  const actions = target.url && target.original !== false && !selection.gone && (
-    <>
-      {reloadable && (
-        <Button size="sm" variant="secondary" disabled={selection.reloading} onClick={reload}>
-          <RotateCw />
-          Reload
-        </Button>
-      )}
-      <a
-        href={target.url}
-        target="_blank"
-        rel="noopener noreferrer"
-        className={buttonVariants({ variant: 'secondary', size: 'sm' })}
-      >
-        <ExternalLink />
-        {image ? 'Open original' : 'Open in new tab'}
-      </a>
-      <a
-        href={downloadUrl(target.url)}
-        download={target.name}
-        className={buttonVariants({ variant: 'secondary', size: 'sm' })}
-      >
-        <Download />
-        Download
-      </a>
-    </>
-  );
-  // An image over the page stays there while it is asked for, and says there that it cannot be had.
-  if (asked.image || (image && target.url)) {
+    "This file's contents can change. Temporary-file access expires after five minutes, or when this preview closes or goes behind something else, including in a new browser tab. Sibling assets are unavailable.";
+  const reloadable = !temporary && !image && !!file;
+  const linked = target.url && target.original !== false && !selection.gone ? target.url : undefined;
+  const src = target.url;
+  const picture = asked.image || (image && !!src);
+  const notice = temporary || !!file?.fromProject || !!error || !src;
+  // Back closes a picture with an access notice also on a computer with a mouse.
+  useBackButton(!!picture && open && notice, onClose);
+  if (picture) {
+    const viewer = {
+      open,
+      onOpenChange: (next: boolean) => {
+        if (!next) onClose();
+      },
+      onClosed,
+      finalFocus,
+    };
+    // Keep the full access notice in view. The viewer has room only for a short size beside the name.
+    if (notice) {
+      return (
+        <Dialog
+          {...viewer}
+          closeOnBack={false}
+          title={target.name}
+          description={target.description}
+          size="content"
+          actions={
+            linked &&
+            !error && (
+              <>
+                <ButtonLink href={linked} target="_blank" rel="noopener noreferrer" variant="secondary" size="small">
+                  <ExternalLink />
+                  Open original
+                </ButtonLink>
+                <ButtonLink href={downloadUrl(linked)} download={target.name} variant="secondary" size="small">
+                  <Download />
+                  Download
+                </ButtonLink>
+              </>
+            )
+          }
+        >
+          {temporary && <Note>{limitation}</Note>}
+          {file?.fromProject && <Note>{projectPlace(file.fromProject)}</Note>}
+          {error ? (
+            <Note tone="error">{error}</Note>
+          ) : target.url ? (
+            <img src={target.url} alt={target.name} />
+          ) : (
+            <output>
+              <Spinner /> Opening file…
+            </output>
+          )}
+        </Dialog>
+      );
+    }
     return (
       <Lightbox
-        open={open}
-        onOpenChange={(next) => !next && onCloseImage()}
-        onClosed={onClosed}
-        title={target.name}
-        description={target.description}
-        src={error ? undefined : target.url}
-        alt={target.name}
-        size={target.size}
-        missing={
-          error ? (
-            <Note tone="error">{error}</Note>
-          ) : (
-            <output className="flex items-center gap-2 text-caption text-muted">
-              <Spinner />
-              Opening file…
-            </output>
-          )
-        }
-        footer={
-          <div className="flex max-w-prose flex-col gap-2">
-            {temporary && <p className="text-caption text-muted">{limitation}</p>}
-            {file?.fromProject && <p className="text-caption text-muted">{projectPlace(file.fromProject)}</p>}
-            {actions && <div className="flex flex-wrap justify-end gap-2">{actions}</div>}
-          </div>
-        }
+        {...viewer}
+        hidden
+        label={target.name}
+        images={[
+          {
+            src,
+            alt: target.name,
+            fileName: target.name,
+            facts: file?.size ? formatSize(file.size) : undefined,
+            original: linked,
+            download: linked && downloadUrl(linked),
+          },
+        ]}
       />
     );
   }
@@ -399,8 +300,7 @@ export function FilePreview({
     !error && (file?.kind === 'text' ? !!file.text && (!markdown || view === 'source') : framed && view === 'source');
   // The body: the failure, the wait, the text (or that there is none), the page in its frame, or the way out.
   let body: ReactNode;
-  if (dir !== undefined) body = <FolderList sessionId={sessionId} dir={dir} onFolder={browse} />;
-  else if (error)
+  if (error)
     body =
       page && target.url && !temporary ? (
         <PageFailure reason={error} onRetry={reload} />
@@ -417,33 +317,23 @@ export function FilePreview({
   else if (file.kind === 'text') {
     // The same code view as Go to file: line numbers, highlighting, and the cited line marked.
     const source = file.text ? (
-      <div ref={scroller} className="min-h-64 flex-1 overflow-x-auto rounded-sm bg-canvas">
-        <CodeView
-          path={target.path ?? target.name}
-          text={file.text}
-          line={since.focus === undefined ? line : undefined}
-          changes={lens?.changes}
-          focus={at >= 0 ? at : undefined}
-          onFocus={setFocus}
-        />
-      </div>
+      <CodeView
+        variant="sheet"
+        path={target.path ?? target.name}
+        text={file.text}
+        line={since.focus === undefined ? line : undefined}
+        changes={lens?.changes}
+        focus={at >= 0 ? at : undefined}
+        onFocus={setFocus}
+      />
     ) : (
       <Note>This file is empty.</Note>
     );
     body = (
       <>
         {file.truncated && <Note>Showing the first 64 KiB. Open or download the file to read the rest.</Note>}
-        {markdown ? (
-          <MarkdownFile
-            sessionId={sessionId}
-            workdir={workdir}
-            path={target.path!}
-            text={file.text!}
-            view={view}
-            onView={changeView}
-          >
-            {source}
-          </MarkdownFile>
+        {markdown && view !== 'source' ? (
+          <MarkdownFile sessionId={sessionId} workdir={workdir} path={target.path!} text={file.text!} />
         ) : (
           source
         )}
@@ -482,43 +372,10 @@ export function FilePreview({
       shown = (
         <>
           {read.truncated && <Note>Showing the first 64 KiB. Open or download the file to read the rest.</Note>}
-          <div ref={scroller} className="min-h-64 flex-1 overflow-x-auto rounded-sm bg-canvas">
-            <CodeView path={target.path ?? target.name} text={read.text ?? ''} line={line} />
-          </div>
+          <CodeView variant="sheet" path={target.path ?? target.name} text={read.text ?? ''} line={line} />
         </>
       );
-    // A published page has these in the menu of its head.
-    body = published ? (
-      shown
-    ) : (
-      <>
-        <div className={cn('flex flex-wrap gap-2', !inline && 'px-3')}>
-          <Segmented
-            size="sm"
-            aria-label="Show the page as"
-            value={view}
-            onValueChange={changeView}
-            items={[
-              { value: 'preview', label: 'Preview' },
-              { value: 'source', label: 'Source' },
-            ]}
-          />
-          {inline && view === 'preview' && (
-            <Segmented
-              size="sm"
-              aria-label="Page width"
-              value={viewport}
-              onValueChange={setViewport}
-              items={[
-                { value: 'panel', label: 'Fit panel' },
-                { value: 'phone', label: 'Phone' },
-              ]}
-            />
-          )}
-        </div>
-        {shown}
-      </>
-    );
+    body = shown;
   } else if (target.url && (file.kind === 'pdf' || file.kind === 'audio' || file.kind === 'video')) {
     body = (
       <FileMedia
@@ -529,155 +386,195 @@ export function FilePreview({
       />
     );
   } else body = <Note>Not shown here. Open it in a new tab or download it.</Note>;
+  const pages = !published && (framed || markdown);
+  const items: ActionItem[] = [];
+  if (reloadable)
+    items.push({
+      key: 'reload',
+      label: 'Read again',
+      icon: <RotateCw />,
+      disabled: selection.reloading,
+      onSelect: reload,
+    });
+  if (target.path) items.push({ key: 'copy', label: 'Copy path', icon: <Copy />, onSelect: () => copy(target.path!) });
+  if (framed && !published && inline && view !== 'source')
+    items.push({
+      key: 'phone',
+      label: viewport === 'phone' ? 'Fit the panel' : 'Show at the width of a phone',
+      onSelect: () => setViewport(viewport === 'phone' ? 'panel' : 'phone'),
+    });
+  if (linked)
+    items.push(
+      { key: 'tab', label: 'Open in new tab', icon: <ExternalLink />, href: linked, separator: true },
+      { key: 'download', label: 'Download', icon: <Download />, href: downloadUrl(linked), download: target.name },
+    );
+  const folder = target.path?.includes('/') ? target.path.slice(0, target.path.lastIndexOf('/') + 1) : undefined;
+  const facts = [
+    text !== undefined && !file?.truncated && plural(text ? text.replace(/\n$/, '').split('\n').length : 0, 'line'),
+    file?.size !== undefined && formatSize(file.size),
+  ].filter(Boolean);
+  const back = onBack && (
+    <Tip label={asked.fromChanges ? 'Back to Changes' : 'All files'}>
+      <Button
+        size="icon-md"
+        tone="neutral"
+        aria-label={asked.fromChanges ? 'Back to Changes' : 'All files'}
+        onClick={onBack}
+      >
+        <ArrowLeft />
+      </Button>
+    </Tip>
+  );
+  const editable = !readOnly(session);
   return (
-    <SidePanel inline={inline} open={open} onClose={onClose} onClosed={onClosed} label={`Preview ${name}`}>
+    <>
       {published && target.url ? (
-        <PublishedHead
+        <PublishedBar
           sessionId={sessionId}
           target={target}
           published={published}
           open={open}
+          back={back}
+          names={names}
           onReload={reload}
           source={view === 'source'}
           onSource={framed ? (on) => changeView(on ? 'source' : 'preview') : undefined}
           phone={viewport === 'phone'}
           onPhone={framed && inline && view !== 'source' ? (on) => setViewport(on ? 'phone' : 'panel') : undefined}
-          closeButton={closeButton}
           onClose={onClose}
         />
       ) : (
-        <PanelHeader
-          before={
+        <PanelBar className="@container/file">
+          {back}
+          <NameMenu
+            name={target.name}
+            detail={folder ?? (target.description === target.name ? undefined : target.description)}
+            title={target.path ?? target.description}
+            what="another file"
+            value={names?.value ?? ''}
+            groups={names?.groups ?? []}
+            onShow={(key) => names?.onShow(key)}
+          />
+          {target.badge && <Tag tone="info">{target.badge}</Tag>}
+          <Text as="span" size="s" tone="neutral" className="min-w-0 flex-1 truncate @max-[480px]/file:sr-only">
+            {facts.join(', ')}
+          </Text>
+          {pages && (
+            <Segmented
+              aria-label={framed ? 'Show the page as' : 'Show the file as'}
+              value={view}
+              onValueChange={changeView}
+              items={[
+                { value: 'preview', label: 'Preview' },
+                { value: 'source', label: 'Source' },
+              ]}
+            />
+          )}
+          {lens && lens.changes.length > 0 && (!markdown || view === 'source') && (
             <>
-              {lens && onChanges && (
-                <Button size="icon" className="text-muted" aria-label="Back to Changes" onClick={onChanges}>
-                  <ArrowLeft />
-                </Button>
-              )}
-              {up !== undefined && preview && (
+              <Text as="span" size="s" tone="neutral" className="shrink-0 tabular-nums">
+                <span className="sr-only">Change </span>
+                {at + 1} of {lens.changes.length}
+              </Text>
+              <Tip label="Previous change">
                 <Button
-                  size="icon"
-                  className="text-muted"
-                  aria-label={`Up to ${up || top}`}
-                  onClick={(event) => browse(up, event.currentTarget)}
+                  size="icon-md"
+                  aria-label="Previous change"
+                  tone="neutral"
+                  disabled={at <= 0}
+                  onClick={() => setFocus(at - 1)}
                 >
-                  <ArrowUp />
+                  <ChevronUp />
                 </Button>
+              </Tip>
+              <Tip label="Next change">
+                <Button
+                  size="icon-md"
+                  aria-label="Next change"
+                  tone="neutral"
+                  disabled={at >= lens.changes.length - 1}
+                  onClick={() => setFocus(at + 1)}
+                >
+                  <ChevronDown />
+                </Button>
+              </Tip>
+              {onComment && editable && (
+                <Tip label="Comment on this change">
+                  <Button
+                    size="icon-md"
+                    aria-label="Comment"
+                    tone="neutral"
+                    onClick={() => onComment(lens.path, lens.changes[at].line)}
+                  >
+                    <MessageSquarePlus />
+                  </Button>
+                </Tip>
+              )}
+              {own && reverts.revertible(own) && (
+                <Tip label="Revert this change">
+                  <Button
+                    size="icon-md"
+                    aria-label="Revert"
+                    tone="neutral"
+                    loading={reverts.running?.part?.file === lens.diff}
+                    onClick={() => reverts.revert(own, part())}
+                  >
+                    <Undo2 />
+                  </Button>
+                </Tip>
               )}
             </>
-          }
-          title={
-            <>
-              {dir !== undefined ? (
-                <FileIcon path={dir} folder />
-              ) : (
-                (target.path || target.badge) && <FileIcon path={target.path ?? target.name} />
-              )}
-              <h2 className="min-w-0 flex-1 truncate text-title text-ink" title={name}>
-                {name}
-                {target.badge && (
-                  <span className="ml-2 inline-flex h-5 items-center rounded-full bg-activity-wash px-1.5 align-middle text-caption font-medium text-activity">
-                    {target.badge}
-                  </span>
-                )}
-              </h2>
-            </>
-          }
-          end={<PanelClose ref={closeButton} label="Close preview" onClick={onClose} />}
-        />
+          )}
+          {items.length > 0 && (
+            <Menu
+              align="end"
+              trigger={
+                <Button size="icon-md" tone="neutral" aria-label="File actions">
+                  <Ellipsis />
+                </Button>
+              }
+            >
+              <ActionItems items={items} />
+            </Menu>
+          )}
+        </PanelBar>
+      )}
+      {taken.map((r) => (
+        <PanelLine key={r.id}>
+          <Undo2 aria-hidden="true" className="size-4" />
+          You reverted this part <DiffCount added={r.added} removed={r.removed} />
+          <Button size="sm" variant="subtle" flush onClick={() => void reverts.undo(r)}>
+            Undo
+          </Button>
+        </PanelLine>
+      ))}
+      {reverts.error && (
+        <Note tone="error" role="alert" className="mx-3 mb-2 shrink-0">
+          {reverts.error}
+        </Note>
       )}
       {/* On a phone a page runs edge to edge, its frame the only scroller. */}
       <div
         // Its place comes back once there is something to scroll.
-        ref={!boxed && (file || dir !== undefined) ? scroller : undefined}
+        ref={!boxed && file ? scroller : undefined}
         className={cn(
-          'flex min-h-0 flex-1 flex-col gap-3 overflow-x-hidden',
-          framed && published && view !== 'source'
-            ? 'overflow-y-hidden'
-            : framed && !published && !inline
-              ? 'overflow-y-hidden pt-3'
-              : 'overflow-y-auto p-3',
+          'flex min-h-0 flex-1 flex-col gap-3 overflow-x-hidden border-t border-hairline bg-canvas',
+          framed && view !== 'source' ? 'overflow-y-hidden' : 'overflow-y-auto',
+          !boxed && !(framed && view !== 'source') && 'p-3',
         )}
       >
-        {!published && (
-          <p className={cn('break-all text-caption text-muted', framed && !inline && 'px-3')}>
-            {dir !== undefined ? dir || workdir : (target.description ?? target.name)}
-            {file?.size !== undefined ? ` · ${formatSize(file.size)}` : ''}
-          </p>
-        )}
-        {temporary && <Note>{limitation}</Note>}
-        {file?.fromProject && <Note>{projectPlace(file.fromProject)}</Note>}
-        {(target.alone || file?.fromProject) && framed && (
-          <Note>Only this file is open. The page does not have the files beside it.</Note>
+        {(temporary || file?.fromProject || ((target.alone || file?.fromProject) && framed)) && (
+          <div className={cn('flex flex-col gap-2', (boxed || framed) && 'px-3 pt-2')}>
+            {temporary && <Note>{limitation}</Note>}
+            {file?.fromProject && <Note>{projectPlace(file.fromProject)}</Note>}
+            {(target.alone || file?.fromProject) && framed && (
+              <Note>Only this file is open. The page does not have the files beside it.</Note>
+            )}
+          </div>
         )}
         {body}
       </div>
-      {lens && lens.changes.length > 0 && (
-        // Lens: one change at a time, with what can be done to it.
-        <div className="flex shrink-0 flex-wrap items-center gap-1 px-3 pt-2 text-caption">
-          <span className="mr-1 tabular-nums text-muted">
-            Change {at + 1} of {lens.changes.length}
-          </span>
-          <Button
-            size="icon-sm"
-            aria-label="Previous change"
-            className="text-muted"
-            disabled={at <= 0}
-            onClick={() => setFocus(at - 1)}
-          >
-            <ChevronUp />
-          </Button>
-          <Button
-            size="icon-sm"
-            aria-label="Next change"
-            className="text-muted"
-            disabled={at >= lens.changes.length - 1}
-            onClick={() => setFocus(at + 1)}
-          >
-            <ChevronDown />
-          </Button>
-          <span className="flex-1" />
-          {onComment && !readOnly && (
-            <Button size="sm" variant="subtle" onClick={() => onComment(lens.path, lens.changes[at].line)}>
-              <MessageSquarePlus />
-              Comment
-            </Button>
-          )}
-          {!readOnly && lens.revertible && (
-            <Button
-              size="sm"
-              variant="subtle"
-              loading={reverting}
-              onClick={() => {
-                const c = lens.changes[at];
-                confirm.ask({ path: lens.path, hunk: runText(lens.hunks[c.hunk], c.run) });
-              }}
-            >
-              <Undo2 />
-              Revert
-            </Button>
-          )}
-          {revertError && (
-            <Note tone="error" role="alert" className="w-full">
-              {revertError}
-            </Note>
-          )}
-        </div>
-      )}
-      {!published && <div className="flex shrink-0 flex-wrap gap-2 p-3">{actions}</div>}
-      <AlertDialog
-        {...confirm.props}
-        className="max-w-88"
-        title="Revert this change?"
-        description={
-          confirm.target
-            ? `This change in ${confirm.target.path} goes back to how it was before this thread made it. It cannot be undone.`
-            : undefined
-        }
-        confirmLabel="Revert change"
-        busy={reverting}
-        onConfirm={revert}
-      />
-    </SidePanel>
+      <RevertDialog confirm={reverts.confirm} send={reverts.send} />
+    </>
   );
 }

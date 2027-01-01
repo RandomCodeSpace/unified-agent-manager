@@ -1,85 +1,113 @@
-// The main pane in each of its forms (lib/shownPane.ts chooses): another account signed in, a new thread, a thread, a
-// thread that is gone or could not load, the skeleton, and Home.
-import { Suspense, type RefObject } from 'react';
-import { readOnly, type Meta } from '../../api';
-import { cn } from '../../lib/cn';
-import type { ShownPane } from '../../lib/shownPane';
+import { Heading } from '@nodaic/ui';
+// The main pane in each of its forms (lib/shownPane.ts chooses): another account signed in, a new thread, a thread, one
+// that could not load, and the skeleton. Home, which also says that a thread is gone, has a place of its own
+// (components/Home.tsx).
+import { memo, Suspense, useContext, type ReactNode, type RefObject } from 'react';
+import { Cover } from '../../lib/covered';
+import { usePage } from '../../lib/page';
+import { PaneContext, usePane } from '../../lib/shownPane';
 import type { useNewTask } from '../../lib/useNewTask';
 import type { PageCode } from '../../lib/usePageCode';
-import type { ViewState } from '../../lib/useViewState';
-import type { State } from '../../state';
-import { EarlyText, EmptyPane, LoadingPane, PaneHeader, ViewLoading, WorkspacePane } from '../Panes';
+import { EarlyText, EmptyPane, LoadingPane, ViewLoading, WorkspacePane } from '../Panes';
 import { Button } from '../ui/button';
-import { CoveredContext } from '../ui/reader';
 import { Contained } from '../VisualBoundary';
 
 type Props = Readonly<{
-  pane: ShownPane;
-  state: State;
-  newTask: ViewState['newTask'];
   code: PageCode;
   /** The header's first control (the drawer button on a phone). */
-  leading: React.ReactNode;
-  /** The provider that is signed in as another account. */
-  mismatched: Meta['providers'][number] | null;
+  leading: ReactNode;
   /** The first Send of a new thread. */
   onSend: ReturnType<typeof useNewTask>['createTask'];
   onNotice: (notice: string) => void;
   /** Opens Settings on a provider's account. */
   onAccount: (provider: string) => void;
   onHome: () => void;
-  thread: React.ReactNode;
-  home: React.ReactNode;
+  /** Opens the page of a new thread for another project. */
+  onProject: (projectId: string) => void;
+  onAddProject: () => void;
+  onRoutine: (projectId: string) => void;
+  /** The threads that stay ready, of which one or none shows. */
+  thread: ReactNode;
 }>;
 
-/** The pane in its place: it dims under Settings, takes no input while it still shows the thread before, and fails alone. */
-export function MainPane({ focusTask, ...props }: Props & Readonly<{ focusTask: RefObject<string | null> }>) {
-  const { pane, newTask, mismatched, leading } = props;
-  const { selected, shown, stale, asks, own, covered, threadOpen, routinesShown } = pane;
+/** Takes what is typed while the selected thread has no message box on screen yet. */
+function Early({ focusTask }: Readonly<{ focusTask: RefObject<string | null> }>) {
+  const id = usePane((pane) => pane.early);
+  return id && <EarlyText key={id} id={id} focusTask={focusTask} />;
+}
+
+/** The place of the pane: Settings and Routines cover it, and it takes no input while it still shows the thread before. */
+function Place({ children }: Readonly<{ children: ReactNode }>) {
+  const stale = usePane((pane) => pane.stale);
+  const own = usePane((pane) => pane.own);
+  const covered = usePane((pane) => pane.covered);
+  const under = usePane((pane) => pane.under);
   return (
-    <>
-      {selected && !covered && !newTask && !mismatched && !asks && !(threadOpen && own) && !readOnly(selected) && (
-        <EarlyText key={selected.id} id={selected.id} focusTask={focusTask} />
-      )}
-      {/* Settings dims the workspace. Only Routines fully covers it and can skip its paint. */}
-      <WorkspacePane
-        className={cn('flex min-h-0 flex-1 flex-col', routinesShown && '[content-visibility:hidden]')}
-        stale={stale}
-        own={own}
-        covered={covered}
-      >
-        <CoveredContext.Provider value={covered}>
-          <Contained what="This view" of={shown?.id ?? newTask?.projectId ?? mismatched}>
-            <Suspense fallback={<ViewLoading leading={leading} />}>
-              <PaneContent {...props} />
-            </Suspense>
-          </Contained>
-        </CoveredContext.Provider>
-      </WorkspacePane>
-    </>
+    <WorkspacePane className="flex min-h-0 flex-1 flex-col" stale={stale} own={own} covered={covered} below={!under}>
+      <Cover value={covered}>{children}</Cover>
+    </WorkspacePane>
   );
 }
 
+/** What fails alone in the pane: a new thread, or another view. A thread has a frame of its own (ThreadPanes.tsx). */
+function Shown({ children }: Readonly<{ children: ReactNode }>) {
+  const { newTask, mismatched } = useContext(PaneContext);
+  const kind = usePane((pane) => pane.kind);
+  return (
+    <Contained what="This view" of={newTask?.projectId ?? mismatched ?? kind}>
+      {children}
+    </Contained>
+  );
+}
+
+export const MainPane = memo(function MainPane({
+  focusTask,
+  thread,
+  ...props
+}: Props &
+  Readonly<{
+    focusTask: RefObject<string | null>;
+  }>) {
+  return (
+    <>
+      <Early focusTask={focusTask} />
+      <Place>
+        {thread}
+        <Shown>
+          <Suspense fallback={<ViewLoading leading={props.leading} />}>
+            <PaneContent {...props} />
+          </Suspense>
+        </Shown>
+      </Place>
+    </>
+  );
+});
+
 function PaneContent({
-  pane: { kind, draftProject },
-  state,
-  newTask,
   code: { views, retryViews },
   leading,
-  mismatched,
   onSend,
   onNotice,
   onAccount,
   onHome,
-  thread,
-  home,
-}: Props) {
+  onProject,
+  onAddProject,
+  onRoutine,
+}: Omit<Props, 'thread'>) {
+  const { newTask, mismatched } = useContext(PaneContext);
+  const kind = usePane((pane) => pane.kind);
+  const home = usePane((pane) => pane.home);
+  const draftProject = usePane((pane) => pane.draftProject);
+  const chosen = usePage((s) => !!s.selectedId);
+  const connected = usePage((s) => s.connection === 'connected');
   const NewTaskPane = views?.NewTaskPane;
   if (kind === 'blocked' && mismatched)
     // Every view but Settings lands here until the account is fixed there; the next meta read lifts it.
     return (
       <EmptyPane leading={leading}>
-        <h1 className="text-display-md">Copilot is signed in to another account</h1>
+        <Heading level={1} size="l">
+          Copilot is signed in to another account
+        </Heading>
         <p className="text-ui text-muted [overflow-wrap:anywhere]">{mismatched.reason}</p>
         <Button variant="primary" onClick={() => onAccount(mismatched.name)}>
           Open Settings
@@ -89,43 +117,30 @@ function PaneContent({
   if (kind === 'new' && newTask && draftProject && NewTaskPane)
     return (
       <NewTaskPane
-        key={newTask.projectId}
         project={draftProject}
         defaults={newTask.defaults}
         onSend={onSend}
         onNotice={onNotice}
         onLeave={onHome}
+        onProject={onProject}
+        onAddProject={onAddProject}
+        onRoutine={onRoutine}
         leading={leading}
       />
     );
-  if (kind === 'thread') return thread;
-  if (kind === 'gone')
-    return (
-      <EmptyPane leading={leading}>
-        <h1 className="text-display-md">This thread no longer exists.</h1>
-        <p className="text-ui text-muted">It was deleted, or its project was removed.</p>
-        <Button variant="secondary" onClick={onHome}>
-          Back to projects
-        </Button>
-      </EmptyPane>
-    );
+  // The thread has its place above, and Home is the list of threads itself.
+  if (kind === 'thread' || kind === 'home' || kind === 'gone' || home) return null;
   if (kind === 'failed')
     return (
       <EmptyPane leading={leading}>
-        <h1 className="text-display-md">The page could not load this thread.</h1>
-        {state.connection !== 'connected' && (
-          <p className="text-ui text-muted">It is tried again when the connection is back.</p>
-        )}
+        <Heading level={1} size="l">
+          The page could not load this thread.
+        </Heading>
+        {!connected && <p className="text-ui text-muted">It is tried again when the connection is back.</p>}
         <Button variant="secondary" onClick={retryViews}>
           Try again
         </Button>
       </EmptyPane>
     );
-  if (kind === 'loading') return <LoadingPane leading={leading} thread={!!state.selectedId} />;
-  return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      {leading && <PaneHeader leading={leading} />}
-      {home}
-    </div>
-  );
+  return <LoadingPane leading={leading} thread={chosen} />;
 }

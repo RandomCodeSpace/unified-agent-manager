@@ -2,7 +2,12 @@
  * Rows an agent prints in a fence (```csv, ```tsv, ```json) as a table's columns and rows.
  * Anything that does not read as one regular table is null: the fence stays a code block.
  */
-import type { ChartTable } from './chart-table';
+
+type Cell = string | number | null;
+interface FenceTable {
+  columns: string[];
+  rows: Cell[][];
+}
 
 /** The highlighter's bound (common.tsx MAX_HIGHLIGHT): a longer fence is not parsed. */
 const MAX_SOURCE = 100_000;
@@ -59,7 +64,7 @@ export function parseDelimited(text: string, delimiter: string): string[][] | nu
 const named = (columns: string[]) => columns.length >= 2 && columns.length <= MAX_COLUMNS && columns.every(Boolean);
 
 /** A header row of two or more named columns, then one or more rows of exactly as many fields. */
-function delimitedTable(source: string, delimiter: string): ChartTable | null {
+function delimitedTable(source: string, delimiter: string): FenceTable | null {
   const records = parseDelimited(source, delimiter);
   if (!records || records.length < 2) return null;
   // A space after the delimiter is padding: trimmed, a figure still sorts as a number.
@@ -69,7 +74,7 @@ function delimitedTable(source: string, delimiter: string): ChartTable | null {
 }
 
 /** An array of two or more objects with the same two or more named keys, each value a string, number, boolean or null. */
-function jsonTable(source: string): ChartTable | null {
+function jsonTable(source: string): FenceTable | null {
   let parsed: unknown;
   try {
     parsed = JSON.parse(source);
@@ -103,9 +108,7 @@ function jsonTable(source: string): ChartTable | null {
   };
 }
 
-export const TABLE_FENCES: ReadonlySet<string> = new Set(['csv', 'tsv', 'json']);
-
-export function fenceTable(language: string, source: string): ChartTable | null {
+export function fenceTable(language: string, source: string): FenceTable | null {
   if (source.length > MAX_SOURCE) return null;
   if (language === 'json') return jsonTable(source);
   if (language === 'csv') return delimitedTable(source, ',');

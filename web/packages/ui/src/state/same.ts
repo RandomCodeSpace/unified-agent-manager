@@ -17,8 +17,18 @@ export function keepSame<T extends { id: string }>(prev: T[], next: T[]): T[] {
   return out.length === prev.length && out.every((v, i) => v === prev[i]) ? prev : out;
 }
 
+/** `next`, with each value equal to the one of the same key in `prev` replaced by that one; `prev` itself when nothing changed. */
+export function sameEntries<T>(
+  prev: Readonly<Record<string, T>>,
+  next: Record<string, T>,
+): Readonly<Record<string, T>> {
+  const keys = Object.keys(next);
+  const out = Object.fromEntries(keys.map((k) => [k, Object.hasOwn(prev, k) ? same(prev[k], next[k]) : next[k]]));
+  return keys.length === Object.keys(prev).length && keys.every((k) => out[k] === prev[k]) ? prev : out;
+}
+
 /** Deep equality of JSON values: what the stream sends. */
-function sameJSON(a: unknown, b: unknown): boolean {
+export function sameJSON(a: unknown, b: unknown): boolean {
   if (a === b) return true;
   if (
     typeof a !== 'object' ||

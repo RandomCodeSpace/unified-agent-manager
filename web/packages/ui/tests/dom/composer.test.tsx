@@ -2,8 +2,10 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { api, ApiError } from '../../src/api';
 import * as mockData from '../../src/mock/data';
-import { PHONE } from '../../src/components/ui/dialog';
-import { composer, fill, log, openFromMenu, openMenu, openTask } from './render';
+import { PHONE } from '../../src/lib/phone';
+import { isRed, weightOf } from './look';
+import { contentOf, openerOf } from './details';
+import { composer, fill, log, modelButton, openFromMenu, openMenu, openTask, menuWords } from './render';
 
 const box = () => within(composer().form!);
 const sendButton = (name: string | RegExp) => box().getByRole('button', { name });
@@ -20,6 +22,18 @@ describe('sending', () => {
     await waitFor(() => expect(composer().value).toBe(''));
     expect(await box().findByRole('button', { name: 'Stop turn' })).toBeTruthy();
     await waitFor(() => expect(localStorage.getItem('uam.draft.t3')).toBeNull());
+  });
+
+  test('the Enter that accepts a word in an input method keeps the message in the field', async () => {
+    const { user } = await openTask('t3');
+    await fill(user, composer(), '次の文');
+    const send = vi.spyOn(api, 'prompt');
+    onTestFinished(() => send.mockRestore());
+    fireEvent.keyDown(composer(), { key: 'Enter', keyCode: 229, isComposing: false });
+    expect(send).not.toHaveBeenCalled();
+    expect(composer().value).toBe('次の文');
+    await user.keyboard('{Enter}');
+    expect(send).toHaveBeenCalledTimes(1);
   });
 
   test('Shift+Enter adds a line instead of sending', async () => {
@@ -45,6 +59,8 @@ describe('sending', () => {
     expect(pill.getAttribute('aria-expanded')).toBe('true');
     const list = within(await screen.findByRole('dialog', { name: 'Queued messages' }));
     expect(list.getByText('Then update the changelog')).toBeTruthy();
+    expect(list.getByText('docs/terminal.md')).toBeTruthy();
+    expect(list.getByText('attach-flow.png')).toBeTruthy();
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Queued messages' })).toBeNull());
     await waitFor(() => expect(document.activeElement).toBe(pill));
@@ -83,13 +99,10 @@ describe('sending', () => {
     const send = sendButton('Send now');
     expect(send.getAttribute('aria-keyshortcuts')).toBe('Enter');
     // Send is the primary button: one colour whatever it does.
-    expect(send.className).toContain('bg-accent-fill');
-    expect(box().getByRole('button', { name: 'Stop turn' }).className).toContain('text-error');
+    expect(weightOf(send)).toBe('primary');
+    expect(isRed(box().getByRole('button', { name: 'Stop turn' }))).toBe(true);
     const menu = await openMenu(user, 'More send options');
-    expect(menu.getAllByRole('menuitem').map((i) => i.textContent)).toEqual([
-      'Send now ↵',
-      'After this turn Ctrl+Enter',
-    ]);
+    expect(menu.getAllByRole('menuitem').map(menuWords)).toEqual(['Send now ↵', 'After this turn Ctrl+Enter']);
     await user.click(menu.getByRole('menuitem', { name: /^After this turn/ }));
     expect(await screen.findByText('2 waiting')).toBeTruthy();
     await fill(user, composer(), 'Steer by button');
@@ -111,10 +124,7 @@ describe('sending', () => {
     expect(await log().findByText('Steer by Ctrl+Enter')).toBeTruthy();
     await fill(user, composer(), 'Steer from the menu');
     const menu = await openMenu(user, 'More send options');
-    expect(menu.getAllByRole('menuitem').map((i) => i.textContent)).toEqual([
-      'After this turn ↵',
-      'Send now Ctrl+Enter',
-    ]);
+    expect(menu.getAllByRole('menuitem').map(menuWords)).toEqual(['After this turn ↵', 'Send now Ctrl+Enter']);
     await user.click(menu.getByRole('menuitem', { name: /^Send now/ }));
     expect(await log().findByText('Steer from the menu')).toBeTruthy();
     expect(mock.received.filter((r) => r.route === 'prompt').map((r) => r.body.mode)).toEqual([
@@ -233,7 +243,7 @@ describe('sending', () => {
 
     await send('second');
     // As a menu opens, its button has the focus until the menu takes it; the menu closes when the button loses it.
-    const settings = box().getByRole('button', { name: /^Permissions:/ });
+    const settings = await modelButton();
     settings.focus();
     release();
     await waitFor(() => expect(composer().disabled).toBe(false));
@@ -404,6 +414,39 @@ describe('sending', () => {
     expect(screen.getByRole('button', { name: '1 waiting', expanded: false })).toBeTruthy();
   });
 
+  test('one waiting message stays in edit until Save or Cancel edit', async () => {
+    const { user } = await openTask('t1');
+    await act(() => api.prompt('t1', 'Second', 'queued-second', 'queue'));
+    await user.click(await screen.findByRole('button', { name: '2 waiting' }));
+    await user.click(await screen.findByRole('button', { name: /^Edit waiting message: Then describe/ }));
+    const edited = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Edit waiting message' });
+    await user.type(edited, ' Briefly.');
+    const other = screen.getByRole('button', { name: 'Edit waiting message: Second' });
+    await user.click(other);
+    expect(screen.getByRole('textbox', { name: 'Edit waiting message' })).toBe(edited);
+    expect(edited.value).toMatch(/Briefly\.$/);
+    await user.click(screen.getByRole('button', { name: 'Cancel edit' }));
+    await user.click(other);
+    expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Edit waiting message' }).value).toBe('Second');
+  });
+
+  test('Clear asks again when a waiting message arrives from another window', async () => {
+    const { user } = await openTask('t1');
+    await user.click(screen.getByRole('button', { name: '1 waiting' }));
+    await user.click(await screen.findByRole('button', { name: 'Clear' }));
+    const all = await screen.findByRole('alertdialog', { name: 'Clear the waiting message?' });
+    await act(() => api.prompt('t1', 'Keep this one', 'queued-later', 'queue'));
+    await waitFor(() => expect(document.body.textContent).toContain('2 waiting'));
+    await user.click(within(all).getByRole('button', { name: 'Clear all' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(screen.getByRole('button', { name: '2 waiting' })).toBeTruthy();
+    const said = 'The queue changed, so nothing was cleared. Look again.';
+    expect(screen.getByText(said).getAttribute('role')).toBe('alert');
+    await user.click(screen.getByRole('button', { name: 'Clear' }));
+    expect(await screen.findByRole('alertdialog', { name: 'Clear 2 waiting messages?' })).toBeTruthy();
+    expect(screen.queryByText(said)).toBeNull();
+  });
+
   test('clearing the queue and cancelling one prompt are confirmed first', async () => {
     const { user } = await openTask('t1');
     await user.click(screen.getByRole('button', { name: '1 waiting' }));
@@ -421,8 +464,9 @@ describe('sending', () => {
   test('after a failed turn the last prompt can be put back to edit', async () => {
     const { user } = await openTask('t4');
     // The provider's words are in the failed turn's details.
-    await user.click(screen.getAllByRole('button', { name: /this turn's details$/ }).at(-1)!);
-    expect(screen.getByText('Error: provider process exited (code 1).')).toBeTruthy();
+    const last = [...document.querySelectorAll('.nd-talk-turn')].at(-1)!;
+    await user.click(openerOf(last));
+    expect(contentOf(last)!.textContent).toContain('Error: provider process exited (code 1).');
     await user.click(screen.getByRole('button', { name: 'Resend last prompt' }));
     expect(composer().value).toBe(
       'Bump every action in .github/workflows to the current release and keep the SHA pins.',
@@ -537,6 +581,16 @@ describe('pickers', () => {
     expect(await log().findByText('/review')).toBeTruthy();
   });
 
+  test('Ctrl+Enter in a list picks its row too, and sends nothing', async () => {
+    const { user, mock } = await openTask('t3');
+    await user.type(composer(), '/rev');
+    const list = within(await screen.findByRole('listbox', { name: 'Commands' }));
+    await waitFor(() => expect(list.getAllByRole('option')).toHaveLength(1));
+    await user.keyboard('{Control>}{Enter}{/Control}');
+    expect(composer().value).toBe('/review ');
+    expect(mock.received).toEqual([]);
+  });
+
   test('a command that cannot run is dimmed and says why', async () => {
     const { user } = await openTask('t3');
     await user.type(composer(), '/share');
@@ -549,24 +603,25 @@ describe('pickers', () => {
     ).not.toHaveLength(0);
   });
 
-  test('a longer command output opens in the side panel, in mono with its lines, not in the composer', async () => {
+  test('a longer command output opens in the tab Terminal, in mono with its lines, not in the composer', async () => {
     const { user } = await openTask('t3');
     await user.type(composer(), '/context');
     await within(await screen.findByRole('listbox', { name: 'Commands' })).findByRole('option', { name: /^\/context/ });
     await user.keyboard('{Enter}');
     expect(composer().value).toBe('/context ');
     await user.keyboard('{Enter}');
-    const region = await screen.findByRole('region', { name: 'Output of /context' });
-    const out = within(region).getByText(/^Context Usage/);
-    expect(out.tagName).toBe('PRE');
+    const region = await screen.findByRole('group', { name: 'Output of /context' });
+    const out = within(region)
+      .getByText(/^Context Usage/)
+      .closest('pre')!;
     expect(out.textContent?.split('\n')).toHaveLength(4);
     expect(out.textContent).toContain('  · · · · · · · · · ·   ○ System Prompt     9.5k   (7%)');
     expect(screen.queryByText('Command result')).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Close command output' }));
-    await waitFor(() => expect(screen.queryByRole('region', { name: 'Output of /context' })).toBeNull());
+    await user.click(screen.getByRole('button', { name: 'Close terminal' }));
+    await waitFor(() => expect(screen.queryByRole('group', { name: 'Output of /context' })).toBeNull());
   });
 
-  test('beside the conversation, the output panel leaves the focus and Esc to the composer, and gives way to Changes', async () => {
+  test('beside the conversation, the output leaves the focus and Esc to the composer, and gives way to Changes', async () => {
     const happy = (window as unknown as { happyDOM: { setViewport: (v: { width: number; height: number }) => void } })
       .happyDOM;
     happy.setViewport({ width: 1440, height: 900 });
@@ -578,14 +633,15 @@ describe('pickers', () => {
         name: /^\/context/,
       });
       await user.keyboard('{Enter}{Enter}');
-      const region = await screen.findByRole('region', { name: 'Output of /context' });
-      expect(region.closest('aside')?.getAttribute('aria-label')).toBe('Command output');
-      expect(screen.getByText('Output of /context is in the side panel.')).toBeTruthy();
+      const region = await screen.findByRole('group', { name: 'Output of /context' });
+      expect(region.closest('aside')?.getAttribute('aria-label')).toBe('Terminal');
+      expect(document.activeElement).toBe(composer());
+      expect(screen.getByText('Output of /context is in Terminal.')).toBeTruthy();
       await user.keyboard('{Escape}');
-      expect(screen.getByRole('region', { name: 'Output of /context' })).toBe(region);
+      expect(screen.getByRole('group', { name: 'Output of /context' })).toBe(region);
       expect(document.activeElement).toBe(composer());
       await openFromMenu(user, /^Changes/);
-      await waitFor(() => expect(screen.queryByRole('region', { name: 'Output of /context' })).toBeNull());
+      await waitFor(() => expect(screen.queryByRole('group', { name: 'Output of /context' })).toBeNull());
       expect(await screen.findByRole('complementary', { name: 'Changes' })).toBeTruthy();
     } finally {
       happy.setViewport({ width: 1024, height: 768 });
@@ -617,7 +673,7 @@ describe('pickers', () => {
     const option = await list.findByRole('option', { name: 'File internal/vterm/redraw_test.go' });
     await user.click(option);
     expect(composer().value).toBe('Look at @internal/vterm/redraw_test.go ');
-    expect(screen.getByRole('button', { name: 'Remove file reference internal/vterm/redraw_test.go' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Remove internal/vterm/redraw_test.go' })).toBeTruthy();
     await user.keyboard('{Enter}');
     expect(await log().findByText(/Look at/)).toBeTruthy();
   });

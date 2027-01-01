@@ -5,6 +5,7 @@ import type {
   Item,
   ItemKind,
   LoadedSkill,
+  Doing,
   ModelCalls,
   OutlineItem,
   Representation,
@@ -66,6 +67,8 @@ export interface SnapshotData extends Representation {
   settings: Settings;
   usage: AccountUsage;
   model_calls: ModelCalls;
+  /** What each Thread at work does now, by its ID; absent from an older service. */
+  doing?: Record<string, Doing>;
   /** Why saving the Threads failed, until a save succeeds; absent while saves succeed. */
   save_error?: string;
   /** Saved entries this version keeps but cannot use, such as "1 routine and 2 custom models"; absent for none. */
@@ -102,6 +105,8 @@ export type UpdateData =
       subagents_before?: string;
       /** As in the detail; absent from older services. */
       outline?: OutlineItem[];
+      /** All that the thread has now; absent from older services. */
+      interactions?: Interaction[];
     }
   | { name: 'queue'; seq: number; session_id: string; queue: QueuedPrompt[]; paused: boolean }
   | { name: 'session'; seq: number; session: SessionSummary }
@@ -111,6 +116,8 @@ export type UpdateData =
   | { name: 'settings'; seq: number; settings: Settings }
   | { name: 'usage'; seq: number; usage: AccountUsage }
   | { name: 'model_calls'; seq: number; model_calls: ModelCalls }
+  /** Every Thread at work, at most one frame in 2 seconds for all of them. */
+  | { name: 'doing'; seq: number; doing: Record<string, Doing> }
   | { name: 'save_status'; seq: number; save_error?: string }
   | { name: 'disk_status'; seq: number; disk_low?: DiskLow }
   | { name: 'next_runs'; seq: number; next_runs: NextRun[] }
@@ -145,6 +152,11 @@ export type UpdateData =
   | { name: 'schedules'; seq: number; session_id: string; schedules: ScheduleSnapshot | null }
   | { name: 'mcp_status'; seq: number; session_id: string; mcp_status: McpStatusSnapshot }
   | { name: 'skills_loaded'; seq: number; session_id: string; skills_loaded: LoadedSkill[] }
+  /**
+   * The files of the Thread changed: a page that shows them reads its list of changes again. One frame for a burst of
+   * tools, at most two in a second, and none for a command that changed nothing. `files_at` is the detail's too.
+   */
+  | { name: 'files'; seq: number; session_id: string; files_at: string }
   /** The service read another commit, pipeline or pipeline status for the Thread: its page reads the pipeline again. */
   | { name: 'gitlab'; seq: number; session_id: string };
 
@@ -157,6 +169,7 @@ export const UPDATE_EVENTS = [
   'settings',
   'usage',
   'model_calls',
+  'doing',
   'save_status',
   'disk_status',
   'next_runs',
@@ -178,4 +191,5 @@ export const UPDATE_EVENTS = [
   'mcp_status',
   'skills_loaded',
   'gitlab',
+  'files',
 ] as const;

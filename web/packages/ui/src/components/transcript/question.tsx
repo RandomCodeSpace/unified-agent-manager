@@ -1,245 +1,77 @@
-import { Check, ChevronRight, Copy, MessageCircleQuestion } from 'lucide-react';
-import { memo, useId, useState } from 'react';
-import { useCopied } from '../../lib/clipboard';
-import { cn } from '../../lib/cn';
-import { subagentName } from '../../lib/subagents';
+// A question that the agent asked, in full.
+import { Code, DescriptionList, List, ListItem, Separator, Text } from '@nodaic/ui';
+import { Check, Circle } from 'lucide-react';
 import type { AskedQuestion } from '../../lib/transcript';
-import { Markdown, WordGap } from '../common';
-import { useDisclosure } from '../Details';
-import { SubagentTag, useScope } from '../Subagents';
-import { Collapse } from '../ui/collapse';
-import type { ActionItem } from '../ui/menu';
-import { ContextActions, useLazyContextMenu } from '../ui/contextMenu';
-import { sameData } from '../../lib/sameProps';
-
-/**
- * A question the agent asked, from its interaction (any provider) or Copilot's `ask_user`
- * call (input and output, so it reads the same after a reload and a restart). While it
- * waits (the action card below the transcript takes the answer) it shows the text and
- * choices in full. Once settled it is one quiet line, the question in muted text and what it
- * got in ink ("Declined", "Not answered" in their tone), that opens onto the full question,
- * every choice with the chosen ones marked and the whole answer.
- */
-// `asked` is rebuilt on every transcript render; equal content means nothing to redraw.
-export const QuestionBlock = memo(
-  function QuestionBlock({
-    id,
-    asked,
-    agentId,
-    className,
-  }: {
-    id: string;
-    asked: AskedQuestion;
-    /** The subagent that asked, when one did: the block names it. */
-    agentId?: string;
-    className?: string;
-  }) {
-    const [, copy] = useCopied();
-    const text = asked.questions.map((q) => q.text).join('\n') || 'The agent asked a question.';
-    const items: ActionItem[] = [
-      { key: 'q', label: 'Copy question', icon: <Copy />, onSelect: () => copy(text) },
-      {
-        key: 'a',
-        label: 'Copy answer',
-        icon: <Copy />,
-        disabled: !asked.answer,
-        onSelect: () => copy(asked.answer ?? ''),
-      },
-    ];
-    const pending = asked.outcome === 'pending';
-    const context = useLazyContextMenu();
-    return (
-      <section
-        id={`item-${id}`}
-        aria-label="Question"
-        className={cn(
-          'min-w-0 max-w-full text-ui [overflow-wrap:anywhere]',
-          pending && 'flex w-fit flex-col gap-1.5 rounded-md bg-raised px-3.5 py-3 shadow-raised',
-          className,
-        )}
-        {...context.shell}
-      >
-        {pending ? (
-          <>
-            <div className="flex items-center gap-1.5 text-caption text-muted">
-              <MessageCircleQuestion aria-hidden="true" className="size-3.5 text-faint" />
-              <span>Question</span>
-              <span aria-hidden="true">·</span>
-              <span className="text-attention">Waiting for your answer</span>
-            </div>
-            <QuestionDetail asked={asked} />
-          </>
-        ) : (
-          <SettledQuestion id={id} asked={asked} agentId={agentId} />
-        )}
-        {context.menu(<ContextActions items={items} />)}
-      </section>
-    );
-  },
-  (a, b) => a.id === b.id && a.agentId === b.agentId && a.className === b.className && sameData(a.asked, b.asked),
-);
+import { settledAnswer } from '../../lib/transcript/asked';
+import { Markdown } from '../common';
 
 /** Short agent text (a choice, a question on one line) with its `inline code` drawn as the question's Markdown draws it, the rest as written. */
 export function CodeText({ text }: Readonly<{ text: string }>) {
   const parts = text.split(/`([^`\n]+)`/);
   if (parts.length === 1) return text;
-  return <span className="md">{parts.map((part, i) => (i % 2 ? <code key={i}>{part}</code> : part))}</span>;
-}
-
-/** What a settled question got, in plain words: a marker ("You chose", "You wrote") and the answer, or the outcome alone. */
-function settledAnswer(asked: AskedQuestion): { marker?: string; answer: string; tone: string } {
-  const answer = asked.answer ?? '';
-  switch (asked.outcome) {
-    case 'declined':
-      return { answer: asked.error ? `Declined: ${asked.error}` : 'Declined', tone: 'text-muted' };
-    case 'cancelled':
-      return { answer: asked.form ? 'Dismissed' : 'Cancelled', tone: 'text-muted' };
-    case 'failed':
-      return { answer: asked.error ? `Failed: ${asked.error}` : 'Failed', tone: 'text-error' };
-    case 'answered':
-      break;
-    default:
-      return { answer: 'Not answered', tone: 'text-muted' };
-  }
-  if (asked.link) return { answer: 'Done', tone: 'text-muted' };
-  if (!answer) return { answer: 'Answered', tone: 'text-muted' };
-  if (asked.questions.length > 1 || asked.form) return { marker: 'You answered', answer, tone: 'text-ink' };
-  // Picked: the answer is chosen labels and nothing else; anything more was typed.
-  const choices = asked.questions[0]?.choices ?? [];
-  const picked =
-    asked.chosen.length > 0 &&
-    (asked.chosen.includes(answer) || answer.split(/;\s*|,\s*/).every((p) => choices.includes(p.trim())));
-  return picked
-    ? { marker: 'You chose', answer: asked.chosen.join(', '), tone: 'text-ink' }
-    : { marker: 'You wrote', answer, tone: 'text-ink' };
-}
-
-/**
- * A settled question as one compact card (DESIGN.md question block): the question on the
- * first line and the answer on the second, side by side where the card is wide, each
- * truncated with the whole text in its tooltip. The words of the line are the button's name. The
- * button opens the full question below; the disclosure outlives re-renders and history pages.
- */
-/** The most characters of a settled question or answer its line and its button's name have: more than fits the widest line. */
-const LINE_MAX = 240;
-/** `text` cut to `max` characters, an ellipsis marking the cut. */
-const clip = (text: string, max: number) => (text.length <= max ? text : `${text.slice(0, max - 1).trimEnd()}…`);
-
-function SettledQuestion({ id, asked, agentId }: Readonly<{ id: string; asked: AskedQuestion; agentId?: string }>) {
-  const [open, setOpen] = useDisclosure(`question:${id}`);
-  const agent = useScope((d) => d.subagents.find((s) => s.id === agentId));
-  const asker = agentId ? (agent ? subagentName(agent) : 'A subagent') : '';
-  const [opened, setOpened] = useState(open);
-  const bodyId = useId();
-  const many = asked.questions.length > 1;
-  const flat = (s: string) => s.replaceAll(/\s+/g, ' ').trim();
-  const question =
-    (many ? asked.questions.map((q) => flat(q.text)).join(' · ') : flat(asked.questions[0]?.text ?? '')) ||
-    'The agent asked a question.';
-  const { marker, answer, tone } = settledAnswer(asked);
-  const lead = many ? `${asked.questions.length} questions` : '';
-  const short = clip(question, LINE_MAX);
-  const said = clip(answer, LINE_MAX);
-  return (
-    <>
-      <button
-        type="button"
-        aria-expanded={open}
-        aria-controls={opened ? bodyId : undefined}
-        className="group/q relative flex max-w-full min-w-0 items-baseline gap-1.5 text-left pointer-coarse:min-h-11 pointer-coarse:items-center"
-        onClick={() => {
-          setOpened(true);
-          setOpen((o) => !o);
-        }}
-      >
-        {agentId && (
-          <span className="flex shrink-0 items-baseline gap-1 text-caption text-muted">
-            <SubagentTag id={agentId} name={asker} still /> asked
-          </span>
-        )}{' '}
-        {open ? (
-          <span className="min-w-0 text-muted group-hover/q:text-ink">{lead || 'Question'}</span>
-        ) : (
-          <>
-            <span className="min-w-0 truncate text-muted group-hover/q:text-body" title={question}>
-              {lead && (
-                <>
-                  <span className="mr-1.5">{lead}</span>
-                  <WordGap />
-                </>
-              )}
-              <CodeText text={short} />
-            </span>
-            <span className="sr-only">{`${/[.?!:…]$/.test(short) ? '' : '.'} ${marker ? `${marker}: ` : ''}`}</span>
-            <span className={cn('min-w-0 max-w-[50cqi] shrink-0 truncate font-medium', tone)} title={answer}>
-              {marker === 'You chose' ? <CodeText text={said} /> : said}
-            </span>
-          </>
-        )}
-        <ChevronRight
-          aria-hidden="true"
-          className={cn(
-            'size-3 shrink-0 self-center text-faint opacity-0 transition duration-120 ease-app group-hover/q:opacity-100 group-focus-visible/q:opacity-100',
-            open && 'rotate-z-90 opacity-100',
-          )}
-        />
-      </button>
-      {opened && (
-        <Collapse open={open} appear className={open ? undefined : '[contain:inline-size]'}>
-          <div id={bodyId} className="flex flex-col gap-1.5 pt-1.5 pb-1 pl-3">
-            <QuestionDetail asked={asked} />
-          </div>
-        </Collapse>
-      )}
-    </>
-  );
+  return <span>{parts.map((part, i) => (i % 2 ? <Code key={i}>{part}</Code> : part))}</span>;
 }
 
 /** Every question in full with its choices (a check on the chosen ones), then what it got once settled. */
-function QuestionDetail({ asked }: Readonly<{ asked: AskedQuestion }>) {
+export function QuestionDetail({ asked }: Readonly<{ asked: AskedQuestion }>) {
   const settled = asked.outcome === 'pending' ? null : settledAnswer(asked);
   return (
     <>
-      {asked.questions.length === 0 && <p className="text-body">The agent asked a question.</p>}
+      {asked.questions.length === 0 && <Text>The agent asked a question.</Text>}
       {asked.questions.map((q, k) => (
         <div key={k} className="flex flex-col gap-1">
-          {q.header && <span className="text-caption text-muted">{q.header}</span>}
-          <Markdown uam text={q.text} className="text-body" />
+          {q.header && <Text caption>{q.header}</Text>}
+          <Markdown text={q.text} />
           {q.choices.length > 0 && (
-            <ul className="flex flex-col gap-0.5">
+            <List compact>
               {q.choices.map((c) => {
                 const chosen = asked.chosen.includes(c);
                 return (
-                  <li key={c} className={cn('flex items-start gap-2', chosen ? 'text-ink' : 'text-muted')}>
-                    <span className="mt-[3px] flex size-3.5 shrink-0 items-center justify-center">
-                      {chosen ? (
-                        <Check aria-hidden="true" className="size-3.5 text-success" strokeWidth={2.5} />
+                  <ListItem
+                    key={c}
+                    // Directly in the mark: inside other text the icon keeps its own size of 24 px.
+                    mark={
+                      chosen ? (
+                        <Check aria-hidden="true" className="size-3.5 text-success" />
                       ) : (
-                        <span
-                          aria-hidden="true"
-                          className="size-2 rounded-full border-[1.5px] border-current opacity-60"
-                        />
-                      )}
-                    </span>
-                    <span className={cn(chosen && 'font-medium')}>
-                      <CodeText text={c} />
-                    </span>
-                    {chosen && <span className="sr-only">(chosen)</span>}
-                  </li>
+                        <Circle aria-hidden="true" className="size-2 text-muted" />
+                      )
+                    }
+                    title={
+                      <Text as="span" tone={chosen ? undefined : 'neutral'} strong={chosen}>
+                        <CodeText text={c} />
+                        {chosen && <span className="sr-only"> (chosen)</span>}
+                      </Text>
+                    }
+                  />
                 );
               })}
-            </ul>
+            </List>
           )}
         </div>
       ))}
-      {settled && <div className="fade-rule mt-0.5" aria-hidden="true" />}
-      {settled?.marker && (
-        <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-          <span className="text-caption text-muted">{settled.marker}</span>
-          <span className="min-w-0 whitespace-pre-wrap break-words text-ink">{settled.answer}</span>
+      {settled && (
+        <div className="py-1.5">
+          <Separator />
         </div>
       )}
-      {settled && !settled.marker && <p className={cn('text-caption', settled.tone)}>{settled.answer}</p>}
+      {settled?.marker && (
+        <DescriptionList
+          compact
+          items={[
+            {
+              key: 'answer',
+              label: settled.marker,
+              value: <span className="text-ui whitespace-pre-wrap text-ink">{settled.answer}</span>,
+            },
+          ]}
+        />
+      )}
+      {settled && !settled.marker && (
+        <Text size="s" tone={settled.failed ? 'danger' : 'neutral'}>
+          {settled.answer}
+        </Text>
+      )}
     </>
   );
 }

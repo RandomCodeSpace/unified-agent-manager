@@ -96,7 +96,7 @@ export interface Chart {
   title: string;
   kind: 'line' | 'bar' | 'echarts';
   /** A validated JSON chart specification; advanced charts do not have tabular rows. */
-  options?: import('echarts').EChartsOption;
+  options?: import('@nodaic/graph/charts').ChartOption;
   x_label?: string;
   y_label?: string;
   /** The shell command that printed the rows of a chart from an earlier version; absent for rows the agent passed. */
@@ -145,6 +145,21 @@ export interface GitPending {
   unpushed: number;
 }
 
+/** A file that is in no commit. `status` as in the list of changes, or `ignored` for a file or a folder (it ends with a slash) that Git leaves out. */
+export interface UncommittedFile {
+  path: string;
+  old_path?: string;
+  status: string;
+}
+
+/** The files that are in no commit, new ones included: how many there are, and the first 200 of them. */
+export interface Uncommitted {
+  total: number;
+  files: UncommittedFile[];
+  /** The service could not read all of them: there are at least `total`. */
+  incomplete?: boolean;
+}
+
 export interface DiffStat {
   files: number;
   additions: number;
@@ -161,7 +176,7 @@ export interface ChangeFile {
   status: string;
   additions: number;
   deletions: number;
-  /** Changes whenever the file's content may have; absent where the scope cannot tell. */
+  /** Changes whenever the file's content or its mode does; absent where the scope cannot tell. */
   digest?: string;
   /** On the task and turn scopes: all of the file's change since the Thread started is in commits, or only part of it; absent when none is. */
   committed?: 'committed' | 'partly';
@@ -169,8 +184,16 @@ export interface ChangeFile {
   session_tracked?: boolean;
   /** On the task and turn scopes: the service refuses to revert this file, in no commit and not created by the Thread. */
   no_revert?: boolean;
+  /** A revert of this file can be undone. One without it (too large to keep, or an older service) needs a question first. */
+  undoable?: boolean;
   /** On the task and turn scopes: the file differs in white space alone. */
   only_whitespace?: boolean;
+}
+
+/** What a revert answers; `undo` names it for `undoRevert`, and is absent for one that cannot be undone. */
+export interface Reverted {
+  ok: boolean;
+  undo?: string;
 }
 
 export interface Changes {

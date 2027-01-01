@@ -605,6 +605,73 @@ func TestSettingsKeepUpdatedAt(t *testing.T) {
 	}
 }
 
+// owner_at is the place in the list of Threads: what the owner does moves it,
+// what agents do and what only changes the Thread's settings does not.
+func TestOwnerAtMovesWithTheOwnerAlone(t *testing.T) {
+	t.Parallel()
+	st := openTestStore(t)
+	id := mustUUID(t)
+	seedWebRecord(t, st, id, "conv_known", StateCompleted)
+	rec, _ := loadRecord(t, st, "fake", id)
+	prov := agenttest.NewProvider("fake", allCaps)
+	prov.AddConversation("conv_known", nil)
+	prov.SetCommands([]agentapi.Command{{Name: "review"}}, nil)
+	m := startManager(t, st, prov)
+	want := rec.Web.UpdatedAt // the record is of a version that did not keep it
+	check := func(what string) {
+		t.Helper()
+		if got := mustSummary(t, m, id).OwnerAt; !got.Equal(want) {
+			t.Fatalf("owner_at after %s = %s, want %s", what, got, want)
+		}
+	}
+	check("the start")
+	now := want
+	step := func(what string, owner bool, do func() error) {
+		t.Helper()
+		now = now.Add(time.Minute)
+		setNow(m, now)
+		if err := do(); err != nil {
+			t.Fatalf("%s: %v", what, err)
+		}
+		if owner {
+			want = now
+		}
+		check(what)
+	}
+	var conv *agenttest.Conversation
+	step("a view", false, func() error { return m.View(context.Background(), id) })
+	step("a rename", true, func() error { return errOf2(m.Rename(id, "A new title")) })
+	step("a rename by an agent", false, func() error { return errOf2(m.rename(id, "Its title", time.Time{})) })
+	step("a pin", false, func() error { return errOf2(m.Pin(id)) })
+	step("a message", true, func() error {
+		conv = prov.Last()
+		return errOf2(m.Submit(id, PromptRequest{Text: "go", RequestID: mustUUID(t)}))
+	})
+	step("work", false, func() error { conv.EmitTurn(agentapi.TurnWorking, ""); return nil })
+	step("a request", false, func() error { conv.EmitInteraction(onceRequest("p1", "")); return nil })
+	step("an answer", true, func() error {
+		return errOf2(m.Answer(id, "p1", agentapi.Answer{Decision: "once"}))
+	})
+	step("the end", false, func() error { conv.EmitTurn(agentapi.TurnCompleted, ""); return nil })
+	step("a command", true, func() error {
+		return errOf2(m.Command(id, CommandRequest{RequestID: mustUUID(t), Name: "review"}))
+	})
+	step("the command's end", false, func() error { conv.EmitTurn(agentapi.TurnCompleted, ""); return nil })
+	step("Settle", true, func() error { return errOf2(m.Settle(id)) })
+	step("Reopen", true, func() error { return errOf2(m.Reopen(id)) })
+	step("Resume", true, func() error { return m.ResumeQueue(id) })
+
+	child, err := m.Create(CreateRequest{Provider: "fake", ProjectID: mustSummary(t, m, id).ProjectID, spawnedBy: id})
+	noErr(t, err)
+	if !child.OwnerAt.Equal(want) || !child.CreatedAt.Equal(now) {
+		t.Fatalf("owner_at of a Thread an agent started = %s, want its creator's %s", child.OwnerAt, want)
+	}
+	noErr(t, m.flush())
+	if rec, _ := loadRecord(t, st, "fake", id); !rec.Web.OwnerAt.Equal(want) {
+		t.Fatalf("stored owner_at = %s, want %s", rec.Web.OwnerAt, want)
+	}
+}
+
 func TestModelCatalogValidationAndRefresh(t *testing.T) {
 	t.Parallel()
 	prov := agenttest.NewProvider("fake", allCaps)
@@ -953,7 +1020,7 @@ func TestTaskDefaultsRoutes(t *testing.T) {
 			t.Fatalf("PATCH %s = %s", body, got)
 		}
 	}
-	if got := patch(`{"task_defaults":{"provider":"fake","model":"b","effort":"high","context_size":"","mode":"yolo"}}`, http.StatusOK); got != `{"send_default":"steer","terminal":false,"task_defaults":{"provider":"fake","model":"b","effort":"high","context_size":"default","mode":"yolo"},"utility_daily_limit":400,"allow_all_launch":true}` {
+	if got := patch(`{"task_defaults":{"provider":"fake","model":"b","effort":"high","context_size":"","mode":"yolo"}}`, http.StatusOK); got != `{"send_default":"steer","task_defaults":{"provider":"fake","model":"b","effort":"high","context_size":"default","mode":"yolo"},"utility_daily_limit":400,"allow_all_launch":true}` {
 		t.Fatalf("PATCH task defaults = %s", got)
 	}
 	if w := ts.do(http.MethodGet, "/api/settings", "", auth); !strings.Contains(w.Body.String(), `"task_defaults":{"provider":"fake","model":"b"`) {

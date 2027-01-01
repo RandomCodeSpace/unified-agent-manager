@@ -1,17 +1,20 @@
 import { useEffect } from 'react';
 import { taskName, type SessionSummary } from '../api';
 import { BUDGET_REACHED, budgetHeld, pageTitle } from './tasks';
+import { ADD_PROJECT } from './useHashRoute';
 import type { ViewState } from './useViewState';
 
 /** The title names what the pane shows, in the pane's own order; a new or untitled Task shows as "New task". Only real Tasks count as needing you. */
 export function paneName(
-  { settingsOpen, routinesFor, newTask }: ViewState,
+  { page, newTask }: ViewState,
   blocked: boolean,
   selected: SessionSummary | null,
 ): string | null {
-  if (settingsOpen) return 'Settings';
+  if (page?.kind === 'settings') return 'Settings';
   if (blocked) return null;
-  if (routinesFor) return 'Routines';
+  if (page?.kind === 'usage') return 'Usage';
+  if (page?.kind === 'routines') return 'Routines';
+  if (page) return page.project === ADD_PROJECT ? 'Add a project' : 'Edit project';
   if (newTask) return '';
   if (!selected) return null;
   return budgetHeld(selected) ? `${taskName(selected)} · ${BUDGET_REACHED}` : taskName(selected);

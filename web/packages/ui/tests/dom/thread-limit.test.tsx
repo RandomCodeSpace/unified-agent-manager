@@ -4,7 +4,8 @@ import { act, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { api, type WaitingToStart } from '../../src/api';
 import * as data from '../../src/mock/data';
-import { composer, openTask, renderApp, sidebar } from './render';
+import { checked, composer, offered, openTask, pickOption, projectRow, renderApp, shown, sidebar } from './render';
+import { openSettings } from './settings-page';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -25,10 +26,8 @@ describe('a Thread that waits to start', () => {
   test('says Waiting to start on its row and in its header, without a ring or a colour, and why in the tip and beside its message', async () => {
     seedWaiting({ reason: 'limit', limit: 4 });
     const { user } = await openTask('t-chart');
-    const label = within((await row()).querySelector<HTMLElement>('[data-slot]')!).getByText('Waiting to start');
-    expect(label.dataset.rung).toBe('off');
-    expect(label.className).toContain('text-muted');
-    expect((await row()).querySelector('[data-row-mark]')).toBeNull();
+    expect(within(await row()).getByText('unified-agent-manager, waiting to start: 4 of 4 threads work')).toBeTruthy();
+    expect((await row()).dataset.tone).toBeUndefined();
     const bar = screen.getByRole('group', { name: 'State: Waiting to start' });
     expect(within(bar).getByText('Waiting to start').title).toBe('4 of 4 threads work');
     expect(screen.getAllByText('4 of 4 threads work')).toHaveLength(1);
@@ -53,14 +52,14 @@ describe('a Thread that waits to start', () => {
     expect(await screen.findByText('Its account is signed out')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Start now' })).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Sign in' }));
-    expect(await screen.findByRole('heading', { level: 1, name: 'Settings' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Accounts' })).toBeTruthy();
   });
 
   test('is not paused when a paused message waits behind its own', async () => {
     seedWaiting({ reason: 'limit', limit: 1 }, { queue_paused: true });
     await openTask('t-chart');
     expect(await screen.findByText('1 of 1 thread works')).toBeTruthy();
-    expect(within(await row()).queryByText('Queue paused')).toBeNull();
+    expect(within(await row()).queryByText(/Queue paused/)).toBeNull();
     expect(screen.queryByText('Paused')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Resume' })).toBeNull();
   });
@@ -69,8 +68,8 @@ describe('a Thread that waits to start', () => {
 describe('the start of a new Thread', () => {
   async function draft(project: RegExp) {
     const r = renderApp();
-    await r.user.click((await sidebar()).getByRole('button', { name: 'New thread' }));
-    await r.user.click(within(await screen.findByRole('dialog')).getByRole('option', { name: project }));
+    await r.user.click((await sidebar()).getAllByRole('button', { name: 'New thread' })[0]);
+    await r.user.click(await projectRow(project));
     await screen.findByRole('textbox', { name: 'Message' });
     return r;
   }
@@ -85,18 +84,27 @@ describe('the start of a new Thread', () => {
     };
     await user.click(screen.getByRole('button', { name: 'Start: now' }));
     const menu = within(await screen.findByRole('menu'));
+    // Each name with what the Thread does now, under it.
     const names = menu.getAllByRole('menuitemradio').map((el) => el.textContent);
     expect(names[0]).toBe('Now');
-    expect(names).toContain('Fix re-attach redraw regression');
+    expect(menu.getByRole('menuitemradio', { checked: true }).textContent).toBe('Now');
+    // One heading on screen, and each choice keeps the complete name for screen readers.
+    expect(menu.getByRole('group', { name: 'When this thread has finished' })).toBeTruthy();
+    expect(names.some((name) => /^After Fix re-attach redraw regression *Working$/.test(name))).toBe(true);
+    expect(names.some((name) => /^After Draft the release note for v0\.12 *Needs answer$/.test(name))).toBe(true);
     // A finished Thread, or one of another Project, is no choice.
-    expect(names).not.toContain("Chart this month's commits");
-    await user.click(menu.getByRole('menuitemradio', { name: 'Fix re-attach redraw regression' }));
+    expect(names.join()).not.toContain("Chart this month's commits");
+    await user.click(menu.getByRole('menuitemradio', { name: /^After Fix re-attach redraw regression/ }));
     expect(screen.getByRole('button', { name: 'Start: after Fix re-attach redraw regression' })).toBeTruthy();
     await user.type(composer(), 'then this');
     expect(await send(1)).toMatchObject({ start_after: 't1' });
 
     await user.click(screen.getByRole('button', { name: /^Start: after/ }));
-    await user.click(within(await screen.findByRole('menu')).getByRole('menuitemradio', { name: 'Now' }));
+    const reopened = within(await screen.findByRole('menu'));
+    expect(reopened.getByRole('menuitemradio', { checked: true }).textContent).toMatch(
+      /^After Fix re-attach redraw regression/,
+    );
+    await user.click(reopened.getByRole('menuitemradio', { name: 'Now' }));
     expect(await send(2)).not.toHaveProperty('start_after');
   });
 
@@ -106,8 +114,8 @@ describe('the start of a new Thread', () => {
     const create = vi.spyOn(api, 'createSession').mockRejectedValue(new Error('refused'));
     const { user, mock } = await draft(/unified-agent-manager/);
     await user.click(screen.getByRole('button', { name: 'Start: now' }));
-    const chosen = within(await screen.findByRole('menu')).getAllByRole('menuitemradio')[1];
-    const title = chosen.textContent!;
+    const title = 'Fix re-attach redraw regression';
+    const chosen = within(await screen.findByRole('menu')).getByRole('menuitemradio', { name: new RegExp(title) });
     await user.click(chosen);
     await screen.findByRole('button', { name: `Start: after ${title}` });
     const { id } = seed.tasks.find((t) => (t.name || t.title) === title)!;
@@ -119,32 +127,33 @@ describe('the start of a new Thread', () => {
     expect(create.mock.lastCall![0]).not.toHaveProperty('start_after');
   });
 
-  test('is not offered in a Project where nothing works', async () => {
+  test('offers only now and a routine in a Project where nothing works', async () => {
     const state = data.seed();
     const project = state.projects.find((p) => p.name === 'notes-site')!;
     state.tasks = state.tasks.filter((t) => t.project_id !== project.id);
     vi.spyOn(data, 'seed').mockReturnValue(state);
-    await draft(/notes-site/);
-    expect(screen.queryByRole('button', { name: /^Start: / })).toBeNull();
+    const { user } = await draft(/notes-site/);
+    await user.click(screen.getByRole('button', { name: 'Start: now' }));
+    const menu = within(await screen.findByRole('menu'));
+    expect(menu.getAllByRole('menuitemradio').map((el) => el.textContent)).toEqual(['Now']);
+    expect(menu.getByRole('menuitem', { name: /^On a schedule/ })).toBeTruthy();
   });
 });
 
 test('Settings limits the Threads that work at the same time: off, then 4, then the chosen number', async () => {
-  const { user } = renderApp('#settings');
-  await user.click(await screen.findByRole('button', { name: 'Conversation', exact: true }));
+  const { user } = await openSettings('Conversation');
   const saved = () => fetch.mock.calls.filter(([, init]) => init?.method === 'PATCH').map(([, init]) => init!.body);
   const fetch = vi.spyOn(window, 'fetch');
   const toggle = await screen.findByRole('switch', { name: 'Limit the threads that work at the same time' });
-  expect(toggle.getAttribute('aria-checked')).toBe('false');
+  expect(checked(toggle)).toBe('false');
   const number = () => screen.queryByRole('combobox', { name: 'Threads that work at the same time' });
   expect(number()).toBeNull();
   await user.click(toggle);
-  await waitFor(() => expect(number()?.textContent).toBe('4'));
-  await user.click(number()!);
-  const options = await screen.findAllByRole('option');
-  expect([options.length, options[0].textContent, options[19].textContent]).toEqual([20, '1', '20']);
-  await user.click(options[1]);
-  await waitFor(() => expect(number()?.textContent).toBe('2'));
+  await waitFor(() => expect(number() && shown(number()!)).toBe('4'));
+  const options = offered(number()!);
+  expect([options.length, options[0], options[19]]).toEqual([20, '1', '20']);
+  await pickOption(user, number()!, '2');
+  await waitFor(() => expect(number() && shown(number()!)).toBe('2'));
   await user.click(toggle);
   await waitFor(() => expect(number()).toBeNull());
   expect(saved()).toEqual(['{"thread_limit":4}', '{"thread_limit":2}', '{"thread_limit":null}']);

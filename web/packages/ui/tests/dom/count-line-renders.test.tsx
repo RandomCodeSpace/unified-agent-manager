@@ -3,16 +3,15 @@ import { render } from '@testing-library/react';
 import { expect, test, vi } from 'vitest';
 import type { Item, SessionDetail, TurnTiming } from '../../src/api';
 
-// The agents sheet the line holds reads the subagent index on every render of the line: a count of its reads is a
-// count of the line's renders.
+// The line reads the background commands on every render of it: a count of these reads is a count of the line's renders.
 const reads = vi.hoisted(() => ({ n: 0 }));
-vi.mock('../../src/components/Subagents', async (original) => {
-  const actual = await original<typeof import('../../src/components/Subagents')>();
+vi.mock('../../src/lib/subagents', async (original) => {
+  const actual = await original<typeof import('../../src/lib/subagents')>();
   return {
     ...actual,
-    useSubagentIndex: () => {
+    backgroundCommands: (...args: Parameters<typeof actual.backgroundCommands>) => {
       reads.n++;
-      return actual.useSubagentIndex();
+      return actual.backgroundCommands(...args);
     },
   };
 });

@@ -42,7 +42,7 @@ UAM works in the Git repository of your Project. This page tells how to give a
 Thread its own branch or worktree, how to review and revert what it changed,
 and how to connect GitLab.
 
-- To keep Threads apart, choose **New worktree** before the first message. See
+- To keep Threads apart, choose a new worktree before the first message. See
   [[#Branches and worktrees]].
 - To see what a Thread changed, open **Changes** in its menu. See [[#Changes]].
 - To start work from an issue, see [[#Threads from open issues]].
@@ -50,27 +50,31 @@ and how to connect GitLab.
 ## Branches and worktrees
 
 A new Thread starts in a **new worktree** from the default branch of origin. You
-can choose another place before you send the first message. The choice is below
-the message box. A Project without Git or without a remote starts in its folder.
-To start each Thread in the Project folder, set **Settings → Threads →
-Projects & worktrees → New threads start in**.
+can choose another place before you send the first message. The button below the
+message box says where the Thread runs, for example **New worktree from
+origin/main**, and opens the list of the places. A Project without Git or without
+a remote starts in its folder.
+To start each Thread in the Project folder, set **Settings → Projects and
+worktrees → New threads start in**.
 
 | Choice | What happens |
 |---|---|
-| **Project folder** | The Thread works in the folder as it is. All Threads there share files, local changes and the branch. |
-| **New branch**, in the branch menu | UAM makes a branch in the same folder. Your uncommitted work goes with it. |
-| **New worktree** | The Thread gets its own copy of the repository. Use this for work in parallel. |
+| **New worktree with a new branch** | The Thread gets its own copy of the repository. Use this for work in parallel. |
+| **New worktree on a branch that exists** | The same, on a branch that you select. |
+| **Project folder → As it is, on \<branch\>** | The Thread works in the folder. All Threads there share files, local changes and the branch. |
+| **Project folder → New branch, from \<branch\>** | UAM makes a branch in the same folder. Your uncommitted work goes with it. |
+| **Switch the folder to** | UAM switches the folder to a branch that you select. |
 
-You can also select an existing branch. If you change the branch of the shared
+**Find a branch** looks through all of them. If you change the branch of the shared
 folder later, it changes for **every Thread there**. First let their work
 finish, and commit or stash changed files. A Thread in its own worktree keeps
 its branch.
 
-**The base of a new worktree.** **Remote** gets origin's newest commit first. If
-that fails, UAM uses the last copy on this machine, and a line in the Thread says
-so. Without such a copy, your message stays in the message box: correct the Git
-access or choose **Local**. **Local** starts from the branch that the Project
-folder has now, with the commits that you did not push.
+**The base of a new worktree.** **origin/main** gets origin's newest commit first.
+If that fails, UAM uses the last copy on this machine, and a line in the Thread
+says so. Without such a copy, your message stays in the message box: correct the
+Git access or choose the row **as the folder has it**. That one starts from the
+branch that the Project folder has now, with the commits that you did not push.
 Uncommitted changes of the Project folder do not come along. When the Copilot
 setting `worktreeBaseRef` of the repository is `head`, a new worktree starts from
 the branch of the Project folder.
@@ -86,15 +90,15 @@ message: "Add dark mode" becomes `uam/add-dark-mode`. Only for a message in anot
 alphabet does it ask the [[guide/usage-and-budgets#Background AI|Utility model]] for
 an English name. A new name of the Thread does not change the branch.
 
-**Settings → Threads → Projects & worktrees → Branch prefix** changes `uam/` for
+**Settings → Projects and worktrees → Branch prefix** changes `uam/` for
 later branches. **Edit project → Branch prefix** does this for one Project.
 
 A new branch is not on origin yet. To publish it, run `git push -u origin HEAD` in its
 folder.
 
 Worktrees are in `<repository>/.worktrees/`, unless `worktreePathTemplate` in
-your Copilot user settings names another place. **Settings → Threads →
-Projects & worktrees** lists them with their size and unsaved work, and the
+your Copilot user settings names another place. **Settings → Projects and
+worktrees** lists them with their size and unsaved work, and the
 branches that UAM made.
 
 **Branching the conversation.** [[guide/conversation#Branch from here]] in a
@@ -142,18 +146,16 @@ when its name starts with `uam/`.
 
 **The branch on origin** goes too. Before that, UAM asks origin and GitHub or GitLab
 again: the same commit must be merged at that moment, and no open request may be from
-the branch or merge into it. In doubt it stays, and **Projects & worktrees** says why,
+the branch or merge into it. In doubt it stays, and **Projects and worktrees** says why,
 for example when somebody pushed to it, when the server does not allow it, or when the
 remote pushes to another address or SSH port. **Clean up merged** makes UAM try again.
 
-Before the first one, a line at the top of the page tells you about it, and UAM waits at
-least 10 minutes. To keep all of them, set **Delete merged branches on the remote too**
-to off in **Projects & worktrees**. If you turn it on again, UAM uses the
-commit it recorded when it removed the local branch. It leaves a branch
-alone if it has only the name from an older version.
+Before the first one, a line above the message field (or at the foot of Home) tells you
+about it, and UAM waits at least 10 minutes. To keep all of them, set **Delete merged
+branches on the remote too** to off in **Projects and worktrees**. If you turn it on
+again, UAM uses the commit it recorded when it removed the local branch.
 
-**Branches that stay.** The list **Worktrees and branches** in **Settings →
-Threads → Projects & worktrees** says for each one why it is still there:
+**Branches that stay.** The lists in **Settings → Projects and worktrees** say for each one why it is still there:
 
 | Reason | What you can do |
 |---|---|
@@ -168,7 +170,7 @@ Threads → Projects & worktrees** says for each one why it is still there:
 | A stash was made on it | Use or drop the stash. |
 | The default branch of origin is not known here | Run `git remote set-head origin --auto` in the Project folder. Until then, new Threads also start in that folder. |
 
-**Clean up merged** does the check of the hour now and says what it removed. To
+**Clean up merged…** does the check of the hour now and says what it removed. To
 delete one branch that is not merged, use **Delete** in its row. UAM first says
 how many commits you lose. A copy on origin stays.
 
@@ -196,8 +198,8 @@ as `.env`. It never copies a tracked file or a link that leads out of the
 Project. If more than 500 files or 100 MB match, UAM copies none. A note in the
 Thread tells what UAM did not copy.
 
-**Run a setup command.** Open **Settings → Threads → Projects & worktrees →
-Worktree setup** and choose **Set** beside a Project. Enter one command, such
+**Run a setup command.** Open **Settings → Projects and worktrees → Setup
+command of each project** and choose **Set** beside a Project. Enter one command, such
 as `npm ci`. Only you can set it: UAM does not read it from the repository, and
 an agent cannot change it.
 
@@ -227,33 +229,47 @@ them from its output before that.
 ## Changes
 
 **Changes** shows the files that this Thread changed, also those of its
-subagents and those it committed. Open it from the Thread's menu or the work
-column.
+subagents and those it committed. Open it from the **Changes** tab of the right
+column, the Thread's menu or the work column.
 
-1. Select a file to see its changed lines. **Committed** and **Not committed**
-   filter the list.
-2. Select lines to comment on them. **Send N comments to the thread** sends all
-   comments as one message. A comment that you do not finish keeps its box, and
-   the list marks its file. When its line moves, the comment goes with it. When
-   the line changes, the box stands above the file.
-3. Mark a file **Viewed**. The mark goes away when the file changes again.
+All changed files stand in one page, one below the other. First come the files that
+are in no commit.
+
+1. Scroll, or go from change to change with the two arrows at the top. **N files**
+   opens the list of the files with a filter. Select a file there to go to it. The
+   commits stand under **Committed** in the changed lines. When the panel fills the
+   window, the list stands beside the lines.
+2. Select lines to comment on them, or **Comment** at a part.
+   - **Add to the comments** keeps the comment at its line. **Send N comments** at the
+     foot sends all of them as one message.
+   - **Send now** sends only this one.
+   - A comment that you do not finish keeps its field. When its line moves, the
+     comment goes with it. When the line changes, it stands at the head of the file.
+3. Mark a file **Viewed** to fold it. The mark goes away when the file changes again.
 
 To see only what one turn did, select the files in that turn's line. Comments and
 marks stay in this browser until you send them.
 
-**Hide whitespace changes** in a file's menu shows only the other changes. The
+UAM reads the list again when a tool, a command or a turn changed files, after a
+revert, and when you come back to the page. What another program changed can take
+up to one minute to show. **Read again** in the menu of the panel (**…**) reads it at
+once.
+
+**Hide whitespace changes** in the same menu shows only the other changes. The
 line counts stay the same. **Revert** is off for a part or a file with a hidden
 change, so that it never undoes a change that you do not see. While you have a
 comment on a hidden line that you did not send, the whole diff shows.
 
 **The list can be incomplete, and a file can also have changes of other people
 or Threads.** Files marked **Session tracking** can come from shell commands and
-are read-only here. Look also at **Also changed in this folder** and at
+are read-only here. Look also at **Also changed here, not by this thread** and at
 `git status` before you trust the list.
 
-**Revert** reverses a hunk or restores the whole working file, potentially
-discarding someone else's edits. It leaves commit history intact. If the
-file changed since review, refresh and read it again. When another
+**Revert** at a part takes that part back, and **Revert file** in the menu of a file
+(**…**) restores the whole file, potentially discarding someone else's edits. It acts at
+once and leaves a line with **Undo** at its place. When UAM cannot keep what the revert
+takes away, it asks first. It leaves commit history intact. If the
+file changed since review, read it again. When another
 non-archived Thread edited it or UAM cannot check, whole-file revert is
 blocked. Review individual hunks instead. Reverting an uncommitted new
 file can delete it. UAM requires a record that this Thread created the
@@ -261,19 +277,36 @@ path, but a replacement file at that path still qualifies. Without that
 record, Revert is unavailable for a file that no commit holds. A
 committed rename shows as one row. Reverting that row restores the old
 path and deletes the new one. If the old path is in use again, move the
-file there to a safe place first.
+file there to a safe place first. The same goes for a file or a link in the
+place of one of its folders, and for a folder with files in its place. A file
+behind a link that is newer than the Thread's edit cannot be reverted, because
+it can be another file.
+
+A revert changes no other file and runs no hook of the repository. If the file
+changes at the same moment, the revert stops and the file stays as it is. When
+UAM itself stops during a revert, the other text can be beside the file, with a
+name that starts with `.uam-`.
+
+UAM keeps what a revert takes away: up to 4 MB for one file, and 16 MB and 50
+reverts for one Thread. It keeps them in memory, so they are gone after a restart
+of UAM. An undo brings back the content, the permissions, the link and the old
+name of the file. It works only while the file is as the revert left it, so it
+never takes away what came after. Undo the last revert of a file first, also when
+another Thread that is not settled made it.
 
 ## Ship
 
 **Ship** takes a Thread's work to a merged pull request or merge request with one
 click: the agent commits, pushes and opens the request, and UAM follows and merges it.
 
-1. Turn on **Settings → Threads → Pipelines & reviews → Ship**. It is off by default.
-2. Choose **Ship** in the Thread's menu or at the top of **Changes**.
-3. Check the two branches. Then choose:
-   - **Ship** allows the push and the merge, in each permission mode.
-   - **Open it, do not merge** allows only the push. UAM follows the request until you
-     merge or close it, also when **Merge when green** is on.
+1. Turn on **Settings → Git and pipelines → Ship**. It is off by default.
+2. Choose **Ship** in the Thread's menu or at the foot of **Changes**.
+3. Check what the question says: the files that the agent commits, the branch that it
+   pushes, and the branch that takes them. Then choose **Ship**. It allows the push and
+   the merge, in each permission mode.
+   - Without the check mark at **Merge when the checks pass**, it allows only the push.
+     UAM follows the request until you merge or close it, also when **Merge when green**
+     is on.
 4. Watch the request in the work column. Act when it says **Needs you**, or when it waits
    for a person on the host.
 
@@ -353,7 +386,7 @@ confirmed:
   reply. So the agent can say why something is no fault, but the model decides.
 - **Still a fault after the rounds**: the Ship **needs you**. The Thread shows the full
   list. If you choose **Ship** again, the question says that you accept these faults, and
-  UAM merges that commit. **Open it, do not merge** accepts nothing.
+  UAM merges that commit. Unchecking **Merge when the checks pass** accepts nothing.
 - **A new commit, or another branch to merge into**: the model reads it. What you accepted
   before does not count for it.
 - **No review**: if the review fails or takes too long, UAM tries it again. If it still has
@@ -384,7 +417,7 @@ yourself at code from people that you do not trust.
 - A review counts in the daily limit of [[guide/usage-and-budgets#Background AI|Background
   AI]]. If Background AI is off, no model is there for the review, or it gets no file, UAM
   merges without it. The notice after the merge tells you why, and names the files that the
-  review did not see. After **Open it, do not merge**, a notice tells you when the request is
+  review did not see. When **Merge when the checks pass** is unchecked, a notice tells you when the request is
   ready to merge, also if the review failed. If a fault is known already, the Ship needs you
   instead.
 - If you turn the setting off, UAM stops a review that runs and starts no other. A fault
@@ -418,7 +451,7 @@ folder without a repository, **Set up git here** makes one. The
 merge request and its issue.
 
 - **Project** opens the repository. The same link is beside the Project in
-  **Search**.
+  **All projects** on Home.
 - **Branch fix-login** opens the branch, here `fix-login`. If the branch is not
   on origin, the entry says so and opens the default branch.
 
@@ -436,7 +469,7 @@ UAM reads merge requests, pipelines and issues from GitLab with your account.
 1. Open **Settings → Accounts → GitLab**. Choose **Add host**.
 2. Enter the host, with its port if the address has one: `example.com:8443`. Choose
    how UAM signs in, or keep **Auto**.
-3. Choose **Save hosts**, then **Check access**.
+3. Choose **Save host**. UAM checks the sign-in at once, and again with **Check again**.
 
 **Auto** tries a saved token, then `GITLAB_TOKEN` or `GL_TOKEN` of the service,
 then Git Credential Manager, then `glab`. UAM uses the two variables only for
@@ -444,7 +477,7 @@ then Git Credential Manager, then `glab`. UAM uses the two variables only for
 your hosts need different tokens, choose a source for each. A sign-in is for one host
 and one port: UAM does not send it to another port of the same host.
 
-**Check access** tests the first host of the list. It shows the account, the
+**Check again** tests the first host of the list. It shows the account, the
 rights of the token and its end date. It does not test a Project.
 
 Ship and **Merge when green** merge with `glab`. It must be on the PATH of the
@@ -463,22 +496,24 @@ this:
   subfolder gitlab --host example.com`. If the sign-in of `glab` has no port, tell it
   the port in the same way: `api_host example.com:8443`.
 
-**Check access** makes UAM read the settings of `glab` again.
+**Check again** makes UAM read the settings of `glab` again.
 
 ## GitLab links and pipelines
 
 When `origin` is on GitLab, the work column shows the Thread's merge request
-and pipeline. Open the pipeline to see its jobs, read the **Log** of a failed
-job, or choose **Investigate** to start a Thread that looks for the cause.
-Check the commit before you act: the pipeline can belong to a commit that the
-Thread did not make. **No pipeline** tells why none shows.
+and pipeline. Select the pipeline: it opens in its place and shows its jobs, the failed ones
+first. Read the **Log** of a failed job, or choose **Investigate** to start a Thread that
+looks for the cause. **Open in GitLab** shows the pipeline there. Check the branch and
+the commit below the buttons before you act: the pipeline can belong to a commit that the
+Thread did not make. **No pipeline** names the repository and the branch, and says why
+none shows.
 
-Two switches in **Settings → Threads → Pipelines & reviews** act on a failure
+Two switches in **Settings → Git and pipelines** act on a failure
 by themselves. Both are off by default and cost credits.
 
 - **Investigate failed GitLab pipelines** starts a Thread that investigates. It
   does not start one when only the runner failed.
-- **Send failed pipelines back to the thread** sends the failed jobs to the
+- **Failed pipelines** sends the failed jobs to the
   Thread that pushed. See [[guide/agents-and-automation#Failed pipelines]].
 
 **Links in a reply.** A link to the GitLab of the Project has the mark of GitLab, also
@@ -520,12 +555,12 @@ What UAM asks by itself has a limit for each GitLab host: 120 requests an hour, 
 time. Over the limit it waits. What you select does not wait. UAM also waits as long as
 GitLab tells it to, and after errors of the host for 1, 2, 4 and up to 30 minutes. The
 pipeline of the Thread shows when UAM checked it, and until when it waits.
-**Settings → Server → Health** shows the requests of the last hour and of today, the last
+**Settings → Health** shows the requests of the last hour and of today, the last
 error and how long UAM waits. Commands of `glab` and `git` are not in these numbers.
 
 ## Threads from open issues
 
-**Settings → Threads → New threads → Open issues on the new thread page**,
+**Settings → New threads → Open issues on the new thread page**,
 off by default, lists open issues when you open a new Thread. The Project's
 `origin` must be on GitHub or GitLab. A list has at most 30 issues, with the
 newest activity first.
@@ -543,9 +578,9 @@ than eight has a search field. On GitLab there is more: see
 Each Thread uses the model, mode, effort, output style, files and place that
 the composer shows. If you tick more than one issue, UAM selects a new
 worktree for each Thread so that their changes stay apart. You can change
-this below the composer. One issue opens its Thread. Several leave you on the
+this in the button for the place. One issue opens its Thread. Several leave you on the
 page, with the new Threads in the sidebar. With a limit of working Threads, a line
-above the message box tells how many
+below the message box tells how many
 [[guide/threads#Threads that wait to start|wait to start]].
 
 The Thread's name has the issue's number and title. **Issue #12** opens the
@@ -585,7 +620,7 @@ If `origin` is on GitLab, the page has two lists and one field:
   same GitLab as the Project. The issue does not have to be assigned to you.
 
 **The Thread always starts in the Project that is open**, also when the issue is from
-another project. A line above the message box tells it. To work in another repository,
+another project. A line below the message box tells it. To work in another repository,
 open a new Thread in that Project.
 
 The name of such a Thread, its first message and **Issue shop/warehouse#57** in its menu

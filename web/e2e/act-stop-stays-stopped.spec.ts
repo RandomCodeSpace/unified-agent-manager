@@ -1,7 +1,7 @@
 // A Thread the owner stopped stays stopped: a detached shell that outlives the stopped turn cannot
 // wake it, and uam says plainly that it cannot stop that shell. A call the stop cut reads as stopped.
-import { conversation, expect, send, test, threadState } from './harness';
-import { commandsSection } from './activity-helpers';
+import { stepCalled, conversation, expect, send, test, threadState, liveLine } from './harness';
+import { commandRow, commandsSection } from './activity-helpers';
 import { startYoloThread } from './workspace-helpers';
 
 const slow = (word: string) => Array.from({ length: 60 }, (_, i) => `${word} line ${i + 1}`).join('\n\n');
@@ -41,9 +41,7 @@ test('a detached shell that ends after Stop does not restart the thread, and Sto
   await startYoloThread(page, project, 'start a detached shell');
   await expect(conversation(page).getByText('essay line 1', { exact: true })).toBeVisible();
   const commands = commandsSection(page);
-  const shell = commands.getByRole('button', {
-    name: /^Wait detached .*background command, running\. Show its output$/,
-  });
+  const shell = commandRow(page, 'Wait detached');
   await expect(shell).toBeVisible();
 
   await page.getByRole('button', { name: 'Stop turn' }).click();
@@ -57,8 +55,9 @@ test('a detached shell that ends after Stop does not restart the thread, and Sto
     ),
   ).toBeVisible();
   // Its row in Commands says so, and offers no Stop.
-  await expect(shell).toHaveAccessibleDescription('UAM cannot stop it. It runs until it ends.');
-  await expect(commands.getByText('cannot stop it. It runs until it ends.')).toBeVisible();
+  await expect(shell).toContainText('UAM cannot stop it. It runs until it ends.');
+  await shell.click();
+  await expect(commands.getByRole('button', { name: 'Show the output' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Stop thread' })).toBeHidden();
   await expect(commands.getByRole('button', { name: /^Stop background command/ })).toHaveCount(0);
 
@@ -90,14 +89,12 @@ test('a command the stop cut reads as stopped, not as a call without a result', 
   await startYoloThread(page, project, 'run a long command');
   await expect(threadState(page, 'Working')).toBeVisible();
   // The turn's live line names the command it runs.
-  await expect(conversation(page).getByRole('button', { name: /^Running sleep 120\b/ })).toBeVisible();
+  await expect(liveLine(page).getByRole('button', { name: /^Running sleep 120\b/ })).toBeVisible();
 
   await page.getByRole('button', { name: 'Stop turn' }).click();
   await expect(threadState(page, 'Stopped')).toBeVisible();
-  // The turn's details count the cut call as stopped.
-  await conversation(page)
-    .getByRole('button', { name: /this turn's details$/ })
-    .click({ position: { x: 4, y: 8 } });
-  await expect(conversation(page).getByText(/1 stopped/)).toBeVisible();
-  await expect(conversation(page).getByText(/without a result/)).toBeHidden();
+  // The step of the cut call says that it was stopped.
+  await conversation(page).locator('.nd-talk-open').click();
+  await expect(stepCalled(page, /^Ran\s*sleep 120/).locator('.nd-talk-result')).toHaveText(/^stopped\b/);
+  await expect(conversation(page).getByText(/no result/i)).toHaveCount(0);
 });

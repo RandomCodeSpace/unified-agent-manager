@@ -1,54 +1,26 @@
-import { act, render } from '@testing-library/react';
-import { afterEach, expect, test, vi } from 'vitest';
+import { render } from '@testing-library/react';
+import { expect, test, vi } from 'vitest';
 import { Collapse } from '../../src/components/ui/collapse';
 
-afterEach(() => vi.useRealTimers());
-
-const box = (container: HTMLElement) => container.firstElementChild as HTMLElement;
-
-test('a close keeps the room while the content fades, then steps to 0fr once and reports', () => {
-  vi.useFakeTimers();
+test('a close hides the content at once, keeps it mounted and reports one time; it opens again with the same content', () => {
   const onClosed = vi.fn();
-  const { container, rerender } = render(
-    <Collapse open onClosed={onClosed}>
-      Body
-    </Collapse>,
+  const draw = (open: boolean) => (
+    <Collapse open={open} onClosed={onClosed}>
+      <input aria-label="Kept" defaultValue="" />
+    </Collapse>
   );
-  rerender(
-    <Collapse open={false} onClosed={onClosed}>
-      Body
-    </Collapse>,
-  );
-  // Closing keeps the room while the content fades (css.test.ts holds the classes, and the reduced-motion snap).
-  expect(box(container).dataset.state).toBe('closing');
-  expect(box(container).firstElementChild?.getAttribute('aria-hidden')).toBe('true');
-  act(() => vi.advanceTimersByTime(100));
+  const { container, rerender } = render(draw(true));
+  const box = container.firstElementChild as HTMLElement;
+  const field = box.querySelector('input')!;
+  field.value = 'typed';
   expect(onClosed).not.toHaveBeenCalled();
-  act(() => vi.advanceTimersByTime(20));
-  expect(box(container).dataset.state).toBe('closed');
+  rerender(draw(false));
+  expect(box.dataset.state).toBe('closed');
+  expect([box.hidden, box.inert, box.getAttribute('aria-hidden')]).toEqual([true, true, 'true']);
   expect(onClosed).toHaveBeenCalledTimes(1);
-});
-
-test('reopening during the fade keeps the room and never reports closed', () => {
-  vi.useFakeTimers();
-  const onClosed = vi.fn();
-  const { container, rerender } = render(
-    <Collapse open onClosed={onClosed}>
-      Body
-    </Collapse>,
-  );
-  rerender(
-    <Collapse open={false} onClosed={onClosed}>
-      Body
-    </Collapse>,
-  );
-  act(() => vi.advanceTimersByTime(50));
-  rerender(
-    <Collapse open onClosed={onClosed}>
-      Body
-    </Collapse>,
-  );
-  act(() => vi.advanceTimersByTime(500));
-  expect(box(container).dataset.state).toBe('open');
-  expect(onClosed).not.toHaveBeenCalled();
+  rerender(draw(true));
+  expect([box.dataset.state, box.hidden, box.inert]).toEqual(['open', false, false]);
+  expect(box.querySelector('input')).toBe(field);
+  expect(field.value).toBe('typed');
+  expect(onClosed).toHaveBeenCalledTimes(1);
 });

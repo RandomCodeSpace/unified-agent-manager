@@ -10,12 +10,10 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
 
-// keepingThread is a Thread that waits for a subagent, with the switch on.
+// keepingThread is a Thread that waits for a subagent.
 func keepingThread(t *testing.T) (*Manager, SessionSummary, *agenttest.Conversation) {
 	t.Helper()
 	m, prov, _ := newTestManager(t)
-	_, err := m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"keep_cache": true}})
-	noErr(t, err)
 	sum, conv := createSession(t, m, prov)
 	mustSubmit(t, m, sum.ID, "delegate", mustUUID(t), ModeSend, SubmissionAccepted)
 	conv.EmitTurn(agentapi.TurnWorking, "")
@@ -38,10 +36,6 @@ func TestTheAdapterAsksBeforeItKeepsTheCache(t *testing.T) {
 	}
 	for name, stand := range map[string]func(*testing.T, *Manager, SessionSummary){
 		"nothing": func(*testing.T, *Manager, SessionSummary) {},
-		"the switch": func(t *testing.T, m *Manager, _ SessionSummary) {
-			_, err := m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"keep_cache": false}})
-			noErr(t, err)
-		},
 		"a queued message": change(func(m *Manager, s *webSession) {
 			s.queue.prompts, s.queue.paused = []QueuedPrompt{{RequestID: "q", Text: "next"}}, true
 		}),
@@ -75,12 +69,8 @@ func TestTheAdapterAsksBeforeItKeepsTheCache(t *testing.T) {
 			}
 		})
 	}
-	// The feature is off until the owner turns it on.
 	m, prov, _ := newTestManager(t)
 	_, conv := createSession(t, m, prov)
-	if m.Settings().KeepCache || conv.Request().Hooks.KeepCache() {
-		t.Fatal("on by default")
-	}
 	conv.Request().Hooks.Count("keep_cache_sent")
 	if countOf(m, "keep_cache_sent") != 1 {
 		t.Fatal("the adapter's count is lost")

@@ -1,9 +1,10 @@
+import { Card, Code } from '@nodaic/ui';
 import { ChevronDown, FolderOpen, TriangleAlert } from 'lucide-react';
 import { Suspense, useState } from 'react';
 import type { BackupPreview } from '../../../api';
 import { cn } from '../../../lib/cn';
 import { inNameOrder } from '../../../state/lists';
-import { Button, corner } from '../../ui/button';
+import { Button } from '../../ui/button';
 import { Input } from '../../ui/input';
 import { Mark, Heading } from './parts';
 import { lazyAgain } from '../../../lib/lazyAgain';
@@ -43,7 +44,9 @@ export function ProjectFolders({
               {found.map((p) => (
                 <li key={p.id} className="flex min-w-0 gap-2 text-caption">
                   <span className="text-ink">{p.name}</span>
-                  <span className="truncate font-mono text-muted">{p.dir}</span>
+                  <Code plain className="truncate text-muted">
+                    {p.dir}
+                  </Code>
                 </li>
               ))}
             </ul>
@@ -57,16 +60,13 @@ export function ProjectFolders({
         // A folder of the same name only: offered, never filled in for the owner.
         const nameOnly = p.suggestion && !p.suggestion.same_remote ? p.suggestion : null;
         return (
-          <div
-            key={p.id}
-            role="group"
-            aria-label={p.name}
-            className={cn('flex flex-col gap-2 border border-hairline px-3 py-2.5', corner.md)}
-          >
+          <Card key={p.id} role="group" aria-label={p.name} className="flex flex-col gap-2">
             <p className="flex min-w-0 flex-wrap items-center gap-x-2 text-ui">
               <TriangleAlert aria-hidden="true" className="size-4 shrink-0 text-warning" />
               <span className="font-semibold text-ink">{p.name}</span>
-              <span className="truncate font-mono text-caption text-muted line-through">{p.dir}</span>
+              <Code plain className="truncate text-muted line-through">
+                {p.dir}
+              </Code>
               <span className="text-caption text-warning">not on this machine</span>
             </p>
             {skipped ? (
@@ -86,7 +86,8 @@ export function ProjectFolders({
                     placeholder="/path/to/project"
                     spellCheck={false}
                     autoComplete="off"
-                    className="min-w-0 flex-1 basis-48 font-mono"
+                    className="min-w-0 flex-1 basis-48"
+                    code
                     value={value}
                     onChange={(e) => onRemap(p.id, e.target.value)}
                   />
@@ -128,8 +129,7 @@ export function ProjectFolders({
                 {nameOnly && value !== nameOnly.dir && (
                   <p className="flex flex-wrap items-center gap-x-2 text-caption text-muted">
                     <span>
-                      A folder of the same name is at <span className="font-mono">{nameOnly.dir}</span>, with another
-                      remote or none.
+                      A folder of the same name is at <Code plain>{nameOnly.dir}</Code>, with another remote or none.
                     </span>
                     <Button variant="link" onClick={() => onRemap(p.id, nameOnly.dir)}>
                       Use it
@@ -138,7 +138,7 @@ export function ProjectFolders({
                 )}
               </>
             )}
-          </div>
+          </Card>
         );
       })}
     </div>

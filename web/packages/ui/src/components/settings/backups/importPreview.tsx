@@ -1,11 +1,10 @@
-import { ChevronLeft } from 'lucide-react';
+import { Card, ChevronLeftIcon, Code, Heading as NdHeading, Question, Separator, Stat } from '@nodaic/ui';
 import { backupWhen, countsText, unmapped } from '../../../lib/backups';
-import { cn } from '../../../lib/cn';
 import { Note, Skeleton } from '../../common';
-import { AlertDialog } from '../../ui/dialog';
-import { Button, corner } from '../../ui/button';
+import { Button } from '../../ui/button';
 import { Checkbox } from '../../ui/checkbox';
 import { Input } from '../../ui/input';
+import { Refusal } from '../parts';
 import { Mark, Heading } from './parts';
 import { ProjectFolders } from './projectFolders';
 import { useImportPreview } from './useImportPreview';
@@ -35,17 +34,17 @@ export function ImportPreview({
     unlockError,
     unlock,
     busy,
-    inFlight,
     error,
-    replace,
+    asked,
+    setAsked,
     restore,
     title,
   } = useImportPreview(id, onRestore);
 
   const crumbs = (
     <nav aria-label="Breadcrumb" className="flex items-center gap-1 text-ui">
-      <Button size="sm" className="gap-1 px-1 text-muted" disabled={busy} onClick={onBack}>
-        <ChevronLeft aria-hidden="true" />
+      <Button size="sm" tone="neutral" disabled={busy} onClick={onBack}>
+        <ChevronLeftIcon />
         Backups
       </Button>
       <span aria-hidden="true" className="text-faint">
@@ -57,19 +56,14 @@ export function ImportPreview({
     </nav>
   );
   const heading = (
-    <h2
-      ref={title}
-      tabIndex={-1}
-      id="import-preview-title"
-      className="text-display-sm break-all text-ink outline-hidden"
-    >
+    <NdHeading level={2} size="m" ref={title} tabIndex={-1} id="import-preview-title" className="break-all">
       {name}
-    </h2>
+    </NdHeading>
   );
   if (!preview)
     return (
       // The same section, nav and heading box as the loaded page: the heading (focused on open) stays the same element.
-      <section aria-labelledby="import-preview-title" className="flex flex-col gap-5 px-1">
+      <section aria-labelledby="import-preview-title" className="flex max-w-3xl flex-col gap-5 pt-3">
         {crumbs}
         <div className="flex flex-col gap-0.5">{heading}</div>
         {loadError ? (
@@ -97,7 +91,7 @@ export function ImportPreview({
   const tries = (n: number) => `${n} ${n === 1 ? 'try' : 'tries'} left.`;
 
   return (
-    <section aria-labelledby="import-preview-title" className="flex flex-col gap-5 px-1">
+    <section aria-labelledby="import-preview-title" className="flex max-w-3xl flex-col gap-5 pt-3">
       {crumbs}
       <div className="flex flex-col gap-0.5">
         {heading}
@@ -107,7 +101,7 @@ export function ImportPreview({
             .join(' ')}
         </p>
       </div>
-      <dl className="grid grid-cols-3 gap-2">
+      <div className="grid grid-cols-3 gap-2">
         {(
           [
             ['Projects', preview.counts.projects],
@@ -115,12 +109,11 @@ export function ImportPreview({
             ['Routines', preview.counts.routines],
           ] as const
         ).map(([label, n]) => (
-          <div key={label} className={cn('flex flex-col-reverse bg-fill px-4 py-3', corner.md)}>
-            <dt className="text-caption text-muted">{label}</dt>
-            <dd className="text-display-sm text-ink tabular-nums">{n.toLocaleString()}</dd>
-          </div>
+          <Card key={label}>
+            <Stat label={label} value={n.toLocaleString()} />
+          </Card>
         ))}
-      </dl>
+      </div>
       {preview.projects.length > 0 && (
         <ProjectFolders
           preview={preview}
@@ -199,18 +192,16 @@ export function ImportPreview({
                   {unlockError}
                 </Note>
               )}
-              <label htmlFor="import-without-secrets" className="flex items-center gap-3 text-ui text-ink">
-                <Checkbox
-                  id="import-without-secrets"
-                  checked={without}
-                  disabled={busy}
-                  onCheckedChange={(on) => {
-                    setWithout(on);
-                    if (on) setPassphrase('');
-                  }}
-                />
+              <Checkbox
+                checked={without}
+                disabled={busy}
+                onCheckedChange={(on) => {
+                  setWithout(on);
+                  if (on) setPassphrase('');
+                }}
+              >
                 Import without keys and tokens
-              </label>
+              </Checkbox>
             </>
           )}
         </div>
@@ -221,7 +212,7 @@ export function ImportPreview({
           This machine&apos;s UAM data ({preview.backup_first.projects}{' '}
           {preview.backup_first.projects === 1 ? 'project' : 'projects'}, {preview.backup_first.threads}{' '}
           {preview.backup_first.threads === 1 ? 'thread' : 'threads'}) and their Copilot sessions go to{' '}
-          <span className="font-mono text-body">{preview.backup_first.path}</span>.
+          <Code plain>{preview.backup_first.path}</Code>.
         </p>
         <p className="text-caption text-muted">Copilot session folders already on this machine stay as they are.</p>
       </div>
@@ -238,30 +229,28 @@ export function ImportPreview({
           </ul>
         </div>
       )}
-      <div className="flex flex-wrap items-center gap-2 border-t border-hairline pt-4">
-        <p className="min-w-0 flex-1 text-caption text-muted">{blocked ?? 'UAM restarts when it is done.'}</p>
-        <Button disabled={busy} onClick={onBack}>
-          Cancel
-        </Button>
-        <Button variant="secondary" disabled={!!blocked || busy} onClick={() => replace.ask(true)}>
-          Replace UAM data
-        </Button>
-      </div>
-      {error && (
-        <Note tone="error" role="alert">
-          {error}
-        </Note>
-      )}
-      <AlertDialog
-        {...replace.props}
-        onOpenChange={(open) => !open && !inFlight.current && replace.close()}
-        title="Replace UAM data?"
-        description={`UAM replaces its projects, threads and settings with the ${countsText(preview.counts)} in this backup, then restarts. The current data is backed up first; Restore on that backup puts it back.`}
-        confirmLabel="Replace UAM data"
-        danger
-        busy={busy}
-        onConfirm={() => void restore(preview)}
-      />
+      <Separator />
+      <Question
+        open={asked}
+        title={`UAM replaces its projects, threads and settings with the ${countsText(preview.counts)} in this backup, then restarts. The current data is backed up first; Restore on that backup puts it back.`}
+        onCancel={() => setAsked(false)}
+        actions={
+          <Button variant="destructive" onClick={() => void restore(preview)}>
+            Replace UAM data
+          </Button>
+        }
+      >
+        <div className="flex flex-wrap items-center gap-2">
+          <Button variant="secondary" loading={busy} disabled={!!blocked} onClick={() => setAsked(true)}>
+            Replace UAM data…
+          </Button>
+          <Button variant="ghost" disabled={busy} onClick={onBack}>
+            Cancel
+          </Button>
+          <p className="min-w-0 flex-1 text-caption text-muted">{blocked ?? 'UAM restarts when it is done.'}</p>
+        </div>
+      </Question>
+      {error && <Refusal text={error} />}
     </section>
   );
 }

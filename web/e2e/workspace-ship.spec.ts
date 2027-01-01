@@ -164,13 +164,19 @@ test('one click ships a Thread: the agent pushes and opens the request, a second
     await page.getByRole('button', { name: 'Thread actions' }).click();
     await page.getByRole('menuitem', { name: 'Ship…' }).click();
     const ask = page.getByRole('alertdialog', { name: 'Ship this thread?' });
-    await expect(ask).toContainText(`pushes ${tree.branch} and opens a request into main`);
-    await expect(ask.getByRole('button', { name: 'Open it, do not merge' })).toBeVisible();
+    await expect(ask).toContainText('1 file');
+    await expect(ask).toContainText(tree.branch);
+    await expect(ask).toContainText('into main');
+    await expect(ask.getByRole('checkbox', { name: 'Merge when the checks pass' })).toBeChecked();
     await ask.getByRole('button', { name: 'Ship', exact: true }).click();
     await expect(conversation(page).getByText('Opened !1 into main.')).toBeVisible();
     // The message is UAM's caption in the details, not the owner's words.
     await toggleDetails(turnDetails(page));
-    await expect(conversation(page).getByRole('note').filter({ hasText: 'ships this thread' })).toBeVisible();
+    await expect(
+      conversation(page).getByRole('button', {
+        name: /\bUAM ships this thread · asked the agent to commit, push and open the request$/,
+      }),
+    ).toBeVisible();
     await expect(conversation(page).getByText('Ship this work.')).toBeHidden();
 
     // The end of the turn has the request read at once; the owner's Refresh does it again.

@@ -1,3 +1,4 @@
+import { Link } from '@nodaic/ui';
 import { useApi } from '../ApiContext';
 import {
   createContext,
@@ -20,19 +21,9 @@ import {
   type DetailAction,
   type DetailState,
 } from '../lib/detail-state';
-import { describeError } from '../api';
 import { itemCursor } from '../lib/historyWindow';
 import { EditDiffCache } from '../lib/edit-diff-cache';
 import { openEventStream } from '../lib/eventStream';
-import { EXIT_MS } from './ui/collapse';
-
-/** Mounted children of a collapsing group retain their preference, but no interest. */
-const Visible = createContext(true);
-export const useDetailVisibility = () => useContext(Visible);
-export function DetailVisibility({ open, children }: Readonly<{ open: boolean; children: ReactNode }>) {
-  const parent = useContext(Visible);
-  return <Visible.Provider value={parent && open}>{children}</Visible.Provider>;
-}
 
 class DetailStore {
   value: DetailState;
@@ -125,6 +116,14 @@ export function DetailsProvider({
   const order = useRef(0);
   const tick = useRef(0);
   const mounted = useRef(true);
+  /** The thread leaves the screen or comes back to it, and stays ready: what its open parts read stays with them. */
+  const away = useRef(false);
+  useLayoutEffect(() => {
+    away.current = false;
+    return () => {
+      away.current = true;
+    };
+  }, []);
   const retryPending = useRef(false);
   const [interestKey, setInterestKey] = useState(JSON.stringify(['', []]));
   const [retryRevision, setRetryRevision] = useState(0);
@@ -182,6 +181,7 @@ export function DetailsProvider({
       return () => {
         observer?.disconnect();
         interests.current.delete(token);
+        if (away.current) return;
         if (![...interests.current.values()].some((interest) => bodyKey(interest.ref) === key)) {
           blocked.current.delete(key);
           store.action({ type: 'release', key });
@@ -210,7 +210,13 @@ export function DetailsProvider({
     changed();
   }, [changed]);
 
+  /** The record that all of this was read for. */
+  const readFor = useRef('');
   useLayoutEffect(() => {
+    // A thread that comes back to the screen has it all still.
+    const record = JSON.stringify([session.id, session.epoch, generation]);
+    if (readFor.current === record) return;
+    readFor.current = record;
     lifetime.current++;
     disclosures.clear();
     editDiffs.clear();
@@ -230,9 +236,8 @@ export function DetailsProvider({
       tick.current = 0;
       for (const read of pendingReads.values()) read.controller.abort();
       pendingReads.clear();
-      editDiffs.clear();
     };
-  }, [changed, editDiffs]);
+  }, [changed]);
   useLayoutEffect(() => {
     if (!active) editDiffs.clear();
   }, [active, editDiffs]);
@@ -419,7 +424,6 @@ export function DetailsProvider({
 /** Native patches live outside transcript bodies and the persisted history cache. */
 export function useEditDiff(item: Item, eventId: string, path: string, open: boolean) {
   const context = useContext(Details);
-  const visible = useContext(Visible);
   const api = useApi();
   const cache = context?.editDiffs;
   const sessionId = context?.sessionId ?? '';
@@ -429,7 +433,7 @@ export function useEditDiff(item: Item, eventId: string, path: string, open: boo
   const key = JSON.stringify([context?.editScope, agentId, itemId, eventId, path]);
   const get = useCallback(() => cache?.get(key), [cache, key]);
   const state = useSyncExternalStore(cache?.subscribe ?? NO_SUBSCRIBE, get, get);
-  const enabled = !!context?.active && visible && open;
+  const enabled = !!context?.active && open;
   const read = useCallback(
     async (signal: AbortSignal) => {
       const data = await api.itemDiff(sessionId, itemId, agentId, eventId, path, signal);
@@ -467,9 +471,8 @@ export function useBodyRead(): ((item: Item) => Promise<Item>) | undefined {
 
 export function useItemBody(item: Item, open: boolean) {
   const context = useContext(Details);
-  const parentVisible = useContext(Visible);
-  const element = useRef<HTMLDivElement>(null);
-  const ref = useCallback((node: HTMLDivElement | null) => {
+  const element = useRef<HTMLElement>(null);
+  const ref = useCallback((node: HTMLElement | null) => {
     element.current = node;
   }, []);
   const deferred = !!context?.compact && !!item.compact;
@@ -477,15 +480,16 @@ export function useItemBody(item: Item, open: boolean) {
   const get = useCallback(() => context?.store.value.bodies[key] ?? EMPTY_BODY, [context, key]);
   const body = useSyncExternalStore(context?.store.subscribe ?? NO_SUBSCRIBE, get, get);
   useEffect(() => {
-    if (!deferred || !open || !parentVisible) return;
-    const win = element.current?.ownerDocument.defaultView ?? window;
-    const release = context!.register({ agentId: item.agent_id ?? '', itemId: item.id }, element.current);
-    // A closing disclosure shows its body through its fade (Collapse), so the body goes only once it has stepped away.
-    return () => {
-      win.setTimeout(release, EXIT_MS);
-    };
-  }, [context, deferred, open, parentVisible, item.agent_id, item.id]);
-  return { item: deferred ? body.item : item, body: deferred ? body : undefined, attach: ref, retry: context?.retry };
+    if (!deferred || !open) return;
+    return context!.register({ agentId: item.agent_id ?? '', itemId: item.id }, element.current);
+  }, [context, deferred, open, item.agent_id, item.id]);
+  return {
+    item: deferred ? body.item : item,
+    body: deferred ? body : undefined,
+    attach: ref,
+    element,
+    retry: context?.retry,
+  };
 }
 /** What a body still on its way says: a refresh, a wait for the connection or the scroll, or the read itself. */
 function loadingText(status: BodyState['status'], connectionLost: boolean): string {
@@ -506,10 +510,7 @@ export function BodyNotice({ body, retry }: Readonly<{ body?: BodyState; retry?:
   if (body.status === 'error')
     return (
       <p role="alert" className="text-caption text-error">
-        {body.error}{' '}
-        <button type="button" onClick={retry} className="underline">
-          Retry
-        </button>
+        {body.error} <Link onClick={() => retry?.()}>Retry</Link>
       </p>
     );
   return (
@@ -518,106 +519,17 @@ export function BodyNotice({ body, retry }: Readonly<{ body?: BodyState; retry?:
     </p>
   );
 }
-export function useBodyCopy(item: Item, copy: (text: string) => void) {
-  const context = useContext(Details);
-  const [error, setError] = useState('');
-  const alive = useRef(true);
-  useEffect(() => {
-    alive.current = true;
-    return () => {
-      alive.current = false;
-    };
-  }, []);
-  const run = (field: 'input' | 'output' | 'text') => {
-    setError('');
-    void (context?.read(item) ?? Promise.resolve(item))
-      .then((body) => {
-        if (alive.current) copy(field === 'text' ? (body.text ?? '') : (body.tool?.[field] ?? ''));
-      })
-      .catch((reason) => {
-        if (alive.current && !(reason instanceof DOMException && reason.name === 'AbortError'))
-          setError(describeError(reason));
-      });
-  };
-  return { copyBody: run, copyError: error };
-}
-/** How the service marks the end of a text it shortened. */
-export const CUT = '\n[truncated by uam]';
-/** At most this much of a clipped message renders, as Markdown, before its whole text is asked for: the service may hold megabytes of it, and parsing that would hold the page for seconds. */
-export const HELD_PREVIEW = 64 << 10;
-
-/** `text` cut to HELD_PREVIEW, at a line break when one is near, never inside a surrogate pair. */
-function heldPreview(text: string): string {
-  if (text.length <= HELD_PREVIEW) return text;
-  const line = text.lastIndexOf('\n', HELD_PREVIEW);
-  let cut = line > HELD_PREVIEW / 2 ? line : HELD_PREVIEW;
-  const unit = text.charCodeAt(cut - 1);
-  if (unit >= 0xd800 && unit <= 0xdbff) cut--;
-  return text.slice(0, cut);
-}
-
-export type WholeText = ReturnType<typeof useWholeText>;
-/**
- * A message the service holds shortened (`clipped`): `text` is the part held, without the cut
- * marker, until `show` reads the whole text from the item route. Nothing is read before that, as
- * the whole text can run to many megabytes; `read` reads it for a copy without showing it.
- */
-export function useWholeText(item: Item) {
-  const context = useContext(Details);
-  const [state, setState] = useState<{ status: 'held' | 'loading' | 'whole' | 'error'; text?: string; error?: string }>(
-    { status: 'held' },
-  );
-  const held = useMemo(
-    () => heldPreview(item.text?.endsWith(CUT) ? item.text.slice(0, -CUT.length) : (item.text ?? '')),
-    [item.text],
-  );
-  const alive = useRef(true);
-  useEffect(() => {
-    alive.current = true;
-    return () => {
-      alive.current = false;
-    };
-  }, []);
-  const read = async () => {
-    try {
-      const text = (await (context?.read(item) ?? item)).text ?? '';
-      // The route answers with the held copy when the record cannot be read.
-      if (text.endsWith(CUT)) throw new Error('The full message could not be read.');
-      return text;
-    } catch (reason) {
-      if (alive.current)
-        setState(
-          reason instanceof DOMException && reason.name === 'AbortError'
-            ? { status: 'held' }
-            : { status: 'error', error: describeError(reason) },
-        );
-      throw reason;
-    }
-  };
-  const show = () => {
-    setState({ status: 'loading' });
-    read().then(
-      (text) => {
-        if (alive.current) setState({ status: 'whole', text });
-      },
-      () => {},
-    );
-  };
-  return { ...state, text: state.status === 'whole' ? state.text! : held, show, read };
-}
-
 export function useDetailAgent(id: string, open: boolean) {
   const context = useContext(Details);
-  const visible = useContext(Visible);
   const get = useCallback(
     () => (context?.store.value.agent?.id === id ? context.store.value.agent : undefined),
     [context, id],
   );
   const agent = useSyncExternalStore(context?.store.subscribe ?? NO_SUBSCRIBE, get, get);
   useEffect(() => {
-    if (!context?.compact || !open || !visible) return;
+    if (!context?.compact || !open) return;
     return context.openAgent(id);
-  }, [context, id, open, visible]);
+  }, [context, id, open]);
   return { compact: context?.compact ?? false, agent, store: context?.store, retry: context?.retry };
 }
 

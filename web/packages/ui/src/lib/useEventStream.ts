@@ -4,15 +4,14 @@ import {
   isStatus,
   type ApiClient,
   type Aside,
-  type SessionDetail,
-  type SessionSummary,
   type SnapshotData,
   type ThreadData,
   type UpdateData,
 } from '../api';
-import { loggedIn, type Action, type Auth } from '../state';
-import { forgetFiles } from './filesAway';
-import { draftKey, forgetDraft, newTaskKey, staleDraftKeys, sweepsStale } from './drafts';
+import { loggedIn, type Auth } from '../state';
+import type { PageStore } from '../state/pageStore';
+import { away, forgetFiles } from './filesAway';
+import { draftKey, forgetDraft, newTaskKey, staleDraftKeys, sweepDrafts, sweepsStale } from './drafts';
 import { openEventStream } from './eventStream';
 import { forgetArchive, retainArchive } from './historyArchive';
 import { handleNotice, streamOpened, type Notice } from './notify';
@@ -22,13 +21,15 @@ import { readJSON } from './storage';
 import { keepAside, rereadAsides } from './asides';
 import { backupEventsFor } from './backupEvents';
 import { reviewKey, staleReviewKeys } from './reviewKeys';
-import { forgetThread } from './kept';
+import { forget } from './kept';
 
 /** An event stream with no snapshot after this long never answered (a proxy holding it, a stalled connection): it is reopened. */
 const STREAM_STALL_MS = 20_000;
 
-/** Streamed text and command output land at most this often (about four times a second); other frames at once. */
-export const STREAM_BATCH_MS = 250;
+/** The output of a command lands at most this often (about four times a second); other frames at once. */
+const STREAM_BATCH_MS = 250;
+/** Words land sooner: they go past React (state/pageStore.ts), and Nodaic sets the pace of what grows on the page. */
+const TEXT_BATCH_MS = 80;
 
 /** Hoisted: the stream's retry timer sits five functions deep, and its updater would be a sixth. */
 export const increment = (n: number) => n + 1;
@@ -54,33 +55,28 @@ export type SweptMembership = { tasks: Set<string>; projects: Set<string> } | nu
 export function useEventStream({
   api,
   auth,
-  selectedId,
-  listed,
-  dispatch,
+  store,
   recentTasks,
   sweptMembership,
-  confirmedDetail,
   checkVersion,
   markLooked,
   setAuth,
-  setNotice,
+  onGone,
   setFilter,
   FILTER_KEY,
   LOOKED_KEY,
 }: {
   api: ApiClient;
   auth: Auth;
-  selectedId: string | null;
-  /** The Threads on screen now: a removed Project does not name its own. */
-  listed: RefObject<readonly SessionSummary[]>;
-  dispatch: Dispatch<Action>;
+  /** Gets every frame, and says which Thread is selected. */
+  store: PageStore;
   recentTasks: RecentTasks;
   sweptMembership: RefObject<SweptMembership>;
-  confirmedDetail: RefObject<SessionDetail | null>;
   checkVersion: (force: boolean) => void;
   markLooked: (id: string) => void;
   setAuth: Dispatch<SetStateAction<Auth>>;
-  setNotice: Dispatch<SetStateAction<string | null>>;
+  /** The selected thread is not on this service: a stale link, or one deleted elsewhere. */
+  onGone: () => void;
   setFilter: Dispatch<SetStateAction<string | null>>;
   FILTER_KEY: string;
   LOOKED_KEY: string;
@@ -88,22 +84,14 @@ export function useEventStream({
   const [streamKey, setStreamKey] = useState(0);
   // Whether the stream has been down since it last opened.
   const wasDown = useRef(false);
-  // The selected Thread, which the stream opens on and its frames are checked against; and the open stream's way to follow it.
-  const selected = useRef(selectedId);
-  const follow = useRef<(() => void) | null>(null);
-
-  // A switch moves the open stream to the selected Thread; the workspace it carries is not sent again. Declared before the
-  // stream's effect, so a stream opening on mount reads this selection. A layout effect, as the stream's below.
-  useLayoutEffect(() => {
-    selected.current = selectedId;
-    follow.current?.();
-  }, [selectedId]);
-
   // One EventSource at a time, opened on the selected Thread. Opened in a layout effect so the request
   // starts before the browser repaints the outgoing pane rather than waiting for passive effects after paint.
   useLayoutEffect(() => {
     if (auth !== 'in') return;
-    const openedOn = selected.current;
+    const { dispatch } = store;
+    /** The selected Thread, which the stream opens on and its frames are checked against. */
+    const selected = () => store.now().selectedId;
+    const openedOn = selected();
     const es = openEventStream(api.eventsUrl(openedOn));
     let alive = true;
     let retry: number | undefined;
@@ -114,7 +102,7 @@ export function useEventStream({
     let order = 0;
     let snapshotted = false;
     const followSelected = () => {
-      const target = selected.current;
+      const target = selected();
       // Before the first snapshot the stream's name is unknown: the snapshot calls this again.
       if (!alive || !snapshotted || target === following) return;
       // A service that cannot move a stream gets a new one on the selected Thread.
@@ -126,14 +114,15 @@ export function useEventStream({
         if (!alive || sent !== name || following !== target) return;
         if (!isStatus(err, 404)) return setStreamKey(increment);
         // The Thread is gone (a stale link, one deleted elsewhere): dropped with a notice, as when a stream opens on it.
-        if (!target || selected.current !== target) return;
+        if (!target || selected() !== target) return;
         recentTasks.remove(target);
         forgetArchive(target);
         dispatch({ type: 'select', id: null });
-        setNotice('That thread no longer exists.');
+        onGone();
       });
     };
-    follow.current = followSelected;
+    // A switch moves the open stream to the selected Thread; the workspace it carries is not sent again.
+    const unfollow = store.subscribe(followSelected);
     // Opening a stream is a load; a retry after a failure keeps that failure on screen until the snapshot.
     // On normal thread switches `select` already set `connecting`, so this dispatch is a no-op.
     if (!wasDown.current) dispatch({ type: 'connection', status: 'connecting' });
@@ -182,7 +171,6 @@ export function useEventStream({
               if (loggedIn(r)) later();
               else {
                 recentTasks.clear();
-                confirmedDetail.current = null;
                 dispatch({ type: 'reset' });
                 setAuth('out');
               }
@@ -190,7 +178,7 @@ export function useEventStream({
           })
           .catch(later);
       };
-      const opened = selected.current;
+      const opened = selected();
       // The browser reconnected on the Thread this stream opened on, which a switch has left since: a new stream opens on the selected one.
       if (opened !== openedOn) return setStreamKey(increment);
       if (!opened) return reconnect();
@@ -199,16 +187,18 @@ export function useEventStream({
         if (!isStatus(err, 404)) return reconnect();
         recentTasks.remove(opened);
         forgetArchive(opened);
-        dispatch({ type: 'select', id: null });
-        setNotice('That thread no longer exists.');
-        // No snapshot came on this stream: a new one opens on no Thread, with the Thread list.
+        // A Thread chosen meanwhile stays: only the one still selected is dropped with a notice.
+        if (selected() === opened) {
+          dispatch({ type: 'select', id: null });
+          onGone();
+        }
+        // No snapshot came on this stream: a new one opens on the Thread selected now, or on none, with the Thread list.
         setStreamKey(increment);
       });
     };
-    // Transcript updates wait for the next animation frame and land in one dispatch; any other
-    // frame (and a snapshot) flushes them first, so the order on the wire is kept. Streamed text and
-    // output land at most every STREAM_BATCH_MS: over a remote display each batch repaints the column,
-    // so a reply grows in a few steps a second, and its last words come at once with the item that ends it.
+    // Transcript updates wait and land in one dispatch; any other frame (and a snapshot) flushes them first, so the
+    // order on the wire is kept. A new item waits for the next animation frame. Words and output wait for a timer: they
+    // need no picture of their own, and the last words come at once with the item that ends them.
     let queue: UpdateData[] = [];
     let frame = 0;
     let batch = 0;
@@ -229,7 +219,6 @@ export function useEventStream({
       window.clearTimeout(stalled);
       const data = JSON.parse((e as MessageEvent).data) as SnapshotData;
       flush();
-      confirmedDetail.current = null;
       recentTasks.confirm(data);
       // Asides kept while the stream was down come with the next read.
       rereadAsides(api);
@@ -240,7 +229,7 @@ export function useEventStream({
         localStorage.removeItem(FILTER_KEY);
         return null;
       });
-      if (data.session && data.session.id === selected.current) markLooked(data.session.id);
+      if (data.session && data.session.id === selected()) markLooked(data.session.id);
       // A reconnect opens on the Thread the stream first opened on; a switch since then moves it on.
       snapshotted = true;
       name = data.stream;
@@ -264,9 +253,9 @@ export function useEventStream({
         sweptMembership.current = null;
         let swept = true;
         try {
-          const storageKeys = Object.keys(localStorage);
-          for (const key of staleDraftKeys(storageKeys, taskIds, projectIds)) localStorage.removeItem(key);
-          for (const key of staleReviewKeys(storageKeys, taskIds)) localStorage.removeItem(key);
+          for (const key of staleDraftKeys([...away.keys()], taskIds, projectIds)) forgetFiles(key);
+          sweepDrafts(taskIds, projectIds);
+          for (const key of staleReviewKeys(Object.keys(localStorage), taskIds)) localStorage.removeItem(key);
         } catch {
           // Storage unavailable: nothing to sweep.
           swept = false;
@@ -292,10 +281,9 @@ export function useEventStream({
       if (!alive) return;
       const data = JSON.parse((e as MessageEvent).data) as ThreadData;
       flush();
-      confirmedDetail.current = null;
       if (data.session) recentTasks.remember(data.session);
       dispatch({ type: 'thread', data });
-      if (data.session && data.session.id === selected.current) markLooked(data.session.id);
+      if (data.session && data.session.id === selected()) markLooked(data.session.id);
     });
     // An aside kept with the selected Task, from this page or another (AskAside).
     es.addEventListener('aside', (e) => {
@@ -316,7 +304,7 @@ export function useEventStream({
     });
     // A Task needs you or finished: a notification, when this browser asked for them (lib/notify.ts).
     es.addEventListener('notify', (e) => {
-      if (alive) void handleNotice(JSON.parse((e as MessageEvent).data) as Notice);
+      if (alive) void handleNotice(JSON.parse((e as MessageEvent).data) as Notice, store.now);
     });
     for (const name of UPDATE_EVENTS) {
       es.addEventListener(name, (e) => {
@@ -326,39 +314,21 @@ export function useEventStream({
         if (data.name === 'session_removed' || data.name === 'project_removed') sweptMembership.current = null;
         if (data.name === 'session_removed') {
           forgetArchive(data.session_id);
-          forgetThread(data.session_id);
+          forget(data.session_id);
           dropDraft(draftKey(data.session_id), reviewKey(data.session_id));
         }
         if (data.name === 'project_removed') {
           dropDraft(newTaskKey(data.project_id));
-          for (const s of listed.current) if (s.project_id === data.project_id) forgetThread(s.id);
+          forget(data.project_id);
+          for (const s of store.now().sessions) if (s.project_id === data.project_id) forget(s.id);
         }
         // A rewind may drop recorded events that cached archive pages still hold.
         if (data.name === 'session' && data.session.rewind) forgetArchive(data.session.id);
-        // Invalidations precede React's commit. A click in between must not
-        // put the old confirmed reference straight back into the cache.
-        const current = confirmedDetail.current;
-        if (
-          current &&
-          (((data.name === 'history' || data.name === 'items_trimmed' || data.name === 'session_removed') &&
-            current.id === data.session_id) ||
-            (data.name === 'project_removed' && current.project_id === data.project_id))
-        )
-          confirmedDetail.current = null;
         // A hidden tab gets no animation frames: apply at once there.
         if ((data.name === 'delta' || data.name === 'tool_output') && !document.hidden) {
           queue.push(data);
-          if (!frame && !batch) {
-            const wait = flushed + STREAM_BATCH_MS - performance.now();
-            if (wait <= 0) frame = requestAnimationFrame(flush);
-            else
-              batch = window.setTimeout(() => {
-                batch = 0;
-                // Hidden since: no frame comes.
-                if (document.hidden) flush();
-                else frame ||= requestAnimationFrame(flush);
-              }, wait);
-          }
+          const wait = data.name === 'delta' ? TEXT_BATCH_MS : flushed + STREAM_BATCH_MS - performance.now();
+          if (!frame) batch ||= window.setTimeout(flush, wait);
           return;
         }
         if (data.name === 'item' && !document.hidden) {
@@ -378,12 +348,12 @@ export function useEventStream({
             return null;
           });
         }
-        if (data.name === 'session' && data.session.id === selected.current) markLooked(data.session.id);
+        if (data.name === 'session' && data.session.id === selected()) markLooked(data.session.id);
       });
     }
     return () => {
       alive = false;
-      if (follow.current === followSelected) follow.current = null;
+      unfollow();
       es.close();
       window.clearTimeout(retry);
       window.clearTimeout(stalled);
@@ -398,15 +368,13 @@ export function useEventStream({
     checkVersion,
     recentTasks,
     api,
-    listed,
+    store,
     FILTER_KEY,
     LOOKED_KEY,
-    dispatch,
     setAuth,
-    setNotice,
+    onGone,
     setFilter,
     sweptMembership,
-    confirmedDetail,
   ]);
   return setStreamKey;
 }

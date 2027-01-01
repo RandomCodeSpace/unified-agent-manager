@@ -1,16 +1,12 @@
-import { Upload } from 'lucide-react';
+import { List, SettingGroup, UploadIcon } from '@nodaic/ui';
 import { useEffect, useRef, useState } from 'react';
 import { useApi } from '../../../ApiContext';
 import { describeError, type BackupItem, type Backups } from '../../../api';
 import { backupWhen, jobActive } from '../../../lib/backups';
-import { cn } from '../../../lib/cn';
-import { Note } from '../../common';
-import { AlertDialog, useConfirm } from '../../ui/dialog';
-import { Button, corner } from '../../ui/button';
-import { focusRow, Heading } from './parts';
+import { Button } from '../../ui/button';
+import { Refusal, Said } from '../parts';
+import { focusRow } from './parts';
 import { ProgressRow, RunRow, ItemRow } from './rows';
-
-const listClass = cn('flex flex-col divide-y divide-hairline overflow-hidden border border-hairline', corner.md);
 
 /** The backups kept on the server, newest first, under the run in progress or an upload. */
 export function BackupList({
@@ -39,13 +35,10 @@ export function BackupList({
   const [upload, setUpload] = useState<{ name: string; fraction: number; abort: () => void } | null>(null);
   const abortUpload = useRef<(() => void) | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const removal = useConfirm<BackupItem>();
-  const restore = useConfirm<BackupItem>();
+  const [asked, setAsked] = useState<{ id: string; what: 'restore' | 'delete' } | null>(null);
   const [busy, setBusy] = useState(false);
   const inFlight = useRef(false);
-  // The row to focus once the delete's confirmation has closed: the next one in the list.
-  const deleted = useRef<number | null>(null);
-  // The file a backup just made: its row stays marked, with Download as the main action. It is the export the list
+  // The file a backup just made: its row has Download as the main action. It is the export the list
   // gained when the run ended; a failed or cancelled run adds none.
   const [run, setRun] = useState<{ id: string; ids: string[] } | null>(null);
   const [fresh, setFresh] = useState<string | null>(null);
@@ -98,39 +91,54 @@ export function BackupList({
     );
   }
 
+  async function remove(item: BackupItem) {
+    const index = data.items.indexOf(item);
+    setAsked(null);
+    if (!(await act(() => api.deleteBackup(item.id), 'Could not delete the backup'))) return;
+    await refresh();
+    // The next one in the list takes the focus of the row that is gone.
+    requestAnimationFrame(() => focusRow(null, index));
+  }
+  function restore(item: BackupItem) {
+    setAsked(null);
+    void act(() => onRestore(() => api.restoreBackup(item.id, {})), 'Could not restore');
+  }
+
   return (
-    <div className="flex flex-col gap-3 border-t border-hairline pt-4">
-      <div className="flex items-start gap-4">
-        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <Heading>Backups on this server</Heading>
-          <p className="text-caption text-muted">
-            UAM keeps the 5 newest. Import replaces this machine&apos;s data and keeps a backup first.
-          </p>
-        </div>
-        <Button
-          variant="secondary"
-          data-backups-upload=""
-          disabled={!!upload || locked}
-          onClick={() => file.current?.click()}
-        >
-          <Upload />
-          Upload backup
-        </Button>
-        <input
-          ref={file}
-          type="file"
-          accept=".tar.gz,.tgz,application/gzip"
-          aria-label="Backup file"
-          className="hidden"
-          onChange={(e) => {
-            const f = e.target.files?.[0];
-            e.target.value = '';
-            if (f) startUpload(f);
-          }}
-        />
-      </div>
+    <SettingGroup
+      title="On this server"
+      info="UAM keeps the 5 newest, and the daily copies of 7 days. A daily copy has the projects, the threads and the settings, and not the conversations of Copilot. An import replaces the data of this machine and keeps a backup first."
+      detail={`Last daily copy: ${data.daily_copy ? backupWhen(data.daily_copy) : 'none yet'}`}
+      aside={
+        <>
+          <Button
+            size="sm"
+            variant="secondary"
+            data-backups-upload=""
+            disabled={!!upload || locked}
+            onClick={() => file.current?.click()}
+          >
+            <UploadIcon />
+            Upload backup
+          </Button>
+          <input
+            ref={file}
+            type="file"
+            accept=".tar.gz,.tgz,application/gzip"
+            aria-label="Backup file"
+            className="hidden"
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              e.target.value = '';
+              if (f) startUpload(f);
+            }}
+          />
+        </>
+      }
+    >
+      {error && <Refusal text={error} />}
       {(upload || data.running || data.items.length > 0) && (
-        <ul aria-label="Backups" className={listClass}>
+        <List columns aria-label="Backups">
           {upload && (
             <ProgressRow
               title={`Uploading ${upload.name}…`}
@@ -156,67 +164,16 @@ export function BackupList({
               locked={locked}
               jobRunning={active}
               href={api.backupDownloadUrl(item.id)}
+              asked={asked?.id === item.id ? asked.what : null}
+              onAsk={(what) => setAsked(what && { id: item.id, what })}
               onPreview={() => onPreview(item)}
-              onRestore={() => restore.ask(item)}
-              onDelete={() => removal.ask(item)}
+              onRestore={() => restore(item)}
+              onDelete={() => void remove(item)}
             />
           ))}
-        </ul>
+        </List>
       )}
-      {!upload && !data.running && data.items.length === 0 && <Note>No backups yet.</Note>}
-      <p className="text-caption text-muted">
-        UAM also copies its projects, threads and settings once a day and keeps the last 7 copies. The copies do not
-        hold Copilot&apos;s conversations.{' '}
-        {data.daily_copy ? `Last copy: ${backupWhen(data.daily_copy)}.` : 'No copy yet.'}
-      </p>
-      {error && (
-        <Note tone="error" role="alert">
-          {error}
-        </Note>
-      )}
-      <AlertDialog
-        {...removal.props}
-        onOpenChange={(open) => !open && !inFlight.current && removal.close()}
-        onClosed={() => {
-          removal.props.onClosed();
-          if (deleted.current === null) return;
-          focusRow(null, deleted.current);
-          deleted.current = null;
-        }}
-        title={`Delete ${removal.target?.name ?? 'this backup'}?`}
-        description="The file is removed from this server. Copies you downloaded stay."
-        confirmLabel="Delete backup"
-        danger
-        busy={busy}
-        onConfirm={() => {
-          const item = removal.target;
-          if (!item) return;
-          const index = data.items.indexOf(item);
-          void act(() => api.deleteBackup(item.id), 'Could not delete the backup').then(async (ok) => {
-            if (ok) {
-              deleted.current = index;
-              await refresh();
-            }
-            removal.close();
-          });
-        }}
-      />
-      <AlertDialog
-        {...restore.props}
-        onOpenChange={(open) => !open && !inFlight.current && restore.close()}
-        title={`Restore ${restore.target?.name ?? 'this backup'}?`}
-        description="UAM puts this data back in place of its current projects, threads and settings, then restarts. The current data is backed up first."
-        confirmLabel="Restore"
-        danger
-        busy={busy}
-        onConfirm={() => {
-          const item = restore.target;
-          if (!item) return;
-          void act(() => onRestore(() => api.restoreBackup(item.id, {})), 'Could not restore').then(() =>
-            restore.close(),
-          );
-        }}
-      />
-    </div>
+      {!upload && !data.running && data.items.length === 0 && <Said>No backups yet.</Said>}
+    </SettingGroup>
   );
 }

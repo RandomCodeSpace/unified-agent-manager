@@ -175,7 +175,7 @@ func (m *Manager) withHostToolsLocked(req agentapi.OpenRequest, s *webSession, o
 	if m.hostTools != nil {
 		req.Tools, req.CallTool = m.hostTools(req.SessionID, s.ownerAgent(""), !s.mainAgent(""), own)
 		// Only where the owner works: a routine's run would wait for nobody.
-		req.SecretPrompts = m.settings.SecretInput && s.mainAgent("")
+		req.SecretPrompts = s.mainAgent("")
 		for i := range req.Tools {
 			req.Tools[i].OnDemand = onDemandTools[req.Tools[i].Name]
 		}

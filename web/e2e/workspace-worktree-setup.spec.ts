@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Page } from '@playwright/test';
-import { conversation, expect, lastUserText, test, threadState, type Project } from './harness';
+import { conversation, expect, lastUserText, test, threadState, type Project, liveLine } from './harness';
 import { openSettings } from './settings-helpers';
 import { git, startWorktreeThread, worktrees } from './workspace-helpers';
 
@@ -18,8 +18,9 @@ function shareEnv(dir: string) {
 
 /** Sets the Project's setup command in Settings, as the owner does. */
 async function setCommand(page: Page, project: Project, command: string) {
-  await openSettings(page, 'Projects & worktrees');
-  const card = page.getByRole('region', { name: 'Worktree setup' });
+  await openSettings(page, 'Projects and worktrees');
+  await page.getByText('Setup command of each project').click();
+  const card = page.getByRole('list', { name: 'Setup commands' });
   await card.getByRole('button', { name: `Set the setup command of ${project.name}` }).click();
   await card.getByRole('textbox', { name: `Setup command of ${project.name}` }).fill(command);
   await card.getByRole('button', { name: 'Save' }).click();
@@ -36,7 +37,7 @@ test('the first message waits, visibly, for the setup of its worktree, which has
   model.reply('Build it', 'Built.');
   await setCommand(page, project, 'cp .env ready.local && echo $UAM_PORT_BASE >> ready.local && sleep 6');
   const worktree = await startWorktreeThread(page, project, 'Build it', true);
-  const line = conversation(page).locator('[data-live-line]');
+  const line = liveLine(page);
   await expect(line).toContainText('Setting up the worktree');
   await expect(line).toContainText(/\ds$/);
   await expect(page.getByText('Sent after the setup', { exact: true })).toBeVisible();
@@ -76,9 +77,9 @@ test('a failed setup does not hold the message: the agent and the owner get the 
   await startWorktreeThread(page, project, 'Go on', true);
   const chat = conversation(page);
   await expect(chat.getByText('Went on without it.')).toBeVisible();
-  await expect(chat.getByText('exit 3', { exact: true })).toHaveCount(1);
-  await expect(chat.getByText('the worktree setup failed, and the agent was told')).toBeVisible();
-  await chat.getByRole('button', { name: 'Show output' }).click();
+  const line = chat.getByRole('button', { name: /the worktree setup failed, and the agent was told · exit 3$/ });
+  await expect(line).toBeVisible();
+  await line.click();
   await expect(chat.locator('pre').filter({ hasText: 'no lockfile here' })).toBeVisible();
   const served = model.served().find((s) => s.fixture === 'reply Go on')!.request;
   const told = JSON.stringify(served.messages);
@@ -95,7 +96,7 @@ test('Stop ends the setup and keeps the message; Resume sends it without a secon
   await uam.api('PATCH', `/api/projects/${project.id}`, { setup_command: 'echo run >> runs.txt; sleep 90' });
   model.reply('keep these words', 'Kept.');
   const worktree = await startWorktreeThread(page, project, 'keep these words', true);
-  await expect(conversation(page).locator('[data-live-line]')).toContainText('Setting up the worktree');
+  await expect(liveLine(page)).toContainText('Setting up the worktree');
   await page.getByRole('button', { name: /^Stop/ }).click();
   await expect(threadState(page, 'Stopped')).toBeVisible();
   await expect(page.getByText('Paused', { exact: true })).toBeVisible();

@@ -1,6 +1,6 @@
 // Where a Task's review aids (lib/review.ts) are kept in localStorage.
 
-export const REVIEW_PREFIX = 'uam.review.';
+const REVIEW_PREFIX = 'uam.review.';
 export const reviewKey = (taskId: string): string => `${REVIEW_PREFIX}${taskId}`;
 
 /** Review keys whose Task no longer exists. */

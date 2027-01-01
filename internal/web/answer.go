@@ -90,6 +90,7 @@ func (m *Manager) Answer(id, interactionID string, answer agentapi.Answer) (agen
 		return agentapi.Interaction{}, err
 	}
 	defer m.holdUploadsLocked(images)()
+	s.ownerAt = m.now()
 	// An approval or an answer lets a Thread the owner stopped work again. A
 	// Deny, a decline or a cancel does not, nor does an answer to a turn
 	// that is still being stopped. The Stop is lifted before the answer is

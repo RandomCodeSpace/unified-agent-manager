@@ -11,20 +11,28 @@ export function StopSubagent({
   subagent,
   stopping,
   onStop,
-}: Readonly<{ session: TaskInfo; subagent: Subagent; stopping: StopState; onStop: () => void }>) {
+  inRow = false,
+}: Readonly<{
+  session: TaskInfo;
+  subagent: Subagent;
+  stopping: StopState;
+  onStop: () => void;
+  /** In the opened row of the agent: only the words, in red. */
+  inRow?: boolean;
+}>) {
   const { busy, requested, error } = stopping;
   if (subagent.status !== 'running') return null;
   return (
     <Tip label={error ?? (requested ? 'Stop requested' : 'Stop this subagent')}>
       <Button
         size="sm"
-        variant="secondary"
+        {...(inRow ? { variant: 'ghost', tone: 'danger' } : { variant: 'secondary' })}
         aria-label={`Stop subagent ${subagentName(subagent)}`}
         loading={busy}
         disabled={requested || readOnly(session)}
         onClick={onStop}
       >
-        <Square className="!size-3" fill="currentColor" />
+        {!inRow && <Square className="!size-3" fill="currentColor" />}
         {requested ? 'Requested' : 'Stop'}
       </Button>
     </Tip>

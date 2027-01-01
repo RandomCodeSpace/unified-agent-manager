@@ -74,7 +74,7 @@ func (m *Manager) gitLabToCheck(ctx context.Context, projectDir string) (gate co
 }
 
 // gitLabProjectForHost finds a registered project whose GitLab has its sign-in at
-// host, with its port, so Settings → GitLab can reuse its API base
+// host, with its port, so Settings → Accounts can reuse its API base
 // (e.g., custom port or local loopback instance) when no project_id is specified.
 func (m *Manager) gitLabProjectForHost(ctx context.Context, host string) (codehost.Repo, bool) {
 	m.mu.Lock()

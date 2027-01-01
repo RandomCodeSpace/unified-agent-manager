@@ -1,7 +1,8 @@
 // The composer's control row at narrowing widths (Composer.tsx, composer/ComposerToolbar.tsx).
+import { closeModels, modelButton, modelMenu, openModels, permits } from './composer-helpers';
 import { conversation, expect, startThread, test, threadState, toPhone } from './harness';
 
-test('the row keeps its controls in their places as the window narrows, never overflows, and leaves a Safe permission its shield on a phone', async ({
+test('the row keeps its controls in their places as the window narrows, and never overflows', async ({
   page,
   project,
   model,
@@ -14,13 +15,12 @@ test('the row keeps its controls in their places as the window narrows, never ov
 
   const form = page.locator('form').filter({ has: page.getByRole('textbox', { name: 'Message' }) });
   const attach = form.getByRole('button', { name: /^Attach files/ });
-  const modelButton = form.getByRole('button', { name: 'Model: Mock' });
-  const permission = form.getByRole('button', { name: /^Permissions:/ });
+  const button = modelButton(form);
   const sendButton = form.getByRole('button', { name: 'Send', exact: true });
   const fits = async () => {
     await expect.poll(() => form.evaluate((f) => f.scrollWidth <= f.clientWidth)).toBe(true);
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-    for (const b of [attach, modelButton, permission, sendButton]) await expect(b).toBeInViewport({ ratio: 1 });
+    for (const b of [attach, button, sendButton]) await expect(b).toBeInViewport({ ratio: 1 });
   };
   const mid = async (l: typeof attach) => {
     const b = (await l.boundingBox())!;
@@ -31,38 +31,28 @@ test('the row keeps its controls in their places as the window narrows, never ov
   await expect(form.getByRole('button', { name: /^Time in this thread/ })).toHaveCount(0);
   await expect(form.getByRole('button', { name: /^Background tasks/ })).toHaveCount(0);
   await expect(form.getByRole('button', { name: /^More settings/ })).toHaveCount(0);
-  await expect(modelButton).toHaveText('Mock', { useInnerText: true });
-  await expect(permission).toHaveText(/Safe/, { useInnerText: true });
+  // Its name in words, and the permission as a mark on the logo.
+  await expect(button.locator('.nd-choice-button-words')).toHaveText('Mock');
+  await expect(button.locator('.nd-marked-mark')).toHaveCount(1);
+  await expect(button).toHaveAccessibleName(permits('Safe'));
   await fits();
 
   for (const width of [1400, 700]) {
     await page.setViewportSize({ width, height: 900 });
-    await expect(permission).toHaveText(/Safe/, { useInnerText: true });
     await fits();
     expect(Math.abs((await mid(sendButton)) - (await mid(attach)))).toBeLessThan(4);
   }
 
-  // A phone keeps the button: with nothing risky to say it is the shield alone.
+  // A phone keeps the button.
   await toPhone(page);
-  await expect(permission).not.toHaveText(/Safe/, { useInnerText: true });
   await fits();
-  for (const b of [attach, modelButton, permission, sendButton])
-    expect((await b.boundingBox())!.height).toBeGreaterThanOrEqual(28);
-  await permission.click();
-  const menu = page.getByRole('menu');
-  await expect(menu).toContainText('Safe');
-  await page.keyboard.press('Escape');
-  await expect(menu).toBeHidden();
-
-  await modelButton.click();
-  const sheet = page.getByRole('dialog', { name: 'Model' });
-  await expect(sheet.getByRole('radio', { name: 'Mock' })).toBeChecked();
-  const box = await sheet.boundingBox();
-  expect(box).not.toBeNull();
-  expect(box!.y + box!.height).toBeGreaterThanOrEqual(844 - 1);
-  expect(box!.width).toBeGreaterThanOrEqual(390 - 16);
-  await sheet.getByRole('button', { name: 'Close' }).click();
-  await expect(sheet).toBeHidden();
+  for (const b of [attach, button, sendButton]) expect((await b.boundingBox())!.height).toBeGreaterThanOrEqual(28);
+  await openModels(page);
+  // In the sheet of a phone a model is a button, with its efforts below it.
+  await expect(modelMenu(page).getByRole('button', { name: 'Mock', pressed: true })).toBeVisible();
+  await expect(modelMenu(page).getByRole('radio', { name: 'Safe' })).toBeChecked();
+  await expect(modelMenu(page)).toBeInViewport({ ratio: 1 });
+  await closeModels(page);
 
   // A narrower phone still fits, Send on the same row as Attach.
   await page.setViewportSize({ width: 340, height: 844 });

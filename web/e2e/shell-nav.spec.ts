@@ -1,4 +1,16 @@
-import { conversation, expect, newThread, openHome, send, startThread, test, rowName } from './harness';
+import {
+  conversation,
+  expect,
+  homeButton,
+  newThread,
+  openHome,
+  rowName,
+  send,
+  startThread,
+  test,
+  threadList,
+} from './harness';
+import { settingsPages } from './settings-helpers';
 
 test('Settings survives a reload over its Thread; reload, deep link, Back and Forward move between Threads; an unknown fragment lands on Home', async ({
   page,
@@ -40,13 +52,13 @@ test('Settings survives a reload over its Thread; reload, deep link, Back and Fo
     .getByRole('navigation', { name: 'Threads' })
     .getByRole('button', { name: 'Settings', exact: true })
     .click();
-  await expect(page).toHaveURL(/#settings$/);
+  await expect(page).toHaveURL(/#settings\/features$/);
   await page.reload();
-  await expect(page).toHaveURL(/#settings$/);
-  await expect(page.getByRole('navigation', { name: 'Settings sections' })).toBeVisible();
+  await expect(page).toHaveURL(/#settings\/features$/);
+  await expect(settingsPages(page)).toBeVisible();
   // After a reload Settings has no Thread beneath it: the fragment names only Settings.
   await page.keyboard.press('Escape');
-  await expect(page.getByRole('navigation', { name: 'Settings sections' })).toBeHidden();
+  await expect(settingsPages(page)).toBeHidden();
 
   const rows = page.getByRole('list', { name: 'Unsettled threads' });
   await rows.getByRole('button', { name: rowName({ title: 'History two' }) }).click();
@@ -63,11 +75,11 @@ test('Settings survives a reload over its Thread; reload, deep link, Back and Fo
   await expect(conversation(page).getByText('Reply in history one.')).toBeVisible();
 
   await page.goto('/#nope');
-  await expect(page.getByRole('region', { name: 'Home' })).toBeVisible();
+  await expect(threadList(page)).toBeVisible();
   await expect(page).not.toHaveURL(/#nope/);
 });
 
-test('on a phone the sidebar is a drawer: Esc closes it every time and a tap opens a Thread', async ({
+test('on a phone Home is the list: the logo goes to it from a Thread, and a tap on a row or on a hit of the search opens one', async ({
   browser,
   page: desktop,
   uam,
@@ -88,29 +100,26 @@ test('on a phone the sidebar is a drawer: Esc closes it every time and a tap ope
 
     const page = await context.newPage();
     await openHome(page);
-    const toggle = page.getByRole('button', { name: /^Show sidebar/ });
-    const sheet = page.getByRole('dialog', { name: 'Threads' });
-    const drawer = sheet.getByRole('navigation', { name: 'Threads' });
-    const rows = drawer.getByRole('list', { name: 'Unsettled threads' });
-    for (let i = 0; i < 3; i++) {
-      await toggle.tap();
-      await expect(drawer).toBeVisible();
-      await expect(rows.getByRole('button', { name: rowName({ title: 'Drawer alpha' }) })).toBeVisible();
-      await expect(rows.getByRole('button', { name: rowName({ title: 'Drawer beta' }) })).toBeVisible();
-      await expect(sheet).toBeFocused();
-      await page.keyboard.press('Escape');
-      await expect(drawer).toBeHidden();
-      await expect(toggle).toBeFocused();
-    }
+    const list = threadList(page);
+    const row = (name: string) => list.getByRole('button', { name: rowName({ title: name }) });
+    await expect(row('Drawer beta')).toBeVisible();
+    await row('Drawer alpha').tap();
+    await expect(conversation(page).getByText('Drawer alpha reply.')).toBeVisible();
+    await expect(list).toHaveCount(0);
+    await homeButton(page).tap();
+    await row('Drawer beta').tap();
+    await expect(conversation(page).getByText('Drawer beta reply.')).toBeVisible();
 
-    // Search opens over the drawer; picking a match opens it and closes both.
-    await toggle.tap();
-    await drawer.getByRole('button', { name: 'Search threads' }).tap();
-    const search = page.getByRole('dialog', { name: 'Search threads' });
-    await search.getByRole('searchbox', { name: 'Search threads' }).fill('Drawer');
-    await search.getByRole('button', { name: rowName({ title: 'Drawer alpha' }) }).tap();
-    await expect(search).toBeHidden();
-    await expect(drawer).toBeHidden();
+    // The field of the search is on Home, and Esc takes its words away.
+    await homeButton(page).tap();
+    const search = list.getByRole('searchbox', { name: 'Search threads' });
+    await search.fill('Drawer alpha');
+    await expect(row('Drawer beta')).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(row('Drawer beta')).toBeVisible();
+    await search.fill('Drawer');
+    await row('Drawer alpha').tap();
+    await expect(list).toHaveCount(0);
     await expect(page).toHaveURL(alpha);
     await expect(conversation(page).getByText('Drawer alpha reply.')).toBeVisible();
   } finally {
@@ -134,12 +143,10 @@ test('on a phone, lifting the finger that long-pressed a Thread row neither open
 
     const page = await context.newPage();
     await openHome(page);
-    await page.getByRole('button', { name: /^Show sidebar/ }).tap();
-    const drawer = page.getByRole('dialog', { name: 'Threads' }).getByRole('navigation', { name: 'Threads' });
-    const row = drawer
+    const row = threadList(page)
       .getByRole('list', { name: 'Unsettled threads' })
       .getByRole('button', { name: rowName({ title: 'Long press' }) });
-    // The drawer slides in: measure the row once it stops moving.
+    // Measured once the row can take a press.
     await row.tap({ trial: true });
     const box = (await row.boundingBox())!;
     // Near the row's end the window's edge moves the menu in, so that it can sit under the finger.
@@ -149,7 +156,16 @@ test('on a phone, lifting the finger that long-pressed a Thread row neither open
     const pin = menu.getByRole('menuitem', { name: 'Pin', exact: true });
     const press = async () => {
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [finger] });
-      await pin.click({ trial: true }); // the menu grows in: it is complete once it stands still
+      // A trial click still sends mouse events while the finger is down. Wait for the menu
+      // to finish moving without introducing a second pointer.
+      await expect(pin).toBeVisible();
+      await pin.evaluate(async (el) => {
+        const moving = [];
+        for (let parent: Element | null = el; parent; parent = parent.parentElement) {
+          moving.push(...parent.getAnimations().map((animation) => animation.finished));
+        }
+        await Promise.allSettled(moving);
+      });
       return (await pin.boundingBox())!;
     };
     const lift = () => cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
@@ -182,9 +198,12 @@ test('on a phone, lifting the finger that long-pressed a Thread row neither open
     await lift();
 
     // The menu stays open; a new tap on Pin pins the Thread once.
+    await expect(pin).toBeVisible();
+    await expect(row).toBeVisible();
+    await expect(page).not.toHaveURL(/#task=/);
     await pin.tap();
     await expect(menu).toBeHidden();
-    const pinned = drawer.getByRole('list', { name: 'Pinned threads' });
+    const pinned = threadList(page).getByRole('list', { name: 'Pinned', exact: true });
     await expect(pinned.getByRole('button', { name: rowName({ title: 'Long press' }) })).toBeVisible();
     // The worker's next cases share this service and its Pinned section.
     await uam.api('POST', `/api/sessions/${thread}/unpin`, {});
@@ -222,7 +241,7 @@ test('a narrow header shrinks the parent Thread crumb instead of drawing it over
 
   await page
     .getByRole('navigation', { name: 'Threads' })
-    .getByRole('button', { name: rowName({ title: 'Helper.*', state: 'Finished' }) })
+    .getByRole('button', { name: rowName({ title: 'Helper.*', state: 'Finished', child: true }) })
     .click();
   const title = page.getByRole('heading', { level: 1, name: 'Helper' });
   await expect(title).toBeVisible();
@@ -230,11 +249,12 @@ test('a narrow header shrinks the parent Thread crumb instead of drawing it over
   await page.setViewportSize({ width: 490, height: 800 });
   const crumb = page.getByRole('button', { name: parent, exact: true });
   await expect(crumb).toBeVisible();
-  // How far the crumb's right edge runs past the title's left edge.
+  // The crumb stands over the title, in one line with the Project, whose name keeps room beside it.
+  const own = page.getByRole('main').locator('header').getByText(project.name, { exact: true });
   await expect
     .poll(async () => {
-      const [c, t] = [await crumb.boundingBox(), await title.boundingBox()];
-      return Math.max(0, c!.x + c!.width - t!.x);
+      const [c, t, p] = [await crumb.boundingBox(), await title.boundingBox(), await own.boundingBox()];
+      return c!.y + c!.height / 2 < t!.y && c!.x + c!.width <= p!.x + 1;
     })
-    .toBeLessThanOrEqual(1);
+    .toBe(true);
 });

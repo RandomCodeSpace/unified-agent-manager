@@ -119,7 +119,7 @@ test('in-flight history buffering is bounded and a failed request can retry', ()
     state = frame(state, { name: 'delta', seq, item_id: 'older', kind: 'assistant', text: 'x' });
   assert.equal(state.historyRequest.loading, false);
   assert.equal(state.historyRequest.buffered.length, 0);
-  assert.match(state.historyRequest.error, /retry/);
+  assert.match(state.historyRequest.error, /Try again/);
   assert.equal(page(state, 12, [item('older')]), state);
   state = page(loading(state), 268, [item('older', 'fresh')]);
   assert.equal(state.detail.items[0].text, 'fresh');

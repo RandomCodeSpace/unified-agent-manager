@@ -1,18 +1,26 @@
-import { diffLines } from 'diff';
-import { FileText } from 'lucide-react';
-import { useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { CodeBlock, type CodeBlockProps } from '@nodaic/ui';
+import { diffLines, type Change } from 'diff';
+import { useMemo, useState } from 'react';
 import type { PlanDraft, PlanReview } from '../api';
-import { cn } from '../lib/cn';
 import { Markdown, Note } from './common';
-import { Key } from './InlinePicker';
 import { Button } from './ui/button';
-import { PanelFoot, PanelHead, PanelSection } from './ui/panel';
 import { AnchoredReader } from './ui/reader';
+
+/** A line diff as code: each line with its sign, so the colour is not the only one. */
+function diffCode(diff: readonly Change[]): CodeBlockProps['code'] {
+  return diff.flatMap((part) => {
+    const sign = part.added ? '+' : part.removed ? '−' : ' ';
+    const kind = part.added ? 'added' : part.removed ? 'removed' : undefined;
+    return part.value
+      .split('\n')
+      .filter((line, i, all) => i < all.length - 1 || line)
+      .map((line) => [{ text: `${sign} ${line}`, kind }]);
+  });
+}
 
 export function PlanReader({
   id,
   open,
-  phone,
   anchor,
   plan,
   error,
@@ -25,7 +33,6 @@ export function PlanReader({
 }: Readonly<{
   id: string;
   open: boolean;
-  phone: boolean;
   anchor: HTMLElement | null;
   plan: PlanReview | null;
   error: string;
@@ -36,36 +43,45 @@ export function PlanReader({
   onClose: () => void;
   onClosed: () => void;
 }>) {
-  const heading = useRef<HTMLHeadingElement>(null);
-  const sheet = phone || !anchor;
+  const [changes, setChanges] = useState(false);
+  const compares = !current && !!plan?.previous;
   return (
     <AnchoredReader
       id={id}
       open={open}
-      sheet={sheet}
       anchor={anchor}
-      side="top"
-      label="Plan"
-      className="w-[600px]"
-      sheetClassName="h-[85dvh]"
-      initialFocus={heading}
-      finalFocus={() => anchor}
+      title={!current && plan?.revision ? `Plan, revision ${plan.revision}` : 'Plan'}
+      info={current ? 'The current draft. It does not replace the reviewed snapshot.' : 'The snapshot that you review.'}
+      // Toggles with fixed names: pressed shows the draft or the changes, released goes back to the reviewed plan.
+      actions={
+        (onCurrent || compares) && (
+          <>
+            {onCurrent && (
+              <Button aria-pressed={current} onClick={onCurrent}>
+                Current draft
+              </Button>
+            )}
+            {compares && (
+              <Button aria-pressed={changes} onClick={() => setChanges((value) => !value)}>
+                Show changes
+              </Button>
+            )}
+          </>
+        )
+      }
+      hints={[{ keys: 'Esc', label: 'close' }]}
+      className="sm:w-[600px]"
       onClose={onClose}
       onClosed={onClosed}
     >
-      {(close) => (
-        <PlanBody
-          plan={plan}
-          error={error}
-          current={current}
-          draft={draft}
-          draftError={draftError}
-          onCurrent={onCurrent}
-          heading={heading}
-          close={close}
-          sheet={sheet}
-        />
-      )}
+      <PlanBody
+        plan={plan}
+        error={error}
+        current={current}
+        draft={draft}
+        draftError={draftError}
+        changes={compares && changes}
+      />
     </AnchoredReader>
   );
 }
@@ -76,22 +92,15 @@ function PlanBody({
   current,
   draft,
   draftError,
-  onCurrent,
-  heading,
-  close,
-  sheet,
+  changes,
 }: Readonly<{
   plan: PlanReview | null;
   error: string;
   current: boolean;
   draft: PlanDraft | null;
   draftError: string;
-  onCurrent?: () => void;
-  heading: RefObject<HTMLHeadingElement | null>;
-  close: ReactNode;
-  sheet: boolean;
+  changes: boolean;
 }>) {
-  const [changes, setChanges] = useState(false);
   const diff = useMemo(
     () =>
       changes && plan?.previous !== undefined
@@ -99,112 +108,51 @@ function PlanBody({
         : undefined,
     [changes, plan],
   );
-  const foot = current ? 'Current draft · This does not replace the reviewed snapshot' : 'Reviewed snapshot';
   return (
     <>
-      <PanelHead className={cn('gap-1 pt-2 pb-2 pl-4', sheet ? 'pr-2' : 'pr-3')}>
-        <div className="flex min-h-7 min-w-0 items-center gap-2">
-          <FileText aria-hidden="true" className="size-4 shrink-0 text-muted" />
-          <h2 ref={heading} tabIndex={-1} className="min-w-0 flex-1 truncate text-title text-ink outline-hidden">
-            Plan
-            {!current && plan?.revision ? (
-              <span className="ml-2 text-caption text-muted">Revision {plan.revision}</span>
-            ) : null}
-          </h2>
-          {/* Toggles with fixed names: pressed shows the draft or the changes, released goes back to the reviewed plan. */}
-          {onCurrent && (
-            <Button size="sm" aria-pressed={current} className="text-caption text-muted" onClick={onCurrent}>
-              Current draft
-            </Button>
-          )}
-          {!current && plan?.previous && (
-            <Button
-              size="sm"
-              aria-pressed={changes}
-              className="text-caption text-muted"
-              onClick={() => setChanges((value) => !value)}
-            >
-              Show changes
-            </Button>
-          )}
-          {close}
-        </div>
-      </PanelHead>
-      <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-4 pt-1 pb-3">
-        <PanelSection label={current ? 'Draft' : changes ? 'Changes' : 'Reviewed plan'}>
-          {current ? (
-            draftError ? (
-              <Note tone="warn" role="alert">
-                {draftError}
-              </Note>
-            ) : !draft ? (
-              <Note>Loading the current draft…</Note>
-            ) : !draft.exists ? (
-              <Note>The current draft is missing or was deleted. The reviewed snapshot is still available.</Note>
-            ) : (
-              <>
-                {draft.truncated && <Note tone="warn">The current draft is shortened.</Note>}
-                {draft.content ? <Markdown text={draft.content} /> : <Note>The current draft is empty.</Note>}
-              </>
-            )
-          ) : error ? (
-            <Note tone="warn" role="alert">
-              {error}
-            </Note>
-          ) : !plan ? (
-            <Note>Loading the reviewed plan…</Note>
-          ) : (
-            <>
-              {plan.truncated && (
-                <Note tone="warn">This recorded plan is shortened. Do not approve a shortened snapshot.</Note>
-              )}
-              {plan.previous_unavailable ? (
-                <Note tone="warn">The previous reviewed revision is unavailable.</Note>
-              ) : (
-                plan.previous_truncated && (
-                  <Note tone="warn">The previous revision is shortened. These changes are incomplete.</Note>
-                )
-              )}
-              {changes ? (
-                diff ? (
-                  <pre className="whitespace-pre-wrap break-words font-mono text-code-sm">
-                    {diff.map((part, index) => (
-                      <span
-                        key={index}
-                        className={cn(
-                          'block',
-                          part.added && 'bg-success/10 text-success',
-                          part.removed && 'bg-error/10 text-muted line-through',
-                        )}
-                      >
-                        {part.value
-                          .split('\n')
-                          .filter((line, i, all) => i < all.length - 1 || line)
-                          .map((line) => `${part.added ? '+' : part.removed ? '−' : ' '} ${line}`)
-                          .join('\n')}
-                      </span>
-                    ))}
-                  </pre>
-                ) : (
-                  <Note>The revision is too large to compare here.</Note>
-                )
-              ) : (
-                <Markdown text={plan.content ?? ''} />
-              )}
-            </>
-          )}
-        </PanelSection>
-      </div>
-      {sheet ? (
-        <p className="flex min-h-11 shrink-0 items-center px-4 pb-2 text-caption text-muted">{foot}</p>
+      {current ? (
+        draftError ? (
+          <Note tone="warn" role="alert">
+            {draftError}
+          </Note>
+        ) : !draft ? (
+          <Note>Loading the current draft…</Note>
+        ) : !draft.exists ? (
+          <Note>The current draft is missing or was deleted. The reviewed snapshot is still available.</Note>
+        ) : (
+          <>
+            {draft.truncated && <Note tone="warn">The current draft is shortened.</Note>}
+            {draft.content ? <Markdown size="page" text={draft.content} /> : <Note>The current draft is empty.</Note>}
+          </>
+        )
+      ) : error ? (
+        <Note tone="warn" role="alert">
+          {error}
+        </Note>
+      ) : !plan ? (
+        <Note>Loading the reviewed plan…</Note>
       ) : (
-        <PanelFoot>
-          <span className="flex items-center gap-1.5">
-            <Key>Esc</Key>close
-          </span>
-          <span className="flex-1" />
-          <span className="min-w-0 truncate">{foot}</span>
-        </PanelFoot>
+        <>
+          {plan.truncated && (
+            <Note tone="warn">This recorded plan is shortened. Do not approve a shortened snapshot.</Note>
+          )}
+          {plan.previous_unavailable ? (
+            <Note tone="warn">The previous reviewed revision is unavailable.</Note>
+          ) : (
+            plan.previous_truncated && (
+              <Note tone="warn">The previous revision is shortened. These changes are incomplete.</Note>
+            )
+          )}
+          {changes ? (
+            diff ? (
+              <CodeBlock variant="quiet" copy="none" wrap="anywhere" code={diffCode(diff)} />
+            ) : (
+              <Note>The revision is too large to compare here.</Note>
+            )
+          ) : (
+            <Markdown size="page" text={plan.content ?? ''} />
+          )}
+        </>
       )}
     </>
   );

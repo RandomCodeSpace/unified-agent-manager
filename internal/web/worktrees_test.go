@@ -224,7 +224,6 @@ func TestWorktreeThreadFileRoutes(t *testing.T) {
 		}
 	})
 	t.Run("terminal", func(t *testing.T) {
-		setTerminal(t, ts.m, true)
 		if res := runCommand(t, ts, project, map[string]string{"command": "true", "task_id": sum.ID}); res.start.Cwd != wt {
 			t.Fatalf("terminal dir = %q, want %q", res.start.Cwd, wt)
 		}

@@ -1,24 +1,10 @@
-import { memo, useMemo } from 'react';
+import { ChangedFiles, DiffCount, Row } from '@nodaic/ui';
+import { memo, useMemo, useState } from 'react';
 import type { Changes as ChangesData } from '../../api';
-import { cn } from '../../lib/cn';
-import { nameTails } from '../../lib/filePaths';
-import { FileTailsContext } from '../common/codeBlock';
-import { FileLink } from '../common/fileLink';
-import { SECTION, ROW, RIGHT, Head } from './parts';
 import { plural } from '../../lib/plural';
+import { Head, ROW, SECTION } from './parts';
 
-/** "+31 −6", a side only when it has lines: green added, red removed. */
-export function Diff({ additions, deletions }: Readonly<{ additions: number; deletions: number }>) {
-  return (
-    <>
-      {additions > 0 && <span className="text-diff-add-text">+{additions}</span>}
-      {additions > 0 && deletions > 0 && ' '}
-      {deletions > 0 && <span className="text-diff-del-text">−{deletions}</span>}
-    </>
-  );
-}
-
-/** The most file rows Changes shows before "N more files". */
+/** The most file rows Changes shows before the row for the others. */
 export const CHANGE_ROWS = 8;
 
 /** The Thread's changed files with their line counts, when there are any; null otherwise. */
@@ -34,53 +20,49 @@ export function changeTotals(changes: ChangesData | null) {
   };
 }
 
-/** Changes: the total +/- in the head, which opens Changes on its first file; then up to eight files, each opening its change. */
+/** Changes: how many files and lines in the head, which opens Changes on its first file; then the files, each opening its change. */
 export const ChangesSection = memo(function ChangesSection({
   changes,
   onOpen,
 }: Readonly<{ changes: ChangesData | null; onOpen: (path?: string) => void }>) {
   const totals = changeTotals(changes);
-  const tails = useMemo(() => nameTails(changes?.files.slice(0, CHANGE_ROWS).map((f) => f.path) ?? []), [changes]);
-  if (!totals || !changes) return null;
-  const files = changes.files;
-  const shown = files.slice(0, CHANGE_ROWS);
-  const more = files.length - shown.length;
+  const [all, setAll] = useState(false);
+  const files = useMemo(
+    () => (changes?.files ?? []).map((f) => ({ path: f.path, added: f.additions, removed: f.deletions })),
+    [changes],
+  );
+  // One file more has the place of the row that would show it.
+  const more = !all && files.length > CHANGE_ROWS + 1;
+  if (!totals) return null;
+  const count = plural(totals.files, 'file');
   return (
     <section data-work-section="changes" aria-label="Changes" className={SECTION}>
       <Head
         label="Changes"
         right={
-          totals.known ? (
-            <Diff additions={totals.additions} deletions={totals.deletions} />
-          ) : (
-            plural(totals.files, 'file')
-          )
+          <>
+            {count}
+            {totals.known && (
+              <>
+                {' '}
+                <DiffCount added={totals.additions} removed={totals.deletions} />
+              </>
+            )}
+          </>
         }
-        action={totals.known ? `${plural(totals.files, 'file')}. Show them` : 'Show them'}
+        action="Show them"
         onOpen={() => onOpen()}
       />
-      <FileTailsContext.Provider value={tails}>
-        <ul className="flex flex-col">
-          {shown.map((f) => (
-            <li key={f.path}>
-              <button type="button" className={cn(ROW, 'items-center')} title={f.path} onClick={() => onOpen(f.path)}>
-                <span translate="no" className="-my-0.5 flex min-w-0 flex-1">
-                  <FileLink row path={f.path} />
-                </span>{' '}
-                {!f.counts_unknown && (
-                  <span className={RIGHT}>
-                    <Diff additions={f.additions} deletions={f.deletions} />
-                  </span>
-                )}
-              </button>
-            </li>
-          ))}
-        </ul>
-      </FileTailsContext.Provider>
-      {more > 0 && (
-        <button type="button" className={cn(ROW, 'items-center text-muted')} onClick={() => onOpen()}>
-          {`${plural(more, 'more file')}`}
-        </button>
+      <ChangedFiles
+        label="Changed files"
+        className="-mx-1.5"
+        files={more ? files.slice(0, CHANGE_ROWS) : files}
+        onOpen={onOpen}
+      />
+      {more && (
+        <Row size="small" className={ROW} onClick={() => setAll(true)}>
+          Show {files.length - CHANGE_ROWS} more
+        </Row>
       )}
     </section>
   );

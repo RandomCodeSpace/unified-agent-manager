@@ -1,18 +1,34 @@
 // What Changes attributes to a Thread, and a turn's own changes (docs/guide/git-and-gitlab.md, "Changes").
 import fs from 'node:fs';
 import path from 'node:path';
-import { conversation, expect, send, startThread, test, threadState } from './harness';
+import {
+  turnsWithActions,
+  openTurnMenu,
+  conversation,
+  expect,
+  send,
+  startThread,
+  test,
+  threadState,
+  closePanel,
+  panel,
+} from './harness';
 import {
   allowEach,
   bash,
   capturedTurn,
   chain,
+  changeList,
   changeRow,
   changedFile,
   changesPanel,
   commit,
+  diffLine,
   git,
+  readAgain,
   startYoloThread,
+  changedLines,
+  openChanges,
 } from './workspace-helpers';
 
 test("a turn's changes stay as that turn left them after a later turn", async ({ page, project, model, workdir }) => {
@@ -41,27 +57,24 @@ test("a turn's changes stay as that turn left them after a later turn", async ({
   await expect(threadState(page, 'Finished')).toBeVisible();
 
   await capturedTurn(page, 1);
-  await expect(conv.getByRole('button', { name: /^Changed 2 files/ })).toBeVisible();
-  const first = conv.getByRole('button', { name: /^Changed 1 file/ });
-  await expect(first).toHaveAccessibleName(/^Changed 1 file \+1/);
+  await expect(conv.getByRole('button', { name: /^2 files\b/ })).toBeVisible();
+  const first = conv.getByRole('button', { name: /^1 file\b/ });
+  await expect(first).toHaveText(/^1 file\s*1 added\s*\+1$/);
   await first.click();
-  const reader = page.getByRole('dialog', { name: "This turn's changes" });
+  const reader = page.getByRole('dialog', { name: 'This turn’s changes', exact: true });
   await expect(reader.getByRole('listitem')).toHaveCount(1);
   await expect(reader.getByRole('listitem')).toContainText('one.txt');
   // Relative to the Thread folder; the full path is the row's title (a temp folder can be under a link).
   await expect(reader.getByTitle(fs.realpathSync(one))).toHaveText('one.txt');
   await reader.getByRole('button', { name: 'Open current changes' }).click();
   await expect(reader).toBeHidden();
-  const files = page
-    .getByRole('complementary', { name: 'Changes' })
-    .getByRole('navigation', { name: 'Changed files' })
-    .getByRole('button');
+  const files = (await changeList(await changesPanel(page))).getByRole('button', { name: /\.txt/ });
   await expect(files).toHaveCount(2);
-  await expect(files.nth(0)).toHaveAccessibleName(/^one\.txt /);
-  await expect(files.nth(1)).toHaveAccessibleName(/^two\.txt /);
+  await expect(files.nth(0)).toHaveAccessibleName(/^one\.txt/);
+  await expect(files.nth(1)).toHaveAccessibleName(/^two\.txt/);
   expect(fs.readFileSync(one, 'utf8')).toBe('uno\n');
 
-  await conv.getByRole('button', { name: 'Turn actions' }).first().click();
+  await openTurnMenu(turnsWithActions(page).first());
   await expect(page.getByRole('menuitem', { name: "This turn's changes", exact: true })).toBeVisible();
 });
 
@@ -83,8 +96,8 @@ test("a file the agent names through a link to the folder counts among the turn'
   await expect(conv.getByText('Written through the link.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
   await capturedTurn(page, 0);
-  await conv.getByRole('button', { name: 'Changed 1 file +2', exact: true }).click();
-  const reader = page.getByRole('dialog', { name: "This turn's changes" });
+  await conv.locator('[data-do="files"]', { hasText: /^1 file.*2/ }).click();
+  const reader = page.getByRole('dialog', { name: 'This turn’s changes', exact: true });
   await expect(reader.getByRole('listitem')).toHaveCount(1);
   await expect(reader.getByTitle(path.join(fs.realpathSync(workdir), 'linked.txt'))).toHaveText('linked.txt');
 });
@@ -122,15 +135,13 @@ test('a shell-written file reads Session tracking and cannot be reverted; outsid
   // Changed outside the Thread, after its turn.
   fs.appendFileSync(path.join(workdir, 'outside.txt'), 'x\n');
 
-  await page.getByRole('button', { name: /^Changes .*2 files ?\. Show them$/ }).click();
+  await page.getByRole('button', { name: /^Changes 2 files\b.*Show them$/ }).click();
   const panel = await changesPanel(page);
-  await panel.getByRole('button', { name: 'Refresh' }).click();
-  await expect(changeRow(panel, 'shell.txt')).toContainText('Session tracking');
-  await expect(changeRow(panel, 'README.md')).not.toContainText('Session tracking');
+  await readAgain(page, panel);
   const shell = await changedFile(panel, 'shell.txt');
   await expect(shell.getByText('Session tracking', { exact: true })).toBeVisible();
   await shell.getByRole('button', { name: 'Actions for shell.txt' }).click();
-  await expect(page.getByRole('menuitem', { name: 'Revert file…' })).toBeDisabled();
+  await expect(page.getByRole('menuitem', { name: /^Revert file/ })).toBeDisabled();
   await page.keyboard.press('Escape');
   // The next menu must not open while this one closes, or it closes with it.
   await expect(page.getByRole('menu')).toBeHidden();
@@ -138,23 +149,19 @@ test('a shell-written file reads Session tracking and cannot be reverted; outsid
   const readme = await changedFile(panel, 'README.md');
   await expect(readme.getByText('Session tracking', { exact: true })).toHaveCount(0);
   await readme.getByRole('button', { name: 'Actions for README.md' }).click();
-  await expect(page.getByRole('menuitem', { name: 'Revert file…' })).toBeEnabled();
+  await expect(page.getByRole('menuitem', { name: /^Revert file \+\d+ −\d+$/ })).toBeEnabled();
   await page.keyboard.press('Escape');
 
   // The folder's other changed files wait behind one line of the list, and none of them opens.
-  const other = panel.getByRole('region', { name: 'Also changed in this folder' });
-  await expect(other.getByRole('listitem')).toHaveCount(0);
-  await other.getByRole('button', { name: '1 other changed file in this folder, not by this thread' }).click();
-  await expect(other.getByRole('listitem')).toHaveCount(1);
-  await expect(other.getByRole('listitem')).toContainText('outside.txt');
-  await expect(other.getByRole('checkbox')).toHaveCount(0);
-  await expect(other.getByRole('button')).toHaveCount(1);
-  await expect(
-    panel.getByRole('navigation', { name: 'Changed files' }).getByRole('button', { name: /^outside\.txt / }),
-  ).toHaveCount(0);
+  const list = await changeList(panel);
+  await expect(changeRow(panel, 'outside.txt')).toHaveCount(0);
+  await list.getByRole('button', { name: /^Also changed here, not by this thread 1$/ }).click();
+  await changeRow(panel, 'outside.txt').click();
+  await expect(list).toBeVisible();
+  await expect(panel.getByRole('group', { name: 'outside.txt', exact: true })).toHaveCount(0);
 });
 
-test('a file the Thread committed stays in Changes, and the filters split committed from not committed', async ({
+test('a file the Thread committed stays in Changes, and the list holds it apart from what is not committed', async ({
   page,
   project,
   model,
@@ -178,28 +185,21 @@ test('a file the Thread committed stays in Changes, and the filters split commit
   expect(git(workdir, 'log', '-1', '--format=%s')).toBe('feat: add c1');
   expect(git(workdir, 'status', '--porcelain')).toBe('?? c2.txt');
 
-  await page.getByRole('button', { name: /^Changes .*2 files ?\. Show them$/ }).click();
+  await page.getByRole('button', { name: /^Changes 2 files\b.*Show them$/ }).click();
   const panel = await changesPanel(page);
-  const files = panel.getByRole('navigation', { name: 'Changed files' }).getByRole('button');
-  const show = panel.getByRole('radiogroup', { name: 'Show files' });
-  await expect(files).toHaveCount(2);
-  await expect(panel.getByText('feat: add c1')).toBeVisible();
-
-  await show.getByRole('radio', { name: /^Committed/ }).click();
-  await expect(changeRow(panel, 'c1.txt')).toBeVisible();
+  await expect(panel.getByText('1 file not committed')).toBeVisible();
+  // What is committed stands below the rest, under its commits.
+  await expect(panel.getByText('1 file, 1 commit')).toBeVisible();
+  await expect(panel.getByRole('list', { name: 'Commits' })).toContainText('feat: add c1');
+  const list = await changeList(panel);
+  await expect(list.getByRole('button')).toHaveText([/^Not committed 1$/, /^c2\.txt/, /^Committed 1$/, /^c1\.txt/]);
+  // Each part folds.
+  await list.getByRole('button', { name: /^Not committed/ }).click();
   await expect(changeRow(panel, 'c2.txt')).toHaveCount(0);
-  await expect(panel.getByText('feat: add c1')).toBeVisible();
-
-  await show.getByRole('radio', { name: /^Not committed/ }).click();
-  await expect(changeRow(panel, 'c2.txt')).toBeVisible();
-  await expect(changeRow(panel, 'c1.txt')).toHaveCount(0);
-
-  await show.getByRole('radio', { name: /^All/ }).click();
   await expect(changeRow(panel, 'c1.txt')).toBeVisible();
-  await expect(changeRow(panel, 'c2.txt')).toBeVisible();
 });
 
-test("in a low window Changes opens expanded, and the owner's own choice there wins", async ({
+test('in a low window Changes opens beside the conversation and its lines have most of the height', async ({
   page,
   project,
   model,
@@ -222,34 +222,72 @@ test("in a low window Changes opens expanded, and the owner's own choice there w
       .getByRole('complementary', { name: 'Work' })
       .getByRole('button', { name: /^Changes .*Show them$/ })
       .click();
-    await expect(panel.getByRole('region', { name: 'long.txt' })).toContainText('line 60');
+    await expect(diffLine(panel, 'added', /^line 2$/)).toBeVisible();
   };
-  const diffHeight = () =>
+  const linesHeight = () =>
     panel
-      .getByRole('region', { name: 'long.txt' })
+      .getByRole('group', { name: 'Changed lines' })
       .evaluate((el) =>
         Math.round(Math.min(el.getBoundingClientRect().bottom, innerHeight) - el.getBoundingClientRect().top),
       );
 
   await openChanges();
-  await expect(panel.getByRole('button', { name: 'Show beside the thread' })).toBeVisible();
-  expect(await diffHeight()).toBeGreaterThan(450);
-  await panel.getByRole('button', { name: 'Close changes' }).click();
-  await expect(panel).toHaveCount(0);
-
-  // Closing it is no choice; Show beside the thread is one, and holds the next time.
-  await openChanges();
-  await panel.getByRole('button', { name: 'Show beside the thread' }).click();
-  await expect(panel.getByRole('button', { name: 'Expand changes' })).toBeVisible();
-  await expect(conversation(page).getByText('Long file written.')).toBeVisible();
-  await panel.getByRole('button', { name: 'Close changes' }).click();
+  // Beside the conversation the lines have the height of the window, without the head and the foot of the panel.
+  await expect(panel.getByRole('button', { name: 'Full width' })).toBeVisible();
+  await expect(conversation(page).getByText('Long file written.')).toBeInViewport();
+  expect(await linesHeight()).toBeGreaterThan(370);
+  // The full width is the owner's choice for this time: closed and opened again it is beside the conversation.
+  await panel.getByRole('button', { name: 'Full width' }).click();
+  await expect(panel.getByRole('button', { name: /^Show beside the thread/ })).toBeVisible();
+  await expect.poll(async () => (await panel.boundingBox())!.width).toBeGreaterThan(900);
+  await closePanel(page);
   await expect(panel).toHaveCount(0);
   await openChanges();
-  await expect(panel.getByRole('button', { name: 'Expand changes' })).toBeVisible();
-  await panel.getByRole('button', { name: 'Close changes' }).click();
+  await expect(panel.getByRole('button', { name: 'Full width' })).toBeVisible();
+});
 
-  // A window with the height for both opens it beside the conversation, as before.
-  await page.setViewportSize({ width: 1280, height: 900 });
-  await openChanges();
-  await expect(panel.getByRole('button', { name: 'Expand changes' })).toBeVisible();
+test('no button at the head of a changed file is outside of a narrow window, also beside two labels', async ({
+  page,
+  project,
+  model,
+  workdir,
+}) => {
+  const name = '.github/workflows/ci.yml';
+  const first = `mkdir -p .github/workflows && echo 'on: push' > ${name}`;
+  chain(
+    model,
+    'change the pipeline',
+    [
+      [bash('call_ci', `${first} && ${commit('ci: add a pipeline', name)}`)],
+      [
+        {
+          id: 'call_edit',
+          name: 'edit',
+          arguments: { path: path.join(workdir, name), old_str: 'on: push', new_str: 'on: pull_request' },
+        },
+      ],
+    ],
+    'Changed the pipeline.',
+  );
+  await startYoloThread(page, project, 'change the pipeline');
+  await expect(conversation(page).getByText('Changed the pipeline.')).toBeVisible();
+  await expect(threadState(page, 'Finished')).toBeVisible();
+  await openChanges(page);
+  const file = (await changesPanel(page)).getByRole('group', { name, exact: true });
+  for (const label of ['CI workflow', 'Partly committed'])
+    await expect(file.getByText(label, { exact: true })).toBeVisible();
+  for (const size of [
+    { width: 1024, height: 768 },
+    { width: 390, height: 844 },
+  ]) {
+    await page.setViewportSize(size);
+    await expect(page.getByRole('dialog', { name: 'Changes', exact: true })).toBeVisible();
+    for (const control of [
+      file.getByRole('checkbox', { name: `Viewed ${name}` }),
+      file.getByRole('button', { name: `Actions for ${name}` }),
+      file.getByRole('button', { name: 'Revert', exact: true }),
+    ])
+      await expect(control).toBeInViewport({ ratio: 1 });
+    expect(await changedLines(panel(page, 'Changes')).evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+  }
 });

@@ -12,9 +12,6 @@ const times = [
 test('clock and date labels read as the browser formats them', () => {
   for (const at of times) {
     expect(clockTime(at)).toBe(new Date(at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }));
-    expect(clockTime(at, true)).toBe(
-      new Date(at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit', second: '2-digit' }),
-    );
     expect(dateTime(at)).toBe(new Date(at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }));
   }
   // An unreadable time is named, as the Date methods do, never thrown.
@@ -25,7 +22,6 @@ test('clock and date labels read as the browser formats them', () => {
 test('each format is built once, not per label', () => {
   for (const at of times) {
     clockTime(at);
-    clockTime(at, true);
     dateTime(at);
   }
   // The Date methods build a formatter on every call too.
@@ -36,7 +32,6 @@ test('each format is built once, not per label', () => {
   ];
   for (const at of times) {
     clockTime(at);
-    clockTime(at, true);
     dateTime(at);
   }
   for (const spy of made) expect(spy).not.toHaveBeenCalled();

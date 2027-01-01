@@ -53,7 +53,7 @@ export function hunkText(h: Hunk): string {
  * Hunk `h` narrowed to its run `keep`: the other runs read as the file has them now (their added lines become
  * context, their removed lines go), so reversing the result undoes that one change and leaves the rest.
  */
-export function runText(h: Hunk, keep: number): string {
+export function runHunk(h: Hunk, keep: number): Hunk {
   const lines: string[] = [];
   let run = -1;
   let inRun = false;
@@ -76,5 +76,5 @@ export function runText(h: Hunk, keep: number): string {
   }
   const old = lines.filter((l) => l[0] === ' ' || l[0] === '-').length;
   const next = lines.filter((l) => l[0] === ' ' || l[0] === '+').length;
-  return hunkText({ ...h, oldLines: old, newLines: next, lines });
+  return { ...h, oldLines: old, newLines: next, lines };
 }

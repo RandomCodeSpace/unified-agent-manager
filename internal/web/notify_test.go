@@ -46,6 +46,9 @@ func notices(t *testing.T, sub *Subscriber) []noticeEvent {
 				if _, ok := f.data["body"]; ok {
 					decodeField(t, f, "body", &n.Body)
 				}
+				if _, ok := f.data["ask"]; ok {
+					decodeField(t, f, "ask", &n.Ask)
+				}
 				out = append(out, n)
 			}
 		case <-time.After(200 * time.Millisecond):
@@ -94,7 +97,7 @@ func TestNoticesFireOncePerTransition(t *testing.T) {
 	})
 	conv.EmitTitle("a new title") // no transition
 	got := notices(t, sub)
-	if len(got) != 1 || got[0] != (noticeEvent{SessionID: sum.ID, Kind: noticeQuestion, Title: "task: Needs answer", Body: "Which colour should it be?"}) {
+	if len(got) != 1 || got[0] != (noticeEvent{SessionID: sum.ID, Kind: noticeQuestion, Title: "task: Needs answer", Body: "Which colour should it be?", Ask: "q1"}) {
 		t.Fatalf("after a question: %+v", got)
 	}
 	if _, err := m.Answer(sum.ID, "q1", agentapi.Answer{Answers: [][]string{{"red"}}}); err != nil {
@@ -182,7 +185,8 @@ func TestOneFinishedNoticeAfterABackgroundTask(t *testing.T) {
 }
 
 // The pushed badge is the Task list's Needs you count: Tasks waiting on a
-// request, and failed ones no visible page has shown since they failed.
+// request, and failed ones. Opening a failed one repairs nothing, so it counts
+// until a new turn starts.
 func TestNeedsYouCountMatchesTheNeedsYouGroup(t *testing.T) {
 	t.Parallel()
 	m, prov, _ := newTestManager(t)
@@ -201,19 +205,22 @@ func TestNeedsYouCountMatchesTheNeedsYouGroup(t *testing.T) {
 	}
 	openPage(t, m, "page", failed.ID)
 	m.SetViewing("page", failed.ID)
-	if n := count(); n != 1 {
-		t.Fatalf("needs you after opening the failed Task = %d, want 1", n)
+	if n := count(); n != 2 {
+		t.Fatalf("needs you after opening the failed Task = %d, want 2", n)
 	}
-	// Failing again while that page shows it leaves it read.
 	failConv.EmitTurn(agentapi.TurnWorking, "")
-	failConv.EmitTurn(agentapi.TurnFailed, "again")
 	if n := count(); n != 1 {
-		t.Fatalf("needs you after failing on screen = %d, want 1", n)
+		t.Fatalf("needs you while the failed Task works again = %d, want 1", n)
+	}
+	// So does one that fails while a page shows it.
+	failConv.EmitTurn(agentapi.TurnFailed, "again")
+	if n := count(); n != 2 {
+		t.Fatalf("needs you after failing on screen = %d, want 2", n)
 	}
 }
 
-// Unread ends survive a restart: a Task a crash or a stop interrupted, or
-// one that failed unseen, still counts; one a visible page showed does not.
+// The count survives a restart: a Task a crash or a stop interrupted, and
+// one that failed, still counts, also one that a visible page showed.
 func TestNeedsYouCountSurvivesARestart(t *testing.T) {
 	t.Parallel()
 	prov := agenttest.NewProvider("fake", allCaps)
@@ -248,8 +255,8 @@ func TestNeedsYouCountSurvivesARestart(t *testing.T) {
 	m2 := startManager(t, st, prov)
 	m2.mu.Lock()
 	defer m2.mu.Unlock()
-	if n := m2.needsYouLocked(); n != 3 {
-		t.Fatalf("needs you after a restart = %d, want 3 (crashed, stopped, failed)", n)
+	if n := m2.needsYouLocked(); n != 4 {
+		t.Fatalf("needs you after a restart = %d, want 4 (crashed, stopped, failed, failed and read)", n)
 	}
 }
 

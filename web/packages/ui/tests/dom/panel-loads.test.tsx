@@ -1,69 +1,46 @@
-// A panel beside a Thread whose code comes late: the row of tabs and the panel before it stay until it is drawn.
+// A tab of the panel beside a Thread whose code comes late: the four tabs are there at once, with a line under them, and
+// the focus stays.
 import { act, screen, waitFor, within } from '@testing-library/react';
-import { expect, onTestFinished, test, vi } from 'vitest';
-import * as mockData from '../../src/mock/data';
-import { changedRow, openFromColumn, openFromMenu, openTask, wide } from './render';
+import { expect, test, vi } from 'vitest';
+import { openFromMenu, openTask, tabLabel, wide } from './render';
 
-/** The code of the file viewer, which the last test lets come. */
+/** The code of the panel, which the test lets come. */
 const late = vi.hoisted(() => {
   let come = () => {};
   const code = new Promise<void>((resolve) => (come = resolve));
   return { code, come: () => come() };
 });
-vi.mock('../../src/components/FilePreview', async (original) => {
+vi.mock('../../src/components/panel/panelTabs', async (original) => {
   await late.code;
   return original();
 });
 
-const tabs = () => screen.queryAllByRole('tab').map((t) => t.getAttribute('aria-label'));
 const front = () => screen.getByRole('tab', { selected: true });
+/** What says that a tab loads, where it can be seen; a tab behind another keeps what it last drew. */
+const loads = () =>
+  screen.queryAllByText('Loading the panel…').filter((el) => !el.closest('[style*="display: none"], [hidden]'));
 
-test('two files opened while their code loads leave the panel that is drawn in its place', async () => {
+test('while the code of the panel loads, its tabs are there with the focus, and one can go through them', async () => {
   wide();
   const { user } = await openTask('t1');
   await openFromMenu(user, /^Changes/);
-  const changes = await screen.findByRole('complementary', { name: 'Changes' });
-  await user.click(await within(changes).findByRole('button', { name: 'Open .github/workflows/ci.yml' }));
-  await user.click(await changedRow('internal/vterm/redraw.go'));
-  await user.click(await within(changes).findByRole('button', { name: 'Open internal/vterm/redraw.go' }));
-  expect(tabs()).toEqual(['Work', 'Changes', 'ci.yml', 'redraw.go']);
-  expect(front().getAttribute('aria-label')).toBe('redraw.go');
-  expect(screen.getByRole('complementary', { name: 'Changes' })).toBe(changes);
-});
-
-test('while the code of a tab loads, the row of tabs stays with a panel under it, and the focus stays in it', async () => {
-  wide();
-  const state = mockData.seed();
-  state.tasks.find((t) => t.id === 't1')!.artifacts = 1;
-  vi.spyOn(mockData, 'seed').mockReturnValue(state);
-  onTestFinished(() => vi.restoreAllMocks());
-  const { user } = await openTask('t1');
-  await openFromMenu(user, /^Changes/);
-  const changes = await screen.findByRole('complementary', { name: 'Changes' });
-  await user.click(await within(changes).findByRole('button', { name: 'Open .github/workflows/ci.yml' }));
-  // The old one stays, the new one's tab in front of its row.
-  await waitFor(() => expect(tabs()).toEqual(['Work', 'Changes', 'ci.yml']));
-  expect(front().getAttribute('aria-label')).toBe('ci.yml');
-  expect(screen.getByRole('complementary', { name: 'Changes' })).toBe(changes);
-  // By its tab, too, and by the arrow keys.
-  await user.click(screen.getByRole('tab', { name: 'Changes' }));
-  expect(document.activeElement).toBe(front());
-  await user.keyboard('{ArrowRight}');
-  expect(tabs()).toEqual(['Work', 'Changes', 'ci.yml']);
-  expect(front().getAttribute('aria-label')).toBe('ci.yml');
-  expect(changes.contains(document.activeElement)).toBe(true);
-  // With a third one in front closed there is no old one: the row stands in a panel that loads.
-  await openFromColumn(user, /^Published pages/);
-  await screen.findByRole('complementary', { name: 'Published pages' });
-  await user.click(screen.getByRole('tab', { name: 'Published pages' }));
-  await user.click(screen.getByRole('tab', { name: 'Changes' }));
-  await user.keyboard('{Delete}');
-  expect(tabs()).toEqual(['Work', 'ci.yml', 'Published pages']);
-  const loading = screen.getByRole('complementary', { name: 'Loading' });
-  expect(loading.contains(document.activeElement)).toBe(true);
-  expect(document.activeElement).toBe(front());
+  await waitFor(() =>
+    expect(screen.queryAllByRole('tab').map(tabLabel)).toEqual(['Work', 'Changes', 'Files', 'Terminal']),
+  );
+  await waitFor(() => expect(document.activeElement).toBe(front()));
+  expect(tabLabel(front())).toBe('Changes');
+  expect(loads()).toHaveLength(1);
+  // Work needs no code of the panel.
+  await user.keyboard('{ArrowLeft}');
+  expect(tabLabel(front())).toBe('Work');
+  expect(loads()).toEqual([]);
+  await user.keyboard('{ArrowRight}{ArrowRight}');
+  expect(tabLabel(front())).toBe('Files');
+  expect(loads()).toHaveLength(1);
   await act(async () => late.come());
-  const file = await screen.findByRole('complementary', { name: 'Preview ci.yml' });
-  expect(screen.queryByRole('complementary', { name: 'Loading' })).toBeNull();
-  await waitFor(() => expect(document.activeElement).toBe(within(file).getByRole('tab', { selected: true })));
+  await waitFor(() => expect(loads()).toEqual([]));
+  expect(document.activeElement).toBe(front());
+  expect(within(screen.getByRole('tabpanel')).getByRole('heading', { level: 2 })).toBeTruthy();
+  await user.keyboard('{ArrowLeft}');
+  expect(await screen.findByRole('button', { name: 'Actions for internal/vterm/redraw.go' })).toBeTruthy();
 });

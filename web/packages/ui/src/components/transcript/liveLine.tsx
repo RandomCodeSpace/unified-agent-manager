@@ -1,10 +1,7 @@
-import { createContext, forwardRef, useContext } from 'react';
-import type { SessionDetail, TurnTiming } from '../../api';
-import { cn } from '../../lib/cn';
+import { createContext, useContext, useLayoutEffect, useState, useSyncExternalStore } from 'react';
+import type { SessionDetail } from '../../api';
 import { stepWords, uamCallParts, uamCallText, uamToolWord } from '../../lib/transcript';
-import { useSecond } from '../common';
-import { liveClock, liveLine } from '../StatusLine';
-import { StepDots } from '../ui/spinner';
+import { liveLine } from '../StatusLine';
 
 /**
  * What the running turn does now, for its live line: the words (`verb`, in `activity`), the command or file
@@ -18,8 +15,109 @@ export interface LiveNow {
   tone: 'activity' | 'attention';
 }
 
-/** The live step: the Thread's from the Task view, a subagent's from its own view. */
-export const LiveNowContext = createContext<LiveNow | null>(null);
+/** What the message field has of the running turn. */
+interface Docked {
+  now: LiveNow | null;
+  /** Whether its steps are open. Null: the turn has none yet. */
+  open: boolean | null;
+  /** Where its steps are drawn while they are open: on the sheet of the field, over the live line. */
+  sheet: HTMLElement | null;
+}
+
+/**
+ * The live line of what the pane shows, for the message field, which has it as its top edge: it has one place however
+ * long the conversation is and wherever the reader is in it. It stays outside React, so a new step draws only the field.
+ * The turn on screen draws its own steps on the sheet that the field opens.
+ */
+export interface LiveDock {
+  get: () => Docked;
+  subscribe: (changed: () => void) => () => void;
+  say: (now: LiveNow | null) => void;
+  /** The turn on screen says whether its steps are open and how they open; returns how to take that back. */
+  offerSteps: (open: boolean, setOpen: (open: boolean) => void) => () => void;
+  openSteps: (open: boolean) => void;
+  setSheet: (sheet: HTMLElement | null) => void;
+  /** The thread is on screen, until the function that this returns: what its parts say as they go and come back waits. */
+  shows: () => () => void;
+}
+
+function createLiveDock(): LiveDock {
+  let docked: Docked = { now: null, open: null, sheet: null };
+  let offer: { setOpen: (open: boolean) => void } | undefined;
+  const watchers = new Set<() => void>();
+  /** What was said while the thread is behind another one. */
+  let held: Partial<Docked> | undefined;
+  const change = (next: Partial<Docked>) => {
+    if (held) held = { ...held, ...next };
+    else {
+      docked = { ...docked, ...next };
+      for (const changed of watchers) changed();
+    }
+  };
+  const has = () => ({ ...docked, ...held });
+  return {
+    get: () => docked,
+    subscribe: (changed) => {
+      watchers.add(changed);
+      return () => void watchers.delete(changed);
+    },
+    say: (now) => {
+      if (!sameLiveNow(has().now, now)) change({ now });
+    },
+    offerSteps: (isOpen, setOpen) => {
+      const own = { setOpen };
+      offer = own;
+      if (has().open !== isOpen) change({ open: isOpen });
+      return () => {
+        // When only `isOpen` changed, the turn offers them again in the same moment.
+        queueMicrotask(() => {
+          if (offer !== own) return;
+          offer = undefined;
+          change({ open: null });
+        });
+      };
+    },
+    openSteps: (isOpen) => offer?.setOpen(isOpen),
+    setSheet: (sheet) => {
+      if (has().sheet !== sheet) change({ sheet });
+    },
+    shows: () => {
+      const { now, open, sheet } = has();
+      held = undefined;
+      if (open !== docked.open || sheet !== docked.sheet || !sameLiveNow(docked.now, now)) change({ now, open, sheet });
+      return () => {
+        held = {};
+      };
+    },
+  };
+}
+
+/** Where the live line goes. Without it (a turn in a panel), the line stands where its turn is. */
+export const LivePlace = createContext<LiveDock | null>(null);
+
+export function useLiveDock(): LiveDock {
+  const [dock] = useState(createLiveDock);
+  useLayoutEffect(() => dock.shows(), [dock]);
+  return dock;
+}
+
+/** What the dock has now. */
+export const useDocked = (dock: LiveDock) => useSyncExternalStore(dock.subscribe, dock.get, dock.get);
+
+const NO_SUBSCRIBE = () => () => {};
+/** Where a turn in the dock draws its open steps. */
+export function useLiveSheet(dock: LiveDock | null) {
+  const get = () => dock?.get().sheet ?? null;
+  return useSyncExternalStore(dock?.subscribe ?? NO_SUBSCRIBE, get, get);
+}
+
+/** Tells the message field the step while it is on screen. It draws nothing. */
+export function SaysLive({ now }: Readonly<{ now: LiveNow | null }>) {
+  const dock = useContext(LivePlace);
+  useLayoutEffect(() => dock?.say(now), [dock, now]);
+  useLayoutEffect(() => () => dock?.say(null), [dock]);
+  return null;
+}
 
 const READS = new Set(['view', 'read', 'list']);
 /**
@@ -63,7 +161,7 @@ export function agentNow(line: string): LiveNow | null {
 }
 
 /** `a` again when it says the same as `b`, so the context keeps its value while a frame changes nothing it shows. */
-export function sameLiveNow(a: LiveNow | null, b: LiveNow | null): boolean {
+function sameLiveNow(a: LiveNow | null, b: LiveNow | null): boolean {
   return (
     a === b ||
     (!!a &&
@@ -75,68 +173,3 @@ export function sameLiveNow(a: LiveNow | null, b: LiveNow | null): boolean {
       a.tone === b.tone)
   );
 }
-
-/**
- * The live line (DESIGN.md live line): the last row of the running turn, under the words the agent wrote. The step
- * dots, what runs in `activity`, the command or file in mono, the clock: "••• Running tests  go test ./internal/attach
- * 12s"; "Thinking 4s" while the model works without a tool. One row of fixed height that keeps its place while the
- * steps change, so nothing under or above it moves; it opens the steps so far. Only the clock repaints each second.
- */
-export const LiveLine = forwardRef<
-  HTMLButtonElement,
-  Readonly<{
-    timing?: TurnTiming;
-    /** A subagent's transcript: it says "Working" until its first step is known. */ agent?: boolean;
-    open: boolean;
-    controls?: string;
-    onToggle?: () => void;
-  }>
->(function LiveLine({ timing, agent = false, open, controls, onToggle }, ref) {
-  const now = useContext(LiveNowContext);
-  const verb = now?.verb ?? (agent ? 'Working' : 'Thinking');
-  const since = now?.since ?? (timing?.ended_at ? undefined : timing?.started_at);
-  const tick = useSecond(!!since);
-  const ms = since ? tick - Date.parse(since) : Number.NaN;
-  const clock = Number.isFinite(ms) ? liveClock(ms) : '';
-  const attention = now?.tone === 'attention';
-  const body = (
-    <>
-      {attention ? (
-        <span aria-hidden="true" className="mx-1 size-1.5 shrink-0 rounded-full bg-attention" />
-      ) : (
-        <StepDots />
-      )}
-      <span className={cn('shrink-0', attention ? 'text-attention' : 'text-activity')}>{verb}</span>{' '}
-      {now?.detail && (
-        <span title={now.detail} className={cn('min-w-0 truncate text-body', now.mono && 'font-mono text-code-sm')}>
-          {now.detail}
-        </span>
-      )}
-      {clock && <span className="shrink-0 tabular-nums text-muted">{clock}</span>}
-    </>
-  );
-  const className =
-    'flex h-6 w-fit min-w-0 max-w-full items-center gap-2 text-caption whitespace-nowrap pointer-coarse:min-h-11';
-  if (!onToggle)
-    return (
-      <div data-live-line="" className={className}>
-        {body}
-      </div>
-    );
-  return (
-    <button
-      ref={ref}
-      type="button"
-      data-live-line=""
-      data-turn-steps=""
-      aria-expanded={open}
-      aria-controls={controls}
-      // Without the clock: a screen reader would read the button in focus again each second.
-      aria-label={`${[verb, now?.detail].filter(Boolean).join(' ')}. ${open ? 'Hide' : 'Show'} the steps so far`}
-      className={cn(className, 'relative -mx-1 rounded-sm px-1 text-left hover:bg-fill')}
-      onClick={onToggle}
-    >
-      {body}
-    </button>
-  );
-});

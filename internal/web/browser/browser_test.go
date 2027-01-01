@@ -22,9 +22,8 @@ func TestTheToolOffersTheBrowsersThatAreOn(t *testing.T) {
 		has, hasNo string
 		argument   bool
 	}{
-		{Offer{Owner: true}, "owner's own computer", "on this server", false},
-		{Offer{Server: true}, "on this server", "owner's own computer", false},
-		{Offer{Owner: true, Server: true}, "`browser` = owner", "steps", true},
+		{Offer{}, "on this server", "owner's own computer", false},
+		{Offer{Owner: true}, "`browser` = owner", "steps", true},
 	} {
 		tool := c.offer.Tool()
 		_, argument := tool.Parameters["properties"].(map[string]any)["browser"]
@@ -38,15 +37,15 @@ func TestTheToolOffersTheBrowsersThatAreOn(t *testing.T) {
 		owner bool
 		fails bool
 	}{
-		{Offer{Owner: true, Server: true}, "", false, false}, {Offer{Owner: true, Server: true}, onOwner, true, false},
-		{Offer{Owner: true}, "", true, false}, {Offer{Owner: true}, onServer, false, true}, {Offer{Server: true}, onOwner, false, true},
+		{Offer{Owner: true}, "", false, false}, {Offer{Owner: true}, onServer, false, false}, {Offer{Owner: true}, onOwner, true, false},
+		{Offer{}, "", false, false}, {Offer{}, onServer, false, false}, {Offer{}, onOwner, false, true},
 	} {
 		if owner, err := c.offer.choose(c.name); owner != c.owner || (err != nil) != c.fails {
 			t.Errorf("%+v %q = %v, %v", c.offer, c.name, owner, err)
 		}
 	}
 	f := newFixture(t, 1)
-	res := f.Call(t.Context(), Offer{Server: true}, threadA, agentapi.HostToolCall{TaskID: threadA, AgentID: "sub", CallID: "call"})
+	res := f.Call(t.Context(), Offer{}, threadA, agentapi.HostToolCall{TaskID: threadA, AgentID: "sub", CallID: "call"})
 	f.must(res, true, "only the main agent")
 }
 
@@ -150,7 +149,7 @@ func TestTheSetupIsNotReady(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			f := newFixture(t, c.port(t))
-			f.must(f.use(threadA, onOwner), true, c.says, "Settings, My browser")
+			f.must(f.use(threadA, onOwner), true, c.says, "Settings → Browser and computer")
 			if s := f.http(http.MethodGet, "/api/browser"); s.Owner.PortState != c.state || s.Owner.Threads != 0 {
 				t.Errorf("status %+v", s.Owner)
 			}
@@ -286,14 +285,14 @@ func TestSettingsEndTheSessions(t *testing.T) {
 	f.ThreadEnded(threadB)
 	both()
 	f.core.mu.Lock()
-	f.core.owner, f.core.server = false, false
+	f.core.owner = false
 	f.core.mu.Unlock()
 	f.SettingsChanged(true, true)
-	if o, s := threads(); o != 0 || s != 0 {
-		t.Errorf("%d and %d Threads with both off", o, s)
+	if o, s := threads(); o != 0 || s != 1 {
+		t.Errorf("%d and %d Threads with the owner's browser off", o, s)
 	}
 	f.must(f.use(threadA, onOwner), true, "My browser is turned off")
-	f.must(f.use(threadA, onServer), true, "The browser on the server is turned off")
+	f.must(f.use(threadA, onServer), false)
 }
 
 func TestASessionThatEndsByItselfLeavesNothing(t *testing.T) {
@@ -342,7 +341,7 @@ func TestOneChromeForAllThreads(t *testing.T) {
 	stopped, stop := context.WithCancel(t.Context())
 	stop()
 	const threadC = "cccccccc-0000-4000-8000-000000000000"
-	f.must(f.Call(stopped, Offer{Server: true}, threadC, agentapi.HostToolCall{Name: ToolName, TaskID: threadC, CallID: "call"}), true)
+	f.must(f.Call(stopped, Offer{}, threadC, agentapi.HostToolCall{Name: ToolName, TaskID: threadC, CallID: "call"}), true)
 	f.until("end of the stopped call", func() bool { f.mu.Lock(); defer f.mu.Unlock(); return len(f.sessions) == 2 })
 	f.ThreadEnded(threadA)
 	if strings.Contains(f.read("chromes"), "ended") {

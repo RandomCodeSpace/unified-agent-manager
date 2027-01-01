@@ -8,6 +8,8 @@ import type { Kind } from './attachments';
 
 export const DRAFT_PREFIX = 'uam.draft.';
 const NEW_PREFIX = `${DRAFT_PREFIX}new.`;
+/** What was chosen for a new Thread of a Project (lib/startChoices.ts). */
+export const START_PREFIX = 'uam.start.';
 
 export const draftKey = (taskId: string): string => `${DRAFT_PREFIX}${taskId}`;
 export const newTaskKey = (projectId: string): string => `${NEW_PREFIX}${projectId}`;
@@ -17,6 +19,7 @@ export const newTaskKey = (projectId: string): string => `${NEW_PREFIX}${project
 const forgotten = new Set<string>();
 export function forgetDraft(key: string): void {
   forgotten.add(key);
+  unstored.delete(key);
 }
 export const draftForgotten = (key: string): boolean => forgotten.has(key);
 
@@ -29,7 +32,7 @@ export interface DraftAttachment {
 }
 
 /** A file that is not stored: the page had it alone, so after a reload only this tells of it (lib/draftFiles.ts). */
-export type NotStored = Omit<DraftAttachment, 'id'>;
+type NotStored = Omit<DraftAttachment, 'id'>;
 
 export interface Draft {
   text: string;
@@ -71,7 +74,7 @@ const asNew = ({ sentAs: _id, sentWith: _with, ...draft }: Draft): Draft => draf
 
 const KINDS: ReadonlySet<string> = new Set(['image', 'pdf', 'text', 'file']);
 
-export const draftEmpty = (d: Draft): boolean =>
+const draftEmpty = (d: Draft): boolean =>
   !d.text.trim() && d.files.length === 0 && d.attachments.length === 0 && !d.notStored?.length && !d.settings;
 
 /** The stored form, or null when there is nothing worth keeping (the key goes). */
@@ -126,36 +129,78 @@ const sending = new Map<string, Draft>();
 /** Takes back a message that did not go, by draft key: the composer open there, which did not send it itself. */
 const takers = new Map<string, (sent: Draft, why: string) => void>();
 
-/** The stored draft, unless its text is `sent`. Storage may be unavailable (private mode, quota): there is none then. */
-function stored(key: string, sent?: string): Draft | null {
+/** What the storage has. It may be unavailable (private mode, quota): there is nothing then. */
+function rawOf(key: string): string | null {
   try {
-    const draft = parseDraft(localStorage.getItem(key));
-    return draft?.text === sent ? null : draft;
+    return localStorage.getItem(key);
   } catch {
     return null;
   }
 }
 
-export const readDraft = (key: string): Draft | null => stored(key, sending.get(key)?.text);
+/** A draft as the storage gives it back, to compare two. */
+const form = (d: Draft | null) => JSON.stringify(parseDraft(d && serializeDraft(d)));
+/** Whether it is the message that is on its way: with its ID, as a draft can say the same. */
+const isSent = (d: Draft | null, sent: Draft | undefined) => !!d && !!sent && form(d) === form(sent);
+
+/**
+ * Drafts that the storage did not take, by key: until it does, only this page has them. What the storage has is never
+ * joined to one here, as another window can take it back. `over`: the older one in the storage, whose place it takes.
+ */
+const unstored = new Map<string, { draft: Draft; over: string | null | undefined }>();
+/** Whether a reload would lose a draft. */
+export const draftsWait = (): boolean => unstored.size > 0;
+
+/** The draft as it is now: what only this page has, then what the storage has. Without `sent`, which is on its way. */
+function draftAt(key: string, sent = sending.get(key)): Draft | null {
+  const raw = rawOf(key);
+  const held = unstored.get(key);
+  const [own, other] = [held?.draft ?? null, held?.over === raw ? null : parseDraft(raw)];
+  if (!own || isSent(own, sent)) return isSent(other, sent) ? null : other;
+  return holds(other) && !isSent(other, sent) ? joinDrafts(own, other) : own;
+}
+
+/**
+ * What this window knows of each key: the storage as it last read or wrote it, where a later one is from another window,
+ * and the draft that its composer showed then.
+ */
+const seen = new Map<string, { raw: string | null; shown: string }>();
+
+/** The draft for a composer that opens on it. */
+export function readDraft(key: string): Draft | null {
+  const draft = draftAt(key);
+  seen.set(key, { raw: rawOf(key), shown: form(draft) });
+  return draft;
+}
 
 /** Whether each key holds unsent text or files, for the sidebar's marks: read from the storage once, then kept, only while watched. */
 const unsent = new Map<string, boolean>();
 const watchers = new Set<() => void>();
-const holds = (d: Draft | null) => !!d && !draftEmpty({ ...d, settings: undefined });
+/** `hasDraft` as one value, which is a new one each time that it changed for a Thread, while somebody watches. */
+let drafts = { has: hasDraft, hasNew: hasNewDraft };
+export const knownDrafts = () => drafts;
+const holds = (d: Draft | null): d is Draft => !!d && !draftEmpty({ ...d, settings: undefined });
 /** Tells the watchers when `key` starts or stops holding something, not on each write. */
-function note(key: string, has = holds(readDraft(key))) {
+function note(key: string, has = holds(draftAt(key))) {
   // Without a watcher nobody hears of another tab's writes either.
   if (!watchers.size || unsent.get(key) === has) return;
   unsent.set(key, has);
+  drafts = { has: hasDraft, hasNew: hasNewDraft };
   for (const changed of watchers) changed();
 }
 
 /** Whether the Thread has something typed that was not sent; a message on its way is no draft. */
 export function hasDraft(taskId: string): boolean {
-  const key = draftKey(taskId);
+  return unsentAt(draftKey(taskId));
+}
+/** The same of a new Thread of a Project. */
+export function hasNewDraft(projectId: string): boolean {
+  return unsentAt(newTaskKey(projectId));
+}
+function unsentAt(key: string): boolean {
   const kept = unsent.get(key);
   if (kept !== undefined) return kept;
-  const has = holds(readDraft(key));
+  const has = holds(draftAt(key));
   if (watchers.size) unsent.set(key, has);
   return has;
 }
@@ -178,33 +223,113 @@ function otherTab({ key }: StorageEvent) {
   else if (key.startsWith(DRAFT_PREFIX)) note(key);
 }
 
-export function writeDraft(key: string, draft: Draft): void {
-  if (draftForgotten(key)) return;
+/** What another window stored since this one last read or wrote the draft, if it holds text or files. */
+function fromOther(key: string): Draft | null {
+  const raw = rawOf(key);
+  const draft = raw === (seen.get(key)?.raw ?? null) ? null : parseDraft(raw);
+  return holds(draft) ? draft : null;
+}
+
+/** Writes the draft over what the storage has; false when that does not take it. `shown`: what the composer has. */
+function put(key: string, draft: Draft, shown = form(draft)): boolean {
   const raw = serializeDraft(draft);
-  // A message on its way stays stored until its answer, or until something is typed: a reload brings it back.
-  if (!raw && sending.has(key)) return;
   try {
     if (raw) localStorage.setItem(key, raw);
     else localStorage.removeItem(key);
-    note(key, holds(draft) && draft.text !== sending.get(key)?.text);
   } catch {
-    /* The draft lives in state until the next write. */
+    return false;
   }
+  seen.set(key, { raw, shown });
+  unstored.delete(key);
+  note(key);
+  return true;
 }
 
-/** A message that did not go and what was typed since, as one draft: the message first. Without anything typed it stays the message it was. */
+/**
+ * Stores the draft; false when it is not stored, for one that has another place (`storeDraft` for one that has none).
+ * What another window stored meanwhile stays instead: only `keepDraft` puts the two together.
+ */
+export function writeDraft(key: string, draft: Draft): boolean {
+  const sent = sending.get(key);
+  if (draftEmpty(draft)) {
+    if (!isSent(unstored.get(key)?.draft ?? null, sent)) unstored.delete(key);
+    // A message on its way stays stored until its answer, or until something is typed: a reload brings it back.
+    if (isSent(parseDraft(rawOf(key)), sent)) return false;
+  }
+  return !draftForgotten(key) && !fromOther(key) && put(key, draft);
+}
+
+/** Keeps the draft in this page, in the place of the one that the storage has as `over`. */
+function hold(key: string, draft: Draft, over: string | null | undefined) {
+  unstored.set(key, { draft, over });
+  note(key);
+}
+
+/** Stores the draft, or keeps it in this page while the storage does not take it. */
+export function storeDraft(key: string, draft: Draft): void {
+  if (writeDraft(key, draft) || draftForgotten(key) || draftEmpty(draft)) return;
+  const raw = seen.get(key)?.raw ?? null;
+  hold(key, draft, raw);
+  seen.set(key, { raw, shown: form(draft) });
+}
+
+/** Whether the finished upload `id` is among the files. */
+export const hasFile = (files: readonly { id?: string }[], id: string | undefined) =>
+  !!id && files.some((file) => file.id === id);
+
+/**
+ * A message that did not go and what was typed since, as one draft: the message first. Without anything typed it stays
+ * the message it was. The same for the drafts of two windows.
+ */
 export const joinDrafts = (sent: Draft, typed: Draft | null): Draft =>
   typed
     ? {
         ...asNew(typed),
-        text: typed.text.trim() ? `${sent.text}\n\n${typed.text}` : sent.text,
+        text: [sent.text, typed.text].filter((text) => text.trim()).join('\n\n'),
         files: [...new Set([...sent.files, ...typed.files])],
-        attachments: [...sent.attachments, ...typed.attachments],
+        attachments: [...sent.attachments, ...typed.attachments.filter((a) => !hasFile(sent.attachments, a.id))],
         ...((sent.notStored || typed.notStored) && {
           notStored: [...(sent.notStored ?? []), ...(typed.notStored ?? [])],
         }),
       }
     : sent;
+
+/**
+ * Keeps what the composer of this window has, if it changed here since the draft was read or written: a window that
+ * only shows a draft writes nothing. What another window stored meanwhile goes first in the draft, and is returned
+ * for the box.
+ */
+export function keepDraft(key: string, draft: Draft): Draft | null {
+  if (draftForgotten(key) || isSent(draft, sending.get(key))) return null;
+  const was = seen.get(key);
+  const other = fromOther(key);
+  if (form(draft) === (was?.shown ?? 'null')) {
+    // The storage can have room by now. It takes what is there at this time: another window can have taken its part back.
+    const now = unstored.has(key) && !other && draftAt(key);
+    if (now) put(key, now, was?.shown);
+    return null;
+  }
+  if (draftEmpty(draft)) {
+    // It takes nothing away from the other window.
+    writeDraft(key, draft);
+    return null;
+  }
+  const both = other ? joinDrafts(other, draft) : draft;
+  if (!put(key, both)) {
+    hold(key, draft, was?.raw ?? null);
+    seen.set(key, { raw: rawOf(key), shown: form(both) });
+  }
+  return other;
+}
+
+/**
+ * Copy the open field before it closes. The saved draft can belong to another window.
+ * The files named with `@` belong to the first Project, so they stay as words.
+ */
+export function copyDraft(to: string, draft: Draft): 'stay' | 'copied' | 'failed' {
+  if (draftEmpty(draft) || holds(readDraft(to))) return 'stay';
+  return writeDraft(to, { ...asNew(draft), files: [] }) ? 'copied' : 'failed';
+}
 
 /**
  * `sent` is on its way to the service. The returned call says how that ended: the message went and leaves `left`, or
@@ -217,16 +342,22 @@ export function draftSent(key: string, sent: Draft) {
   note(key);
   return (gone: boolean, end: { left: Draft } | { why: string; refused?: boolean }) => {
     if (sending.get(key) === sent) sending.delete(key);
-    const typed = gone ? stored(key, sent.text) : null;
+    const own = unstored.get(key);
     if ('left' in end) {
-      if (!typed) writeDraft(key, end.left);
+      // What was typed since stays.
+      if (!gone || !draftAt(key, sent)) storeDraft(key, end.left);
+      else if (isSent(own?.draft ?? null, sent)) unstored.delete(key);
       return;
     }
     if (!gone) return note(key);
     const back = end.refused ? asNew(sent) : sent;
     const take = takers.get(key);
-    if (take) take(back, end.why);
-    else writeDraft(key, joinDrafts(back, typed));
+    if (take) return take(back, end.why);
+    if (draftForgotten(key)) return;
+    const raw = rawOf(key);
+    const typed = own && !isSent(own.draft, sent) ? own.draft : null;
+    hold(key, joinDrafts(back, typed), isSent(parseDraft(raw), sent) ? raw : own?.over);
+    put(key, draftAt(key)!);
   };
 }
 
@@ -256,11 +387,17 @@ export function staleDraftKeys(
 ): string[] {
   const live = new Set(liveIds);
   const projects = new Set(liveProjects);
-  return keys.filter((k) =>
-    k.startsWith(NEW_PREFIX)
-      ? !projects.has(k.slice(NEW_PREFIX.length))
-      : k.startsWith(DRAFT_PREFIX) && !live.has(k.slice(DRAFT_PREFIX.length)),
-  );
+  return keys.filter((k) => {
+    const ofProject = [NEW_PREFIX, START_PREFIX].find((prefix) => k.startsWith(prefix));
+    if (ofProject) return !projects.has(k.slice(ofProject.length));
+    return k.startsWith(DRAFT_PREFIX) && !live.has(k.slice(DRAFT_PREFIX.length));
+  });
+}
+
+/** Drops the drafts of what is gone, by `staleDraftKeys`. Throws where there is no storage, after those in this page. */
+export function sweepDrafts(liveIds: readonly string[], liveProjects: readonly string[]): void {
+  for (const key of staleDraftKeys([...unstored.keys()], liveIds, liveProjects)) unstored.delete(key);
+  for (const key of staleDraftKeys(Object.keys(localStorage), liveIds, liveProjects)) localStorage.removeItem(key);
 }
 
 /** A Task's own settings, as its next message takes them. */
