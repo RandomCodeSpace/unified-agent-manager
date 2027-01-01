@@ -333,7 +333,7 @@ export function Transcript({
     },
     place: () => {
       const place = list.current?.place();
-      return place && place !== 'end' ? itemAt(entries, place.id, false) : undefined;
+      return place && place !== 'end' ? itemAt(entries, place.id) : undefined;
     },
   }));
   // A press on a number that a reply cites opens the details of its turn: the list of the items is there.

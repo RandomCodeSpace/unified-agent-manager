@@ -5,7 +5,7 @@ import type { Interaction, Item, Subagent, TurnTiming } from '../src/api.ts';
 import { perfTask, seed, type MockTask } from '../src/mock/data.ts';
 import { conversationEntries, type ConversationEntry, type EntryFacts } from '../src/state/entries.ts';
 import type { Icons, TimedStep } from '../src/state/entryNews.ts';
-import { itemAt, messageBefore, placeOfEnd, placeOfItem, placeOfReply } from '../src/state/entryPlaces.ts';
+import { itemAt, placeOfEnd, placeOfItem, placeOfReply } from '../src/state/entryPlaces.ts';
 
 /** A moment after all of the turns here. */
 const NOW = Date.UTC(2026, 0, 5, 10, 30);
@@ -438,7 +438,13 @@ test('the line of a turn says how it ended', () => {
   assert.equal(short.tone, 'danger');
   const sentence = 'The provider did not answer for a long time, and the connection was closed.';
   const long = line({ ending: { word: 'Failed', sentence } });
-  assert.deepEqual(long.before, { kind: 'line', id: 'cause:c', text: `Failed: ${sentence}`, tone: 'danger', alert: true });
+  assert.deepEqual(long.before, {
+    kind: 'line',
+    id: 'cause:c',
+    text: `Failed: ${sentence}`,
+    tone: 'danger',
+    alert: true,
+  });
   assert.equal(long.said.state, undefined, 'the cause is said once');
 });
 
@@ -523,7 +529,7 @@ test('a message says what became of it', () => {
   assert.deepEqual(one({ text: '' }), { text: 'No text' });
   const file = { id: 'log', name: 'run.txt', mime: 'text/plain' };
   assert.deepEqual(one({ attachments: [file] }, { fileUrl: (id) => `/files/${id}` }).files, [
-    { id: 'log', name: 'run.txt', detail: undefined, href: '/files/log', opens: true, picture: undefined },
+    { id: 'log', name: 'run.txt', href: '/files/log', opens: true },
   ]);
   const picture = { id: 'f1', name: 'shot.png', mime: 'image/png', size: 2048 };
   assert.deepEqual(one({ attachments: [picture] }, { fileUrl: (id) => `/files/${id}` }).files, [
@@ -611,9 +617,9 @@ test('each item of a Thread has a place to go to: its entry, its step, or the li
   assert.equal(placeOfReply(all, 'p'), 'part:p');
   assert.equal(placeOfReply(all, 'start'), 'u');
   assert.equal(placeOfEnd(all, 'a2'), 'part:p');
-  assert.equal(messageBefore(all.entries, 'step:c2'), 'u');
-  assert.equal(messageBefore(all.entries, 'a3'), 'v');
-  assert.equal(itemAt(all.entries, 'v', false), 'v');
+  assert.equal(itemAt(all.entries, 'step:c2'), 'a1');
+  assert.equal(itemAt(all.entries, 'a3'), 'a3');
+  assert.equal(itemAt(all.entries, 'v'), 'v');
 });
 
 test('a step of the turn that runs has its place over the message field', () => {

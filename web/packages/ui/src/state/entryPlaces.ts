@@ -80,20 +80,10 @@ export function placeOfReply(all: Entries, key: string): string | undefined {
 /** The line, or in a list of several turns the step, of the turn that this reply ended. */
 export const placeOfEnd = (all: Entries, reply: string) => lineOf(all, ({ turn }) => turn.lastReply?.id === reply);
 
-/** The last message of the owner at or before the entry or the step with this name. */
-export function messageBefore(entries: readonly ConversationEntry[], id: string): string | undefined {
+/** The message or answer whose page the list needs to restore its saved position. */
+export function itemAt(entries: readonly ConversationEntry[], id: string): string | undefined {
   const at = entries.findIndex(
     (entry) => entry.id === id || [...within(stepsIn(entry))].some((step) => step.id === id),
   );
-  return entries.slice(0, at + 1).findLast((entry) => entry.kind === 'user')?.id;
-}
-
-/** The message at the start of the view: the one that has `id`, the first name in view, or the answer above it (`below`). */
-export function itemAt(entries: readonly ConversationEntry[], id: string, below: boolean): string | undefined {
-  const at = entries.findIndex(
-    (entry) => entry.id === id || [...within(stepsIn(entry))].some((step) => step.id === id),
-  );
-  // The parts of an answer have no name in the page.
-  if (below && entries[at - 1]?.kind === 'answer') return entries[at - 1].id;
   return entries.slice(0, at + 1).findLast(({ kind }) => kind === 'user' || kind === 'answer')?.id;
 }
