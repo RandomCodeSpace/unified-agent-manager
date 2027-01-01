@@ -157,13 +157,11 @@ async function loadShow() {
 export const viewed = () => (document.visibilityState === 'visible' ? viewing : null);
 
 /**
- * A `notify` event: shown once across tabs (and the push), unless a visible page shows that Task. `now`: what the page knows.
- * After a wait for the code it is shown only if it still holds.
+ * A `notify` event: shown once across tabs (and the push), unless a visible page shows that Task, and only if it is still
+ * true at that time. `now`: what the page knows.
  */
 export async function handleNotice(n: Notice, now?: () => Pick<State, 'sessions' | 'diskLow'>): Promise<void> {
   if (!loadNotifyMode()) return;
-  const at = Date.now();
   const show = await loadShow();
-  const late = Date.now() - at >= SHOW_RETRY_MS[0];
-  if (show && !(late && now && !show.holds(n, now()))) await show.showNotice(n);
+  await show?.showNotice(n, now);
 }

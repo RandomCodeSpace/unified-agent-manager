@@ -1,8 +1,9 @@
 // The frame of the page: Nodaic's `Workspace` with the threads at its start and the view, and the list of threads over it.
-import { Covered, SkipLink, Workspace } from '@nodaic/ui';
+import { SkipLink, Workspace } from '@nodaic/ui';
 import { useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
 import { BEHIND, behind, below, keepOut, leaveFocus } from '../../lib/behind';
 import { cn } from '../../lib/cn';
+import { Cover } from '../../lib/covered';
 import { keepOldSizes } from '../../lib/oldSizes';
 import type { useCatalog } from '../../lib/useMeta';
 import type { PageSidebar } from '../../lib/useSidebar';
@@ -79,7 +80,7 @@ export function PageFrame({
           {...(searches ? below(true) : behind(home))}
           onFocusCapture={searches ? (e) => keepOut(e, 'search-threads') : undefined}
         >
-          <Covered value={home}>
+          <Cover value={listShown} hidden={home}>
             <Workspace
               storageKey="uam"
               resize="line"
@@ -106,7 +107,7 @@ export function PageFrame({
             >
               {children}
             </Workspace>
-          </Covered>
+          </Cover>
         </div>
         <Resting rests={!listShown} what="Home" className="absolute inset-0">
           <Workspace

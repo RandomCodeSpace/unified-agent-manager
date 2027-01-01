@@ -128,8 +128,8 @@ describe('settling or archiving with unsaved git work', () => {
     expect(screen.queryByRole('alertdialog')).toBeNull();
   });
 
-  test('an older archive check cannot replace the action in the current confirmation; with nothing to ask it still archives', async () => {
-    const { result } = renderHook(useUnsavedGuard);
+  test('an older archive check does nothing once a newer one asks: only the action of that question runs', async () => {
+    const { result } = renderHook(() => useUnsavedGuard(() => {}));
     const [asks, clean, second] = [vi.fn(async () => {}), vi.fn(async () => {}), vi.fn(async () => {})];
     let release!: () => void;
     const held = new Promise<void>((resolve) => (release = resolve));
@@ -159,9 +159,9 @@ describe('settling or archiving with unsaved git work', () => {
     });
     expect(result.current.guard.open).toBe(true);
     await act(async () => release());
-    expect(clean).toHaveBeenCalledOnce();
     await act(async () => result.current.guard.onConfirm());
     expect(asks).not.toHaveBeenCalled();
+    expect(clean).not.toHaveBeenCalled();
     expect(second).toHaveBeenCalledOnce();
   });
 

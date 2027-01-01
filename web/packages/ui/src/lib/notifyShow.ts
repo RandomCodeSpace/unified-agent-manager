@@ -1,5 +1,5 @@
 // Shows a `notify` event of the service in the browser (lib/notify.ts).
-import { readOnly } from '../api';
+import { readOnly, type SessionSummary } from '../api';
 import type { State } from '../state';
 import { shipStuck } from './ship.ts';
 import { loadNotifyMode, openTask, parseNotificationTarget, viewed, type Notice } from './notify.ts';
@@ -43,27 +43,32 @@ export async function claim(key: string): Promise<boolean> {
   return take();
 }
 
-/** Whether a notice is still true, by the rules that the service makes it with (internal/web/notify.go noticeKind). */
-export function holds(n: Notice, { sessions, diskLow }: Pick<State, 'sessions' | 'diskLow'>): boolean {
-  if (n.kind === 'disk') return !!diskLow;
-  const s = sessions.find(({ id }) => id === n.session_id);
-  if (!s || readOnly(s)) return false;
-  switch (n.kind) {
-    case 'question':
-      return s.state === 'awaiting_answer';
-    case 'permission':
-      return s.state === 'awaiting_permission';
-    case 'failed':
-      return s.state === 'failed' && !s.retry;
-    case 'ship':
-      return shipStuck(s);
-    case 'finished':
-      return s.state === 'completed';
-  }
+/** What the page knows of the threads and the disk. */
+type Known = Pick<State, 'sessions' | 'diskLow'>;
+
+/** What a thread calls for now, by the rules of the service (internal/web/notify.go noticeKind). */
+function callOf(s: SessionSummary): Notice['kind'] | undefined {
+  if (readOnly(s)) return undefined;
+  if (s.state === 'awaiting_permission') return 'permission';
+  if (s.state === 'awaiting_answer') return 'question';
+  if (s.state === 'failed') return s.retry ? undefined : 'failed';
+  if (shipStuck(s)) return 'ship';
+  const rests = !s.subagents_running && !s.background_tasks_running && !s.queued;
+  return s.state === 'completed' && rests ? 'finished' : undefined;
 }
 
-/** A `notify` event: shown once across tabs (and the push), unless a visible page shows that Task. */
-export async function showNotice(n: Notice): Promise<void> {
+/** Whether a notice is still true. */
+function holds(n: Notice, { sessions, diskLow }: Known): boolean {
+  if (n.kind === 'disk') return !!diskLow;
+  const s = sessions.find(({ id }) => id === n.session_id);
+  return !!s && callOf(s) === n.kind;
+}
+
+/**
+ * A `notify` event: shown once across tabs (and the push), unless a visible page shows that Task. It can wait
+ * before that, so it is shown only if it is still true then, by what the page knows (`now`).
+ */
+export async function showNotice(n: Notice, now?: () => Known): Promise<void> {
   const mode = loadNotifyMode();
   if (!mode) return;
   const disk = n.kind === 'disk';
@@ -72,7 +77,7 @@ export async function showNotice(n: Notice): Promise<void> {
   const onScreen = () => document.visibilityState === 'visible' && (disk || viewed() === n.session_id);
   // A page that shows the Task claims the notice first, so other tabs skip it; one that opens it while waiting does too.
   if (!onScreen()) await new Promise((r) => setTimeout(r, mode === 'push' ? PUSH_GRACE_MS : 300));
-  if (!loadNotifyMode() || !(await claim(n.key)) || onScreen()) return;
+  if (!loadNotifyMode() || !(await claim(n.key)) || onScreen() || (now && !holds(n, now()))) return;
   const tag = target ? `uam-task-${n.session_id}` : `uam-${n.session_id}`;
   const options: NotificationOptions & { renotify?: boolean } = {
     tag,
