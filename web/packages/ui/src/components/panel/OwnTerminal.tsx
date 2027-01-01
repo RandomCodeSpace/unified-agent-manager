@@ -1,5 +1,5 @@
 import { CommandLog, CommandPrompt, PaneFoot, type CommandEntry, type CommandLogControl } from '@nodaic/ui';
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent } from 'react';
+import { memo, useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent } from 'react';
 import { useApi } from '../../ApiContext';
 import { formatDuration } from '../../lib/commandRunner';
 import { isRunning, type Run, type Terminal } from '../../lib/terminals';
@@ -39,6 +39,16 @@ export function commandText({ command, output, done }: Pick<Run, 'command' | 'ou
   const code = done?.code ? `This command ended with exit ${done.code}:\n\n` : '';
   return `${code}${fence}\n${body}\n${fence}`;
 }
+
+/** CommandLog takes plain text. A screen reader can also read standard error on its own. */
+const StandardError = memo(function StandardError({ run }: { run: Run }) {
+  if (!run.stderr?.length) return null;
+  return (
+    <div className="sr-only" role="note" aria-label={`Standard error from ${run.command}`}>
+      {run.stderr.map(({ start, end }) => run.output.slice(start, end)).join('')}
+    </div>
+  );
+});
 
 /** What the owner's terminal has now. */
 export const useTerminal = (terminal: Terminal) => useSyncExternalStore(terminal.subscribe, terminal.now);
@@ -121,6 +131,9 @@ export function OwnTerminal({
           ) : undefined
         }
       />
+      {runs.map((run) => (
+        <StandardError key={run.id} run={run} />
+      ))}
       <PaneFoot>
         <CommandPrompt
           ref={field}

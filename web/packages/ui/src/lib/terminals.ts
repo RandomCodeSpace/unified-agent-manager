@@ -11,7 +11,7 @@ import {
   type Project,
   type SessionSummary,
 } from '../api';
-import { capRuns, commandHistory, type Logged } from './commandRunner';
+import { appendOutput, capRuns, commandHistory, type Logged } from './commandRunner';
 import { whenForgotten } from './kept';
 
 /** One command in the log. It runs until `done` or `problem` is set. */
@@ -77,7 +77,7 @@ export class Terminal {
     this.request = control;
     this.set({ ...this.log, runs: capRuns([...this.log.runs, { id, command, output: '', startedAt: Date.now() }]) });
     const onEvent = (e: CommandRunEvent) => {
-      if (e.type === 'output') return this.change(id, (run) => ({ ...run, output: run.output + e.data }), true);
+      if (e.type === 'output') return this.change(id, (run) => appendOutput(run, e.stream, e.data), true);
       this.log = { ...this.log, cwd: e.cwd };
       if (e.type === 'done')
         this.change(id, (run) => ({
@@ -116,7 +116,9 @@ export class Terminal {
   clear() {
     this.set({
       ...this.log,
-      runs: this.log.runs.flatMap((run) => (isRunning(run) ? [{ ...run, output: '', cut: false }] : [])),
+      runs: this.log.runs.flatMap((run) =>
+        isRunning(run) ? [{ ...run, output: '', stderr: undefined, cut: false }] : [],
+      ),
     });
   }
 

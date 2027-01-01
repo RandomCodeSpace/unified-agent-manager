@@ -194,6 +194,17 @@ test('threads in one project share what is typed in their terminal', async () =>
   expect(field().value).toBe('second');
 });
 
+test('the terminal names the standard error of a successful command for a screen reader', async () => {
+  const { user } = await openTerminal();
+  const command = 'echo start; echo warning >&2; echo end';
+  await run(user, command, 'Exit 0');
+  expect(printed()).toBe('start\nwarning\nend');
+  const errors = terminal().getByRole('note', { name: `Standard error from ${command}` });
+  expect(errors.textContent?.trim()).toBe('warning');
+  await user.click(terminal().getByRole('button', { name: 'Clear' }));
+  expect(errors.isConnected).toBe(false);
+});
+
 test('a running command goes on behind another tab, without the panel, in Settings and in another thread', async () => {
   const cancel = vi.spyOn(api, 'cancelCommand');
   const { user } = await openTerminal();
