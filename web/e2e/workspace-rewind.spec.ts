@@ -216,35 +216,45 @@ test('Rewind is offered only while the Thread is idle: not while it works, waits
   await expect(threadState(page, 'Finished')).toBeVisible();
   const first = turnsWithActions(page).first();
   const rewind = page.getByRole('menuitem', { name: 'Rewind to before this prompt…' });
-  const offered = async (yes: boolean) => {
-    // Until the Thread is idle again, no turn menu on screen offers it (past turns may show none at all).
-    if (!yes) {
-      for (const menu of await turnsWithActions(page).all()) {
-        await openTurnMenu(menu);
-        await expect(page.getByRole('menu')).toBeVisible();
-        await expect(rewind).toHaveCount(0);
-        await page.keyboard.press('Escape');
-        await expect(page.getByRole('menu')).toBeHidden();
-      }
-      return;
+  /** No turn offers it. `menus`: how many turns have a menu then; the one that waits has nothing to offer. */
+  const withheld = async (menus: number) => {
+    let seen = 0;
+    for (const line of await turnsWithActions(page).all()) {
+      await line.hover();
+      const menu = line.getByRole('button', { name: /^(Actions for this turn|More actions)$/ });
+      // The buttons of a line come with the pointer.
+      const has = await menu.waitFor({ timeout: 2000 }).then(
+        () => true,
+        () => false,
+      );
+      if (!has) continue;
+      seen += 1;
+      await openTurnMenu(line);
+      await expect(page.getByRole('menu')).toBeVisible();
+      await expect(rewind).toHaveCount(0);
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('menu')).toBeHidden();
     }
+    expect(seen).toBe(menus);
+  };
+  const offered = async () => {
     await openTurnMenu(first);
     await expect(rewind).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(page.getByRole('menu')).toBeHidden();
   };
-  await offered(true);
+  await offered();
 
   await send(page, 'idle gate slow');
   await expect(liveLine(page)).toContainText('sleep 120');
   await expect(threadState(page, 'Working')).toBeVisible();
-  await offered(false);
+  await withheld(1);
   await page.getByRole('button', { name: 'Stop turn' }).click();
   await expect(threadState(page, 'Stopped')).toBeVisible();
 
   await send(page, 'idle gate ask');
   await expect(threadState(page, 'Needs answer')).toBeVisible();
-  await offered(false);
+  await withheld(2);
   await page.getByRole('textbox', { name: 'Your answer' }).fill('Yes');
   await page.getByRole('button', { name: 'Answer', exact: true }).click();
   await expect(conv.getByText('Answered.')).toBeVisible();
@@ -255,13 +265,13 @@ test('Rewind is offered only while the Thread is idle: not while it works, waits
   await expect(threadState(page, 'Finished')).toBeVisible();
   const commands = page.getByRole('region', { name: 'Commands' });
   await expect(commands.getByRole('button', { name: /^Sleeper .*background command, running/ })).toBeVisible();
-  await offered(false);
+  await withheld(4);
   // Stop is in the open row.
   await commands.getByRole('button', { name: /^Sleeper .*background command, running/ }).click();
   await commands.getByRole('button', { name: 'Stop background command: Sleeper' }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: 'Stop command' }).click();
   await expect(commands.getByRole('button', { name: /^Sleeper .*background command, stopped/ })).toBeVisible();
-  await offered(true);
+  await offered();
 });
 
 test('Edit and resend rewinds to before the prompt and sends the edited text once', async ({

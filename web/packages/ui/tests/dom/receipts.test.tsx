@@ -109,7 +109,7 @@ describe('receipts', () => {
     const rows = within(screen.getByRole('list', { name: 'Claims with no record in this turn' }))
       .getAllByRole('listitem')
       .map((li) => li.textContent!.trim());
-    expect(rows).toEqual(['npm test· not run this turn', 'inventory.py· not changed this turn']);
+    expect(rows).toEqual(['npm test · not run this turn', 'inventory.py · not changed this turn']);
   });
 
   test('why a stamp is red is a tip its focusable stamp shows on focus, not a native title; a subagent is named', async () => {

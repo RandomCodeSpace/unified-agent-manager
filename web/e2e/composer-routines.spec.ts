@@ -307,7 +307,7 @@ test('the list has a two-line row per routine: a press anywhere on the row opens
 
     await choose(page, first, 'Pause');
     await expect(first).toContainText('Paused');
-    await expect(first.getByRole('switch', { name: /^Resume/ })).not.toBeChecked();
+    await expect(first.getByRole('switch', { name: /^Schedule of / })).not.toBeChecked();
     // The chip took no room of the row's.
     expect(await height(first)).toBeLessThanOrEqual(70);
 

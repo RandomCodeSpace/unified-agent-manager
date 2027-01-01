@@ -4,7 +4,18 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { api, type BranchList, type SessionSummary, type Unavailable } from '../../src/api';
 import * as data from '../../src/mock/data';
-import { composer, openTask, projectRow, renderApp, sidebar, type User } from './render';
+import {
+  closeModels,
+  composer,
+  fill,
+  findNewThread,
+  openModels,
+  openTask,
+  projectRow,
+  renderApp,
+  sidebar,
+  type User,
+} from './render';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -433,4 +444,38 @@ describe('what the service says cannot work is not shown', () => {
     expect(screen.queryByRole('button', { name: /^Branch / })).toBeNull();
     expect(screen.getByTitle(FOLDER).textContent).toBe(FOLDER);
   });
+});
+
+test('a draft keeps its permissions and its place after a reload, and an empty one starts on the defaults', async () => {
+  const open = async () => {
+    const view = renderApp('#new=p1');
+    await findNewThread('unified-agent-manager');
+    return view;
+  };
+  const allowsAll = async ({ user }: Awaited<ReturnType<typeof open>>, choose = false) => {
+    const radio = (await openModels(user)).getByRole<HTMLInputElement>('radio', { name: 'Allow all' });
+    const was = radio.checked;
+    if (choose) await user.click(radio);
+    await closeModels(user);
+    return was;
+  };
+  const first = await open();
+  expect(await allowsAll(first, true)).toBe(false);
+  first.unmount();
+
+  // Nothing was written, so there is no draft that the choice belongs to.
+  const second = await open();
+  expect(await allowsAll(second, true)).toBe(false);
+  await fill(second.user, composer(), 'Remove the old pages');
+  const start = face();
+  await second.user.click(placeRow(await openPlaces(second.user), /As it is, on/));
+  await waitFor(() => expect(face()).not.toBe(start));
+  const chosen = face();
+  await waitFor(() => expect(localStorage.getItem('uam.draft.new.p1') ?? '').toContain('Remove the old pages'));
+  second.unmount();
+
+  const third = await open();
+  expect(composer().value).toBe('Remove the old pages');
+  expect(face()).toBe(chosen);
+  expect(await allowsAll(third)).toBe(true);
 });

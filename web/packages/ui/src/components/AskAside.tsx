@@ -153,11 +153,9 @@ export function Question({ text }: Readonly<{ text: string }>) {
 export function AsideChip({
   task,
   turn,
-  sep = true,
 }: Readonly<{
   task: string;
   turn: string;
-  /** The ` · ` before it, where it follows other words in a foot. */ sep?: boolean;
 }>) {
   const { kept, local } = useTaskAsides(task);
   const actions = useActions();
@@ -165,32 +163,23 @@ export function AsideChip({
   const n = kept.filter((a) => a.turn === turn).length + (waiting ? 1 : 0);
   if (!n) return null;
   return (
-    <>
-      {/* A phone's foot is already full: there the chip is its glyph and count, so Turn actions stay in view. */}
-      {sep && (
-        <span aria-hidden="true" className="max-sm:hidden">
-          {' '}
-          ·{' '}
-        </span>
+    <Button
+      variant="secondary"
+      size="xs"
+      data-aside-chip=""
+      className="flex max-sm:px-1"
+      onClick={() => actions?.open({ kind: 'asides', turn })}
+    >
+      {waiting ? (
+        <Hourglass aria-hidden="true" className="size-3 text-activity" />
+      ) : (
+        <MessageCircleQuestion aria-hidden="true" className="size-3" />
       )}
-      <Button
-        variant="secondary"
-        size="xs"
-        data-aside-chip=""
-        className="flex max-sm:px-1"
-        onClick={() => actions?.open({ kind: 'asides', turn })}
-      >
-        {waiting ? (
-          <Hourglass aria-hidden="true" className="size-3 text-activity" />
-        ) : (
-          <MessageCircleQuestion aria-hidden="true" className="size-3" />
-        )}
-        <span className="font-medium max-sm:hidden">btw</span> <span className="tabular-nums">{n}</span>
-        <span className="sr-only">
-          {` ${n === 1 ? 'aside' : 'asides'} in this turn${waiting ? ', one waiting for its answer' : ''}`}
-        </span>
-      </Button>
-    </>
+      <span className="font-medium max-sm:hidden">btw</span> <span className="tabular-nums">{n}</span>
+      <span className="sr-only">
+        {` ${n === 1 ? 'aside' : 'asides'} in this turn${waiting ? ', one waiting for its answer' : ''}`}
+      </span>
+    </Button>
   );
 }
 

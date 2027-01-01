@@ -633,7 +633,7 @@ function RoutineRow({
           </Button>
         )}
         <Switch
-          aria-label={`${pause} ${r.name}`}
+          aria-label={`Schedule of ${r.name}`}
           checked={r.enabled}
           disabled={!!busy || !!r.done_run}
           onCheckedChange={toggle}

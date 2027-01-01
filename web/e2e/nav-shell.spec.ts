@@ -91,9 +91,12 @@ test('Settings opens over the Thread; Esc and × bring it back with its scroll p
     await expect(sections).toBeHidden();
     await expect(page).toHaveURL(/#task=/);
     await expect(gear).toBeFocused();
-    await expect(fold).toHaveAttribute('aria-expanded', 'true');
     await expect(changes).toBeVisible();
     expect(Math.abs((await scroller.evaluate((el) => el.scrollTop)) - at)).toBeLessThanOrEqual(2);
+    // The line of the turn is below the long reply: only what is near the view is drawn.
+    await scroller.evaluate((el) => (el.scrollTop = el.scrollHeight));
+    await expect(fold).toHaveAttribute('aria-expanded', 'true');
+    await scroller.evaluate((el, top) => (el.scrollTop = top), at);
   }
 });
 

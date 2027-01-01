@@ -1510,3 +1510,12 @@ test('a picture inside a file link stays in the link', async () => {
   fireEvent.click(link);
   expect(opened).toHaveBeenCalledWith(expect.objectContaining({ path: 'src/app.go' }), link);
 });
+
+test('a picture that cannot show names its file by the path in the project, or by the complete path outside of it', async () => {
+  everyFile();
+  render(<Reply text={'![shot](file:///repo/shots/a.png)\n\n![far](file:///home/me/b.png)'} opened={vi.fn()} />);
+  fireEvent.error(await screen.findByRole('img', { name: 'shot' }));
+  expect(await screen.findByText('shots/a.png')).toBeTruthy();
+  expect(screen.getByText('/home/me/b.png')).toBeTruthy();
+  expect(document.body.textContent).not.toContain('file://');
+});
