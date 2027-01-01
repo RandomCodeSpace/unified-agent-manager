@@ -309,7 +309,7 @@ export function Transcript({
   if (changes && (!readersActive || changes.generation !== readerGeneration)) setChanges(null);
   const openPage = useActions()?.open;
   const openAttachment = useOpenAttachment(sessionId);
-  const { actions, onAction } = useEntryActions({
+  const { actions, onAction, copyNotice } = useEntryActions({
     source,
     elementOf,
     onBranch: agentId ? undefined : onBranch,
@@ -414,7 +414,14 @@ export function Transcript({
                   memory={memory}
                   start={start ? START : undefined}
                   end={end ? END : undefined}
-                  dock={dock && <div className="visible">{dock}</div>}
+                  dock={
+                    (dock || copyNotice) && (
+                      <div className="visible">
+                        {copyNotice}
+                        {dock}
+                      </div>
+                    )
+                  }
                   over={over}
                   width="full"
                   label={label}

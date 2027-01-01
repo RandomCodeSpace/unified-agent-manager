@@ -1,8 +1,8 @@
 // What the owner can do with an entry or a step of the conversation. It is asked for when somebody opens its menu.
 import type { InnerEntry } from '@nodaic/chat/next';
-import { toast, type ItemAction } from '@nodaic/ui';
+import type { ItemAction } from '@nodaic/ui';
 import { ArrowUpRight, Copy, ExternalLink, FileDiff, FileText, GitBranch, Pencil, RotateCcw } from 'lucide-react';
-import { useContext } from 'react';
+import { useContext, useEffect, useState } from 'react';
 import { describeError, type Item, type TurnTiming } from '../../api';
 import { copyText } from '../../lib/clipboard';
 import { nameTails, tailOf } from '../../lib/filePaths';
@@ -15,6 +15,7 @@ import type { BranchReply } from '../../lib/transcript/turns';
 import { SHOW_FILES, blockFiles, changesOf, type ConversationEntry } from '../../state/entries';
 import type { EntrySource } from '../../state/entryNews';
 import { WorkdirContext, useOpenFile } from '../common';
+import { NoticeLine } from '../app/PageNotices';
 import { useBodyRead } from '../Details';
 import { useActions } from '../Subagents';
 import { useTaskActions } from '../taskActions';
@@ -78,6 +79,15 @@ export function useEntryActions({
   const { select } = useTaskActions();
   const workdir = useContext(WorkdirContext) ?? '';
 
+  // Nodaic confirms copies from the page. UAM confirms a copy that first needed a read.
+  const [copy, setCopy] = useState<{ tone: 'neutral' | 'danger'; text: string }>();
+  useEffect(() => {
+    if (copy?.tone !== 'neutral') return;
+    const timer = window.setTimeout(() => setCopy(undefined), 1500);
+    return () => window.clearTimeout(timer);
+  }, [copy]);
+  const copyNotice = copy && <NoticeLine line={{ ...copy, onClose: () => setCopy(undefined) }} />;
+
   /** Copies what the page has not: it reads the item first. */
   const copyOf = async (item: Item, of: (whole: Item) => string | undefined) => {
     try {
@@ -85,9 +95,10 @@ export function useEntryActions({
       // The service answers with the shortened copy when it cannot read the record.
       if (text.endsWith(CUT)) throw new Error('The full message could not be read.');
       if (!(await copyText(text))) throw new Error('The browser did not permit the copy.');
-      toast({ title: 'Copied' });
+      setCopy({ tone: 'neutral', text: 'Copied' });
     } catch (fault) {
-      if (!(fault instanceof DOMException && fault.name === 'AbortError')) toast({ title: describeError(fault) });
+      if (!(fault instanceof DOMException && fault.name === 'AbortError'))
+        setCopy({ tone: 'danger', text: describeError(fault) });
     }
   };
   /** An action that copies: at once what the page has, else what it reads. */
@@ -256,5 +267,5 @@ export function useEntryActions({
         openOf(of, action);
     }
   };
-  return { actions, onAction };
+  return { actions, onAction, copyNotice };
 }

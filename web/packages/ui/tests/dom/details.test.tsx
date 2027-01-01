@@ -4,7 +4,7 @@ import type { ApiClient, Item, SessionDetail } from '../../src/api';
 import { ApiContext } from '../../src/ApiContext';
 import { DetailsProvider, useItemBody } from '../../src/components/Details';
 import * as mockData from '../../src/mock/data';
-import { openDetails, openerOf, stepCalled, stepsIn } from './details';
+import { actionsOf, openDetails, openerOf, stepCalled, stepsIn } from './details';
 import { renderApp, sidebar } from './render';
 import { OneTurn } from './talk';
 
@@ -346,5 +346,22 @@ test('a folded message can also load the rest of its text from the service', asy
   expect(itemBody).not.toHaveBeenCalled();
   fireEvent.click(all());
   await waitFor(() => expect(view.container.textContent).toContain('Last words.'));
+  expect(itemBody).toHaveBeenCalledTimes(1);
+});
+
+test('a failed read for Copy reports the error to the reader', async () => {
+  const message: Item = { id: 'short', time: row.time, kind: 'user', clipped: true, text: 'First words.' };
+  const itemBody = vi.fn().mockRejectedValue(new Error('The record is gone.'));
+  const api = { ...fakeApi, itemBody } as unknown as ApiClient;
+  const view = render(
+    <ApiContext value={api}>
+      <DetailsProvider session={session} active generation={0} versions={{}} onAuthLost={() => {}}>
+        <OneTurn sessionId={session.id} items={[message]} />
+      </DetailsProvider>
+    </ApiContext>,
+  );
+  const menu = await actionsOf(view.container.querySelector('[data-id="short"]')!);
+  fireEvent.click(menu.getByRole('menuitem', { name: 'Copy message' }));
+  await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('The record is gone.'));
   expect(itemBody).toHaveBeenCalledTimes(1);
 });

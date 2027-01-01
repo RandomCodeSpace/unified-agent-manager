@@ -195,9 +195,12 @@ test('rich blocks render from exact Markdown shapes, and a list that breaks its 
   expect(new Set(rowWidths).size).toBe(1);
 
   // A reply keeps the author's checkmarks. Only the native Todo tracks progress.
-  const boxes = reply.getByRole('checkbox');
+  const boxes = reply.getByRole('img', { name: /^(?:Done|Not done)$/ });
   await expect(boxes).toHaveCount(3);
-  for (const [i, done] of [true, true, false].entries()) await expect(boxes.nth(i)).toBeChecked({ checked: done });
+  for (const [i, done] of [true, true, false].entries()) {
+    await expect(boxes.nth(i)).toHaveAccessibleName(done ? 'Done' : 'Not done');
+    await expect(boxes.nth(i)).toHaveAttribute('data-state', done ? 'done' : 'open');
+  }
   await expect(reply.getByRole('progressbar')).toHaveCount(0);
   // Status marks: in the order written; three rows read at a glance, so no count line.
   await expect(reply.locator('[data-nd-form="marks"] > li')).toHaveText([
@@ -435,7 +438,7 @@ test('a reply too long to keep whole shows its start and Show full message, whic
   // Copy reads the whole text first.
   await conv.locator('.nd-talk-turn').last().hover();
   await conv.getByRole('button', { name: 'Copy message' }).last().click();
-  await expect(page.getByRole('region', { name: 'Notifications' }).getByText('Copied', { exact: true })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: /^Copied$/ })).toBeVisible();
   const copied = await clipboard(page);
   expect(copied.length).toBe(reply.length);
   expect(copied.endsWith('The very end.')).toBe(true);
@@ -528,19 +531,19 @@ test('a phone table gives paths the width, and the conversation marks only keybo
   await page.keyboard.press('Shift+Tab');
   await expect(conv).toBeFocused();
   // The theme's strong line in light and dark.
-  const tone = (name: string) =>
-    conv.evaluate((el, name) => {
+  const strongLine = () =>
+    conv.evaluate((el) => {
       const probe = el.appendChild(document.createElement('i'));
-      probe.style.color = `var(--nd-${name})`;
-      const color = getComputedStyle(probe).color;
+      probe.style.outlineColor = 'var(--nd-line-strong)';
+      const color = getComputedStyle(probe).outlineColor;
       probe.remove();
       return color;
-    }, name);
-  const light = await tone('line-strong');
+    });
+  const light = await strongLine();
   expect(await outline()).toEqual({ style: 'solid', width: '1px', offset: '-1px', color: light });
   await page.emulateMedia({ colorScheme: 'dark' });
-  await expect.poll(() => tone('line-strong')).not.toBe(light);
-  await expect.poll(async () => (await outline()).color).toBe(await tone('line-strong'));
+  await expect.poll(() => strongLine()).not.toBe(light);
+  await expect.poll(async () => (await outline()).color).toBe(await strongLine());
   await page.emulateMedia({ colorScheme: 'light' });
 
   // On a phone the figure columns take little of the width, so each path keeps one line.
