@@ -58,10 +58,10 @@ test('the parts of the context are read as the page opens and at each new report
   const read = vi.spyOn(api, 'contextBreakdown').mockResolvedValue({ attribution });
   const view = draw({ ...session, context: { used: 50, limit: 200, prompt: 60, cached: 20 } });
   await waitFor(() => expect(shownText(context())).toContain('75 of 200 tokens'));
-  // The five parts, what grows first, in the bar and below it.
-  expect(facts()).toEqual(['Messages50', 'System tools10', 'MCP tools5', 'System prompt5', 'Custom instructions5']);
+  // The five parts, what grows last, in the bar and below it.
+  expect(facts()).toEqual(['System prompt5', 'Custom instructions5', 'System tools10', 'MCP tools5', 'Messages50']);
   expect(within(context()).getByRole('img').getAttribute('aria-label')).toContain(
-    'Messages 50, System tools 10, MCP tools 5, System prompt 5, Custom instructions 5, Free 125',
+    'System prompt 5, Custom instructions 5, System tools 10, MCP tools 5, Messages 50, Free 125',
   );
   expect(shownText(context())).toContain('Compacts at 128. Latest prompt 60, 20 of it from the cache.');
   expect(read).toHaveBeenCalledTimes(1);

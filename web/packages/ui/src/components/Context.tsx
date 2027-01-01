@@ -1,6 +1,6 @@
 // What fills the context of the open conversation, on the page "Context and usage": the bar with its parts, where it
 // compacts, Compact now, and the details, which are read as their fold opens.
-import { MeterColor, ShareMeter } from '@nodaic/ui';
+import { Group, MeterColor, ShareMeter } from '@nodaic/ui';
 import { useEffect, useEffectEvent, useState, type ReactNode } from 'react';
 import { useApi } from '../ApiContext';
 import {
@@ -18,7 +18,6 @@ import { plural } from '../lib/plural';
 import { Num, useApp, useSettings } from './common';
 import { Button } from './ui/button';
 import { Tip } from './ui/tooltip';
-import { PageSection } from './workColumn/ColumnPage';
 import { Facts, ItemFold, Quiet } from './workColumn/facts';
 
 const tokens = (n: number) => (
@@ -310,18 +309,23 @@ export function ContextPart({
   }
   const { prompt, cached } = session.context ?? {};
   return (
-    <PageSection
-      label="Context"
-      end={
-        limit > 0 ? (
-          <>
-            <Num value={used} /> of {tokens(limit)}
-          </>
-        ) : shown ? (
-          <>{tokens(used)}, limit not reported</>
-        ) : (
-          'Not reported yet'
-        )
+    <Group
+      size="pane"
+      level={3}
+      role="region"
+      title="Context"
+      aside={
+        <bdi>
+          {limit > 0 ? (
+            <>
+              <Num value={used} /> of {tokens(limit)}
+            </>
+          ) : shown ? (
+            <>{tokens(used)}, limit not reported</>
+          ) : (
+            'Not reported yet'
+          )}
+        </bdi>
       }
     >
       {limit > 0 && (
@@ -376,7 +380,7 @@ export function ContextPart({
           </ItemFold>
         </>
       )}
-    </PageSection>
+    </Group>
   );
 }
 

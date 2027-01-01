@@ -1,6 +1,6 @@
 // Small parts of the pages of the work column that show numbers: names with their values, a quiet line, and a fold.
 
-import { Text } from '@nodaic/ui';
+import { DescriptionList, Text } from '@nodaic/ui';
 import { useState, type ReactNode } from 'react';
 import { Fold } from './parts';
 
@@ -18,21 +18,20 @@ export interface Fact {
 /** Names at the left, their values below each other at the right. */
 export function Facts({ rows }: Readonly<{ rows: readonly Fact[] }>) {
   return (
-    <dl className="flex flex-col gap-1 text-ui">
-      {rows.map(({ label, mark, value, more, none }) => (
-        <div key={label} className="flex items-baseline gap-2">
-          <dt className="flex min-w-0 flex-1 items-center gap-2">
+    <DescriptionList
+      orientation="between"
+      items={rows.map(({ label, mark, value, more, none }) => ({
+        key: label,
+        label: (
+          <>
             {mark}
-            <span>{label}</span>
-          </dt>
-          {/* A long value goes to a second line; a name is never broken in a word. */}
-          <dd className="flex max-w-[65%] shrink-0 items-baseline justify-end gap-2 text-right tabular-nums">
-            {more && <span className="text-caption text-muted">{more}</span>}
-            <span className={none ? 'text-muted' : 'font-medium text-ink'}>{value}</span>
-          </dd>
-        </div>
-      ))}
-    </dl>
+            {label}
+          </>
+        ),
+        detail: more,
+        value: none ? <Text tone="neutral">{value}</Text> : value,
+      }))}
+    />
   );
 }
 

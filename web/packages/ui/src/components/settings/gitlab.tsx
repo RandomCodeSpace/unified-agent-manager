@@ -382,7 +382,7 @@ function Facts({ status: s, busy }: Readonly<{ status: GitLabStatus; busy: boole
   }
   return (
     <div aria-busy={busy} className="flex flex-col gap-2 py-2">
-      {items.length > 0 && <DescriptionList compact items={items} />}
+      {items.length > 0 && <DescriptionList orientation="between" items={items} />}
       <Note role="status">
         {s.authenticated && !s.token && 'GitLab did not return token details. '}
         {busy ? 'Checking again. ' : ''}Checked <time dateTime={s.checked_at}>{dateTime(s.checked_at)}</time>

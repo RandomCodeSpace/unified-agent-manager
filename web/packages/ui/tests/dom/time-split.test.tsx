@@ -49,17 +49,17 @@ const split: TimeSplit = {
 };
 
 /** A summary row's whole text: its label, figure and sub line. */
-const tile = (label: string) => screen.getByText(label, { selector: 'dt *' }).closest('dt')!.parentElement!.textContent;
+const tile = (label: string) => screen.getByText(label, { selector: 'dt' }).parentElement!.textContent;
 
 test('the time of the thread: the model, the tools and the waiting, in a bar and as rows, and each tool in a fold', async () => {
   const read = vi.spyOn(api, 'taskTimeSplit').mockResolvedValue(split);
   vi.spyOn(api, 'taskUsageMetrics').mockResolvedValue(metrics);
   drawPage('usage', session);
   const part = await screen.findByRole('region', { name: 'This thread' });
-  await waitFor(() => expect(tile('Model')).toBe('Model47 calls4m 12s'));
+  await waitFor(() => expect(tile('Model')).toBe('Model47 calls 4m 12s'));
   expect(read).toHaveBeenCalledWith('task-1', expect.any(AbortSignal));
-  expect(tile('Tools')).toBe('Tools112 runs6m 51s');
-  expect(tile('Waited for you')).toBe('Waited for you3 requests2m 58s');
+  expect(tile('Tools')).toBe('Tools112 runs 6m 51s');
+  expect(tile('Waited for you')).toBe('Waited for you3 requests 2m 58s');
   expect(
     within(part)
       .getByRole('img', { name: /Time in this thread/ })
@@ -89,8 +89,8 @@ test('a journal without model call records still shows the time of the tools and
   vi.spyOn(api, 'taskUsageMetrics').mockResolvedValue(metrics);
   drawPage('usage', session);
   const part = await screen.findByRole('region', { name: 'This thread' });
-  await waitFor(() => expect(tile('Model')).toBe('Model0 callsNot recorded'));
-  expect(tile('Tools')).toBe('Tools112 runs6m 51s');
+  await waitFor(() => expect(tile('Model')).toBe('Model0 calls Not recorded'));
+  expect(tile('Tools')).toBe('Tools112 runs 6m 51s');
   expect(within(part).queryByRole('img')).toBeNull();
   expect(part.textContent).not.toContain('Waited for you');
   expect(screen.queryByRole('button', { name: /^Time by tool/ })).toBeNull();

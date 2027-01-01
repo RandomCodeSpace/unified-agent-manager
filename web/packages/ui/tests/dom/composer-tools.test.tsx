@@ -44,7 +44,7 @@ const draw = (over: Partial<SessionDetail> = {}, app = pageApp) => drawPage('set
 const parts = () =>
   screen
     .getAllByRole('region')
-    .map((r) => r.getAttribute('aria-label'))
+    .map((r) => r.querySelector('h3')?.textContent)
     .slice(1);
 
 test('a press on an agent changes it at once; one that the service refuses says why', async () => {

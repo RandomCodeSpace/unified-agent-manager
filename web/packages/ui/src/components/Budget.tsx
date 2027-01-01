@@ -1,5 +1,5 @@
 // The budget of a Thread: in the menu of a new one, and on the page "Context and usage" of one that runs.
-import { Meter } from '@nodaic/ui';
+import { Group, Meter } from '@nodaic/ui';
 import { useId, useRef, useState, type FormEvent } from 'react';
 import { flushSync } from 'react-dom';
 import { useApi } from '../ApiContext';
@@ -10,7 +10,6 @@ import { Button } from './ui/button';
 import { Input } from './ui/input';
 import { PanelSection } from './ui/panel';
 import { HelpTip } from './ui/tooltip';
-import { PageSection } from './workColumn/ColumnPage';
 
 /** The budget's own figures as typed: a limit of 12.4 is not "12". */
 const budgetNumber = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
@@ -255,10 +254,13 @@ export function BudgetPart({ session }: Readonly<{ session: SessionDetail }>) {
     (on ? form.current?.querySelector('input') : button.current)?.focus();
   };
   return (
-    <PageSection
-      label="Budget"
-      end={set ? undefined : 'No limit'}
-      action={
+    <Group
+      size="pane"
+      level={3}
+      role="region"
+      title="Budget"
+      detail={set ? undefined : 'No limit'}
+      aside={
         !editing && (
           <Button ref={button} size="sm" variant="secondary" onClick={() => edit(true)}>
             {set ? 'Change' : 'Set a budget'}
@@ -272,6 +274,6 @@ export function BudgetPart({ session }: Readonly<{ session: SessionDetail }>) {
           <BudgetForm session={session} onDone={() => edit(false)} onCancel={() => edit(false)} />
         </div>
       )}
-    </PageSection>
+    </Group>
   );
 }
