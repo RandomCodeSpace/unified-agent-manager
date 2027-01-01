@@ -25,11 +25,16 @@ test('an item that no entry can be made of is one line; the rest of the conversa
   // The check of what the last reply claims comes a moment after the conversation.
   await log().findByRole('button', { name: 'Steps' });
   const kept = talked();
-  const send = (id: string, kind: string, text?: string) =>
-    act(() => mock.broadcast('item', { session_id: 't3', item: { id, kind, time: new Date().toISOString(), text } }));
-  // A notice of UAM with a time that is no time, as a damaged record has.
-  const broken = (text: unknown) => send('broken', 'user', text as string);
-  broken({ not: 'words' });
+  // The first frame appends the item. The next one replaces its damaged text.
+  const broken = (text: unknown, append = false) =>
+    act(() =>
+      mock.broadcast('item', {
+        session_id: 't3',
+        append,
+        item: { id: 'broken', kind: 'user', time: new Date().toISOString(), text },
+      }),
+    );
+  broken({ not: 'words' }, true);
   expect(await log().findByText('This message cannot be shown.')).toBeTruthy();
   expect(talked().slice(0, kept.length)).toEqual(kept);
   expect(screen.queryByText(withUam('UAM could not show this page'))).toBeNull();

@@ -144,6 +144,7 @@ function maker(common: Common) {
     const { id } = item;
     if (bareContinuation(item)) return void line(id, { text: 'Autopilot continued.' });
     const text = shown(item);
+    if (typeof text !== 'string') throw new TypeError('Expected the text of a message');
     const rest = wholeOf(item);
     source(id, { kind: 'message', item, asideTurn });
     if (!item.clipped && (rerunShown(text) !== null || parseCardPress(text))) return void app(item, 'message', 90);
