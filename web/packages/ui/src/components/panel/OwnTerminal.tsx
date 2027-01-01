@@ -30,7 +30,9 @@ const MOST = 8000;
 /** A command and what it printed, as text for a message. */
 export function commandText({ command, output, done }: Pick<Run, 'command' | 'output' | 'done'>): string {
   const cut = output.length > MOST;
-  const end = cut ? output.slice(output.indexOf('\n', output.length - MOST) + 1) : output;
+  const tail = output.slice(-MOST);
+  const line = cut && output.at(-MOST - 1) !== '\n' ? tail.indexOf('\n') + 1 : 0;
+  const end = line && tail.slice(line).trim() ? tail.slice(line) : tail;
   const body = `$ ${command}\n${cut ? '(only the end of the output)\n' : ''}${end.trimEnd()}`;
   // Longer than any fence in the output.
   const fence = '`'.repeat(Math.max(3, ...[...body.matchAll(/`+/g)].map(([run]) => run.length + 1)));

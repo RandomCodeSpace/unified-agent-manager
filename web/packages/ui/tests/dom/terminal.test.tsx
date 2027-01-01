@@ -306,6 +306,11 @@ test('a sign-out ends the command, and the next sign-in finds an empty terminal'
   expect(log()).toEqual([]);
 });
 
+test.each(['', '\n'])('Add to message keeps the tail of one long line ending in %j', (end) => {
+  const text = commandText({ command: 'read', output: 'x'.repeat(9000) + 'last' + end });
+  expect(text.split('\n')[3]).toBe('x'.repeat(7996 - end.length) + 'last');
+});
+
 test('the text for a message has a longer fence than the output, and only the end of a long one', () => {
   expect(
     commandText({ command: 'cat a.md', output: '```js\n1\n```\n', done: { code: 0, canceled: false, ms: 1 } }),
