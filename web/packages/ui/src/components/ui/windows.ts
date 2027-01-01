@@ -2,4 +2,6 @@
 // first press asks for it at once (ui/late.tsx).
 export { Dialog, Popover } from '@nodaic/ui';
 export { ProjectList } from '../ProjectPicker';
+export { LogoMenu, LogoRestart } from '../sidebar/logoMenu';
+export { RailList } from '../sidebar/RailList';
 export { threadTip } from '../sidebar/tip';

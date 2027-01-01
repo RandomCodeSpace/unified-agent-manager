@@ -8,7 +8,7 @@ import type {
   SessionSummary,
   WaitingToStart,
 } from '../api';
-import { failureWords } from './failure.ts';
+import { failureCause } from './failure.ts';
 import { stripInlineMarkdown } from './words.ts';
 import { SHIP_STUCK, shipStuck } from './ship.ts';
 import { stopWords } from './stop.ts';
@@ -333,14 +333,14 @@ export function taskStatus(
         return { label: 'Stopped', text: `${STOPPED_BY_YOU}: you denied ${s.denied}`, tone: 'muted' };
       return finishedStatus(s, unread);
     case 'retrying': {
-      const cause = failureWords(s, undefined, custom)?.cause;
+      const cause = failureCause(s, undefined, custom);
       return { label: 'Retrying', text: cause ? `Retrying · ${cause}` : 'Retrying', tone: 'warning' };
     }
     // It names the cause when the provider gave one (lib/failure), in a custom provider's words on its models.
     case 'failed':
       return {
         label: 'Error',
-        text: failureWords(s, undefined, custom)?.cause ?? 'Stopped with an error',
+        text: failureCause(s, undefined, custom) ?? 'Stopped with an error',
         tone: 'error',
       };
     case 'interrupted':

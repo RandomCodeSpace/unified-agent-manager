@@ -1,4 +1,3 @@
-import { streamSse } from '../lib/commandRunner.ts';
 import type { PreviewMetadata, TextPreview } from '../lib/preview.ts';
 import { foregroundRead } from '../lib/reads.ts';
 import type { BodyReference } from './types-events.ts';
@@ -34,7 +33,7 @@ export function subscribeAuthLoss(listener: () => void): () => void {
     authLossListeners.delete(listener);
   };
 }
-function notifyUnauthorized() {
+export function notifyUnauthorized() {
   authLossListeners.forEach((listener) => listener());
   unauthorized();
 }
@@ -123,7 +122,8 @@ export function detailEventsQuery(
   return query.join('&');
 }
 
-async function errorBody(res: Response): Promise<{ message: string; body: Record<string, unknown> }> {
+/** What a refusal says. */
+export async function errorBody(res: Response): Promise<{ message: string; body: Record<string, unknown> }> {
   try {
     const j = (await res.json()) as Record<string, unknown>;
     if (j && typeof j === 'object') {
@@ -244,6 +244,8 @@ export function createTransport() {
     onEvent: (event: CommandRunEvent) => void,
     signal?: AbortSignal,
   ): Promise<void> {
+    // The page has it with the code of a Thread (components/behindHome.ts).
+    const { streamSse } = await import('../lib/commandRunner.ts');
     const res = await send(
       'POST',
       `/api/projects/${enc(projectId)}/terminal/run`,
@@ -279,7 +281,7 @@ export function createTransport() {
   }
 
   /** `source` reads an HTML page's text too. */
-  async function filePreview(
+  function filePreview(
     path: string,
     cancelled: AbortSignal,
     knownMetadata?: PreviewMetadata,
@@ -287,47 +289,9 @@ export function createTransport() {
   ): Promise<PreviewMetadata & Partial<TextPreview>> {
     return foregroundRead(
       () =>
-        bounded(cancelled, async (signal) => {
-          // With the first file: the page starts without it.
-          const { PREVIEW_BYTES, previewMetadata, readTextPreview } = await import('../lib/preview.ts');
-          const request = async (method: 'HEAD' | 'GET'): Promise<Response> => {
-            let response: Response;
-            try {
-              response = await fetch(path, {
-                method,
-                credentials: 'same-origin',
-                signal,
-                headers: method === 'GET' ? { Range: `bytes=0-${PREVIEW_BYTES - 1}` } : undefined,
-              });
-            } catch (error) {
-              if (signal.aborted) throw error;
-              throw new ApiError(0, 'Could not reach the server');
-            }
-            signal.throwIfAborted();
-            if (response.status === 401) notifyUnauthorized();
-            // A failed HEAD has no body to explain it: ask again with GET for the server's message
-            // and code. A file that turned readable in between is opened afresh.
-            if (!response.ok && method === 'HEAD' && response.status !== 401) {
-              await (await request('GET')).body?.cancel();
-              throw new ApiError(409, 'The file changed while opening. Close and open the preview again.');
-            }
-            if (!response.ok && !(method === 'GET' && response.status === 416)) {
-              const parsed = await errorBody(response);
-              throw response.status === 404
-                ? new ApiError(404, 'This file is no longer available.', parsed.body)
-                : new ApiError(response.status, parsed.message, parsed.body);
-            }
-            return response;
-          };
-          const metadata = knownMetadata ?? previewMetadata((await request('HEAD')).headers);
-          if (metadata.kind !== 'text' && !(source && metadata.kind === 'html')) return metadata;
-          const response = await request('GET');
-          if (response.status !== 416 && previewMetadata(response.headers).kind !== metadata.kind) {
-            await response.body?.cancel();
-            throw new Error('The file type changed. Close and open the preview again.');
-          }
-          return { ...metadata, ...(await readTextPreview(response, signal)) };
-        }),
+        bounded(cancelled, async (signal) =>
+          (await import('./filePreview.ts')).readFilePreview(path, signal, knownMetadata, source),
+        ),
       cancelled,
     );
   }

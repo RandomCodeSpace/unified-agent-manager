@@ -1,7 +1,7 @@
 // The code that comes after the page: that of a thread and of the dialogs. A dialog pressed before it is here opens when
 // it comes; Esc or a move to another view drops it, and a load that fails is told or tried again.
 import { useCallback, useMemo, useState } from 'react';
-import type { useThreadDialogs } from '../components/app/ThreadDialogs';
+import type { useThreadDialogs } from '../components/app/useThreadDialogs';
 import { usePage } from './page';
 import { hashNewTask } from './useHashRoute';
 import { codeHere, useDropWaiting, useThreadViews } from './useThreadViews';

@@ -5,7 +5,8 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { SessionSummary } from '../../src/api';
 import { NoticeLine } from '../../src/components/app/PageNotices';
 import { CATCH_UP_MS, NotifyOffer, type Offer } from '../../src/components/NotifyOffer';
-import { NOTIFY_KEY, NOTIFY_OFFERED_KEY } from '../../src/lib/notify';
+import { NOTIFY_KEY } from '../../src/lib/notify';
+import { NOTIFY_OFFERED_KEY } from '../../src/lib/notifyPush';
 
 const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1';
 const LINE = 'Get a notification when a thread needs you or finishes?';

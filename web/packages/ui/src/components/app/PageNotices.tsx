@@ -9,16 +9,13 @@ import { usePage } from '../../lib/page';
 import { PaneContext, usePane } from '../../lib/shownPane';
 import type { PutAway } from '../../lib/undo';
 import { LINK_GONE, type useNoticeLine } from '../../lib/useNoticeLine';
-import { useDiskLine, useRemoteNotice, useUnreadableLine } from '../../lib/usePageLines';
-import type { Offer } from '../NotifyOffer';
-import type { SettingsPage } from '../SettingsNav';
 import { ConnectionWords } from '../sidebar/connection';
 import { Button } from '../ui/button';
 
 /** Only a thread that is put away from its own menu needs it. */
 const UndoLine = lazyAgain(() => import('./UndoLine').then((m) => ({ default: m.UndoLine })));
 
-interface Line {
+export interface Line {
   id: string;
   tone: 'danger' | 'warning' | 'info' | 'neutral';
   /** Strong, with the icon of the tone. */
@@ -74,6 +71,14 @@ interface Notices {
   undo: Undo;
 }
 
+/** The lines of RareLines.tsx, whose code comes after the page. */
+export interface Rare {
+  facts: readonly Line[];
+  /** To turn notifications on. */
+  offer: Line | null;
+}
+export const NO_LINES: Rare = { facts: [], offer: null };
+
 const NONE: Notices = { lines: [], undo: { last: null, undo: () => {}, end: () => {} } };
 const NoticesContext = createContext(NONE);
 
@@ -98,29 +103,23 @@ export function PageNoticesProvider({
   providers: { unavailable, slowToStart },
   noticeLine: { notice, setNotice, said, setSaid },
   updated,
-  offer,
+  rare,
   undo,
   onAccount,
-  onSettingsPage,
   children,
 }: Readonly<{
   providers: ReturnType<typeof useProviderBars>;
   noticeLine: ReturnType<typeof useNoticeLine>;
   /** A newer version of UAM waits for a Reload. */
   updated: boolean;
-  /** To turn notifications on. */
-  offer: Offer | null;
+  rare: Rare;
   undo: Undo;
   /** Opens Settings on a provider's account; none while Settings is open. */
   onAccount: ((provider: string) => void) | undefined;
-  onSettingsPage: (page: SettingsPage, setting?: string) => void;
   children: ReactNode;
 }>) {
   const { connection } = useContext(PaneContext);
   const saveError = usePage((s) => s.saveError);
-  const disk = useDiskLine();
-  const unreadable = useUnreadableLine();
-  const remote = useRemoteNotice();
   const gone = usePane((pane) => pane.kind === 'gone');
   const lines = useMemo(() => {
     const all: (Line | false | null | undefined)[] = [
@@ -149,41 +148,7 @@ export function PageNoticesProvider({
         ),
       })),
       ...slowToStart.map((p): Line => ({ id: `starts ${p.name}`, tone: 'warning', text: p.reason })),
-      disk && {
-        id: 'disk',
-        tone: disk.full ? 'danger' : 'warning',
-        title: disk.title,
-        text: disk.text,
-        short: disk.short,
-        said: disk.said,
-        onClose: disk.close,
-        action: disk.settings ? (
-          <Button size="sm" variant="secondary" onClick={() => onSettingsPage('health')}>
-            Open Health
-          </Button>
-        ) : (
-          <Button size="sm" variant="secondary" onClick={() => onSettingsPage('worktrees')}>
-            Remove old worktrees
-          </Button>
-        ),
-      },
-      unreadable && {
-        id: 'unreadable',
-        tone: 'warning',
-        text: `This UAM version cannot use ${unreadable.entries}. They stay saved unchanged. Update UAM to use them again.`,
-        onClose: unreadable.close,
-      },
-      remote && {
-        id: 'remote',
-        tone: 'info',
-        text: 'When UAM deletes a merged branch that it made, it now deletes it on origin too. New threads now start in a worktree from origin.',
-        onClose: remote.close,
-        action: (
-          <Button size="sm" variant="secondary" onClick={() => onSettingsPage('worktrees', 'delete-remote-branches')}>
-            Open the settings
-          </Button>
-        ),
-      },
+      ...rare.facts,
       updated && {
         id: 'updated',
         tone: 'info',
@@ -194,23 +159,7 @@ export function PageNoticesProvider({
           </Button>
         ),
       },
-      offer && {
-        id: 'offer',
-        tone: 'neutral',
-        text: offer.text,
-        action: (
-          <>
-            <Button size="sm" onClick={offer.later}>
-              Not now
-            </Button>
-            {offer.turnOn && (
-              <Button size="sm" variant="secondary" onClick={offer.turnOn}>
-                Turn on
-              </Button>
-            )}
-          </>
-        ),
-      },
+      rare.offer,
       (!!said || gone) && {
         id: 'said',
         tone: 'neutral',
@@ -227,15 +176,11 @@ export function PageNoticesProvider({
     unavailable,
     slowToStart,
     onAccount,
-    disk,
-    unreadable,
-    remote,
+    rare,
     updated,
-    offer,
     said,
     setSaid,
     gone,
-    onSettingsPage,
   ]);
   const value = useMemo(() => ({ lines, undo }), [lines, undo]);
   return <NoticesContext value={value}>{children}</NoticesContext>;

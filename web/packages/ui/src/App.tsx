@@ -2,22 +2,21 @@ import { createTexts } from '@nodaic/ui';
 import { Suspense, useCallback, useMemo, useRef, useState } from 'react';
 import { useApi } from './ApiContext';
 import { MainPane } from './components/app/MainPane';
-import { FootNotices, PageNoticesProvider, useProviderBars } from './components/app/PageNotices';
+import { FootNotices, NO_LINES, PageNoticesProvider, useProviderBars } from './components/app/PageNotices';
 import { PageContexts } from './components/app/PageContexts';
 import { PageFollowers } from './components/app/PageFollowers';
 import { ProjectPages } from './components/app/ProjectPages';
 import { RoutinesOver, SettingsOver } from './components/app/SettingsAndRoutines';
 import { PageFrame, useLeading } from './components/app/PageFrame';
-import { ThreadDialogs, useThreadDialogs } from './components/app/ThreadDialogs';
+import { useThreadDialogs } from './components/app/useThreadDialogs';
 import { Home } from './components/Home';
 import { LoadingVeil, PaneView } from './components/Panes';
-import type { Offer } from './components/NotifyOffer';
 import type { WorkspaceActions } from './components/sidebar/controls';
 import type { Renaming, TaskActions } from './components/taskActions';
 import { TooltipProvider } from './components/ui/tooltip';
 import { UamMark } from './components/ui/uam';
 import { GrowingTexts } from './lib/growing';
-import { Page, usePage, useStore } from './lib/page';
+import { Page, useStore } from './lib/page';
 import { lazyAgain } from './lib/lazyAgain';
 import { hashSelection, restoreLastView } from './lib/useHashRoute';
 import { useLiveThreads } from './lib/useLiveThreads';
@@ -39,7 +38,6 @@ import { useSubagentPane } from './lib/useSubagentPane';
 import { useThreadKeys } from './lib/useThreadKeys';
 import { forgetThread, useThreadMemory } from './lib/useThreadMemory';
 import { suggestSettle, useThreadRequests } from './lib/useThreadRequests';
-import type { ThreadViews } from './lib/useThreadViews';
 import { useThreadTitle } from './lib/useThreadTitle';
 import { useViewOpeners } from './lib/useViewOpeners';
 import { useViewState } from './lib/useViewState';
@@ -165,7 +163,7 @@ function Views() {
   const { putAwayActions, undoLine } = usePutAway({ api, runTask, select, setNotice, unsaved });
   const { rerun, againActions } = useRunAgain({ api, runTask, select, latestStartTask });
   const { titleSpoken, titleActions } = useThreadTitle({ api, runTask, renaming, setRenaming, setSaid });
-  const [offer, setOffer] = useState<Offer | null>(null);
+  const [rareLines, setRareLines] = useState(NO_LINES);
   const taskActions: TaskActions = useMemo(
     () => ({
       select: openTask,
@@ -236,16 +234,17 @@ function Views() {
         taskActions={taskActions}
       >
         <output className="sr-only">{titleSpoken}</output>
-        {code.views && <Offered views={code.views} onError={setNotice} onOffer={setOffer} />}
+        {code.views && (
+          <code.views.RareLines onError={setNotice} onSettingsPage={openSettingsPage} onLines={setRareLines} />
+        )}
         <PaneView view={view} searchOpen={searchOpen} mismatched={mismatched} code={code}>
           <PageNoticesProvider
             providers={providers}
             noticeLine={noticeLine}
             updated={catalog.updated}
-            offer={offer}
+            rare={rareLines}
             undo={undoLine}
             onAccount={view.page?.kind === 'settings' ? undefined : openAccount}
-            onSettingsPage={openSettingsPage}
           >
             <PageFrame
               phone={phone}
@@ -315,30 +314,17 @@ function Views() {
             </PageFrame>
           </PageNoticesProvider>
         </PaneView>
-        <ThreadDialogs
-          dialogs={threadDialogs}
-          views={code.views}
-          tasks={tasks}
-          rerun={rerun}
-          onDeleted={(id) => forgetThread(memory, id)}
-        />
+        {code.views && (
+          <code.views.ThreadDialogs
+            dialogs={threadDialogs}
+            tasks={tasks}
+            rerun={rerun}
+            onDeleted={(id) => forgetThread(memory, id)}
+          />
+        )}
       </PageContexts>
     </>
   );
-}
-
-/** Watches for the moment when notifications would have helped. */
-function Offered({
-  views,
-  ...told
-}: Readonly<{
-  views: ThreadViews;
-  onError: (notice: string | null) => void;
-  onOffer: (offer: Offer | null) => void;
-}>) {
-  const sessions = usePage((s) => s.sessions);
-  const connected = usePage((s) => s.connection === 'connected');
-  return <views.NotifyOffer sessions={sessions} connected={connected} {...told} />;
 }
 
 /** While the page asks whether this browser is signed in. */

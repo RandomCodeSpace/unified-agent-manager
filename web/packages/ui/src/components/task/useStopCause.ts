@@ -3,7 +3,7 @@
 
 import { useMemo } from 'react';
 import type { Item, SessionDetail, Settings } from '../../api';
-import { failureNoticeItem, failureWords } from '../../lib/failure';
+import { failureNoticeItem, failureWords } from '../../lib/failureWords';
 import { interruptedCall } from '../../lib/transcript';
 
 export function useStopCause(

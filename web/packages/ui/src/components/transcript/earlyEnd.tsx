@@ -1,7 +1,7 @@
 // How a turn ended early: its word, the cause and what to do.
 import { Notice, type TurnState } from '@nodaic/chat';
 import type { Tone } from '@nodaic/ui';
-import { retryText } from '../../lib/failure';
+import { retryText } from '../../lib/failureWords';
 import { EARLY_TONE, type TurnEnding } from '../../lib/transcript/turns';
 import { useSecond } from '../common';
 

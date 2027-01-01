@@ -2,7 +2,7 @@
 // details; it uses "Error" consistently and offers the real fix before Resend for known causes.
 import { screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
-import { retryText } from '../../src/lib/failure';
+import { retryText } from '../../src/lib/failureWords';
 import * as data from '../../src/mock/data';
 import { toneOf, onScreen } from './look';
 import { log, openTask, renderApp, checked, wordsOf } from './render';

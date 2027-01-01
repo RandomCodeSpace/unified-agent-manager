@@ -27,7 +27,7 @@ import {
 } from '../../api';
 import { PHONE_LINES, cn } from '../../lib/cn';
 import { THREAD_ACTIONS } from '../../lib/overlays';
-import { failureWords } from '../../lib/failure';
+import { failureCause as failureCauseOf } from '../../lib/failure';
 import { threadIssueName } from '../../lib/issues';
 import { plural } from '../../lib/plural';
 import { SHIP_STUCK, shipStuck } from '../../lib/ship';
@@ -118,7 +118,7 @@ function headerState(
     detail = 'Branched; starts with your first message';
   } else if (state === 'failed' || state === 'retrying') {
     // Why it failed, when known (lib/failure); its own text stays in the conversation.
-    detail = failureCause ?? failureWords(session)?.cause;
+    detail = failureCause ?? failureCauseOf(session);
   } else if (state !== session.state) {
     detail = `${session.subagents_running} ${session.subagents_running === 1 ? 'subagent' : 'subagents'} running`;
   } else if (state === 'completed' && session.denied && !session.budget?.reached) {

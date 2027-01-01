@@ -1,6 +1,6 @@
 import { useApi } from '../../ApiContext';
 import { kindOf } from '../../lib/attachments';
-import { failureWords } from '../../lib/failure';
+import { failureWords } from '../../lib/failureWords';
 import { lastPrompt } from '../../lib/history';
 import { useApp } from '../common';
 import { storedUpload, type ComposerTask } from './shared';
