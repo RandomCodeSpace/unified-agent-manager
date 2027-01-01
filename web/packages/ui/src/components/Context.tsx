@@ -1,6 +1,6 @@
 // What fills the context of the open conversation, on the page "Context and usage": the bar with its parts, where it
 // compacts, Compact now, and the details, which are read as their fold opens.
-import { Group, MeterColor, ShareMeter } from '@nodaic/ui';
+import { DescriptionList, Group, MeterColor, ShareMeter, Text } from '@nodaic/ui';
 import { useEffect, useEffectEvent, useState, type ReactNode } from 'react';
 import { useApi } from '../ApiContext';
 import {
@@ -35,17 +35,24 @@ function Amounts({
   rows: readonly { key: string; name: ReactNode; note?: ReactNode; amount: ReactNode }[];
 }>) {
   return (
-    <ul aria-label={label} className="flex flex-col gap-1.5">
-      {rows.map(({ key, name, note, amount }) => (
-        <li key={key} className="flex items-start justify-between gap-3 text-ui">
-          <span className="min-w-0 break-words">
+    <DescriptionList
+      aria-label={label}
+      orientation="between"
+      items={rows.map(({ key, name, note, amount }) => ({
+        key,
+        label: (
+          <>
             {name}
-            {note && <span className="block text-caption text-muted">{note}</span>}
-          </span>
-          <span className="shrink-0 text-muted tabular-nums">{amount}</span>
-        </li>
-      ))}
-    </ul>
+            {note && (
+              <Text as="div" size="xs" tone="neutral">
+                {note}
+              </Text>
+            )}
+          </>
+        ),
+        value: <Text tone="neutral">{amount}</Text>,
+      }))}
+    />
   );
 }
 
