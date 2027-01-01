@@ -3,11 +3,11 @@
 
 import type { RowButton, RowLine, RowWide, RowWords } from '@nodaic/ui';
 import type { Ask, SessionSummary } from '../api';
-import { rowRequest, threadRoots, type RowRequest } from './ask.ts';
+import { isShell, rowRequest, threadRoots, type RowRequest } from './ask.ts';
 import { hintPath } from './filePaths.ts';
 import { permissionTitle } from './requests.ts';
 import { ANSWER, OPEN } from './rowWide.ts';
-import { riskyLine } from './shellRisk.ts';
+import { needsReading, riskyLine } from './shellRisk.ts';
 import { stripInlineMarkdown } from './words.ts';
 
 export interface AskedRow {
@@ -69,7 +69,7 @@ function rowOf(s: SessionSummary, ask: Ask, fits: number, child: boolean): Asked
     const what = subject(s, ask, review, fits);
     const lines: AskedRow['lines'] = what ? [about, what] : [about];
     // What cannot be taken back is not one press away in a list: the thread shows the command and its request in full.
-    if (!request?.buttons || child || risks.some((risk) => GRAVE.has(risk)))
+    if (!request?.buttons || child || (isShell(ask) && needsReading(ask.detail ?? '', threadRoots(s))))
       return { request, lines, buttons: open('Review') };
     const { no, yes } = request.buttons;
     const answers = [no[0], yes].flatMap((button) =>

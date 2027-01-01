@@ -23,7 +23,7 @@ type Row = Pick<SessionSummary, 'ask' | 'workdir' | 'real_workdir' | 'capabiliti
 export const threadRoots = (s: Pick<SessionSummary, 'workdir' | 'real_workdir'>): string[] =>
   [s.workdir, s.real_workdir].filter((r): r is string => !!r);
 
-const isShell = (ask: Ask) => ask.kind === 'permission' && ask.title === 'Run shell command';
+export const isShell = (ask: Ask) => ask.kind === 'permission' && ask.title === 'Run shell command';
 
 /** A line break, or a sign that draws nothing. */
 const HIDDEN = /[^\P{C}\t]/u;

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { commandRisk, isRisky, riskyLine, shellRequest, shellRisk } from '../src/lib/shellRisk.ts';
+import { commandRisk, isRisky, needsReading, riskyLine, shellRequest, shellRisk } from '../src/lib/shellRisk.ts';
 
 const roots = ['/work/project'];
 
@@ -36,6 +36,41 @@ test('a harmless or unrecognised command gets no line, never a safe verdict', ()
     'grep -f patterns.txt notes.md',
   ])
     assert.equal(shellRisk(command, roots), '', command);
+});
+
+test('a list may only lead to what cannot be taken back or what the text does not tell, however many reasons the row names', () => {
+  for (const command of [
+    'sudo ls',
+    'rm /etc/a',
+    'git checkout Makefile',
+    'git checkout LICENSE',
+    'git reset --soft HEAD~1',
+    'git reset 1a2b3c4d',
+    "git -c alias.up='push --force' up",
+    "git -c alias.up='!rm a' up",
+    'git push -fn origin main; git push -f',
+    'git up',
+    '$TOOL a',
+  ])
+    assert.equal(needsReading(command, roots), true, command);
+  for (const command of [
+    'npm test',
+    'chmod +x run.sh',
+    'mv a b',
+    'echo a > b',
+    'cat /etc/hosts',
+    'git checkout main',
+    'git reset HEAD a.ts',
+    'git push --force --dry-run',
+    'git rm --dry-run a.ts',
+    'find . -name rm',
+  ])
+    assert.equal(needsReading(command, roots), false, command);
+  // The line names three reasons at most, and the delete is the fourth.
+  assert.equal(
+    commandRisk('rm /etc/a', true, true, roots),
+    'Runs outside the sandbox · Copilot warns about it · Outside the project',
+  );
 });
 
 test('a command that comes without the marks of Copilot gets them beside it', () => {
@@ -199,6 +234,9 @@ test('what is only a text, or stays in the project, gets no line', () => {
     'git -C web --no-pager diff --stat HEAD~1..HEAD',
     'git -c color.ui=always log -p',
     'git clean -nd',
+    'git push --force --dry-run',
+    'git rm -n a.ts',
+    'find . -name rm',
     'git checkout -b feat/a.b',
     'git checkout main',
     'git push -u origin feat/push-f',

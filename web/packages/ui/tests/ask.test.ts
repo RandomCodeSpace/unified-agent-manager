@@ -47,9 +47,16 @@ test('a risky command has no blue button', () => {
       ask.detail,
     );
   secondary({ detail: 'ls', warned: true });
-  for (const detail of ['git nuke', '$TOOL a', 'echo "a']) secondary({ detail });
-  // What cannot be taken back is not one press away in a list.
-  for (const detail of ['rm -r /work/project/a', 'git clean -fdx', 'git -C . reset --hard'])
+  for (const detail of ['chmod +x a', 'mv a b', 'echo a > b']) secondary({ detail });
+  // What cannot be taken back, or what the text does not tell, is not one press away in a list.
+  for (const detail of [
+    'rm -r /work/project/a',
+    'git clean -fdx',
+    'git -C . reset --hard',
+    'git nuke',
+    '$TOOL a',
+    'echo "a',
+  ])
     assert.deepEqual(
       list({ detail })?.buttons.map((button) => button.label),
       ['Review'],

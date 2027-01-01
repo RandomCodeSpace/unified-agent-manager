@@ -18,6 +18,8 @@ const GIT_SETUP = 'Changes how Git works';
 const WRITES = 'Writes to a file';
 const UNREAD = 'UAM cannot read all of it';
 const OUTSIDE = 'Outside the project';
+/** What cannot be taken back, or what the text alone does not tell: a person reads all of the request before an answer. */
+const TO_READ = new Set([ROOT, DELETES, DISCARDS, HISTORY, HIDDEN, UNKNOWN_GIT, UNREAD]);
 /** What a known program does, the most telling first. */
 const DEEDS = [ROOT, DELETES, DISCARDS, MODES, MOVES, HISTORY];
 const RISKS = [...DEEDS, HIDDEN, UNKNOWN_GIT, GIT_SETUP, WRITES, UNREAD, OUTSIDE];
@@ -82,7 +84,8 @@ const GIT: Record<string, [risk: string, when: (args: Word[]) => boolean]> = {
     (a) =>
       given(a, 'f', 'B', 'force', 'ours', 'theirs', 'pathspec-from-file') ||
       a.some((w) => w.text === '--') ||
-      (!given(a, 'b', 'orphan') && (names(a).length > 1 || /^\.|\.\w+$|\/$|[*?:]/.test(names(a)[0] ?? ''))),
+      (!given(a, 'b', 'orphan') &&
+        (names(a).length > 1 || /^\.|\.\w+$|\/$|[*?:]|^[A-Z]\w*file$|^[A-Z]{4,}$/.test(names(a)[0] ?? ''))),
   ],
   'cherry-pick': [DISCARDS, (a) => given(a, 'abort')],
   clean: [DELETES, (a) => !given(a, 'n', 'dry-run') || given(a, 'e', 'exclude')],
@@ -106,18 +109,24 @@ const GIT: Record<string, [risk: string, when: (args: Word[]) => boolean]> = {
   push: [
     HISTORY,
     (a) =>
-      given(a, 'f', 'd', 'force', 'force-with-lease', 'delete', 'mirror', 'prune') ||
-      a.some((w) => /^[+:]./.test(w.text)),
+      !given(a, 'n', 'dry-run') &&
+      (given(a, 'f', 'd', 'force', 'force-with-lease', 'delete', 'mirror', 'prune') ||
+        a.some((w) => /^[+:]./.test(w.text))),
   ],
   rebase: [HISTORY, always],
   reflog: [HISTORY, (a) => /^(?:expire|delete|drop)$/.test(a[0]?.text)],
   remote: [GIT_SETUP, (a) => names(a).length > 1 && !/^(?:add|show|get-url|update)$/.test(names(a)[0])],
   replace: [HISTORY, always],
-  reset: [HISTORY, (a) => given(a, 'hard', 'merge', 'keep')],
+  // To a commit that is not the newest one of the branch: the branch loses the ones after it.
+  reset: [
+    HISTORY,
+    (a) =>
+      given(a, 'hard', 'merge', 'keep') || /[~^]|@\{|^(?:origin|upstream)\/|^[\da-f]{7,40}$/.test(names(a)[0] ?? ''),
+  ],
   restore: [DISCARDS, (a) => !given(a, 'S', 'staged') || given(a, 'W', 'worktree')],
   revert: [DISCARDS, (a) => given(a, 'abort')],
   show: [WRITES, (a) => given(a, 'output')],
-  rm: [DELETES, (a) => !given(a, 'cached')],
+  rm: [DELETES, (a) => !given(a, 'n', 'cached', 'dry-run')],
   stash: [DISCARDS, (a) => /^(?:drop|clear)$/.test(a[0]?.text)],
   submodule: [DISCARDS, (a) => a[0]?.text === 'deinit' || given(a, 'f', 'force')],
   switch: [DISCARDS, (a) => given(a, 'f', 'C', 'force', 'force-create', 'discard-changes')],
@@ -142,8 +151,12 @@ function gitRisks(args: Word[], read: Read): string[] {
   for (; args[i]?.text.startsWith('-'); i++) {
     const option = args[i].text;
     if (GIT_TAKES.test(option)) i++;
-    if ((option === '-c' && !GIT_SETTING.test(args[i]?.text ?? '')) || /^--(?:config-env|exec-path=)/.test(option))
+    const setting = option === '-c' ? (args[i]?.text ?? '') : '';
+    if ((option === '-c' && !GIT_SETTING.test(setting)) || /^--(?:config-env|exec-path=)/.test(option))
       risks.push(GIT_SETUP);
+    // A name of its own for a Git command, or for any other one after "!".
+    const alias = /^alias\.[^=]+=(!?)(.*)$/s.exec(setting);
+    if (alias) risks.push(...textRisks([{ text: alias[1] ? alias[2] : `git ${alias[2]}`, open: false }], read));
   }
   const [name, ...rest] = args.slice(i);
   if (!name) return risks;
@@ -234,8 +247,10 @@ function commandRisks({ settings, words, files, input }: ShellCommand, read: Rea
   if (TAKES_TEXTS.test(name) || name === 'git' || (name === 'command' && given(args, 'v', 'V'))) return risks;
   if (RUNS_NEXT.test(name) ? hiddenNext(args) : RUNS_ANY.test(name) && name !== 'find' && args.some((a) => a.open))
     risks.push(HIDDEN);
-  // Which of the words is a command depends on the program: each one is looked at.
+  // Which of the words is a command depends on the program: each one is looked at. For a search, only what it runs.
+  const from = name === 'find' ? args.findIndex((a) => /^-(?:exec|ok)/.test(a.text)) : 0;
   const inWords = args.flatMap((word, i) => {
+    if (from < 0 || i < from) return [];
     if (/\s/.test(word.text)) return textRisks([word], read);
     return /^(?:\S*\/)?[\w.-]+$/.test(word.text) && !word.open ? programRisks(words, i + 1, input, read) : [];
   });
@@ -311,6 +326,10 @@ export function commandRisk(command: string, warned: boolean, unsandboxed: boole
   ];
   return reasons.slice(0, 3).join(' · ');
 }
+
+/** Whether a list may only lead to the request: it is no place for a yes to this. */
+export const needsReading = (command: string, roots: string[]): boolean =>
+  risksOf(command, roots).some((r) => TO_READ.has(r.words));
 
 /** The line of a command that is most telling of its risk, with its number and how many there are; null when none is marked. */
 export function riskyLine(command: string, roots: string[]): { text: string; line: number; of: number } | null {
