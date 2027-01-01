@@ -158,7 +158,7 @@ test('hiding the New threads default model keeps it saved, and a change to anoth
   }
 });
 
-test('Prices: a model without a price says so and has no cost; saved input and output prices give its usage an estimated cost', async ({
+test('Prices: a model without a price has no cost in Usage, and Models says that it has none; saved input and output prices give its usage an estimated cost', async ({
   page,
   uam,
   project,
@@ -181,7 +181,7 @@ test('Prices: a model without a price says so and has no cost; saved input and o
 
     const usage = page.getByRole('region', { name: 'Usage' });
     // The model's row in the table: its cost, its tokens and their split in full.
-    const costLine = async (cost: string) => {
+    const costLine = async (cost: string | null) => {
       await page
         .getByRole('region', { name: 'Threads' })
         .getByRole('button', { name: /^Usage/ })
@@ -191,11 +191,12 @@ test('Prices: a model without a price says so and has no cost; saved input and o
         row.getByRole('img', { name: `${name} token split: Input 1,234, Output 66, Cache 0` }),
       ).toBeVisible();
       await expect(row.getByTitle('1,300 tokens')).toBeVisible();
-      await expect(row.getByRole('cell').last()).toContainText(cost);
+      if (cost) await expect(row.getByRole('cell').last()).toHaveText(cost);
+      else await expect(row).not.toContainText(/\$|No price/);
       await usage.getByRole('button', { name: 'Close usage', exact: true }).click();
       await expect(usage).toBeHidden();
     };
-    await costLine('No price');
+    await costLine(null);
 
     await openSettings(page, 'Models');
     const price = (words: string) => page.getByRole('button', { name: `Price of ${name}: ${words}`, exact: true });
@@ -231,7 +232,7 @@ test('Prices: a model without a price says so and has no cost; saved input and o
     await expect.poll(saved).toBeUndefined();
     await expect(price('No price')).toBeVisible();
     await closeSettings(page);
-    await costLine('No price');
+    await costLine(null);
     expect(model.served()).toHaveLength(1);
   } finally {
     await uam.api('PATCH', '/api/settings', { token_prices: {} });
