@@ -404,7 +404,7 @@ test('/btw asks an aside: in a form that says the agent never gets it, answered 
   await expect(asides.getByText('The topic was the main one.')).toBeVisible();
   await expect(asides.getByRole('button', { name: 'what was the topic?', expanded: true })).toBeVisible();
   await expect(asides.getByText(/after the turn ended$/)).toBeVisible();
-  expect(await explained(page, 'asides', asides)).toContain('Never sent to the agent.');
+  expect(await explained(page, 'Asides', asides)).toContain('Never sent to the agent.');
   // The field stays in view beside it, and the way back leads there.
   await expect(box).toBeInViewport({ ratio: 1 });
   await page.keyboard.press('Escape');

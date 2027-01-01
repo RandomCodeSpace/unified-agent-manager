@@ -103,7 +103,7 @@ describe('/btw', () => {
     expect(list.querySelector('.nd-spinner')).toBeNull();
     answer();
     expect(await shown.findByText(/TestDoctorDumbTerminal/)).toBeTruthy();
-    expect(await about(user, 'asides')).toMatch(/^Never sent to the agent\. Write \/btw/);
+    expect(await about(user, 'Asides')).toMatch(/^Never sent to the agent\. Write \/btw/);
     expect(questions(list)).toEqual(['did the tests pass?', ...NEWEST]);
     expect(ask).toHaveBeenCalledTimes(1);
     expect(ask.mock.calls[0][0]).toBe('t3');

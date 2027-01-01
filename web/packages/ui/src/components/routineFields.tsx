@@ -1,5 +1,5 @@
 import { Composer } from '@nodaic/chat';
-import { Setting, Switch, InfoTip } from '@nodaic/ui';
+import { InfoTip, Setting, SettingGroup, Switch } from '@nodaic/ui';
 import { useState, type ReactNode } from 'react';
 import {
   modelCatalog,
@@ -428,24 +428,25 @@ export function RoutineAccess({ draft: d, edit, change }: Readonly<Fields>) {
       on: 'High risk. The agent uses the Edge or Chrome on your computer, with your sign-ins, and nobody watches.',
     },
   ] as const;
-  return (
-    <div className={edit ? 'flex flex-wrap items-center gap-x-5 gap-y-2' : 'flex flex-col'}>
-      {items.map(({ key, title, on }) => {
-        if (key !== 'subagents' && !settings[key]) return null;
-        const control = {
-          checked: d[key],
-          onCheckedChange: (checked: boolean) => change(key, { [key]: checked }, true),
-        };
-        return edit ? (
-          <label key={key} className="flex flex-wrap items-center gap-2">
-            <Switch aria-label={title} {...control} />
-            {title}
-            {d[key] && key !== 'subagents' && <span className="text-caption text-warning">High risk</span>}
-          </label>
-        ) : (
-          <Setting key={key} title={title} info={on} risk={d[key] && key !== 'subagents'} {...control} />
-        );
-      })}
-    </div>
+  const rows = items.map(({ key, title, on }) => {
+    if (key !== 'subagents' && !settings[key]) return null;
+    const control = {
+      checked: d[key],
+      onCheckedChange: (checked: boolean) => change(key, { [key]: checked }, true),
+    };
+    return edit ? (
+      <label key={key} className="flex flex-wrap items-center gap-2">
+        <Switch aria-label={title} {...control} />
+        {title}
+        {d[key] && key !== 'subagents' && <span className="text-caption text-warning">High risk</span>}
+      </label>
+    ) : (
+      <Setting key={key} title={title} info={on} risk={d[key] && key !== 'subagents'} {...control} />
+    );
+  });
+  return edit ? (
+    <div className="flex flex-wrap items-center gap-x-5 gap-y-2">{rows}</div>
+  ) : (
+    <SettingGroup aria-label="The agent can use">{rows}</SettingGroup>
   );
 }

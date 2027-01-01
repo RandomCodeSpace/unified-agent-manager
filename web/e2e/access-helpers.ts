@@ -42,7 +42,7 @@ export const reactions = (root: Locator): Promise<Reaction[]> =>
       if (!r.width || !r.height) continue;
       const own = (x: number, y: number) => {
         const t = document.elementFromPoint(x, y);
-        return !!t && (c.contains(t) || !!t.closest('label')?.contains(c));
+        return !!t && (c.contains(t) || [...((c as HTMLInputElement).labels ?? [])].some((label) => label.contains(t)));
       };
       // Another button may lie on a part of the control: it is measured from the first of these points that is its own.
       const at = [0.5, 0.25, 0.1, 0.75, 0.9]

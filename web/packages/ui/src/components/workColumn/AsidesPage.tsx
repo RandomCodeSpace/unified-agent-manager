@@ -1,7 +1,7 @@
 // The page Asides: what the owner asked aside, below the message that it belongs to, the newest first. A press opens a
 // question in its place, with its answer.
 
-import { Row, RowArea, RowList, Text, InfoTip } from '@nodaic/ui';
+import { Row, RowArea, RowList, Text } from '@nodaic/ui';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { firstLine } from '../../lib/todos';
 import { asideRows, Question, useTaskAsides, type AsideRow } from '../AskAside';
@@ -36,7 +36,7 @@ export function AsidesPage({
     <ColumnPage
       {...frame}
       title="Asides"
-      tools={<InfoTip label="asides">Never sent to the agent. Write /btw in the message field to ask another.</InfoTip>}
+      info="Never sent to the agent. Write /btw in the message field to ask another."
     >
       {asides.read === 'failed' && (
         <Text as="p" size="s" tone="danger" role="status" className="pb-2">

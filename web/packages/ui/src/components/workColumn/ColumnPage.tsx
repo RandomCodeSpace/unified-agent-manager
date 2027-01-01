@@ -16,6 +16,7 @@ export interface PageFrame {
 
 export function ColumnPage<Filter extends string = string>({
   title,
+  info,
   above,
   grouped,
   onBack,
@@ -27,6 +28,8 @@ export function ColumnPage<Filter extends string = string>({
 }: Readonly<
   PageFrame & {
     title: string;
+    /** What the page is for, behind an info icon after its title. */
+    info?: ReactNode;
     /** Pane groups supply their own margins. */
     grouped?: boolean;
     /** `query` is null while the search is closed. */
@@ -48,6 +51,7 @@ export function ColumnPage<Filter extends string = string>({
   return (
     <PanePage
       title={title}
+      info={info}
       above={above}
       onBack={onBack}
       opener={opener}
