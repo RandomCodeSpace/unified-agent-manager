@@ -1247,6 +1247,9 @@ type WebGitLabHost struct {
 	Token       string `json:"token,omitempty"`
 	SealedToken string `json:"-"`
 	TokenError  string `json:"-"`
+	// ChangedAt is when the owner last saved another way to sign in, such as
+	// a new token; zero for a host saved by an older version.
+	ChangedAt time.Time `json:"changed_at,omitzero"`
 }
 
 // WebComputer is the owner's Windows computer (internal/web/computer).

@@ -1,6 +1,6 @@
 // A sign-out of GitLab in Settings takes away what the page read with it: also in a thread and in the draft of a new one,
 // which stay behind Settings.
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import { api, type GitLabPipelineState, type Item } from '../../src/api';
 import { held } from '../../src/components/ReferenceCite';
@@ -58,10 +58,17 @@ async function newToken(user: User) {
   await user.click(form.getByRole('button', { name: 'Save host' }));
 }
 
+/** The settings that come from another window say nothing of the token itself. */
+const inAnotherWindow = () =>
+  act(async () => {
+    await api.updateWebSettings({ gitlab_hosts: [{ host: HOST, auth_source: 'pat', token: 'glpat-other' }] });
+  });
+
 test.each([
   ['the host is removed', remove],
   ['its token is deleted', deleteToken],
   ['another token is saved', newToken],
+  ['another window saves another token', inAnotherWindow],
 ])('the issues of a new thread go when %s, and the list is read again', async (_, signOut) => {
   const { user } = start('#new=p3');
   await waitFor(() => expect(composer()?.disabled).toBe(false));
@@ -73,7 +80,7 @@ test.each([
   await waitFor(() => expect(text()).not.toContain(ISSUE));
   expect(read).toHaveBeenCalledTimes(1);
   read.mockRejectedValue(new Error('Sign in to GitLab.'));
-  await closeSettings(user);
+  if (screen.queryByRole('button', { name: 'Close Settings' })) await closeSettings(user);
   expect(screen.getByRole('region', { name: 'Issues' })).toBeTruthy();
   expect(text()).not.toContain(ISSUE);
 });

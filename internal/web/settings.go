@@ -254,7 +254,7 @@ func (m *Manager) keepSavedGitLabTokens(c *settingsChange) error {
 	if err != nil {
 		return fmt.Errorf("load GitLab settings: %w", err)
 	}
-	c.gitLabHosts = mergeGitLabHosts(*c.patch.GitLabHosts, cfg.WebSettings.GitLabHosts)
+	c.gitLabHosts = mergeGitLabHosts(*c.patch.GitLabHosts, cfg.WebSettings.GitLabHosts, m.now())
 	c.gitLabHostsChanged = !slices.Equal(c.gitLabHosts, cfg.WebSettings.GitLabHosts)
 	return nil
 }

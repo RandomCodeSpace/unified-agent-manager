@@ -1620,12 +1620,19 @@ export function install(): {
         const hosts = body.gitlab_hosts as GitLabHostPatch[];
         if (hosts.some((h) => !h.host?.trim()) || new Set(hosts.map((h) => h.host.trim())).size < hosts.length)
           return fail(400, 'every GitLab host must be named once');
-        const had = (host: string) => !!st.settings.gitlab_hosts?.some((h) => h.host === host && h.token_present);
-        const saved = hosts.map((h) => ({
-          host: h.host.trim(),
-          auth_source: (h.auth_source || 'auto') as GitLabAuthSource,
-          token_present: !h.clear_token && (!!h.token || had(h.host.trim())),
-        }));
+        const before = (host: string) => st.settings.gitlab_hosts?.find((h) => h.host === host);
+        const saved = hosts.map((h) => {
+          const was = before(h.host.trim());
+          const next = {
+            host: h.host.trim(),
+            auth_source: (h.auth_source || 'auto') as GitLabAuthSource,
+            token_present: !h.clear_token && (!!h.token || !!was?.token_present),
+          };
+          const same =
+            was && !h.token && was.auth_source === next.auth_source && was.token_present === next.token_present;
+          const changed = new Date(Math.max(Date.now(), Date.parse(was?.changed_at ?? '') + 1 || 0)).toISOString();
+          return { ...next, changed_at: same ? was.changed_at : changed };
+        });
         st.settings = { ...st.settings, gitlab_hosts: saved.length ? saved : undefined };
         broadcast('settings', { settings: st.settings });
       }
