@@ -20,8 +20,8 @@ import { NO_DOING, ThreadRows, useThreadSections } from './threadRows';
 
 type GripProps = Readonly<{
   button: HTMLElement;
-  /** The pointer is on it. */
-  over: RefObject<boolean>;
+  /** The pointer is on it. Not for a list that a press opened: after Escape, the wait of the pointer opened it again. */
+  over?: RefObject<boolean>;
   /** What the popover gives its button. */
   ref?: Ref<HTMLElement>;
   onClick?: () => void;
@@ -50,7 +50,7 @@ function Grip({ button, over, ref, onClick, onPointerDown, ...attributes }: Grip
   }, [button, onClick, onPointerDown]);
   // The pointer can rest on it since before this was here: the popover opens as if it came now.
   useEffect(() => {
-    if (over.current)
+    if (over?.current)
       button.dispatchEvent(new PointerEvent('pointerover', { bubbles: true, pointerType: 'mouse', clientX: -1 }));
   }, [button, over]);
   return null;
@@ -70,6 +70,7 @@ export function RailList({
   const marks = !openPage || openPage === 'settings';
   const selectedId = usePage((s) => (marks ? s.selectedId : null)) ?? undefined;
   const [query, setQuery] = useState('');
+  const [pressed] = useState(open);
   const { projectOf, working } = useMemo(() => threadActivity(projects, sessions), [projects, sessions]);
   const doing = usePage((s) => (open ? s.doing : NO_DOING));
   const customModels = usePage((s) => s.settings.custom_models);
@@ -108,7 +109,7 @@ export function RailList({
       side="right"
       title="All threads"
       className="w-88"
-      trigger={<Grip button={button} over={over} />}
+      trigger={<Grip button={button} over={pressed ? undefined : over} />}
     >
       <div className="flex flex-col gap-2">
         <SearchInput
