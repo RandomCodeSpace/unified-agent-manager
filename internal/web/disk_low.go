@@ -241,7 +241,7 @@ func (m *Manager) checkDiskSpace() {
 		id, holds := "disk-"+name, "It holds the "+low.Of+". When it is full, nothing is saved and threads stop."
 		key := noticeKey(id, noticeDisk, m.seq)
 		if !m.pageVisibleLocked() {
-			push := m.tellPagesLocked(id, noticeDisk, "Disk nearly full: "+low.left(), holds)
+			push := m.tellPagesLocked(id, noticeDisk, "Disk nearly full: "+low.left(), holds, "")
 			pushes, key = append(pushes, push), push.Key
 		}
 		m.alert(feature.Notice{Key: key, Kind: noticeDisk, Title: "Disk nearly full", State: low.left() + ". " + holds, URL: m.address.Address()})

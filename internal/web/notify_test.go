@@ -46,6 +46,9 @@ func notices(t *testing.T, sub *Subscriber) []noticeEvent {
 				if _, ok := f.data["body"]; ok {
 					decodeField(t, f, "body", &n.Body)
 				}
+				if _, ok := f.data["ask"]; ok {
+					decodeField(t, f, "ask", &n.Ask)
+				}
 				out = append(out, n)
 			}
 		case <-time.After(200 * time.Millisecond):
@@ -94,7 +97,7 @@ func TestNoticesFireOncePerTransition(t *testing.T) {
 	})
 	conv.EmitTitle("a new title") // no transition
 	got := notices(t, sub)
-	if len(got) != 1 || got[0] != (noticeEvent{SessionID: sum.ID, Kind: noticeQuestion, Title: "task: Needs answer", Body: "Which colour should it be?"}) {
+	if len(got) != 1 || got[0] != (noticeEvent{SessionID: sum.ID, Kind: noticeQuestion, Title: "task: Needs answer", Body: "Which colour should it be?", Ask: "q1"}) {
 		t.Fatalf("after a question: %+v", got)
 	}
 	if _, err := m.Answer(sum.ID, "q1", agentapi.Answer{Answers: [][]string{{"red"}}}); err != nil {

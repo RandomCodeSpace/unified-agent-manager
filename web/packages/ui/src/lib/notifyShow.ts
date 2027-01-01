@@ -57,12 +57,16 @@ function callOf(s: SessionSummary): Notice['kind'] | undefined {
   return s.state === 'completed' && rests ? 'finished' : undefined;
 }
 
-/** Whether a notice is still true. */
-function holds(n: Notice, { sessions, diskLow }: Known): boolean {
-  if (n.kind === 'disk') return !!diskLow;
+/** The notice as it is true now, or null: another request can wait in the place of the one that it names, without a notice of its own. */
+function trueNow(n: Notice, { sessions, diskLow }: Known): Notice | null {
+  if (n.kind === 'disk') return diskLow && n;
   const s = sessions.find(({ id }) => id === n.session_id);
-  return !!s && callOf(s) === n.kind;
+  if (!s || callOf(s) !== n.kind) return null;
+  return n.ask && s.ask && s.ask.id !== n.ask ? { ...n, body: s.ask.title } : n;
 }
+
+/** The newest notice of each thread: an older one that still waits gives way to it. */
+const newest = new Map<string, number>();
 
 /**
  * A `notify` event: shown once across tabs (and the push), unless a visible page shows that Task. It can wait
@@ -74,26 +78,34 @@ export async function showNotice(n: Notice, now?: () => Known): Promise<void> {
   const disk = n.kind === 'disk';
   const target = disk ? null : parseNotificationTarget({ task: n.session_id });
   if (!target && !disk) return;
+  newest.set(n.session_id, n.seq);
   const onScreen = () => document.visibilityState === 'visible' && (disk || viewed() === n.session_id);
   // A page that shows the Task claims the notice first, so other tabs skip it; one that opens it while waiting does too.
   if (!onScreen()) await new Promise((r) => setTimeout(r, mode === 'push' ? PUSH_GRACE_MS : 300));
-  if (!loadNotifyMode() || !(await claim(n.key)) || onScreen() || (now && !holds(n, now()))) return;
-  const tag = target ? `uam-task-${n.session_id}` : `uam-${n.session_id}`;
-  const options: NotificationOptions & { renotify?: boolean } = {
-    tag,
-    renotify: true,
-    icon: '/icon-192.png',
-    ...(n.body ? { body: n.body } : {}),
-    data: { ...target, key: n.key },
+  if (!loadNotifyMode() || !(await claim(n.key))) return;
+  /** Read directly before it shows: every step before that can take a while. */
+  const say = () => {
+    const is = onScreen() || newest.get(n.session_id) !== n.seq ? null : now ? trueNow(n, now()) : n;
+    const options: NotificationOptions & { renotify?: boolean } = {
+      tag: target ? `uam-task-${n.session_id}` : `uam-${n.session_id}`,
+      renotify: true,
+      icon: '/icon-192.png',
+      ...(is?.body ? { body: is.body } : {}),
+      data: { ...target, key: n.key },
+    };
+    return is && ([is.title, options] as const);
   };
   try {
     const reg = await navigator.serviceWorker?.getRegistration('/');
-    if (reg) return await reg.showNotification(n.title, options);
+    const said = reg && say();
+    if (reg) return said ? await reg.showNotification(...said) : undefined;
   } catch {
     // Fall back to a page notification.
   }
+  const said = say();
+  if (!said) return;
   try {
-    const note = new Notification(n.title, options);
+    const note = new Notification(...said);
     note.onclick = () => {
       note.close();
       if (target) openTask(target);

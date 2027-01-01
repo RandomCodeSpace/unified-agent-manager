@@ -6,8 +6,8 @@ import { NOTIFY_KEY, SHOW_RETRY_MS, type Notice } from '../../src/lib/notify';
 const shown: string[] = [];
 class FakeNotification {
   static permission = 'granted';
-  constructor(title: string) {
-    shown.push(title);
+  constructor(title: string, { body }: NotificationOptions = {}) {
+    shown.push(body ? `${title}: ${body}` : title);
   }
 }
 const path = '../../src/lib/notifyShow.ts';
@@ -97,4 +97,58 @@ test.each([
 ])('a thread is finished for a notice as for the service: %s', async (_, facts, times) => {
   const s = { state: 'completed' as const, ...facts };
   expect(await after('finished', s, s)).toBe(times);
+});
+
+/** The notices of one thread, and what the page knows of it by the time that each one shows. */
+async function asked(notices: Partial<Notice>[], ask: { id: string; title: string } | undefined) {
+  refused = 0;
+  vi.resetModules();
+  const { handleNotice } = await import('../../src/lib/notify');
+  await import('../../src/lib/notifyShow');
+  const s = { id: 'a', state: ask ? 'awaiting_answer' : 'working', ask } as SessionSummary;
+  const now = () => ({ sessions: [s], diskLow: null });
+  await end(
+    Promise.all(
+      notices.map((n, i) =>
+        handleNotice({ ...notice(i + 1), key: `${i}`, kind: 'question', title: 'Fix it', ...n }, now),
+      ),
+    ).then(() => {}),
+  );
+  return shown;
+}
+const [first, second] = [
+  { ask: 'q1', body: 'Which colour?' },
+  { ask: 'q2', body: 'Which size?' },
+];
+
+test('a notice names the request that waits as it shows', async () => {
+  expect(await asked([first], { id: 'q1', title: 'Which colour?' })).toEqual(['Fix it: Which colour?']);
+});
+
+test('one whose request is answered names the next one that waited already, which has no notice of its own', async () => {
+  expect(await asked([first], { id: 'q2', title: 'Which size?' })).toEqual(['Fix it: Which size?']);
+});
+
+test('the notice of a newer request takes the place of the one before', async () => {
+  expect(await asked([first, second], { id: 'q2', title: 'Which size?' })).toEqual(['Fix it: Which size?']);
+});
+
+test('a request that is answered while the browser looks for its service worker is not shown', async () => {
+  refused = 0;
+  vi.resetModules();
+  const { handleNotice } = await import('../../src/lib/notify');
+  await import('../../src/lib/notifyShow');
+  let state = 'awaiting_answer';
+  const showNotification = vi.fn(async () => {});
+  vi.stubGlobal('navigator', {
+    serviceWorker: {
+      getRegistration: async () => {
+        state = 'working';
+        return { showNotification };
+      },
+    },
+  });
+  await end(handleNotice({ ...notice(9), kind: 'question' }, () => page(state)()));
+  expect(showNotification).not.toHaveBeenCalled();
+  expect(shown).toEqual([]);
 });
