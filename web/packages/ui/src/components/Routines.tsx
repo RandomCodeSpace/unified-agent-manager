@@ -78,6 +78,7 @@ function lastRun(r: Routine) {
   return r.runs.find((run) => run.outcome !== 'skipped') ?? r.runs.find((run) => run.id !== r.done_run);
 }
 
+/** Failed ones first, then by the next run; the paused ones last. */
 function order(a: Routine, b: Routine) {
   const rank = (r: Routine) => (!r.enabled ? 2 : lastRun(r)?.outcome === 'failed' ? 0 : 1);
   return (
@@ -124,6 +125,8 @@ export function RoutinesView({
   const [loadError, setLoadError] = useState('');
   const [removed, setRemoved] = useState<Removal[]>([]);
   const [open, setOpen] = useState('');
+  /** The order of the rows, kept while the same routines are there. */
+  const [held, setHeld] = useState<{ known: string; ids: string[] }>({ known: '', ids: [] });
   const [adding, setAdding] = useState(false);
   const [handled, setHandled] = useState(0);
   if (handled !== newRoutineRequest) {
@@ -245,6 +248,12 @@ export function RoutinesView({
     .filter((r) => byProject.has(r.project_id))
     .map((r) => removed.find((x) => x.routine.id === r.id)?.routine ?? r)
     .sort(order);
+  // While the page is open, a switch or a run moves no row: the next press would meet another routine. A routine that
+  // comes or goes gives the list its order again.
+  const ids = rows.map((r) => r.id);
+  const known = [...ids].sort().join(' ');
+  if (held.known !== known) setHeld({ known, ids });
+  else rows.sort((a, b) => held.ids.indexOf(a.id) - held.ids.indexOf(b.id));
   const counts = new Map<string, number>();
   for (const r of rows)
     if (!removed.some((x) => x.routine.id === r.id)) counts.set(r.project_id, (counts.get(r.project_id) ?? 0) + 1);
