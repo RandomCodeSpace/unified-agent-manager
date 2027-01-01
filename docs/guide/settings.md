@@ -26,7 +26,7 @@ order. The gear, the cross, Escape and the Back button of the browser bring you 
 your Thread, at the same place. On a phone you see the list first, then a page.
 
 Type what you look for into **Find a setting** and press Enter to go there. This changes
-nothing. **Search threads** finds settings too.
+nothing. **Search** finds settings too.
 
 UAM saves a change at once and says so at its row, with **Undo** for a moment. If the
 server refuses the change, the row tells you why, and **Try again** sends it once more. A
@@ -90,11 +90,12 @@ default. A started Thread keeps its style.
 ## Projects and Git
 
 - **Projects and worktrees** has the disk space, and all worktrees and branches that UAM
-  made, the largest first. **Clean up merged** removes the ones that are
+  made, the largest first. **Clean up merged…** removes the ones that are
   [[guide/git-and-gitlab#Cleanup and recovery|merged]]. Below them are the choices for new
   Threads: a [[guide/git-and-gitlab#Branches and worktrees|new worktree]] or the Project
-  folder, the branch prefix, the first folder for **Add project** and the
-  [[guide/git-and-gitlab#Worktree setup|setup command]] of each Project.
+  folder, the branch prefix, the first folder for **Add project**, the
+  [[guide/git-and-gitlab#Worktree setup|setup command]] of each Project, and (while
+  **Check gate** is on) the [[guide/conversation#Check gate|check command]] of each Project.
   **Delete merged branches on the remote too** is on by default.
 - **Archived threads** lists the [[guide/threads#Archived|archived Threads]].
 - **Git and pipelines** has what UAM does by itself with a Thread's branch: send
@@ -145,8 +146,9 @@ change.
 ## Appearance
 
 This page has the look, the theme and the motion of this browser. **Look** is **Paper**,
-which is warm and quiet, or **Transit**, which has strong lines and signal colours. Each
-look has a light and a dark theme. If Windows High Contrast is on, the page uses its
-colours. Only one thing moves on the page: the dot of the running step in the open Thread.
-**Motion** follows your system, which can ask for less movement. **Off** holds the dot
-still, and **On** always moves it.
+which is warm and quiet, or **Transit**, which has strong lines and signal colours.
+**Theme** is **Match system**, **Light** or **Dark**. If Windows High Contrast is on, the
+page uses its colours. Only one thing moves on the page: the dot of the running step in
+the open Thread. **Motion** is **Match system**, **On** or **Off**. **Match system**
+follows your system, which can ask for less movement. **Off** holds the dot still, and
+**On** always moves it.
