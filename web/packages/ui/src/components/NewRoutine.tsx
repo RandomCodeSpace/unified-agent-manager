@@ -61,7 +61,9 @@ export function NewRoutine({
     !invalidField(draft, 'credits');
   function keep(next: Draft) {
     setValue(next);
-    drafts.set(key, next);
+    // Without words there is nothing to lose, and an update of the page need not wait for it.
+    if (next.draft.prompt.trim() || next.draft.name.trim()) drafts.set(key, next);
+    else drafts.delete(key);
     setError('');
   }
   const fields: Fields = { draft, target, change: (_, patch) => keep({ ...value, draft: { ...draft, ...patch } }) };

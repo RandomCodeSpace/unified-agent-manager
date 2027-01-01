@@ -1,6 +1,6 @@
 import { Heading, Row } from '@nodaic/ui';
 import { Folder } from 'lucide-react';
-import { Suspense, useEffect, useId, useRef, useState } from 'react';
+import { Suspense, useId, useRef, useState } from 'react';
 import type { Project } from '../../api';
 import { lazyAgain } from '../../lib/lazyAgain';
 import { Note } from '../common';
@@ -28,7 +28,10 @@ export function ProjectFolders({
   const [taken, setTaken] = useState<string | null>(null);
   const browseButton = useRef<HTMLButtonElement>(null);
   const typed = !!dir.trim();
-  useEffect(() => onTyped(typed), [typed, onTyped]);
+  const write = (next: string) => {
+    setDir(next);
+    onTyped(!!next.trim());
+  };
   const close = () => {
     setBrowse(false);
     browseButton.current?.focus();
@@ -39,7 +42,7 @@ export function ProjectFolders({
   };
   const allow = async (path: string) => {
     setTaken(null);
-    if ((await change('grant', path, true)) && path === dir.trim()) setDir('');
+    if ((await change('grant', path, true)) && path === dir.trim()) write('');
   };
   return (
     <section aria-labelledby={title} className="flex min-w-0 flex-col gap-1.5">
@@ -76,7 +79,7 @@ export function ProjectFolders({
           disabled={busy || !loaded}
           spellCheck={false}
           autoComplete="off"
-          onChange={(e) => setDir(e.target.value)}
+          onChange={(e) => write(e.target.value)}
         />
         <Button
           ref={browseButton}
@@ -102,7 +105,7 @@ export function ProjectFolders({
             start={dir}
             onClose={close}
             onUse={(path) => {
-              setDir(path);
+              write(path);
               close();
             }}
           />

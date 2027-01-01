@@ -8,8 +8,9 @@ import { fill, renderApp, type User } from './render';
 beforeEach(() => void vi.spyOn(window.location, 'reload').mockImplementation(() => {}));
 afterEach(() => void vi.restoreAllMocks());
 
-function start(hash: string) {
+function start(hash: string, change?: (state: ReturnType<typeof data.seed>) => void) {
   const state = data.seed();
+  change?.(state);
   const seed = vi.spyOn(data, 'seed').mockReturnValue(state);
   onTestFinished(() => seed.mockRestore());
   let version = 1;
@@ -98,6 +99,55 @@ test('a value that Edit project could not save holds it, also behind another pag
 test('pages where nothing is written do not hold it', async () => {
   const { update } = start('#routines=p1');
   await region('Dependency check');
+  await update();
+  await waitFor(() => expect(reloads()).toBe(1));
+});
+
+test('a name that is saved as the page of the project closes holds it only until the save ends', async () => {
+  const { user, update } = start('#project=p3');
+  const name = (await region('Edit project')).getByRole<HTMLInputElement>('textbox', { name: 'Name' });
+  const real = api.updateProject.bind(api);
+  let answer = () => {};
+  const save = vi
+    .spyOn(api, 'updateProject')
+    .mockImplementationOnce((...sent) => new Promise((resolve) => (answer = () => resolve(real(...sent)))));
+  await user.type(name, ' two');
+  const written = name.value;
+  await toHome(user);
+  await waitFor(() => expect(save).toHaveBeenCalledWith('p3', { name: written }));
+  await update();
+  expect(reloads()).toBe(0);
+  await act(async () => answer());
+  await waitFor(async () => expect((await api.projects()).find((p) => p.id === 'p3')!.name).toBe(written));
+  await update();
+  await waitFor(() => expect(reloads()).toBe(1));
+});
+
+test('what was written for a project that is removed meanwhile does not hold it', async () => {
+  const { user, update } = start('#project=p3', (state) => {
+    state.tasks = state.tasks.filter((t) => t.project_id !== 'p3');
+  });
+  const name = (await region('Edit project')).getByRole<HTMLInputElement>('textbox', { name: 'Name' });
+  vi.spyOn(api, 'updateProject').mockRejectedValue(new Error('the disk is full'));
+  await user.type(name, ' two{Enter}');
+  await toHome(user);
+  await update();
+  expect(reloads()).toBe(0);
+  await act(async () => void (await api.deleteProject('p3')));
+  await update();
+  await waitFor(() => expect(reloads()).toBe(1));
+});
+
+test('a new routine without words does not hold it, whatever was chosen or erased', async () => {
+  const { user, update } = start('#routines=p1');
+  await user.click(await screen.findByRole('button', { name: 'New routine' }));
+  const page = await region('New routine');
+  const prompt = page.getByLabelText('What the agent should do');
+  await user.click(page.getByRole('switch', { name: 'Subagents' }));
+  await user.type(prompt, 'Verify');
+  await update();
+  expect(reloads()).toBe(0);
+  await user.clear(prompt);
   await update();
   await waitFor(() => expect(reloads()).toBe(1));
 });

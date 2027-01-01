@@ -1,6 +1,6 @@
 // Edit project, as a page beside the thread list: each change is saved at once, with Undo in the line under its control.
 import { Field, Separator } from '@nodaic/ui';
-import { useCallback, useEffect, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useCallback, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import {
   DEFAULT_BRANCH_PREFIX,
   describeError,
@@ -62,43 +62,52 @@ export function EditProject({
   const save = async (patch: Patch) => onUpdated(await api.updateProject(id, patch));
   const lost = (what: string) => (reason: string) =>
     onNotice(`${what} of ${project.name} is not saved: ${reason}. What you wrote is still in Edit project.`);
+  const written = useRef(new Set<string>());
+  const typed = (what: string) => (open: boolean) => {
+    if (open) written.current.add(what);
+    else written.current.delete(what);
+    onTyped(written.current.size > 0);
+  };
   const name = useSaved({
     saved: project.name,
     save: (next) => save({ name: next }),
     clean: trim,
     wrong: (next) => !next && 'a project needs a name',
     onLost: lost('The name'),
+    onOpen: typed('name'),
   });
   const badge = useSaved({
     saved: badgeChoice(project.badge),
     save: (next) => save({ badge: next }),
     onLost: lost('The icon'),
+    onOpen: typed('badge'),
   });
   const link = useSaved({
     saved: project.branch_link ?? '',
     save: (next) => save({ branch_link: next }),
     clean: trim,
     onLost: lost('The branch link'),
+    onOpen: typed('link'),
   });
   const prefix = useSaved({
     saved: project.branch_prefix ?? '',
     save: (next) => save({ branch_prefix: next }),
     clean: trim,
     onLost: lost('The branch prefix'),
+    onOpen: typed('prefix'),
   });
   const style = useSaved({
     saved: project.output_style ?? '',
     save: (next) => save({ output_style: next }),
     onLost: lost('The output style'),
+    onOpen: typed('style'),
   });
   const skills = useSaved({
     saved: project.skills,
     save: (next) => save({ skills: next ?? null }),
     onLost: lost('The choice of skills'),
+    onOpen: typed('skills'),
   });
-  const [folderTyped, setFolderTyped] = useState(false);
-  const typed = folderTyped || [name, badge, link, prefix, style, skills].some((one) => one.open);
-  useEffect(() => onTyped(typed), [typed, onTyped]);
 
   const [detecting, setDetecting] = useState(false);
   const detect = useCallback(async () => {
@@ -234,7 +243,7 @@ export function EditProject({
         {!scratch && (
           <>
             <Separator className="mt-1 mb-3 [@media(max-height:40rem)]:mt-0 [@media(max-height:40rem)]:mb-1.5" />
-            <ProjectFolders project={project} onTyped={setFolderTyped} />
+            <ProjectFolders project={project} onTyped={typed('folder')} />
           </>
         )}
       </div>

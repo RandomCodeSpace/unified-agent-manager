@@ -96,11 +96,13 @@ export function ProjectPages({ view: { page, set }, ...ways }: Readonly<Ways & {
       setTyped((all) => (all.includes(id) === on ? all : on ? [...all, id] : all.filter((one) => one !== id))),
     [],
   );
+  // What was written for a project that is gone has no page any more.
+  const held = usePage((s) => typed.some((id) => id === ADD_PROJECT || s.projects.some((p) => p.id === id)));
   const open = shown && page?.kind === 'project' ? page.project : null;
   return (
     <>
       {/* An update of the page waits for it, as in Settings. */}
-      {typed.length > 0 && <span hidden data-draft="" />}
+      {held && <span hidden data-draft="" />}
       {(open && !typed.includes(open) ? [...typed, open] : typed).map((id) => (
         <Activity key={id} mode={id === open ? 'visible' : 'hidden'}>
           <div data-view="" className="absolute inset-0 flex flex-col bg-canvas">

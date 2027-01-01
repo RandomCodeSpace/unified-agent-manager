@@ -14,6 +14,7 @@ import {
 } from 'react';
 import { useApi } from '../../ApiContext';
 import { DEFAULT_BRANCH_PREFIX, describeError, type Settings, type SettingsPatch } from '../../api';
+import { gitLabSaved } from '../../lib/gitlabMemory';
 import { moved } from '../../lib/moved';
 import { useApp } from '../common/primitives';
 
@@ -169,6 +170,7 @@ function usePatch() {
       turn.current = sent.catch(() => {});
       try {
         stored.current = await sent;
+        if (change.to.gitlab_hosts) gitLabSaved();
         // These change a provider's cheapest_model and utility_note, which only the service computes.
         if (change.to.hidden_models || change.to.title_model) refreshMeta();
       } finally {

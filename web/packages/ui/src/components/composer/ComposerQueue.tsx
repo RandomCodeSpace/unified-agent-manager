@@ -151,11 +151,13 @@ function ComposerQueueView({
   const discard = useConfirm<
     { kind: 'one'; id: string; text: string; label: string } | { kind: 'all'; messages: QueuedPrompt[] }
   >();
+  /** The queue that was another one at the press than in the question: nothing was cleared, and its line says so. */
+  const [changed, setChanged] = useState<QueuedPrompt[] | null>(null);
   function confirmDiscard() {
     const d = discard.target;
     if (!d) return;
     discard.close();
-    if (d.kind === 'all' && !sameData(d.messages, queue)) return;
+    if (d.kind === 'all' && !sameData(d.messages, queue)) return setChanged(queue);
     void action('queue', () =>
       d.kind === 'one' ? api.cancelQueued(session.id, d.id) : api.queueAction(session.id, 'clear'),
     );
@@ -215,7 +217,11 @@ function ComposerQueueView({
             count={shownQueue.length}
             first={shownQueue[0] ? queuedLabel(shownQueue[0]) : ''}
             note={
-              shownQueue.some((q) => q.unchecked) ? (
+              changed && sameData(changed, shownQueue) ? (
+                <span role="alert" className="text-warning">
+                  The queue changed, so nothing was cleared. Look again.
+                </span>
+              ) : shownQueue.some((q) => q.unchecked) ? (
                 <span className="text-warning">{shownQueue[0].unchecked ? UNCHECKED : UNCHECKED_LATER}</span>
               ) : (
                 waiting && waitingWhy(waiting)
@@ -267,7 +273,10 @@ function ComposerQueueView({
                   variant="subtle"
 
                   disabled={!!busy || locked}
-                  onClick={() => discard.ask({ kind: 'all', messages: shownQueue })}
+                  onClick={() => {
+                    setChanged(null);
+                    discard.ask({ kind: 'all', messages: shownQueue });
+                  }}
                 >
                   Clear
                 </Button>

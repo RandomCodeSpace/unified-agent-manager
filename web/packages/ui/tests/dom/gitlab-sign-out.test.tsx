@@ -49,9 +49,19 @@ async function deleteToken(user: User) {
   await user.click(form.getByRole('button', { name: 'Save host' }));
 }
 
+/** Another account can have it: the settings say the same of the host as before. */
+async function newToken(user: User) {
+  await toAccounts(user);
+  await user.click(await screen.findByRole('button', { name: `Edit ${HOST}` }));
+  const form = within(await screen.findByRole('form', { name: `Edit ${HOST}` }));
+  await user.type(form.getByLabelText('Personal access token'), 'glpat-other');
+  await user.click(form.getByRole('button', { name: 'Save host' }));
+}
+
 test.each([
   ['the host is removed', remove],
   ['its token is deleted', deleteToken],
+  ['another token is saved', newToken],
 ])('the issues of a new thread go when %s, and the list is read again', async (_, signOut) => {
   const { user } = start('#new=p3');
   await waitFor(() => expect(composer()?.disabled).toBe(false));

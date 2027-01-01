@@ -21,6 +21,7 @@ export function useSaved<T>({
   clean = (value) => value,
   wrong,
   onLost,
+  onOpen,
 }: {
   /** The value of the service. */
   saved: T;
@@ -31,9 +32,13 @@ export function useSaved<T>({
   wrong?: (value: T) => string | false;
   /** The value was refused after its page went away. */
   onLost: (reason: string) => void;
+  /** Something is not saved, or all is. Called at the change, as a page that is hidden runs no effects. */
+  onOpen?: (open: boolean) => void;
 }) {
   // What is not saved yet, or was refused.
   const [draft, setDraft] = useState<{ value: T } | null>(null);
+  /** The same, for the end of a save. */
+  const held = useRef<{ value: T } | null>(null);
   const [answer, setAnswer] = useState<{ is: Answer; at: number } | null>(null);
   const [invalid, setInvalid] = useState(false);
   const running = useRef(false);
@@ -43,6 +48,11 @@ export function useSaved<T>({
   /** What was sent last: a value that was refused is not sent again before it changes. */
   const sent = useRef<{ value: T } | null>(null);
 
+  const hold = (next: { value: T } | null) => {
+    held.current = next;
+    setDraft(next);
+    onOpen?.(next !== null);
+  };
   const say = (is: Answer) => setAnswer({ is, at: performance.now() });
   const refuse = (reason: string, onRetry?: () => void) => {
     setInvalid(!onRetry);
@@ -57,7 +67,7 @@ export function useSaved<T>({
     const slow = window.setTimeout(() => say({ kind: 'saving' }), QUIET_MS);
     try {
       await save(value);
-      setDraft((now) => (now && clean(now.value) !== value ? now : null));
+      if (held.current && clean(held.current.value) === value) hold(null);
       if (newest())
         say({ kind: 'saved', text: said, onUndo: back && (() => put({ value: back.value, said: 'Undone' })) });
     } catch (e) {
@@ -75,7 +85,7 @@ export function useSaved<T>({
   /** Saves a value at once. */
   function put(change: Change<T>) {
     sent.current = change;
-    setDraft({ value: change.value });
+    hold({ value: change.value });
     setInvalid(false);
     if (running.current) next.current = change;
     else void send(change);
@@ -85,7 +95,7 @@ export function useSaved<T>({
     if (!draft) return;
     const value = clean(draft.value);
     if (sent.current && clean(sent.current.value) === value) return;
-    if (value === saved) return setDraft(null);
+    if (value === saved) return hold(null);
     const reason = wrong?.(value);
     if (reason) return refuse(reason);
     put({ value, back: { value: saved } });
@@ -100,15 +110,13 @@ export function useSaved<T>({
   }, []);
   return {
     value: draft ? draft.value : saved,
-    /** It is not saved, or not yet. */
-    open: draft !== null,
     invalid,
     answer: answer?.is ?? null,
     /** When the answer came, for the newest one of two values in one row. */
     answeredAt: answer?.at ?? 0,
     write: (value: T) => {
       sent.current = null;
-      setDraft({ value });
+      hold({ value });
       setAnswer(null);
       setInvalid(false);
     },
