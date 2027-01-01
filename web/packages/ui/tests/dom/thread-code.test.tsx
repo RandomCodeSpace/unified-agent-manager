@@ -1,9 +1,9 @@
 // A Thread's code is off the first load: what the app shows while it is on its way, and when it does not come.
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test, vi } from 'vitest';
 import { onScreen } from './look';
-import { rowAction, withUam, type User } from './render';
+import { rowAction, wide, withUam, type User } from './render';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -214,4 +214,82 @@ test('offline a question says that it did not open, and does not open by itself 
   expect(reload).not.toHaveBeenCalled();
   await settle();
   await asked();
+});
+
+/** An entry of the menu of a row that the search of Home shows. */
+async function fromMenu(search: string, id: string, ...names: (string | RegExp)[]) {
+  const field = screen.getByRole('searchbox', { name: 'Search threads' });
+  await userEvent.clear(field);
+  await userEvent.type(field, search);
+  const row = await waitFor(() => {
+    const [found] = onScreen(`nav [data-key="${id}"]`);
+    expect(found).toBeTruthy();
+    return found;
+  });
+  fireEvent.contextMenu(row);
+  for (const name of names) await userEvent.click(await screen.findByRole('menuitem', { name }));
+  await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+}
+const dialogs = () => [...document.querySelectorAll('[role="dialog"], [role="alertdialog"]')];
+const askDelete = () => fromMenu('Node 24', 't12', 'Delete');
+const askModel = () => fromMenu('RSS template', 't13', 'Run again', 'With another model…');
+
+test('of two dialogs that wait for their code only the newest opens', async () => {
+  const { load, come } = gate();
+  await open(load);
+  await screen.findByRole('searchbox', { name: 'Search threads' });
+  await askDelete();
+  await askModel();
+  expect(dialogs()).toEqual([]);
+  await come();
+  await screen.findByRole('dialog');
+  // Also not behind it.
+  await act(() => new Promise((r) => setTimeout(r, 100)));
+  expect(document.querySelector('[role="alertdialog"]')).toBeNull();
+  expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1);
+});
+
+test('a question about unsaved work takes the place of a dialog that waits', async () => {
+  const { load, come } = gate();
+  await open(load);
+  await screen.findByRole('searchbox', { name: 'Search threads' });
+  await askDelete();
+  await userEvent.clear(screen.getByRole('searchbox', { name: 'Search threads' }));
+  await settle();
+  await come();
+  await asked();
+  expect(screen.queryByRole('alertdialog', { name: /^Delete / })).toBeNull();
+});
+
+test('a dialog that waits goes with a move to another page of Settings', async () => {
+  const { load, come } = gate();
+  await open(load, '#settings/archived');
+  await import('../../src/components/Settings');
+  await userEvent.click(
+    await screen.findByRole('button', { name: 'More actions for Pin GitHub Actions to Node 24' }, { timeout: 8000 }),
+  );
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Delete' }));
+  await userEvent.click(await screen.findByRole('link', { name: /^Alerts/ }));
+  await come();
+  await act(async () => {});
+  expect(screen.queryByRole('alertdialog')).toBeNull();
+});
+
+test('buttons that come into a row with their code take no press that was on its way', async () => {
+  wide();
+  const { load, come } = gate();
+  await open(load);
+  const { api } = await import('../../src/api');
+  const respond = vi.spyOn(api, 'respond').mockResolvedValue(undefined as never);
+  await screen.findByRole('button', { name: 'Review: Tidy zsh startup' });
+  // Longer than a new row takes none.
+  await act(() => new Promise((r) => setTimeout(r, 700)));
+  await come();
+  const allow = () => screen.getByRole('button', { name: 'Allow once: Tidy zsh startup' });
+  await waitFor(allow);
+  fireEvent.click(allow());
+  expect(respond).not.toHaveBeenCalled();
+  await act(() => new Promise((r) => setTimeout(r, 700)));
+  fireEvent.click(allow());
+  expect(respond).toHaveBeenCalledTimes(1);
 });

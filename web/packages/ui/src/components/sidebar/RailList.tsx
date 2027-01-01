@@ -1,6 +1,15 @@
 // The list of all threads beside the rail. Its button (rail.tsx) is on the first load, and this comes with the windows.
 import { Popover } from '@nodaic/ui';
-import { useContext, useMemo, useState, type ReactElement } from 'react';
+import {
+  useContext,
+  useEffect,
+  useImperativeHandle,
+  useLayoutEffect,
+  useMemo,
+  useState,
+  type Ref,
+  type RefObject,
+} from 'react';
 import { usePage } from '../../lib/page';
 import { PaneContext } from '../../lib/shownPane';
 import { groupTasks, sidebarTasks, threadActivity, threadTree } from '../../lib/tasks';
@@ -8,12 +17,51 @@ import { TaskList } from '../taskActions';
 import { SearchInput } from '../ui/input';
 import { NO_DOING, ThreadRows, useThreadSections } from './threadRows';
 
+type GripProps = Readonly<{
+  button: HTMLElement;
+  /** The pointer is on it. */
+  over: RefObject<boolean>;
+  /** What the popover gives its button. */
+  ref?: Ref<HTMLElement>;
+  onClick?: () => void;
+  onPointerDown?: (e: PointerEvent) => void;
+  [attribute: string]: unknown;
+}>;
+
+/**
+ * Stands for a button that is in the page already, so that it stays the same element, with its focus: what the popover
+ * gives its button goes to that one.
+ */
+function Grip({ button, over, ref, onClick, onPointerDown, ...attributes }: GripProps) {
+  useImperativeHandle(ref, () => button, [button]);
+  useLayoutEffect(() => {
+    for (const [name, value] of Object.entries(attributes))
+      if (value === undefined) button.removeAttribute(name);
+      else button.setAttribute(name, String(value));
+  });
+  useEffect(() => {
+    if (onPointerDown) button.addEventListener('pointerdown', onPointerDown);
+    if (onClick) button.addEventListener('click', onClick);
+    return () => {
+      if (onPointerDown) button.removeEventListener('pointerdown', onPointerDown);
+      if (onClick) button.removeEventListener('click', onClick);
+    };
+  }, [button, onClick, onPointerDown]);
+  // The pointer can rest on it since before this was here: the popover opens as if it came now.
+  useEffect(() => {
+    if (over.current)
+      button.dispatchEvent(new PointerEvent('pointerover', { bubbles: true, pointerType: 'mouse', clientX: -1 }));
+  }, [button, over]);
+  return null;
+}
+
 /** Use the same rows as the sidebar. Only build the list while the popover is open. */
 export function RailList({
   open,
   onOpenChange: setOpen,
   button,
-}: Readonly<{ open: boolean; onOpenChange: (open: boolean) => void; button: ReactElement }>) {
+  over,
+}: Readonly<{ open: boolean; onOpenChange: (open: boolean) => void; button: HTMLElement; over: RefObject<boolean> }>) {
   const { projects, sessions, openTask } = useContext(TaskList);
   // In Routines, Usage and on the page of a project the rail marks no thread.
   const { openPage } = useContext(PaneContext);
@@ -50,7 +98,7 @@ export function RailList({
       side="right"
       title="All threads"
       className="w-88"
-      trigger={button}
+      trigger={<Grip button={button} over={over} />}
     >
       <div className="flex flex-col gap-2">
         <SearchInput

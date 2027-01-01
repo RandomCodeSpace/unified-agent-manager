@@ -7,6 +7,7 @@
 // each notice shows once across tabs, and nothing here surfaces an error beyond the Settings switch.
 // Here is what each page does from its start; lib/notifyShow.ts shows a notice, and lib/notifyPush.ts turns them on and off.
 import { api } from '../api';
+import type { State } from '../state';
 
 export const NOTIFY_KEY = 'uam.notify';
 
@@ -114,10 +115,7 @@ export function startNotifications(): () => void {
       const target = parseNotificationTarget(data);
       if (target) openTask(target);
     } else if (data?.type === 'uam-shown' && typeof data.key === 'string')
-      void loadShow().then(
-        (show) => show.claim(String(data.key)),
-        () => {},
-      );
+      void loadShow().then((show) => show?.claim(String(data.key)));
   };
   container?.addEventListener('message', onMessage);
   container?.startMessages();
@@ -140,15 +138,32 @@ export function startNotifications(): () => void {
   };
 }
 
-/** The page has it with the code of a Thread (components/behindHome.ts), so a notice does not wait for it. */
-const loadShow = () => import('./notifyShow.ts');
+/** How long after each try that failed the next one comes: a connection that is back after a moment loses no notice. */
+export const SHOW_RETRY_MS = [1000, 3000, 8000];
+
+/** The page has it with the code of a Thread (components/behindHome.ts), so a notice does not wait for it. Null: it did not come. */
+async function loadShow() {
+  for (const wait of SHOW_RETRY_MS) {
+    try {
+      return await import('./notifyShow.ts');
+    } catch {
+      await new Promise((r) => setTimeout(r, wait));
+    }
+  }
+  return import('./notifyShow.ts').catch(() => null);
+}
 
 /** The Task that a visible page shows. */
 export const viewed = () => (document.visibilityState === 'visible' ? viewing : null);
 
-/** A `notify` event: shown once across tabs (and the push), unless a visible page shows that Task. */
-export async function handleNotice(n: Notice): Promise<void> {
+/**
+ * A `notify` event: shown once across tabs (and the push), unless a visible page shows that Task. `now`: what the page knows.
+ * After a wait for the code it is shown only if it still holds.
+ */
+export async function handleNotice(n: Notice, now?: () => Pick<State, 'sessions' | 'diskLow'>): Promise<void> {
   if (!loadNotifyMode()) return;
-  const show = await loadShow().catch(() => null);
-  await show?.showNotice(n);
+  const at = Date.now();
+  const show = await loadShow();
+  const late = Date.now() - at >= SHOW_RETRY_MS[0];
+  if (show && !(late && now && !show.holds(n, now()))) await show.showNotice(n);
 }

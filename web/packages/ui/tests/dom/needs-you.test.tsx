@@ -215,9 +215,6 @@ describe('the Task list', () => {
     const rail = within(await screen.findByRole('navigation', { name: 'Sidebar' }));
     const opener = rail.getByRole('button', { name: 'All threads' });
     await user.hover(opener);
-    // The code of the popover came with the pointer; a browser tells the button again that the pointer is on it.
-    await waitFor(() => expect(opener.isConnected).toBe(false));
-    await user.hover(rail.getByRole('button', { name: 'All threads' }));
     const picker = within(await screen.findByRole('dialog', { name: 'All threads' }));
     const pinned = picker.getByRole('button', { name: /^Tidy zsh startup/ });
     expect(pinned.querySelector('.nd-tile')!.outerHTML.replace(/ data-nd-tip="[^"]*"/, '')).toBe(icon);

@@ -1,4 +1,7 @@
 // Shows a `notify` event of the service in the browser (lib/notify.ts).
+import { readOnly } from '../api';
+import type { State } from '../state';
+import { shipStuck } from './ship.ts';
 import { loadNotifyMode, openTask, parseNotificationTarget, viewed, type Notice } from './notify.ts';
 
 /** The notices a page already showed or skipped, by key, so other tabs skip them (`claimNotice`). */
@@ -38,6 +41,25 @@ export async function claim(key: string): Promise<boolean> {
   // The lock makes check-and-take atomic across this browser's tabs.
   if (navigator.locks) return navigator.locks.request('uam-notify', take);
   return take();
+}
+
+/** Whether a notice is still true, by the rules that the service makes it with (internal/web/notify.go noticeKind). */
+export function holds(n: Notice, { sessions, diskLow }: Pick<State, 'sessions' | 'diskLow'>): boolean {
+  if (n.kind === 'disk') return !!diskLow;
+  const s = sessions.find(({ id }) => id === n.session_id);
+  if (!s || readOnly(s)) return false;
+  switch (n.kind) {
+    case 'question':
+      return s.state === 'awaiting_answer';
+    case 'permission':
+      return s.state === 'awaiting_permission';
+    case 'failed':
+      return s.state === 'failed' && !s.retry;
+    case 'ship':
+      return shipStuck(s);
+    case 'finished':
+      return s.state === 'completed';
+  }
 }
 
 /** A `notify` event: shown once across tabs (and the push), unless a visible page shows that Task. */

@@ -1,5 +1,5 @@
 import { MessagesSquare } from 'lucide-react';
-import { cloneElement, memo, useContext, useState, type PointerEvent } from 'react';
+import { memo, useContext, useRef, useState } from 'react';
 import { usePage } from '../../lib/page';
 import { PaneContext } from '../../lib/shownPane';
 import { filteredProject } from '../../lib/tasks';
@@ -18,28 +18,39 @@ import {
 import { SidebarToggle } from './toggle';
 import { WorkingButton } from './working';
 
-/** All threads: the button, and the list beside it. */
+/** All threads: the button, which stays the same one when the code of the list beside it comes. */
 function RailThreads() {
   const [open, setOpen] = useState(false);
+  const [button, setButton] = useState<HTMLElement | null>(null);
   // The popover opens under the pointer, so its code has to be there when the pointer comes.
   const [near, setNear] = useState(false);
-  const windows = useWindows(near || open, () => {
+  const over = useRef(false);
+  const windows = useWindows(near || open, open, () => {
     setNear(false);
     setOpen(false);
   });
-  const button = (
-    <Button size="icon" aria-label="All threads" tone="neutral">
-      <MessagesSquare />
-    </Button>
+  return (
+    <>
+      <Button
+        ref={setButton}
+        size="icon"
+        aria-label="All threads"
+        aria-haspopup="dialog"
+        aria-expanded={false}
+        tone="neutral"
+        onPointerEnter={(e) => {
+          if (e.pointerType !== 'mouse') return;
+          setNear(true);
+          over.current = true;
+        }}
+        onPointerLeave={() => (over.current = false)}
+        onClick={windows ? undefined : () => setOpen(true)}
+      >
+        <MessagesSquare />
+      </Button>
+      {windows && button && <windows.RailList open={open} onOpenChange={setOpen} button={button} over={over} />}
+    </>
   );
-  if (!windows)
-    return cloneElement(button, {
-      'aria-haspopup': 'dialog',
-      'aria-expanded': false,
-      onPointerEnter: (e: PointerEvent) => e.pointerType === 'mouse' && setNear(true),
-      onClick: () => setOpen(true),
-    });
-  return <windows.RailList open={open} onOpenChange={setOpen} button={button} />;
 }
 
 /** Desktop navigation when the sidebar is collapsed. */

@@ -304,7 +304,7 @@ export function useEventStream({
     });
     // A Task needs you or finished: a notification, when this browser asked for them (lib/notify.ts).
     es.addEventListener('notify', (e) => {
-      if (alive) void handleNotice(JSON.parse((e as MessageEvent).data) as Notice);
+      if (alive) void handleNotice(JSON.parse((e as MessageEvent).data) as Notice, store.now);
     });
     for (const name of UPDATE_EVENTS) {
       es.addEventListener(name, (e) => {

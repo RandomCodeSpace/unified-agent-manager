@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useEffectEvent, useState } from 'react';
 
 export type ThreadViews = typeof import('../components/behindHome');
 let here: ThreadViews | null = null;
@@ -66,8 +66,8 @@ export function useThreadViews(
 }
 
 /**
- * A dialog whose code is still on its way was asked for where the page was then: a move to another `place` drops it, and
- * so does Esc, which does nothing else meanwhile. `here`: the code is there, and the dialog on screen closes by itself.
+ * A dialog or a list whose code is still on its way was asked for where the page was then: a move to another `place` drops
+ * it, and so does Esc, which does nothing else meanwhile. `here`: the code is there, and the dialog on screen closes by itself.
  */
 export function useDropWaiting({
   waits,
@@ -80,18 +80,19 @@ export function useDropWaiting({
   place: string;
   drop: () => void;
 }) {
+  const end = useEffectEvent(drop);
   useEffect(() => {
-    if (!here) drop();
-  }, [place, here, drop]);
+    if (!here) end();
+  }, [place, here]);
   useEffect(() => {
     if (!waits || here) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
       e.preventDefault();
       e.stopPropagation();
-      drop();
+      end();
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [waits, here, drop]);
+  }, [waits, here]);
 }

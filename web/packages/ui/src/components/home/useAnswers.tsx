@@ -1,15 +1,16 @@
 // The buttons beside a row of the wide list, and what a press on one does: an answer to the request that the thread waits
 // on, the next step after a failure, or Settle.
-import type { RowButton, RowButtons } from '@nodaic/ui';
+import type { RowButton, RowButtons, RowSection } from '@nodaic/ui';
 import { CheckCheck } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useApi } from '../../ApiContext';
 import { describeError, isStatus, newRequestId, type SessionSummary } from '../../api';
 import { ARRIVAL_GUARD_MS } from '../../lib/arrivalGuard';
-import type { AskedRow, askedRow } from '../../lib/askWords';
+import type { askedRow } from '../../lib/askWords';
 import { classifyFailure } from '../../lib/failure';
 import { ANSWER, OPEN } from '../../lib/rowWide';
 import { taskStatus } from '../../lib/tasks';
+import { rowsIn } from '../sidebar/items';
 import { useTaskActions } from '../taskActions';
 
 const GO_ON = 'go-on';
@@ -27,6 +28,16 @@ interface Given {
   ask?: string;
   words: string | null;
 }
+
+/** What the row of a thread had at last, and since when. */
+interface Came {
+  ask?: string;
+  place: number;
+  buttons: string;
+  at: number;
+}
+const namesOf = (buttons: RowButtons) =>
+  typeof buttons === 'string' ? buttons : (buttons?.map(({ value, label }) => `${value} ${label}`).join('\n') ?? '');
 
 /** "Allow once" becomes "Allowed once". */
 const past = (label: string) => label.replace(/^Allow\b/, 'Allowed').replace(/^Deny\b/, 'Denied');
@@ -56,6 +67,7 @@ export function useAnswers({
   settles,
   settling,
   sessionOf,
+  sections,
   order,
   view,
   onNotice,
@@ -69,6 +81,8 @@ export function useAnswers({
   /** The thread whose question about unsaved work is open in its row. */
   settling: string | null;
   sessionOf: ReadonlyMap<string, SessionSummary>;
+  /** The rows of the list. */
+  sections: readonly RowSection[];
   /** The threads of the list in their order. */
   order: readonly string[];
   /** Changes when the owner asks for other rows. */
@@ -79,42 +93,54 @@ export function useAnswers({
   const { select, settle, busy } = useTaskActions();
   const [given, setGiven] = useState<Readonly<Record<string, Given>>>({});
 
-  // A press that was on its way when a request came, or when its row got another place, was meant for something else. The
-  // first rows have no such moment: nothing stood in their place.
-  const came = useRef<{ view: string; rows: Map<string, { ask?: string; place: number; at: number }> } | null>(null);
+  /** The rows in a card: they show less of a request. */
+  const inCard = useMemo(
+    () => new Set(sections.flatMap(({ rows }) => rows.flatMap((row) => rowsIn(row.rows ?? []).map(({ id }) => id)))),
+    [sections],
+  );
+  const read = useCallback((s: SessionSummary) => asked?.(s, fits, inCard.has(s.id)), [asked, fits, inCard]);
+
+  const buttonsOf = useCallback(
+    (id: string): RowButtons => {
+      const s = sessionOf.get(id);
+      if (!s || s.stage === 'settled' || s.stage === 'archived') return undefined;
+      const done = given[id];
+      // Another request of the same thread has its own buttons.
+      if (done && (!s.ask?.id || s.ask.id === done.ask)) {
+        if (done.words !== null) return done.words;
+      }
+      if (settles && s.settle_suggestion) {
+        const off = settling === id ? 'Answer the question below first' : busy[id] ? 'Settling…' : undefined;
+        return [{ value: SETTLE, label: 'Settle', icon: <CheckCheck />, off }];
+      }
+      let buttons: readonly RowButton[] | undefined;
+      if (s.ask) buttons = read(s)?.buttons;
+      const step = buttons ? undefined : nextStep(s);
+      if (step) buttons = [step];
+      if (done) return buttons?.map((button) => ({ ...button, primary: undefined, off: 'Your answer is on its way' }));
+      return buttons;
+    },
+    [sessionOf, given, settles, settling, busy, read],
+  );
+
+  // A press that was on its way when a request came, when its row got another place or when other buttons came into it, was
+  // meant for something else. The first rows have no such moment: nothing stood in their place.
+  const came = useRef<{ view: string; rows: Map<string, Came> } | null>(null);
   useLayoutEffect(() => {
     const last = came.current;
     const now = performance.now();
     const rows = new Map(
-      order.map((id, place) => {
+      order.map((id, place): [string, Came] => {
         const ask = sessionOf.get(id)?.ask?.id;
+        const buttons = namesOf(buttonsOf(id));
         const old = last?.rows.get(id);
-        const same = old ? old.ask === ask && old.place === place : !last?.rows.size;
-        return [id, { ask, place, at: last?.view !== view || same ? (old?.at ?? -Infinity) : now }];
+        const moved = last?.view === view && (old ? old.ask !== ask || old.place !== place : last.rows.size > 0);
+        const other = old && old.buttons !== buttons;
+        return [id, { ask, place, buttons, at: moved || other ? now : (old?.at ?? -Infinity) }];
       }),
     );
     came.current = { view, rows };
-  }, [order, sessionOf, view]);
-
-  const buttonsOf = (id: string): RowButtons => {
-    const s = sessionOf.get(id);
-    if (!s || s.stage === 'settled' || s.stage === 'archived') return undefined;
-    const done = given[id];
-    // Another request of the same thread has its own buttons.
-    if (done && (!s.ask?.id || s.ask.id === done.ask)) {
-      if (done.words !== null) return done.words;
-    }
-    if (settles && s.settle_suggestion) {
-      const off = settling === id ? 'Answer the question below first' : busy[id] ? 'Settling…' : undefined;
-      return [{ value: SETTLE, label: 'Settle', icon: <CheckCheck />, off }];
-    }
-    let buttons: readonly RowButton[] | undefined;
-    if (s.ask) buttons = asked?.(s, fits)?.buttons;
-    const step = buttons ? undefined : nextStep(s);
-    if (step) buttons = [step];
-    if (done) return buttons?.map((button) => ({ ...button, primary: undefined, off: 'Your answer is on its way' }));
-    return buttons;
-  };
+  }, [order, sessionOf, view, buttonsOf]);
 
   const run = async (id: string, ask: string | undefined, words: string, request: () => Promise<unknown>) => {
     const put = (now: Given | null) => setGiven(({ [id]: _, ...others }) => (now ? { ...others, [id]: now } : others));
@@ -146,7 +172,7 @@ export function useAnswers({
       void run(id, undefined, 'Message sent', () => api.prompt(id, CONTINUE, newRequestId()));
       return true;
     }
-    const row: AskedRow | null | undefined = asked?.(s, fits);
+    const row = read(s);
     const button = row?.buttons.find((one) => one.value === value);
     // It is not the request that the button was for any more.
     if (!row?.request || !button) return true;

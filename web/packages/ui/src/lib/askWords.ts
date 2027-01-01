@@ -40,20 +40,20 @@ function subject(s: SessionSummary, ask: Ask, review: boolean, fits: number): Ro
 }
 
 /** A command is long to read, and a row asks for it at each drawing. */
-const read = new WeakMap<Ask, { s: SessionSummary; fits: number; row: AskedRow }>();
+const read = new WeakMap<Ask, { s: SessionSummary; fits: number; child: boolean; row: AskedRow }>();
 
-/** `fits`: how many letters of a command one line of the row has room for. */
-export function askedRow(s: SessionSummary, fits: number): AskedRow | null {
+/** `fits`: how many letters of a command one line of the row has room for. `child`: a row in a card, which has only the first line. */
+export function askedRow(s: SessionSummary, fits: number, child = false): AskedRow | null {
   const { ask } = s;
   if (!ask || s.stage === 'settled' || s.stage === 'archived') return null;
   const last = read.get(ask);
-  if (last?.s === s && last.fits === fits) return last.row;
-  const row = rowOf(s, ask, fits);
-  read.set(ask, { s, fits, row });
+  if (last?.s === s && last.fits === fits && last.child === child) return last.row;
+  const row = rowOf(s, ask, fits, child);
+  read.set(ask, { s, fits, child, row });
   return row;
 }
 
-function rowOf(s: SessionSummary, ask: Ask, fits: number): AskedRow {
+function rowOf(s: SessionSummary, ask: Ask, fits: number, child: boolean): AskedRow {
   const request = rowRequest(s, fits);
   const review = request?.review ?? true;
   const open = (label: string): RowButton[] => [{ value: OPEN, label }];
@@ -68,7 +68,7 @@ function rowOf(s: SessionSummary, ask: Ask, fits: number): AskedRow {
     ];
     const what = subject(s, ask, review, fits);
     const lines: AskedRow['lines'] = what ? [about, what] : [about];
-    if (!request?.buttons) return { request, lines, buttons: open('Review') };
+    if (!request?.buttons || child) return { request, lines, buttons: open('Review') };
     const { no, yes } = request.buttons;
     const answers = [no[0], yes].flatMap((button) =>
       button ? [{ value: ANSWER + button.option.id, label: button.words, primary: button.primary || undefined }] : [],

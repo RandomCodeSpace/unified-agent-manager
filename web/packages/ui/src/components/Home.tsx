@@ -216,6 +216,7 @@ export const Home = memo(function Home({
     settles: only === 'settle' && !query,
     settling: rowQuestion.opened,
     sessionOf,
+    sections,
     order,
     view: `${useVisit()} ${only} ${filter} ${query}`,
     onNotice,

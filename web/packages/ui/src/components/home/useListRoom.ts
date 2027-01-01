@@ -25,10 +25,17 @@ export function useListRoom(page: RefObject<HTMLElement | null>, rail: boolean) 
     return () => sizes.disconnect();
   }, [page]);
   const side = sideWidth();
-  const columns = width >= COLUMNS;
-  const [space, act, ends] = width >= SPACIOUS ? [24, 200, 88] : [16, 184, 72];
+  const letters = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+  return { side, ...roomOf(width, side, letters / 16) };
+}
+
+/** `scale`: how much larger than usual the letters of this browser are. The list grows with them, but not its `side`. */
+export function roomOf(width: number, side: number, scale = 1) {
+  const room = width / scale;
+  const columns = room >= COLUMNS;
+  const [space, act, ends] = room >= SPACIOUS ? [24, 200, 88] : [16, 184, 72];
   // The space around the rows, and the one of a scroll bar.
-  const words = Math.min(900, width - side - 16 - 48 - 8 - 2 * space - act - ends);
+  const words = Math.min(900, room - side / scale - 16 - 48 - 8 - 2 * space - act - ends);
   // Below the name, the words wrap and are always there in full: this is only what is still good to read there.
-  return { side, columns, fits: columns ? Math.floor(words / LETTER) : 240 };
+  return { columns, fits: columns ? Math.floor(words / LETTER) : 240 };
 }
