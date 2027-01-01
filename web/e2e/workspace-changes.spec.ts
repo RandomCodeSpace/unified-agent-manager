@@ -138,7 +138,7 @@ test('a shell-written file reads Session tracking and cannot be reverted; outsid
   const readme = await changedFile(panel, 'README.md');
   await expect(readme.getByText('Session tracking', { exact: true })).toHaveCount(0);
   await readme.getByRole('button', { name: 'Actions for README.md' }).click();
-  await expect(page.getByRole('menuitem', { name: 'Revert file', exact: true })).toBeEnabled();
+  await expect(page.getByRole('menuitem', { name: /^Revert file \+\d+ −\d+$/ })).toBeEnabled();
   await page.keyboard.press('Escape');
 
   // The folder's other changed files wait behind one line of the list, and none of them opens.

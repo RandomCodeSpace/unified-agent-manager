@@ -280,7 +280,7 @@ test('a file that is reverted keeps its place and its Undo, also as the panel op
   const files = [undoable('a.txt'), undoable('b.txt', { additions: 4, deletions: 2 }), undoable('c.txt')];
   const { user, client, again, reopen } = renderChanges(files, diffs, thread('file'));
   client.revertChange.mockResolvedValueOnce({ ok: true, undo: 'u2' });
-  await user.click((await openMenu(user, 'Actions for b.txt')).getByRole('menuitem', { name: 'Revert file' }));
+  await user.click((await openMenu(user, 'Actions for b.txt')).getByRole('menuitem', { name: /^Revert file \+/ }));
   // The digest of the list goes with it, so the service can refuse a file that changed since.
   expect(client.revertChange.mock.calls).toEqual([['file', 'b.txt', undefined, '1', undefined, true]]);
   const left = [files[0], files[2]];
@@ -308,7 +308,7 @@ test('the Undo of a revert goes when the service has started again, and stays wh
   const undos = () => screen.queryAllByRole('button', { name: 'Undo' }).length;
   const revert = async (path: string, undo: string) => {
     client.revertChange.mockResolvedValueOnce({ ok: true, undo });
-    await user.click((await openMenu(user, `Actions for ${path}`)).getByRole('menuitem', { name: 'Revert file' }));
+    await user.click((await openMenu(user, `Actions for ${path}`)).getByRole('menuitem', { name: /^Revert file \+/ }));
   };
   await revert('a.txt', 'u1');
   again({ changes: listing([files[1]]), started: 'one' });
@@ -334,7 +334,7 @@ test('a revert that has no Undo asks first', async () => {
     { ...diffs, 'b.txt': diffOf('b.txt', TWO) },
     thread('no'),
   );
-  await user.click((await openMenu(user, 'Actions for a.txt')).getByRole('menuitem', { name: 'Revert file…' }));
+  await user.click((await openMenu(user, 'Actions for a.txt')).getByRole('menuitem', { name: /^Revert file… \+/ }));
   let ask = within(await screen.findByRole('alertdialog', { name: 'Revert this file?' }));
   expect(
     ask.getByText(
@@ -530,7 +530,7 @@ test('a file that the service will not revert says why, and the question before 
   ).toBeTruthy();
   await user.keyboard('{Escape}');
   const ask = async (path: string) => {
-    await user.click((await openMenu(user, `Actions for ${path}`)).getByRole('menuitem', { name: 'Revert file…' }));
+    await user.click((await openMenu(user, `Actions for ${path}`)).getByRole('menuitem', { name: /^Revert file… \+/ }));
     return within(await screen.findByRole('alertdialog'));
   };
   const added = await ask('src/new.ts');
@@ -557,7 +557,7 @@ test("a refused revert's message names the file one time", async () => {
     .mockRejectedValueOnce(new Error(refused))
     .mockRejectedValueOnce(new Error('the file changed since this diff was read; refresh and try again'));
   const revert = async () =>
-    user.click((await openMenu(user, 'Actions for a.txt')).getByRole('menuitem', { name: 'Revert file' }));
+    user.click((await openMenu(user, 'Actions for a.txt')).getByRole('menuitem', { name: /^Revert file \+/ }));
   await revert();
   expect((await screen.findByRole('alert')).textContent).toBe(refused);
   await revert();

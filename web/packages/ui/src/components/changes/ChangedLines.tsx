@@ -72,6 +72,8 @@ function FileEnd({
           {
             key: 'revert',
             label: f.undoable ? 'Revert file' : 'Revert file…',
+            // How much goes, before the press.
+            hint: off ? undefined : `+${f.additions} −${f.deletions}`,
             icon: <Undo2 />,
             separator: true,
             disabled: !!off,

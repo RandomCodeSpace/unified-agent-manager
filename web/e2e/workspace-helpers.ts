@@ -166,7 +166,8 @@ export const diffLine = (file: Locator, kind: 'added' | 'removed' | 'context', t
 /** Picks an item of the menu at the head of a changed file. */
 export async function fileAction(page: Page, file: Locator, name: string, item: string) {
   await file.getByRole('button', { name: `Actions for ${name}` }).click();
-  await page.getByRole('menuitem', { name: item, exact: true }).click();
+  // An item that changes lines says how many.
+  await page.getByRole('menuitem', { name: new RegExp(`^${item}( \\+\\d+ −\\d+)?$`) }).click();
 }
 
 /** Reads the list of changes again, from the panel's menu. */
