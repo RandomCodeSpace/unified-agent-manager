@@ -28,7 +28,7 @@ export function sameEntries<T>(
 }
 
 /** Deep equality of JSON values: what the stream sends. */
-function sameJSON(a: unknown, b: unknown): boolean {
+export function sameJSON(a: unknown, b: unknown): boolean {
   if (a === b) return true;
   if (
     typeof a !== 'object' ||

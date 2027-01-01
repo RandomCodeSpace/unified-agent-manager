@@ -14,6 +14,7 @@ import {
 } from 'react';
 import { useApi } from '../../ApiContext';
 import { DEFAULT_BRANCH_PREFIX, describeError, type Settings, type SettingsPatch } from '../../api';
+import { moved } from '../../lib/moved';
 import { useApp } from '../common/primitives';
 
 type Answer = NonNullable<ComponentProps<typeof Setting>['answer']>;
@@ -131,29 +132,45 @@ function backTo(settings: Settings, patch: SettingsPatch): SettingsPatch | null 
   return back;
 }
 
+/** A change of a row: what the settings that it names were then, and what they become. */
+interface Change {
+  from: SettingsPatch | null;
+  to: SettingsPatch;
+}
+
+/** What the change makes of the settings `now`. */
+const made = (now: Settings, { from, to }: Change): SettingsPatch => {
+  const [has, had] = [now, from ?? {}] as Record<string, unknown>[];
+  return Object.fromEntries(Object.entries(to).map(([key, next]) => [key, moved(has![key], had![key], next)]));
+};
+
 /** The settings as they are saved: one change after the other, each shown at the press. */
 function usePatch() {
   const api = useApi();
   const { settings, dispatch, refreshMeta } = useApp();
   /** What the service has, and the changes on their way to it. */
   const stored = useRef(settings);
-  const waiting = useRef<Partial<Settings>[]>([]);
+  const waiting = useRef<Change[]>([]);
   const turn = useRef<Promise<unknown>>(Promise.resolve());
   useEffect(() => {
     if (!waiting.current.length) stored.current = settings;
   }, [settings]);
   return useCallback(
-    async (patch: SettingsPatch, shown: Partial<Settings>) => {
+    async (change: Change, form = false) => {
       const show = () =>
-        dispatch({ type: 'settings', settings: Object.assign({}, stored.current, ...waiting.current) as Settings });
+        dispatch({
+          type: 'settings',
+          settings: waiting.current.reduce((now, one) => ({ ...now, ...made(now, one) }) as Settings, stored.current),
+        });
+      const shown: Change = form ? { from: null, to: {} } : change;
       waiting.current.push(shown);
       show();
-      const sent = turn.current.then(() => api.updateWebSettings(patch));
+      const sent = turn.current.then(() => api.updateWebSettings(form ? change.to : made(stored.current, change)));
       turn.current = sent.catch(() => {});
       try {
         stored.current = await sent;
         // These change a provider's cheapest_model and utility_note, which only the service computes.
-        if (patch.hidden_models || patch.title_model) refreshMeta();
+        if (change.to.hidden_models || change.to.title_model) refreshMeta();
       } finally {
         waiting.current = waiting.current.filter((one) => one !== shown);
         show();
@@ -203,12 +220,12 @@ export function SettingsRows({
         return false;
       }
     };
-    const takeBack: Rows['takeBack'] = (id, patch) =>
-      run(id, () => patchSettings(patch, patch as Partial<Settings>), { done: false });
+    const undo = (id: string, change: Change) => run(id, () => patchSettings(change), { done: false });
+    const takeBack: Rows['takeBack'] = (id, patch) => undo(id, { from: now.current, to: patch });
     const save: Rows['save'] = (id, patch, form = false) => {
-      const back = form ? null : backTo(now.current, patch);
-      return run(id, () => patchSettings(patch, form ? {} : (patch as Partial<Settings>)), {
-        undo: back ? () => void takeBack(id, back) : undefined,
+      const from = form ? null : backTo(now.current, patch);
+      return run(id, () => patchSettings({ from, to: patch }, form), {
+        undo: from ? () => void undo(id, { from: patch, to: from }) : undefined,
       });
     };
     return { run, save, takeBack };
