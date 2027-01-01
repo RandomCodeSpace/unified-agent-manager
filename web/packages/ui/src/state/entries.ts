@@ -11,6 +11,7 @@ import type {
   UserEntry,
 } from '@nodaic/chat/next';
 import type { Item, SessionSummary, Subagent, TurnPeer, TurnReceipts, TurnTiming } from '../api';
+import type { Fault } from '../lib/undrawn.ts';
 import { formatSize, kindOf } from '../lib/attachments.ts';
 import { parseCardPress } from '../lib/cardPress.ts';
 import type { GitLabOrigin } from '../lib/gitlabRefs.ts';
@@ -46,12 +47,18 @@ export interface AppEntry extends OwnEntry {
   what: 'message' | 'plan' | 'chart' | 'artifact' | 'images';
   item: Item;
 }
+/** A part that failed to draw keeps its text and a report of the error. */
+export interface UndrawnEntry extends OwnEntry {
+  what: 'undrawn';
+  fault: Fault;
+  text: () => string;
+}
 /** Words of the agent. */
 export interface ReplyEntry extends AnswerEntry {
   /** The subagents of its turn: their names in it open them. */
   agents?: readonly Pick<Subagent, 'id' | 'name'>[];
 }
-export type ConversationEntry = Exclude<Entry, OwnEntry | AnswerEntry> | ReplyEntry | AppEntry;
+export type ConversationEntry = Exclude<Entry, OwnEntry | AnswerEntry> | ReplyEntry | AppEntry | UndrawnEntry;
 
 /** What the owner's press for the whole text of a shortened message gave. While the text is on its way, nothing. */
 export interface Whole {
@@ -584,14 +591,14 @@ export function conversationEntries(): (items: Item[], facts: EntryFacts) => Ent
     for (const one of parts) {
       if (one.kind === 'message') {
         const n = (one.asideTurn && asides.get(one.asideTurn)) || 0;
-        part(`message:${one.item.id}`, [common, one.item, one.asideTurn, n, facts.whole?.get(one.item.id)], (given) => {
+        part(one, [common, one.item, one.asideTurn, n, facts.whole?.get(one.item.id)], (given) => {
           const make = maker(given);
           make.message(one.item, one.asideTurn, n);
           return make;
         });
       } else if (one.kind === 'empty') {
         if (one.runs) continue;
-        part(`empty:${one.key}`, [one.timing, one.empty, one.ending], () => ({
+        part(one, [one.timing, one.empty, one.ending], () => ({
           entries: emptyEntry(one),
           sources: new Map(
             one.ending?.detail ? [[`turn:${one.key}`, { kind: 'words', text: one.ending.detail, plain: true }]] : [],
@@ -619,7 +626,7 @@ export function conversationEntries(): (items: Item[], facts: EntryFacts) => Ent
           views.some(({ turn }) => !!turn.end && !!cited?.has(turn.lastReply?.id ?? ''));
         const aside = views.map((view) => asides.get(asideTurnOf(view) ?? '') ?? 0);
         part(
-          `block:${block.id}`,
+          one,
           [
             common,
             block.timing,

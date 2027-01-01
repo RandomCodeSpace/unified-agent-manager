@@ -3,11 +3,12 @@ import { Message } from '@nodaic/chat';
 import { createContext, use, useContext } from 'react';
 import { parseCardPress } from '../../lib/cardPress';
 import { rerunShown } from '../../lib/transcript';
-import type { AppEntry } from '../../state/entries';
+import type { AppEntry, UndrawnEntry } from '../../state/entries';
 import { CardPressChip } from '../CardPressChip';
 import { SessionContext, clockTime } from '../common';
 import { InterruptedCard } from '../Handoff';
 import { PlanNotice } from '../Plan';
+import { UndrawnPart } from '../Undrawn';
 import { Contained } from '../VisualBoundary';
 import { CallProduct } from './tools';
 
@@ -27,8 +28,11 @@ function OwnContent({ what, item }: Readonly<AppEntry>) {
   return press && <Message from="user">{<CardPressChip press={press} />}</Message>;
 }
 
-export const ownContent = (entry: AppEntry) => (
-  <Contained what="This message" of={entry.item}>
-    <OwnContent {...entry} />
-  </Contained>
-);
+export const ownContent = (entry: AppEntry | UndrawnEntry) =>
+  entry.what === 'undrawn' ? (
+    <UndrawnPart what="This part" fault={entry.fault} text={entry.text} />
+  ) : (
+    <Contained what="This message" of={entry.item}>
+      <OwnContent {...entry} />
+    </Contained>
+  );

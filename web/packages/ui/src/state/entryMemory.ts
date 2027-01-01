@@ -1,6 +1,8 @@
 // Keep the parts of this conversation whose inputs have not changed. A part can name a thread
 // elsewhere in the sidebar. Remember just those names, so a rename redraws only the parts that use it.
 import type { Item } from '../api';
+import { plainText } from '../lib/undrawn.ts';
+import type { Part } from '../lib/transcript/conversation.ts';
 import { sameData } from '../lib/sameProps.ts';
 import { sameList } from '../lib/transcript/turns.ts';
 import type { NamedThread } from '../lib/transcript/news.ts';
@@ -20,12 +22,22 @@ interface Made {
 }
 
 /** A record that no line can be made of takes only its own place in the conversation. */
-function attempt(name: string, make: () => Omit<Made, 'told'>): Omit<Made, 'told'> {
+function attempt(name: string, part: Part, make: () => Omit<Made, 'told'>): Omit<Made, 'told'> {
   try {
     return make();
   } catch (fault) {
     console.error(fault);
-    const entry: ConversationEntry = { kind: 'line', id: name, text: 'This message cannot be shown.', tone: 'danger' };
+    const entry: ConversationEntry = {
+      kind: 'own',
+      id: name,
+      what: 'undrawn',
+      fault: { error: fault },
+      text: () => {
+        if (part.kind === 'message') return plainText([part.item]);
+        if (part.kind === 'empty') return '';
+        return plainText(part.block.turns.flatMap((turn) => turn.entries.map(({ item }) => item)));
+      },
+    };
     return { entries: [entry], sources: new Map() };
   }
 }
@@ -55,7 +67,9 @@ export function entryMemory() {
     };
     const next = new Map<string, Made>();
     /** What a part made of the same facts, or `make` now. */
-    const part = (name: string, told: readonly unknown[], make: (facts: Common) => Omit<Made, 'told'>) => {
+    const part = (one: Part, told: readonly unknown[], make: (facts: Common) => Omit<Made, 'told'>) => {
+      const id = one.kind === 'message' ? one.item.id : one.kind === 'block' ? one.block.id : one.key;
+      const name = `${one.kind}:${id}`;
       const held = made.get(name);
       if (
         held &&
@@ -69,7 +83,7 @@ export function entryMemory() {
         (used ??= new Map()).set(id, value);
         return value;
       };
-      const { entries, sources, running } = attempt(name, () =>
+      const { entries, sources, running } = attempt(name, one, () =>
         make({ ...common, drawn, sessions, whole: facts.whole }),
       );
       next.set(name, {

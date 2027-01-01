@@ -35,7 +35,7 @@ test('an item that no entry can be made of is one line; the rest of the conversa
       }),
     );
   broken({ not: 'words' }, true);
-  expect(await log().findByText('This message cannot be shown.')).toBeTruthy();
+  expect(await log().findByText('This part cannot be drawn.')).toBeTruthy();
   expect(talked().slice(0, kept.length)).toEqual(kept);
   expect(screen.queryByText(withUam('UAM could not show this page'))).toBeNull();
   expect(composer().disabled).toBe(false);
@@ -43,7 +43,7 @@ test('an item that no entry can be made of is one line; the rest of the conversa
   // The line goes once the item can be read.
   broken('This one can be read.');
   expect(await log().findByText('This one can be read.')).toBeTruthy();
-  expect(log().queryByText('This message cannot be shown.')).toBeNull();
+  expect(log().queryByText('This part cannot be drawn.')).toBeNull();
   // The page still reports what it caught.
   expect(quiet).toHaveBeenCalled();
   quiet.mockRestore();
