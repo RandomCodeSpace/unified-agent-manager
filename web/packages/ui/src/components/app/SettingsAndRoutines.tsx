@@ -44,6 +44,25 @@ export function SettingsOver({
   );
 }
 
+/** What is written in Routines and not saved, by its project or its routine. `tell` is called at each change. */
+class Written<T> extends Map<string, T> {
+  readonly #tell: () => void;
+  constructor(tell: () => void) {
+    super();
+    this.#tell = tell;
+  }
+  override set(key: string, value: T) {
+    super.set(key, value);
+    this.#tell();
+    return this;
+  }
+  override delete(key: string) {
+    const had = super.delete(key);
+    this.#tell();
+    return had;
+  }
+}
+
 /** Routines with the projects and threads that they name. */
 function Routines(shown: Readonly<Omit<Parameters<typeof RoutinesView>[0], 'projects' | 'sessions'>>) {
   const projects = usePage((s) => s.projects);
@@ -62,8 +81,13 @@ export function RoutinesOver({
   onOpenTask: (id: string) => void;
   onClose: () => void;
 }>) {
-  const [drafts] = useState(() => new Map<string, NewRoutine>());
-  const [unsaved] = useState(() => new Map<string, Partial<RoutineDraft>>());
+  const [written, setWritten] = useState(false);
+  const [{ drafts, unsaved }] = useState(() => {
+    const tell = () => setWritten(drafts.size + unsaved.size > 0);
+    const drafts = new Written<NewRoutine>(tell);
+    const unsaved = new Written<Partial<RoutineDraft>>(tell);
+    return { drafts, unsaved };
+  });
   const shown = usePane((pane) => pane.pageShown);
   const open = shown && (page?.kind === 'usage' || page?.kind === 'routines') ? page : null;
   return (
@@ -74,6 +98,7 @@ export function RoutinesOver({
         </div>
       }
     >
+      {written && <span hidden data-draft="" />}
       {open && (
         <div data-view="" className="absolute inset-0 flex flex-col bg-canvas">
           <Contained what="This view" of={open.kind === 'routines' ? open.project : null}>

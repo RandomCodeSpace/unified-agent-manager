@@ -155,7 +155,7 @@ export const storedUpload = (
 
 /** A new Task's first message with the settings chosen for it; attachments are the files themselves, uploaded once the Task exists. */
 export interface FirstMessage {
-  /** `budget` and `autopilot` are the draft's Tools > Usage budget and Execution mode, set at the launch. */
+  /** `budget` and `autopilot` are the draft's budget and Execution mode, set at the launch. */
   settings: TaskSettings & {
     agent?: string;
     output_style?: string;

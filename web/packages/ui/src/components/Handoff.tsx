@@ -57,7 +57,7 @@ export function HandoffCard({
             {onContinue
               ? 'Opens a draft in this Project with the handoff as its message; nothing is sent until you send it. '
               : ''}
-            To go on here, raise the budget in Tools → Usage.
+            To go on here, raise the budget in Context and usage.
           </p>
         </div>
       </Card>

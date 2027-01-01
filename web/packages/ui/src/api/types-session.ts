@@ -137,7 +137,7 @@ export interface SessionSummary {
    */
   models_used?: ModelUsage[];
   /**
-   * The owner's spending limit (Tools → Usage): `credits` more AI units from when it was set, `spent` of them so far,
+   * The owner's spending limit (the page Context and usage): `credits` more AI units from when it was set, `spent` of them so far,
    * and the account quota used up to `quota_percent` (`quota_used` now, while known). Once `reached`, a running turn
    * wraps up (`wrapping_up`: tools denied, the agent writes a handoff), and uam refuses sends until the budget changes.
    */

@@ -59,13 +59,13 @@ export function useCommandResults({
     }
   }
 
-  /** What command `name` left: a control to open, or an output for the side panel. */
+  /** What command `name` left: a control to open, or an output for Terminal. */
   function show(sub: Submission, name: string) {
     const result = sub.command_result;
     if (result?.kind === 'action') setCommandAction(result.action);
     if (onCommandOutput && isPanelOutput(result)) {
       onCommandOutput(panelOutput(sub.request_id, name, result));
-      setAnnounced(`Output of /${name} is in the side panel.`);
+      setAnnounced(`Output of /${name} is in Terminal.`);
     }
   }
 
