@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
 	"reflect"
 	"strconv"
 	"strings"
@@ -220,7 +221,7 @@ func TestWebTaskDefaultsRoundTripAndLoadClean(t *testing.T) {
 // folder of earlier worktrees stays.
 func TestRetiredWebSettingsDropOnSave(t *testing.T) {
 	s := openTestStore(t)
-	writeLegacyV4State(t, s, `,"web_settings":{"planner":true,"drawio":{"origin":"https://embed.diagrams.net","enabled":true},"subagent_models":{"copilot":["a"]},"tools_on_demand":false,"uam_tools_on_demand":true,"tool_programs":true,"repo_tool":true,"check_digest":true,"github_mcp":true,"provider_icons":true,"server_browser":true,"terminal":true,"token_warning":true,"secret_input":true,"handoff_evidence":true,"keep_cache":true,"worktrees_dir":"/old/trees"}`)
+	writeLegacyV4State(t, s, `,"web_settings":{"planner":true,"drawio":{"origin":"https://embed.diagrams.net","enabled":true},"subagent_models":{"copilot":["a"]},"tools_on_demand":false,"uam_tools_on_demand":true,"tool_programs":true,"repo_tool":true,"check_digest":true,"github_mcp":true,"worktrees_dir":"/old/trees"}`)
 	_, err := s.Load()
 	ok(t, err)
 	ok(t, s.Update(func(cfg *Config) error { cfg.WebSettings.SendDefault = WebSendQueue; return nil }))
@@ -229,11 +230,57 @@ func TestRetiredWebSettingsDropOnSave(t *testing.T) {
 	if err != nil || string(settings["send_default"]) != `"queue"` || string(settings["worktrees_dir"]) != `"/old/trees"` {
 		t.Fatalf("settings after save: %s, %v", data, err)
 	}
-	for _, key := range []string{"planner", "drawio", "subagent_models", "tools_on_demand", "uam_tools_on_demand", "tool_programs", "repo_tool", "check_digest", "github_mcp",
-		"provider_icons", "server_browser", "terminal", "token_warning", "secret_input", "handoff_evidence", "keep_cache"} {
+	for _, key := range []string{"planner", "drawio", "subagent_models", "tools_on_demand", "uam_tools_on_demand", "tool_programs", "repo_tool", "check_digest", "github_mcp"} {
 		if _, kept := settings[key]; kept {
 			t.Errorf("the save kept %s: %s", key, data)
 		}
+	}
+}
+
+// The switches of what is always on now stay in the file as an earlier version
+// saved them, on or off, so that version reads its own values again. A new file
+// has none of them, which that version reads as off.
+func TestSwitchesOfWhatIsAlwaysOnStayForAnEarlierVersion(t *testing.T) {
+	// The fields as that version reads them.
+	type earlier struct {
+		Terminal        bool   `json:"terminal"`
+		ServerBrowser   bool   `json:"server_browser"`
+		TokenWarning    bool   `json:"token_warning"`
+		SecretInput     bool   `json:"secret_input"`
+		HandoffEvidence bool   `json:"handoff_evidence"`
+		KeepCache       bool   `json:"keep_cache"`
+		ProviderIcons   bool   `json:"provider_icons"`
+		SendDefault     string `json:"send_default"`
+	}
+	all := earlier{true, true, true, true, true, true, true, WebSendSteer}
+	some := earlier{Terminal: true, KeepCache: true, SendDefault: WebSendSteer}
+	for name, old := range map[string]*earlier{"all on": &all, "some on": &some, "a new file": nil} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			var want earlier
+			if old != nil {
+				want = *old
+				raw, err := json.Marshal(old)
+				ok(t, err)
+				ok(t, os.WriteFile(filepath.Join(dir, "sessions.json"), []byte(`{"schema_version":4,"web_settings":`+string(raw)+`}`), 0o600))
+			}
+			// The database takes over the file, and each start reads what the last one saved.
+			for _, send := range []string{WebSendQueue, WebSendSteer, WebSendQueue} {
+				s, err := Open(filepath.Join(dir, DatabaseName))
+				ok(t, err)
+				ok(t, s.Update(func(cfg *Config) error { cfg.WebSettings.SendDefault = send; return nil }))
+				cfg, err := s.Load()
+				ok(t, err)
+				saved, err := json.Marshal(cfg.WebSettings)
+				ok(t, err)
+				var got earlier
+				ok(t, json.Unmarshal(saved, &got))
+				if want.SendDefault = send; got != want {
+					t.Errorf("an earlier version reads %+v, want %+v", got, want)
+				}
+				ok(t, s.Close())
+			}
+		})
 	}
 }
 

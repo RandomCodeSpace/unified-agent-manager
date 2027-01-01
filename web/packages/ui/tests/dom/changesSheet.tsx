@@ -3,8 +3,9 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, vi } from 'vitest';
 import { ApiContext } from '../../src/ApiContext';
-import { api, type ChangeFile, type Changes, type FileDiff, type SessionSummary } from '../../src/api';
+import { api, type ChangeFile, type Changes, type FileDiff, type Meta, type SessionSummary } from '../../src/api';
 import { ChangesSheet } from '../../src/components/Changes';
+import { AppProvider, type AppContextValue } from '../../src/components/common';
 import { clearKept } from '../../src/lib/kept';
 import type { PanelPlace } from '../../src/lib/threadPanel';
 
@@ -32,7 +33,8 @@ export const listing = (files: ChangeFile[], more: Partial<Changes> = {}): Chang
   ...more,
 });
 
-type Over = Partial<Parameters<typeof ChangesSheet>[0]>;
+/** `started`: when the service started, as the page read it last. */
+type Over = Partial<Parameters<typeof ChangesSheet>[0]> & { started?: string };
 
 export function renderChanges(files: ChangeFile[], diffs: Record<string, FileDiff>, over: Over = {}) {
   const client = {
@@ -47,24 +49,26 @@ export function renderChanges(files: ChangeFile[], diffs: Record<string, FileDif
   const memory: PanelPlace = { top: 0 };
   const onRefresh = vi.fn();
   const onOpenFile = vi.fn();
-  const sheet = (more: Over = {}) => (
+  const sheet = ({ started, ...more }: Over = {}) => (
     <ApiContext.Provider value={client as typeof api}>
-      <ChangesSheet
-        session={{ id: 'own', state: 'idle' } as SessionSummary}
-        changes={listing(files)}
-        changesError={null}
-        inline
-        onRefresh={onRefresh}
-        onOpenFile={onOpenFile}
-        memory={memory}
-        {...over}
-        {...more}
-      />
+      <AppProvider value={{ meta: { started } as Meta } as AppContextValue}>
+        <ChangesSheet
+          session={{ id: 'own', state: 'idle' } as SessionSummary}
+          changes={listing(files)}
+          changesError={null}
+          inline
+          onRefresh={onRefresh}
+          onOpenFile={onOpenFile}
+          memory={memory}
+          {...over}
+          {...more}
+        />
+      </AppProvider>
     </ApiContext.Provider>
   );
   // As a page just loaded.
   clearKept();
-  const page = render(sheet());
+  const page = render(sheet({ started: over.started }));
   let { rerender, unmount } = page;
   return {
     ...page,

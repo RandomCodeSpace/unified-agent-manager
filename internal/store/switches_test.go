@@ -11,7 +11,8 @@ import (
 
 // switchKeys are the keys of the switches uam saved before WebSwitches held
 // them. Saved files have them, so none may change; a new switch need not
-// be listed. Some that are always on now left this list (knownWebSettingsFields).
+// be listed. Some are always on now and no switches any more
+// (TestSwitchesOfWhatIsAlwaysOnStayForAnEarlierVersion).
 // Three were switches too and are settings now: failure_retry and
 // resume_interrupted, which are on by default (TestResumeSettingOfEarlierVersions),
 // and utility_unlimited.
