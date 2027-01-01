@@ -35,7 +35,7 @@ for (const width of [1440, 390]) {
     await startThread(page, project, 'show the shot');
     await expect(threadState(page, 'Finished')).toBeVisible();
     await page.setViewportSize({ width, height: 844 });
-    const open = conversation(page).getByRole('button', { name: 'Open the shot' });
+    const open = conversation(page).getByRole('button', { name: 'the shot' });
     const here = page.url();
     await open.click();
     const viewer = page.getByRole('dialog', { name: 'the shot' });
