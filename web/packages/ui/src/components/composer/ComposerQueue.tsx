@@ -400,6 +400,7 @@ function QueueStrip({
         <Popover
           defaultOpen={editing}
           side="top"
+          align="end"
           className="w-[30rem] max-w-[30rem]"
           title="Queued messages"
           trigger={

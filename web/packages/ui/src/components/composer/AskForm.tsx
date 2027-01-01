@@ -192,7 +192,7 @@ function AskQuestion({
           <CodeBlock translate="no" variant="quiet" copy="none" wrap label="Command" code={interaction.detail ?? ''} />
         );
       case 'link':
-        return <LinkBody url={interaction.elicitation?.url} />;
+        return <LinkBody url={interaction.elicitation?.url} doneLabel={interaction.options?.[0]?.label} />;
       case 'fields':
         return (
           <FieldsBody

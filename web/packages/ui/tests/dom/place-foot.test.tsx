@@ -327,6 +327,7 @@ describe('a started Thread', () => {
     expect(menu.getByText(/is working/).textContent).toBe(
       'Fix re-attach redraw regression is working. The branch can change when it finishes.',
     );
+    expect(menu.queryByRole('combobox', { name: 'Find a branch' })).toBeNull();
     expect(menu.queryAllByRole('option')).toEqual([]);
   });
 
