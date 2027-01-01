@@ -54,6 +54,9 @@ test('a risky command has no blue button', () => {
     row({ title: 'Fetch URL', detail: 'https://example.com', unsandboxed: true })?.risk,
     'Runs outside the sandbox',
   );
+  secondary({ title: 'Write file', detail: '/etc/hosts' });
+  assert.equal(row({ title: 'Write file', detail: '/etc/hosts' })?.risk, 'Outside the project');
+  assert.equal(list({ detail: 'go test ./...' }, { stage: 'settled' }), null);
 });
 
 test('nobody allows a text that the row does not show whole: only the way to the thread stays', () => {

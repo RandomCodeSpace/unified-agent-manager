@@ -1,6 +1,7 @@
 // The request that a thread waits on first (its summary's `ask`), as a list may offer to answer it: with the rules of the
 // thread view, and never on a text that the list does not have whole.
 import type { Ask, SessionSummary } from '../api';
+import { hintPath } from './filePaths.ts';
 import { permissionButtons } from './requests.ts';
 import { ROW_TEXT } from './rowReason.ts';
 import { commandRisk } from './shellRisk.ts';
@@ -33,11 +34,17 @@ export function rowRequest(s: Row, fits = ROW_TEXT): RowRequest | null {
   if (!ask?.id) return null;
   const permission = ask.kind === 'permission';
   const takes = permission ? s.capabilities.permissions : s.capabilities.questions;
+  const roots = threadRoots(s);
+  const firstLine = (ask.detail ?? '').trim().split('\n')[0] ?? '';
+  const outsideFile =
+    permission &&
+    (ask.title === 'Access paths outside the workspace' ||
+      ((ask.title === 'Write file' || ask.title === 'Read file') &&
+        firstLine.startsWith('/') &&
+        !roots.some((root) => hintPath(firstLine, root))));
   const risk = isShell(ask)
-    ? commandRisk(ask.detail ?? '', !!ask.warned, !!ask.unsandboxed, threadRoots(s))
-    : ask.unsandboxed
-      ? 'Runs outside the sandbox'
-      : '';
+    ? commandRisk(ask.detail ?? '', !!ask.warned, !!ask.unsandboxed, roots)
+    : [ask.unsandboxed && 'Runs outside the sandbox', outsideFile && 'Outside the project'].filter(Boolean).join(' · ');
   const text = ((permission && ask.detail) || ask.title).trim();
   const review =
     !takes ||

@@ -56,8 +56,18 @@ test('a permission says what it does and that it goes outside the project', () =
   const away = read(permission('Write file', '/etc/hosts\n\n\ndiff --git a/etc/hosts b/etc/hosts\n'));
   assert.equal(away.title, 'Write a file outside the project');
   assert.equal(away.facts.write?.path, '/etc/hosts');
+  assert.equal(away.facts.risky, true);
 
-  assert.equal(read(permission('Read file', '/etc/hosts')).title, 'Read a file outside the project');
+  const pathWrite = read({
+    ...permission('Write a file outside the project', '/home/user/.config/zsh/aliases.zsh'),
+    path_access: 'write',
+  });
+  assert.equal(pathWrite.facts.outside, true);
+  assert.equal(pathWrite.facts.risky, true);
+
+  const readAway = read(permission('Read file', '/etc/hosts'));
+  assert.equal(readAway.title, 'Read a file outside the project');
+  assert.equal(readAway.facts.risky, true);
   assert.equal(read(permission('Read file', 'notes.md')).title, 'Read a file');
 
   const clean = read(permission('Run shell command', 'rm -rf dist'));
@@ -68,6 +78,7 @@ test('a permission says what it does and that it goes outside the project', () =
   assert.equal(paths.facts.text, '/etc/hosts');
   assert.equal(paths.facts.shell?.command, 'cat /etc/hosts');
   assert.equal(paths.facts.outside, true);
+  assert.equal(paths.facts.risky, true);
 
   assert.equal(read(permission('Use a tool of a new server', 'x')).title, 'Use a tool of a new server');
 });

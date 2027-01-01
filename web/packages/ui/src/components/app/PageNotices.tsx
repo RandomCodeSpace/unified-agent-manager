@@ -101,6 +101,7 @@ export function PageNoticesProvider({
   offer,
   undo,
   onAccount,
+  inAccounts,
   onSettingsPage,
   children,
 }: Readonly<{
@@ -113,6 +114,8 @@ export function PageNoticesProvider({
   undo: Undo;
   /** Opens Settings on a provider's account; none while Settings is open. */
   onAccount: ((provider: string) => void) | undefined;
+  /** True while Settings → Accounts is open, where sign-in controls are already on screen. */
+  inAccounts?: boolean;
   onSettingsPage: (page: SettingsPage, setting?: string) => void;
   children: ReactNode;
 }>) {
@@ -138,16 +141,18 @@ export function PageNoticesProvider({
         role: 'status',
         text: <ConnectionWords connection={connection} />,
       },
-      ...unavailable.map((p): Line => ({
-        id: `provider ${p.name}`,
-        tone: 'warning',
-        text: p.reason || `${p.display_name} is signed out. Sign in in Settings.`,
-        action: onAccount && (
-          <Button size="sm" variant="secondary" onClick={() => onAccount(p.name)}>
-            Open Settings
-          </Button>
-        ),
-      })),
+      ...unavailable
+        .filter((p) => !(inAccounts && p.signed_out))
+        .map((p): Line => ({
+          id: `provider ${p.name}`,
+          tone: 'warning',
+          text: p.reason || `${p.display_name} is signed out. Sign in in Settings.`,
+          action: onAccount && (
+            <Button size="sm" variant="secondary" onClick={() => onAccount(p.name)}>
+              Open Settings
+            </Button>
+          ),
+        })),
       ...slowToStart.map((p): Line => ({ id: `starts ${p.name}`, tone: 'warning', text: p.reason })),
       disk && {
         id: 'disk',
@@ -227,6 +232,7 @@ export function PageNoticesProvider({
     unavailable,
     slowToStart,
     onAccount,
+    inAccounts,
     disk,
     unreadable,
     remote,

@@ -37,7 +37,7 @@ import { FileList } from './changes/FileList';
 import { parsedDiff } from './changes/shownFile';
 import { useReview } from './changes/useReview';
 import { RevertDialog, useReverts } from './changes/useReverts';
-import { Skeleton } from './common';
+import { Skeleton, useMedia } from './common';
 import { ShipButton } from './ShipDialog';
 import { Button } from './ui/button';
 import { PanelBar, PanelFrameContext, PanelLine } from './ui/side-panel';
@@ -274,6 +274,7 @@ export function ChangesSheet({
   const [added, removed] = [files.reduce((n, f) => n + f.additions, 0), files.reduce((n, f) => n + f.deletions, 0)];
   const seen = files.filter((f) => viewed(f) === 'viewed').length;
   const loose = files.filter((f) => f.committed !== 'committed').length;
+  const narrowBar = useMedia('(max-width: 420px)');
   const total = plural(shown.length, 'file');
   const none = !!changes?.supported && !files.length && !away.length;
   // With nothing of its own the thread has no lines to show, and the other files of its folder have the room.
@@ -329,7 +330,7 @@ export function ChangesSheet({
           {canChoose && (
             <CountFilter
               label="Show only"
-              options={[{ value: 'turn', label: 'in the last turn', count: inTurn }]}
+              options={[{ value: 'turn', label: narrowBar ? 'last turn' : 'in the last turn', count: inTurn }]}
               value={only}
               onValueChange={setOnly}
             />
@@ -416,6 +417,7 @@ export function ChangesSheet({
         editable={editable}
         loose={loose}
         checks={files.length > 0 && checks?.(true)}
+        onRefresh={onRefresh}
       />
       <RevertDialog confirm={reverts.confirm} send={reverts.send} />
     </div>
@@ -443,6 +445,7 @@ function Foot({
   editable,
   loose,
   checks,
+  onRefresh,
 }: Readonly<{
   session: SessionSummary;
   review: ReturnType<typeof useReview>;
@@ -451,6 +454,7 @@ function Foot({
   loose: number;
   /** How the checks of the last turn went. */
   checks: ReactNode;
+  onRefresh: () => void;
 }>) {
   const n = editable ? comments.length : 0;
   const working = LIVE.includes(session.state);
@@ -477,7 +481,7 @@ function Foot({
       <PaneFoot fills={!!field} start={field ?? send} note={loose > 0 && `${plural(loose, 'file')} not committed`}>
         {field && send}
         {checks}
-        <ShipButton session={session} />
+        <ShipButton session={session} onUncommitted={(total) => total !== loose && onRefresh()} />
       </PaneFoot>
     </>
   );

@@ -237,6 +237,8 @@ describe('GitHub Copilot sign-in', () => {
     const asks = within(await card.findByRole('group', { name: /^Every thread on this server stops working/ }));
     await user.click(asks.getByRole('button', { name: 'Sign out' }));
     expect(await card.findByText('Signed out')).toBeTruthy();
+    expect(screen.queryByText('GitHub Copilot is signed out. Sign in in Settings.')).toBeNull();
+    await closeSettings(user);
     expect(await screen.findByText('GitHub Copilot is signed out. Sign in in Settings.')).toBeTruthy();
   });
 
@@ -397,6 +399,8 @@ describe('one linked Copilot account', () => {
     ).toBeTruthy();
     expect(card.queryByText(/linked to/)).toBeNull();
     expect(card.getByText('Signed out')).toBeTruthy();
+    expect(screen.queryByText('GitHub Copilot is signed out. Sign in in Settings.')).toBeNull();
+    await closeSettings(user);
     expect(await screen.findByText('GitHub Copilot is signed out. Sign in in Settings.')).toBeTruthy();
   });
 

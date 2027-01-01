@@ -345,7 +345,7 @@ export function SettingsList({
                   chosenAs="page"
                   mark={page.icon}
                   center={list}
-                  detail={list ? states[page.id] : undefined}
+                  detail={list && states[page.id] !== word?.text ? states[page.id] : undefined}
                   end={
                     word && (
                       <Text as="span" size="xs" tone={word.tone} title={word.title}>

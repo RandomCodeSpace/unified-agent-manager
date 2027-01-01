@@ -45,7 +45,7 @@ const read = new WeakMap<Ask, { s: SessionSummary; fits: number; row: AskedRow }
 /** `fits`: how many letters of a command one line of the row has room for. */
 export function askedRow(s: SessionSummary, fits: number): AskedRow | null {
   const { ask } = s;
-  if (!ask) return null;
+  if (!ask || s.stage === 'settled' || s.stage === 'archived') return null;
   const last = read.get(ask);
   if (last?.s === s && last.fits === fits) return last.row;
   const row = rowOf(s, ask, fits);

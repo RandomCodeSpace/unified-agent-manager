@@ -245,6 +245,7 @@ function Views() {
             offer={offer}
             undo={undoLine}
             onAccount={view.page?.kind === 'settings' ? undefined : openAccount}
+            inAccounts={view.page?.kind === 'settings' && view.page.at.page === 'accounts'}
             onSettingsPage={openSettingsPage}
           >
             <PageFrame

@@ -588,11 +588,15 @@ export function install(): {
   });
   const worktrees = worktreesMock();
   const reverts = revertsMock(() => st.changes);
-  /** The files that are in no commit: the folder's for a Thread in its own worktree or with unsaved work, else its own. */
+  /** The files that are in no commit: the thread's uncommitted changes when listed, else the folder's unsaved count. */
   const uncommittedOf = (t: MockTask): Uncommitted => {
-    const files = (st.changes[t.project_id] ?? [])
-      .filter((f) => t.worktree || t.git_pending?.uncommitted || f.by?.includes(t.id))
-      .slice(0, t.git_pending?.uncommitted);
+    const all = st.changes[t.project_id] ?? [];
+    const mine = all.filter((f) => f.by?.includes(t.id));
+    const files = mine.length
+      ? mine.filter((f) => f.committed !== 'committed')
+      : t.worktree || t.git_pending?.uncommitted
+        ? all.slice(0, t.git_pending?.uncommitted)
+        : [];
     return { total: files.length, files: files.slice(0, 200).map(({ path, status }) => ({ path, status })) };
   };
   // The commit panel's routes; a Task's files are the ones its edit tools name.

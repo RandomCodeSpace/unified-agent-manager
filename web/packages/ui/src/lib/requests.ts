@@ -77,17 +77,19 @@ export function permissionFacts(ix: Interaction, roots: string[]): PermissionFac
     // the project by definition.
     const cut = detail.indexOf('\n\n');
     const command = cut < 0 ? '' : detail.slice(cut + 2);
-    if (!command) return { text: detail, outside: true, risky: false };
+    if (!command) return { text: detail, outside: true, risky: true };
     const shell = shellRequest(command, roots);
-    return { shell, text: detail.slice(0, cut), outside: true, risky: isRisky(shell) };
+    return { shell, text: detail.slice(0, cut), outside: true, risky: true };
   }
   const write = writePatch(detail);
   if (write) {
     const { path, patch } = write;
-    return { write: { path: inFolder(path) ?? path, patch }, outside: away(path), risky: false };
+    const outside = away(path);
+    return { write: { path: inFolder(path) ?? path, patch }, outside, risky: outside };
   }
-  const file = ix.title === 'Read file' || ix.title === 'Write file';
-  return { text: (file && inFolder(detail)) || detail, outside: file && away(line(detail)), risky: false };
+  const file = ix.title === 'Read file' || ix.title === 'Write file' || !!ix.path_access;
+  const outside = file && away(line(detail));
+  return { text: (file && inFolder(detail)) || detail, outside, risky: outside };
 }
 
 /** The words of the head: what kind of request it is, and what it asks. */

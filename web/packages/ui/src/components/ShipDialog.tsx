@@ -43,7 +43,7 @@ function commitWords(left: Uncommitted | null, unpushed: number) {
  * Ship's one question. The click is the permission to push and to merge, in every permission mode, so the text says
  * both; without the check mark the request opens and the merge stays the owner's.
  */
-function useShipQuestion(session: SessionSummary | undefined, open: boolean) {
+function useShipQuestion(session: SessionSummary | undefined, open: boolean, onUncommitted?: (total: number) => void) {
   const api = useApi();
   const { shipNow } = useTaskActions();
   const [merge, setMerge] = useState(true);
@@ -53,7 +53,11 @@ function useShipQuestion(session: SessionSummary | undefined, open: boolean) {
     if (!id) return;
     let over = false;
     api.uncommitted(id).then(
-      (now) => !over && setLeft(now),
+      (now) => {
+        if (over) return;
+        setLeft(now);
+        onUncommitted?.(now.total);
+      },
       () => {},
     );
     return () => {
@@ -61,6 +65,7 @@ function useShipQuestion(session: SessionSummary | undefined, open: boolean) {
       setLeft(null);
       setMerge(true);
     };
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- only re-read when the question opens
   }, [api, id]);
   if (!session) return null;
   const { review, words } = accepted(session, merge);
@@ -100,9 +105,12 @@ function useShipQuestion(session: SessionSummary | undefined, open: boolean) {
 }
 
 /** Ship and Stop shipping at the foot of Changes; nothing for a Thread that cannot ship. */
-export function ShipButton({ session }: Readonly<{ session: SessionSummary }>) {
+export function ShipButton({
+  session,
+  onUncommitted,
+}: Readonly<{ session: SessionSummary; onUncommitted?: (total: number) => void }>) {
   const [open, setOpen] = useState(false);
-  const question = useShipQuestion(session, open);
+  const question = useShipQuestion(session, open, onUncommitted);
   return shipActions(session, useTaskActions()).map((action) =>
     action.key === 'ship' && question ? (
       <PaneQuestion
