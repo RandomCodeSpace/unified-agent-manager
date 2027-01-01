@@ -5,6 +5,12 @@ export interface ConfigurationDefinition {
   name: string;
   display_name?: string;
   description?: string;
+  source: string;
+  path?: string;
+  enabled?: boolean;
+  user_invocable?: boolean;
+  /** Set on an agent the model may not start as a subagent. */
+  disable_model_invocation?: boolean;
 }
 
 /** A suggested branch link: `source` says whether it was built from the GitLab project's web address glab read (`gitlab_url`) or from the origin remote; an older server sends neither. */
@@ -95,7 +101,9 @@ export interface Chart {
   y_label?: string;
   /** The shell command that printed the rows of a chart from an earlier version; absent for rows the agent passed. */
   command?: string;
+  format?: string;
   x: string;
+  y: string[];
   labels: string[];
   series: { name: string; values: number[] }[];
   /** When the rows were read. */
@@ -140,6 +148,7 @@ export interface GitPending {
 /** A file that is in no commit. `status` as in the list of changes, or `ignored` for a file or a folder (it ends with a slash) that Git leaves out. */
 export interface UncommittedFile {
   path: string;
+  old_path?: string;
   status: string;
 }
 
@@ -161,6 +170,7 @@ export interface ChangeFile {
   /** Native patches can omit textual counts (binary or truncated). */
   counts_unknown?: boolean;
   binary?: boolean;
+  truncated?: boolean;
   old_path?: string;
   path: string;
   status: string;
@@ -187,15 +197,17 @@ export interface Reverted {
 }
 
 export interface Changes {
+  scope: Scope;
+  label: string;
   supported: boolean;
   reason: string;
   files: ChangeFile[];
   /** The Thread's folder inside the repository ("sub/") on the git scopes: `files` are repository paths. */
   prefix?: string;
-  /** The commits holding the task or turn scope's committed files, newest first. */
-  commits?: { hash: string; subject: string }[];
-  /** How many files the turn scope has; set on the task, turn and workspace scopes. */
-  counts?: { turn: number };
+  /** The commits holding the task or turn scope's committed files, newest first; `files` counts the Thread's files each touched. */
+  commits?: { hash: string; subject: string; files: number }[];
+  /** File counts of the task, turn and workspace scopes; set on those scopes. */
+  counts?: { task: number; turn: number; workspace: number };
   /** On the task scope: the other changed files in the Thread's folder, attributed to no Thread. */
   others?: ChangeFile[];
   /** Git says the Thread's folder is in no repository. */
@@ -283,6 +295,9 @@ export interface FileDiff {
   truncated?: boolean;
   old_path?: string;
   path: string;
+  status?: string;
+  additions: number;
+  deletions: number;
   before?: string;
   after?: string;
   patch?: string;
@@ -353,6 +368,7 @@ export interface RoutineRun {
   task_id?: string;
   outcome: RoutineOutcome;
   reason?: string;
+  ended_at?: string;
 }
 
 /** A routine's coming run at a time, soonest first and at most three of each Project: the event stream carries them, for Home. */
@@ -390,6 +406,7 @@ export interface Routine extends RoutineInput {
   id: string;
   project_id: string;
   provider: string;
+  created_at: string;
   next_run?: string;
   done_run?: string;
   runs: RoutineRun[];
@@ -402,6 +419,8 @@ export interface Upload {
 
 /** A read-only check using the selected UAM server's GitLab credentials. Omitted token details are unknown. */
 export interface GitLabStatus {
+  /** Only whether the glab CLI is on the server's PATH; GitLab works without it. */
+  installed: boolean;
   /** The credential source the check signed in with. */
   auth_source?: 'pat' | 'env' | 'gcm' | 'glab' | 'none';
   checked_at: string;
@@ -428,12 +447,15 @@ export interface GitLabPipelineState {
   /** The failed pipeline opens its investigation by itself; false for a runner-only failure, which offers Investigate. */
   auto_investigate: boolean;
   /** `source: 'head'`: the branch's latest commit, found for a branch UAM did not commit (its `task_id` is the Thread itself). */
-  commit?: { sha: string; branch: string; task_id: string; task_name: string; source?: 'head' };
+  commit?: { sha: string; branch: string; task_id: string; task_name: string; created_at: string; source?: 'head' };
   pipeline?: {
     id: number;
     status: string;
     sha: string;
+    ref: string;
     web_url: string;
+    duration?: number;
+    created_at: string;
     updated_at: string;
   };
   merge_requests?: { iid: number; title: string; state: string; draft: boolean; web_url: string }[];
@@ -445,6 +467,7 @@ export interface GitLabPipelineState {
     status: string;
     allow_failure: boolean;
     web_url: string;
+    duration?: number;
     failure_kind?: string;
     failure_detail?: string;
   }[];
@@ -470,7 +493,7 @@ export interface Reference {
   state: string;
   /** The state word the reply itself attached to it; empty when none. */
   claimed: string;
-  source?: { item_id: string };
+  source?: { item_id: string; time: string };
   /** An ambiguous number's matches. */
   candidates?: { title: string; noun: string; item_id: string }[];
 }

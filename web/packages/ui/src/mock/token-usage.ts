@@ -55,7 +55,7 @@ export function tokenUsageFixture(settings: Partial<Settings> = {}): TokenUsageR
       unpriced_models: models.length - priced.length,
     };
   }
-  return { since: '2026-01-01T00:00:00Z', periods };
+  return { since: '2026-01-01T00:00:00Z', today: '2026-10-03', periods };
 }
 
 export function tokenPriceFixture(settings: Partial<Settings> = {}): TokenPriceCatalog {

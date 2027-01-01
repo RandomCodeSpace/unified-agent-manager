@@ -34,6 +34,7 @@ function seed(mode: string | null): BackupItem[] {
       size: 30.2 * MB,
       made_at: '2026-12-11T09:15:00',
       secrets: 'none',
+      usage_detail: false,
     },
     {
       id: 'b-1204',
@@ -42,6 +43,7 @@ function seed(mode: string | null): BackupItem[] {
       size: 89.6 * MB,
       made_at: '2026-12-04T17:20:00',
       secrets: 'encrypted',
+      usage_detail: true,
     },
     {
       id: 'a-1202',
@@ -50,6 +52,7 @@ function seed(mode: string | null): BackupItem[] {
       size: 6.8 * MB,
       made_at: '2026-12-02T18:40:00',
       secrets: 'none',
+      usage_detail: false,
     },
   ];
 }
@@ -90,8 +93,15 @@ function preview(item: BackupItem, tries: number, unlocked: boolean): BackupPrev
   let secrets: BackupPreview['secrets'] = 'none';
   if (keys) secrets = unlocked ? 'unlocked' : 'encrypted';
   return {
+    kind: item.kind,
     manifest: {
       made_at: item.made_at || new Date().toISOString(),
+      uam_version: keys ? 'v0.24.41' : 'v0.24.40-beta.18',
+      copilot_cli_version: '1.0.128',
+      machine: { home: '/home/user', config_dir: '/home/user/.config/uam' },
+      secrets: item.secrets,
+      usage_detail: item.usage_detail,
+      size: item.size,
     },
     counts: { projects: 14, threads: 398, routines: 6 },
     versions: {
@@ -191,6 +201,7 @@ export function backupsMock({
           size: (usageDetail ? 91.8 : 31.8) * MB,
           made_at: now.toISOString(),
           secrets: secrets ? 'encrypted' : 'none',
+          usage_detail: usageDetail,
         });
         running = null;
         send(true);
@@ -224,6 +235,7 @@ export function backupsMock({
         size: 7.1 * MB,
         made_at: now.toISOString(),
         secrets: 'none',
+        usage_detail: false,
       });
       running = null;
       lastImport = {
@@ -263,6 +275,7 @@ export function backupsMock({
         size: raw?.length ?? 0,
         made_at: copy ? '2026-12-04T17:20:00' : new Date().toISOString(),
         secrets: copy ? 'encrypted' : 'none',
+        usage_detail: copy,
       };
       if (copy) sealedKeys.set(item.id, 'keys-1204');
       add(item);

@@ -8,7 +8,7 @@ const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString();
 const days = Array.from({ length: 30 }, (_, i) => `09-${String(i + 1).padStart(2, '0')}`);
 const commits = [3, 5, 2, 0, 0, 7, 4, 6, 3, 2, 0, 1, 8, 5, 4, 3, 6, 0, 0, 9, 4, 5, 3, 2, 6, 0, 1, 4, 7, 5];
 
-const MOCK_CHARTS: Record<string, Chart> = {
+export const MOCK_CHARTS: Record<string, Chart> = {
   'call-chart-1': {
     title: 'Commits per day, September',
     kind: 'line',
@@ -16,7 +16,9 @@ const MOCK_CHARTS: Record<string, Chart> = {
     y_label: 'Commits',
     command:
       'git log --since=2026-09-01 --until=2026-10-01 --date=format:%m-%d --format=%ad | sort | uniq -c | awk \'BEGIN{print "day,commits"}{print $2","$1}\'',
+    format: 'csv',
     x: 'day',
+    y: ['commits'],
     labels: days,
     series: [{ name: 'commits', values: commits }],
     at: ago(12),
@@ -27,7 +29,9 @@ const MOCK_CHARTS: Record<string, Chart> = {
     x_label: 'File type',
     y_label: 'Lines',
     command: "git ls-files | sed -n 's/.*\\.//p' | sort | uniq -c",
+    format: 'csv',
     x: 'type',
+    y: ['lines'],
     labels: ['go', 'tsx', 'ts', 'md', 'css', 'yml'],
     series: [{ name: 'lines', values: [41280, 18950, 9120, 4310, 1180, 640] }],
     at: ago(11),
@@ -37,7 +41,9 @@ const MOCK_CHARTS: Record<string, Chart> = {
     kind: 'line',
     x_label: 'Week',
     y_label: 'Lines changed',
+    format: 'csv',
     x: 'week',
+    y: ['web', 'go', 'docs', 'tests'],
     labels: ['W31', 'W32', 'W33', 'W34', 'W35', 'W36', 'W37', 'W38', 'W39', 'W40'],
     series: [
       { name: 'web', values: [1820, 2410, 1960, 3120, 2780, 3540, 2990, 4210, 3870, 4460] },
@@ -52,7 +58,9 @@ const MOCK_CHARTS: Record<string, Chart> = {
     kind: 'bar',
     x_label: 'Week',
     y_label: 'Runs',
+    format: 'csv',
     x: 'week',
+    y: ['runs', 'failed', 'retried'],
     labels: ['W33', 'W34', 'W35', 'W36', 'W37', 'W38', 'W39', 'W40'],
     series: [
       { name: 'runs', values: [184, 212, 197, 248, 231, 266, 289, 254] },

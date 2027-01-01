@@ -576,6 +576,7 @@ export function talkTasks(dir: string): MockTask[] {
         {
           request_id: 'uam-peer-q1',
           text: letter('Is the new setting in the example file?'),
+          queued_at: ago(0.3),
           from: peer('m-q1', 't-docs', 'Write the preview docs'),
         },
       ],
@@ -1132,6 +1133,7 @@ export function seed(): MockState {
   const wholeTexts: Record<string, string> = {};
   const meta: Meta = {
     version: 'dev-mock',
+    utc_offset: -new Date().getTimezoneOffset(),
     output_styles: [
       {
         name: 'Simplified Technical English',
@@ -1154,10 +1156,11 @@ export function seed(): MockState {
           ...CAPS,
           decision_model: 'Small',
           decision_models: [
-            { id: 'small', name: 'Small' },
+            { id: 'small', name: 'Small', default: true },
             { id: 'large', name: 'Large' },
           ],
           titles: true,
+          host_tools: true,
           assisted_permissions: true,
           custom_agents: true,
         },
@@ -1183,6 +1186,7 @@ export function seed(): MockState {
             media: {
               images: true,
               pdf: true,
+              types: ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'application/pdf'],
             },
           },
           {
@@ -1201,6 +1205,7 @@ export function seed(): MockState {
             media: {
               images: true,
               pdf: false,
+              types: ['image/png', 'image/jpeg', 'image/gif', 'image/webp'],
             },
           },
           {
@@ -1471,6 +1476,7 @@ export function seed(): MockState {
         {
           request_id: 'q-seed-1',
           text: 'Then describe the new behaviour in @docs/terminal.md, matching the flow in the screenshot.',
+          queued_at: ago(1),
           files: ['docs/terminal.md'],
           attachments: [{ id: 'att-png-seed2', name: 'attach-flow.png', mime: 'image/png', size: 20480 }],
         },
@@ -1916,6 +1922,7 @@ The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the 
         {
           request_id: 'uam-peer-m9',
           text: 'Which terminals does the CPR probe treat as wide? I am writing the glyph section now.',
+          queued_at: ago(0.5),
           from: {
             message: 'm9',
             from: 't20',
@@ -2344,6 +2351,7 @@ The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the 
         known: true,
         mode: 'autopilot',
         objective: {
+          id: 1,
           objective: 'Draft release notes for the last 12 commits.',
           status: 'paused',
           turn_count: 6,
@@ -2658,6 +2666,8 @@ The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the 
             declaration: {
               artifact_id: 'artifact-sky-dodge',
               path: `${p('p3')}/sky-dodge/index.html`,
+              title: 'The captured page',
+              type_hint: 'html',
             },
           }),
           say(
@@ -3582,6 +3592,7 @@ The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the 
     provider: 'copilot',
     conversation_id,
     title,
+    created_at: ago(min + 20),
     updated_at: ago(min),
     in_use,
   });
