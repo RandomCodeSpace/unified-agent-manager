@@ -25,9 +25,11 @@ import { bash, chain, commitFixtures, startYoloThread } from './workspace-helper
 
 const box = (page: Page) => page.getByRole('textbox', { name: 'Message' });
 /** As Back and Forward do: a press on a row would close a menu by itself. */
-async function go(page: Page, id: string) {
+async function go(page: Page, id: string, reply?: string) {
   await page.evaluate((to) => (location.hash = `#task=${to}`), id);
-  await expect(sidebar(page).locator(`button[data-key="${id}"]`)).toHaveAttribute('aria-current', 'true');
+  // With a wide panel the sidebar folds to a rail. The open thread still has its own reply.
+  if (reply) await expect(conversation(page).getByText(reply, { exact: true })).toBeVisible();
+  else await expect(sidebar(page).locator(`button[data-key="${id}"]`)).toHaveAttribute('aria-current', 'true');
   await expect(page.locator('[data-stale]')).toHaveCount(0);
 }
 
@@ -203,7 +205,7 @@ test('its panel is open where it was, and the message field has the focus', asyn
   await expect(panel(page, 'Changes').getByText('notes.txt').first()).toBeVisible();
   await go(page, other);
   await expect(panel(page, 'Changes')).toHaveCount(0);
-  await go(page, first);
+  await go(page, first, 'It is added.');
   await expect(panel(page, 'Changes').getByText('notes.txt').first()).toBeVisible();
   await expect(box(page)).toBeFocused();
   await closePanel(page);

@@ -10,6 +10,7 @@ import {
   newThread,
   openHome,
   openPlaces,
+  openTurnMenu,
   panel,
   placeButton,
   send,
@@ -222,15 +223,14 @@ export const commit = (message: string, ...files: string[]) =>
  * leaves them unknown for good, and a rewind sent before then can find the CLI busy.
  */
 export async function capturedTurn(page: Page, index: number) {
-  const menu = conversation(page)
+  const line = conversation(page)
     .locator('.nd-talk-turn')
     .filter({ has: page.locator('[data-do="files"]') })
-    .nth(index)
-    .getByRole('button', { name: 'Actions for this turn' });
+    .nth(index);
   const reader = page.getByRole('dialog', { name: 'This turn’s changes', exact: true });
   await expect(async () => {
     try {
-      await menu.press('Enter');
+      await openTurnMenu(line);
       await page.getByRole('menuitem', { name: "This turn's changes", exact: true }).press('Enter', { timeout: 1000 });
       await expect(reader.getByRole('listitem').first()).toBeVisible({ timeout: 2000 });
     } finally {
