@@ -97,15 +97,21 @@ export function ProjectPages({ view: { page, set }, ...ways }: Readonly<Ways & {
     [],
   );
   const open = shown && page?.kind === 'project' ? page.project : null;
-  return (open && !typed.includes(open) ? [...typed, open] : typed).map((id) => (
-    <Activity key={id} mode={id === open ? 'visible' : 'hidden'}>
-      <div data-view="" className="absolute inset-0 flex flex-col bg-canvas">
-        <Contained what="This view" of={id}>
-          <Suspense fallback={<ViewLoading leading={ways.leading} />}>
-            <Page id={id} onTyped={onTyped} {...ways} />
-          </Suspense>
-        </Contained>
-      </div>
-    </Activity>
-  ));
+  return (
+    <>
+      {/* An update of the page waits for it, as in Settings. */}
+      {typed.length > 0 && <span hidden data-draft="" />}
+      {(open && !typed.includes(open) ? [...typed, open] : typed).map((id) => (
+        <Activity key={id} mode={id === open ? 'visible' : 'hidden'}>
+          <div data-view="" className="absolute inset-0 flex flex-col bg-canvas">
+            <Contained what="This view" of={id}>
+              <Suspense fallback={<ViewLoading leading={ways.leading} />}>
+                <Page id={id} onTyped={onTyped} {...ways} />
+              </Suspense>
+            </Contained>
+          </div>
+        </Activity>
+      ))}
+    </>
+  );
 }

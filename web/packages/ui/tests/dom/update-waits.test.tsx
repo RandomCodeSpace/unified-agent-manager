@@ -1,0 +1,103 @@
+// A new version of UAM loads the page again by itself, but not while something is written that only the page has.
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
+import { api } from '../../src/api';
+import * as data from '../../src/mock/data';
+import { fill, renderApp, type User } from './render';
+
+beforeEach(() => void vi.spyOn(window.location, 'reload').mockImplementation(() => {}));
+afterEach(() => void vi.restoreAllMocks());
+
+function start(hash: string) {
+  const state = data.seed();
+  const seed = vi.spyOn(data, 'seed').mockReturnValue(state);
+  onTestFinished(() => seed.mockRestore());
+  let version = 1;
+  /** UAM was updated, and the page comes back into view. */
+  const update = async () => {
+    state.meta = { ...state.meta, version: `dev-mock-${++version}` };
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + version * 120_000);
+    const read = vi.spyOn(api, 'meta');
+    // The field that has the focus holds the page too.
+    act(() => (document.activeElement as HTMLElement | null)?.blur());
+    fireEvent(document, new Event('visibilitychange'));
+    clock.mockRestore();
+    await waitFor(() => expect(read).toHaveBeenCalled());
+    await act(async () => void (await read.mock.results.at(-1)!.value));
+    read.mockRestore();
+  };
+  return { ...renderApp(hash), update };
+}
+const toHome = (user: User) => user.click(screen.getByRole('button', { name: 'Home' }));
+const reloads = () => vi.mocked(window.location.reload).mock.calls.length;
+const region = async (name: string) => within(await screen.findByRole('region', { name }));
+
+test('the draft of a new routine holds it, open and closed, until the routine is made', async () => {
+  const { user, update } = start('#routines=p1');
+  await user.click(await screen.findByRole('button', { name: 'New routine' }));
+  const page = await region('New routine');
+  await fill(user, page.getByLabelText('What the agent should do'), 'Verify local changes');
+  await update();
+  await user.click(page.getByRole('button', { name: 'Close new routine' }));
+  await update();
+  await toHome(user);
+  await update();
+  expect(reloads()).toBe(0);
+  act(() => void (window.location.hash = '#routines=p1'));
+  await user.click(await screen.findByRole('button', { name: 'New routine' }));
+  const again = await region('New routine');
+  await user.click(again.getAllByRole('button', { name: 'Create routine' })[0]!);
+  await region('Verify local changes');
+  await update();
+  await waitFor(() => expect(reloads()).toBe(1));
+});
+
+test('a change of a routine that is not saved holds it, until it is saved', async () => {
+  const { user, update } = start('#routines=p1');
+  const row = await region('Dependency check');
+  await user.click(row.getByRole('button', { name: 'Dependency check' }));
+  const save = vi.spyOn(api, 'updateRoutine').mockRejectedValueOnce(new Error('the disk is full'));
+  const prompt = row.getByLabelText('What the agent should do');
+  await fill(user, prompt, ' And the licences.');
+  act(() => prompt.blur());
+  await waitFor(() => expect(save).toHaveBeenCalled());
+  await update();
+  await toHome(user);
+  await update();
+  expect(reloads()).toBe(0);
+  act(() => void (window.location.hash = '#routines=p1'));
+  await user.click((await region('Dependency check')).getByRole('button', { name: 'Save changes' }));
+  await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(screen.queryByText('Unsaved changes')).toBeNull());
+  await update();
+  await waitFor(() => expect(reloads()).toBe(1));
+});
+
+test('a value that Edit project could not save holds it, also behind another page', async () => {
+  const { user, update } = start('#project=p3');
+  const name = (await region('Edit project')).getByRole<HTMLInputElement>('textbox', { name: 'Name' });
+  const before = name.value;
+  const save = vi.spyOn(api, 'updateProject').mockRejectedValueOnce(new Error('the disk is full'));
+  await user.clear(name);
+  await user.type(name, 'Another name{Enter}');
+  await waitFor(() => expect(save).toHaveBeenCalled());
+  await update();
+  await toHome(user);
+  await update();
+  expect(reloads()).toBe(0);
+  act(() => void (window.location.hash = '#project=p3'));
+  const again = (await region('Edit project')).getByRole<HTMLInputElement>('textbox', { name: 'Name' });
+  expect(again.value).toBe('Another name');
+  await user.clear(again);
+  await user.type(again, `${before}{Enter}`);
+  await toHome(user);
+  await update();
+  await waitFor(() => expect(reloads()).toBe(1));
+});
+
+test('pages where nothing is written do not hold it', async () => {
+  const { update } = start('#routines=p1');
+  await region('Dependency check');
+  await update();
+  await waitFor(() => expect(reloads()).toBe(1));
+});
