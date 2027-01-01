@@ -172,6 +172,12 @@ test('Todos: the count in the head, the done rows in one, those that run with on
   expect(rowNames()[1]).toMatch(/^Done: Plan the pages/);
 });
 
+test('a row that waits for a failed agent names the agent: its reason stands at the agent', () => {
+  const failed = { id: 'sub-2', name: 'Registry check', status: 'failed', error: 'No token on this machine\nat login' };
+  render(draw(withTodos(listOf(rows()), { subagents: [failed as Subagent] })));
+  expect(rowNames().at(-1)).toBe('Waiting: Sign in to the registry Agent failed: Registry check');
+});
+
 test('a row that waits for another one names it, and one that a turn left in progress is open again', () => {
   const list = listOf(rows([{}, {}, {}, { note: '', depends_on: ['a', 'c'] }]));
   const { rerender } = render(draw(withTodos(list)));

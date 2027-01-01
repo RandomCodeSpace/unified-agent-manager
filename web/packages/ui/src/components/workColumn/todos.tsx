@@ -5,6 +5,7 @@ import type { Todo, TodoView, TurnTiming } from '../../api';
 import { cn } from '../../lib/cn';
 import { plural } from '../../lib/plural';
 import { sameData, sameProps } from '../../lib/sameProps';
+import { subagentName } from '../../lib/subagents';
 import { changedTurns, firstLine, todoDetail, todoOrigins, todoTurns } from '../../lib/todos';
 import { LOW } from '../../lib/usePageSize';
 import { useMedia } from '../common';
@@ -25,12 +26,13 @@ export function openTodos({ todos, now }: Pick<TodoView, 'todos' | 'now'>): Todo
 
 /**
  * Why a row waits, in a line: what the agent wrote, else the first row that it waits for. The text of a failed agent stands
- * in Agents, not here again.
+ * in Agents, so here only its name leads to it. `failures` has a line for each failed agent: its text, a tab and its name.
  */
 function waitsFor(todo: Todo, todos: readonly Todo[], failures?: string): string | undefined {
   if (todo.status !== 'blocked') return undefined;
   const note = firstLine(todo.note);
-  if (note) return failures?.split('\n').includes(note) ? 'Its agent failed' : note;
+  const agent = failures?.split('\n').find((line) => line.startsWith(`${note}\t`));
+  if (note) return agent ? `Agent failed: ${agent.slice(note.length + 1)}` : note;
   const first = todos.find((t) => t.status !== 'done' && t.id !== todo.id && todo.depends_on?.includes(t.id));
   return first && `Waits for: ${first.title}`;
 }
@@ -75,7 +77,9 @@ export const TodosSection = memo(
     const [doneOpen, setDoneOpen] = useDisclosure(`work:${sessionId}:done`);
     const [opened, setOpened] = useState<string | null>(null);
     // A failed agent says its reason in Agents: a todo that is blocked by it does not say it again.
-    const failures = useScope((d) => d.subagents.flatMap((s) => (s.error && firstLine(s.error)) || []).join('\n'));
+    const failures = useScope((d) =>
+      d.subagents.flatMap((s) => (s.error ? `${firstLine(s.error)}\t${subagentName(s)}` : [])).join('\n'),
+    );
     // Which message a row came from, only the kept records say.
     const history = records?.data;
     const origin = useMemo(() => history && todoOrigins(history, timings ?? []), [history, timings]);
