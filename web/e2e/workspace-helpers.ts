@@ -151,8 +151,11 @@ export const changeRow = (panel: Locator, name: string) =>
 
 /** Goes to one changed file by the list of the Changes panel, and returns it: its head, its lines and what stands at them. */
 export async function changedFile(panel: Locator, name: string) {
-  await changeList(panel);
-  await changeRow(panel, name).click();
+  // Once the lines are read, the list beside them can give way to its button.
+  await expect(async () => {
+    await changeList(panel);
+    await changeRow(panel, name).click({ timeout: 2_000 });
+  }).toPass();
   const file = panel.getByRole('group', { name, exact: true });
   await expect(file).toBeInViewport();
   return file;

@@ -109,12 +109,13 @@ async function twoLists(page: Page, project: Project, model: Model) {
   ]);
   script(model, { userMessage: 'finish the index' }, [
     sql('call_index', "UPDATE todos SET status='done' WHERE id='b';"),
-    `Index finished.\n\n${long}`,
+    `Index finished.\n\n${long}\n\nThat is the index.`,
   ]);
   await startThread(page, project, 'plan the site');
   await expect(threadState(page, 'Finished')).toBeVisible();
   await send(page, 'finish the index');
-  await expect(conversation(page).getByText('Index finished.')).toBeVisible();
+  // The end of the reply: its start can be too far above the view to be in the page.
+  await expect(conversation(page).getByText('That is the index.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
 }
 

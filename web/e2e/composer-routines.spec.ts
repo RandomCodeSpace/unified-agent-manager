@@ -23,13 +23,16 @@ import { startYoloThread } from './workspace-helpers';
 async function selectProject(page: Page, editor: Locator, name: string) {
   const project = editor.getByRole('button', { name: /^Project: / });
   if ((await project.getAttribute('aria-label')) !== `Project: ${name}`) {
-    await project.click();
-    await page
+    const row = page
       .getByRole('dialog', { name: 'Project', exact: true })
       .getByRole('button')
       .filter({ hasText: name })
-      .first()
-      .click();
+      .first();
+    // After a reload the page can still change under the list, which closes it.
+    await expect(async () => {
+      if (!(await row.isVisible())) await project.click({ timeout: 2_000 });
+      await row.click({ timeout: 2_000 });
+    }).toPass();
   }
   await expect(project).toHaveAccessibleName(`Project: ${name}`);
 }
