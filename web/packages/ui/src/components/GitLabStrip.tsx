@@ -26,6 +26,8 @@ import { useApi } from '../ApiContext';
 import { describeError, type GitLabItemState, type GitLabPipelineState, type Item } from '../api';
 import { arrive } from '../lib/arrive';
 import { cn } from '../lib/cn';
+import { callBodies, gitLabSignIn } from '../lib/gitlabMemory';
+import { usePage } from '../lib/page';
 import { same } from '../state/same';
 import {
   gitLabUrl,
@@ -73,7 +75,8 @@ export const GitLabItemsContext = createContext<GitLabItems | null>(null);
 /**
  * The Thread's GitLab project and pipeline state, read once per Thread, also while a turn runs (a Thread opened mid-turn
  * links GitLab at once), again when a turn ends, and again on each `gitlab` event (`version`), when the service read
- * another commit, pipeline or pipeline status; the read itself asks GitLab nothing. The setter takes a Refresh.
+ * another commit, pipeline or pipeline status; the read itself asks GitLab nothing. The setter takes a Refresh. What
+ * another sign-in to GitLab could read goes at once.
  */
 export function useGitLabOrigin(
   sessionId: string,
@@ -81,11 +84,13 @@ export function useGitLabOrigin(
   version = 0,
 ): [GitLabPipelineState | undefined, (value: GitLabPipelineState) => void] {
   const api = useApi();
-  const [state, setState] = useState<{ id: string; value: GitLabPipelineState }>();
+  const signIn = usePage((s) => gitLabSignIn(s.settings));
+  const [state, setState] = useState<{ id: string; signIn: string; value: GitLabPipelineState }>();
+  if (state && state.signIn !== signIn) setState(undefined);
   const read = useRef('');
   useEffect(() => {
     // A turn starting reads nothing new: only a Thread not read yet, a turn's end, or a change the service saw.
-    const key = `${sessionId}\n${version}`;
+    const key = `${sessionId}\n${version}\n${signIn}`;
     if (working && read.current === key) return;
     const controller = new AbortController();
     api.gitlabPipeline(sessionId, controller.signal).then(
@@ -93,16 +98,16 @@ export function useGitLabOrigin(
         arrive(() => {
           if (controller.signal.aborted) return;
           read.current = key;
-          setState((was) => same(was, { id: sessionId, value }));
+          setState((was) => same(was, { id: sessionId, signIn, value }));
         }),
       () => {},
     );
     return () => controller.abort();
-  }, [api, sessionId, working, version]);
+  }, [api, sessionId, working, version, signIn]);
   // After a read that waits: that one is older.
   const update = useCallback(
-    (value: GitLabPipelineState) => arrive(() => setState({ id: sessionId, value })),
-    [sessionId],
+    (value: GitLabPipelineState) => arrive(() => setState({ id: sessionId, signIn, value })),
+    [sessionId, signIn],
   );
   return [state?.id === sessionId ? state.value : undefined, update];
 }
@@ -210,8 +215,6 @@ export function GitLabItemTip({ item }: Readonly<{ item: GitLabRef }>) {
 
 // The compact view holds a call's output back; a strip reads the whole call once (DESIGN.md
 // Receipts reads test output the same way) and keeps it, so scrolling back does not read again.
-const BODY_LIMIT = 300;
-const callBodies = new Map<string, Item>();
 const bodyReads = new Set<string>();
 const listeners = new Set<() => void>();
 let version = 0;
@@ -221,7 +224,6 @@ const subscribe = (listener: () => void) => {
 };
 
 function rememberBody(key: string, item: Item) {
-  if (callBodies.size >= BODY_LIMIT) callBodies.delete(callBodies.keys().next().value!);
   const t = item.tool;
   callBodies.set(
     key,
@@ -242,7 +244,7 @@ function useTurnGitLabRefs(calls: Item[]): GitLabRef[] {
   useEffect(() => {
     if (!sessionId || !read) return;
     for (const call of calls) {
-      const key = `${sessionId}\n${call.id}\n${call.tool?.status}`;
+      const key = `${sessionId} ${call.id} ${call.tool?.status}`;
       if (!needsBody(call) || callBodies.has(key) || bodyReads.has(key)) continue;
       bodyReads.add(key);
       read(call)
@@ -259,7 +261,7 @@ function useTurnGitLabRefs(calls: Item[]): GitLabRef[] {
     if (!origin) return [];
     void seen; // A body read since the last render changes what the calls show.
     return turnGitLabRefs(
-      calls.map((call) => callBodies.get(`${sessionId}\n${call.id}\n${call.tool?.status}`) ?? call),
+      calls.map((call) => callBodies.get(`${sessionId} ${call.id} ${call.tool?.status}`) ?? call),
       origin,
       own,
     );
