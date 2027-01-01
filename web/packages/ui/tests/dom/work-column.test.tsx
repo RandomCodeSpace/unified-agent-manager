@@ -1,7 +1,7 @@
 // The work column (DESIGN.md Work column): Todos with open work first and the done rows folded, a row that opens in its
 // place, and the page of all todos by message; Agents, Changes and the checks and links, each only when it has
 // something; and each section rendering on its own.
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useRef, type ReactNode } from 'react';
 import { beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
@@ -177,6 +177,11 @@ test('a row that waits for a failed agent names the agent: its reason stands at 
   const failed = { id: 'sub-2', name: 'Registry check', status: 'failed', error: 'No token on this machine\nat login' };
   render(draw(withTodos(listOf(rows()), { subagents: [failed as Subagent] })));
   expect(rowNames().at(-1)).toBe('Waiting: Sign in to the registry Agent failed: Registry check');
+  // Two agents failed with the same words: nothing tells which one it waited for.
+  const other = { ...failed, id: 'sub-3', name: 'Mirror check' };
+  cleanup();
+  render(draw(withTodos(listOf(rows()), { subagents: [failed, other] as Subagent[] })));
+  expect(rowNames().at(-1)).toBe('Waiting: Sign in to the registry No token on this machine');
 });
 
 test('a row that waits for another one names it, and one that a turn left in progress is open again', () => {

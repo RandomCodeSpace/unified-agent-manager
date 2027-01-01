@@ -81,6 +81,17 @@ describe('the row of a thread', () => {
     expect(item({}, { child: true, foreign: true }).end).toBe('notes-site');
   });
 
+  test('a thread in a card on a wide page says its state once, and keeps the command that it asks for', () => {
+    const facts = { child: true, columns: true };
+    const failed = item({ state: 'failed', failure_kind: 'query', state_detail: 'exit code 1' }, facts);
+    expect(failed.state).toEqual({ tone: 'danger', label: 'Error', text: 'Error' });
+    const asks = item(
+      { state: 'awaiting_permission', ask: { kind: 'permission', title: 'shell', detail: 'npm test' } },
+      facts,
+    );
+    expect(asks.state).toMatchObject({ label: 'Needs permission', more: 'npm test' });
+  });
+
   test('a settled one is quiet', () => {
     expect(settledItem(thread(), project, false)).toMatchObject({ title: 'Check the links', signs: [], strong: false });
   });

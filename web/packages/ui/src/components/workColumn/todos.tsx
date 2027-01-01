@@ -31,8 +31,9 @@ export function openTodos({ todos, now }: Pick<TodoView, 'todos' | 'now'>): Todo
 function waitsFor(todo: Todo, todos: readonly Todo[], failures?: string): string | undefined {
   if (todo.status !== 'blocked') return undefined;
   const note = firstLine(todo.note);
-  const agent = failures?.split('\n').find((line) => line.startsWith(`${note}\t`));
-  if (note) return agent ? `Agent failed: ${agent.slice(note.length + 1)}` : note;
+  const agents = failures?.split('\n').filter((line) => line.startsWith(`${note}\t`));
+  // Two that failed with the same words: nothing tells which one it is.
+  if (note) return agents?.length === 1 ? `Agent failed: ${agents[0].slice(note.length + 1)}` : note;
   const first = todos.find((t) => t.status !== 'done' && t.id !== todo.id && todo.depends_on?.includes(t.id));
   return first && `Waits for: ${first.title}`;
 }

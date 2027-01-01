@@ -18,11 +18,13 @@ const GIT_SETUP = 'Changes how Git works';
 const WRITES = 'Writes to a file';
 const UNREAD = 'UAM cannot read all of it';
 const OUTSIDE = 'Outside the project';
+/** A word that can be a branch or a file. No line says it: most often it is a branch. */
+const UNCLEAR = 'Can discard changes';
 /** What cannot be taken back, or what the text alone does not tell: a person reads all of the request before an answer. */
-const TO_READ = new Set([ROOT, DELETES, DISCARDS, HISTORY, HIDDEN, UNKNOWN_GIT, UNREAD]);
+const TO_READ = new Set([ROOT, DELETES, DISCARDS, HISTORY, HIDDEN, UNKNOWN_GIT, UNREAD, UNCLEAR]);
 /** What a known program does, the most telling first. */
 const DEEDS = [ROOT, DELETES, DISCARDS, MODES, MOVES, HISTORY];
-const RISKS = [...DEEDS, HIDDEN, UNKNOWN_GIT, GIT_SETUP, WRITES, UNREAD, OUTSIDE];
+const RISKS = [...DEEDS, HIDDEN, UNKNOWN_GIT, GIT_SETUP, WRITES, UNREAD, OUTSIDE, UNCLEAR];
 
 // shortcut: a list misses unknown destructive programs, upgrade if the CLI exposes risk
 const PROGRAMS = new Map([
@@ -73,19 +75,25 @@ function given(args: Word[], ...options: string[]): boolean {
 }
 const names = (args: Word[]) => args.filter((a) => !a.text.startsWith('-')).map((a) => a.text);
 const always = () => true;
+const paths = (args: Word[]) => args.some((a) => a.text === '--');
 
-/** What a Git command does to work that is there, by its name. */
-const GIT: Record<string, [risk: string, when: (args: Word[]) => boolean]> = {
+/** Whether the only name after `git checkout` is that of a file, which then is put back. */
+function checksOut(name: string): boolean | string {
+  if (/^(?:HEAD|main|master|develop|trunk|[\da-f]{7,40})$|^HEAD[~^@]/.test(name)) return false;
+  return /^\.|\.\w+$|\/$|[*?:]|^[A-Z]\w*file$|^[A-Z]{4,}$/.test(name) || UNCLEAR;
+}
+
+/** What a Git command does to work that is there, by its name. `when` can name another risk. */
+const GIT: Record<string, [risk: string, when: (args: Word[]) => boolean | string]> = {
   am: [DISCARDS, (a) => given(a, 'abort')],
   branch: [HISTORY, (a) => given(a, 'd', 'D', 'f', 'M', 'delete', 'force')],
-  // More than one name, or one like that of a file: it puts the files back. Else it is a branch.
+  // More than one name: it puts the files back.
   checkout: [
     DISCARDS,
     (a) =>
       given(a, 'f', 'B', 'force', 'ours', 'theirs', 'pathspec-from-file') ||
-      a.some((w) => w.text === '--') ||
-      (!given(a, 'b', 'orphan') &&
-        (names(a).length > 1 || /^\.|\.\w+$|\/$|[*?:]|^[A-Z]\w*file$|^[A-Z]{4,}$/.test(names(a)[0] ?? ''))),
+      paths(a) ||
+      (!given(a, 'b', 'orphan') && (names(a).length > 1 || (names(a).length === 1 && checksOut(names(a)[0])))),
   ],
   'cherry-pick': [DISCARDS, (a) => given(a, 'abort')],
   clean: [DELETES, (a) => !given(a, 'n', 'dry-run') || given(a, 'e', 'exclude')],
@@ -109,7 +117,8 @@ const GIT: Record<string, [risk: string, when: (args: Word[]) => boolean]> = {
   push: [
     HISTORY,
     (a) =>
-      !given(a, 'n', 'dry-run') &&
+      // The letters of `-onotify` are the value of an option.
+      (!given(a, 'n', 'dry-run') || given(a, 'o')) &&
       (given(a, 'f', 'd', 'force', 'force-with-lease', 'delete', 'mirror', 'prune') ||
         a.some((w) => /^[+:]./.test(w.text))),
   ],
@@ -121,7 +130,10 @@ const GIT: Record<string, [risk: string, when: (args: Word[]) => boolean]> = {
   reset: [
     HISTORY,
     (a) =>
-      given(a, 'hard', 'merge', 'keep') || /[~^]|@\{|^(?:origin|upstream)\/|^[\da-f]{7,40}$/.test(names(a)[0] ?? ''),
+      given(a, 'hard', 'merge', 'keep') ||
+      (!paths(a) &&
+        (/[~^]|@\{|^(?:origin|upstream)\/|^[\da-f]{7,40}$/.test(names(a)[0] ?? '') ||
+          (names(a).length === 1 && !/^HEAD$|\.\w+$/.test(names(a)[0]) && UNCLEAR))),
   ],
   restore: [DISCARDS, (a) => !given(a, 'S', 'staged') || given(a, 'W', 'worktree')],
   revert: [DISCARDS, (a) => given(a, 'abort')],
@@ -164,7 +176,8 @@ function gitRisks(args: Word[], read: Read): string[] {
   if (/^(?:foreach|run)$/.test(rest[0]?.text)) risks.push(...textRisks(rest.slice(1), read));
   if (!Object.hasOwn(GIT, name.text)) return GIT_PLAIN.test(name.text) ? risks : [...risks, UNKNOWN_GIT];
   const [risk, when] = GIT[name.text];
-  return when(rest) ? [...risks, risk] : risks;
+  const found = when(rest);
+  return found ? [...risks, found === true ? risk : found] : risks;
 }
 
 /** The risks of words that a command runs as a text of the shell. */
@@ -281,8 +294,8 @@ function outside(word: string, from: string, roots: string[]): boolean {
   return false;
 }
 
-/** Each reason why a command is risky, the most telling first. */
-function risksOf(command: string, roots: string[]): RiskReason[] {
+/** Each reason why a command is risky, the most telling first, and what stays unclear. */
+function allRisks(command: string, roots: string[]): RiskReason[] {
   const { commands, whole } = shellCommands(command);
   const found = new Map<string, Set<number>>();
   const add = (reason: string, line: number) => found.set(reason, (found.get(reason) ?? new Set()).add(line));
@@ -303,6 +316,8 @@ function risksOf(command: string, roots: string[]): RiskReason[] {
     return lines ? [{ words, lines: [...lines].sort((a, b) => a - b) }] : [];
   });
 }
+
+const risksOf = (command: string, roots: string[]) => allRisks(command, roots).filter((r) => r.words !== UNCLEAR);
 
 /**
  * Why a shell request is risky, as one short line, or '' when nothing marks it. The CLI's own
@@ -329,7 +344,7 @@ export function commandRisk(command: string, warned: boolean, unsandboxed: boole
 
 /** Whether a list may only lead to the request: it is no place for a yes to this. */
 export const needsReading = (command: string, roots: string[]): boolean =>
-  risksOf(command, roots).some((r) => TO_READ.has(r.words));
+  allRisks(command, roots).some((r) => TO_READ.has(r.words));
 
 /** The line of a command that is most telling of its risk, with its number and how many there are; null when none is marked. */
 export function riskyLine(command: string, roots: string[]): { text: string; line: number; of: number } | null {

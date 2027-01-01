@@ -51,6 +51,10 @@ test('a list may only lead to what cannot be taken back or what the text does no
     'git push -fn origin main; git push -f',
     'git up',
     '$TOOL a',
+    // A word that can be a branch or a folder, and an option with a value that looks like other ones.
+    'git checkout src',
+    'git reset --soft main',
+    'git push -f -onotify origin main',
   ])
     assert.equal(needsReading(command, roots), true, command);
   for (const command of [
@@ -60,12 +64,19 @@ test('a list may only lead to what cannot be taken back or what the text does no
     'echo a > b',
     'cat /etc/hosts',
     'git checkout main',
+    'git checkout -b src',
+    'git checkout HEAD',
+    'git checkout 3fb30d46e',
     'git reset HEAD a.ts',
+    'git reset a.ts',
+    'git reset HEAD~1 -- a.ts',
     'git push --force --dry-run',
     'git rm --dry-run a.ts',
     'find . -name rm',
   ])
     assert.equal(needsReading(command, roots), false, command);
+  // Most often it is a branch, so no line calls it a risk.
+  assert.equal(shellRisk('git checkout src', roots), '');
   // The line names three reasons at most, and the delete is the fourth.
   assert.equal(
     commandRisk('rm /etc/a', true, true, roots),

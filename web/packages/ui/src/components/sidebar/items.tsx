@@ -95,14 +95,17 @@ function secondLine(
 ): Partial<Pick<RowItem, 'state' | 'detail'>> {
   const { label } = taskStatus(s, !!s.unread);
   // Beside the name the reason stands in full, so here only its point stays, with the project, or with the state for a child.
+  // The row of a child has no room there for the command that it asks for.
   const only = columns && !child ? project?.name : undefined;
   if (settles && s.settle_suggestion && !parts)
     return { state: { tone: 'success', label: 'Can settle', text: only ?? s.settle_suggestion } };
   if (reason && reason.tone !== 'neutral')
     return {
-      state: columns
-        ? { tone: reason.tone, label, text: only ?? label }
-        : { tone: reason.tone, label, text: reason.text, more: reason.what },
+      state: only
+        ? { tone: reason.tone, label, text: only }
+        : columns && !reason.code
+          ? { tone: reason.tone, label, text: label }
+          : { tone: reason.tone, label, text: reason.text, more: reason.what },
     };
   if (parts) {
     const text = childWords(parts);
