@@ -11,14 +11,26 @@ test('a credentials error on a custom provider model shows one sentence, keeps t
     {},
     'fail 401 credentials',
   );
+  // What a screen reader is told.
+  await page.addInitScript(() => {
+    const said: string[] = [];
+    Object.assign(window, { said });
+    new MutationObserver((changes) => {
+      for (const { target } of changes) {
+        const text = (target as Element).closest?.('[role="status"]')?.textContent;
+        if (text) said.push(text);
+      }
+    }).observe(document, { subtree: true, childList: true });
+  });
   await startThread(page, project, 'check credentials');
   await expect(threadState(page, 'Error')).toBeVisible({ timeout: 45_000 });
   // The harness runs Threads on its custom provider model: a Copilot sign-in cannot fix that provider's key.
   const cause =
     'The custom provider refused its API key; check the key in Settings, Models, then send your message again.';
   await expect(conversation(page).getByText(`Failed: ${cause}`, { exact: true })).toBeVisible();
-  // A screen reader is told it at once.
-  await expect(page.getByRole('main').getByRole('alert')).toHaveText(cause);
+  // A screen reader is told it at once, and one time.
+  const told = await page.evaluate(() => (window as unknown as { said: string[] }).said);
+  expect(told.filter((text) => text.includes(cause))).toHaveLength(1);
   await expect(conversation(page).getByText(/HTTP 401/)).toBeHidden();
   await toggleDetails(turnDetails(page));
   await expect(conversation(page).getByText(/HTTP 401/)).toBeVisible();

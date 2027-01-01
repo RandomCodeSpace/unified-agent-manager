@@ -651,9 +651,12 @@ export async function startThread(page: Page, project: Project, prompt: string) 
 /** The form of the request that waits, on the message field, by words of its head: "Run a shell command", or "Permission". */
 export const request = (page: Page, words: string | RegExp) => page.getByRole('form', { name: words });
 
+/** The menu in the foot of the form on the message field. */
+export const formMenu = (page: Page) => page.getByRole('form').getByRole('button', { name: 'More actions' });
+
 /** The model menu with what the agent may do, from the menu of a request that waits. */
 export async function openPermissions(page: Page) {
-  await page.getByRole('button', { name: 'More actions' }).click();
+  await formMenu(page).click();
   await page.getByRole('menuitem', { name: 'Model and permissions' }).click();
   await expect(page.getByRole('dialog', { name: 'Model and permissions' })).toBeVisible();
 }

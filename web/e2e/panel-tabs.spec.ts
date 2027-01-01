@@ -400,7 +400,7 @@ test.describe('on a touch screen', () => {
       expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
     }
     // A link to a line of the file that is open behind this one shows it again, at that line.
-    await link(`${names[0]} at line 150`).tap();
+    await link(`${names[0]}:150`).tap();
     await expect(panelShows(page, 'Files', names[0])).toBeVisible();
     const cited = page.locator('[role="listitem"][aria-current="location"]').filter({ visible: true });
     await expect(cited).toHaveText(`${names[0]} 150`);
@@ -416,8 +416,8 @@ test.describe('on a touch screen', () => {
       await link(name).tap();
       const sheet = page
         .getByRole('dialog', { name: 'Files', exact: true })
-        .filter({ has: page.getByRole('heading', { level: 2, name: name.split(' ')[0] }) });
-      await expect(sheet).toContainText(`${name.split(' ')[0]} 1`);
+        .filter({ has: page.getByRole('heading', { level: 2, name: file }) });
+      await expect(sheet).toContainText(`${file} 1`);
       await expect(tab).toHaveCount(0);
       // It slides in.
       await expect.poll(async () => (await sheet.boundingBox())!.x).toBe(0);

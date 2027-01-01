@@ -529,21 +529,23 @@ test('a message says what became of it', () => {
   assert.deepEqual(one({ text: '' }), { text: 'No text' });
   const file = { id: 'log', name: 'run.txt', mime: 'text/plain' };
   assert.deepEqual(one({ attachments: [file] }, { fileUrl: (id) => `/files/${id}` }).files, [
-    { id: 'log', name: 'run.txt', href: '/files/log', opens: true },
+    { id: 'log', name: 'run.txt', href: '/files/log' },
   ]);
   const missing = { name: 'absent.txt', mime: 'text/plain' };
-  const noId = plain(once([say('u', 'user', 0, 'Read', { attachments: [missing] })], facts()));
-  assert.deepEqual(
-    noId.map((entry) => [entry.kind, 'text' in entry && entry.text]),
-    [
-      ['user', 'Read'],
-      ['line', 'absent.txt'],
-    ],
-  );
-  assert.equal(one({ attachments: [missing] }).files, undefined);
+  assert.equal(plain(once([say('u', 'user', 0, 'Read', { attachments: [missing] })], facts())).length, 1);
+  assert.deepEqual(one({ attachments: [missing] }).files, [
+    { id: 'gone:0', name: 'absent.txt', detail: 'no copy stored' },
+  ]);
   const picture = { id: 'f1', name: 'shot.png', mime: 'image/png', size: 2048 };
   assert.deepEqual(one({ attachments: [picture] }, { fileUrl: (id) => `/files/${id}` }).files, [
-    { id: 'f1', name: 'shot.png', detail: '2 KB', picture: '/files/f1', original: '/files/f1', opens: true },
+    {
+      id: 'f1',
+      name: 'shot.png',
+      detail: '2 KB',
+      picture: '/files/f1',
+      original: '/files/f1',
+      download: '/files/f1?download=1',
+    },
   ]);
 });
 

@@ -18,6 +18,7 @@ import {
 import {
   conversation,
   expect,
+  formMenu,
   newThread,
   newThreadPage,
   openHome,
@@ -434,7 +435,7 @@ test('Set budget saves only the budget: a draft does not start and an open edit 
   await expect(form.getByRole('button', { name: 'Rewind 1 message, then send' })).toBeVisible();
   await box.fill('replace this turn');
   // The form has the page in the menu of its foot.
-  await page.getByRole('button', { name: 'More actions' }).click();
+  await formMenu(page).click();
   await page.getByRole('menuitem', { name: 'Context and usage' }).click();
   const own = usagePage(page).getByRole('region', { name: 'Budget' });
   await own.getByRole('button', { name: 'Change' }).click();
@@ -504,7 +505,7 @@ test('the page Agent and MCP servers picks a Project custom agent between turns 
   const allow = page.getByRole('button', { name: 'Allow once' });
   await expect(allow).toBeVisible();
   // A permission that waits has the page in its menu.
-  await page.getByRole('button', { name: 'More actions' }).click();
+  await formMenu(page).click();
   await page.getByRole('menuitem', { name: 'Agent and MCP servers' }).click();
   await expect(reviewer).toBeChecked();
   await expect(reviewer).toBeDisabled();
