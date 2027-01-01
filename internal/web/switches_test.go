@@ -45,9 +45,9 @@ func TestEverySwitchIsInTheBrowserAndTheAPI(t *testing.T) {
 		controls.Write(src)
 		return err
 	}))
-	// onCheckedChange={(key) => void save({ key })}, or save({ key: next }).
+	// save({ key }), save('row', { key: next }), or the row of a switch: patch={(key) => ({ key })}.
 	saves := make(map[string]bool)
-	for _, m := range regexp.MustCompile(`[sS]ave\(\{ (\w+)`).FindAllStringSubmatch(controls.String(), -1) {
+	for _, m := range regexp.MustCompile(`(?:[sS]ave\((?:'[\w-]+', )?|patch=\{\(\w+\) => \()\{ (\w+)`).FindAllStringSubmatch(controls.String(), -1) {
 		saves[m[1]] = true
 	}
 	ts := newTestServer(t, ServerConfig{})
