@@ -1,6 +1,6 @@
 import { Card, CopyButton } from '@nodaic/ui';
 import { CornerUpLeft } from 'lucide-react';
-import { use, useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react';
+import { use, useLayoutEffect, useRef, type ReactNode } from 'react';
 import type { Interaction, Item, Subagent } from '../../api';
 import { GrowingTexts } from '../../lib/growing';
 import type { AgentTranscript } from '../../state';
@@ -22,7 +22,7 @@ import { useWaitingMessages } from './waiting';
  * Reloads on every fresh snapshot to close any gap.
  */
 export function AgentTranscriptView({
-  opened,
+  onShow,
   sessionId,
   workdir,
   subagent,
@@ -35,8 +35,7 @@ export function AgentTranscriptView({
   spawner,
   seek,
 }: Readonly<{
-  /** Shared across agents while this pane stays open. */
-  opened?: RefObject<boolean>;
+  onShow?: (view: HTMLElement | null) => void;
   sessionId: string;
   workdir: string;
   subagent: Subagent;
@@ -89,14 +88,10 @@ export function AgentTranscriptView({
   // A compact transcript gets its words from the detail stream. Only the older stream fills the page's text sources.
   const texts = use(GrowingTexts);
   const root = useRef<HTMLDivElement>(null);
-  // The first press opens the transcript for keyboard scrolling. Further presses in the list leave focus there.
-  const alone = useRef(false);
-  const seen = opened ?? alone;
+  // A fresh conversation takes the place of the one that showed the loading message.
   useLayoutEffect(() => {
-    if (seen.current && document.activeElement !== document.body) return;
-    seen.current = true;
-    root.current?.querySelector('section')?.focus({ preventScroll: true, focusVisible: false });
-  }, [ready, seen]);
+    onShow?.(root.current?.querySelector('section') ?? null);
+  }, [ready, onShow]);
 
   // Its live line names the step in the words its row in Agents shows.
   const summary = useScope((d) => rowSummary(d.summaries, subagent, d.task.interactions)) ?? '';
