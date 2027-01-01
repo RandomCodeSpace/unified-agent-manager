@@ -281,6 +281,32 @@ test('a file that is reverted keeps its place and its Undo, also as the panel op
   expect(filesShown()).toEqual(['a.txt', 'c.txt']);
 });
 
+test('the Undo of a revert goes when the service has started again, and stays while only the connection was lost', async () => {
+  const files = [undoable('a.txt'), undoable('b.txt')];
+  const { user, client, again, reopen } = renderChanges(files, diffs, { ...thread('started'), started: 'one' });
+  const undos = () => screen.queryAllByRole('button', { name: 'Undo' }).length;
+  const revert = async (path: string, undo: string) => {
+    client.revertChange.mockResolvedValueOnce({ ok: true, undo });
+    await user.click((await openMenu(user, `Actions for ${path}`)).getByRole('menuitem', { name: 'Revert file' }));
+  };
+  await revert('a.txt', 'u1');
+  again({ changes: listing([files[1]]), started: 'one' });
+  await waitFor(() => expect(undos()).toBe(1));
+  // The page does not know the start for a moment.
+  again({ changes: listing([files[1]]) });
+  expect(undos()).toBe(1);
+  again({ changes: listing([files[1]]), started: 'two' });
+  await waitFor(() => expect(undos()).toBe(0));
+  expect(filesShown()).toEqual(['b.txt']);
+  // A revert of now has its Undo, also as the panel opens again.
+  await revert('b.txt', 'u2');
+  again({ changes: listing([]), started: 'two' });
+  await waitFor(() => expect(undos()).toBe(1));
+  reopen({ changes: listing([]), started: 'two' });
+  await user.click(await screen.findByRole('button', { name: 'Undo' }));
+  expect(client.undoRevert.mock.calls).toEqual([['started', 'u2']]);
+});
+
 test('a revert that has no Undo asks first', async () => {
   const { user, client } = renderChanges(
     [changed('a.txt'), undoable('b.txt')],

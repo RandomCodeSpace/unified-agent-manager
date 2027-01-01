@@ -43,7 +43,12 @@ export function revertsMock(changes: () => Record<string, MockChange[]>) {
 
   function undoRevert(task: string, undo: string): Answer {
     const i = kept.findIndex((u) => u.undo === undo && u.task === task);
-    if (i < 0) return refuse(410, 'undo_gone', 'This revert is undone already, or it is too old to undo.');
+    if (i < 0)
+      return refuse(
+        410,
+        'undo_gone',
+        'This revert is undone already, it is too old to undo, or UAM started again after it.',
+      );
     const { project, before, at, left } = kept[i];
     const { path } = before;
     const later = kept.slice(i + 1).some((u) => u.project === project && u.before.path === path);
