@@ -1,9 +1,10 @@
 import type { HistoryPage, Item, SessionDetail } from '../api';
 import {
   boundItems,
-  idleSteerEcho,
+  byId,
   itemCursor,
   mergeItems,
+  movedEchoes,
   placeIdleSteerEchoes,
   TAIL_ITEMS,
 } from './historyWindow.ts';
@@ -33,35 +34,24 @@ function indexItem(item: Item): Item {
       : {}),
   };
 }
-/** A provider idle echo starts a new turn at its actual position, after any old-turn output. */
-export function upsertTranscriptItem(items: Item[], item: Item): Item[] {
-  const at = items.findIndex((previous) => previous.id === item.id);
-  if (at < 0) return [...items, item];
-  if (idleSteerEcho(items[at], item)) return [...items.slice(0, at), ...items.slice(at + 1), item];
-  const next = items.slice();
-  next[at] = item;
-  return next;
-}
 export function indexPage(held: Item[] | undefined, items: Item[], direction: 'older' | 'newer' = 'newer'): Item[] {
   const index = held ?? [];
   const incoming = items.map(indexItem),
-    fresh = new Map(incoming.map((item) => [item.id, item]));
-  const known = new Map(index.map((item) => [item.id, item]));
-  const moved = new Set(
-    incoming
-      .filter((item) => {
-        const previous = known.get(item.id);
-        return previous && idleSteerEcho(previous, item);
-      })
-      .map((item) => item.id),
-  );
+    fresh = byId(incoming);
+  const known = byId(index);
+  const moved = movedEchoes(known, incoming);
   // The index holds only the newest items: what a page read forward has from before them does not go behind them.
   const oldest = Date.parse(index[0]?.time ?? '');
-  const before = incoming.filter(
-    (item) => !known.has(item.id) && (direction === 'older' || Date.parse(item.time) < oldest),
-  );
+  const before: Item[] = [],
+    after: Item[] = [];
+  for (const item of incoming) {
+    if (moved.has(item.id)) after.push(item);
+    else if (!known.has(item.id)) {
+      if (direction === 'older' || Date.parse(item.time) < oldest) before.push(item);
+      else after.push(item);
+    }
+  }
   const updated = index.filter((item) => !moved.has(item.id)).map((item) => fresh.get(item.id) ?? item);
-  const after = incoming.filter((item) => moved.has(item.id) || (!known.has(item.id) && !before.includes(item)));
   const merged = [...before, ...updated, ...after];
   return placeIdleSteerEchoes(merged, incoming, moved).slice(-2000);
 }
@@ -87,34 +77,36 @@ function withOlder(detail: SessionDetail, held: SessionDetail | null | undefined
 export function initialWindow(given: SessionDetail, held?: SessionDetail | null): SessionDetail {
   if (given.representation !== 'compact-v1') return given;
   const detail = withOlder(given, held);
-  const bounded = boundItems(detail.items, 'newer');
-  const tail = boundItems(detail.items, 'newer', TAIL_ITEMS);
+  const { items } = detail;
+  return liveWindow(
+    { ...detail, history_after: '', recent_before: detail.history_before, history_index: [] },
+    'newer',
+    items,
+    items,
+    items,
+  );
+}
+function limitWindow(items: Item[], edge: 'older' | 'newer', before?: string, after?: string) {
+  const bounded = boundItems(items, edge);
   return {
-    ...detail,
     items: bounded.items,
-    history_before: bounded.droppedBefore.length ? itemCursor(bounded.items[0].id) : detail.history_before,
-    history_after: '',
-    recent_items: tail.items,
-    recent_before: tail.droppedBefore.length ? itemCursor(tail.items[0].id) : detail.history_before,
-    history_index: indexPage([], detail.items),
+    history_before: bounded.droppedBefore.length ? itemCursor(bounded.items[0].id) : before,
+    history_after: bounded.droppedAfter.length ? itemCursor(bounded.items.at(-1)!.id) : after,
   };
 }
+
 export function windowPage(detail: SessionDetail, page: HistoryPage, direction: 'older' | 'newer'): SessionDetail {
+  const items = mergeItems(detail.items, page.items, direction);
   if (detail.representation !== 'compact-v1' || page.after === undefined)
-    return { ...detail, items: mergeItems(detail.items, page.items, direction), history_before: page.before };
-  const merged = mergeItems(detail.items, page.items, direction);
-  const bounded = boundItems(merged, direction);
-  let before = detail.history_before;
-  if (bounded.droppedBefore.length) before = itemCursor(bounded.items[0].id);
-  else if (direction === 'older') before = page.before;
-  let after = detail.history_after ?? '';
-  if (bounded.droppedAfter.length) after = itemCursor(bounded.items.at(-1)!.id);
-  else if (direction === 'newer') after = page.after ?? '';
+    return { ...detail, items, history_before: page.before };
   return {
     ...detail,
-    items: bounded.items,
-    history_before: before,
-    history_after: after,
+    ...limitWindow(
+      items,
+      direction,
+      direction === 'older' ? page.before : detail.history_before,
+      direction === 'newer' ? page.after : (detail.history_after ?? ''),
+    ),
     history_index: indexPage(detail.history_index, page.items, direction),
   };
 }
@@ -141,13 +133,10 @@ export function liveWindow(
   changed: Item[] = [],
 ): SessionDetail {
   if (detail.representation !== 'compact-v1') return { ...detail, items };
-  const bounded = boundItems(items, edge);
   const latest = boundItems(tail, 'newer', TAIL_ITEMS);
   return {
     ...detail,
-    items: bounded.items,
-    history_before: bounded.droppedBefore.length ? itemCursor(bounded.items[0].id) : detail.history_before,
-    history_after: bounded.droppedAfter.length ? itemCursor(bounded.items.at(-1)!.id) : detail.history_after,
+    ...limitWindow(items, edge, detail.history_before, detail.history_after),
     recent_items: latest.items,
     recent_before: latest.droppedBefore.length ? itemCursor(latest.items[0].id) : detail.recent_before,
     history_index: changed.length ? indexPage(detail.history_index, changed) : detail.history_index,

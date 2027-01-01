@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { initialState, reducer } from '../src/state.ts';
 import { ACTIVE_BYTES, TAIL_ITEMS, accountItem, itemCursor } from '../src/lib/historyWindow.ts';
-import { recentProjection } from '../src/lib/historyState.ts';
+import { initialWindow, recentProjection } from '../src/lib/historyState.ts';
 import { RecentTasks } from '../src/lib/recentTasks.ts';
 import { detailReducer, emptyDetails } from '../src/lib/detail-state.ts';
 
@@ -767,4 +767,25 @@ test('a new copy with only the newest items keeps the older ones that the page h
   assert.deepEqual(ids(fresh(held, [item(90), item(91)]).items), ['90', '91']);
   const again = reducer(held, { type: 'snapshot', data: snapshot(session(items.slice(-5), '', 'new epoch'), 30) });
   assert.equal(again.detail.items.length, 5);
+});
+
+test('the newest page starts a fresh reading window and keeps the older items that still meet it', () => {
+  const all = Array.from({ length: TAIL_ITEMS + 9 }, (_, n) => light(n));
+  const held = session(all.slice(0, 12), 'before');
+  const given = {
+    ...session(all.slice(11), 'next'),
+    history_after: 'detached',
+    history_index: [light('old')],
+    recent_before: 'old',
+  };
+  const ready = initialWindow(given, held);
+  assert.deepEqual(ids(ready.items), ids(all));
+  assert.deepEqual(ids(ready.history_index), ids(all));
+  assert.equal(ready.history_after, '');
+  assert.equal(ready.history_before, 'before');
+  assert.deepEqual(ids(ready.recent_items), ids(all.slice(-TAIL_ITEMS)));
+  assert.equal(ready.recent_before, itemCursor(all[9].id));
+  const reset = initialWindow({ ...given, epoch: 'another' }, held);
+  assert.deepEqual(ids(reset.items), ids(given.items));
+  assert.equal(reset.recent_before, 'next');
 });

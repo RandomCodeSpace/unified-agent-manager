@@ -2,12 +2,16 @@
 // entries that did not change.
 
 import type { Item, ItemKind } from '../api';
+import type { HeldFrame } from './heldFrames.ts';
 
-export function upsert<T extends { id: string }>(list: T[], v: T): T[] {
+export function upsert<T extends { id: string }>(list: T[], v: T, moveToEnd?: (held: T, incoming: T) => boolean): T[] {
   const i = list.findIndex((x) => x.id === v.id);
   if (i < 0) return [...list, v];
   const out = list.slice();
-  out[i] = v;
+  if (moveToEnd?.(list[i], v)) {
+    out.splice(i, 1);
+    out.push(v);
+  } else out[i] = v;
   return out;
 }
 
@@ -44,4 +48,12 @@ export function trimItems<T extends { id: string }>(
 ): T[] {
   const ids = new Set(removed.filter((it) => (it.agent_id ?? '') === agentId).map((it) => it.id));
   return ids.size ? items.filter((it) => !ids.has(it.id)) : items;
+}
+
+export function applyFrame(items: Item[], frame: HeldFrame, agentId = ''): Item[] {
+  if (frame.name === 'item') return upsert(items, frame.item);
+  if (frame.name === 'delta') return appendDelta(items, frame.item_id, frame.kind, frame.text, agentId);
+  if (frame.name === 'tool_output') return appendToolOutput(items, frame.item_id, frame.text);
+  if (frame.name === 'items_trimmed') return trimItems(items, frame.items, agentId);
+  return items;
 }
