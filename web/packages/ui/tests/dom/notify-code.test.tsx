@@ -11,6 +11,17 @@ class FakeNotification {
   }
 }
 const path = '../../src/lib/notifyShow.ts';
+const realTimeout = globalThis.setTimeout;
+/** Moves the clock until `sent` ends. A module comes from the disk in its own time, so the real one goes on too. */
+async function end(sent: Promise<void>) {
+  let over = false;
+  void sent.finally(() => (over = true));
+  while (!over) {
+    await vi.advanceTimersByTimeAsync(100);
+    await new Promise((r) => realTimeout(r, 1));
+  }
+  await sent;
+}
 let refused = 0;
 
 beforeEach(() => {
@@ -43,12 +54,7 @@ async function send(now: ReturnType<typeof page>) {
   await vi.advanceTimersByTimeAsync(SHOW_RETRY_MS[0] - 100);
   expect(refused).toBe(0);
   expect(shown).toEqual([]);
-  // The second load comes from the disk here, so the clock goes on in steps.
-  for (let i = 0; i < 20; i++) {
-    await vi.advanceTimersByTimeAsync(200);
-    await vi.importActual(path);
-  }
-  await sent;
+  await end(sent);
 }
 
 test('a notice whose code did not come at the first try is shown after the next one', async () => {
@@ -66,15 +72,15 @@ async function after(kind: Notice['kind'], first: Partial<SessionSummary>, then:
   refused = 0;
   vi.resetModules();
   const { handleNotice } = await import('../../src/lib/notify');
-  await vi.importActual(path);
+  // Here before the notice, so that only its last wait is left.
+  await import('../../src/lib/notifyShow');
   let s = first;
   const now = () => ({ sessions: [{ id: 'a', ...s } as SessionSummary], diskLow: null });
   const sent = handleNotice({ ...notice(1), kind }, now);
   await vi.advanceTimersByTimeAsync(100);
   expect(shown).toEqual([]);
   s = then;
-  await vi.advanceTimersByTimeAsync(1000);
-  await sent;
+  await end(sent);
   return shown.length;
 }
 const idle = { subagents_running: 0, background_tasks_running: 0, queued: 0 };
