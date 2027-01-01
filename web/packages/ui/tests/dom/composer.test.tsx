@@ -23,6 +23,18 @@ describe('sending', () => {
     await waitFor(() => expect(localStorage.getItem('uam.draft.t3')).toBeNull());
   });
 
+  test('the Enter that accepts a word in an input method keeps the message in the field', async () => {
+    const { user } = await openTask('t3');
+    await fill(user, composer(), '次の文');
+    const send = vi.spyOn(api, 'prompt');
+    onTestFinished(() => send.mockRestore());
+    fireEvent.keyDown(composer(), { key: 'Enter', keyCode: 229, isComposing: false });
+    expect(send).not.toHaveBeenCalled();
+    expect(composer().value).toBe('次の文');
+    await user.keyboard('{Enter}');
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
   test('Shift+Enter adds a line instead of sending', async () => {
     const { user } = await openTask('t3');
     await user.type(composer(), 'one{Shift>}{Enter}{/Shift}two');
