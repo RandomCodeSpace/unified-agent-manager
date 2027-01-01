@@ -5,7 +5,7 @@ import type { RowButton, RowLine, RowWide, RowWords } from '@nodaic/ui';
 import type { Ask, SessionSummary } from '../api';
 import { rowRequest, threadRoots, type RowRequest } from './ask.ts';
 import { hintPath } from './filePaths.ts';
-import { permissionButtons, permissionTitle } from './requests.ts';
+import { permissionTitle } from './requests.ts';
 import { ANSWER, OPEN } from './rowWide.ts';
 import { riskyLine } from './shellRisk.ts';
 import { stripInlineMarkdown } from './words.ts';
@@ -68,8 +68,8 @@ function rowOf(s: SessionSummary, ask: Ask, fits: number): AskedRow {
     ];
     const what = subject(s, ask, review, fits);
     const lines: AskedRow['lines'] = what ? [about, what] : [about];
-    if (review) return { request, lines, buttons: open('Review') };
-    const { no, yes } = permissionButtons(ask.options ?? [], !!request!.risk);
+    if (!request?.buttons) return { request, lines, buttons: open('Review') };
+    const { no, yes } = request.buttons;
     const answers = [no[0], yes].flatMap((button) =>
       button ? [{ value: ANSWER + button.option.id, label: button.words, primary: button.primary || undefined }] : [],
     );
