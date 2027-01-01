@@ -39,7 +39,7 @@ const onPhone = () => {
   );
 };
 
-const MIDDLE = ['Changes', 'Files', 'Run again', 'Open on the web', 'Export as Markdown'];
+const MIDDLE = ['Changes', 'Files', 'Run again', 'Open on the web', 'Export as Markdown', 'Project settings…'];
 
 test.each<[string, Partial<SessionSummary>, string[]]>([
   ['finished', {}, ['Pin', 'Rename', ...MIDDLE, 'Settle', 'Archive']],

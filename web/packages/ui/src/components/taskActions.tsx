@@ -177,10 +177,10 @@ export interface OpenThreadItems {
   work: ActionItem[];
   /** Its pages on the web: the branch, the merge request, the issue, the project. */
   web: ActionItem[];
-  /** What a phone has no button for. */
-  phone: ActionItem[];
+  /** What has no button: the project settings, and more on a phone. */
+  more: ActionItem[];
 }
-const NOTHING: OpenThreadItems = { work: [], web: [], phone: [] };
+const NOTHING: OpenThreadItems = { work: [], web: [], more: [] };
 
 /**
  * The thread's menu, in the header and on its rows: Pin and Rename; its work, a second run, the web and the export; then
@@ -249,7 +249,7 @@ export function taskMenuItems(
       disabled,
       onSelect: () => exportMarkdown(s.id),
     });
-  work.push(...open.phone);
+  work.push(...open.more);
 
   const end: ActionItem[] = [];
   if (stage === 'active')

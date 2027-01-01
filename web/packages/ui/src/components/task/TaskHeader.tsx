@@ -391,9 +391,9 @@ export const TaskHeader = memo(
         projectWeb,
       );
 
-    const onPhone: ActionItem[] = [];
+    const more: ActionItem[] = [];
     if (phone && project)
-      onPhone.push({
+      more.push({
         key: 'terminal',
         label: terminalOpen ? 'Close terminal' : 'Open terminal',
         hint: terminalRuns ? 'a command runs' : undefined,
@@ -403,23 +403,23 @@ export const TaskHeader = memo(
       });
     // The message field of a phone has no room for "…" beside the ring.
     if (phone && ways && hasSetup(session))
-      onPhone.push({
+      more.push({
         key: 'setup',
         label: PAGE_TITLE.setup,
         icon: <Bot />,
         takesFocus: true,
         onSelect: () => ways.open({ kind: 'setup' }),
       });
-    // A phone has Search behind the list of threads: three steps from here, where a desktop has two.
+    // The way over Search and the list of projects has three steps.
     const { editProject } = actions;
-    if (phone && editProject && project)
-      onPhone.push({
+    if (editProject && project)
+      more.push({
         key: 'project-settings',
         label: 'Project settings…',
         icon: <Settings />,
         onSelect: () => editProject(project.id, document.getElementById(THREAD_ACTIONS)),
       });
-    const items = taskMenuItems(session, actions, 'header', { work, web, phone: onPhone });
+    const items = taskMenuItems(session, actions, 'header', { work, web, more });
     const renamable = canRename(session, actions);
     // The state is the card's still fill and its name (DESIGN.md Thread header); a read-only Thread's stage chip stands for it.
     const shown = headerState(session, state, failures, failureCause);

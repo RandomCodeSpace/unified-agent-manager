@@ -56,7 +56,7 @@ test('the menu has the same rows in the same order in every state, and its subme
   await startThread(page, project, 'make the menu file');
   await expect(page.getByRole('heading', { level: 1, name: 'Menu thread' })).toBeVisible();
   const menu = menus(page).first();
-  const middle = ['Run again', 'Open on the web', 'Export as Markdown'];
+  const middle = ['Run again', 'Open on the web', 'Export as Markdown', 'Project settings…'];
   const expectRows = async (want: string[]) => {
     await actions(page).click();
     await expect.poll(() => rows(menu)).toEqual(want);
