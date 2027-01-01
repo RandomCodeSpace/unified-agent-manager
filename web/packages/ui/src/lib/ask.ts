@@ -1,8 +1,7 @@
 // The request that a thread waits on first (its summary's `ask`), as a list may offer to answer it: with the rules of the
 // thread view, and never on a text that the list does not have whole.
-import type { Answer, Ask, SessionSummary } from '../api';
-import { permissionButtons } from '../components/interactions/permission.ts';
-import { choiceParts, type ChoiceParts } from './answer.ts';
+import type { Ask, SessionSummary } from '../api';
+import { permissionButtons } from './requests.ts';
 import { ROW_TEXT } from './rowReason.ts';
 import { commandRisk } from './shellRisk.ts';
 
@@ -11,12 +10,8 @@ export interface RowRequest {
   id: string;
   /** Why the command is risky, in the words of the thread view; '' when nothing marks it. */
   risk: string;
-  /** A permission's buttons, in the order and the tone of the thread view; none while `review`. */
-  buttons: ReturnType<typeof permissionButtons>;
-  /** The choices of a question, `choice` as the answer gives it. */
-  choices: (ChoiceParts & { choice: string })[];
-  multiple: boolean;
-  custom: boolean;
+  /** The permission buttons when the row can show the whole request. */
+  buttons?: ReturnType<typeof permissionButtons>;
   /** The row does not show all of the request: a part of its text, some of its choices, a form or a password. It only opens the thread, which does. */
   review: boolean;
 }
@@ -43,7 +38,6 @@ export function rowRequest(s: Row, fits = ROW_TEXT): RowRequest | null {
     : ask.unsandboxed
       ? 'Runs outside the sandbox'
       : '';
-  const choices = (ask.choices ?? []).map((choice) => ({ ...choiceParts(choice), choice }));
   const text = ((permission && ask.detail) || ask.title).trim();
   const review =
     !takes ||
@@ -52,20 +46,11 @@ export function rowRequest(s: Row, fits = ROW_TEXT): RowRequest | null {
     !!ask.cut ||
     !!ask.more_choices ||
     !!ask.fields ||
-    (permission ? !ask.options?.length : !choices.length && !ask.custom);
+    (permission ? !ask.options?.length : !ask.choices?.length && !ask.custom);
   return {
     id: ask.id,
     risk,
-    buttons: permission && !review ? permissionButtons(ask.options ?? [], !!risk) : [],
-    choices: review ? [] : choices,
-    multiple: !!ask.multiple,
-    custom: !!ask.custom,
+    buttons: permission && !review ? permissionButtons(ask.options ?? [], !!risk) : undefined,
     review,
   };
 }
-
-/** The answer of a permission's button. */
-export const decisionAnswer = (option: { id: string }): Answer => ({ decision: option.id });
-
-/** The answer of a question: the choices picked, or the text typed. */
-export const choiceAnswer = (picked: readonly string[]): Answer => ({ answers: [[...picked]] });

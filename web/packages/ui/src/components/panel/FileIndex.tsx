@@ -173,7 +173,7 @@ function Pages({ session, onOpen }: Readonly<{ session: SessionDetail; onOpen: O
     const isDoomed = doomed?.artifact.id === a.id && (doomed.version === v.version || (!doomed.version && newest));
     const all = isDoomed && !doomed.version;
     return (
-      <li key={v.version} className={cn('flex min-w-0 flex-col px-3', !newest && 'pl-9')}>
+      <li key={`${a.id}/${v.version}`} className={cn('flex min-w-0 flex-col px-3', !newest && 'pl-9')}>
         <Question
           open={isDoomed}
           title={

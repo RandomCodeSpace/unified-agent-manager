@@ -72,7 +72,20 @@ export function formatDuration(ms: number): string {
 /** What the cap needs of a logged command: its output, and whether its start was dropped. */
 export interface Logged {
   output: string;
+  /** The parts of the combined output that came from standard error. */
+  stderr?: readonly { start: number; end: number }[];
   cut?: boolean;
+}
+
+export function appendOutput<R extends Logged>(run: R, stream: 'stdout' | 'stderr', data: string): R {
+  const output = run.output + data;
+  if (stream === 'stdout' || !data) return { ...run, output };
+  const stderr = [...(run.stderr ?? [])];
+  const start = run.output.length;
+  const last = stderr.at(-1);
+  if (last?.end === start) stderr[stderr.length - 1] = { start: last.start, end: output.length };
+  else stderr.push({ start, end: output.length });
+  return { ...run, output, stderr };
 }
 
 /**
@@ -89,6 +102,12 @@ export function capRuns<R extends Logged>(runs: readonly R[]): readonly R[] {
     if (over <= 0 || !run.output) return run;
     const end = over < run.output.length ? run.output.indexOf('\n', over) + 1 || over : run.output.length;
     over -= end;
-    return { ...run, output: run.output.slice(end), cut: true };
+    const stderr = run.stderr
+      ?.filter((part) => part.end > end)
+      .map((part) => ({
+        start: Math.max(0, part.start - end),
+        end: part.end - end,
+      }));
+    return { ...run, output: run.output.slice(end), stderr, cut: true };
   });
 }

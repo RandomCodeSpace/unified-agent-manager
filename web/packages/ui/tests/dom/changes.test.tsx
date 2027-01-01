@@ -214,6 +214,23 @@ test.each([1024, 1440])(
   },
 );
 
+test('Send uses the comments on screen and keeps later comments from another window', async () => {
+  const first = { id: 'c1', path: 'internal/vterm/redraw.go', line: 1, side: 'new', code: 'x', body: 'Check this' };
+  const later = { ...first, id: 'c2', body: 'Explain that' };
+  const key = 'uam.review.t1';
+  localStorage.setItem(key, JSON.stringify({ viewed: {}, comments: [first] }));
+  const { user, sheet, mock } = await changes('t1');
+  const send = await sheet.findByRole('button', { name: 'Send 1 comment' });
+  localStorage.setItem(key, JSON.stringify({ viewed: {}, comments: [first, later] }));
+  await user.click(send);
+  await sheet.findByText(/Comment queued/);
+  const messages = mock.received.filter((r) => r.route === 'prompt');
+  expect(messages).toHaveLength(1);
+  expect(messages[0].body.text).toContain(first.body);
+  expect(messages[0].body.text).not.toContain(later.body);
+  expect(JSON.parse(localStorage.getItem(key)!).comments).toEqual([later]);
+});
+
 test('a Viewed mark made while comments send survives the send', async () => {
   localStorage.setItem(
     'uam.review.t1',

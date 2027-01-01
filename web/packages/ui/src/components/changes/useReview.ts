@@ -128,7 +128,8 @@ export function useReview(session: SessionSummary) {
   const pendingSend = useRef<{ text: string; id: string } | null>(null);
   /** Sends the comments that wait, or only the one that is being written. */
   const sendComments = (only?: ReviewComment) => {
-    const batch = only ? [only] : now().comments;
+    const current = now().comments;
+    const batch = only ? [only] : comments.filter((c) => current.some((d) => d.id === c.id && d.body === c.body));
     // They went from another window.
     if (!batch.length) return updateReview((r) => r);
     const text = commentsMessage(batch);

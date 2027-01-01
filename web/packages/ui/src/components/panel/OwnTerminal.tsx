@@ -1,5 +1,5 @@
 import { CommandLog, CommandPrompt, PaneFoot, type CommandEntry, type CommandLogControl } from '@nodaic/ui';
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent } from 'react';
+import { memo, useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent } from 'react';
 import { useApi } from '../../ApiContext';
 import { formatDuration } from '../../lib/commandRunner';
 import { isRunning, type Run, type Terminal } from '../../lib/terminals';
@@ -30,13 +30,25 @@ const MOST = 8000;
 /** A command and what it printed, as text for a message. */
 export function commandText({ command, output, done }: Pick<Run, 'command' | 'output' | 'done'>): string {
   const cut = output.length > MOST;
-  const end = cut ? output.slice(output.indexOf('\n', output.length - MOST) + 1) : output;
+  const tail = output.slice(-MOST);
+  const line = cut && output.at(-MOST - 1) !== '\n' ? tail.indexOf('\n') + 1 : 0;
+  const end = line && tail.slice(line).trim() ? tail.slice(line) : tail;
   const body = `$ ${command}\n${cut ? '(only the end of the output)\n' : ''}${end.trimEnd()}`;
   // Longer than any fence in the output.
   const fence = '`'.repeat(Math.max(3, ...[...body.matchAll(/`+/g)].map(([run]) => run.length + 1)));
   const code = done?.code ? `This command ended with exit ${done.code}:\n\n` : '';
   return `${code}${fence}\n${body}\n${fence}`;
 }
+
+/** CommandLog takes plain text. A screen reader can also read standard error on its own. */
+const StandardError = memo(function StandardError({ run }: { run: Run }) {
+  if (!run.stderr?.length) return null;
+  return (
+    <div className="sr-only" role="note" aria-label={`Standard error from ${run.command}`}>
+      {run.stderr.map(({ start, end }) => run.output.slice(start, end)).join('')}
+    </div>
+  );
+});
 
 /** What the owner's terminal has now. */
 export const useTerminal = (terminal: Terminal) => useSyncExternalStore(terminal.subscribe, terminal.now);
@@ -68,11 +80,7 @@ export function OwnTerminal({
 }>) {
   const api = useApi();
   const { runs } = useTerminal(terminal);
-  const [input, setText] = useState(terminal.input);
-  const setInput = (text: string) => {
-    terminal.type(text);
-    setText(text);
-  };
+  const input = useSyncExternalStore(terminal.subscribe, terminal.input);
   const log = useRef<CommandLogControl>(null);
   const lines = useRef<HTMLDivElement>(null);
   useKeptLog(lines);
@@ -123,6 +131,9 @@ export function OwnTerminal({
           ) : undefined
         }
       />
+      {runs.map((run) => (
+        <StandardError key={run.id} run={run} />
+      ))}
       <PaneFoot>
         <CommandPrompt
           ref={field}
@@ -135,19 +146,19 @@ export function OwnTerminal({
           autoCorrect="off"
           spellCheck={false}
           value={input}
-          onValueChange={setInput}
+          onValueChange={terminal.type}
           onKeyDown={(e) => {
             if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
             const next = terminal.history.step(e.key === 'ArrowUp' ? -1 : 1, input);
             if (next === null) return;
             e.preventDefault();
-            setInput(next);
+            terminal.type(next);
           }}
           onRun={(command) => {
             // One at a time: the next one waits in the field.
             if (active) return;
             terminal.run(api, command);
-            setInput('');
+            terminal.type('');
             log.current?.toEnd();
           }}
         />

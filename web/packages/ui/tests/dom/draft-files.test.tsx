@@ -4,6 +4,7 @@ import { act, createEvent, fireEvent, screen, waitFor } from '@testing-library/r
 import { afterEach, expect, test, vi } from 'vitest';
 import { api, type Attachment } from '../../src/api';
 import { filesWait } from '../../src/lib/filesAway';
+import { seed } from '../../src/mock/data';
 import { composer, findNewThread, openTask, renderApp } from './render';
 
 afterEach(() => vi.restoreAllMocks());
@@ -62,6 +63,26 @@ function slowUploads() {
   });
   return { ups, abort };
 }
+test('Queue it waits for the upload that finishes while a question has the field', async () => {
+  const { mock, user, up } = await uploading();
+  await user.type(composer(), 'Check the log');
+  composer().blur();
+  const interaction = seed().tasks.find((t) => t.id === 't17')!.interactions[0];
+  act(() => mock.broadcast('interaction', { session_id: 't3', interaction }));
+  const queue = await screen.findByRole('button', { name: /^Queue it/ });
+  await user.click(queue);
+  expect(mock.received.filter((r) => r.route === 'prompt')).toHaveLength(0);
+  await act(async () => up.end({ id: 'log-file' }));
+  await user.click(queue);
+  await waitFor(() =>
+    expect(mock.received.find((r) => r.route === 'prompt')?.body).toMatchObject({
+      text: 'Check the log',
+      mode: 'queue',
+      attachments: ['log-file'],
+    }),
+  );
+});
+
 /** Thread t3 with an upload under way. */
 async function uploading() {
   const { ups, abort } = slowUploads();
