@@ -68,11 +68,7 @@ export function OwnTerminal({
 }>) {
   const api = useApi();
   const { runs } = useTerminal(terminal);
-  const [input, setText] = useState(terminal.input);
-  const setInput = (text: string) => {
-    terminal.type(text);
-    setText(text);
-  };
+  const input = useSyncExternalStore(terminal.subscribe, terminal.input);
   const log = useRef<CommandLogControl>(null);
   const lines = useRef<HTMLDivElement>(null);
   useKeptLog(lines);
@@ -135,19 +131,19 @@ export function OwnTerminal({
           autoCorrect="off"
           spellCheck={false}
           value={input}
-          onValueChange={setInput}
+          onValueChange={terminal.type}
           onKeyDown={(e) => {
             if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
             const next = terminal.history.step(e.key === 'ArrowUp' ? -1 : 1, input);
             if (next === null) return;
             e.preventDefault();
-            setInput(next);
+            terminal.type(next);
           }}
           onRun={(command) => {
             // One at a time: the next one waits in the field.
             if (active) return;
             terminal.run(api, command);
-            setInput('');
+            terminal.type('');
             log.current?.toEnd();
           }}
         />

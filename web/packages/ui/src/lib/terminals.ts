@@ -59,7 +59,10 @@ export class Terminal {
   };
 
   readonly input = () => this.typed;
-  readonly type = (text: string) => void (this.typed = text);
+  readonly type = (text: string) => {
+    this.typed = text;
+    this.show();
+  };
 
   get active(): Run | undefined {
     const last = this.log.runs.at(-1);
@@ -103,7 +106,7 @@ export class Terminal {
     if (!run) return;
     api.cancelCommand(this.project, run.id).catch((e: unknown) => {
       // Not found: it ended on its own. Otherwise dropping the connection ends it too.
-      if (isStatus(e, 404)) return;
+      if (isStatus(e, 404) || this.active?.id !== run.id) return;
       this.request?.abort();
       this.change(run.id, (was) => (was.done ? was : { ...was, problem: describeError(e) }));
     });
