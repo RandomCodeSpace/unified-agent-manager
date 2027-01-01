@@ -61,17 +61,25 @@ export function useUnsavedGuard(dropOthers: () => void) {
   const waiting = useRef<Parameters<typeof openUnsaved>[]>([]);
   /** The newest dry run of each Thread: an older one asks nothing, and neither does one that a question overtook. */
   const checks = useRef(new Map<string, object>());
-  /** Opens the confirmation; `list` reads the files that are in no commit when no refusal named them. */
+  /** The presses that ask for a dialog, counted, and the one whose dialog waited for its code last: older ones are over. */
+  const presses = useRef(0);
+  const waited = useRef(0);
+  /** A dialog that waits for its code takes the place of all that was asked for before it. */
+  const overtake = useCallback(() => {
+    waited.current = ++presses.current;
+  }, []);
+  /** Opens the confirmation that `press` asked for; `list` reads the files that are in no commit when no refusal named them. */
   const openUnsaved = useCallback(
-    (t: UnsavedTarget, list?: () => Promise<Uncommitted>) => {
+    (press: number, t: UnsavedTarget, list?: () => Promise<Uncommitted>) => {
       checks.current.delete(t.id);
       if (!codeHere()) {
+        waited.current = press;
         dropOthers();
         asking.current = null;
         waiting.current = [];
       }
       if (asking.current && asking.current !== t.id) {
-        waiting.current.push([t, list]);
+        waiting.current.push([press, t, list]);
         return;
       }
       // A refusal while the question is open fills it in where it is.
@@ -108,13 +116,15 @@ export function useUnsavedGuard(dropOthers: () => void) {
       // Read now; a refusal while the plain question is open keeps that question and its anchor.
       anchor: Element | null = rowAnchor(),
     ): Promise<T | void> => {
-      if (known) return openUnsaved(target({ pending: known, paths: [], anchor }), list);
+      const press = ++presses.current;
+      if (known) return openUnsaved(press, target({ pending: known, paths: [], anchor }), list);
       try {
         return await request();
       } catch (e) {
         const refused = unsavedRefusal(e);
         if (!refused) throw e;
-        openUnsaved(target({ ...refused, uncommitted: uncommittedRefusal(e), anchor }));
+        if (press >= waited.current)
+          openUnsaved(press, target({ ...refused, uncommitted: uncommittedRefusal(e), anchor }));
       }
     },
     [openUnsaved],
@@ -124,7 +134,7 @@ export function useUnsavedGuard(dropOthers: () => void) {
    * Thread's unsaved work. Without any the Thread is put away at once (`go`), and Undo stands in its place (lib/usePutAway.ts). With
    * some the question opens with the files. `ask`, read once the dry run is over, and any other failure of the dry run
    * (a running turn, an older instance's 405), opens it as the plain question, whose request still meets the service's
-   * refusal in place.
+   * refusal in place. A newer press for the Thread, or a later dialog that waits for its code, ends it: then it does nothing.
    */
   const askPutAway = useCallback(
     (
@@ -135,18 +145,26 @@ export function useUnsavedGuard(dropOthers: () => void) {
       ask: () => boolean,
     ) => {
       const anchor = rowAnchor();
+      const press = ++presses.current;
       const run = {};
       checks.current.set(id, run);
+      const isOver = () => checks.current.get(id) !== run || press < waited.current;
       const question = (e?: unknown) => {
-        if (checks.current.get(id) !== run) return;
+        if (isOver()) return;
         const refused = unsavedRefusal(e);
         openUnsaved(
+          press,
           refused
             ? target({ ...refused, uncommitted: uncommittedRefusal(e), anchor })
             : { ...target({ pending: null, paths: [], anchor }), force: () => go() },
         );
       };
-      void check().then(() => (ask() ? question() : void go(anchor).catch(() => {})), question);
+      void check().then(() => {
+        if (isOver()) return;
+        if (ask()) return question();
+        checks.current.delete(id);
+        void go(anchor).catch(() => {});
+      }, question);
     },
     [openUnsaved],
   );
@@ -204,6 +222,7 @@ export function useUnsavedGuard(dropOthers: () => void) {
     changesRequest,
     setChangesRequest,
     setUnsavedOpen,
+    overtake,
     dropUnsaved,
   };
 }
