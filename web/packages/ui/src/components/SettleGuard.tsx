@@ -1,6 +1,6 @@
 import { ConfirmDialog, type OpenDetails } from '@nodaic/ui';
 import { ArrowUpFromLine, FilePen } from 'lucide-react';
-import { SETTLE_WORDS, type UnsavedTarget } from '../lib/useUnsavedGuard';
+import { SETTLE_WORDS, unreadWords, type UnsavedTarget } from '../lib/useUnsavedGuard';
 import { Blocks } from './ui/blocks';
 
 const WHERE = {
@@ -44,7 +44,7 @@ export function SettleGuard({
       // Room for the three answers in one line beside the row.
       className={openChanges ? 'min-[40rem]:w-96' : undefined}
       title={`${verb} ${p ? 'with unsaved work' : 'this thread'}?`}
-      description={`${incomplete ? `UAM could not read ${p?.uncommitted ? 'all that' : 'what'} is not committed here. ` : ''}${WHERE[kind]}${p ? '; this work is not saved anywhere else' : ''}.${
+      description={`${incomplete ? `${unreadWords(!!p?.uncommitted)} ` : ''}${WHERE[kind]}${p ? '; this work is not saved anywhere else' : ''}.${
         ships ? ` This ends its Ship. ${back} does not start it again.` : ''
       }`}
       confirmLabel={`${verb} ${p ? 'anyway' : 'thread'}`}

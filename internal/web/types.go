@@ -307,12 +307,14 @@ type Settings struct {
 
 // GitLabHostSetting is one GitLab host in Settings. No token value is ever
 // sent: TokenPresent says a personal access token is saved, TokenError why a
-// saved one cannot be used.
+// saved one cannot be used. ChangedAt is another time after each change of
+// the sign-in, so every page knows that what it read is of another one.
 type GitLabHostSetting struct {
-	Host         string `json:"host"`
-	AuthSource   string `json:"auth_source,omitempty"`
-	TokenPresent bool   `json:"token_present"`
-	TokenError   string `json:"token_error,omitempty"`
+	Host         string    `json:"host"`
+	AuthSource   string    `json:"auth_source,omitempty"`
+	TokenPresent bool      `json:"token_present"`
+	TokenError   string    `json:"token_error,omitempty"`
+	ChangedAt    time.Time `json:"changed_at,omitzero"`
 }
 
 // GitLabHostPatch is one GitLab host in a settings change. An empty Token

@@ -985,6 +985,8 @@ export interface GitLabHostSetting {
   auth_source?: GitLabAuthSource;
   token_present: boolean;
   token_error?: string;
+  /** When its sign-in was saved last; absent for one from an older version. */
+  changed_at?: string;
 }
 /** `token` omitted or `''` keeps the saved one; `clear_token` drops it. A host left out of the list loses its token. */
 export interface GitLabHostPatch {

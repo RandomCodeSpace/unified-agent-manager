@@ -833,6 +833,23 @@ describe('routines', () => {
     await waitFor(async () => expect((await api.allRoutines()).routines.some((r) => r.id === 'r1')).toBe(false));
   });
 
+  test('what is chosen for a new routine stays before it has words', async () => {
+    const { user } = renderRoutines('p1');
+    const open = async () => {
+      await user.click(await screen.findByRole('button', { name: 'New routine' }));
+      return rowOf('New routine');
+    };
+    const close = (page: Row) => user.click(page.getByRole('button', { name: 'Close new routine' }));
+    let page = await open();
+    await user.click((await modelMenu(user)).getByRole('radio', { name: 'Safe' }));
+    await user.keyboard('{Escape}');
+    await user.click(page.getByRole('switch', { name: 'Subagents' }));
+    await close(page);
+    page = await open();
+    expect(checked(page.getByRole('switch', { name: 'Subagents' }))).toBe('true');
+    expect(checked((await modelMenu(user)).getByRole('radio', { name: 'Safe' }))).toBe('true');
+  });
+
   test('close and reopen a draft without losing any values, then use the prompt as its name', async () => {
     const { user } = renderRoutines('p1');
     await user.click(await screen.findByRole('button', { name: 'New routine' }));

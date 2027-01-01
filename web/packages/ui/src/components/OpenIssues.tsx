@@ -12,6 +12,7 @@ import {
   type ThreadPlace,
 } from '../api';
 import { cn } from '../lib/cn';
+import { NotKept } from '../lib/createThread';
 import { gitLabSignIn } from '../lib/gitlabMemory';
 import { newWorktree } from '../lib/places';
 import {
@@ -190,7 +191,7 @@ export function useOpenIssues({
     tick(next);
   };
 
-  /** Starts the ticked issues one after the other, each as an ordinary first message. True once every one started; the failed ones stay ticked. */
+  /** Starts the ticked issues one after the other, each as an ordinary first message. True once every one started and its message is kept; the failed ones stay ticked. */
   const start = async (first: FirstMessage): Promise<boolean> => {
     const several = chosen.length > 1;
     const missed: IssueFailure[] = [];
@@ -203,7 +204,8 @@ export function useOpenIssues({
         const unsent = await onStart(first, { ...issue, stay: several });
         if (unsent) missed.push({ url, name, reason: unsent, started: true });
       } catch (e) {
-        missed.push({ url, name, reason: describeError(e) });
+        const notKept = e instanceof NotKept;
+        missed.push({ url, name, reason: describeError(e), started: notKept, notKept });
       }
     }
     setStarting(null);
@@ -216,7 +218,7 @@ export function useOpenIssues({
     // One left to try again keeps the worktree it was to get.
     if (again.length) setTicked(new Set(again.map((f) => f.url)));
     else tick(new Set());
-    return !again.length;
+    return !again.length && !missed.some((f) => f.notKept);
   };
 
   const rows = ref ? (foundIssue ? [foundIssue] : NO_ISSUES) : findIssues(issues, query);

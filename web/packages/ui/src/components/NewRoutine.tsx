@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { useApi } from '../ApiContext';
 import { describeError, resolveTaskDefaults, type Project, type Routine } from '../api';
 import { keysTaken } from '../lib/overlays';
+import { sameData } from '../lib/sameProps';
 import { Note, useApp } from './common';
 import { RoutinesProjectPicker } from './ProjectPicker';
 import {
@@ -38,15 +39,14 @@ export function NewRoutine({
   const api = useApi();
   const { meta, settings } = useApp();
   const key = project?.id ?? '';
-  const [value, setValue] = useState(() => {
+  const [start] = useState((): Draft => {
     const defaults = resolveTaskDefaults(meta, settings.task_defaults, settings.hidden_models);
-    return (
-      drafts.get(key) ?? {
-        projectId: project?.id ?? projects[0]?.id ?? '',
-        draft: routineDraft(defaults?.provider ?? '', defaults?.model ?? ''),
-      }
-    );
+    return {
+      projectId: project?.id ?? projects[0]?.id ?? '',
+      draft: routineDraft(defaults?.provider ?? '', defaults?.model ?? ''),
+    };
   });
+  const [value, setValue] = useState(() => drafts.get(key) ?? start);
   const { projectId, draft } = value;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -61,9 +61,11 @@ export function NewRoutine({
     !invalidField(draft, 'credits');
   function keep(next: Draft) {
     setValue(next);
-    // Without words there is nothing to lose, and an update of the page need not wait for it.
-    if (next.draft.prompt.trim() || next.draft.name.trim()) drafts.set(key, next);
-    else drafts.delete(key);
+    const { name, prompt } = next.draft;
+    const said = { ...next, draft: { ...next.draft, name: name.trim(), prompt: prompt.trim() } };
+    // As it started there is nothing to lose, and an update of the page need not wait for it.
+    if (sameData(said, start)) drafts.delete(key);
+    else drafts.set(key, next);
     setError('');
   }
   const fields: Fields = { draft, target, change: (_, patch) => keep({ ...value, draft: { ...draft, ...patch } }) };

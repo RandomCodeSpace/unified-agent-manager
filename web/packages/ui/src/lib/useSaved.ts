@@ -95,10 +95,12 @@ export function useSaved<T>({
     if (!draft) return;
     const value = clean(draft.value);
     if (sent.current && clean(sent.current.value) === value) return;
-    if (value === saved) return hold(null);
+    // While another value is on its way, the service does not have `saved` for long: this one goes after it.
+    const same = value === saved;
+    if (same && !running.current) return hold(null);
     const reason = wrong?.(value);
     if (reason) return refuse(reason);
-    put({ value, back: { value: saved } });
+    put({ value, back: same ? undefined : { value: saved } });
   };
   const leave = useEffectEvent(commit);
   useEffect(() => {

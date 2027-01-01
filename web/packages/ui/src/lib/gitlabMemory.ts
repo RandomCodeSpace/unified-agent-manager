@@ -5,13 +5,8 @@ import { keptMap } from './kept';
 /** The whole `glab` calls that the strips of a thread read (components/GitLabStrip.tsx), by "<thread> <call> <state>". */
 export const callBodies = keptMap<Item>(300);
 
-/** How often this page saved the hosts: a new token of another account changes nothing that the settings say. */
-let saves = 0;
-export const gitLabSaved = () => void saves++;
-
-/** Another value after a sign-in to a GitLab host, or a sign-out of one. */
+/** Another value after a sign-in to a GitLab host, also with another token, or a sign-out of one, in each window. */
 export const gitLabSignIn = ({ gitlab_hosts = [] }: Settings): string =>
-  [
-    saves,
-    ...gitlab_hosts.map(({ host, auth_source, token_present }) => `${host} ${auth_source} ${token_present}`),
-  ].join('\n');
+  gitlab_hosts
+    .map(({ host, auth_source, token_present, changed_at }) => `${host} ${auth_source} ${token_present} ${changed_at}`)
+    .join('\n');
