@@ -36,7 +36,11 @@ for (const width of [1440, 390]) {
     await open.click();
     const viewer = page.getByRole('dialog', { name: 'the shot' });
     const picture = viewer.locator('img');
-    const size = async () => (await picture.boundingBox())?.width;
+    const size = async () => {
+      const box = await picture.boundingBox();
+      // The square stays square at every scale.
+      return box && box.height === box.width ? box.width : 0;
+    };
     await expect.poll(size).toBe(4);
     await viewer.getByRole('button', { name: 'Zoom in' }).click();
     await expect.poll(size).toBeGreaterThan(4);
