@@ -1,5 +1,5 @@
 import { ArrowUp, ListEnd } from 'lucide-react';
-import { type ReactNode } from 'react';
+import { type ReactNode, type Ref } from 'react';
 import { useApi } from '../../ApiContext';
 import {
   describeError,
@@ -23,6 +23,7 @@ import {
   type ThreadPlace,
 } from '../../api';
 import { type Kind } from '../../lib/attachments';
+import type { copyDraft } from '../../lib/drafts';
 import type { OwnQuestion } from '../../lib/ownQuestion';
 import { isConstitution, splitSpecKit } from '../../lib/specKit';
 import { peerText } from '../../lib/transcript';
@@ -190,6 +191,7 @@ export interface FirstMessage {
 /** A composer for a Task that does not exist yet: `send` creates it and delivers the message, and throws while nothing was created. */
 export interface NewTask {
   projectId: string;
+  moveDraft?: Ref<(to: string) => ReturnType<typeof copyDraft>>;
   /** The branch the `@` picker lists files from: a new worktree's base, whose files the Thread will hold. */
   filesBase?: string;
   /** No Project: there is no file for `@` to add. */

@@ -15,7 +15,7 @@ import {
 } from '../../api';
 import { cn } from '../../lib/cn';
 import { moveFiles } from '../../lib/draftFiles';
-import { moveDraft, newTaskKey } from '../../lib/drafts';
+import { newTaskKey, type copyDraft } from '../../lib/drafts';
 import { usePage } from '../../lib/page';
 import { defaultPlace } from '../../lib/places';
 import { specKitFor } from '../../lib/specKit';
@@ -121,12 +121,15 @@ export function NewTaskPane({ leading, ...all }: Readonly<NewThreadProps & { lea
   }
   const onSettings = useCallback((s: Partial<SessionSummary>) => setSession((d) => ({ ...d, ...s })), []);
   const [moving, setMoving] = useState(false);
+  const moveDraft = useRef<(to: string) => ReturnType<typeof copyDraft>>(null);
   const move = (id: string) => {
     if (id !== project.id) {
-      // The field closes first: it puts its draft and its files away as it does.
-      flushSync(() => setMoving(true));
       const [from, to] = [newTaskKey(project.id), newTaskKey(id)];
-      if (moveDraft(from, to)) moveFiles(from, to);
+      const result = moveDraft.current?.(to);
+      if (result === 'failed') return all.onNotice('Could not save the draft. The project has not changed.');
+      // Closing the field puts its files away.
+      flushSync(() => setMoving(true));
+      if (result === 'copied') moveFiles(from, to);
       // An agent and a list of skills are the Project's own.
       onSettings({ agent: undefined, skills: undefined });
       setMoving(false);
@@ -142,12 +145,22 @@ export function NewTaskPane({ leading, ...all }: Readonly<NewThreadProps & { lea
       <PaneTitle leading={leading} project={project}>
         New thread
       </PaneTitle>
-      {!moving && <NewThread key={project.id} {...all} session={here} onSettings={onSettings} onProject={move} />}
+      {!moving && (
+        <NewThread
+          key={project.id}
+          {...all}
+          session={here}
+          onSettings={onSettings}
+          onProject={move}
+          moveDraft={moveDraft}
+        />
+      )}
     </div>
   );
 }
 
 function NewThread({
+  moveDraft,
   project,
   session,
   onSettings,
@@ -159,6 +172,7 @@ function NewThread({
   onLeave,
 }: Readonly<
   Omit<NewThreadProps, 'defaults'> & {
+    moveDraft: NewTask['moveDraft'];
     session: SessionDetail;
     onSettings: (change: Partial<SessionSummary>) => void;
   }
@@ -211,6 +225,7 @@ function NewThread({
   const newTask = useMemo(
     () => ({
       projectId: project.id,
+      moveDraft,
       ...(filesBase ? { filesBase } : {}),
       ...(project.scratch ? { noFiles: true } : {}),
       send: (first: FirstMessage) => send.current(first),
@@ -218,7 +233,7 @@ function NewThread({
       specKit,
       onLeave,
     }),
-    [project.id, project.scratch, onLeave, filesBase, ticked, specKit],
+    [project.id, project.scratch, onLeave, filesBase, ticked, specKit, moveDraft],
   );
   return (
     <Conversation place="own" size="large" width="full" label="New thread" atEnd onToEnd={() => {}}>
