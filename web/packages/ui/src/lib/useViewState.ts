@@ -41,6 +41,7 @@ export function useViewState() {
   // One of these over the selected Task: the owner is not looking at it, as if the page were hidden.
   const viewOpen = settingsOpen || usageOpen || !!routinesFor || !!projectPage;
   const viewShown = useRef(false);
+  const covered = useRef(false);
 
   const putSettings = useCallback((at: SettingsPlace, open: SetStateAction<boolean>) => {
     setSettingsAt(placeIn(at));
@@ -99,6 +100,8 @@ export function useViewState() {
     /** Settings, Routines or the page of a project is open; `viewShown` is the same, as of the last commit. */
     viewOpen,
     viewShown,
+    /** Whether anything hides the Thread, as of the last commit: one of these, the search or the wrong account. */
+    covered,
     set,
   };
 }

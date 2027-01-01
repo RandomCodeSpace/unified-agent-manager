@@ -273,7 +273,7 @@ the menu at the end of the line above the list.
 
 A Thread is unread when its turn ends while no visible page shows it. Open it
 to mark it as read in every browser and on your phone. A hidden tab, or a tab
-that shows Settings, marks nothing.
+that shows Settings or the search, marks nothing.
 
 **Since you left** sums up what happened in a Thread while you were away from
 this browser. **Jump to where you stopped** goes to the first new item.

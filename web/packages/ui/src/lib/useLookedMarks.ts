@@ -20,16 +20,16 @@ function mark(id: string) {
 }
 
 /**
- * Every frame of the open Thread counts as a look, while it is on screen. A hidden page, or Settings over the Thread
- * (`viewShown`), shows nothing: what the Thread does meanwhile is unseen until the page is back. What is unread is the
+ * Every frame of the open Thread counts as a look, while it is on screen. A hidden page, or what lies over the Thread
+ * (`covered`), shows nothing: what the Thread does meanwhile is unseen until the page is back. What is unread is the
  * service's (`SessionSummary.unread`), which this page tells what it shows (lib/notify.ts).
  */
-export const useMarkLooked = (viewShown: RefObject<boolean>) =>
+export const useMarkLooked = (covered: RefObject<boolean>) =>
   useCallback(
     (id: string) => {
-      if (document.visibilityState === 'visible' && !viewShown.current) mark(id);
+      if (document.visibilityState === 'visible' && !covered.current) mark(id);
     },
-    [viewShown],
+    [covered],
   );
 
 /** Marks the open Thread as it is left, and as it comes on screen again. */
@@ -39,7 +39,7 @@ export function useLookedMarks({
   markLooked,
 }: {
   selectedId: string | null;
-  /** Settings or Routines cover the selected Thread. */
+  /** Something covers the selected Thread: Settings, Routines, the search or the wrong account. */
   viewOpen: boolean;
   markLooked: (id: string) => void;
 }) {
