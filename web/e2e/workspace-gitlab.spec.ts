@@ -181,7 +181,7 @@ test('Settings → Accounts saves a personal access token for a host, says only 
     await page.getByRole('button', { name: 'Add host' }).click();
     await page.getByRole('textbox', { name: 'Host' }).fill(own.gitlab.host);
     await page.getByRole('combobox', { name: 'Sign in with' }).selectOption({ label: 'Personal access token' });
-    const field = page.getByLabel('Personal access token', { exact: true });
+    const field = page.getByRole('textbox', { name: 'Personal access token' });
     await expect(field).toHaveAttribute('type', 'password');
     await field.fill(TOKEN);
     await page.getByRole('button', { name: 'Save host' }).click();

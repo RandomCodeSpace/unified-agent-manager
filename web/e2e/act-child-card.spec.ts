@@ -17,6 +17,7 @@ import {
 } from './harness';
 import { reactions } from './access-helpers';
 import { threadsSection, script, spawn, startLaunched } from './activity-helpers';
+import { bring } from './transcript-helpers';
 
 const WAKE = '[uam] A thread you started';
 
@@ -139,11 +140,14 @@ test.describe('with a touch pointer', () => {
     await expect(line.locator('.nd-talk-title')).toHaveText(/^Port helper\s*finished: Port noted\.$/);
     await expect(conv.getByText(WAKE, { exact: false })).toHaveCount(0);
     const own = conv.getByRole('article', { name: 'Your message' });
+    // The open details can be longer than the window: only the parts near the view are in the page.
+    await bring(page, own);
     await expect(own).toHaveCount(1);
     await own.getByRole('button', { name: 'Message actions' }).tap();
     await expect(page.getByRole('menuitem', { name: 'Edit message' })).toBeEnabled();
     await page.keyboard.press('Escape');
     // Closed, all of the conversation is in view, and nothing offers a way to its end.
+    await bring(page, turnDetails(page));
     await toggleDetails(turnDetails(page));
     await expect(card).toHaveCount(0);
     await expect(line).toHaveCount(0);
