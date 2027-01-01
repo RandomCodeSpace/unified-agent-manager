@@ -219,13 +219,19 @@ test('Rewind is offered only while the Thread is idle: not while it works, waits
   const offered = async (yes: boolean) => {
     // Until the Thread is idle again, no turn menu on screen offers it (past turns may show none at all).
     if (!yes) {
-      for (const menu of await turnsWithActions(page).all()) {
-        await openTurnMenu(menu);
+      let menus = 0;
+      for (const line of await turnsWithActions(page).all()) {
+        await line.hover();
+        // A stopped turn without a reply has nothing to offer then, so it has no menu.
+        if (!(await line.getByRole('button', { name: /^(Actions for this turn|More actions)$/ }).count())) continue;
+        menus += 1;
+        await openTurnMenu(line);
         await expect(page.getByRole('menu')).toBeVisible();
         await expect(rewind).toHaveCount(0);
         await page.keyboard.press('Escape');
         await expect(page.getByRole('menu')).toBeHidden();
       }
+      expect(menus).toBeGreaterThan(0);
       return;
     }
     await openTurnMenu(first);

@@ -124,6 +124,12 @@ export function liveLine(session: SessionDetail, compacting: boolean): Live | nu
       ...(asking.detail ? { detail: asking.detail } : {}),
       since: phase?.kind === 'waiting' ? phase.since : asking.since,
     };
+  if (session.budget?.wrapping_up)
+    return {
+      mark: 'dot',
+      phase: 'Writing a handoff',
+      detail: 'budget reached',
+    };
   if (phase?.kind === 'waiting') {
     // Answered or allowed, the Thread works again before the service names the turn's next phase.
     if (!ATTENTION.includes(session.state)) return null;

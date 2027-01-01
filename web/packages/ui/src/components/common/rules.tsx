@@ -75,7 +75,7 @@ interface Named {
 /** The words lead nowhere, also when the address could be opened. */
 const WORDS: MarkdownLink = { kind: 'link' };
 /** A picture that is not there: its name and its path show in its place. */
-const MISSING = { src: 'data:,' };
+const MISSING: MarkdownPicture = {};
 
 /** The Markdown that a word stands in: of an entry of the conversation, or of a text alone. */
 const sourceOf = (about: unknown): string => {
@@ -438,13 +438,15 @@ function threadRules(facts: Facts): MarkdownRules {
     image: (address, alt) => {
       const temporary = tempFile(address, workdir, tempRoots);
       if (temporary) return links.temporary(temporary, alt || undefined);
-      if (localPath(address)) {
+      const local = localPath(address);
+      if (local) {
         const file = files && taskFile(address, workdir, base);
-        if (!file) return MISSING;
+        if (!file) return { ...MISSING, path: local };
         const url = api.rawFileUrl(sessionId, file.path);
         const name = alt || file.path.split('/').pop() || file.path;
         return {
           src: url,
+          path: file.path,
           original: url,
           onOpen: (from: HTMLElement) =>
             now.preview?.({ url, name, description: file.path, image: true, file: true }, from),

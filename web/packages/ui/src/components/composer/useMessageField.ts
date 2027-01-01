@@ -40,7 +40,9 @@ export function useMessageField({
   const { text, caret, textarea } = box;
   const issues = newTask?.issues ?? 0;
 
-  const suggestion = useSuggestion(session, !!newTask || !!answering || locked || !!busy || text !== '');
+  // At the budget nothing goes to the agent: no words that ask for it.
+  const atBudget = !!session.budget?.reached;
+  const suggestion = useSuggestion(session, !!newTask || !!answering || locked || !!busy || atBudget || text !== '');
 
   function onKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
     pickers.wakeCommands();
@@ -80,7 +82,7 @@ export function useMessageField({
     if (answering) return answering.questions[0] ? answerPlaceholder(answering.questions[0]) : '';
     if (editing) return 'Edit your prompt';
     if (issues) return `Instruction for ${issues === 1 ? 'the' : 'each'} issue (optional)`;
-    if (live && !settingUp) return 'Guide this turn…';
+    if (live && !settingUp && !atBudget) return 'Guide this turn…';
     // Said once, where a thread begins; No Project has no files to add.
     return newTask && !newTask.noFiles ? 'Message… Type @ to add a file.' : 'Message…';
   }

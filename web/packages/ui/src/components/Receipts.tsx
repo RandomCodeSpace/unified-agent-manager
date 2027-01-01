@@ -150,7 +150,7 @@ export function NoRecord({ stamps, className }: Readonly<{ stamps: readonly Rece
             const words = (
               <>
                 <span className={cn('text-ink', s.kind === 'tests' ? '' : 'font-mono text-caption')}>{s.claim}</span>
-                <span className="text-muted">{`· ${s.note}`}</span>
+                <span className="text-muted">{` · ${s.note}`}</span>
               </>
             );
             return (
