@@ -6,6 +6,7 @@ import { afterEach, expect, test, vi } from 'vitest';
 import { api } from '../../src/api';
 import { DataTable } from '../../src/components/DataTable';
 import { readAhead, useLateCode } from '../../src/lib/useLateCode';
+import { useDropWaiting } from '../../src/lib/useThreadViews';
 import { openMenu, openSearch, sectionRows, renderApp, sidebar, wide } from './render';
 
 /** A module whose file does not come for its first `times` reads. */
@@ -80,6 +81,35 @@ test("the thread stays on screen until the code of a subagent's view is here", a
   expect(document.querySelector('[data-nd-over]')).toBeNull();
   code.resolve(undefined);
   expect(await screen.findByRole('region', { name: 'Transcript of Run the accessibility linter' })).toBeTruthy();
+});
+
+test('what waits for its code goes with the place where it was asked for, also when the code comes with the move', () => {
+  const drop = vi.fn();
+  const { rerender } = renderHook(
+    (now: { waits: boolean; here: boolean; place: string }) => useDropWaiting({ ...now, drop }),
+    {
+      initialProps: { waits: false, here: false, place: 'home' },
+    },
+  );
+  rerender({ waits: true, here: false, place: 'home' });
+  expect(drop).not.toHaveBeenCalled();
+  rerender({ waits: true, here: true, place: 'thread' });
+  expect(drop).toHaveBeenCalledTimes(1);
+  // On the screen it closes by itself.
+  rerender({ waits: true, here: true, place: 'home' });
+  expect(drop).toHaveBeenCalledTimes(1);
+});
+
+test('a press that also moves the page, with the code here, opens', () => {
+  const drop = vi.fn();
+  const { rerender } = renderHook(
+    (now: { waits: boolean; here: boolean; place: string }) => useDropWaiting({ ...now, drop }),
+    {
+      initialProps: { waits: false, here: false, place: 'home' },
+    },
+  );
+  rerender({ waits: true, here: true, place: 'thread' });
+  expect(drop).not.toHaveBeenCalled();
 });
 
 test('code that comes between the drawing of a part and its effect is drawn', async () => {

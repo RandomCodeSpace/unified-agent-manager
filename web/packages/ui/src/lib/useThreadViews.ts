@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useEffectEvent, useState } from 'react';
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
 
 export type ThreadViews = typeof import('../components/behindHome');
 let here: ThreadViews | null = null;
@@ -81,9 +81,13 @@ export function useDropWaiting({
   drop: () => void;
 }) {
   const end = useEffectEvent(drop);
+  // The code can come in the same picture as the move: what waited before it was asked for at the old place.
+  const before = useRef({ waits, here, place });
   useEffect(() => {
-    if (!here) end();
-  }, [place, here]);
+    const was = before.current;
+    before.current = { waits, here, place };
+    if (was.place !== place && !was.here && (was.waits || !here)) end();
+  }, [waits, here, place]);
   useEffect(() => {
     if (!waits || here) return;
     const onKey = (e: KeyboardEvent) => {
