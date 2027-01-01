@@ -24,6 +24,9 @@ importers:
       '@copilotkit/aimock':
         specifier: 1.59.2
         version: 1.59.2(vitest@5.1.2)
+      '@nodaic/chat':
+        specifier: 0.2.0-nightly.24
+        version: 0.2.0-nightly.24(@nodaic/ui@0.2.0-nightly.24(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@nodaic/ui':
         specifier: 0.2.0-nightly.24
         version: 0.2.0-nightly.24(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)

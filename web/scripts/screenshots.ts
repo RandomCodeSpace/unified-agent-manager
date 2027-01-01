@@ -19,7 +19,11 @@ const shots: { file: string; hash: string; ready: (page: Page) => Promise<void> 
   {
     file: 'needs-you.png',
     hash: '',
-    ready: (page) => page.getByRole('heading', { level: 1, name: /^Needs you/ }).waitFor(),
+    ready: (page) =>
+      page
+        .getByRole('button', { name: /^Allow once: / })
+        .first()
+        .waitFor(),
   },
   {
     file: 'conversation.png',
@@ -36,7 +40,7 @@ const shots: { file: string; hash: string; ready: (page: Page) => Promise<void> 
       await thread(page, 'Accessibility pass on the post template').waitFor();
       await page.getByRole('button', { name: 'Thread actions' }).click();
       await page.getByRole('menuitem', { name: /^Changes/ }).click();
-      await page.getByRole('complementary', { name: 'Changes' }).getByText('post.html').first().waitFor();
+      await page.getByRole('group', { name: 'Changed lines' }).first().waitFor();
     },
   },
 ];
@@ -60,7 +64,7 @@ try {
         locale: 'en-US',
         timezoneId: 'UTC',
       });
-      page.setDefaultTimeout(10_000);
+      page.setDefaultTimeout(30_000);
       await page.goto(`${base}?mock${hash}`);
       await ready(page);
       await page.evaluate(() => document.fonts.ready);

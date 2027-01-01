@@ -23,6 +23,7 @@
   },
   "devDependencies": {
     "@copilotkit/aimock": "1.59.2",
+    "@nodaic/chat": "0.2.0-nightly.24",
     "@nodaic/ui": "0.2.0-nightly.24",
     "@playwright/test": "1.66.0",
     "@tailwindcss/node": "4.3.5",

@@ -24,9 +24,9 @@ conversation with Copilot in a project folder, with its own model, branch and
 history.
 
 <p align="center">
-  <img src="docs/assets/screenshots/needs-you.png" alt="The UAM home page listing Threads that need an answer or a permission, with every Thread and its state in the sidebar" width="100%">
+  <img src="docs/assets/screenshots/needs-you.png" alt="The UAM home page with all Threads: what each agent does now, what it asks, and buttons to answer" width="100%">
   <br>
-  <sub><b>Needs you.</b> The home page collects the questions and permission requests of all your projects. The sidebar shows the state of each Thread: a ring while it works, Answer or Permission when it needs you, and the time when it is done.</sub>
+  <sub><b>Home.</b> Each Thread of all your projects says what its agent does now, or what it needs from you. Answer a question or allow a command there. An orange point needs you, and a teal point works.</sub>
 </p>
 
 ## Get started
@@ -77,7 +77,7 @@ updates. On systems with systemd, UAM also
 
 ### Follow the work as it happens
 
-<img src="docs/assets/screenshots/conversation.png" alt="A Thread with a question from the agent in the conversation, and its todo list, agents and changed files beside it" width="100%">
+<img src="docs/assets/screenshots/conversation.png" alt="A Thread with the running step above the message field, and its todo list, agents and changed files beside the conversation" width="100%">
 
 <sub>Copilot plans with a todo list and splits work across subagents. The
 column beside the conversation shows both, with the files that the Thread

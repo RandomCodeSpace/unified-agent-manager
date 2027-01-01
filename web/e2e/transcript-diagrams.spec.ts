@@ -62,7 +62,12 @@ test('a diagram scrolled to or shown again takes its height at once, and the tex
   await expect(conv.getByText(line(120), { exact: true })).toBeInViewport();
   const store = conv.getByRole('application', { name: 'Flowchart, 4 steps' }).getByText('Store', { exact: true });
   await conv.hover();
-  for (let i = 0; i < 40 && (await settledScrollTop(reader)) > 0; i++) await reader.mouse.wheel(0, -300);
+  for (let i = 0; i < 40 && (await settledScrollTop(reader)) > 0; i++) {
+    await reader.mouse.wheel(0, -300);
+    // Once it is in the page, its height is found ahead of the view. A slow computer reads the code for it a little later.
+    if (await conv.getByText(ABOVE, { exact: true }).count())
+      await expect.poll(() => reader.evaluate(() => localStorage.getItem('uam.graphHeights'))).toMatch(/\d{3}/);
+  }
   await expect(store).toBeInViewport();
   await settledScrollTop(reader);
   expect(await gaps(reader), 'gap while scrolled to').toHaveLength(1);
@@ -105,6 +110,8 @@ for (const [what, source] of [
         : conv.getByRole('img', { name: /^State diagram/ });
     await reader.goto(url);
     await expect(drawing).toBeVisible({ timeout: 30_000 });
+    // The browser notes the height of the drawing, and one frame later the one of its card.
+    await expect.poll(() => reader.evaluate(() => Number(localStorage.getItem('uam.graphFrame')))).toBeGreaterThan(0);
     await reader.reload();
     await expect(drawing).toBeVisible({ timeout: 30_000 });
     expect(await gaps(reader), 'gap after the reload').toHaveLength(1);

@@ -191,7 +191,7 @@ test('threads in one project share what is typed in their terminal', async () =>
   await user.clear(field());
   await user.type(field(), 'second');
   await goTo('t3', 'Doctor: add terminal line');
-  expect(field().value).toBe('second');
+  await waitFor(() => expect(field().value).toBe('second'));
 });
 
 test('the terminal names the standard error of a successful command for a screen reader', async () => {
