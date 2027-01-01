@@ -124,7 +124,7 @@ What counts:
 | Its subagents | Yes |
 | Threads that it starts | No. UAM asks you before the agent starts one. |
 | [[#Background AI]] and [[guide/conversation#Ask aside (`/btw`)|asides]] | No |
-| Routines | They have their own **Budget for each run**. |
+| Routines | They have their own **AI credits for a run**. |
 
 At the limit, your queued messages wait. A queued message from another Thread ends,
 and that Thread gets a note. UAM refuses new messages, commands that call a model, and
@@ -220,8 +220,8 @@ this machine. Deleting a Thread does not change the totals.
 
 Choose **Today**, **7 days**, **30 days** or **Lifetime**. Each bar shows the
 model's share of all tokens. The input column excludes cache reads and writes.
-The cache rate is the share of all input that came from cache reads. **Token
-prices** opens the price settings. If a read fails, **Try again** asks for a
+The cache rate is the share of all input that came from cache reads. **token
+prices** opens **Settings → Models**. If a read fails, **Try again** asks for a
 new report. The account allowance comes from a separate source.
 
 UAM reads these records when you open **Usage**, then at most once a minute while it
