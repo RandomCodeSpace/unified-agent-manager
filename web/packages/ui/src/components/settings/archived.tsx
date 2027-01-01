@@ -34,7 +34,7 @@ export function ArchivedPage() {
             <SearchInput
               label="Filter archived threads"
               placeholder="Filter by thread, project or branch"
-              className="order-1 w-full @min-[40rem]/nd-settings:w-72"
+              className="sm:w-72"
               value={filter}
               onChange={(e) => setFilter(e.target.value)}
             />
@@ -52,7 +52,7 @@ export function ArchivedPage() {
               return (
                 <ListItem
                   key={s.id}
-                  mark={<ProjectBadge badge={project.badge} />}
+                  mark={<ProjectBadge badge={project.badge} size="m" />}
                   title={
                     <Link quiet onClick={() => a.select(s.id)}>
                       <TaskTitle session={s} />

@@ -1,7 +1,7 @@
 // Models: what the menus offer, by provider, with the prices, and the providers of the owner.
-import { List, ListCell, ListItem, PlusIcon, SettingGroup } from '@nodaic/ui';
+import { List, ListCell, ListItem, PlusIcon, SettingGroup, Code } from '@nodaic/ui';
 import { useState } from 'react';
-import type { CustomModel, Model, Settings } from '../../api';
+import type { Model, Settings } from '../../api';
 import { customProviders, withProvider, type CustomProvider } from '../../lib/customModels';
 import { byModelName, unlistedModel } from '../../lib/models';
 import { counted } from '../../lib/worktrees';
@@ -10,24 +10,10 @@ import { ModelIcon } from '../ModelIcon';
 import { Button } from '../ui/button';
 import { SearchInput } from '../ui/input';
 import { Switch } from '../ui/switch';
-import {
-  CatalogError,
-  Fault,
-  GroupQuestion,
-  Mono,
-  Page,
-  RowAnswer,
-  Said,
-  type AddSetting,
-  type Catalog,
-} from './parts';
+import { CatalogError, Fault, Page, RowAnswer, Said, type AddSetting, type Catalog, type RowQuestion } from './parts';
 import { OtherPrices, PriceButton, PriceForm, usePrices, type Prices, PRICES } from './prices';
 import { ProviderForm, draftOf, useProviderDraft } from './provider-form';
 import { useRows } from './save';
-
-/** For a finger, the price of a narrow list stands beside the switch: above it, the areas of the two would be one on the other. */
-const PRICE_CELL =
-  'pointer-coarse:@max-[40rem]/nd-list:col-[2/3] pointer-coarse:@max-[40rem]/nd-list:row-auto pointer-coarse:@max-[40rem]/nd-list:-ms-[11px] pointer-coarse:@max-[40rem]/nd-list:justify-self-start';
 
 interface ModelGroup {
   key: string;
@@ -88,6 +74,7 @@ export function ModelsPage() {
   const [draft, setDraft] = useProviderDraft();
   const [asked, setAsked] = useState<string | null>(null);
   const prices = usePrices();
+  const { save } = useRows();
   const custom = settings.custom_models ?? [];
   const groups = modelGroups(meta, settings);
   const find = query.trim().toLowerCase();
@@ -98,6 +85,36 @@ export function ModelsPage() {
   const priced = prices.catalog && others.every((m) => m.rates);
   const shown = groups.filter((g) => !find || g.models.some(fits));
   const form = draft && <ProviderForm models={custom} draft={draft} setDraft={setDraft} />;
+  const removal = (p: CustomProvider): RowQuestion => ({
+    title: `${counted(p.models.length, 'model leaves', 'models leave')} the menus:`,
+    text: (
+      <>
+        <ul>
+          {p.models.map((m) => (
+            <li key={m.model_id}>
+              <Code plain>{m.model_id}</Code>
+            </li>
+          ))}
+        </ul>
+        <p>
+          Threads that use {p.models.length === 1 ? 'it' : 'one'} keep it until you change their model.
+          {!p.api_key_env && p.key_present && ' The saved key is lost too.'}
+        </p>
+      </>
+    ),
+    actions: (
+      <Button
+        variant="destructive"
+        onClick={() => {
+          setAsked(null);
+          void save(`provider ${p.name}`, { custom_models: withProvider(custom, p.name, p, []) }, true);
+        }}
+      >
+        Remove {p.name}
+      </Button>
+    ),
+    onCancel: () => setAsked(null),
+  });
   const add = (
     <Button
       size="sm"
@@ -160,6 +177,7 @@ export function ModelsPage() {
           <SettingGroup
             key={g.key}
             title={p.name}
+            question={asked === p.name ? removal(p) : null}
             detail={`${p.base_url}${p.key_present ? (p.api_key_env ? `, key from ${p.api_key_env}` : ', key saved') : ''}`}
             aside={
               <>
@@ -184,7 +202,6 @@ export function ModelsPage() {
               </>
             }
           >
-            {asked === p.name && <RemoveProvider models={custom} provider={p} onEnd={() => setAsked(null)} />}
             <RowAnswer id={`provider ${p.name}`} />
             {p.key_present === false && (
               <Fault
@@ -203,8 +220,8 @@ export function ModelsPage() {
               >
                 {p.api_key_env ? (
                   <>
-                    <Mono>{p.api_key_env}</Mono> is not set where the service starts. Set it there and restart UAM, or
-                    enter the key here.
+                    <Code plain>{p.api_key_env}</Code> is not set where the service starts. Set it there and restart
+                    UAM, or enter the key here.
                   </>
                 ) : (
                   (p.key_error ?? 'Its models do not answer without it.')
@@ -233,7 +250,7 @@ function ModelList({
   provider?: CustomProvider;
 }>) {
   const { settings } = useApp();
-  const { save } = useRows();
+  const { save, answerOf } = useRows();
   const hidden = settings.hidden_models?.[owner] ?? [];
   const hide = (id: string, ids: string[]) =>
     save(`model ${id}`, { hidden_models: { ...settings.hidden_models, [owner]: ids } });
@@ -254,11 +271,12 @@ function ModelList({
               key={m.id}
               mark={<ModelIcon model={m.id} />}
               title={m.name}
+              answer={answerOf(`model ${m.id}`)}
               cells={
                 <>
                   {/* A hidden model that the catalog lists no more has its ID as its name. */}
-                  <ListCell width="xl">{m.name !== m.id && <Mono>{m.id}</Mono>}</ListCell>
-                  <ListCell numeric width="l" className={PRICE_CELL}>
+                  <ListCell width="xl">{m.name !== m.id && <Code plain>{m.id}</Code>}</ListCell>
+                  <ListCell numeric width="l">
                     <PriceButton prices={prices} provider={owner} id={m.id} name={m.name} model={billed} />
                   </ListCell>
                 </>
@@ -290,8 +308,7 @@ function ModelList({
                 )
               }
             >
-              {[!isOffered && 'Not offered now', role && ROLE[role]].filter(Boolean).join(', ')}
-              <RowAnswer id={`model ${m.id}`} />
+              {[!isOffered && 'Not offered now', role && ROLE[role]].filter(Boolean).join(', ') || undefined}
             </ListItem>,
             <PriceForm key={`${m.id} price`} prices={prices} provider={owner} id={m.id} name={m.name} model={billed} />,
           ];
@@ -306,7 +323,7 @@ function ModelList({
             cells={
               <>
                 <ListCell width="xl">
-                  <Mono>{`${m.name}/${m.model_id}`}</Mono>
+                  <Code plain>{`${m.name}/${m.model_id}`}</Code>
                 </ListCell>
                 <ListCell width="l">{ROLE.decision}</ListCell>
               </>
@@ -314,47 +331,5 @@ function ModelList({
           />
         ))}
     </List>
-  );
-}
-
-function RemoveProvider({
-  models,
-  provider: p,
-  onEnd,
-}: Readonly<{ models: CustomModel[]; provider: CustomProvider; onEnd: () => void }>) {
-  const { save } = useRows();
-  const one = p.models.length === 1;
-  return (
-    <GroupQuestion
-      name={p.name}
-      title={`${counted(p.models.length, 'model leaves', 'models leave')} the menus:`}
-      text={
-        <>
-          <ul>
-            {p.models.map((m) => (
-              <li key={m.model_id}>
-                <Mono>{m.model_id}</Mono>
-              </li>
-            ))}
-          </ul>
-          <p>
-            Threads that use {one ? 'it' : 'one'} keep it until you change their model.
-            {!p.api_key_env && p.key_present && ' The saved key is lost too.'}
-          </p>
-        </>
-      }
-      actions={
-        <Button
-          variant="destructive"
-          onClick={() => {
-            onEnd();
-            void save(`provider ${p.name}`, { custom_models: withProvider(models, p.name, p, []) }, true);
-          }}
-        >
-          Remove {p.name}
-        </Button>
-      }
-      onCancel={onEnd}
-    />
   );
 }

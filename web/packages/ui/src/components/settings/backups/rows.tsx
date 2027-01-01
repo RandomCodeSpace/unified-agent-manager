@@ -9,13 +9,13 @@ import {
   Progress,
   TrashIcon,
   UploadIcon,
+  Code,
 } from '@nodaic/ui';
 import type { ReactNode } from 'react';
 import type { BackupItem, BackupRun } from '../../../api';
 import { backupSize, backupWhen, RESTART_WAIT_MS, runTitle } from '../../../lib/backups';
 import { Button } from '../../ui/button';
 import { ActionItems } from '../../ui/actions';
-import { Mono } from '../parts';
 
 const LOCKED_REASON = 'UAM is replacing its data.';
 
@@ -266,7 +266,7 @@ export function ItemRow({
         </>
       }
     >
-      {automatic ? 'Automatic, before the import' : <Mono>{item.name}</Mono>}
+      {automatic ? 'Automatic, before the import' : <Code plain>{item.name}</Code>}
     </ListItem>
   );
 }

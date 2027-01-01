@@ -1,5 +1,5 @@
 // Access: who can open UAM, and which domains the pages that agents make can reach.
-import { Card, CodeBlock, InlineForm, List, ListItem, PlusIcon, SettingGroup, Field } from '@nodaic/ui';
+import { Card, CodeBlock, InlineForm, List, ListItem, PlusIcon, SettingGroup, Field, Code } from '@nodaic/ui';
 import { useState } from 'react';
 import { useApi } from '../../ApiContext';
 import { describeError, errorCode } from '../../api';
@@ -8,7 +8,7 @@ import { counted } from '../../lib/worktrees';
 import { Note, useSettings } from '../common';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
-import { Page, RowAnswer, Said, SettingRow, type AddSetting, type SearchSources, Mono } from './parts';
+import { Page, Said, SettingRow, type AddSetting, type SearchSources, ifRefused } from './parts';
 import { useKept, useLeft, useRows } from './save';
 
 export function searchAccess(add: AddSetting, { settings, access }: SearchSources) {
@@ -126,7 +126,7 @@ function SignIns({ onLogout }: Readonly<{ onLogout: () => void }>) {
       {made && (
         <Card role="status" className="my-2 flex flex-col gap-2">
           <Note>
-            The new access token, shown once. On the server, <Mono>uam web</Mono> prints it again.
+            The new access token, shown once. On the server, <Code plain>uam web</Code> prints it again.
           </Note>
           <CodeBlock code={made.token} copyLabel="Copy the new access token" wrap="anywhere" />
           {made.warning && (
@@ -156,7 +156,7 @@ export function describeTrustedDomain(domain: string): string {
 
 function TrustedDomains() {
   const domains = useSettings().trusted_domains ?? [];
-  const { save, answerOf, waits } = useRows();
+  const { save, takeBack, answerOf, waits } = useRows();
   const [draft, setDraft] = useKept<string | null>('trusted-domains', null);
   const { rows, leave, leftOf, forget } = useLeft(domains);
   const refused = answerOf('trusted-domains');
@@ -176,7 +176,7 @@ function TrustedDomains() {
   function putBack(domain: string) {
     const all = rows.filter((d) => d === domain || domains.includes(d));
     forget(domain);
-    void save(idOf(domain), { trusted_domains: all });
+    void takeBack(idOf(domain), { trusted_domains: all });
   }
   return (
     <SettingGroup
@@ -235,8 +235,9 @@ function TrustedDomains() {
             {rows.map((domain) => (
               <ListItem
                 key={domain}
-                title={<Mono>{domain}</Mono>}
+                title={<Code plain>{domain}</Code>}
                 gone={leftOf(domain, () => putBack(domain))}
+                answer={ifRefused(answerOf(idOf(domain)))}
                 actions={
                   <Button size="sm" variant="secondary" aria-label={`Remove ${domain}`} onClick={() => remove(domain)}>
                     Remove
@@ -244,7 +245,6 @@ function TrustedDomains() {
                 }
               >
                 {describeTrustedDomain(domain)}
-                <RowAnswer id={idOf(domain)} />
               </ListItem>
             ))}
           </List>

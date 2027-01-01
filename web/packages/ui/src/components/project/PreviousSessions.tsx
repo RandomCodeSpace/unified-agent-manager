@@ -103,7 +103,7 @@ export function PreviousSessions({ project }: Readonly<{ project: Project }>) {
   const shown = all ? sessions : sessions?.slice(0, FEW);
   return (
     <ColumnPart title="Previous sessions" count={sessions?.length}>
-      {sessions === null && !error && <Skeleton label="Loading previous sessions…" rows={2} className="gap-1" />}
+      {sessions === null && !error && <Skeleton label="Loading previous sessions…" rows={2} tile className="-mx-2.5" />}
       {sessions?.length === 0 && <Note>No previous sessions are available to import in this project.</Note>}
       {!!shown?.length && (
         <ul aria-label="Previous sessions" className="-mt-1 flex flex-col">

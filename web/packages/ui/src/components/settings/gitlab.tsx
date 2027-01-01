@@ -10,6 +10,7 @@ import {
   SettingGroup,
   Text,
   type Description,
+  Code,
 } from '@nodaic/ui';
 import { useEffect, useState, type SubmitEvent } from 'react';
 import { useApi } from '../../ApiContext';
@@ -25,7 +26,7 @@ import { Button } from '../ui/button';
 import { Checkbox } from '../ui/checkbox';
 import { Input } from '../ui/input';
 import { Select } from '../ui/select';
-import { Fault, GroupQuestion, Refusal, RowAnswer, Said, Mono } from './parts';
+import { Fault, Refusal, RowAnswer, Said, type RowQuestion } from './parts';
 import { useKept, useRows } from './save';
 
 const SOURCES = [
@@ -112,6 +113,22 @@ export function GitLab({ checks }: Readonly<{ checks: number }>) {
       </>
     );
   };
+  const removal = (name: string, token: boolean): RowQuestion => ({
+    title: token ? 'The saved token will be lost.' : 'UAM forgets how it signs in to this host.',
+    text: <p>Pipelines, reviews and issues of this host stop until UAM can sign in to it again.</p>,
+    onCancel: () => setAsked(null),
+    actions: (
+      <Button
+        variant="destructive"
+        onClick={() => {
+          setAsked(null);
+          void send(hosts.filter((h) => h.host !== name).map(asSaved));
+        }}
+      >
+        Remove {name}
+      </Button>
+    ),
+  });
   const form = (
     <HostForm
       draft={draft}
@@ -147,30 +164,7 @@ export function GitLab({ checks }: Readonly<{ checks: number }>) {
       {names.map((name) => {
         const saved = hosts.find((h) => h.host === name);
         if (draft?.original === name) return <div key={name}>{form}</div>;
-        if (asked === name)
-          return (
-            <GroupQuestion
-              key={name}
-              name={name}
-              title={
-                saved?.token_present ? 'The saved token will be lost.' : 'UAM forgets how it signs in to this host.'
-              }
-              text={<p>Pipelines, reviews and issues of this host stop until UAM can sign in to it again.</p>}
-              onCancel={() => setAsked(null)}
-              actions={
-                <Button
-                  variant="destructive"
-                  onClick={() => {
-                    setAsked(null);
-                    void send(hosts.filter((h) => h.host !== name).map(asSaved));
-                  }}
-                >
-                  Remove {name}
-                </Button>
-              }
-            />
-          );
-        if (failed && name === checked)
+        if (failed && name === checked && asked !== name)
           return (
             <Fault key={name} tone="danger" title={name} action={buttons(name)}>
               {status.message ?? 'The host did not accept the sign-in.'}
@@ -188,6 +182,7 @@ export function GitLab({ checks }: Readonly<{ checks: number }>) {
               }
               title={name}
               actions={buttons(name)}
+              question={asked === name ? removal(name, !!saved?.token_present) : null}
             >
               {saved
                 ? [
@@ -378,7 +373,7 @@ function Facts({ status: s, busy }: Readonly<{ status: GitLabStatus; busy: boole
     }
     let scopes: Description['value'] = 'Not available';
     if (s.token?.scopes)
-      scopes = s.token.scopes.length ? <Mono>{s.token.scopes.join(' ')}</Mono> : 'No standard scopes reported';
+      scopes = s.token.scopes.length ? <Code plain>{s.token.scopes.join(' ')}</Code> : 'No standard scopes reported';
     add('Token scopes', scopes);
     const until = s.token?.expires_at;
     let expires = s.token ? 'No expiry reported' : 'Not available';

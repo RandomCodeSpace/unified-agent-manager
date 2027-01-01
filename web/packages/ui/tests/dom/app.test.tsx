@@ -563,7 +563,7 @@ describe('collapsed sidebar rail', () => {
     const gear = nav.getByRole('button', { name: 'Settings' });
     await user.click(gear);
     await waitFor(() => expect(header().textContent).toBe('Features'));
-    expect(gear.getAttribute('aria-pressed')).toBe('true');
+    expect(gear.getAttribute('aria-current')).toBe('page');
     expect(isBehind(screen.getByRole('navigation', { name: 'Sidebar', hidden: true }))).toBe(false);
   });
 });

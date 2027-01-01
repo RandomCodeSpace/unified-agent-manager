@@ -12,6 +12,7 @@ import {
   SettingGroup,
   Text,
   TreeIcon,
+  Code,
 } from '@nodaic/ui';
 import { useEffect, useState } from 'react';
 import { useApi } from '../../ApiContext';
@@ -20,17 +21,7 @@ import { INSTALL_SPECIFY } from '../../lib/specKit';
 import { Note, useSettings } from '../common';
 import { Button } from '../ui/button';
 import { Textarea } from '../ui/textarea';
-import {
-  Page,
-  SettingRow,
-  SwitchRow,
-  TextRow,
-  onCount,
-  type AddSetting,
-  type SearchSources,
-  Mono,
-  Said,
-} from './parts';
+import { Page, SettingRow, SwitchRow, TextRow, onCount, type AddSetting, type SearchSources, Said } from './parts';
 import { useKept, useRows } from './save';
 
 const plain = (s: Settings) => [s.spec_kit, s.check_gate, s.thread_messages, s.routine_events, s.backups];
@@ -85,12 +76,12 @@ function SpecKit() {
   const names = (draft ?? saved).split('\n').flatMap((n) => n.trim() || []);
   const changed = names.join('\n') !== saved;
   return (
-    <div className="pl-7">
+    <SettingGroup>
       {found === false && (
         <div className="py-2">
           <Note tone="warn">
-            UAM does not find <Mono>specify</Mono> on this server. Projects that have Spec Kit in Git work without it.
-            For all others, install it: <Mono>{INSTALL_SPECIFY}</Mono>
+            UAM does not find <Code plain>specify</Code> on this server. Projects that have Spec Kit in Git work without
+            it. For all others, install it: <Code plain>{INSTALL_SPECIFY}</Code>
           </Note>
         </div>
       )}
@@ -132,7 +123,7 @@ function SpecKit() {
           </Button>
         </form>
       </SettingRow>
-    </div>
+    </SettingGroup>
   );
 }
 

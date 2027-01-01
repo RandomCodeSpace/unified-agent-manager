@@ -26,7 +26,7 @@ export function ProjectRoutines({ projectId, onOpen }: Readonly<{ projectId: str
   }, [api, projectId]);
   return (
     <ColumnPart title="Routines" count={routines?.length}>
-      {!routines && !error && <Skeleton label="Loading the routines…" rows={2} className="gap-1" />}
+      {!routines && !error && <Skeleton label="Loading the routines…" rows={2} tile className="-mx-2.5" />}
       {error && (
         <Note tone="error" role="alert">
           {error}

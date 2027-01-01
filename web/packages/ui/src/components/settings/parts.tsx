@@ -1,12 +1,11 @@
 // What every page of Settings shares: its head, its rows, and the rows that save.
-import { AlertIcon, CircleCrossIcon, Disclosure, flash, List, ListItem, Note as NdNote, Setting } from '@nodaic/ui';
+import { AlertIcon, CircleCrossIcon, Disclosure, flash, Note as NdNote, Setting } from '@nodaic/ui';
 import { ChevronLeft, Settings as Gear } from 'lucide-react';
 import {
   createContext,
   useContext,
   useEffect,
   useRef,
-  useState,
   type ComponentProps,
   type ReactElement,
   type ReactNode,
@@ -128,7 +127,9 @@ export function Page({
   );
 }
 
-type RowQuestion = NonNullable<ComponentProps<typeof ListItem>['question']>;
+type Answer = NonNullable<ComponentProps<typeof Setting>['answer']>;
+/** What a row or the head of a group asks before a loss. */
+export type RowQuestion = NonNullable<ComponentProps<typeof Setting>['question']>;
 
 type RowProps = Readonly<{
   /** Find a setting comes to it by this. */
@@ -224,11 +225,7 @@ export function TextRow({
   }
   return (
     <SettingRow {...row} id={id}>
-      <form
-        // The area of "More" for a finger reaches over what stands below it.
-        className={`flex min-w-0 items-center gap-2 max-sm:flex-wrap ${row.more ? 'pointer-coarse:mt-1.5' : ''}`}
-        onSubmit={(e) => void submit(e)}
-      >
+      <form className="flex min-w-0 items-center gap-2 max-sm:flex-wrap" onSubmit={(e) => void submit(e)}>
         <Input
           {...(field as object)}
           className={`${width} max-w-full min-w-0`}
@@ -320,8 +317,7 @@ export function Fault({
 }>) {
   const icon = { danger: <CircleCrossIcon />, warning: <AlertIcon />, neutral: undefined }[tone];
   return (
-    // Without an action the note has no area.
-    <NdNote {...rest} form="area" tone={tone} title={title} icon={icon} action={action ?? <span />}>
+    <NdNote {...rest} form="area" tone={tone} title={title} icon={icon} action={action}>
       {children}
     </NdNote>
   );
@@ -341,34 +337,14 @@ export function Refusal({ text, again }: Readonly<{ text: string; again?: () => 
   );
 }
 
-/** What a row that is no `Setting` says about its last change, if the service refused it. */
+/** What a form or a group says about its last change, if the service refused it. A row of a list has `answer` for it. */
 export function RowAnswer({ id }: Readonly<{ id: string }>) {
   const answer = useRows().answerOf(id);
   return answer?.kind === 'refused' ? <Refusal text={answer.text} again={answer.onRetry} /> : null;
 }
 
-/** A question about a group, as a first row: its head has no place for one. The focus goes back to the button that asked. */
-export function GroupQuestion({ name, ...question }: RowQuestion & Readonly<{ name: string }>) {
-  const [from] = useState(() => document.activeElement);
-  useEffect(
-    () => () => {
-      requestAnimationFrame(() => {
-        if (from instanceof HTMLElement && document.activeElement === document.body) from.focus();
-      });
-    },
-    [from],
-  );
-  return (
-    <List columns aria-label={name}>
-      <ListItem title={name} question={question} />
-    </List>
-  );
-}
-
-/** The name of a branch, a file or a model that stands alone, so it needs no ground. */
-export const Mono = ({ cut, ...rest }: Omit<ComponentProps<'span'>, 'className'> & Readonly<{ cut?: boolean }>) => (
-  <span {...rest} className={cut ? 'max-w-80 truncate font-mono text-caption' : 'font-mono text-caption'} />
-);
+/** For a row that has its own words for what was done: only the reason of a refusal. */
+export const ifRefused = (answer: Answer | null) => (answer?.kind === 'refused' ? answer : undefined);
 
 /** A sentence about a list or a group, where a row would stand. */
 export const Said = (props: ComponentProps<typeof Note>) => (

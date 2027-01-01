@@ -116,7 +116,7 @@ describe('Settings → Projects and worktrees', () => {
     const { user, list } = await openWorktrees();
     await user.click(list.getByRole('button', { name: 'Remove worktree uam/doctor-terminal-line' }));
     const row = rowOf(list, /Doctor/);
-    expect((await row.findByRole('alert')).textContent).toContain('the folder is in use');
+    expect(await row.findByText(/the folder is in use/)).toBeTruthy();
     await user.click(row.getByRole('button', { name: 'Try again' }));
     expect(await list.findByText(/^Removed, 1\.7 GB freed/)).toBeTruthy();
   });

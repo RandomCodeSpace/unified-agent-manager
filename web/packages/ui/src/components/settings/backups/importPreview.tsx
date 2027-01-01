@@ -1,4 +1,4 @@
-import { Card, ChevronLeftIcon, Heading as NdHeading, Question, Separator, Stat } from '@nodaic/ui';
+import { Card, ChevronLeftIcon, Code, Heading as NdHeading, Question, Separator, Stat } from '@nodaic/ui';
 import { backupWhen, countsText, unmapped } from '../../../lib/backups';
 import { Note, Skeleton } from '../../common';
 import { Button } from '../../ui/button';
@@ -212,7 +212,7 @@ export function ImportPreview({
           This machine&apos;s UAM data ({preview.backup_first.projects}{' '}
           {preview.backup_first.projects === 1 ? 'project' : 'projects'}, {preview.backup_first.threads}{' '}
           {preview.backup_first.threads === 1 ? 'thread' : 'threads'}) and their Copilot sessions go to{' '}
-          <span className="font-mono text-body">{preview.backup_first.path}</span>.
+          <Code plain>{preview.backup_first.path}</Code>.
         </p>
         <p className="text-caption text-muted">Copilot session folders already on this machine stay as they are.</p>
       </div>

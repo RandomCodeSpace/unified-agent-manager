@@ -9,6 +9,7 @@ import {
   Link,
   Question,
   SettingGroup,
+  Code,
 } from '@nodaic/ui';
 import type { ReactNode } from 'react';
 import type { ProviderAccount, ProviderInfo } from '../../api';
@@ -16,7 +17,7 @@ import { useCopied } from '../../lib/clipboard';
 import { Note, Skeleton, Spinner } from '../common';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
-import { Fault, Mono, Refusal, Said, SettingRow } from './parts';
+import { Fault, Refusal, Said, SettingRow } from './parts';
 import { useCopilotAccount, type CopilotSignIn } from './useCopilotAccount';
 
 /** GitHub's page for a new fine-grained personal access token. */
@@ -30,7 +31,8 @@ export function sourceText(a: ProviderAccount): ReactNode {
     case 'env':
       return (
         <>
-          through the token in <Mono>{a.env_var || 'an environment variable'}</Mono>, set where the service starts.
+          through the token in <Code plain>{a.env_var || 'an environment variable'}</Code>, set where the service
+          starts.
         </>
       );
     case 'gh-cli':
@@ -133,7 +135,7 @@ export function CopilotAccount({
           {!deviceCapable && (
             <Said>
               Signing in with a code shown in the browser is not supported here. To use it, run{' '}
-              <Mono>copilot login</Mono> on the server as the user that runs UAM, then choose Check again.
+              <Code plain>copilot login</Code> on the server as the user that runs UAM, then choose Check again.
             </Said>
           )}
         </>
@@ -204,8 +206,8 @@ function Faults({
       )}
       {env && (
         <Fault tone="warning" title="The service environment has a token">
-          The token in <Mono>{env}</Mono> takes precedence over any sign-in made here, so signing in and out here is
-          off. Change or remove it where the service starts, then restart the service.
+          The token in <Code plain>{env}</Code> takes precedence over any sign-in made here, so signing in and out here
+          is off. Change or remove it where the service starts, then restart the service.
         </Fault>
       )}
     </>
@@ -269,11 +271,11 @@ function TokenRow({
         help="Changes the account for every thread on this server."
         more={
           <>
-            The <Mono>copilot</Mono> command run as the same user here uses it too.
+            The <Code plain>copilot</Code> command run as the same user here uses it too.
             {viaGh && (
               <>
                 {' '}
-                To sign the present account out, run <Mono>gh auth logout</Mono> on the server.
+                To sign the present account out, run <Code plain>gh auth logout</Code> on the server.
               </>
             )}
           </>
@@ -326,7 +328,7 @@ function TokenRow({
             hint={
               <>
                 A fine-grained personal access token with the <strong>Copilot Requests</strong> permission; classic
-                tokens (<Mono>ghp_…</Mono>) do not work.{' '}
+                tokens (<Code plain>ghp_…</Code>) do not work.{' '}
                 <Link href={TOKEN_PAGE} target="_blank">
                   Create one on GitHub
                 </Link>

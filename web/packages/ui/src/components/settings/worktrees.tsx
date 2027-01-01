@@ -11,6 +11,7 @@ import {
   SettingGroup,
   ShareMeter,
   Text,
+  Code,
 } from '@nodaic/ui';
 import { Suspense, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useApi } from '../../ApiContext';
@@ -37,18 +38,17 @@ import { Segmented } from '../ui/segmented';
 import { HelpTip } from '../ui/tooltip';
 import {
   Fault,
-  GroupQuestion,
-  Mono,
   Page,
   Refusal,
-  RowAnswer,
   Said,
+  ifRefused,
   SettingRow,
   SwitchRow,
   TextRow,
   type AddSetting,
   type SearchSources,
   ClosedLine,
+  type RowQuestion,
 } from './parts';
 import { useKept, useRows } from './save';
 
@@ -308,39 +308,29 @@ function Lists({
       <SettingGroup
         title="Worktrees"
         detail={
-          list.worktrees.length > 0 &&
-          `${list.worktrees.length}, together ${measuring ? 'at least ' : ''}${worktreeSizeText(total)}. The largest one first.`
+          <span className="flex items-center gap-1">
+            <HelpTip label="Worktrees" id="worktrees-help">
+              {RULE}
+            </HelpTip>
+            {list.worktrees.length > 0 &&
+              `${list.worktrees.length}, together ${measuring ? 'at least ' : ''}${worktreeSizeText(total)}. The largest one first.`}
+          </span>
         }
+        question={asked?.key === CLEAN ? cleanQuestion(list, merged, onOrigin, clean, () => setAsked(null)) : null}
         aside={
-          <>
-            <span className="flex pointer-coarse:me-1">
-              <HelpTip label="Worktrees" id="worktrees-help">
-                {RULE}
-              </HelpTip>
-            </span>
-            {(list.worktrees.length > 0 || branches.length > 0) && (
-              <Button
-                size="sm"
-                variant="secondary"
-                loading={busy === CLEAN}
-                disabled={off}
-                onClick={() => setAsked({ key: CLEAN })}
-              >
-                Clean up merged…
-              </Button>
-            )}
-          </>
+          (list.worktrees.length > 0 || branches.length > 0) && (
+            <Button
+              size="sm"
+              variant="secondary"
+              loading={busy === CLEAN}
+              disabled={off}
+              onClick={() => setAsked({ key: CLEAN })}
+            >
+              Clean up merged…
+            </Button>
+          )
         }
       >
-        {asked?.key === CLEAN && (
-          <CleanQuestion
-            list={list}
-            merged={merged}
-            onOrigin={onOrigin}
-            onClean={clean}
-            onCancel={() => setAsked(null)}
-          />
-        )}
         <div role="status">{cleaned && <Said>{cleaned}</Said>}</div>
         {failed?.key === CLEAN && <Refusal {...failed} />}
         {worktreeRows.length ? (
@@ -371,13 +361,13 @@ function Lists({
 }
 
 /** What the clean-up takes and what it leaves, before it runs. */
-function CleanQuestion({
-  list,
-  merged,
-  onOrigin,
-  onClean,
-  onCancel,
-}: Readonly<{ list: Worktrees; merged: Entry[]; onOrigin: boolean; onClean: () => void; onCancel: () => void }>) {
+function cleanQuestion(
+  list: Worktrees,
+  merged: Entry[],
+  onOrigin: boolean,
+  onClean: () => void,
+  onCancel: () => void,
+): RowQuestion {
   const branches = list.branches ?? [];
   const some = (n: number, m: number) =>
     [n && counted(n, 'branch', 'branches'), m && counted(m, 'worktree')].filter(Boolean).join(' and ');
@@ -386,44 +376,39 @@ function CleanQuestion({
   const stays = some(branches.length - (merged.length - mergedTrees), list.worktrees.length - mergedTrees);
   const origin = onOrigin && merged.some((entry) => isWorktree(entry) || entry.pushed);
   const refused = list.remote?.refused ?? [];
-  return (
-    <GroupQuestion
-      name="Clean up merged"
-      title={
-        merged.length
-          ? `${going} ${merged.length === 1 ? 'goes' : 'go'}${origin ? ', here and on origin' : ''}:`
-          : 'UAM knows of nothing that is merged now.'
-      }
-      text={
-        <>
-          {merged.length > 0 && (
-            <ul>
-              {merged.map((entry) => (
-                <li key={keyOf(entry)}>
-                  <Mono>{nameOf(entry)}</Mono>
-                </li>
-              ))}
-            </ul>
-          )}
-          <p>
-            {merged.length
-              ? `${merged.length === 1 ? 'It is' : 'They are'} merged, so no commit is lost. `
-              : 'It looks once more, and removes what is merged by then. '}
-            {stays && `${stays} ${stays.startsWith('1 ') && !stays.includes(' and ') ? 'stays' : 'stay'}. `}
-            {onOrigin &&
-              refused.length > 0 &&
-              `UAM also tries ${counted(refused.length, 'branch', 'branches')} again that origin kept.`}
-          </p>
-        </>
-      }
-      actions={
-        <Button variant={merged.length ? 'destructive' : 'primary'} onClick={onClean}>
-          {merged.length ? `Delete ${going}` : 'Look and clean up'}
-        </Button>
-      }
-      onCancel={onCancel}
-    />
-  );
+  return {
+    title: merged.length
+      ? `${going} ${merged.length === 1 ? 'goes' : 'go'}${origin ? ', here and on origin' : ''}:`
+      : 'UAM knows of nothing that is merged now.',
+    text: (
+      <>
+        {merged.length > 0 && (
+          <ul>
+            {merged.map((entry) => (
+              <li key={keyOf(entry)}>
+                <Code plain>{nameOf(entry)}</Code>
+              </li>
+            ))}
+          </ul>
+        )}
+        <p>
+          {merged.length
+            ? `${merged.length === 1 ? 'It is' : 'They are'} merged, so no commit is lost. `
+            : 'It looks once more, and removes what is merged by then. '}
+          {stays && `${stays} ${stays.startsWith('1 ') && !stays.includes(' and ') ? 'stays' : 'stay'}. `}
+          {onOrigin &&
+            refused.length > 0 &&
+            `UAM also tries ${counted(refused.length, 'branch', 'branches')} again that origin kept.`}
+        </p>
+      </>
+    ),
+    actions: (
+      <Button variant={merged.length ? 'destructive' : 'primary'} onClick={onClean}>
+        {merged.length ? `Delete ${going}` : 'Look and clean up'}
+      </Button>
+    ),
+    onCancel,
+  };
 }
 
 const STAGE = { active: '', settled: 'settled', archived: 'archived' } as const;
@@ -435,7 +420,7 @@ function useEntryText(entry: Entry) {
   const project = projects.find((p) => p.id === entry.project_id);
   const { task_id, thread } = entry;
   return {
-    mark: project ? <ProjectBadge badge={project.badge} /> : <GitBranchIcon />,
+    mark: project ? <ProjectBadge badge={project.badge} size="m" /> : <GitBranchIcon />,
     title: task_id ? (
       <Link quiet onClick={() => actions.select(task_id)}>
         {thread || 'New thread'}
@@ -445,7 +430,7 @@ function useEntryText(entry: Entry) {
     ),
     text: (
       <>
-        <Mono>{nameOf(entry)}</Mono>
+        <Code plain>{nameOf(entry)}</Code>
         {entry.stage && STAGE[entry.stage] && <span className="pl-2">{STAGE[entry.stage]}</span>}
       </>
     ),
@@ -527,6 +512,7 @@ function EntryRow({
       mark={mark}
       title={title}
       off={waits}
+      answer={failed ? { kind: 'refused', text: failed.text, onRetry: failed.again } : undefined}
       cells={
         <>
           <ListCell width="xl" tone={waits ? 'work' : lost.length ? 'attention' : undefined}>
@@ -573,7 +559,6 @@ function EntryRow({
       }
     >
       {text}
-      {failed && <Refusal {...failed} />}
     </ListItem>
   );
 }
@@ -613,7 +598,7 @@ function worktreeQuestion(w: WorktreeEntry, { total, files, incomplete }: Uncomm
           <ul>
             {files.map((file) => (
               <li key={file.path}>
-                <Mono>{file.path}</Mono> <span className="text-muted">{file.status}</span>
+                <Code plain>{file.path}</Code> <span className="text-muted">{file.status}</span>
               </li>
             ))}
             {more > 0 && <li>{counted(more, 'more file')}</li>}
@@ -665,7 +650,7 @@ function Facts({ list }: Readonly<{ list: Worktrees }>) {
         >
           <List compact aria-label="Stays on origin">
             {refused.map((r) => (
-              <ListItem key={`${r.branch} ${r.reason}`} title={<Mono>{r.branch}</Mono>}>
+              <ListItem key={`${r.branch} ${r.reason}`} title={<Code plain>{r.branch}</Code>}>
                 {r.reason}
               </ListItem>
             ))}
@@ -692,7 +677,7 @@ function Facts({ list }: Readonly<{ list: Worktrees }>) {
                     </time>
                   }
                 >
-                  <Mono>{r.branch}</Mono>
+                  <Code plain>{r.branch}</Code>
                   {r.branch_removed && ' · merged, branch removed'}
                   {r.size_bytes !== undefined && ` · ${worktreeSizeText(r.size_bytes)} freed`}
                 </ListItem>
@@ -735,8 +720,6 @@ function NewWorktrees({ list }: Readonly<{ list: Worktrees | null }>) {
           more="It gives each thread its own copy of the repository. A project without git or without a remote always uses its folder. You can pick another place for each thread."
         >
           <Segmented
-            // Clear of the area around "More" that a finger presses.
-            className="pointer-coarse:mt-1.5"
             value={settings.threads_in_folder ? 'folder' : 'worktree'}
             onValueChange={(v) => void save('threads-in-folder', { threads_in_folder: v === 'folder' })}
             items={[
@@ -750,7 +733,7 @@ function NewWorktrees({ list }: Readonly<{ list: Worktrees | null }>) {
           title="Branch prefix"
           help={
             <>
-              New branches are named like <Mono>{prefix}fix-login</Mono>. A project can set its own.
+              New branches are named like <Code plain>{prefix}fix-login</Code>. A project can set its own.
             </>
           }
           more="Empty gives no prefix. A prefix that does not end in / or - gets a /. Branches from before keep their names."
@@ -798,11 +781,13 @@ function NewWorktrees({ list }: Readonly<{ list: Worktrees | null }>) {
             title="Folder for new worktrees"
             help={
               <>
-                Copilot sets it with <Mono>worktreePathTemplate</Mono>. Worktrees that exist stay where they are.
+                Copilot sets it with <Code plain>worktreePathTemplate</Code>. Worktrees that exist stay where they are.
               </>
             }
           >
-            <Mono title={list.root}>{homePath(list.root, list.default_root)}</Mono>
+            <Code plain title={list.root}>
+              {homePath(list.root, list.default_root)}
+            </Code>
           </SettingRow>
         )}
         <SwitchRow
@@ -835,8 +820,8 @@ function SetupCommands() {
     >
       <Note>
         It runs once in each new worktree, before the first message goes to the agent. The files that{' '}
-        <Mono>.worktreeinclude</Mono> names are copied first. <Mono>$UAM_PORT_BASE</Mono> is the first of ten ports that
-        the worktree has to itself.
+        <Code plain>.worktreeinclude</Code> names are copied first. <Code plain>$UAM_PORT_BASE</Code> is the first of
+        ten ports that the worktree has to itself.
       </Note>
       <List dense aria-label="Setup commands">
         {rows.map((p) => (
@@ -927,7 +912,7 @@ function CommandRow({
   const api = useApi();
   const id = `${kind}-command-${project.id}`;
   const [draft, setDraft] = useKept<string | null>(id, null);
-  const { run, waits } = useRows();
+  const { run, waits, answerOf } = useRows();
   const input = useRef<HTMLInputElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const command = own ?? found;
@@ -951,7 +936,11 @@ function CommandRow({
         title={project.name}
         actions={
           <>
-            {command && <Mono cut>{command}</Mono>}
+            {command && (
+              <Code plain className="max-w-80 truncate">
+                {command}
+              </Code>
+            )}
             <Button
               ref={button}
               size="sm"
@@ -973,6 +962,7 @@ function CommandRow({
   return (
     <ListItem
       title={project.name}
+      answer={ifRefused(answerOf(id))}
       actions={
         <form
           className="flex min-w-0 flex-wrap items-center gap-2"
@@ -1003,7 +993,6 @@ function CommandRow({
       }
     >
       {where}
-      <RowAnswer id={id} />
     </ListItem>
   );
 }

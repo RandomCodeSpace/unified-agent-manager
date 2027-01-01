@@ -1,4 +1,4 @@
-import { Card } from '@nodaic/ui';
+import { Card, Code } from '@nodaic/ui';
 import { ChevronDown, FolderOpen, TriangleAlert } from 'lucide-react';
 import { Suspense, useState } from 'react';
 import type { BackupPreview } from '../../../api';
@@ -44,7 +44,9 @@ export function ProjectFolders({
               {found.map((p) => (
                 <li key={p.id} className="flex min-w-0 gap-2 text-caption">
                   <span className="text-ink">{p.name}</span>
-                  <span className="truncate font-mono text-muted">{p.dir}</span>
+                  <Code plain className="truncate text-muted">
+                    {p.dir}
+                  </Code>
                 </li>
               ))}
             </ul>
@@ -62,7 +64,9 @@ export function ProjectFolders({
             <p className="flex min-w-0 flex-wrap items-center gap-x-2 text-ui">
               <TriangleAlert aria-hidden="true" className="size-4 shrink-0 text-warning" />
               <span className="font-semibold text-ink">{p.name}</span>
-              <span className="truncate font-mono text-caption text-muted line-through">{p.dir}</span>
+              <Code plain className="truncate text-muted line-through">
+                {p.dir}
+              </Code>
               <span className="text-caption text-warning">not on this machine</span>
             </p>
             {skipped ? (
@@ -125,8 +129,7 @@ export function ProjectFolders({
                 {nameOnly && value !== nameOnly.dir && (
                   <p className="flex flex-wrap items-center gap-x-2 text-caption text-muted">
                     <span>
-                      A folder of the same name is at <span className="font-mono">{nameOnly.dir}</span>, with another
-                      remote or none.
+                      A folder of the same name is at <Code plain>{nameOnly.dir}</Code>, with another remote or none.
                     </span>
                     <Button variant="link" onClick={() => onRemap(p.id, nameOnly.dir)}>
                       Use it

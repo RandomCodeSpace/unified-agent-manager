@@ -136,7 +136,7 @@ export function PriceForm({
     await prices.load();
   }
   return (
-    <li className="col-span-full py-2">
+    <ListItem title={null}>
       <InlineForm
         aria-label={`Prices of ${name}`}
         onCancel={close}
@@ -188,7 +188,7 @@ export function PriceForm({
         </div>
         <RowAnswer id={key} />
       </InlineForm>
-    </li>
+    </ListItem>
   );
 }
 
