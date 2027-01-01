@@ -3,7 +3,7 @@
 
 import type { CustomModel, Doing, SessionSummary } from '../api';
 import { plural } from './plural.ts';
-import { failureWords } from './failure.ts';
+import { failureCause } from './failure.ts';
 import { BUDGET_REACHED, shownState, taskNeed, taskStatus, waitingWhy } from './tasks.ts';
 import { stepWords } from './transcript/tools.ts';
 import { uamToolWord } from './transcript/uamCalls.ts';
@@ -86,10 +86,10 @@ export function rowReason(
     case 'Interrupted':
       return { tone: 'attention', text: label, what: s.queue_paused ? 'queue paused' : undefined };
     case 'Error':
-      return { tone: 'danger', text: failureWords(s, undefined, custom)?.cause ?? 'Stopped with an error' };
+      return { tone: 'danger', text: failureCause(s, undefined, custom) ?? 'Stopped with an error' };
     case 'Retrying':
       // UAM tries again by itself.
-      return { tone: 'neutral', text: label, what: failureWords(s, undefined, custom)?.cause };
+      return { tone: 'neutral', text: label, what: failureCause(s, undefined, custom) };
     case 'Starting':
     case 'Working':
       return { tone: 'work', ...step(s, doing) };

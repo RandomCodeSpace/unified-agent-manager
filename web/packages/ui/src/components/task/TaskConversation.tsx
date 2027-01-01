@@ -5,7 +5,7 @@ import { MessageSquareText, ShieldX } from 'lucide-react';
 import { useApi } from '../../ApiContext';
 import { LIVE, newRequestId, readOnly, type Item, type Project, type SessionDetail, type Subagent } from '../../api';
 import { cn } from '../../lib/cn';
-import { UNKNOWN_FAILURE_SENTENCE } from '../../lib/failure';
+import { UNKNOWN_FAILURE_SENTENCE } from '../../lib/failureWords';
 import { WAITING, waitingWhy } from '../../lib/tasks';
 import { rerunRequest } from '../../lib/transcript';
 import { isRealUserTurn } from '../../lib/turnState';
