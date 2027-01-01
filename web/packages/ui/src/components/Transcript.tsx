@@ -261,6 +261,7 @@ export function Transcript({
       drawn: (text: string) => separatePictures(text, workdir, tempRoots),
       textOf: texts ? (item: Item) => texts.of(textId(item.id, item.agent_id)) : undefined,
       fileUrl: (id: string) => api.attachmentUrl(sessionId, id),
+      fileHref: (path: string) => api.viewFileUrl(sessionId, path),
     }),
     [texts, workdir, tempRoots, api, sessionId],
   );
@@ -416,7 +417,6 @@ export function Transcript({
                   dock={dock && <div className="visible">{dock}</div>}
                   over={over}
                   width="full"
-                  search="none"
                   label={label}
                   control={list}
                   onAtEndChange={(next) => {

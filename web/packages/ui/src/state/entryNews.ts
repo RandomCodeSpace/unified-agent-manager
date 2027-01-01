@@ -101,6 +101,7 @@ export interface Told extends Pick<Parts, 'started' | 'carded'> {
   sessions: ThreadLookup;
   /** The folder of the Thread: a file in it opens. */
   workdir: string;
+  fileHref?: (path: string) => string;
 }
 
 const PROMPT_ICONS: Record<UamPromptTurn['kind'], EntryIcon> = {
@@ -117,7 +118,13 @@ export const joined = (words: readonly (string | false | undefined)[]) =>
   words.filter(Boolean).join(' · ') || undefined;
 
 /** Makes the steps that tell something. What each one was made of goes to `sources`. */
-export function newsMaker({ icons, sessions, carded }: Told, sources: Map<string, EntrySource>) {
+export function newsMaker({ icons, sessions, carded, fileHref }: Told, sources: Map<string, EntrySource>) {
+  const fileSubject = (path: string) => ({
+    file: true,
+    subjectOpens: true,
+    subjectTitle: path,
+    subjectHref: fileHref?.(path),
+  });
   const stepOf = (id: string, step: StepFacts, of?: EntrySource): TimedStep => {
     const key = `step:${id}`;
     if (of) sources.set(key, of);
@@ -197,8 +204,7 @@ export function newsMaker({ icons, sessions, carded }: Told, sources: Map<string
         icon,
         action: words.slice(0, at).join('').trim(),
         subject: file,
-        file: true,
-        subjectOpens: true,
+        ...fileSubject(file),
         result: words
           .slice(at + 1)
           .join('')
@@ -277,5 +283,5 @@ export function newsMaker({ icons, sessions, carded }: Told, sources: Map<string
     return [tells(id, { icon: icons.warning, action: first, since }, { text: first === text ? '' : text })];
   };
 
-  return { stepOf, check, note, news };
+  return { fileSubject, stepOf, check, note, news };
 }

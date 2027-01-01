@@ -8,7 +8,6 @@ import { copyText } from '../../lib/clipboard';
 import { nameTails, tailOf } from '../../lib/filePaths';
 import { filesOf, namedFile } from '../../lib/fileReferences';
 import { CUT } from '../../lib/heldText';
-import { settledAnswer } from '../../lib/transcript/asked';
 import { isRealUserTurn } from '../../lib/turnState';
 import { agentIdOf } from '../../lib/transcript/timeline';
 import { readableInput, toolKind } from '../../lib/transcript';
@@ -194,7 +193,7 @@ export function useEntryActions({
               value: 'copy',
               label: 'Copy text',
               icon: <Copy />,
-              copies: [entry.question, settledAnswer(of.asked).answer].join('\n'),
+              copies: [entry.question, entry.answer].join('\n'),
             },
           ];
         return [];

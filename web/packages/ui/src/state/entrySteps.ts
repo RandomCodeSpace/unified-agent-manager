@@ -45,13 +45,16 @@ function split(label: string): { action: string; subject?: string } {
 }
 
 /** What a call did, and with what. `file`: the one file that it names, which opens. */
-function wordsOf(words: StepWords, file: string | undefined): Omit<StepFacts, 'since'> {
+function wordsOf(
+  words: StepWords,
+  file: string | undefined,
+  fileSubject: ReturnType<typeof newsMaker>['fileSubject'],
+): Omit<StepFacts, 'since'> {
   const { icon, label, agent, uam, intent } = words;
   if (intent) return { action: label, quiet: true };
   if (agent) return { action: label, subject: subagentName(agent), subjectOpens: true };
   const base = file?.split('/').pop();
-  const opened = base &&
-    (label.endsWith(` ${base}`) || label.endsWith(`/${base}`)) && { file: true, subjectOpens: true };
+  const opened = file && base && (label.endsWith(` ${base}`) || label.endsWith(`/${base}`)) && fileSubject(file);
   if (uam) return { action: uam.word, subject: uam.arg || undefined, ...opened };
   if (IN_WORDS.includes(icon)) return { action: label };
   const { action, subject } = split(label);
@@ -71,7 +74,7 @@ function lastOutput({ tool }: Item) {
 /** Makes the steps of a turn. What each one was made of goes to `sources`. */
 export function stepMaker(told: Told, sources: Map<string, EntrySource>) {
   const { icons, sessions, started, workdir } = told;
-  const { stepOf, check, note, news } = newsMaker(told, sources);
+  const { fileSubject, stepOf, check, note, news } = newsMaker(told, sources);
 
   /** One call of the agent. */
   const call = (item: Item, live: boolean, approvals: Interaction[] | undefined, agents: Agents): TimedStep => {
@@ -84,7 +87,7 @@ export function stepMaker(told: Told, sources: Map<string, EntrySource>) {
       item.id,
       {
         icon: icons[isUamCall(item.tool) ? 'action' : words.uam ? 'uam' : words.icon],
-        ...wordsOf(words, namedFile(item, workdir)),
+        ...wordsOf(words, namedFile(item, workdir), fileSubject),
         wrote: WRITES.includes(words.icon) || undefined,
         state: state === 'lost' ? 'stopped' : state === 'done' ? undefined : state,
         result:

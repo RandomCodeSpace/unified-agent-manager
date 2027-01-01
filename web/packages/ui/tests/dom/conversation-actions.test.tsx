@@ -109,8 +109,7 @@ test('an answer is literal text, including when it is copied', async () => {
   );
   const line = container.querySelector<HTMLElement>('[data-id="asked:q"]')!;
   expect(line.textContent).toContain(answer);
-  expect(line.querySelector('em')).toBeNull();
-  expect(line.querySelector('a')?.textContent).not.toBe('x');
+  expect(line.querySelector('a,em')).toBeNull();
   const menu = await actionsOf(line);
   await user.click(menu.getByRole('menuitem', { name: 'Copy text' }));
   await waitFor(async () => expect(await navigator.clipboard.readText()).toBe('Which?\n' + answer));

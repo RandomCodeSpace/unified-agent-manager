@@ -83,6 +83,7 @@ export interface EntryFacts extends Omit<Conversation, 'items'> {
   whole?: ReadonlyMap<string, Whole>;
   /** The address of a file of a message. */
   fileUrl?: (attachmentId: string) => string;
+  fileHref?: Told['fileHref'];
 }
 
 /** What all parts of one conversation read of its facts. It is the same object while they say the same. */
@@ -227,7 +228,7 @@ function maker(common: Common) {
       kind: 'asked',
       id: `asked:${id}`,
       question: joined([lead, asker ? `${asker} asked ${words}` : words])!,
-      answer: written(result.answer),
+      answer: result.answer,
       tone: result.failed || asked.outcome === 'declined' ? 'danger' : undefined,
       opens: true,
     };
@@ -560,6 +561,7 @@ export function conversationEntries(): (items: Item[], facts: EntryFacts) => Ent
       textOf: facts.textOf,
       drawn: facts.drawn,
       fileUrl: facts.fileUrl,
+      fileHref: facts.fileHref,
       workdir: facts.workdir,
       started: read.started,
       carded: read.carded,
