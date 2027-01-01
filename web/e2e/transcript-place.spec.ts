@@ -14,7 +14,16 @@ import {
   type Model,
   type Project,
 } from './harness';
-import { expectPinned, frames, gap, offsetOf, settledScrollTop, threadId, topItem } from './transcript-helpers';
+import {
+  expectPinned,
+  frames,
+  gap,
+  loadingPage,
+  offsetOf,
+  settledScrollTop,
+  threadId,
+  topItem,
+} from './transcript-helpers';
 
 const TURNS = 16;
 const said = (turn: number, n: number) => `turn ${String(turn).padStart(2, '0')} line ${String(n).padStart(2, '0')}`;
@@ -49,7 +58,7 @@ async function readUpTo(page: Page, turn: number) {
   }
   // Clear of the turn's edge, and any page the last wheel asked for has landed.
   await page.mouse.wheel(0, -210);
-  await expect(conversation(page).getByText('Loading earlier messages…')).toHaveCount(0);
+  await expect(loadingPage(conversation(page))).toHaveCount(0);
   await settledScrollTop(page);
   return topItem(page);
 }
@@ -97,8 +106,16 @@ test('a Thread comes back where it was left, also in its older history, and at i
   model.reply('meanwhile', reply(91));
   await uam.api('POST', `/api/sessions/${id}/prompt`, { text: 'meanwhile', request_id: crypto.randomUUID() });
   await expect.poll(() => model.served().some((s) => s.fixture === 'reply meanwhile')).toBe(true);
+  // It comes back to the line that the reader was at, or, when the page of the place loads again, to the start of the
+  // message with this line.
   await show(page, url, far.text);
-  await expectAt(page, far);
+  const isBack = async () => {
+    const line = await offsetOf(page, far.text);
+    if (line !== null && Math.abs(line - far.offset) <= 2) return true;
+    const start = await offsetOf(page, far.text.replace(/line \d+/, 'line 01'));
+    return start !== null && start >= 0 && start < 80;
+  };
+  await expect.poll(isBack).toBe(true);
   expect(await gap(page)).toBeGreaterThan(1000);
 
   // What arrived meanwhile is one press away, and left at the end the Thread comes back at its end.
@@ -148,14 +165,17 @@ test("a subagent's view comes back where it was left, after the Thread and after
   await view.hover();
   await page.mouse.wheel(0, 900);
   await expect(line).toBeInViewport();
-  let place = await at();
-  // The wheel's scroll has come to rest.
+  // The wheel's scroll has come to rest for a moment: the list keeps its place then.
+  let place = Number.NaN;
   await expect
-    .poll(async () => {
-      const was = place;
-      place = await at();
-      return place - was;
-    })
+    .poll(
+      async () => {
+        const was = place;
+        place = await at();
+        return place - was;
+      },
+      { intervals: [300] },
+    )
     .toBe(0);
   await page.goBack();
   await expect(view).toHaveCount(0);

@@ -388,7 +388,8 @@ export function SubagentScope({
 }
 
 /** A subagent's mark: its place in its reply. A number, as a hue would read as a state; a dot where it has none. */
-function PlaceMark({ place, className }: Readonly<{ place?: number; className?: string }>) {
+export function PlaceMark({ id, className }: Readonly<{ id: string; className?: string }>) {
+  const place = useSubagentReplies()?.places.get(id);
   if (!place) return <Dot className={className} />;
   return (
     <Count
@@ -422,11 +423,10 @@ export function SubagentTag({
   className?: string;
   children?: ReactNode;
 }>) {
-  const place = useSubagentReplies()?.places.get(id);
   const show = useActions()?.show;
   const body = (
     <>
-      <PlaceMark place={place} className={prose ? 'mr-1 align-middle' : undefined} />
+      <PlaceMark id={id} className={prose ? 'mr-1 align-middle' : undefined} />
       {children ?? (prose ? name : <span className="truncate">{name}</span>)}
     </>
   );

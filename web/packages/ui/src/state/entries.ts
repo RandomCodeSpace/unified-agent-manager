@@ -10,16 +10,16 @@ import type {
   TurnPart,
   UserEntry,
 } from '@nodaic/chat/next';
-import type { Item, SessionSummary, Subagent, TurnPeer, TurnReceipts } from '../api';
+import type { Item, SessionSummary, Subagent, TurnPeer, TurnReceipts, TurnTiming } from '../api';
 import { formatSize, kindOf } from '../lib/attachments.ts';
 import { parseCardPress } from '../lib/cardPress.ts';
-import { clockTime } from '../lib/clock.ts';
 import type { GitLabOrigin } from '../lib/gitlabRefs.ts';
+import { HELD_PREVIEW, heldText } from '../lib/heldText.ts';
 import { plural } from '../lib/plural.ts';
 import { sameData, sameFacts } from '../lib/sameProps.ts';
 import { splitSpecKit } from '../lib/specKit.ts';
 import { subagentName } from '../lib/subagents.ts';
-import { itemLive, promoted, workedMs } from '../lib/transcript/activity.ts';
+import { itemLive, workedMs } from '../lib/transcript/activity.ts';
 import { endsOf } from '../lib/transcript/arrivals.ts';
 import { ASK_TOOL, askedLine, questionOf, settledAnswer, type AskedQuestion } from '../lib/transcript/asked.ts';
 import {
@@ -34,32 +34,35 @@ import { beganWords, threadName, threadNews, threadWords, type NamedThread } fro
 import { CHECK_GATE, cardedNote, isUamNotice, noteParts, noticeLine } from '../lib/transcript/notes.ts';
 import { agentIdOf } from '../lib/transcript/timeline.ts';
 import { callProduct, firstLine, rerunShown } from '../lib/transcript/tools.ts';
-import { EARLY_TONE, earlyEnd, inLine, sameList, type ReplyActions, type TurnEnding } from '../lib/transcript/turns.ts';
-import {
-  blockFolds,
-  blockViews,
-  filesOf,
-  hasHead,
-  ownsProduct,
-  type Shared,
-  type TurnView,
-} from '../lib/transcript/views.ts';
+import { EARLY_TONE, earlyEnd, inLine, sameList, type TurnEnding } from '../lib/transcript/turns.ts';
+import { blockFolds, blockViews, filesOf, hasHead, type Shared, type TurnView } from '../lib/transcript/views.ts';
 import { joined, type Agents, type EntrySource, type Icons, type TimedStep, type Told } from './entryNews.ts';
 import { stepMaker } from './entrySteps.ts';
 import { keepSame } from './keepSame.ts';
+import { stepTimes, type StepTurn, type TimedSteps } from './stepScale.ts';
 
 /** What only this app can draw: a rare form of the owner's message, a plan, and what a call made for the person. */
 export interface AppEntry extends OwnEntry {
   what: 'message' | 'plan' | 'chart' | 'artifact' | 'images';
   item: Item;
 }
-export type ConversationEntry = Exclude<Entry, OwnEntry> | AppEntry;
+/** Words of the agent. */
+export interface ReplyEntry extends AnswerEntry {
+  /** The subagents of its turn: their names in it open them. */
+  agents?: readonly Pick<Subagent, 'id' | 'name'>[];
+}
+export type ConversationEntry = Exclude<Entry, OwnEntry | AnswerEntry> | ReplyEntry | AppEntry;
+
+/** What the owner's press for the whole text of a shortened message gave. While the text is on its way, nothing. */
+export interface Whole {
+  text?: string;
+  error?: string;
+}
 
 /** What the entries are made of, besides the items. */
 export interface EntryFacts extends Omit<Conversation, 'items'> {
   sessionId: string;
   icons: Icons;
-  replyActions: ReplyActions;
   /** Whether a turn tells of the files that its calls named. */
   changedLine: boolean;
   onOpenChanges?: Shared['onOpenChanges'];
@@ -71,10 +74,12 @@ export interface EntryFacts extends Omit<Conversation, 'items'> {
   origin?: GitLabOrigin;
   /** The claims of a reply that the record judged, by its id. */
   claims?: ReadonlyMap<string, TurnReceipts>;
+  /** The replies that cite items which the record knows. */
+  cited?: ReadonlySet<string>;
   /** How many side questions a turn has, by its key. */
   asides?: ReadonlyMap<string, number>;
-  /** The whole text of the shortened messages that the owner asked for, by id. */
-  whole?: ReadonlyMap<string, string>;
+  /** The whole texts of shortened messages that the owner asked for, by id. */
+  whole?: ReadonlyMap<string, Whole>;
   /** The address of a file of a message. */
   fileUrl?: (attachmentId: string) => string;
 }
@@ -85,8 +90,8 @@ type Common = Told & Pick<EntryFacts, 'textOf' | 'whole' | 'fileUrl' | 'agentId'
 /** The turn that runs. It has no line in the conversation: the message field says what it does now and has its steps. */
 export interface Running {
   /** The name of its line when it is over. `source` has the turn by it. */ id: string;
-  /** Its steps. They are made when somebody asks for them, thus only while they are open. */
-  steps: () => readonly TimedStep[];
+  /** Its steps at this moment, which has its place on their scale. They are made only while they are open. */
+  steps: (now: number) => TimedSteps;
 }
 
 /** The entries of one part of the conversation, and what they were made of. */
@@ -99,6 +104,11 @@ interface Made {
 
 const ACCEPTED_STEER = 'Accepted: sent to the agent, delivery not confirmed yet';
 const SHORTENED = 'Shortened here to save memory.';
+/** The service holds the text shortened, or does so when the growing reply ends. */
+const isHeld = ({ clipped, partial, kind, text }: Item) =>
+  clipped || (partial && kind === 'assistant' && (text?.length ?? 0) > HELD_PREVIEW);
+/** Words that show as they are, where Nodaic reads Markdown. */
+const written = (words: string) => words.replace(/[\\`*_[\]<>&~$|!#]/g, '\\$&');
 /** The value of the press that asks for the whole text of a shortened reply. */
 export const SHOW_WHOLE = 'whole';
 /** The value of the press on the side questions of a message. */
@@ -117,12 +127,24 @@ function maker(common: Common) {
   const line = (id: string, words: Omit<LineEntry, 'kind' | 'id'>) => entries.push({ kind: 'line', id, ...words });
   const app = (item: Item, what: AppEntry['what'], height: number) =>
     entries.push({ kind: 'own', id: item.id, what, item, height });
+  /** The text that shows of an item, which the service can hold shortened. */
+  const shown = (item: Item) => whole?.get(item.id)?.text ?? (isHeld(item) ? heldText(item.text) : (item.text ?? ''));
+  /** How the whole text of a shortened item comes; nothing when all of it shows. */
+  const wholeOf = (item: Item) => {
+    if (!isHeld(item)) return undefined;
+    const asked = whole?.get(item.id);
+    if (asked?.text !== undefined) return undefined;
+    if (asked?.error) return { says: asked.error, fix: { value: SHOW_WHOLE, label: 'Retry' } };
+    if (asked) return { says: 'Loading the full message…' };
+    return { fix: { value: SHOW_WHOLE, label: 'Show full message' } };
+  };
 
   /** A message of the owner. */
   const message = (item: Item, asideTurn?: string, asides = 0) => {
     const { id } = item;
     if (bareContinuation(item)) return void line(id, { text: 'Autopilot continued.' });
-    const text = whole?.get(id) ?? item.text ?? '';
+    const text = shown(item);
+    const rest = wholeOf(item);
     source(id, { kind: 'message', item, asideTurn });
     if (!item.clipped && (rerunShown(text) !== null || parseCardPress(text))) return void app(item, 'message', 90);
     const spec = splitSpecKit(text);
@@ -130,27 +152,41 @@ function maker(common: Common) {
       id: file.id ?? `${file.name}-${i}`,
       name: file.name,
       detail: file.size === undefined ? undefined : formatSize(file.size),
+      href: file.id && kindOf(file.mime) !== 'image' ? common.fileUrl?.(file.id) : undefined,
+      opens: true,
       picture: file.id && kindOf(file.mime) === 'image' ? common.fileUrl?.(file.id) : undefined,
     }));
-    const shown = spec ? spec.own : text;
+    const own = spec ? spec.own : text;
     const steer: Pick<UserEntry, 'state' | 'note'> =
       item.steer_status === 'accepted'
         ? { state: 'sending', note: ACCEPTED_STEER }
         : item.steer_status === 'not_delivered'
           ? { state: 'failed', note: 'Not delivered' }
           : { note: item.delivery === 'autopilot' ? 'Autopilot' : undefined };
-    if (shown || !spec)
+    if (own || !spec)
       entries.push({
         kind: 'user',
         id,
         // A message of only file references, which the item does not list, says so.
-        text: shown || (files.length || item.clipped ? '' : 'No text'),
+        text: own || (files.length || item.clipped ? '' : 'No text'),
         time: item.time,
         files: files.length ? files : undefined,
         ...steer,
-        fix: asides ? { value: SHOW_ASIDES, label: plural(asides, 'side question') } : undefined,
-        shortened: (item.clipped && !whole?.has(id)) || undefined,
+        ...(rest?.says ? { note: rest.says } : {}),
+        fix: rest?.says
+          ? rest.fix
+          : asides
+            ? { value: SHOW_ASIDES, label: plural(asides, 'side question') }
+            : undefined,
+        shortened: (rest && !rest.says) || undefined,
       });
+    for (const file of item.attachments ?? [])
+      if (file.not_native)
+        line(`${id}:${file.id ?? file.name}`, {
+          text: `This model can’t take ${written(file.name)} as a PDF. The agent got the file to read with the tools on this machine instead, which can miss scanned pages, images and layout, or fail without a PDF text tool.`,
+          icon: icons.warning,
+          tone: 'warning',
+        });
     if (!spec) return;
     source(`spec:${id}`, { kind: 'words', text: spec.added });
     line(`spec:${id}`, {
@@ -161,13 +197,18 @@ function maker(common: Common) {
   };
 
   /** Words of the agent. */
-  const reply = (item: Item) => {
+  const reply = (item: Item, spawned: readonly Subagent[]) => {
     const { id } = item;
     source(id, { kind: 'reply', item });
-    const text = whole?.get(id) ?? (item.partial && common.textOf?.(item)) ?? item.text ?? '';
-    entries.push({ kind: 'answer', id, text: text || (item.text ?? '') });
-    if (item.clipped && !whole?.has(id))
-      line(`whole:${id}`, { text: SHORTENED, fix: { value: SHOW_WHOLE, label: 'Show full message' } });
+    const text = shown(item);
+    entries.push({
+      kind: 'answer',
+      id,
+      text: (item.partial && !isHeld(item) && common.textOf?.(item)) || text,
+      agents: spawned.length ? spawned.map(({ id, name }) => ({ id, name })) : undefined,
+    });
+    const rest = wholeOf(item);
+    if (rest) line(`whole:${id}`, { text: rest.says ?? SHORTENED, fix: rest.fix });
   };
 
   const question = (id: string, asked: AskedQuestion, agent?: Subagent | string) => {
@@ -179,6 +220,7 @@ function maker(common: Common) {
       id: `asked:${id}`,
       question: joined([lead, asker ? `${asker} asked ${words}` : words])!,
       answer: settledAnswer(asked).answer,
+      tone: asked.outcome === 'failed' || asked.outcome === 'declined' ? 'danger' : undefined,
       opens: true,
     };
     entries.push(entry);
@@ -187,9 +229,9 @@ function maker(common: Common) {
   /** What of a turn stands in the conversation. */
   const standing = (view: TurnView, isLast: boolean, agents: Agents) => {
     const { turn, steps: ctx, caption, retried } = view;
-    for (const entry of turn.entries) {
+    for (const entry of view.stands) {
       // A request that waits is the card over the message field.
-      if (entry.interaction?.state === 'pending' || !promoted(entry, ctx, ownsProduct)) continue;
+      if (entry.interaction?.state === 'pending') continue;
       if (entry.interaction) {
         const { id, agent_id: asker } = entry.interaction;
         question(id, questionOf(undefined, entry.interaction, ctx.live)!, asker && (agents.get(asker) ?? asker));
@@ -198,7 +240,7 @@ function maker(common: Common) {
       const { item } = entry;
       if (caption && item === turn.lastReply) continue;
       if (item.kind === 'user') message(item);
-      else if (item.kind === 'assistant') reply(item);
+      else if (item.kind === 'assistant') reply(item, turn.spawned);
       else if (item.kind === 'notice') notice(item, turn.entries);
       else {
         const live = itemLive(item, ctx);
@@ -225,7 +267,7 @@ function maker(common: Common) {
       sources.delete(step.id);
       if (of) source(step.id.slice('step:'.length), of);
       line(step.id.slice('step:'.length), {
-        text: [step.action, joined([step.subject, step.result])].filter(Boolean).join(' '),
+        text: written([step.action, joined([step.subject, step.result])].filter(Boolean).join(' ')),
         icon: step.icon,
         tone: step.tone,
         opens: step.opens,
@@ -236,18 +278,17 @@ function maker(common: Common) {
         .filter((part) => !cardedNote(part, common.carded))
         .forEach((part, i) => says(note(i ? `${id}:${i}` : id, part)));
     if (CHECK_GATE.test(text)) return says(check(id, text));
-    const words = whole?.get(id) ?? text;
+    const words = shown(item);
     // The summary of a completion is under its line, unless the reply above says the same.
     const replied = around.some((e) => e.item?.id === `completion-reply:${id}`);
     const summary = replied ? undefined : completion?.summary;
     const said = noticeLine(item, words);
-    const first = firstLine(said);
     const more = summary ?? (said.trim().includes('\n') ? said : undefined);
     if (more) source(id, { kind: 'words', text: more });
     line(id, {
-      text: first,
+      text: more ? written(firstLine(said)) : said.trim(),
       opens: !!more || undefined,
-      fix: item.clipped && !whole?.has(id) ? { value: SHOW_WHOLE, label: 'Show full message' } : undefined,
+      fix: wholeOf(item)?.fix,
     });
   };
 
@@ -263,26 +304,45 @@ function earlyState(early: TurnEnding | undefined): Pick<TurnEntry, 'state' | 's
   return { state: 'stopped', stateLabel: early.word, tone: EARLY_TONE[early.word] };
 }
 /** The cause of an early end, when it has a line of its own. */
-function causeOf(early: TurnEnding | undefined): string | undefined {
+function causeOf(early: TurnEnding | undefined): Omit<LineEntry, 'id' | 'kind'> | undefined {
   if (!early?.sentence || inLine(early)) return undefined;
   const { retry, sentence, word } = early;
-  if (!retry) return `${word}: ${sentence}`;
-  return `${sentence} Retrying at ${clockTime(retry.at)} (${retry.attempt} of ${retry.of}).`;
+  const tone = EARLY_TONE[word];
+  if (!retry) return { text: written(`${word}: ${sentence}`), tone, alert: word === 'Failed' };
+  return { text: `${written(sentence)} Retrying in {time} (${retry.attempt} of ${retry.of}).`, tone, until: retry.at };
 }
 
+/** The files that the line of a block tells of. */
+export const blockFiles = (
+  { turns, away }: Pick<Block, 'turns' | 'away'>,
+  views: readonly TurnView[],
+): ReturnType<typeof filesOf> => {
+  if (turns.length + away.length > 1) return filesOf([...views], away);
+  const { edits, turn } = views.at(-1)!;
+  return { edits, changed: turn.record?.own ?? turn.end?.timing ?? null };
+};
+/** The turn whose side questions stand in its details: at the message of the owner they stand while no reply ended it. */
+export const asideTurnOf = ({ turn }: TurnView) => turn.end?.turn ?? (turn.began && turn.key);
+
+/** What the record of a turn has of its changes: nothing when it changed no files. */
+export const changesOf = (timing: TurnTiming | null | undefined) => {
+  const changes = timing?.changes;
+  return changes?.status === 'available' && !changes.files && !changes.omitted ? undefined : changes;
+};
+
 /** What the end of a turn says of its files. */
-function filesPart(edits: TurnView['edits'], changed: TurnView['turn']['timing'] | null): TurnPart[] {
-  const changes = changed?.changes;
-  const empty = changes?.status === 'available' && !changes.files && !changes.omitted;
-  const own = changes?.status === 'available' && !empty ? changes : undefined;
+function filesPart(edits: TurnView['edits'], changed: TurnTiming | null): TurnPart[] {
+  const changes = changesOf(changed);
+  const own = changes?.status === 'available' ? changes : undefined;
   const files = own ? (own.files ?? 0) : (edits?.count ?? edits?.files.length);
   if (files === undefined) return [];
   return [
     {
       id: SHOW_FILES,
       text: `${files} ${files === 1 ? 'file' : 'files'}`,
-      added: own ? (own.additions ?? 0) : edits?.counts?.additions,
-      removed: own ? (own.deletions ?? 0) : edits?.counts?.deletions,
+      // Nothing added says nothing.
+      added: (own ?? edits?.counts)?.additions || undefined,
+      removed: (own ?? edits?.counts)?.deletions || undefined,
       opens: !!own || !!edits?.onOpen || undefined,
     },
   ];
@@ -300,7 +360,7 @@ function emptyEntry({ key, timing, empty, ending }: Extract<Part, { kind: 'empty
   const cause = causeOf(early);
   const id = `turn:${key}`;
   return [
-    ...(cause ? [{ kind: 'line' as const, id: `cause:${key}`, text: cause, tone: EARLY_TONE[early!.word] }] : []),
+    ...(cause ? [{ kind: 'line' as const, id: `cause:${key}`, ...cause }] : []),
     ...(took !== undefined || !cause || ending?.detail
       ? [
           {
@@ -324,68 +384,79 @@ function blockEntries(
   {
     agents,
     claims,
-    unproven,
+    details,
     asides,
     peers,
   }: {
     agents: Agents;
     /** How many claims of each turn the record contradicts. */ claims: readonly number[];
-    /** A claim has nothing in the record: the details say which. */ unproven: boolean;
+    /** The details say something of its replies: a claim without a record, or the items that they cite. */ details: boolean;
     asides: readonly number[];
     peers: ReadonlyMap<string, TurnPeer>;
   },
 ) {
   const make = maker(common);
-  const { entries, source, stepsOf } = make;
+  const { entries, sources, source, stepsOf } = make;
   const { sessions, agentId } = common;
   const { turns, away, runs, timing, ending, subagentsEnded } = block;
   const view = views.at(-1)!;
   views.forEach((one) => make.standing(one, one === view, agents));
   const several = turns.length + away.length > 1;
-  const partOf = (one: TurnView, i: number): TimedStep => {
+  const partOf = (one: TurnView, i: number): StepTurn => {
     const { turn, edits, early, working, noReply } = one;
+    const { began } = turn;
     const id = `part:${turn.key}`;
-    source(id, { kind: 'part', view: one });
-    const reason = turn.began ? beganWords(turn.began, sessions) : turn.key === 'start' ? 'Earlier' : 'Your message';
+    const { steps, ...own } = turnOf(one);
+    // The step that says why the turn began is its head: nothing says it a second time.
+    const reason = `step:${began?.id}`;
+    const reasons = began ? steps.filter((step) => step.id === reason || step.id.startsWith(`${reason}:`)) : [];
+    const head = reasons.length === 1 ? reasons[0] : undefined;
+    source(id, { kind: 'part', view: one, head: head && sources.get(head.id) });
     const [files] = filesPart(edits, turn.record?.own ?? null);
-    const since = turn.timing?.started_at ?? turn.entries[0]?.item?.time;
-    return {
+    const failed = early?.word === 'Failed' || claims[i] > 0;
+    const part: TimedStep = {
       kind: 'step',
       id,
-      icon: common.icons.message,
-      action: reason,
-      clock: true,
-      since,
-      at: since ? Date.parse(since) : undefined,
-      to: !working && turn.timing?.ended_at ? Date.parse(turn.timing.ended_at) : undefined,
+      icon: head?.icon ?? common.icons.message,
+      action: head?.action ?? (began ? beganWords(began, sessions) : turn.key === 'start' ? 'Earlier' : 'Your message'),
+      subject: head?.subject,
+      since: turn.timing?.started_at ?? turn.entries[0]?.item?.time,
       took: working ? undefined : workedMs(turn.timing),
-      state: early && early.word !== 'Failed' ? 'stopped' : early && 'failed',
+      state: early && early.word !== 'Failed' ? 'stopped' : early ? 'failed' : head?.state,
       result: joined([
+        head?.result,
         early?.word,
         claims[i] > 0 && `${plural(claims[i], 'claim')} contradicted`,
-        files && `${files.text}${files.added === undefined ? '' : ` +${files.added} −${files.removed ?? 0}`}`,
+        files &&
+          [files.text, files.added && `+${files.added}`, files.removed && `−${files.removed}`]
+            .filter(Boolean)
+            .join(' '),
         noReply && !early && 'No reply',
       ]),
-      tone: early?.word === 'Failed' || claims[i] > 0 ? 'danger' : undefined,
+      tone: failed ? 'danger' : head?.tone,
       opens: true,
-      steps: stepsOf(one, agents),
     };
+    return { ...own, part, steps: steps.flatMap((step) => (step === head ? (step.steps ?? []) : [step])) };
   };
-  const steps = () => (several ? views.map(partOf) : stepsOf(view, agents));
+  const turnOf = (one: TurnView): StepTurn => ({
+    steps: stepsOf(one, agents),
+    timing: one.turn.timing,
+    requests: [...one.steps.approvals.values()].flat(),
+  });
+  const steps = () => (several ? views.map(partOf) : [turnOf(view)]);
   const id = `turn:${block.id}`;
   if (runs) {
     source(id, { kind: 'turn', block, views, said: view, ending });
-    return { ...make, running: { id, steps } };
+    let made: readonly StepTurn[] | undefined;
+    return { ...make, running: { id, steps: (now: number) => stepTimes((made ??= steps()), now) } };
   }
   if (!several && !hasHead(block, view)) return make;
   // The line's copy and menu are for the last reply that stands above it.
   const said = (several && views.filter((v) => v.turn.end && !v.exchange).at(-1)) || view;
-  const { edits, changed } = several
-    ? filesOf(views, away)
-    : { edits: view.edits, changed: view.turn.record?.own ?? view.turn.end?.timing };
+  const { edits, changed } = blockFiles(block, views);
   const { early } = view;
   const threads = agentId ? [] : threadNews(turns, away, peers);
-  const answered = views.every((v) => v.exchange && !v.stands);
+  const answered = views.every((v) => v.exchange && !v.stands.length);
   const [other, ...more] = threads;
   const counted = other && more.length > 0 && `${threads.length} threads`;
   const asked = answered && other && (counted || threadName(sessions, other.id, other.name));
@@ -395,10 +466,10 @@ function blockEntries(
     ...words('silent', noReply && !early && 'No reply'),
     ...words('subagents', subagentsEnded),
     ...words('news', !asked && other && (counted || threadWords(other, sessions))),
-    ...filesPart(edits, changed ?? null),
+    ...filesPart(edits, changed),
   ];
   const cause = causeOf(early);
-  if (cause) make.line(`cause:${block.id}`, { text: cause, tone: EARLY_TONE[early!.word] });
+  if (cause) make.line(`cause:${block.id}`, cause);
   const { turn } = view;
   const opens =
     away.length > 0 ||
@@ -408,14 +479,14 @@ function blockEntries(
     !!timing?.budget_wrap_at ||
     !!timing?.todo?.total ||
     claims.some(Boolean) ||
-    unproven ||
+    details ||
     !!asides.at(-1) ||
     !!view.gitlab?.length ||
     !!ending?.detail;
   const took = workedMs(timing);
   if (!opens && !several && !early && !asked && !parts.length && took === undefined && !turn.end) return make;
   source(id, { kind: 'turn', block, views, said, ending });
-  const listed = several || opens ? steps() : [];
+  const listed = several || opens ? stepTimes(steps()) : undefined;
   entries.push({
     kind: 'turn',
     id,
@@ -425,7 +496,7 @@ function blockEntries(
     parts: parts.length ? parts : undefined,
     time: view.turn.timing?.ended_at ?? view.turn.end?.at,
     opens: opens || undefined,
-    steps: listed.length ? listed : undefined,
+    ...(listed?.steps.length ? listed : undefined),
   });
   return make;
 }
@@ -453,6 +524,17 @@ function namedAgents(turns: Block['turns'], agents: Agents): Map<string, Subagen
 }
 const NONE: ReadonlyMap<string, never> = new Map<string, never>();
 
+/** A record that no line can be made of takes only its own place in the conversation. */
+function attempt(name: string, make: () => Omit<Made, 'told'>): Omit<Made, 'told'> {
+  try {
+    return make();
+  } catch (fault) {
+    console.error(fault);
+    const entry: ConversationEntry = { kind: 'line', id: name, text: 'This message cannot be shown.', tone: 'danger' };
+    return { entries: [entry], sources: new Map() };
+  }
+}
+
 /** The entries of a conversation, and what each one was made of, by its name. */
 export interface Entries {
   entries: ConversationEntry[];
@@ -473,16 +555,17 @@ export function conversationEntries(): (items: Item[], facts: EntryFacts) => Ent
   let made = new Map<string, Made>();
   let last: Entries = { entries: [], source: () => undefined };
   /** The steps of the running turn as they were last asked for. */
-  let ran: readonly TimedStep[] = [];
+  let ran: TimedSteps = { steps: [] };
 
   return (items, facts) => {
-    const { sessionId, agentId, replyActions, changedLine, onOpenChanges, claims = NONE, asides = NONE } = facts;
+    const { sessionId, agentId, changedLine, onOpenChanges, claims = NONE, asides = NONE, cited } = facts;
     const { parts, ...read } = partsOf({ ...facts, items });
     const common = commonOf({
       icons: facts.icons,
       textOf: facts.textOf,
       whole: facts.whole,
       fileUrl: facts.fileUrl,
+      workdir: facts.workdir,
       started: read.started,
       carded: read.carded,
       sessions: namesOf(facts.sessions.map(({ id, name, title }) => ({ id, name, title }))),
@@ -494,7 +577,6 @@ export function conversationEntries(): (items: Item[], facts: EntryFacts) => Ent
       agentId,
       sessionId,
       peers: agentId ? undefined : read.peers,
-      replyActions,
       changedLine,
       onOpenChanges,
     };
@@ -504,13 +586,18 @@ export function conversationEntries(): (items: Item[], facts: EntryFacts) => Ent
     const part = (name: string, told: readonly unknown[], make: () => Omit<Made, 'told'>) => {
       const held = made.get(name);
       if (held && sameList(held.told, told)) return void next.set(name, held);
-      const { entries, sources, running } = make();
-      let steps: readonly TimedStep[] | undefined;
+      const { entries, sources, running } = attempt(name, make);
       next.set(name, {
         told,
         sources,
         entries: keepSame(held?.entries ?? [], entries),
-        running: running && { id: running.id, steps: () => (steps ??= ran = keepSame(ran, running.steps())) },
+        running: running && {
+          id: running.id,
+          steps: (now) => {
+            const next = running.steps(now);
+            return (ran = { ...next, steps: keepSame(ran.steps, next.steps) });
+          },
+        },
       });
     };
     for (const one of parts) {
@@ -525,7 +612,9 @@ export function conversationEntries(): (items: Item[], facts: EntryFacts) => Ent
         if (one.runs) continue;
         part(`empty:${one.key}`, [one.timing, one.empty, one.ending], () => ({
           entries: emptyEntry(one),
-          sources: new Map(one.ending?.detail ? [[`turn:${one.key}`, { kind: 'words', text: one.ending.detail }]] : []),
+          sources: new Map(
+            one.ending?.detail ? [[`turn:${one.key}`, { kind: 'words', text: one.ending.detail, plain: true }]] : [],
+          ),
         }));
       } else {
         const { block } = one;
@@ -537,8 +626,10 @@ export function conversationEntries(): (items: Item[], facts: EntryFacts) => Ent
         const named = namedAgents(block.turns, agents);
         const judged = views.map(({ turn }) => (turn.end && claims.get(turn.lastReply?.id ?? '')) || undefined);
         const wrong = judged.map((one) => one?.contradicted.length ?? 0);
-        const unproven = judged.some((one) => one?.unrecorded.length);
-        const aside = views.map(({ turn }) => (turn.end && asides.get(turn.end.turn)) || 0);
+        const details =
+          judged.some((one) => one?.unrecorded.length) ||
+          views.some(({ turn }) => !!turn.end && !!cited?.has(turn.lastReply?.id ?? ''));
+        const aside = views.map((view) => asides.get(asideTurnOf(view) ?? '') ?? 0);
         part(
           `block:${block.id}`,
           [
@@ -552,14 +643,14 @@ export function conversationEntries(): (items: Item[], facts: EntryFacts) => Ent
             ...views,
             ...named.values(),
             ...wrong,
-            unproven,
+            details,
             ...aside,
           ],
           () =>
             blockEntries(block, views, common, {
               agents: named,
               claims: wrong,
-              unproven,
+              details,
               asides: aside,
               peers: read.peers,
             }),

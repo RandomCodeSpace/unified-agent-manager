@@ -71,12 +71,3 @@ export function codeLines(tree: HighlightTree): CodeLine[] {
   read(tree.children, undefined);
   return lines;
 }
-
-const same = (a: CodeLine, b: CodeLine) =>
-  a.length === b.length && a.every((token, i) => token.text === b[i].text && token.kind === b[i].kind);
-
-/** Keeps the arrays of the lines that did not change, so that a block that grows draws only its new lines. */
-export function lineKeeper(): (lines: readonly CodeLine[]) => readonly CodeLine[] {
-  let last: readonly CodeLine[] = [];
-  return (lines) => (last = lines.map((line, i) => (last[i] && same(last[i], line) ? last[i] : line)));
-}

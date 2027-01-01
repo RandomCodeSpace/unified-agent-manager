@@ -1,11 +1,11 @@
-// A question that no longer waits is one quiet line: the question in muted text and what it got in ink,
-// that opens onto the full question, every choice and the whole answer.
-import { render, screen, within } from '@testing-library/react';
+// A question that no longer waits is one quiet line: the question and what it got, that opens onto the full question,
+// every choice and the whole answer.
+import { render, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, test } from 'vitest';
-import type { Interaction, ToolCall } from '../../src/api';
-import { QuestionBlock } from '../../src/components/Transcript';
-import { questionOf } from '../../src/lib/transcript';
+import type { Interaction, Item, ToolCall } from '../../src/api';
+import { contentOf, openerOf } from './details';
+import { Talk } from './talk';
 
 const ask = (question: string, choices: string[], extra: Partial<ToolCall> = {}): ToolCall => ({
   name: 'ask_user',
@@ -14,83 +14,92 @@ const ask = (question: string, choices: string[], extra: Partial<ToolCall> = {})
   input: JSON.stringify({ question, choices }),
   ...extra,
 });
-const draw = (tool: ToolCall | undefined, interaction?: Interaction, live = false) =>
-  render(<QuestionBlock id="q" asked={questionOf(tool, interaction, live)!} />);
-const card = () => within(screen.getByRole('region', { name: 'Question' }));
-/** The button's name: the question, the word for what it got (only a screen reader gets it) and the answer. */
-const nameOf = (el: HTMLElement) =>
-  [...el.querySelectorAll('.nd-work-title, .nd-hidden, .nd-work-result')]
-    .map((part) => part.textContent)
-    .join(' ')
-    .replaceAll(/\s+/g, ' ')
-    .trim();
-/** What an open step shows below its line. */
-const opened = () => {
-  const step = card().getByRole('button', { expanded: true }).closest<HTMLElement>('.nd-work')!;
-  return within(step.querySelector<HTMLElement>('.nd-work-detail')!);
+const at = (s: number) => new Date(Date.UTC(2026, 10, 10, 9, 0, s)).toISOString();
+/** A turn in which the agent asked with a call, or whose request is all that is known of the question. */
+const draw = (tool: ToolCall | undefined, interaction?: Interaction, live = false) => {
+  const items: Item[] = [
+    { id: 'u', kind: 'user', time: at(0), text: 'Start the server' },
+    ...(tool ? [{ id: 'q', kind: 'tool', time: at(1), tool } as Item] : []),
+    ...(live ? [] : [{ id: 'a', kind: 'assistant', time: at(3), text: 'It runs.' } as Item]),
+  ];
+  return render(
+    <Talk
+      sessionId="s"
+      workdir="/w"
+      items={items}
+      interactions={interaction ? [{ ...interaction, time: at(1) }] : []}
+      subagents={[]}
+      live={live}
+      working={live}
+    />,
+  );
 };
-const toggle = () => card().getByRole('button', { expanded: false });
+const line = () => document.querySelector<HTMLElement>('[data-id^="asked:"]')!;
+/** What the line says: the question and the answer. */
+const said = () => [openerOf(line()).textContent, line().querySelector('.nd-talk-result')!.textContent];
+/** What the open line shows below it. */
+const open = async () => {
+  await userEvent.click(openerOf(line()));
+  return within(contentOf(line())!);
+};
 
 describe('a settled question', () => {
   test('of a subagent, it names who asked, each word apart', () => {
-    const settled = ask('Which port?', ['8000', '8080'], { output: 'User selected: 8000' });
-    render(<QuestionBlock id="q" agentId="sa" asked={questionOf(settled, undefined, false)!} />);
-    expect(nameOf(toggle())).toBe('A subagent asked Which port? You chose 8000');
+    draw(undefined, {
+      id: 'i',
+      kind: 'question',
+      title: 'Question',
+      state: 'answered',
+      resolution: '8000',
+      time: '',
+      agent_id: 'sa',
+      questions: [{ text: 'Which port?', choices: ['8000', '8080'], custom: false }],
+    });
+    expect(said()).toEqual(['A subagent asked Which port?', '8000']);
   });
 
-  test('waiting, it shows the question and every choice in full, with nothing to open', () => {
+  test('waiting, it has no line: the card over the message field asks it', () => {
     draw(ask('Which port?', ['8000', '8080'], { status: 'running' }), undefined, true);
-    expect(card().getByText('Waiting for your answer')).toBeTruthy();
-    expect(card().getByText('8000')).toBeTruthy();
-    expect(card().getByText('8080')).toBeTruthy();
-    expect(card().queryByRole('button')).toBeNull();
+    expect(line()).toBeNull();
   });
 
-  test('a chosen option reads as its label after the question; the button names the whole question and answer', () => {
+  test('a chosen option reads as its label after the question, and the other choice waits behind the line', () => {
     draw(ask('Which port should the local server use?', ['8000', '8080'], { output: 'User selected: 8000' }));
-    expect(nameOf(toggle())).toBe('Which port should the local server use? You chose 8000');
-    // The line shows the question and the answer alone: "You chose" is in its name and in the full question it opens.
-    expect(card().getByText('You chose').classList.contains('nd-hidden')).toBe(true);
-    expect(card().getByTitle('Which port should the local server use?')).toBeTruthy();
-    // No box: a quiet line, without the card's tint or ring.
-    expect(screen.getByRole('region', { name: 'Question' }).className).not.toMatch(/bg-|shadow-/);
-    // The other choice waits behind the toggle.
-    expect(card().queryByText('8080')).toBeNull();
+    expect(said()).toEqual(['Which port should the local server use?', '8000']);
+    expect(document.body.textContent).not.toMatch(/8080|You chose/);
   });
 
-  test("a long question and answer are the button's name as the line has them; the whole text stays in the tooltips", () => {
+  test('a long question and answer are whole in the line', () => {
     const question = 'Capture the whole page with every section expanded, or only the viewport the game renders into?';
     const long = 'Only the viewport, at 1280 by 800, so the game fills the frame and nothing else shows';
     draw(ask(question, ['Whole page', 'Viewport only'], { output: `User responded: ${long}` }));
-    expect(nameOf(toggle())).toBe(`${question} You wrote ${long}`);
-    expect(card().getByTitle(question)).toBeTruthy();
-    expect(card().getByTitle(long)).toBeTruthy();
+    expect(said()).toEqual([question, long]);
   });
 
-  test('inline code in the question and its choices shows as code, as the waiting question shows it', async () => {
+  test('inline code in the answer and in the open question shows as code, as the waiting question shows it', async () => {
     draw(
       ask('Should I delete `reports/low_stock.txt`?', ['Delete only `w1-probe.txt` (Recommended)', 'Keep both'], {
         output: 'User selected: Delete only `w1-probe.txt` (Recommended)',
       }),
     );
-    const codes = () =>
-      [...screen.getByRole('region', { name: 'Question' }).querySelectorAll('code')].map((c) => c.textContent);
-    expect(codes()).toEqual(['reports/low_stock.txt', 'w1-probe.txt']);
-    expect(screen.getByRole('region', { name: 'Question' }).textContent).not.toContain('`');
-    await userEvent.setup().click(toggle());
-    expect(codes()).toContain('w1-probe.txt');
-    expect(card().getByText('Keep both')).toBeTruthy();
+    const codes = (root: Element) => [...root.querySelectorAll('code')].map((c) => c.textContent);
+    expect(said()).toEqual(['Should I delete reports/low_stock.txt?', 'Delete only w1-probe.txt (Recommended)']);
+    expect(codes(line())).toEqual(['w1-probe.txt']);
+    const body = await open();
+    expect(codes(contentOf(line())!)).toEqual(expect.arrayContaining(['reports/low_stock.txt', 'w1-probe.txt']));
+    expect(body.getByText('Keep both')).toBeTruthy();
   });
 
-  test('typed text reads as the text, whole in its tooltip; its name says "You wrote"', () => {
+  test('typed text reads as the text, and the open line says "You wrote"', async () => {
     const long = 'Only the viewport, at 1280 by 800, so the game fills the frame';
     draw(ask('Whole page or viewport?', ['Whole page', 'Viewport only'], { output: `User responded: ${long}` }));
-    expect(nameOf(toggle())).toContain('You wrote ');
-    expect(card().getByTitle(long).textContent).toBe(long);
-    expect(nameOf(toggle())).not.toContain('You chose');
+    expect(said()).toEqual(['Whole page or viewport?', long]);
+    const body = await open();
+    expect(body.getByText('You wrote')).toBeTruthy();
+    expect(body.queryByText('You chose')).toBeNull();
   });
 
-  test('several chosen options read as their labels joined', () => {
+  test('several chosen options read as their labels joined', async () => {
     const ix: Interaction = {
       id: 'i',
       kind: 'question',
@@ -101,17 +110,16 @@ describe('a settled question', () => {
       questions: [{ text: 'Which platforms?', choices: ['Linux', 'macOS', 'Windows'], multiple: true, custom: true }],
     };
     draw(undefined, ix);
-    expect(nameOf(toggle())).toContain('You chose Linux, macOS');
-    expect(card().getByText('Linux, macOS')).toBeTruthy();
+    expect(said()).toEqual(['Which platforms?', 'Linux, macOS']);
+    expect((await open()).getByText('You chose')).toBeTruthy();
   });
 
   test('declined reads "Declined"', () => {
     draw(ask('Which port?', ['8000'], { status: 'failed', output: 'the user declined to answer' }));
-    expect(nameOf(toggle())).toBe('Which port? Result Declined');
-    expect(card().getByText('Declined')).toBeTruthy();
+    expect(said()).toEqual(['Which port?', 'Declined']);
   });
 
-  test('a cancelled elicitation reads "Cancelled", a declined one "Declined", and a confirmed link "Done"', () => {
+  test('a cancelled elicitation reads "Cancelled", a declined one "Declined", and a confirmed link "Done"', async () => {
     const form: Interaction = {
       id: 'e',
       kind: 'question',
@@ -123,10 +131,10 @@ describe('a settled question', () => {
       questions: [{ text: 'Channel', custom: true, field: { name: 'channel', type: 'string' } }],
     };
     const view = draw(undefined, form);
-    expect(card().getByText('Cancelled')).toBeTruthy();
+    expect(said()[1]).toBe('Cancelled');
     view.unmount();
     const declined = draw(undefined, { ...form, resolution: 'declined' });
-    expect(card().getByText('Declined')).toBeTruthy();
+    expect(said()[1]).toBe('Declined');
     declined.unmount();
     draw(undefined, {
       ...form,
@@ -135,8 +143,8 @@ describe('a settled question', () => {
       elicitation: { mode: 'url', source: 'release-mcp', url: 'https://example.invalid/approve' },
       questions: [{ text: 'Approve the release', custom: false }],
     });
-    expect(card().getByText('Done')).toBeTruthy();
-    expect(card().queryByText('You wrote')).toBeNull();
+    expect(said()).toEqual(['Approve the release', 'Done']);
+    expect((await open()).queryByText('You wrote')).toBeNull();
   });
 
   test('a settled link names where it came from, and a link uam declined says why', () => {
@@ -150,20 +158,18 @@ describe('a settled question', () => {
       elicitation: { mode: 'url', source: 'r2tools', url: 'https://example.invalid/approve' },
     };
     const done = draw(undefined, link);
-    expect(nameOf(toggle())).toBe('Link from r2tools Result Done');
+    expect(said()).toEqual(['Link from r2tools', 'Done']);
     done.unmount();
     const reason = 'only an https link without credentials can be shown';
     const refused = draw(undefined, { ...link, state: 'rejected', resolution: `declined: ${reason}` });
-    // The button's name is cut short; the line beside it holds the whole reason.
-    expect(nameOf(toggle())).toMatch(/^Link from r2tools Result Declined: only an https link/);
-    expect(card().getByText(`Declined: ${reason}`)).toBeTruthy();
+    expect(said()).toEqual(['Link from r2tools', `Declined: ${reason}`]);
     refused.unmount();
     // Declined by the owner: no reason to give.
     draw(undefined, { ...link, state: 'rejected', resolution: 'declined' });
-    expect(card().getByText('Declined')).toBeTruthy();
+    expect(said()[1]).toBe('Declined');
   });
 
-  test("a subagent's form, read without its call, reads as the form it was: its title and what the owner chose", () => {
+  test("a subagent's form, read without its call, reads as the form it was: its title and what the owner chose", async () => {
     const form: Interaction = {
       id: 'f',
       kind: 'question',
@@ -177,16 +183,18 @@ describe('a settled question', () => {
       questions: [{ text: 'Colour', choices: ['Red', 'Blue'], field: { name: 'colour', type: 'string' } }],
     };
     draw(undefined, form);
-    expect(nameOf(toggle())).toBe('Choose a colour You answered Submit · Colour: Blue');
-    expect(card().queryByText('You wrote')).toBeNull();
+    expect(said()).toEqual(['A subagent asked Choose a colour', 'Submit · Colour: Blue']);
+    const body = await open();
+    expect(body.getByText('You answered')).toBeTruthy();
+    expect(body.queryByText('You wrote')).toBeNull();
   });
 
   test('a call left open by a stopped turn reads "Not answered"', () => {
     draw(ask('Which port?', ['8000'], { status: 'running' }), undefined, false);
-    expect(card().getByText('Not answered')).toBeTruthy();
+    expect(said()).toEqual(['Which port?', 'Not answered']);
   });
 
-  test('the service\'s bare "answered" is not shown as the answer', () => {
+  test('the service\'s bare "answered" is not shown as the answer', async () => {
     draw(undefined, {
       id: 'i',
       kind: 'question',
@@ -196,24 +204,21 @@ describe('a settled question', () => {
       time: '',
       questions: [{ text: 'Which port?', choices: ['8000'], custom: true }],
     });
-    expect(card().getByText('Answered')).toBeTruthy();
-    expect(card().queryByText('You wrote')).toBeNull();
+    expect(said()).toEqual(['Which port?', 'Answered']);
+    expect((await open()).queryByText('You wrote')).toBeNull();
   });
 
   test('opening it shows the full question, every choice with the chosen one marked, and the whole answer', async () => {
-    const user = userEvent.setup();
     draw(ask('Which port should the **local** server use?', ['8000', '8080'], { output: 'User selected: 8000' }));
-    await user.click(toggle());
-    const body = opened();
+    const body = await open();
     expect(body.getByText('local').tagName).toBe('STRONG');
     expect(body.getAllByRole('listitem').map((li) => li.textContent)).toEqual(['8000 (chosen)', '8080']);
     expect(body.getByText('You chose')).toBeTruthy();
-    await user.keyboard('{Enter}');
-    expect(card().getByRole('button', { expanded: false })).toBeTruthy();
+    await userEvent.keyboard('{Enter}');
+    expect(openerOf(line()).getAttribute('aria-expanded')).toBe('false');
   });
 
   test('several questions are one summary that opens onto each question', async () => {
-    const user = userEvent.setup();
     const ix: Interaction = {
       id: 'i',
       kind: 'question',
@@ -228,9 +233,8 @@ describe('a settled question', () => {
       ],
     };
     draw(undefined, ix);
-    expect(nameOf(toggle())).toBe('3 questions · Pick one · Pick many · Anything else? You answered A; X, Y');
-    await user.click(toggle());
-    const body = opened();
+    expect(said()).toEqual(['3 questions · Pick one · Pick many · Anything else?', 'A; X, Y']);
+    const body = await open();
     expect(body.getByText('Pick one')).toBeTruthy();
     expect(body.getByText('Pick many')).toBeTruthy();
     expect(body.getByText('Z')).toBeTruthy();

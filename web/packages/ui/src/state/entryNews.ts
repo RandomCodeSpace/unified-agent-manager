@@ -44,6 +44,7 @@ export type EntryIcon =
   | 'warning'
   | 'check'
   | 'uam'
+  | 'action'
   | 'again'
   | 'budget'
   | 'ship'
@@ -59,13 +60,17 @@ export type EntrySource =
   | { kind: 'thought'; item: Item; streaming: boolean }
   | { kind: 'call'; item: Item; live: boolean; approvals?: Interaction[] }
   | { kind: 'asked'; asked: AskedQuestion }
-  /** Words that somebody wrote or that the agent got. `code`: the title of the block that shows them as they are. */
-  | { kind: 'words'; text: string; code?: string; thread?: string; agent?: string; url?: string }
+  /**
+   * Words that somebody wrote or that the agent got. `code`: the title of the block that shows them as they are.
+   * `plain`: they are no Markdown.
+   */
+  | { kind: 'words'; text: string; code?: string; plain?: boolean; thread?: string; agent?: string; url?: string }
   | { kind: 'thread'; thread: ChildThread }
   | { kind: 'agent'; agent: Subagent }
   /** The end of a block of turns. `said`: the turn with the last reply that stands above the line. */
   | { kind: 'turn'; block: Block; views: TurnView[]; said: TurnView; ending?: TurnEnding }
-  | { kind: 'part'; view: TurnView };
+  /** One turn in the steps of its block. `head`: what the step that began it was made of. */
+  | { kind: 'part'; view: TurnView; head?: EntrySource };
 
 export type Icons = Readonly<Record<EntryIcon, NonNullable<StepEntry['icon']>>>;
 export type Agents = ReadonlyMap<string, Subagent>;
@@ -77,6 +82,7 @@ export type Agents = ReadonlyMap<string, Subagent>;
 export interface TimedStep extends StepEntry {
   /** A row that only tells of a pause has none. */ at?: number;
   /** Nothing while it runs, or when no end was recorded. */ to?: number;
+  /** It changed files. */ wrote?: boolean;
   steps?: readonly TimedStep[];
 }
 export type StepFacts = Omit<TimedStep, 'kind' | 'id' | 'since'> & { since?: string };
@@ -84,6 +90,8 @@ export type StepFacts = Omit<TimedStep, 'kind' | 'id' | 'since'> & { since?: str
 export interface Told extends Pick<Parts, 'started' | 'carded'> {
   icons: Icons;
   sessions: readonly NamedThread[];
+  /** The folder of the Thread: a file in it opens. */
+  workdir: string;
 }
 
 const PROMPT_ICONS: Record<UamPromptTurn['kind'], EntryIcon> = {
@@ -104,12 +112,15 @@ export function newsMaker({ icons, sessions, carded }: Told, sources: Map<string
   const stepOf = (id: string, step: StepFacts, of?: EntrySource): TimedStep => {
     const key = `step:${id}`;
     if (of) sources.set(key, of);
-    return { kind: 'step', id: key, clock: true, at: step.since ? Date.parse(step.since) : undefined, ...step };
+    const tone = step.tone ?? (step.state === 'failed' ? 'danger' : undefined);
+    return { kind: 'step', id: key, at: step.since ? Date.parse(step.since) : undefined, ...step, tone };
   };
   /** A step that opens words, when there are some. */
   const tells = (id: string, step: StepFacts, of: Omit<Extract<EntrySource, { kind: 'words' }>, 'kind'>): TimedStep =>
     stepOf(id, { ...step, opens: !!of.text || undefined }, { kind: 'words', ...of });
 
+  /** The id of a thread that can be opened: a deleted one cannot. */
+  const listed = (id?: string) => (sessions.some((s) => s.id === id) ? id : undefined);
   /** Something that came from another agent. */
   const arrived = (
     id: string,
@@ -133,7 +144,7 @@ export function newsMaker({ icons, sessions, carded }: Told, sources: Map<string
       id,
       'message',
       { ...arrival, name: threadName(sessions, arrival.id, arrival.name) },
-      { since, thread: arrival.id || undefined },
+      { since, thread: listed(arrival.id) },
     );
 
   /** The result of a check that UAM ran: its command, how it ended, and its output. */
@@ -170,7 +181,7 @@ export function newsMaker({ icons, sessions, carded }: Told, sources: Map<string
     return tells(
       id,
       { icon, action: words, since },
-      { text: '', thread: typeof about === 'object' && 'thread' in about ? about.thread : undefined },
+      { text: '', thread: listed(typeof about === 'object' && 'thread' in about ? about.thread : undefined) },
     );
   };
 
@@ -215,7 +226,7 @@ export function newsMaker({ icons, sessions, carded }: Told, sources: Map<string
       return [
         arrived(id, peer.reply ? 'reply' : 'message', peerArrival(peer, item, sessions), {
           since,
-          thread: peer.from,
+          thread: listed(peer.from),
         }),
       ];
     if (item.subagent_end) {

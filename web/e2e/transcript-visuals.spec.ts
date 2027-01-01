@@ -370,26 +370,23 @@ test('a reload restores a finished rich conversation: table, diagram, code, char
   await expect(threadState(page, 'Finished')).toBeVisible();
   await expect(conv.getByText(readings)).toHaveCount(0);
   await expect(turnDetails(page)).toBeVisible();
-  await expect(turnDetails(page)).toHaveAccessibleName(/^\S+ ?\. (?:Show|Hide) this turn's details$/);
+  await expect(turnDetails(page)).toHaveAccessibleName(/^<?\d+s$/);
 
   await page.reload();
   await expect(conv.getByRole('row', { name: /alpha\s*1/ })).toBeVisible();
   await expect(conv.getByRole('row', { name: /beta\s*2/ })).toBeVisible();
   await expect(flow.getByRole('group', { name: 'B', exact: true })).toBeVisible({ timeout: 30_000 });
   await expect(conv.locator('pre', { hasText: 'func main() {}' })).toBeAttached();
-  await expect(conv.getByRole('button', { name: 'Copy code' })).toHaveCount(1);
+  await expect(conv.locator('.nd-code-block').getByRole('button', { name: 'Copy', exact: true })).toHaveCount(1);
   await expect(conv.getByRole('button', { name: 'Copy the text of the diagram' })).toHaveCount(1);
   await expect(conv.getByRole('figure', { name: 'Chart: Commits per day' })).toBeVisible();
   await expect(conv.getByText(readings)).toHaveCount(0);
   await expect(turnDetails(page)).toBeVisible();
-  await expect(turnDetails(page)).toHaveAccessibleName(/^\S+ ?\. (?:Show|Hide) this turn's details$/);
+  await expect(turnDetails(page)).toHaveAccessibleName(/^<?\d+s$/);
   for (const prompt of ['rich turn one', 'rich turn two'])
     await expect(conv.getByText(prompt, { exact: true })).toHaveCount(1);
   await expectPinned(page);
-  await conv
-    .getByRole('button', { name: /this turn's details$/ })
-    .last()
-    .click();
+  await conv.locator('.nd-talk-open').last().click();
   await expect(conv.getByText(readings)).toBeVisible();
 });
 

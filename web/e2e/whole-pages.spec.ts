@@ -82,8 +82,8 @@ function writeReport(workdir: string) {
     fs.writeFileSync(path.join(site, name), text);
   }
   fs.writeFileSync(path.join(site, 'css/parts/note.css'), '#note { color: rgb(0, 0, 200) }\n');
-  const fonts = path.join(import.meta.dirname, '..', 'node_modules', 'katex', 'dist', 'fonts');
-  fs.copyFileSync(path.join(fonts, 'KaTeX_Main-Regular.woff2'), path.join(site, 'face.woff2'));
+  const fonts = path.join(import.meta.dirname, '../node_modules/@nodaic/ui/dist/fonts');
+  fs.copyFileSync(path.join(fonts, 'figtree-latin-wght-normal.woff2'), path.join(site, 'face.woff2'));
 }
 
 async function expectWhole(view: FrameLocator | Page) {

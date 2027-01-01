@@ -1,7 +1,8 @@
-import { render, within } from '@testing-library/react';
+import { within } from '@testing-library/react';
 import { expect, test, vi } from 'vitest';
 import { Markdown } from '../../src/components/common';
 import * as visual from '../../src/lib/table-visual';
+import { renderText } from './render';
 import { columnButton, ready, resize, stubResize } from './table';
 
 stubResize();
@@ -24,7 +25,7 @@ const cells = (table: HTMLElement) =>
     .map((row) => [...row.children].map((cell) => [cell.textContent, bar(cell)]));
 
 test('a numeric column draws one bar for each nonzero number; a year column and a zero do not', async () => {
-  const view = render(<Markdown text={source} />);
+  const view = renderText(<Markdown text={source} />);
   await ready();
   expect(cells(view.getByRole('table'))).toEqual([
     [
@@ -58,7 +59,7 @@ test("a detector that throws leaves today's plain table", async () => {
     throw new Error('bad detector');
   });
   try {
-    const view = render(<Markdown text={source} />);
+    const view = renderText(<Markdown text={source} />);
     await ready();
     const table = view.getByRole('table');
     expect(visual.barColumns).toHaveBeenCalled();
@@ -78,7 +79,7 @@ test("a detector that throws leaves today's plain table", async () => {
 
 test('a two-run comparison draws bars beside durations and matches pipeline status marks', async () => {
   const text = '| Run | Result | Total (seconds) |\n|---:|---|---:|\n|184|PASSED|113|\n|185|FAILED|101|';
-  const view = render(<Markdown text={text} />);
+  const view = renderText(<Markdown text={text} />);
   await ready();
   expect(cells(view.getByRole('table'))).toEqual([
     [
@@ -100,7 +101,7 @@ test('a two-run comparison draws bars beside durations and matches pipeline stat
 test('a short comparison keeps the scroll place and the focus through settlement', async () => {
   const text =
     '| Stage | Time | Share |\n|---|---|---|\n| Install | 8 s | 7% |\n| Build | 29 s | 26% |\n| Test | 64 s | 57% |\n| Publish | 12 s | 11% |';
-  const view = render(<Markdown text={text} streaming />);
+  const view = renderText(<Markdown text={text} streaming />);
   const box = () => view.getByRole('table').parentElement!;
   const streamed = box();
   vi.spyOn(streamed, 'scrollWidth', 'get').mockReturnValue(900);
@@ -121,7 +122,7 @@ test('a short comparison keeps the scroll place and the focus through settlement
 test('zero, missing and skipped stay distinct, and a linked status stays a link', async () => {
   const text =
     '| Time | Result |\n|---|---|\n| 0 s | [Passed](https://example.test) |\n| — | Skipped |\n| 40 ms | Passed |\n| 1 s | Failed |\n| 2 s | Passed |';
-  const view = render(<Markdown text={text} />);
+  const view = renderText(<Markdown text={text} />);
   await ready();
   expect(view.getByRole('link', { name: 'Passed' })).toBeTruthy();
   expect(view.getByText('Skipped')).toBeTruthy();

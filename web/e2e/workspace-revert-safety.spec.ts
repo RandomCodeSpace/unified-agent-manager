@@ -1,7 +1,7 @@
 // A revert only undoes what the Thread wrote, in the file it names (docs/guide/git-and-gitlab.md, "Changes").
 import fs from 'node:fs';
 import path from 'node:path';
-import { conversation, expect, test, threadState, closePanel, freshPointer, panelShows } from './harness';
+import { fileLink, conversation, expect, test, threadState, closePanel, freshPointer, panelShows } from './harness';
 import { changedFile, changesPanel, fileAction, git, openChanges, startYoloThread } from './workspace-helpers';
 
 test('an open file has only its own marks, its Revert takes back only that file and Undo brings it back, and Revert file keeps a file the Thread did not create', async ({
@@ -40,7 +40,7 @@ test('an open file has only its own marks, its Revert takes back only that file 
       () => true,
       () => false,
     );
-  await conv.getByRole('link', { name: 'Open index.ts', exact: true }).click();
+  await fileLink(conv, 'index.ts').click();
   const viewer = panelShows(page, 'Files', 'index.ts');
   await expect(viewer).toContainText('root two');
   expect(await diffRead).toBe(false);

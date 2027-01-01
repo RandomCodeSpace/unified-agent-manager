@@ -8,7 +8,7 @@ import { messageStart } from '../../lib/ownMessages';
 import type { BranchQuestion, Editing, OwnQuestion, RewindQuestion } from '../../lib/ownQuestion';
 import { useLeave } from '../../lib/visit';
 import { useStableHandlers } from '../composer/stable';
-import { CUT } from '../Details';
+import { CUT } from '../../lib/heldText';
 
 type Asked = Omit<RewindQuestion | BranchQuestion, 'cancel' | 'done'> | Omit<Editing, 'cancel' | 'done'>;
 

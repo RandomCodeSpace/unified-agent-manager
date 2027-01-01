@@ -9,6 +9,8 @@ import { composer, openMenu } from './render';
 afterEach(() => vi.restoreAllMocks());
 
 const time = new Date().toISOString();
+/** The line of the question that has its answer. */
+const settled = () => document.querySelector<HTMLElement>('[data-id^="asked:"]')!;
 
 const oneField: Interaction = {
   id: 'f18',
@@ -145,9 +147,9 @@ describe('an elicitation form', () => {
     await user.type(ask().getByRole('spinbutton', { name: /^Candidates/ }), '3');
     await user.click(answer());
     await waitFor(() => expect(sent).toEqual([{ answers: [['3']] }]));
-    const settled = within(await screen.findByRole('region', { name: 'Question' }));
-    await waitFor(() => expect(settled.queryByRole('button', { name: /You wrote ?3$/ })).toBeTruthy());
-    expect(settled.getByText('3')).toBeTruthy();
+    await waitFor(() => expect(settled()?.querySelector('.nd-talk-result')?.textContent).toBe('3'));
+    await user.click(openerOf(settled()));
+    expect(contentOf(settled())!.textContent).toContain('You wrote');
   });
 });
 

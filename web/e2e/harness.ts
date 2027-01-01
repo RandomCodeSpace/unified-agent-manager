@@ -797,10 +797,48 @@ export const freshTap = () => pause(750);
 export const pause = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 
 /** The end line of the open Thread's newest finished turn: it opens the turn's details. */
-export const turnDetails = (page: Page) =>
-  conversation(page)
-    .getByRole('button', { name: /this turn's details$/ })
-    .last();
+export const turnDetails = (page: Page) => conversation(page).locator('.nd-talk-turn > .nd-talk-open').last();
+
+/** The links of a file in a text, by the path that their tip names, with the lines when it has some: `src/app.go:12`. */
+export const fileLink = (scope: Page | Locator, file: string) =>
+  scope.locator(`.nd-file-link[title="${file.replace('\n', '\\a ')}"]`);
+
+/** The end line of the newest finished turn: how it ended, its time, and what happened in it. */
+export const turnLine = (page: Page) => conversation(page).locator('.nd-talk-turn').last();
+/** The head over the open steps of a turn: how many they are and how many of them failed. */
+export const countsOf = (page: Page) => conversation(page).locator('.nd-lane-text').last();
+
+/** The menu of each finished turn, in its end line. */
+export const turnMenus = (page: Page) =>
+  conversation(page).locator('.nd-talk-turn').getByRole('button', { name: 'Actions for this turn' });
+
+/** The steps in the open details of the turns, and in the list over the message field. */
+export const stepsIn = (page: Page) => page.getByRole('main').locator('.nd-talk-step, li.nd-work');
+/** The step whose line says what was done, and with what. */
+export const stepCalled = (page: Page, title: RegExp) =>
+  stepsIn(page).filter({ has: page.locator('.nd-talk-title, .nd-work-title', { hasText: title }) });
+/** The steps that say what came from another Thread or from a subagent, by the name that each starts with. */
+export const arrivals = (page: Page, name = '') =>
+  stepCalled(page, new RegExp(`^${name}.*\\b(asked|answered|finished|stopped|did not answer)\\b`));
+/** The questions of the open Thread that have their answer: one line each. */
+export const askedLines = (page: Page) => conversation(page).locator('.nd-talk-step[data-id^="asked:"]');
+/** What an open step holds. */
+export const contentOf = async (step: Locator) =>
+  step
+    .page()
+    .getByRole('main')
+    .locator(`.nd-talk-detail[data-id="${await step.getAttribute('data-id')}"]`);
+/** The button of a step, or of the end line of a turn, that opens it. */
+export const openerOf = (step: Locator) =>
+  step.locator('.nd-talk-open, .nd-work-line').or(step.locator('.nd-talk-title')).first();
+
+export const openStep = (step: Locator) => openerOf(step).click();
+/** Takes an action from the menu of a message, a step or a turn: it comes with the pointer. */
+export async function fromMenu(entry: Locator, action: string | RegExp) {
+  await entry.hover();
+  await conversation(entry.page()).getByRole('button', { name: 'More actions' }).click();
+  await entry.page().getByRole('menuitem', { name: action }).click();
+}
 
 /** The details and the changed files are separate buttons. */
 export const toggleDetails = (line: Locator) => line.click();

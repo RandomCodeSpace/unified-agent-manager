@@ -67,7 +67,7 @@ export function threadArrived(state: State, action: ActionOf<'thread'>): State {
   // As a snapshot's detail; the workspace and snapshotSeq stay, as every frame up to seq reached them on this stream.
   return {
     ...state,
-    detail: back || (session && initialWindow(session)),
+    detail: back || (session && initialWindow(session, state.detail ?? state.previous)),
     previous: null,
     previousCached: false,
     held: null,
@@ -84,7 +84,7 @@ export function threadArrived(state: State, action: ActionOf<'thread'>): State {
 }
 
 export function detailLoaded(state: State, action: ActionOf<'detail_loaded'>): State {
-  const detail = initialWindow(action.detail);
+  const detail = initialWindow(action.detail, state.detail ?? state.previous);
   if (detail.id !== state.selectedId || detail.seq === undefined || detail.seq <= state.detailSeq) return state;
   // A reply started before navigation cannot activate a cached revisit.
   if (state.previousCached && !state.detail) return state;

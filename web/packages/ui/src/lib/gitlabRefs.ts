@@ -35,7 +35,6 @@ const OUTPUT_LIMIT = 64 << 10;
 
 /** The service's reference for an item: `mr:2`, `epic:3:group/sub`. */
 export const refKey = (r: GitLabRef) => [r.kind, r.id, r.group ?? r.project].filter(Boolean).join(':');
-export const sameRef = (a?: GitLabRef | null, b?: GitLabRef | null) => !!a && !!b && refKey(a) === refKey(b);
 
 /** A service reference back to a ref; undefined for anything else. */
 export function parseRefKey(key: string): GitLabRef | undefined {
@@ -413,18 +412,6 @@ const PROJECT = '[\\w.-]+(?:\\/[\\w.-]+)+';
 const FULL_REF = `(${PROJECT})([!#])([1-9]\\d*)\\b`;
 const WHOLE_FULL_REF = new RegExp(`^${FULL_REF}$`);
 
-interface MdNode {
-  type: string;
-  value?: string;
-  url?: string;
-  children?: MdNode[];
-}
-
-/** Marked text inside a sentence. */
-const INLINE = new Set(['emphasis', 'strong', 'delete']);
-
-const WHOLE_REF = new RegExp(`^(?:${TEXT_REF.source})$`, 'i');
-
 function textRef(m: RegExpMatchArray): GitLabRef | null {
   const group = TEXT_KINDS.findIndex((_, i) => m[i + 1] !== undefined);
   if (group < 0) return null;
@@ -447,7 +434,7 @@ function fullRef(path: string, sigil: string, number: string, origin: GitLabOrig
  * "group/proj2" or "x/group/proj"), a full commit SHA, and a short one after "commit".
  * Groups: 1-5 items (TEXT_KINDS), 6-8 a full name (FULL_REF), 9 the project, 10 and 11 a commit.
  */
-function proseRefs(origin: GitLabOrigin) {
+export function proseRefs(origin: GitLabOrigin) {
   const path = escape(origin.path);
   return new RegExp(
     `${TEXT_REF.source}|(?<![\\w./@-])${FULL_REF}|(?<![\\w./@-])(${path})(?![\\w/!-]|\\.\\w)|\\b([0-9a-f]{40})\\b|\\bcommit ([0-9a-f]{7,12})\\b`,
@@ -535,111 +522,68 @@ function proseItems(text: string, origin: GitLabOrigin): GitLabRef[] {
   return out;
 }
 
+/** The words around each place where `text` stands in the Markdown `source`, up to the edges of its block. */
+function around(m: RegExpMatchArray, source: string, origin: GitLabOrigin): [before: string, after: string][] {
+  const own = m.input!;
+  const words = (part: string) =>
+    part.replace(MARKDOWN, (all, label?: string, href?: string) =>
+      /^[*`]/.test(all) ? '' : addressWords(href ?? all, label ?? ' ', origin),
+    );
+  const out: [string, string][] = [];
+  for (let at = source.indexOf(own); at >= 0; at = source.indexOf(own, at + 1)) {
+    const start = at + m.index!;
+    const end = start + m[0].length;
+    out.push([
+      words(
+        source
+          .slice(Math.max(0, start - CONTEXT), start)
+          .split(BLOCK_END)
+          .at(-1)!,
+      ),
+      words(source.slice(end, end + CONTEXT).split(BLOCK_END)[0]),
+    ]);
+  }
+  return out.length ? out : [[own.slice(0, m.index), own.slice(m.index! + m[0].length)]];
+}
+
+/** What a name in a text leads to, and the item that it names, if it is one. */
+export interface GitLabPlace {
+  href: string;
+  ref?: GitLabRef;
+}
+
 /**
- * A remark plugin: merge requests and pipelines a reply names in its text link to the Thread's
- * GitLab project, as do the issues and jobs it names with their noun, the project's exact path and its commits, unless the text says that they
- * are another project's (`ofAnother`). An item's full name leads to its own project. Text inside links stays as written, and so
- * does code, but for one that is an item's address or its full name. A name right before a link to the
- * same item that reads as its address or its name ("MR !36: <address>") is left out, so the item
- * shows once. A bare address is named in the reply's own words where it has them ("the job <address>" is
- * "the job #5", never "job Job #5"), else by its kind, capitalised only where a sentence starts.
+ * What a name that `proseRefs` finds leads to: a merge request or a pipeline of the Thread's GitLab project, an issue or a
+ * job with its noun, the project's exact path and its commits. Nothing, when the text around it says that it is another
+ * project's (`ofAnother`). An item's full name leads to its own project. `source`: the Markdown that the name stands in.
  */
-export function remarkGitLabRefs(origin: GitLabOrigin) {
-  const prose = proseRefs(origin);
-  const repeats = (link: MdNode | undefined, ref: GitLabRef) => {
-    if (link?.type !== 'link' || !sameRef(parseGitLabUrl(link.url ?? '', origin), ref)) return false;
-    const label = (link.children ?? [])
-      .map((c) => c.value ?? '')
-      .join('')
-      .trim();
-    const named = WHOLE_REF.exec(label);
-    return /^https?:\/\//i.test(label) || (!!named && sameRef(textRef(named), ref));
-  };
-  /** The item a link names by its address alone. */
-  const bareRef = (link: MdNode | undefined) =>
-    link?.type === 'link' && /^https?:\/\//i.test(link.children?.map((c) => c.value ?? '').join('') ?? '')
-      ? parseGitLabUrl(link.url ?? '', origin)
-      : null;
-  const rename = (link: MdNode, words: string) => {
-    link.children = [{ type: 'text', value: words }];
-  };
-  /** The words of inline content, for `ofAnother`. */
-  const wordsOf = (node: MdNode): string => {
-    if (node.type === 'break') return '\n';
-    const words = node.value ?? (node.children ?? []).map(wordsOf).join('');
-    const href = node.type === 'link' ? node.url : node.type === 'inlineCode' ? words : undefined;
-    return href ? addressWords(href, words, origin) : words;
-  };
-  /** `lead` and `tail` are the words around bold or slanted text. */
-  const visit = (node: MdNode, lead = '', tail = '') => {
-    if (!node.children || node.type === 'link' || node.type === 'linkReference') return;
-    const children = node.children;
-    let read: string[] | undefined;
-    const around = (i: number): [string, string] => {
-      read ??= children.map(wordsOf);
-      let [before, after] = ['', ''];
-      for (let at = i - 1; at >= 0 && before.length < CONTEXT; at--) before = read[at] + before;
-      for (let at = i + 1; at < read.length && after.length < CONTEXT; at++) after += read[at];
-      return [lead + before, after + tail];
-    };
-    node.children = children.flatMap((child, i): MdNode[] => {
-      if (child.type === 'inlineCode' && child.value) {
-        const named = WHOLE_FULL_REF.exec(child.value);
-        const ref = named ? fullRef(named[1], named[2], named[3], origin) : parseGitLabUrl(child.value, origin);
-        return ref ? [{ type: 'link', url: named ? gitLabUrl(ref, origin) : child.value, children: [child] }] : [child];
-      }
-      if (child.type !== 'text' || !child.value) {
-        const bare = bareRef(child);
-        const prev = children[i - 1];
-        const starts = !prev || prev.type === 'break' || (prev.type === 'text' && /[.!?\n]\s*$/.test(prev.value ?? ''));
-        if (bare) rename(child, gitLabWords(bare, !starts));
-        if (INLINE.has(child.type)) visit(child, ...around(i));
-        else visit(child);
-        return [child];
-      }
-      const next = bareRef(children[i + 1]);
-      const noun = next ? NOUN.exec(child.value) : null;
-      if (next && noun && NOUN_KIND[noun[1].toLowerCase()] === next.kind) {
-        rename(children[i + 1], `${noun[1]} ${refText(next)}`);
-        child.value = child.value.slice(0, noun.index);
-      }
-      const value = child.value;
-      const out: MdNode[] = [];
-      let at = 0;
-      for (const m of value.matchAll(prose)) {
-        const end = m.index + m[0].length;
-        const sha = m[10] ?? m[11];
-        if (!m[6] && !m[9]) {
-          const [before, after] = around(i);
-          if (ofAnother(before + value.slice(0, m.index), value.slice(end) + after, textRef(m), origin)) continue;
-        }
-        const place = m[9] ? gitLabProjectUrl(origin) : sha ? gitLabCommitUrl(origin, sha.toLowerCase()) : undefined;
-        if (place) {
-          out.push(
-            { type: 'text', value: value.slice(at, m.index) },
-            { type: 'link', url: place, children: [{ type: 'text', value: m[0] }] },
-          );
-          at = end;
-          continue;
-        }
-        const ref = m[6] ? fullRef(m[6], m[7], m[8], origin) : textRef(m);
-        if (!ref) continue;
-        if (/^[\s:\u2013\u2014-]*$/.test(value.slice(end)) && repeats(children[i + 1], ref)) {
-          if (next) rename(children[i + 1], m[0]);
-          out.push({ type: 'text', value: value.slice(at, m.index) });
-          at = value.length;
-          break;
-        }
-        out.push(
-          { type: 'text', value: value.slice(at, m.index) },
-          { type: 'link', url: gitLabUrl(ref, origin), children: [{ type: 'text', value: m[0] }] },
-        );
-        at = end;
-      }
-      if (!out.length) return value ? [child] : [];
-      out.push({ type: 'text', value: value.slice(at) });
-      return out.filter((n) => n.type !== 'text' || n.value);
-    });
-  };
-  return () => (tree: MdNode) => visit(tree);
+export function namedPlace(m: RegExpMatchArray, source: string, origin: GitLabOrigin): GitLabPlace | null {
+  if (m[9]) return { href: gitLabProjectUrl(origin) };
+  const sha = m[10] ?? m[11];
+  if (sha) return { href: gitLabCommitUrl(origin, sha.toLowerCase()) };
+  const ref = m[6] ? fullRef(m[6], m[7], m[8], origin) : textRef(m);
+  if (!ref || (!m[6] && around(m, source, origin).some(([before, after]) => ofAnother(before, after, ref, origin))))
+    return null;
+  return { href: gitLabUrl(ref, origin), ref };
+}
+
+/** The item that a piece of code is the address or the full name of. */
+export function codePlace(code: string, origin: GitLabOrigin): GitLabPlace | null {
+  const named = WHOLE_FULL_REF.exec(code);
+  const ref = named ? fullRef(named[1], named[2], named[3], origin) : parseGitLabUrl(code, origin);
+  return ref && { href: named ? gitLabUrl(ref, origin) : code, ref };
+}
+
+/**
+ * How a bare address of an item reads in the text: in the reply's own words where it has them ("the job <address>" is
+ * "the job #5"), else by its kind, capitalised only where a sentence starts.
+ */
+export function addressLabel(href: string, ref: GitLabRef, source: string): string {
+  const before = source
+    .slice(0, Math.max(source.indexOf(href), 0))
+    .slice(-CONTEXT)
+    .replace(/[<(`]$/, '');
+  const noun = NOUN.exec(before);
+  if (noun && NOUN_KIND[noun[1].toLowerCase()] === ref.kind) return refText(ref);
+  return gitLabWords(ref, !/(?:^|[\n|])\s*(?:(?:[-*+>]|\d+[.)])\s+)?$|[.!?]\s+$/.test(before));
 }

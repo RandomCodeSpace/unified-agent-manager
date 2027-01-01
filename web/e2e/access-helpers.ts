@@ -37,6 +37,7 @@ export const reactions = (root: Locator): Promise<Reaction[]> =>
       // The buttons of a message wait for a long press. Until then nothing of them shows, and only the Tab key reaches them.
       const bar = c.closest('.nd-late');
       if (bar && getComputedStyle(bar).visibility === 'hidden') continue;
+      if (c.matches('.nd-talk-user > .nd-talk-more')) continue;
       c.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
       const r = c.getBoundingClientRect();
       if (!r.width || !r.height) continue;

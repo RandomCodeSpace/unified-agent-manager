@@ -73,9 +73,11 @@ describe('app shell', () => {
     await user.click(taskRow('t3')!);
     await waitFor(() => expect(header().textContent).toBe('Doctor: add terminal line'));
     expect(window.location.hash).toBe('#task=t3');
-    // A log, but not a live region: streamed text would be read again on every delta; the status line announces.
-    expect(screen.getByRole('log').getAttribute('aria-live')).toBe('off');
-    const log = within(screen.getByRole('log'));
+    // Not a live region: streamed text would be read again on every delta; the status line announces.
+    expect(
+      screen.getByRole('region', { name: 'Conversation' }).closest('[aria-live], [role="log"], [role="status"]'),
+    ).toBeNull();
+    const log = within(screen.getByRole('region', { name: 'Conversation' }));
     expect(await log.findByText(/Does it handle/)).toBeTruthy();
     // The composer takes focus on a fine pointer.
     await waitFor(() => expect(document.activeElement?.id).toBe('composer-text'));
@@ -275,7 +277,7 @@ describe('app shell', () => {
   test('Settings covers the Thread, which stays mounted and comes back as it was; its Alt+P stands back meanwhile', async () => {
     const { user } = await openTask('t3');
     const section = screen.getByRole('region', { name: 'Conversation' });
-    const fold = within(section).getAllByRole('button', { expanded: false, name: /this turn's details$/ })[0];
+    const fold = section.querySelector<HTMLElement>('.nd-talk-open[aria-expanded="false"]')!;
     await user.click(fold);
     await waitFor(() => expect(fold.getAttribute('aria-expanded')).toBe('true'));
     const side = await sidebar();

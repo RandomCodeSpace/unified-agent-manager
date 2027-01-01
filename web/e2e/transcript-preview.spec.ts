@@ -3,6 +3,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Locator } from '@playwright/test';
 import {
+  fileLink,
+  stepCalled,
+  fromMenu,
   conversation,
   expect,
   send,
@@ -57,11 +60,7 @@ test('a Markdown preview renders and toggles to source, reloads in place when a 
 
   // A file tool's row opens what it wrote.
   await toggleDetails(turnDetails(page));
-  // The step's own actions come with the pointer over its line, or with the focus.
-  const actions = conv.getByRole('button', { name: /^Actions for create / });
-  await actions.locator('xpath=ancestor::li[1]').hover();
-  await actions.click();
-  await page.getByRole('menuitem', { name: 'Open notes.md' }).click();
+  await fromMenu(stepCalled(page, /^Created/), 'Open notes.md');
   const preview = panelShows(page, 'Files', 'notes.md');
   await expect(preview.getByRole('heading', { level: 1, name: 'Notes title' })).toBeVisible();
   await expect(preview.getByRole('listitem')).toHaveText(['first point', 'second point']);
@@ -150,7 +149,7 @@ test('a page built from several files runs in the preview, reloads when its styl
   const conv = conversation(page);
   await expect(threadState(page, 'Finished')).toBeVisible();
 
-  await conv.getByRole('link', { name: 'Open site/index.html' }).click();
+  await fileLink(conv, 'site/index.html').click();
   const preview = panelShows(page, 'Files', 'index.html');
   const frame = preview.locator('iframe').contentFrame();
   await expect(frame.getByText('ran by app.js')).toBeVisible();
@@ -208,13 +207,13 @@ test("a folder reference shows the folder in the tab Files; a file in it opens, 
   const conv = conversation(page);
   await expect(threadState(page, 'Finished')).toBeVisible();
 
-  const chip = conv.getByRole('button', { name: 'Open folder src', exact: true });
+  const chip = fileLink(conv, 'src');
   await expect(chip).toHaveText('src/');
-  await expect(conv.getByRole('button', { name: 'Open folder src/lib' })).toHaveText('the library');
+  await expect(fileLink(conv, 'src/lib')).toHaveText('the library');
   // A link out of the folder, a path through a link and a host folder stay text.
   for (const text of ['linked/', '/etc/']) await expect(conv.locator('code', { hasText: text })).toBeVisible();
   await expect(conv.getByText('elsewhere')).toBeVisible();
-  await expect(conv.getByRole('button', { name: /^Open folder (linked|\/etc|\.\.)/ })).toHaveCount(0);
+  await expect(conv.locator('.nd-file-link')).toHaveCount(2);
   await expect(conv.getByRole('link', { name: 'elsewhere' })).toHaveCount(0);
 
   await chip.click();

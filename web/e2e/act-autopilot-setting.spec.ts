@@ -498,10 +498,7 @@ test('a routine has Autopilot only by choice, shown with its risk, kept through 
     await expect(log.getByText('Both passes done.')).toBeVisible();
     const progress = log.getByText('First pass done.');
     await expect(progress).toBeHidden();
-    await log
-      .getByRole('button', { name: /this turn's details$/ })
-      .last()
-      .click();
+    await log.locator('.nd-talk-open').last().click();
     await expect(progress).toBeVisible();
     expect(model.served().filter((s) => s.fixture === 'continue step 0')).toHaveLength(1);
     expect(page.url()).toContain(run.task_id!);

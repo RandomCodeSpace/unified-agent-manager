@@ -1,15 +1,14 @@
 import { EarlierSteps, StepList, StepPause, TurnLine } from '@nodaic/chat';
 import { Card, Tag, Text } from '@nodaic/ui';
 import { ArrowUpRight, LoaderCircle, MessageCircleQuestion } from 'lucide-react';
-import { Fragment, memo, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Fragment, memo, useContext, useState } from 'react';
 import type { ChildEvent, ChildThread, SessionSummary } from '../../api';
 import { plural } from '../../lib/plural';
 import { shownState, taskNeed } from '../../lib/tasks';
 import { useDisclosure } from '../Details';
 import { TaskList, useTaskActions } from '../taskActions';
 import { Button } from '../ui/button';
-import { childEnd, turnEnd, filesChanged, ChildEventRow, reportFacts } from './childEvents';
-import { CLOCKS } from './row';
+import { CLOCKS, childEnd, turnEnd, filesChanged, ChildEventRow, reportFacts } from './childEvents';
 
 /** The time between two events, to the minute. */
 const idleText = (ms: number) => {
@@ -75,68 +74,25 @@ export function childRow(thread: ChildThread, sessions: readonly SessionSummary[
 }
 export type ChildRow = ReturnType<typeof childRow>;
 
-const CONVERSATION = '[aria-label="Conversation"]';
-/** Desktop Chromium and Firefox keep the reader's place when content above it changes height; WebKit does not. */
-const anchorsScroll = () => !!globalThis.CSS?.supports?.('overflow-anchor', 'auto');
-/** Whether el is wholly above the conversation's view. */
-function aboveView(el: HTMLElement | null): boolean {
-  const scroller = el?.closest(CONVERSATION);
-  return !!el && !!scroller && el.getBoundingClientRect().bottom < scroller.getBoundingClientRect().top;
-}
-
 /**
  * A Thread this one started (DESIGN.md started thread card), after the turn that started it and
  * updated in place: a press opens it. It has its name and its state, the question it waits on with Answer, and
  * what uam recorded of it: answers, the last turn's end, files and its events on the turn
  * timeline's rail. The events are open while it waits for the owner and folded otherwise.
  */
-export const ChildCard = memo(function ChildCard({ thread: newest }: { thread: ChildThread }) {
+export const ChildCard = memo(function ChildCard({ thread }: { thread: ChildThread }) {
   const actions = useTaskActions();
-  const live = useContext(TaskList).sessions.find((s) => s.id === newest.id);
-  const newName = live?.name || live?.title || newest.name || 'New thread';
-  const frame = useRef<HTMLElement>(null);
+  const live = useContext(TaskList).sessions.find((s) => s.id === thread.id);
+  const name = live?.name || live?.title || thread.name || 'New thread';
   // A hand-off report follows an end and is no turn's event: the state reads the others.
-  const next = childNow(newest.events.filter(notReport), live);
-  const sig = `${next.waiting} ${next.working} ${next.end} ${next.question}`;
-  // What the card draws: the newest, except where the browser does not anchor the scroll (iOS WebKit) and the card is
-  // above the view. There a change of its height would move what the owner reads, so it waits until the card is in view.
-  // The fold follows the wait until the owner chooses, and again from the next change.
-  const [view, setView] = useState({ thread: newest, name: newName, sig, now: next, open: next.waiting });
-  const latest = useRef({ thread: newest, name: newName, sig, now: next });
-  const apply = useCallback(
-    () =>
-      setView((v) => {
-        const n = latest.current;
-        if (v.thread === n.thread && v.name === n.name && v.sig === n.sig) return v;
-        // An end folds the events again, as a change of the wait sets them.
-        return { ...n, open: v.now.waiting === n.now.waiting && (!n.now.end || !!v.now.end) ? v.open : n.now.waiting };
-      }),
-    [],
-  );
-  useLayoutEffect(() => {
-    latest.current = { thread: newest, name: newName, sig, now: next };
-    if (anchorsScroll() || !aboveView(frame.current)) apply();
-  });
-  useEffect(() => {
-    const el = frame.current;
-    if (!el || anchorsScroll() || typeof IntersectionObserver === 'undefined') return;
-    const seen = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((e) => e.isIntersecting)) apply();
-      },
-      { root: el.closest(CONVERSATION) },
-    );
-    seen.observe(el);
-    return () => seen.disconnect();
-  }, [apply]);
-  const {
-    thread,
-    name,
-    now: { waiting, lastEnd, question },
-  } = view;
+  const { waiting, end, lastEnd, question } = childNow(thread.events.filter(notReport), live);
+  // The fold follows the wait until the owner chooses, and again from the next change; an end folds the events again.
+  const [fold, setFold] = useState({ waiting, end: !!end, open: waiting });
+  if (fold.waiting !== waiting || fold.end !== !!end)
+    setFold({ waiting, end: !!end, open: fold.waiting !== waiting || !fold.end ? waiting : fold.open });
   const { events } = thread;
   const turns = events.filter(notReport);
-  const ended = view.now.end ? childEnd(view.now.end) : undefined;
+  const ended = end ? childEnd(end) : undefined;
   // The report of the last end, while the Thread rests: none is made of a turn still running.
   const kinds = events.map((e) => e.kind);
   const reportAt = kinds.lastIndexOf('report');
@@ -175,7 +131,7 @@ export const ChildCard = memo(function ChildCard({ thread: newest }: { thread: C
     ...(report ? reportFacts(report) : []),
   ].filter(Boolean);
   return (
-    <section ref={frame} aria-label={`Started thread ${name}`} className="w-fit max-w-full min-w-0">
+    <section aria-label={`Started thread ${name}`} className="w-fit max-w-full min-w-0">
       <Card
         title={name}
         onClick={() => actions.select(thread.id)}
@@ -224,11 +180,11 @@ export const ChildCard = memo(function ChildCard({ thread: newest }: { thread: C
           <TurnLine
             time={plural(total, 'event')}
             detailPlace="elsewhere"
-            open={view.open}
-            onOpenChange={(open) => setView((v) => ({ ...v, open }))}
+            open={fold.open}
+            onOpenChange={(open) => setFold({ ...fold, open })}
           />
         </div>
-        {view.open && (
+        {fold.open && (
           <StepList joined label={`Events of ${name}`} clocks={CLOCKS}>
             {rows()}
           </StepList>

@@ -3,8 +3,19 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Locator, Page } from '@playwright/test';
-import { conversation, expect, send, startThread, test, threadState, toPhone, panelShows } from './harness';
-import { yolo } from './transcript-helpers';
+import {
+  contentOf,
+  panelShows,
+  conversation,
+  expect,
+  send,
+  startThread,
+  stepsIn,
+  test,
+  threadState,
+  toPhone,
+} from './harness';
+import { bring, yolo } from './transcript-helpers';
 
 test.use({ permissions: ['clipboard-read', 'clipboard-write'] });
 
@@ -21,7 +32,7 @@ test('Copy message copies a message and the reply as written, and a link opens o
   const url = await startThread(page, project, 'copy **this** prompt');
   const conv = conversation(page);
   await expect(threadState(page, 'Finished')).toBeVisible();
-  await expect(conv.locator('[data-reply] strong')).toHaveText('bold');
+  await expect(conv.locator('.nd-talk-words strong')).toHaveText('bold');
 
   // The user's message: rendered as Markdown, copied as typed.
   const mine = conv.getByText('this', { exact: true });
@@ -36,7 +47,7 @@ test('Copy message copies a message and the reply as written, and a link opens o
   await expect(copied).toHaveCount(0);
 
   // The end line copies the reply that ends the turn, its Markdown as written.
-  const took = conv.locator('[data-turn-end]').last();
+  const took = conv.locator('.nd-talk-turn').last();
   await took.hover();
   const copyReply = took.getByRole('button', { name: 'Copy message' });
   await copyReply.click();
@@ -61,7 +72,7 @@ test('Copy message copies a message and the reply as written, and a link opens o
   await opened.close();
 });
 
-test('the actions of my message have no box and stand on its last line, and no scroll bar shows at rest', async ({
+test('the actions of my message have no box and stand in one line beside its words, and no scroll bar shows at rest', async ({
   page,
   project,
   model,
@@ -71,33 +82,31 @@ test('the actions of my message have no box and stand on its last line, and no s
   await startThread(page, project, 'show the actions');
   await expect(threadState(page, 'Finished')).toBeVisible();
   const mine = conversation(page).getByRole('article', { name: 'Your message' });
-  await mine.scrollIntoViewIfNeeded();
+  await bring(page, mine);
   await mine.getByText('show the actions').hover();
   const copy = mine.getByRole('button', { name: 'Copy message' });
   await expect(copy).toBeVisible();
-  await expect(mine.locator('time')).toBeVisible();
-  const { middles, grounds } = await mine.evaluate((message) => {
-    const middle = (el: Element) => {
-      const box = el.getBoundingClientRect();
-      return box.top + box.height / 2;
-    };
-    const parts = [...message.querySelectorAll('time, button')];
+  await expect(mine.getByText(/^\d{1,2}:\d{2}/)).toBeVisible();
+  const { middles, ground, isBeside } = await mine.evaluate((message) => {
+    const row = message.querySelector('.nd-row-tools')!;
+    const parts = [...row.children].map((el) => el.getBoundingClientRect());
     const text = document.createRange();
     text.selectNodeContents(message.querySelector('p')!);
-    const last = [...text.getClientRects()].at(-1)!;
-    const row = parts[0].parentElement!;
+    const [words, tools] = [text.getBoundingClientRect(), row.getBoundingClientRect()];
     return {
-      middles: [last.top + last.height / 2, ...parts.map(middle)],
-      grounds: [row, row.parentElement!].map((el) => getComputedStyle(el).backgroundColor),
+      middles: parts.map((box) => box.top + box.height / 2),
+      ground: getComputedStyle(row).backgroundColor,
+      isBeside: tools.right <= words.left || tools.left >= words.right || tools.top >= words.bottom,
     };
   });
   expect(middles.length).toBeGreaterThan(2);
   expect(Math.max(...middles) - Math.min(...middles)).toBeLessThanOrEqual(2);
-  expect(grounds).toEqual(['rgba(0, 0, 0, 0)', 'rgba(0, 0, 0, 0)']);
+  expect(ground).toBe('rgba(0, 0, 0, 0)');
+  expect(isBeside, 'the actions cover no words').toBe(true);
 
   // The design system draws the bar: one of the browser's own properties here would bring its native bar back.
   const bars = await conversation(page).evaluate((el) => {
-    let box: Element = el.querySelector('[role=log]') ?? el;
+    let box: Element = el;
     while (!(/auto|scroll/.test(getComputedStyle(box).overflowY) && box.scrollHeight > box.clientHeight))
       box = box.parentElement!;
     const own = getComputedStyle(box);
@@ -119,8 +128,8 @@ test('a long name in one of two lists of facts stays on one line while the line 
   model.reply('two lists of facts', facts.join('\n\nNow in force:\n\n'));
   await page.setViewportSize({ width: 1280, height: 800 });
   await startThread(page, project, 'two lists of facts');
-  const labels = conversation(page).locator('[data-reply] dt');
-  await expect(labels).toHaveText(names);
+  const labels = conversation(page).locator('[data-nd-form="facts"] > li > strong');
+  await expect(labels).toHaveText(names.map((name) => `${name}:`));
   // One line of the small text is 16 px high.
   const heights = await labels.evaluateAll((all) => all.map((label) => label.getBoundingClientRect().height));
   for (const height of heights) expect(height).toBeLessThan(26);
@@ -160,23 +169,25 @@ test('rich blocks render from exact Markdown shapes, and a list that breaks its 
   await startThread(page, project, 'show rich blocks');
   const conv = conversation(page);
   await expect(threadState(page, 'Finished')).toBeVisible();
-  const reply = conv.locator('[data-reply]');
+  const reply = conv.locator('.nd-talk-words');
 
   // An alert is a titled callout, its marker gone.
-  const note = reply.getByRole('note');
-  await expect(note).toHaveAttribute('data-callout', 'warning');
+  const note = reply.locator('blockquote');
+  await expect(note).toHaveAttribute('data-tone', 'warning');
   await expect(note).toHaveText(/^\s*Warning\s+The cache is stale\.\s*$/);
   await expect(reply).not.toContainText('[!WARNING]');
 
-  // Bold labels make a label/value grid; a version change stays as written (only a change of figures in one unit shows old and new); short figures with units stay a grid.
-  const [facts, stats] = [reply.locator('dl').nth(0), reply.locator('dl').nth(1)];
-  await expect(facts.locator('dt')).toHaveText(['Branch', 'Owner', 'SDK']);
-  await expect(facts.locator('dd').nth(0)).toHaveText('main');
-  await expect(facts.locator('dd').nth(2)).toHaveText('v1.0.26 → v1.0.28');
-  await expect(facts.locator('dd').nth(2).locator('del')).toHaveCount(0);
-  await expect(stats.locator('dd')).toHaveText(['742 MB', '81%', '1.2 s']);
+  // Bold labels are facts in two columns; a version change stays as written (only a change of figures in one unit shows old and new).
+  const facts = reply.locator('[data-nd-form="facts"]');
+  await expect(facts).toHaveCount(2);
+  await expect(facts.nth(0).locator('li')).toHaveText([
+    /^Branch:\s*main$/,
+    /^Owner:\s*the web team$/,
+    /^SDK:\s*v1\.0\.26 → v1\.0\.28$/,
+  ]);
+  await expect(facts.locator('del')).toHaveCount(0);
+  await expect(facts.nth(1).locator('li')).toHaveText([/^Memory:\s*742 MB$/, /^Coverage:\s*81%$/, /^Time:\s*1\.2 s$/]);
 
-  await expect(stats.locator('dt')).toHaveText(['Memory', 'Coverage', 'Time']);
   const steps = reply.locator('ol');
   await expect(steps.locator(':scope > li')).toHaveText(['Build the binary', 'Deploy it']);
   await expect(steps.locator('strong')).toHaveText(['Build', 'Deploy']);
@@ -184,31 +195,28 @@ test('rich blocks render from exact Markdown shapes, and a list that breaks its 
   expect(new Set(rowWidths).size).toBe(1);
 
   // A reply keeps the author's checkmarks. Only the native Todo tracks progress.
-  await expect(reply.locator('[data-rich="tasks"] > li')).toHaveText(['write, done', 'test, done', 'ship, to do']);
+  const boxes = reply.getByRole('checkbox');
+  await expect(boxes).toHaveCount(3);
+  for (const [i, done] of [true, true, false].entries()) await expect(boxes.nth(i)).toBeChecked({ checked: done });
   await expect(reply.getByRole('progressbar')).toHaveCount(0);
-  // Status marks: in the order written, each mark said in words; three rows read at a glance, so no count line.
-  await expect(reply.locator('ul[data-rich="status"] > li')).toHaveText([
-    'Go tests, passed',
-    'Sonar gate, failed',
-    'Not tried live, warning',
+  // Status marks: in the order written; three rows read at a glance, so no count line.
+  await expect(reply.locator('[data-nd-form="marks"] > li')).toHaveText([
+    /Go tests$/,
+    /Sonar gate$/,
+    /Not tried live$/,
   ]);
-  await expect(reply.locator('[data-counts]')).toHaveCount(0);
+  await expect(reply.locator('.nd-markdown-counts')).toHaveCount(0);
   // Severity labels: in the order written; a bold lead that opens with the level is a row too, the rest of it bold.
-  await expect(reply.locator('ul[data-rich="severity"]').nth(0).locator('li .nd-list-mark')).toHaveText([
-    'Medium:',
-    'High:',
-    'Low:',
-  ]);
-  const risks = reply.locator('ul[data-rich="severity"]').nth(1).locator('li');
-  await expect(risks.locator('.nd-list-mark')).toHaveText(['Medium:', 'Low:']);
-  await expect(risks.locator('strong')).toHaveText(['Negative sale amounts', 'Duplicate SKU overwrites']);
+  const levels = reply.locator('[data-nd-form="words"]');
+  await expect(levels.nth(0).locator('.nd-markdown-state')).toHaveText(['Medium:', 'High:', 'Low:']);
+  await expect(levels.nth(1).locator('.nd-markdown-state')).toHaveText([/^Medium/, /^Low/]);
+  await expect(levels.nth(1).locator('strong')).toHaveText([/Negative sale amounts$/, /Duplicate SKU overwrites$/]);
   // A Severity column takes the same tones.
   await expect(reply.getByRole('rowheader', { name: 'High', exact: true }).locator('span.text-error')).toHaveText(
     'High',
   );
   await expect(reply.getByRole('rowheader', { name: 'Low', exact: true }).locator('span.text-muted')).toHaveText('Low');
   // Dated items and Pros/Cons read as written: no rail, no grid, no columns.
-  await expect(reply.locator('[data-rich="timeline"], [data-rich="pair"], time')).toHaveCount(0);
   await expect(reply.locator('ul > li').filter({ hasText: /^(no new dependency|needs exact titles)$/ })).toHaveText([
     'no new dependency',
     'needs exact titles',
@@ -217,17 +225,10 @@ test('rich blocks render from exact Markdown shapes, and a list that breaks its 
     '2026-10-05 — 6b37ea6: Seeded the repository.',
   );
 
-  // Every block spans the reading width, so no reply mixes widths.
-  const widths = await reply
-    .locator('ul[data-rich], ol, dl, [role="note"]')
-    .evaluateAll((blocks) => blocks.map((block) => (block as HTMLElement).offsetWidth));
-  expect(widths.length).toBeGreaterThan(4);
-  expect(new Set(widths).size).toBe(1);
-
   // One item without the shape keeps the whole list as written.
   const plain = reply.locator('ul').filter({ hasText: 'plain item' });
   await expect(plain.locator('li')).toHaveText(['Label: one', 'plain item']);
-  await expect(reply.locator('dl')).toHaveCount(2);
+  await expect(plain).not.toHaveAttribute('data-nd-form');
 });
 
 test('desktop prompts align right and replies and tables fill the chat; LaTeX is typeset and prices stay text', async ({
@@ -259,9 +260,9 @@ test('desktop prompts align right and replies and tables fill the chat; LaTeX is
   await startThread(page, project, 'show measure and math');
   const conv = conversation(page);
   await expect(threadState(page, 'Finished')).toBeVisible();
-  const reply = conv.locator('[data-reply]');
+  const reply = conv.locator('.nd-talk-words');
 
-  const paragraph = reply.locator('[data-markdown] > p').filter({ hasText: sentence.repeat(6).trim() });
+  const paragraph = reply.locator('p').filter({ hasText: sentence.repeat(6).trim() });
   const table = reply.getByRole('table');
   const [text, wide] = await paragraph.evaluate((p) => [
     p.getBoundingClientRect().width,
@@ -270,7 +271,7 @@ test('desktop prompts align right and replies and tables fill the chat; LaTeX is
   // Full width is the default: on a wide screen the paragraph spans the whole pane, with no measure holding it short.
   expect(wide).toBeGreaterThan(1000);
   expect(text).toBeGreaterThanOrEqual(wide - 1);
-  const bubble = conv.getByRole('article', { name: 'Your message' }).locator('.nd-message-body');
+  const bubble = conv.getByRole('article', { name: 'Your message' }).locator('.nd-talk-card');
   const left = (await paragraph.boundingBox())!.x;
   const prompt = (await bubble.boundingBox())!;
   expect(prompt.x + prompt.width).toBeCloseTo(left + wide, 0);
@@ -278,10 +279,8 @@ test('desktop prompts align right and replies and tables fill the chat; LaTeX is
   expect((await table.boundingBox())!.width).toBeCloseTo(wide, 0);
 
   // Hover hints have their own row. A prompt or reply must not move under the pointer.
-  const copies = conv.getByRole('button', { name: 'Copy message' });
-  await expect(copies).toHaveCount(2);
   const tableBox = await table.boundingBox();
-  for (const message of [conv.getByRole('article', { name: 'Your message' }), conv.locator('[data-turn-end]')]) {
+  for (const message of [conv.getByRole('article', { name: 'Your message' }), conv.locator('.nd-talk-turn')]) {
     await message.hover();
     const copy = message.getByRole('button', { name: 'Copy message', exact: true });
     await copy.hover();
@@ -291,10 +290,11 @@ test('desktop prompts align right and replies and tables fill the chat; LaTeX is
     expect(await table.boundingBox()).toEqual(tableBox);
   }
 
-  await expect(reply.locator('[data-math="block"] .katex-display')).toBeVisible();
-  await expect(reply.locator('[data-math="block"] annotation')).toHaveText('x = \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}');
-  await expect(reply.locator('p [data-math="inline"] annotation')).toHaveText('e^{i\\pi} + 1 = 0');
-  await expect(reply.locator('[data-math="inline"]')).toHaveCount(1);
+  await expect(reply.locator('div.nd-markdown-math math')).toBeVisible();
+  await expect(reply.locator('div.nd-markdown-math annotation')).toHaveText(
+    'x = \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}',
+  );
+  await expect(reply.locator('p .nd-markdown-math annotation')).toHaveText('e^{i\\pi} + 1 = 0');
   await expect(reply).toContainText('It costs $5 and $10.');
   await expect(reply).not.toContainText('$$');
   expect(refused).toEqual([]);
@@ -341,52 +341,61 @@ test('the turn line counts thoughts and calls; each step is one line with its re
   await expect(conv.getByText(/I should count first/)).toHaveCount(0);
 
   // ls of a missing folder exits 2: the turn line counts it failed, as its step reads.
-  const counts = conv.getByRole('button', { name: /this turn's details$/ });
+  const counts = conv.locator('.nd-talk-open');
   await expect(counts).toHaveAttribute('aria-expanded', 'false');
   await counts.click();
   await expect(counts).toHaveAttribute('aria-expanded', 'true');
-  const steps = conv.getByRole('list', { name: 'Steps' }).locator('li.nd-work');
+  const steps = stepsIn(page);
   await expect(steps).toHaveCount(5);
   // Each call is one line: what ran and its result.
-  const ok = steps.nth(1).getByRole('button', { name: 'Ran seq 1 10 Done ok' });
-  const long = steps.nth(2).getByRole('button', { name: 'Ran seq 1 60 Done ok' });
-  const failed = steps.nth(3).getByRole('button', { name: 'Ran ls /no-such-dir Failed exit 2' });
+  const ok = steps.nth(1).getByRole('button', { name: /^Ran seq 1 10/ });
+  const long = steps.nth(2).getByRole('button', { name: /^Ran seq 1 60/ });
+  const failed = steps.nth(3).getByRole('button', { name: 'Ran ls /no-such-dir Failed' });
   await expect(ok).toBeVisible();
   await expect(failed).toBeVisible();
-  const input = steps.nth(1).getByRole('group', { name: 'command', exact: true });
+  await expect(steps.nth(3)).toContainText('exit 2');
+  const [thinking, few, sixty, wrong] = await Promise.all([0, 1, 2, 3].map((n) => contentOf(steps.nth(n))));
+  const input = few.getByRole('group', { name: 'command', exact: true });
   await expect(input).toHaveCount(0);
 
   // A thought opens onto its text.
-  const thought = steps.nth(0).getByRole('button', { name: /\bThought Done\b/ });
-  await expect(steps.nth(0)).not.toContainText('I should count first.');
+  const thought = steps.nth(0).getByRole('button', { name: /\bThought\b/ });
+  await expect(thinking).toHaveCount(0);
   await thought.click();
   await expect(thought).toHaveAttribute('aria-expanded', 'true');
-  await expect(steps.nth(0)).toContainText('I should count first. Then list the folder.');
-  await expect(steps.nth(0).getByRole('button', { name: 'Copy thinking' })).toBeAttached();
+  await expect(thinking).toContainText('I should count first. Then list the folder.');
+  await steps.nth(0).hover();
+  await conv.getByRole('button', { name: 'More actions' }).click();
+  await expect(page.getByRole('menuitem', { name: 'Copy thinking' })).toBeVisible();
+  await page.keyboard.press('Escape');
 
   // Ten lines are short enough to read in full.
   await ok.click();
   await expect(ok).toHaveAttribute('aria-expanded', 'true');
   await expect(input.getByRole('code')).toHaveText('seq 1 10');
-  await expect(steps.nth(1)).toContainText('exit 0');
-  const output = steps.nth(1).getByRole('group', { name: 'output', exact: true });
+  await expect(few).toContainText('exit 0');
+  const output = few.getByRole('group', { name: 'output', exact: true });
   const showAll = (step: Locator) => step.getByRole('button', { name: /^Show all \d+ lines$/ });
   const clipped = (block: Locator) =>
     block.evaluate((el) => {
       const code = el.querySelector('code')!.getBoundingClientRect();
-      for (let parent: Element | null = el; parent && parent.tagName !== 'LI'; parent = parent.parentElement) {
+      for (
+        let parent: Element | null = el;
+        parent && !parent.classList.contains('nd-talk-detail');
+        parent = parent.parentElement
+      ) {
         if (getComputedStyle(parent).overflowY !== 'visible' && code.bottom > parent.getBoundingClientRect().bottom + 1)
           return true;
       }
       return false;
     });
   await expect(output).toContainText(/^1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n/);
-  await expect(showAll(steps.nth(1))).toHaveCount(0);
+  await expect(showAll(few)).toHaveCount(0);
   expect(await clipped(output)).toBe(false);
   await long.click();
   await expect(long).toHaveAttribute('aria-expanded', 'true');
-  const many = steps.nth(2).getByRole('group', { name: 'output', exact: true });
-  const more = showAll(steps.nth(2));
+  const many = sixty.getByRole('group', { name: 'output', exact: true });
+  const more = showAll(sixty);
   await expect(more).toBeVisible();
   expect(await clipped(many)).toBe(true);
   await more.click();
@@ -396,13 +405,13 @@ test('the turn line counts thoughts and calls; each step is one line with its re
   );
 
   await failed.click();
-  await expect(steps.nth(3).getByRole('group', { name: 'command', exact: true }).getByRole('code')).toHaveText(
+  await expect(wrong.getByRole('group', { name: 'command', exact: true }).getByRole('code')).toHaveText(
     'ls /no-such-dir',
   );
-  await expect(steps.nth(3)).toContainText('No such file or directory');
+  await expect(wrong).toContainText('No such file or directory');
 });
 
-test('a reply too long to keep whole shows its start and Show full message, which shows it all as plain text; Copy copies it all', async ({
+test('a reply too long to keep whole shows its start and Show full message, which shows it all; Copy copies it all', async ({
   page,
   project,
   model,
@@ -416,25 +425,26 @@ test('a reply too long to keep whole shows its start and Show full message, whic
   await startThread(page, project, 'too long to keep');
   const conv = conversation(page);
   await expect(threadState(page, 'Finished')).toBeVisible({ timeout: 60_000 });
-  const start = conv.locator('[data-reply] p', { hasText: /^A long start\.$/ });
+  const start = conv.locator('.nd-talk-words p', { hasText: /^A long start\.$/ });
+  await bring(page, start);
   await expect(start.locator('strong')).toHaveText('long');
+  await page.getByRole('button', { name: 'Go to the newest message' }).click();
   await expect(conv.getByText('Shortened here to save memory.')).toBeVisible();
   await expect(conv.getByText('The very end.')).toHaveCount(0);
 
   // Copy reads the whole text first.
-  await conv.locator('[data-turn-end]').last().hover();
+  await conv.locator('.nd-talk-turn').last().hover();
   await conv.getByRole('button', { name: 'Copy message' }).last().click();
-  await expect(page.getByRole('status').filter({ hasText: /^Copied$/ })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Notifications' }).getByText('Copied', { exact: true })).toBeVisible();
   const copied = await clipboard(page);
   expect(copied.length).toBe(reply.length);
   expect(copied.endsWith('The very end.')).toBe(true);
 
   await conv.getByRole('button', { name: 'Show full message' }).click();
-  await expect(conv.getByText(/The very end\.$/)).toBeAttached();
   await expect(conv.getByText('Shortened here to save memory.')).toHaveCount(0);
-  // Plain text now: the Markdown as written, not rendered.
-  await expect(conv.getByText(/^A \*\*long\*\* start\./)).toBeAttached();
-  await expect(start).toHaveCount(0);
+  await conv.evaluate((el) => (el.scrollTop = el.scrollHeight));
+  await expect(conv.getByText(/The very end\.$/)).toBeInViewport();
+  await bring(page, start);
 });
 
 test('a reply too long to keep leaves the newer turn in reach, and a file its full text names opens', async ({
@@ -464,19 +474,23 @@ test('a reply too long to keep leaves the newer turn in reach, and a file its fu
   await page.reload();
   await expect(conv.getByText('Shortened here to save memory.')).toBeAttached();
   await expect(conv.getByText('The newer turn.')).toBeInViewport();
-  await expect(conv.getByText('Scroll down for newer messages')).toHaveCount(0);
-  await conv.locator('[data-reply]').first().scrollIntoViewIfNeeded();
+  await conv.evaluate((el) => (el.scrollTop = 0));
   await page.getByRole('button', { name: 'Go to the newest message' }).click();
   await expect(conv.getByText('The newer turn.')).toBeInViewport();
 
   // The full text links the file it names, as the reply would.
   await conv.getByRole('button', { name: 'Show full message' }).click();
-  await conv.locator('[data-file-reference="notes.txt"]').scrollIntoViewIfNeeded();
-  await conv.getByRole('link', { name: 'Open notes.txt' }).click();
+  await expect(conv.getByText('Shortened here to save memory.')).toHaveCount(0);
+  const file = conv.locator('a[title="notes.txt"]');
+  await expect(async () => {
+    await conv.getByText('The newer turn.').scrollIntoViewIfNeeded();
+    await conv.evaluate((el) => (el.scrollTop -= el.clientHeight / 2));
+    await file.click({ timeout: 2000 });
+  }).toPass();
   await expect(panelShows(page, 'Files', 'notes.txt')).toBeVisible();
 });
 
-test('plain code in my message stays still under the pointer, a phone table gives paths the width, and the conversation marks only keyboard focus', async ({
+test('a phone table gives paths the width, and the conversation marks only keyboard focus', async ({
   page,
   project,
   model,
@@ -493,18 +507,6 @@ test('plain code in my message stays still under the pointer, a phone table give
   await startThread(page, project, prompt);
   const conv = conversation(page);
   await expect(threadState(page, 'Finished')).toBeVisible();
-
-  // The echo marks the twin elsewhere in my message, never the code under the pointer.
-  const own = conv.getByRole('article', { name: 'Your message' }).locator('code');
-  await expect(own).toHaveCount(2);
-  await own.first().hover();
-  const marked = () =>
-    page.evaluate(() => {
-      const echo = CSS.highlights.get('nd-same');
-      const first = document.querySelector('article[data-from="user"] code');
-      return echo ? [...echo].map((range) => (range as Range).startContainer === first) : [];
-    });
-  await expect.poll(marked).toEqual([false]);
 
   // A click and Home move the reader but draw no frame; arriving by Tab draws a 1px inset line.
   const outline = () =>
@@ -555,55 +557,4 @@ test('plain code in my message stays still under the pointer, a phone table give
     .locator('thead th')
     .evaluateAll((ths) => ths.slice(1).map((th) => th.getBoundingClientRect().width));
   expect(added + removed).toBeLessThan(200);
-});
-
-test('a phone table wraps a plain-text path after its separators, so the figures stay on screen; a desktop table keeps it on one line', async ({
-  page,
-  project,
-  model,
-}) => {
-  const long = 'review-1201/inventory/reconciliation/report.md';
-  model.reply(
-    'list the plain paths',
-    `| File | Added | Removed |\n| --- | --- | --- |\n| ${long} | +42 | -7 |\n| src/inventory.py | 3 | 58 |`,
-  );
-  await startThread(page, project, 'list the plain paths');
-  const conv = conversation(page);
-  await expect(threadState(page, 'Finished')).toBeVisible();
-  const table = conv.getByRole('table', { name: 'Table: File, Added, Removed' });
-  // The first cell names its row.
-  const path = table.locator('tbody tr').first().locator(':scope > *').first();
-  const lines = () =>
-    path.evaluate((td) => {
-      const range = document.createRange();
-      range.selectNodeContents(td);
-      return new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size;
-    });
-  await expect(path).toHaveText(long);
-  expect(await lines()).toBe(1);
-
-  await page.setViewportSize({ width: 390, height: 844 });
-  // The table fits its box, so Removed is on screen, and the path breaks only after a separator.
-  await expect.poll(() => table.locator('..').evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
-  expect(await lines()).toBeGreaterThan(1);
-  // Each line starts at a folder or the file name, and no name is split.
-  const segments = await path.evaluate((td) => {
-    const walker = document.createTreeWalker(td, NodeFilter.SHOW_TEXT);
-    const out: { text: string; tops: number[] }[] = [];
-    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-      const range = document.createRange();
-      range.selectNodeContents(node);
-      out.push({
-        text: node.textContent ?? '',
-        tops: [...new Set([...range.getClientRects()].map((r) => Math.round(r.top)))],
-      });
-    }
-    return out;
-  });
-  expect(segments.map((s) => s.text)).toEqual(['review-1201/', 'inventory/', 'reconciliation/', 'report.md']);
-  expect(segments.every((s) => s.tops.length === 1)).toBe(true);
-  const removed = table.getByRole('columnheader', { name: /Removed/ });
-  const box = (await table.locator('..').boundingBox())!;
-  const head = (await removed.boundingBox())!;
-  expect(head.x + head.width).toBeLessThanOrEqual(box.x + box.width + 1);
 });

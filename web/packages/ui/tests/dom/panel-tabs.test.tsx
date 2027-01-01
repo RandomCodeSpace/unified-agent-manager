@@ -637,7 +637,7 @@ test('an image of the temporary folder opens over the page, asked for by its cli
       item: { id: 'shot', kind: 'assistant', time: new Date().toISOString(), text: `See \`${shot}\`.` },
     }),
   );
-  const link = await screen.findByRole('button', { name: `Open temporary file ${shot}` });
+  const link = await screen.findByRole('button', { name: /^shot\.png.*temporary/ });
   expect(asked).not.toHaveBeenCalled();
   await user.click(link);
   const viewer = within(await screen.findByRole('dialog', { name: 'shot.png' }));

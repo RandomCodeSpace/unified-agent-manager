@@ -34,7 +34,7 @@ describe('new task', () => {
     await fill(user, box, 'Add a sitemap');
     await user.click(screen.getByRole('button', { name: 'Send' }));
     await waitFor(() => expect(window.location.hash).toMatch(/^#task=t\d+$/));
-    const log = within(await screen.findByRole('log'));
+    const log = within(await screen.findByRole('region', { name: 'Conversation' }));
     expect(await log.findByText('Add a sitemap')).toBeTruthy();
   });
 
@@ -131,8 +131,8 @@ describe('new task', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Send' }).getAttribute('aria-disabled')).toBeNull());
     await user.click(screen.getByRole('button', { name: 'Send' }));
     await waitFor(() => expect(window.location.hash).toMatch(/^#task=t\d+$/));
-    const log = within(await screen.findByRole('log'));
-    expect(await log.findByTitle('Open build.log')).toBeTruthy();
+    const log = within(await screen.findByRole('region', { name: 'Conversation' }));
+    expect(await log.findByRole('button', { name: /^build\.log/ })).toBeTruthy();
     const sent = mock.received.filter((r) => r.route === 'prompt');
     expect(sent).toHaveLength(1);
     expect(sent[0].body.text).toBe('');

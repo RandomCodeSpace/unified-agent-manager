@@ -1,6 +1,6 @@
 import { Code } from '@nodaic/ui';
 import { Hourglass, MessageCircleQuestion } from 'lucide-react';
-import { Fragment, useEffect, useRef, useSyncExternalStore } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import { useApi } from '../ApiContext';
 import { describeError, type ApiClient, type Aside, type Command, type SessionDetail } from '../api';
 import { asideQuestion, asideTurn } from '../lib/aside';
@@ -194,8 +194,15 @@ export function AsideChip({
   );
 }
 
-/** Whether the turn has asides to chip, so its foot stays in view. */
-export function useTurnHasAsides(task: string, turn: string | undefined): boolean {
-  const { kept, local } = useTaskAsides(turn ? task : '');
-  return !!turn && (kept.some((a) => a.turn === turn) || (waits(local) && local!.turn === turn));
+const NO_COUNTS: ReadonlyMap<string, number> = new Map<string, number>();
+/** How many side questions each turn has, with the one that waits. */
+export function useAsideCounts(task: string): ReadonlyMap<string, number> {
+  const { kept, local } = useTaskAsides(task);
+  const waiting = waits(local) ? local!.turn : undefined;
+  return useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const turn of [...kept.map((aside) => aside.turn), waiting])
+      if (turn) counts.set(turn, (counts.get(turn) ?? 0) + 1);
+    return counts.size ? counts : NO_COUNTS;
+  }, [kept, waiting]);
 }

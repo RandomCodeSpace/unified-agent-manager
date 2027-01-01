@@ -2,7 +2,6 @@
 import type { Interaction, Item, SessionSummary, Subagent, TurnPeer, TurnTiming } from '../../api';
 import { gitLabCandidates, type GitLabOrigin } from '../gitlabRefs.ts';
 import { isRealUserTurn } from '../turnState.ts';
-import { completedDuration } from './activity.ts';
 import type { Entry } from './interactions.ts';
 import type { Began } from './news.ts';
 
@@ -13,17 +12,6 @@ export const sameEntries = (a: Entry[], b: Entry[]) =>
   a.length === b.length && a.every((x, i) => (x.item ?? x.interaction) === (b[i].item ?? b[i].interaction));
 
 export type BranchReply = (userItemId: string, anchor: HTMLElement | null) => void;
-
-export interface ReplyActions {
-  threadChanges?: () => void;
-  branch?: BranchReply;
-  rewind?: BranchReply;
-  active: boolean;
-  generation: string;
-}
-
-/** What a wake turn's news is read from: a timing of this Thread, or one a branch inherited. */
-export type Wake = Pick<TurnTiming, 'woke'>;
 
 /** What the last reply of a turn shows in its foot: when the turn ended and, when known, its timing. */
 export interface ReplyEnd {
@@ -45,7 +33,6 @@ export interface TurnChange {
 /** What a turn's head and its steps read of the transcript, and all they read: the head's memo compares each field. */
 export interface StepContext {
   sessionId?: string;
-  replyActions?: ReplyActions;
   live: boolean;
   /** End of earlier work sharing this turn, or NaN when no such boundary exists. */
   liveSince: number;
@@ -75,19 +62,6 @@ export interface TurnEnding {
   /** The turn is tried again by itself: said after the sentence, counted down (`RetryIn`). */
   retry?: NonNullable<SessionSummary['retry']>;
   detail?: string;
-  /** Announce the sentence once (a failure not being retried: a countdown is not read out each second). */
-  alert?: boolean;
-}
-
-/** The streaming item's id when it is in `entries`; the row only cares about its own. */
-export const streamingIn = (entries: Entry[], id: string | undefined) =>
-  id && entries.some((e) => e.item?.id === id) ? id : undefined;
-
-/** Each reasoning item's recorded end. */
-export function thoughtEnds(items: Item[]): Map<string, string> {
-  const m = new Map<string, string>();
-  for (const item of items) if (item.kind === 'reasoning' && item.ended_at) m.set(item.id, item.ended_at);
-  return m;
 }
 
 /** A turn's items that can name GitLab items, kept while they are unchanged, so a memoised turn holds; none is undefined. */
@@ -161,13 +135,6 @@ export function turnChangeFor(
   const change = { files, counts, latest, onOpen };
   if (owner) turnChangeOf.set(owner, change);
   return change;
-}
-
-/** A turn's length for its end line: "12s", "4m 10s", then whole minutes from ten minutes on ("28m"). */
-export function lineDuration(timing: TurnTiming | undefined): string | null {
-  const full = completedDuration(timing);
-  if (!full) return null;
-  return /^[1-9]\d+m \d+s$/.test(full) ? full.replace(/ \d+s$/, '') : full.replace(/m 0s$/, 'm');
 }
 
 /** The word for a turn that ended early, and its tone: the owner's stop, uam's restart, the provider's failure. */

@@ -146,6 +146,30 @@ export function cellStatus(v: Value): CellStatus | null {
   return Object.hasOwn(STATUS_WORDS, word) ? STATUS_WORDS[word] : null;
 }
 
+const LEVEL_TONES: Record<string, string> = {
+  critical: 'text-error',
+  p0: 'text-error',
+  high: 'text-error',
+  p1: 'text-error',
+  medium: 'text-warning',
+  p2: 'text-warning',
+  low: 'text-muted',
+  p3: 'text-muted',
+};
+const STATUS_TONES = { ok: 'text-success', fail: 'text-error', warn: 'text-warning', skip: 'text-muted' } as const;
+
+/** The color of a cell that names a level, in a column headed Severity, or an outcome, in one headed Status or Result. */
+export function cellTone(column: string, v: Value): string | undefined {
+  const text = String(v ?? '').trim();
+  const head = column.trim().toLowerCase();
+  if (head === 'severity') return LEVEL_TONES[text.toLowerCase()];
+  if (head !== 'status' && head !== 'result') return undefined;
+  // The word alone, or a mark with words after it ("✅ Fixed").
+  const [mark = text] = /^[^\p{L}\p{N}\s]+(?=\s)/u.exec(text) ?? [];
+  const status = /^(?:done|fixed)$/i.test(text) ? 'ok' : cellStatus(mark);
+  return status ? STATUS_TONES[status] : undefined;
+}
+
 /** Each column whose every non-empty cell, two or more, is a status (`cellStatus`): drawn as toned labels. */
 export function statusColumns(
   columns: readonly { name: string }[],

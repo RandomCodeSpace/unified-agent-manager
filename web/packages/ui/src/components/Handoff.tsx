@@ -49,7 +49,7 @@ export function HandoffCard({
     <section aria-label="Handoff" className="flex w-fit min-w-0 max-w-full">
       <Card title="Handoff" className="flex min-w-0 flex-col gap-2">
         <p className="text-ui text-body">{lead}</p>
-        <Markdown uam text={h.facts.replace(FACTS_HEAD, '')} />
+        <Markdown text={h.facts.replace(FACTS_HEAD, '')} />
         <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-2">
           {onContinue && (
             <Button size="sm" variant="primary" onClick={() => onContinue(handoffPrompt(session, items))}>
@@ -89,7 +89,6 @@ export function InterruptedCard({
   /** When it ran again: the card then stands for the request that did it. */
   ranAgain?: string;
   className?: string;
-  'data-history-anchor'?: string;
   /** Both absent where the Thread takes no message (read-only). */
   onRunAgain?: () => Promise<unknown>;
   onAskAgain?: () => Promise<unknown>;

@@ -11,6 +11,8 @@ import {
   request,
   send,
   startThread,
+  stepCalled,
+  openStep,
   test,
   threadState,
   turnDetails,
@@ -46,8 +48,8 @@ test('the details that were open are open, and another turn goes on under them',
 
   await go(page, first);
   await turnDetails(page).click();
-  const step = conversation(page).getByRole('button', { name: /^Ran echo a-word-of-the-tool/ });
-  await step.click();
+  const step = stepCalled(page, /^Ran\s*echo a-word-of-the-tool/);
+  await openStep(step);
   const output = conversation(page).getByRole('group', { name: 'output' }).getByText('a-word-of-the-tool');
   await expect(output.first()).toBeVisible();
   const kept = await output.count();
@@ -63,8 +65,7 @@ test('the details that were open are open, and another turn goes on under them',
   await expect(conversation(page).getByText('It went on.')).toBeVisible();
 });
 
-// The next version of Nodaic closes it.
-test.fixme('a menu that was open is closed', async ({ page, project, model }) => {
+test('a menu that was open is closed', async ({ page, project, model }) => {
   model.reply('open thread A', 'Reply in A.');
   await startThread(page, project, 'open thread A');
   await expect(threadState(page, 'Finished')).toBeVisible();

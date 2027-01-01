@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import type { Interaction } from '../src/api.ts';
+import type { Interaction, TurnTiming } from '../src/api.ts';
 import type { TimedStep } from '../src/state/entryNews.ts';
-import { longestWait, stepScale, waitsFrom } from '../src/state/stepScale.ts';
+import { leftOut, longestWait, stepScale, stepTimes, waitsFrom } from '../src/state/stepScale.ts';
 
 const MINUTE = 60_000;
 const start = Date.UTC(2026, 0, 5, 10);
@@ -26,7 +26,7 @@ const scaleOf = (minutes: number, ...requests: Interaction[]) => {
   return {
     most: most / MINUTE,
     length: scale.place(end) / MINUTE,
-    leftOut: scale.leftOut(end),
+    leftOut: leftOut(scale.outBefore(end)),
     bar: (one: TimedStep) => {
       const at = scale.barOf(one);
       return at && [at.at / MINUTE, at.took === undefined ? undefined : at.took / MINUTE];
@@ -91,4 +91,51 @@ test('many long waits leave one half for the work', () => {
   assert.ok(scale.length > 10 && scale.length <= 20.01);
   const [, took] = scale.bar(step(488, 490))!;
   assert.ok(Math.abs(took! - 2) < 0.001, 'the work between the last two');
+});
+
+test('the steps of a turn have their bars, and the line above them has the ends of the scale', () => {
+  const timing = {
+    id: 't',
+    user_item_id: 'u',
+    state: 'completed',
+    started_at: iso(0),
+    ended_at: iso(10),
+  } as TurnTiming;
+  const icon = 'i' as unknown as TimedStep['icon'];
+  const steps = [
+    step(1, 3, { id: 'a', icon, wrote: true }),
+    step(3, undefined, { id: 'pause', at: undefined }),
+    step(4, 6, { id: 'b', icon, state: 'failed' }),
+  ];
+  const { scale, head, steps: placed } = stepTimes([{ steps, timing }]);
+  assert.equal(scale?.length, 10 * MINUTE);
+  assert.deepEqual(
+    placed.map(({ bar }) => bar),
+    [
+      { at: MINUTE, took: 2 * MINUTE, tone: 'success' },
+      undefined,
+      { at: 4 * MINUTE, took: 2 * MINUTE, tone: undefined },
+    ],
+  );
+  assert.deepEqual([head?.text, head?.total], ['2 steps, 1 failed', '10m']);
+  assert.notEqual(head?.to, 'now');
+  assert.equal(stepTimes([{ steps, timing: { ...timing, ended_at: undefined } }], start + 7 * MINUTE).head?.to, 'now');
+  assert.deepEqual(stepTimes([{ steps: [step(0, 0, { at: undefined })] }]).scale, undefined, 'no time is known');
+});
+
+test('several turns stand on one scale, without the time between them', () => {
+  const ran = (from: number, to: number) => ({
+    steps: [step(from, to, { id: `s${from}` })],
+    timing: { id: `t${from}`, state: 'completed', started_at: iso(from), ended_at: iso(to) } as TurnTiming,
+    part: step(from, to, { id: `part${from}` }),
+  });
+  const { steps, scale } = stepTimes([ran(0, 2), ran(600, 605)]);
+  assert.equal(scale?.length, 7 * MINUTE);
+  assert.deepEqual(
+    steps.map(({ bar, steps: own }) => [bar?.at, bar?.took, own?.[0].bar?.at]),
+    [
+      [0, 2 * MINUTE, 0],
+      [2 * MINUTE, 5 * MINUTE, 2 * MINUTE],
+    ],
+  );
 });

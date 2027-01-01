@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { ownForm, pressForm, rewindResult } from './composer-helpers';
-import { askArgs, conversation, expect, send, startThread, test, threadState, liveLine } from './harness';
+import { turnMenus, askArgs, conversation, expect, send, startThread, test, threadState, liveLine } from './harness';
 import { allowEach, capturedTurn, startYoloThread } from './workspace-helpers';
 
 test('rewinding the last turn with its files restores the disk and shortens the conversation', async ({
@@ -37,7 +37,7 @@ test('rewinding the last turn with its files restores the disk and shortens the 
   expect(fs.readFileSync(readme, 'utf8')).toBe('# Changed fixture\n');
   await capturedTurn(page, 0);
 
-  await conv.getByRole('button', { name: 'Turn actions' }).nth(1).click();
+  await turnMenus(page).nth(1).click();
   await page.getByRole('menuitem', { name: 'Rewind to before this prompt…' }).click();
   // No window: the field asks, and the conversation itself shows what goes away, below a line.
   const form = ownForm(page, 'Rewind');
@@ -99,7 +99,7 @@ test('a file edited outside after the rewind preview is kept, never overwritten'
   await expect(threadState(page, 'Finished')).toBeVisible();
   await capturedTurn(page, 1);
 
-  await conv.getByRole('button', { name: 'Turn actions' }).first().click();
+  await turnMenus(page).first().click();
   await page.getByRole('menuitem', { name: 'Rewind to before this prompt…' }).click();
   const form = ownForm(page, 'Rewind');
   await expect(form.getByRole('list', { name: '2 files' })).toBeVisible();
@@ -147,8 +147,8 @@ test('Conversation only shortens the conversation and leaves every file as it is
   await capturedTurn(page, 1);
 
   // Both turns' menus are back once the Thread is idle again.
-  await expect(conv.getByRole('button', { name: 'Turn actions' })).toHaveCount(2);
-  await conv.getByRole('button', { name: 'Turn actions' }).first().click();
+  await expect(turnMenus(page)).toHaveCount(2);
+  await turnMenus(page).first().click();
   await page.getByRole('menuitem', { name: 'Rewind to before this prompt…' }).click();
   const form = ownForm(page, 'Rewind');
   const files = form.getByRole('list', { name: '2 files' });
@@ -203,14 +203,14 @@ test('Rewind is offered only while the Thread is idle: not while it works, waits
   const conv = conversation(page);
   await expect(conv.getByText('Gate one done.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
-  const first = conv.getByRole('button', { name: 'Turn actions' }).first();
+  const first = turnMenus(page).first();
   const rewind = page.getByRole('menuitem', { name: 'Rewind to before this prompt…' });
   const offered = async (yes: boolean) => {
     // Until the Thread is idle again, no turn menu on screen offers it (past turns may show none at all).
     if (!yes) {
-      for (const menu of await conv.getByRole('button', { name: 'Turn actions' }).all()) {
+      for (const menu of await turnMenus(page).all()) {
         await menu.click();
-        await expect(page.getByRole('menu', { name: 'Turn actions' })).toBeVisible();
+        await expect(page.getByRole('menu', { name: 'Actions for this turn' })).toBeVisible();
         await expect(rewind).toHaveCount(0);
         await page.keyboard.press('Escape');
         await expect(page.getByRole('menu')).toBeHidden();

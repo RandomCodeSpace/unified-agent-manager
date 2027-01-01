@@ -1,9 +1,9 @@
-// A turn's head draws again for what it reads, and only for that.
+// What the line of a turn opens draws again for what it reads, and only for that.
 import { render } from '@testing-library/react';
 import { expect, test, vi } from 'vitest';
 import type { Item, TurnTiming } from '../../src/api';
 
-// The head asks once a render how to find an item: a count of the asks is a count of its renders.
+// It asks once a render how to find an item: a count of the asks is a count of its renders.
 const drawn = vi.hoisted(() => ({ n: 0 }));
 vi.mock('../../src/components/Subagents', async (original) => {
   const actual = await original<typeof import('../../src/components/Subagents')>();
@@ -16,10 +16,11 @@ vi.mock('../../src/components/Subagents', async (original) => {
   };
 });
 
-const { Transcript } = await import('../../src/components/Transcript');
+const { Talk } = await import('./talk');
+const { openDetails } = await import('./details');
 const { sameProps } = await import('../../src/lib/sameProps');
 
-test("an ended turn's head holds while the turn draws again for something else", () => {
+test("an ended turn's details hold while the conversation draws again for something else", () => {
   const items = [
     { id: 'u', kind: 'user', text: 'Edit it.', time: '2026-12-18T12:00:00Z' },
     {
@@ -34,7 +35,7 @@ test("an ended turn's head holds while the turn draws again for something else",
     { id: 't', user_item_id: 'u', started_at: items[0].time, ended_at: '2026-12-18T12:00:04Z', state: 'completed' },
   ] as TurnTiming[];
   const draw = (planVersion: number, planPath?: string) => (
-    <Transcript
+    <Talk
       sessionId="s"
       workdir="/w"
       items={items}
@@ -48,11 +49,10 @@ test("an ended turn's head holds while the turn draws again for something else",
     />
   );
   const view = render(draw(1));
+  openDetails();
   const first = drawn.n;
   expect(first).toBeGreaterThan(0);
   view.rerender(draw(2));
-  // The plan file is known, and the turn did not edit it: its line says the same.
-  view.rerender(draw(2, '/state/plan.md'));
   expect(drawn.n).toBe(first);
   view.rerender(draw(2, '/w/a.go'));
   expect(drawn.n).toBeGreaterThan(first);

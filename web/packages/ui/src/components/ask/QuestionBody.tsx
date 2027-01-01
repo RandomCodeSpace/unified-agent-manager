@@ -4,7 +4,7 @@ import { Text } from '@nodaic/ui';
 import type { Interaction, Question } from '../../api';
 import { fieldHint } from '../../lib/answer';
 import { cn } from '../../lib/cn';
-import { splitBlocks } from '../../lib/markdown';
+import { firstBlock } from '../../lib/markdown';
 import { isTitle } from '../../lib/requests';
 import type { AnswerPicks } from '../composer/usePicks';
 import { Markdown } from '../common';
@@ -14,12 +14,12 @@ import { Choices } from './Choices';
 
 /** The question with the weight of a title. What it explains in more paragraphs, or in one long one, reads as text. */
 export function AskedText({ text }: Readonly<{ text: string }>) {
-  const [title, ...rest] = splitBlocks(text);
-  if (!isTitle(title)) return <Markdown uam text={text} />;
+  const [title, rest] = firstBlock(text);
+  if (!isTitle(title)) return <Markdown text={text} />;
   return (
     <div className="flex flex-col gap-1">
-      <Markdown strong size="reading" uam text={title} />
-      {rest.length > 0 && <Markdown size="reading" uam text={rest.join('\n\n')} />}
+      <Markdown strong size="reading" text={title} />
+      {rest && <Markdown size="reading" text={rest} />}
     </div>
   );
 }

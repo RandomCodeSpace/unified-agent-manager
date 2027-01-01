@@ -3,6 +3,7 @@ import { openOutput } from './activity-helpers';
 import path from 'node:path';
 import type { Locator } from '@playwright/test';
 import {
+  fileLink,
   closePanel,
   conversation,
   expect,
@@ -232,7 +233,7 @@ test('a page behind another tab rests, and comes back as the reader left it', as
   await expect(threadState(page, 'Finished')).toBeVisible();
   await openChanges(page);
   const changes = await changesPanel(page);
-  await conversation(page).getByRole('link', { name: 'Open busy.html', exact: true }).click();
+  await fileLink(conversation(page), 'busy.html').click();
   // Found also while its tab is behind the other one.
   const frame = page.getByTitle('Preview busy.html');
   const view = frame.contentFrame();
@@ -382,7 +383,7 @@ test.describe('on a touch screen', () => {
     const conv = conversation(page);
     await expect(conv.getByText(/^Wrote/)).toBeVisible();
     await expect(threadState(page, 'Finished')).toBeVisible();
-    const link = (name: string) => conv.getByRole('link', { name: `Open ${name}`, exact: true });
+    const link = (name: string) => fileLink(conv, name);
     /** How much wider than the window the page is. */
     const over = () => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
 
@@ -410,7 +411,8 @@ test.describe('on a touch screen', () => {
     await expect(tab).toHaveCount(0);
 
     await toPhone(page);
-    for (const name of [names[1], `${names[0]} at line 150`]) {
+    for (const name of [names[1], `${names[0]}:150`]) {
+      const file = name.replace(/:\d+$/, '');
       await link(name).tap();
       const sheet = page
         .getByRole('dialog', { name: 'Files', exact: true })
@@ -421,7 +423,7 @@ test.describe('on a touch screen', () => {
       await expect.poll(async () => (await sheet.boundingBox())!.x).toBe(0);
       expect(Math.round((await sheet.boundingBox())!.width)).toBe(390);
       expect(await over()).toBeLessThanOrEqual(0);
-      if (name.includes('line')) await expect(cited).toBeInViewport();
+      if (name !== file) await expect(cited).toBeInViewport();
       // Back closes it first.
       await page.goBack();
       await expect(sheet).toHaveCount(0);

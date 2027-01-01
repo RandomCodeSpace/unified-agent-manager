@@ -3,6 +3,7 @@ import { screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import { api } from '../../src/api';
 import * as mockData from '../../src/mock/data';
+import { landedAt } from './details';
 import { composer, log, openSearch, renderApp, sectionRows } from './render';
 
 afterEach(() => vi.restoreAllMocks());
@@ -19,8 +20,6 @@ async function pick(user: ReturnType<typeof renderApp>['user'], words: string) {
   await user.click(hit);
 }
 
-const landed = () => document.querySelector('[data-nd-flash]')?.closest('[data-reply]')?.getAttribute('data-reply');
-
 test('a hit opens the Thread at the reply of its turn, also when the Thread is on screen', async () => {
   const state = mockData.seed();
   const task = state.tasks.find((t) => t.id === 't3')!;
@@ -34,10 +33,10 @@ test('a hit opens the Thread at the reply of its turn, also when the Thread is o
   await waitFor(() => expect(composer()?.disabled).toBe(false));
   await pick(user, 'zebra');
   await waitFor(() => expect(window.location.hash).toBe('#task=t3'));
-  await waitFor(() => expect(landed()).toBe(first.id));
-  await waitFor(() => expect(landed()).toBeUndefined(), { timeout: 3000 });
+  await waitFor(() => expect(landedAt()).toBe(first.id));
+  await waitFor(() => expect(landedAt()).toBeUndefined(), { timeout: 3000 });
   await pick(user, 'zebra');
-  await waitFor(() => expect(landed()).toBe(first.id));
+  await waitFor(() => expect(landedAt()).toBe(first.id));
 });
 
 test('a turn the conversation no longer holds opens the Thread as ever, without an error', async () => {
@@ -58,6 +57,6 @@ test('a turn the conversation no longer holds opens the Thread as ever, without 
   await waitFor(() => expect(composer()?.disabled).toBe(false));
   await waitFor(() => expect(log()).toBeTruthy());
   await new Promise((r) => setTimeout(r, 300));
-  expect(landed()).toBeUndefined();
+  expect(landedAt()).toBeUndefined();
   expect(screen.queryByText(/not in the retained history/)).toBeNull();
 });

@@ -72,7 +72,7 @@ export function holdForPage(state: State, frame: Frame<'item' | 'delta' | 'tool_
       ? {
           ...request,
           loading: false,
-          error: `History changed too quickly. Scroll ${request.direction === 'newer' ? 'down' : 'up'} to retry.`,
+          error: 'History changed too quickly. Try again.',
           buffered: [],
           bufferedChars: 0,
         }

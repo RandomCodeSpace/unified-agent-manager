@@ -29,7 +29,6 @@ import { ThreadFrame } from './task/ThreadFrame';
 import { useAnswering } from './task/useAnswering';
 import { useFillIn } from './task/useFillIn';
 import { useGitLabItems } from './task/useGitLabItems';
-import { useKeepPlace } from './task/useKeepPlace';
 import { useMessagePlace } from './task/useMessagePlace';
 import { useOwnQuestion } from './task/useOwnQuestion';
 import { useStopCause } from './task/useStopCause';
@@ -127,7 +126,6 @@ export const Task = memo(function Task({
   const [fault, setFault] = useState<Fault | null>(null);
   const history = useTaskHistory({
     session,
-    compactWindow: session.representation === 'compact-v1',
     working,
     active,
     snapshotSeq,
@@ -135,8 +133,6 @@ export const Task = memo(function Task({
     historyRequest,
     dispatch,
     onHistoryReset,
-    scrollerRef: scroller,
-    liveDock,
     onClearSince: clearSince,
   });
   // A prompt sent or queued from the composer brings the latest into view; a steer leaves the reader where they are.
@@ -170,7 +166,7 @@ export const Task = memo(function Task({
   const viewed = subagent ? session.subagents.find((s) => s.id === subagent) : undefined;
   // Its composer is locked meanwhile: what is picked and typed for a request waits there.
   const shownRequests = useMemo(() => (viewed ? { ...requests, open: null } : requests), [viewed, requests]);
-  const stopCause = useStopCause(session, liveItems, history.visibleItems, settings.custom_models);
+  const stopCause = useStopCause(session, liveItems, settings.custom_models);
   const { changes } = control;
   const { historyLoading, state, compacting, turnEvidence, failures, line } = useTaskStatus({
     session,
@@ -189,7 +185,6 @@ export const Task = memo(function Task({
   const countsHidden = !!question.own || requests.open?.kind === 'plan';
   const oneLine = expanded && sidePanelInline && !viewed;
   const { foot, draw } = useMessagePlace(oneLine);
-  useKeepPlace(scroller);
   const backToThread = useCallback(() => onSubagent(null), [onSubagent]);
 
   return (
@@ -258,14 +253,13 @@ export const Task = memo(function Task({
               />
             </Contained>
           )}
-          {!historyLoading && !viewed && <SinceLine session={session} onJump={(ids) => void history.jumpTo(ids)} />}
+          {!historyLoading && !viewed && <SinceLine session={session} onJump={history.jumpTo} />}
           <TaskConversation
             session={session}
             viewed={viewed}
             scrollerRef={scroller}
             history={history}
             historyLoading={historyLoading}
-            historyRequest={historyRequest}
             historyGeneration={historyGeneration}
             snapshotSeq={snapshotSeq}
             liveItems={liveItems}

@@ -230,7 +230,7 @@ const LOOKS = [
   ],
   [
     'components/DataTable.tsx',
-    /<ProseTable boxed aria-label="Table">/,
+    /<ProseTable boxed aria-label={name}>/,
     'a streaming table scrolls in its own box, at least as wide as the message',
   ],
   ['components/DataTable.tsx', /value === 'right' \? \('end' as const\)/, 'a right-aligned column is right-aligned'],
@@ -312,11 +312,6 @@ const LOOKS = [
     'the lightbox scales a sized drawing up to fit, keeping its shape, and shows a picture without a size at most at its own size',
   ],
   [
-    'components/transcript/shared.tsx',
-    /actionsPlace="over"/,
-    "a user message's controls take no room: beside the bubble until hover or focus, a long press on touch",
-  ],
-  [
     'components/ui/blocks.tsx',
     /tone=\{quiet \? 'neutral' : TAG\[tone\]\}/,
     'a done or running fact is a neutral tag with its tone on the glyph',
@@ -327,24 +322,9 @@ const LOOKS = [
     'the claims with no record take a line of their own',
   ],
   [
-    'components/transcript/timeline.tsx',
-    /function StepWords\([^]*?<Step\s[^]*?icon=\{<Signpost[^]*?<Turn item=\{item\}[^>]* note \/>/,
-    'a progress note is a step with its signpost and note style',
-  ],
-  [
-    'components/transcript/messages.tsx',
-    /<Markdown size="reading" quiet=\{note\}/,
-    'a note is quiet; a whole reply is ink',
-  ],
-  [
     '@nodaic/ui/css/prose.css',
     /\.nd-prose\[data-quiet\]\{[^}]*color:var\(--nd-dim\)/,
     'quiet prose is muted, never faint, so it keeps AA',
-  ],
-  [
-    'components/transcript/timeline.tsx',
-    /<Text as="span" tone="danger">\s*\{`\$\{failed\} failed`\}/,
-    'how many steps of a turn failed is in the error tone',
   ],
   ['components/common/status.tsx', /Error: \{ icon: TriangleAlert, tone: 'error', rung: 'bad' \}/, 'Error is red'],
   [

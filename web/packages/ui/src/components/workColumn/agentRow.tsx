@@ -159,7 +159,7 @@ function Outcome({ s }: Readonly<{ s: Subagent }>) {
           {ended}
         </Text>
       ) : result ? (
-        <Markdown uam text={result} />
+        <Markdown text={result} />
       ) : (
         !body && (
           <Text as="p" size="s" tone="neutral">

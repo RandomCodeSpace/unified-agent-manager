@@ -19,6 +19,8 @@ import {
   type Model,
   rowName,
   request,
+  stepCalled,
+  openStep,
 } from './harness';
 import { script } from './activity-helpers';
 import { settingsPages } from './settings-helpers';
@@ -285,8 +287,10 @@ test('the same Thread in two pages: both stream, a permission answered in one le
     await expect(conversation(p).getByText('Both done.')).toBeVisible();
     // Only an ended turn has details to open.
     await expect(threadState(p, 'Finished')).toBeVisible();
-    // The short text before the answer is in the details now, once.
+    // The text before the answer is in the details now, once: a step that opens to all of it.
     await toggleDetails(turnDetails(p));
+    await expect(conversation(p).getByText('shared line 12', { exact: true })).toHaveCount(0);
+    await openStep(stepCalled(p, /^shared line 1$/));
     await expect(conversation(p).getByText('shared line 12', { exact: true })).toHaveCount(1);
   }
   const answers = model

@@ -8,17 +8,10 @@ import { foldsOf, isError, kept, madeGood, type BlockTurn } from './folds.ts';
 import { isWork } from './interactions.ts';
 import { isNews } from './news.ts';
 import { callProduct } from './tools.ts';
-import {
-  earlyEnd,
-  gitLabCallsFor,
-  turnChangeFor,
-  type ReplyActions,
-  type StepContext,
-  type TurnChange,
-} from './turns.ts';
+import { earlyEnd, gitLabCallsFor, turnChangeFor, type StepContext, type TurnChange } from './turns.ts';
 
 /** Whether a call's product stands in the answer in its own card (`CallProduct`). */
-export const ownsProduct = (item: Item) => callProduct(item) === 'chart' || callProduct(item) === 'artifact';
+const ownsProduct = (item: Item) => ['chart', 'artifact'].includes(callProduct(item) ?? '');
 
 /** What all turns of a conversation are told. */
 export interface Shared {
@@ -30,7 +23,6 @@ export interface Shared {
   planAvailable?: boolean;
   approvals: Map<string, Interaction[]>;
   peers?: ReadonlyMap<string, TurnPeer>;
-  replyActions: ReplyActions;
   subagentOf: (item: Item) => Subagent | undefined;
   scratch?: (path: string) => boolean;
   /** Whether a turn tells of the files that its calls named. */
@@ -41,7 +33,7 @@ export interface Shared {
 /** What stands only in the details of a turn: news, always, and the texts that fold. */
 export function stepsOf(
   turn: BlockTurn,
-  { agentId, peers, carded, sessionId, replyActions, approvals, subagentOf }: Shared,
+  { agentId, peers, carded, sessionId, approvals, subagentOf }: Shared,
   folded: Item[],
   retried: boolean,
 ): StepContext {
@@ -55,7 +47,6 @@ export function stepsOf(
     began: turn.began,
     peers,
     agent: !!agentId,
-    replyActions,
     sessionId,
     live: turn.live,
     liveSince: turn.liveSince,
@@ -155,8 +146,8 @@ export const viewOf = kept(
       noReply: !agentId && !turn.open && !lastReply && !final && !spawned.some((s) => s.status === 'running'),
       working,
       early: working ? undefined : earlyEnd(turn.timing, told.ending),
-      /** Something of it stands in the conversation. */
-      stands: entries.some((entry) => promoted(entry, steps, ownsProduct)),
+      /** What of it stands in the conversation. */
+      stands: entries.filter((entry) => promoted(entry, steps, ownsProduct)),
     };
   },
 );

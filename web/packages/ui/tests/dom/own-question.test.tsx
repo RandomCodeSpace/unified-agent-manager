@@ -1,3 +1,4 @@
+import { actionsOf } from './details';
 // A question that the owner starts on one of their messages (Rewind, Branch, Edit) has the message field. What goes away
 // is marked in the conversation itself, and what the owner typed before is there again after it.
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -36,17 +37,14 @@ function seed() {
 const formOf = (kind: 'Rewind' | 'Branch') => screen.findByRole('form', { name: new RegExp(`^${kind}: `) });
 /** Opens it at the first or the last answer of the thread. */
 async function start(user: User, kind: 'Rewind' | 'Branch', at: 0 | -1 = -1) {
-  await user.click(screen.getAllByRole('button', { name: 'Turn actions' }).at(at)!);
+  await actionsOf([...document.querySelectorAll('.nd-talk-turn')].at(at)!);
   const item = kind === 'Rewind' ? 'Rewind to before this prompt…' : 'Branch from here';
   await user.click(await screen.findByRole('menuitem', { name: item }));
   return within(await formOf(kind));
 }
-const line = () => document.querySelector<HTMLElement>('[data-cut]');
+const line = () => document.querySelector<HTMLElement>('[data-id="cut:here"]');
 /** The message right below it. */
-const below = () =>
-  [...document.querySelectorAll<HTMLElement>('[data-history-anchor]')].find((el) =>
-    line()!.nextElementSibling!.contains(el),
-  )?.dataset.historyAnchor;
+const below = () => (line()?.nextElementSibling as HTMLElement)?.dataset.id;
 const go = (task: string) => {
   history.pushState(null, '', `/#task=${task}`);
   fireEvent(window, new HashChangeEvent('hashchange'));
@@ -153,15 +151,11 @@ test('a turn that an agent started has the line in the middle of the block, and 
       cut="w"
     />,
   );
-  const part = (id: string) => document.querySelector(`[data-turn-part="${id}"]`)!;
-  expect(document.querySelectorAll('[data-cut]')).toHaveLength(1);
-  expect(line()!.previousElementSibling).toBe(part('u'));
-  expect(line()!.nextElementSibling).toBe(part('w'));
-  // The same rule as below the line, for the messages after the block.
-  const pale = [...line()!.classList].filter((name) => name.includes('opacity'));
-  const rest = part('w').closest('[data-reply]')!.nextElementSibling!;
-  expect([...rest.classList]).toEqual(pale);
-  expect(pale.length).toBeGreaterThan(0);
+  expect(document.querySelectorAll('[data-id="cut:here"]')).toHaveLength(1);
+  expect(line()!.previousElementSibling!.textContent).toContain('Text a1');
+  expect(line()!.nextElementSibling!.textContent).toContain('Text a2');
+  expect(line()!.closest('[class*="opacity-42"]')).toBeTruthy();
+  expect(line()!.nextElementSibling!.nextElementSibling!.textContent).toContain('Text v');
 });
 
 test.each(['Rewind', 'Branch'] as const)(
@@ -195,7 +189,7 @@ test.each(['Rewind', 'Branch'] as const)(
     await formOf(kind);
     await user.keyboard('{Escape}');
     await isBack();
-    expect(document.activeElement).toBe(screen.getAllByRole('button', { name: 'Turn actions' }).at(-1));
+    expect([...document.querySelectorAll('.nd-talk-turn')].at(-1)?.contains(document.activeElement)).toBe(true);
     await start(user, kind);
     go('t4');
     await waitFor(() => expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Bump GitHub Actions pins'));

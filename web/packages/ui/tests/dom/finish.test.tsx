@@ -35,7 +35,7 @@ describe('since you left', () => {
     const scroll = vi.spyOn(Element.prototype, 'scrollTop', 'set');
     await user.click(screen.getByRole('button', { name: 'Jump to where you stopped' }));
     await waitFor(() =>
-      expect(scroll.mock.contexts.some((el) => (el as Element).querySelector('[role="log"]'))).toBe(true),
+      expect(scroll.mock.contexts.some((el) => (el as Element).querySelector('.nd-talk-list'))).toBe(true),
     );
     // The sidebar may bring the opened Thread's row into view; nothing in the conversation uses scrollIntoView.
     expect(into.mock.contexts.filter((el) => !(el as Element).closest('[data-key]'))).toEqual([]);

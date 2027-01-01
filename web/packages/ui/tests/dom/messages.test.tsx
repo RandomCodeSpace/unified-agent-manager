@@ -3,11 +3,20 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, test, vi } from 'vitest';
 import { api, type Item, type SessionDetail, type SessionSummary, type Subagent, type TurnTiming } from '../../src/api';
 import { SubagentScope } from '../../src/components/Subagents';
-import { Transcript } from '../../src/components/Transcript';
 import { TaskActionsContext, TaskList, type TaskActions } from '../../src/components/taskActions';
 import { peerText } from '../../src/lib/transcript';
-import { openDetails, shownText, stepName, titleOf } from './details';
-import { joinedWords } from './look';
+import {
+  actionNames,
+  actionsOf,
+  contentOf,
+  openDetails,
+  openerOf,
+  resultOf,
+  stepCalled,
+  stepsIn,
+  titleOf,
+} from './details';
+import { Talk } from './talk';
 
 beforeEach(() => {
   vi.spyOn(api, 'receipts').mockResolvedValue({});
@@ -18,7 +27,7 @@ const at = (seconds: number) => new Date(Date.parse(T0) + seconds * 1000).toISOS
 
 function show(items: Item[], turnTimings: TurnTiming[] = [], subagents: Subagent[] = []) {
   return (
-    <Transcript
+    <Talk
       sessionId="b"
       items={items}
       turnTimings={turnTimings}
@@ -60,7 +69,8 @@ test.each([
   );
   openDetails();
   // The words of its first line, without Markdown marks.
-  const rest = screen.getByRole('button', { name: stepName(new RegExp(`^Sender ${line.replace('?', '\\?')}`)) });
+  const step = stepCalled(`Sender ${line}`)!;
+  const rest = openerOf(step);
   expect(rest.getAttribute('aria-expanded')).toBe('false');
   expect(screen.queryByText('Tell me the path.')).toBeNull();
   await userEvent.click(rest);
@@ -69,8 +79,8 @@ test.each([
   expect(screen.getByText('Tell me the path.')).toBeTruthy();
   await userEvent.click(rest);
   expect(screen.queryByText('Tell me the path.')).toBeNull();
-  // The name is a control of its own: it opens the thread.
-  await userEvent.click(screen.getByRole('button', { name: 'Open Sender' }));
+  // Its menu opens the thread.
+  await userEvent.click((await actionsOf(step)).getByRole('menuitem', { name: 'Open the thread' }));
   expect(select).toHaveBeenCalledWith('a');
 });
 
@@ -94,11 +104,9 @@ test('the answer to another thread is in the details with its question, and is n
     ),
   );
   expect(screen.queryByText('Finished the review.')).toBeNull();
-  const line = screen.getByRole('button', { name: /^Answered Sender · 2s ?\. Show this turn's details$/ });
-  expect(shownText(line)).toBe('Answered Sender · 2s');
+  expect(screen.getByRole('button', { name: 'Answered Sender · 2s' })).toBeTruthy();
   openDetails();
-  expect(screen.getByText('Finished the review.')).toBeTruthy();
-  expect(screen.getByRole('button', { name: stepName(/^Sender asked: “status\?”/) })).toBeTruthy();
+  expect(stepsIn().map(titleOf)).toEqual(['Sender asked: “status?”', 'Finished the review.']);
 });
 
 const agent = (id: string, name: string, rest: Partial<Subagent> = {}): Subagent => ({
@@ -142,7 +150,8 @@ const withAgents = (items: Item[], subagents: Subagent[], onShow = vi.fn()) => (
     {show(items, [], subagents)}
   </SubagentScope>
 );
-const lines = () => [...document.querySelectorAll<HTMLElement>('[data-arrival]')];
+const lines = () =>
+  stepsIn().filter((step) => /finished|failed|stopped|^\d+ subagents/.test(`${titleOf(step)} ${resultOf(step)}`));
 
 test('a subagent that ended by itself gets a line before the words that follow', async () => {
   const onShow = vi.fn();
@@ -158,21 +167,18 @@ test('a subagent that ended by itself gets a line before the words that follow',
   openDetails();
   const [line] = lines();
   expect(lines()).toHaveLength(1);
-  const rest = within(line).getByRole('button', {
-    name: stepName(/^Link check finished: 63 links, one is broken Done 1m 40s$/),
-  });
-  expect(joinedWords(rest)).toEqual([]);
+  expect(titleOf(line)).toBe('Link check finished: 63 links, one is broken');
   const text = container.textContent;
   // At its place among the steps: after the remark before it. The answer stays in the conversation.
   expect(text.indexOf('I started the check.')).toBeLessThan(text.indexOf('Link check'));
   expect(text.indexOf('One link is broken.')).toBeLessThan(text.indexOf('I started the check.'));
-  await userEvent.click(rest);
-  expect(within(line).getByText('The broken one is in the README.')).toBeTruthy();
-  await userEvent.click(within(line).getByRole('button', { name: 'Open Link check' }));
+  await userEvent.click(openerOf(line));
+  expect(within(contentOf(line)!).getByText('The broken one is in the README.')).toBeTruthy();
+  await userEvent.click((await actionsOf(line)).getByRole('menuitem', { name: 'Open the subagent' }));
   expect(onShow).toHaveBeenCalledWith('s1');
 });
 
-test('a failed subagent says so in the error colour, and a stopped one says stopped', () => {
+test('a failed subagent says so in the error colour, and a stopped one says stopped', async () => {
   const agents = [
     agent('s1', 'Link check', { status: 'failed', error: 'the model gave no answer' }),
     agent('s2', 'Spelling', { status: 'cancelled' }),
@@ -187,12 +193,14 @@ test('a failed subagent says so in the error colour, and a stopped one says stop
   render(withAgents(items, agents));
   openDetails();
   const [failed, stopped] = lines();
-  expect(titleOf(failed)).toBe('Link check failed: the model gave no answer');
-  expect(failed.getAttribute('data-state')).toBe('failed');
+  expect(titleOf(failed)).toBe('Link check');
+  expect(resultOf(failed)).toBe('failed: the model gave no answer');
+  expect(failed.dataset.state).toBe('failed');
   // Nothing to open: no control that does nothing.
   expect(titleOf(stopped)).toBe('Spelling stopped');
-  expect(stopped.getAttribute('data-state')).toBe('done');
-  expect(within(stopped).queryByRole('button', { name: /stopped/ })).toBeNull();
+  expect(stopped.dataset.state).toBeUndefined();
+  expect(openerOf(stopped)).toBeNull();
+  expect(await actionNames(stopped)).toEqual(['Open the subagent']);
 });
 
 test('several subagents that ended together are one line, which opens to one each', async () => {
@@ -203,12 +211,11 @@ test('several subagents that ended together are one line, which opens to one eac
   const { rerender } = render(view('completed'));
   openDetails();
   expect(lines()).toHaveLength(1);
-  await userEvent.click(screen.getByRole('button', { name: stepName(/^3 subagents finished/) }));
+  await userEvent.click(openerOf(stepCalled('3 subagents finished')!));
   expect(lines()).toHaveLength(4);
-  expect(screen.getByRole('button', { name: 'Open Spelling' })).toBeTruthy();
-  expect(screen.getByRole('button', { name: stepName(/^Spelling finished: result s2/) })).toBeTruthy();
+  expect(await actionNames(stepCalled('Spelling finished: result s2')!)).toContain('Open the subagent');
   rerender(view('failed'));
-  expect(screen.getByRole('button', { name: stepName(/^3 subagents: 2 finished, 1 failed/) })).toBeTruthy();
+  expect(stepCalled('3 subagents: 2 finished, 1 failed')).toBeTruthy();
 });
 
 test('a subagent whose result the main agent waited for gets no line', () => {

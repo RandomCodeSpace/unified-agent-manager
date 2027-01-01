@@ -7,7 +7,7 @@ import {
   placeIdleSteerEchoes,
   TAIL_ITEMS,
 } from './historyWindow.ts';
-import { isRealUserTurn } from './turnState.ts';
+import { isRealUserTurn, openCall } from './turnState.ts';
 import { ASK_TOOL, FORM_TOOL } from './transcript/asked.ts';
 
 /** Identity/grouping records survive page eviction; no deferred or chat text does, but a question with its answer: how it ended is in its words. */
@@ -65,8 +65,28 @@ export function indexPage(held: Item[] | undefined, items: Item[], direction: 'o
   const merged = [...before, ...updated, ...after];
   return placeIdleSteerEchoes(merged, incoming, moved).slice(-2000);
 }
-export function initialWindow(detail: SessionDetail): SessionDetail {
-  if (detail.representation !== 'compact-v1') return detail;
+/**
+ * The older items that the page has of this conversation, for a new copy that holds only the newest ones: the reader stays
+ * where they are. They must reach the new copy, and what could still change since is not taken over.
+ */
+function withOlder(detail: SessionDetail, held: SessionDetail | null | undefined): SessionDetail {
+  if (held?.id !== detail.id || !detail.epoch || held.epoch !== detail.epoch) return detail;
+  const [first] = detail.items;
+  const at = first ? held.items.findIndex((item) => item.id === first.id) : -1;
+  const older = held.items.slice(0, Math.max(at, 0));
+  const from = older.findLastIndex((item) => item.partial || openCall(item.tool?.status)) + 1;
+  if (from >= older.length) return detail;
+  return {
+    ...detail,
+    items: [...older.slice(from), ...detail.items],
+    history_before: from ? itemCursor(older[from].id) : held.history_before,
+  };
+}
+
+/** The items to start with. `held`: the copy of this conversation that the page has. */
+export function initialWindow(given: SessionDetail, held?: SessionDetail | null): SessionDetail {
+  if (given.representation !== 'compact-v1') return given;
+  const detail = withOlder(given, held);
   const bounded = boundItems(detail.items, 'newer');
   const tail = boundItems(detail.items, 'newer', TAIL_ITEMS);
   return {

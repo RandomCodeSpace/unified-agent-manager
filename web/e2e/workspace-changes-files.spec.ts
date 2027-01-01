@@ -2,7 +2,17 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Locator } from '@playwright/test';
-import { conversation, expect, test, threadState, toggleDetails, turnDetails } from './harness';
+import {
+  conversation,
+  expect,
+  test,
+  threadState,
+  toggleDetails,
+  turnDetails,
+  contentOf,
+  openStep,
+  stepCalled,
+} from './harness';
 import {
   bash,
   chain,
@@ -274,11 +284,10 @@ test("an edit call's recorded diff in the transcript shows 400 lines until Show 
   await expect(conv.getByText('Long file created.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
   await toggleDetails(turnDetails(page));
-  const created = conv
-    .getByRole('listitem')
-    .filter({ has: page.getByRole('link', { name: 'Open long.txt', exact: true }) });
-  await created.getByRole('button', { name: /\bCreated Done 500 added \+500\b/ }).click();
-  await created.getByRole('button', { name: 'Edited Done 500 added +500', exact: true }).click();
+  const created = stepCalled(page, /^Created/);
+  await expect(created.locator('.nd-talk-result')).toHaveText(/^\+500\b/);
+  await openStep(created);
+  await (await contentOf(created)).getByRole('button', { name: 'Edited Done 500 added +500', exact: true }).click();
   const diff = conv.getByRole('group', { name: `Changes of ${file}` });
   const rows = diff.locator('.nd-listing-line');
   await expect(rows).toHaveCount(400);
