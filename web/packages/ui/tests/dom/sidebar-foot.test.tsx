@@ -8,7 +8,7 @@ import { AppProvider, type AppContextValue } from '../../src/components/common';
 import { UsageView } from './usage-view';
 import * as data from '../../src/mock/data';
 import { tokenPriceFixture, tokenUsageFixture } from '../../src/mock/token-usage';
-import { renderApp, sidebar } from './render';
+import { renderApp, sidebar, taskRow } from './render';
 
 beforeEach(() => {
   // The usage pace depends on the day of the month: mid-month, 4% used is under pace and shows no pace chip.
@@ -93,6 +93,45 @@ test('the foot has Usage and the version, the count of the threads at work is ab
   expect(screen.getByText('Background AI makes 1 call now.')).toBeTruthy();
   await user.click(screen.getByRole('button', { name: /^Fix re-attach redraw regression .*Running tests go test/ }));
   await waitFor(() => expect(location.hash).toBe('#task=t1'));
+});
+
+describe('a count of the threads of all projects', () => {
+  /** The list has only one project, and not all of the threads that are counted. */
+  const filtered = (open: boolean) => {
+    localStorage.setItem('uam.sidebar', String(open));
+    localStorage.setItem('uam.projectFilter', '"p2"');
+    const state = data.seed();
+    Object.assign(
+      state.tasks.find((t) => t.id === 't10')!,
+      { settle_suggestion: 'The change is merged' },
+    );
+    vi.spyOn(data, 'seed').mockReturnValue(state);
+    return renderApp('#task=t10');
+  };
+  const counts = [
+    ['4 working', '4 threads work', 't1'],
+    ['1 can settle', '1 can settle', 't10'],
+  ];
+
+  test.each(counts)('on the rail "%s" shows them all, also those of other projects', async (name, title, id) => {
+    const { user } = filtered(false);
+    const rail = within(await screen.findByRole('navigation', { name: 'Sidebar' }));
+    await user.click(await rail.findByRole('button', { name }));
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(title));
+    expect(taskRow(id)).not.toBeNull();
+    expect(screen.getByRole('button', { name: 'Projects: All projects' })).toBeTruthy();
+  });
+
+  test.each(counts)('at the list "%s" does the same, and a second press keeps all projects', async (name, _, id) => {
+    const { user } = filtered(true);
+    const count = await screen.findByRole('button', { name });
+    expect(taskRow(id)).toBeNull();
+    await user.click(count);
+    await waitFor(() => expect(taskRow(id)).not.toBeNull());
+    expect(taskRow('t6')).toBeNull();
+    await user.click(screen.getByRole('button', { name }));
+    await waitFor(() => expect(taskRow('t6')).not.toBeNull());
+  });
 });
 
 test('nothing on the rail counts while no thread works', async () => {

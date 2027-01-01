@@ -178,9 +178,9 @@ A strong title needs you or is unread. Point at a Thread to see the full title, 
 Project, the branch and the changed files.
 
 - **Home**, the first word above the list, opens [[#Home]]. Beside it, **9 need
-  you** and **4 working** count the Threads. Select one to see only these Threads,
-  also on Home, and select it again to see all. Alt+J and Alt+K go to the next and
-  the previous Thread that needs you.
+  you** and **4 working** count the Threads of all Projects. Select one to see only
+  these Threads, also on Home, and select it again to see all. This ends a Project
+  filter. Alt+J and Alt+K go to the next and the previous Thread that needs you.
 - **Keep the order.** The rows do not move while the pointer or the focus is in
   the list, and for 10 seconds after. Only their states change.
 - **Child Threads** are on one card with the Thread that started them, also when
