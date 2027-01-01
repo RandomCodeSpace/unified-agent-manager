@@ -10,7 +10,7 @@ import {
 } from '../../src/api';
 import * as data from '../../src/mock/data';
 import { actionsOf } from './details';
-import { composer, off, openTask, renderApp, setBudget, checked, type User } from './render';
+import { composer, off, openTask, readIt, renderApp, setBudget, checked, type User } from './render';
 
 function fixture() {
   const state = data.seed();
@@ -138,6 +138,15 @@ describe('edit and resend', () => {
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Context and usage' })).toBeNull());
     expect(screen.getByRole('form', { name: /^Edit: / })).toBeTruthy();
     expect(composer().value).toContain('Does it handle `TERM=dumb`?');
+  });
+
+  test('the text belongs to the form, so the first press on its button sends it', async () => {
+    fixture();
+    const resend = vi.spyOn(api, 'resend').mockResolvedValue(sent);
+    const { user } = await startEdit();
+    await readIt();
+    await user.click(send());
+    await waitFor(() => expect(resend).toHaveBeenCalledTimes(1));
   });
 
   test('a message of attachments alone keeps Edit, with nothing to copy', async () => {

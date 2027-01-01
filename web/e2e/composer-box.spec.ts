@@ -60,7 +60,7 @@ test('typing with focus outside the box focuses it and keeps the first character
   await expect(box).toHaveValue('hello there');
 });
 
-test('a New thread pane keeps its typed text and files per Project across another Thread; after a reload the file is to be attached again', async ({
+test('a New thread pane keeps its typed text and files across another Thread and another Project; after a reload the file is to be attached again', async ({
   page,
   uam,
   project,
@@ -91,10 +91,13 @@ test('a New thread pane keeps its typed text and files per Project across anothe
   await expect(box).toHaveValue('kept for later');
   await expect(chip).toBeVisible();
 
-  // Another Project's pane has its own draft.
+  // The text and the files go along to another Project, and back.
   await newThread(page, other);
-  await expect(box).toHaveValue('');
-  await expect(chip).toHaveCount(0);
+  await expect(box).toHaveValue('kept for later');
+  await expect(chip).toBeVisible();
+  await newThread(page, project);
+  await expect(box).toHaveValue('kept for later');
+  await expect(chip).toBeVisible();
 
   await page.reload();
   await expect(

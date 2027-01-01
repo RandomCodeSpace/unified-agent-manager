@@ -361,6 +361,8 @@ export function askOf(
     id,
     question: <AskQuestion key={id} {...props} />,
     field: ask.field,
+    // Beside a permission the text is a message to the agent and not its answer, so also one from before goes at the first press.
+    draft: sends ? undefined : 'known',
     note: noteOf(props, message.hasText) || undefined,
     no: buttons && inPlace(buttons.no.map(draw)),
     wider: buttons && inPlace(buttons.wider.map(draw)),
