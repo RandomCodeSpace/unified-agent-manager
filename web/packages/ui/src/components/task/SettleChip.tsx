@@ -39,7 +39,7 @@ export function SettleChip({
   const on = !session.no_settle_suggestion;
   return (
     <Popover
-      aria-label="Settle suggestion"
+      title="Settle suggestion"
       className="w-72"
       trigger={
         <Button

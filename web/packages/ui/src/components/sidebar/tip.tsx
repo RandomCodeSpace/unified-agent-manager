@@ -64,21 +64,47 @@ function SettledFacts({ s, project }: Readonly<{ s: SessionSummary; project?: Pr
   );
 }
 
+const CHILD_STATE: readonly (readonly [string, string, string])[] = [
+  ['y', 'needs you', 'need you'],
+  ['e', 'failed', 'failed'],
+  ['w', 'works', 'work'],
+  ['r', 'waits', 'wait'],
+  ['d', 'done', 'done'],
+];
+
+/** "1 thread: 1 failed" — what a parent's child threads did, for its hover tooltip. */
+function childSummary(parts: string): string {
+  const counts = CHILD_STATE.flatMap(([letter, one, many]) => {
+    const n = parts.split(letter).length - 1;
+    return n ? [`${n} ${n === 1 ? one : many}`] : [];
+  });
+  return counts.length ? `${plural(parts.length, 'thread')}: ${counts.join(', ')}` : '';
+}
+
 /** An active row: its state in words, its branch, its changes and why it does not settle. */
 function ActiveFacts({
   s,
   project,
   customModels,
   now,
-}: Readonly<{ s: SessionSummary; project?: Project; customModels?: readonly CustomModel[]; now: number }>) {
+  parts,
+}: Readonly<{
+  s: SessionSummary;
+  project?: Project;
+  customModels?: readonly CustomModel[];
+  now: number;
+  parts?: string;
+}>) {
   // Its worktree's branch or its folder's, else (older servers, a detached head) the Project's.
   const branch = s.worktree?.branch ?? s.branch ?? project?.branch;
   // The 7-day settle skips a Thread with unsaved work: the tip says why it is still here. The summary shows that work
   // only for a Thread in its own worktree; in a shared folder the folder's counts are not the Thread's.
   const quietDays = putAwayWork(s) ? Math.floor((now - Date.parse(s.updated_at)) / DAY) : 0;
+  const children = parts ? childSummary(parts) : '';
   return (
     <span className="mt-1 block text-muted">
       <span className="block">{taskStatus(s, !!s.unread, now, customModels).text}</span>
+      {children && <span className="block">{children}</span>}
       {s.routine_id && <span className="block">Started by a routine</span>}
       {s.settle_suggestion && <span className="block">Can settle: {s.settle_suggestion}</span>}
       {branch && (
@@ -99,7 +125,7 @@ function ActiveFacts({
   );
 }
 
-export function threadTip(s: SessionSummary, project?: Project, customModels?: readonly CustomModel[]) {
+export function threadTip(s: SessionSummary, project?: Project, customModels?: readonly CustomModel[], parts?: string) {
   return (
     <>
       <span className="block font-medium">{uamText(taskName(s) || 'New thread')}</span>
@@ -112,7 +138,7 @@ export function threadTip(s: SessionSummary, project?: Project, customModels?: r
       {readOnly(s) ? (
         <SettledFacts s={s} project={project} />
       ) : (
-        <ActiveFacts s={s} project={project} customModels={customModels} now={Date.now()} />
+        <ActiveFacts s={s} project={project} customModels={customModels} now={Date.now()} parts={parts} />
       )}
       <ModelsUsed s={s} />
     </>
