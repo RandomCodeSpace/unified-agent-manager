@@ -266,7 +266,16 @@ test.each<[string, Partial<SessionSummary>, string]>([
   ['a reason', { settle_suggestion: 'The change is merged' }, 'Can settle: The change is merged'],
   [
     'a reason and its time',
-    { settle_suggestion: 'The change is merged', settle_check: { choice: 'done', at: new Date().toISOString() } },
+    {
+      settle_suggestion: 'The change is merged',
+      settle_check: {
+        choice: 'done',
+        // The time of the drawing: on a busy computer the file can be a minute old by then.
+        get at() {
+          return new Date().toISOString();
+        },
+      },
+    },
     'Last check: The change is merged · just now',
   ],
   ['a pick without a time', { settle_check: { choice: 'unfinished' } }, 'Last check: work left to do'],

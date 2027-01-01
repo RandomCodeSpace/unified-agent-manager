@@ -95,7 +95,7 @@ test('the commit and pull request instructions save and reset in Settings and re
     const formOf = (box: typeof commits) => page.locator('form').filter({ has: box });
     const change = (title: string) => page.getByRole('button', { name: `Change ${title}` }).click();
     // Empty is the default, which the row names.
-    await expect(page.getByText('Default: Conventional Commits.')).toBeVisible();
+    await expect(page.getByText('Default: Conventional Commits', { exact: true })).toBeVisible();
     await change('Commit messages');
     await expect(commits).toHaveValue('');
     await expect(commits).toHaveAttribute('placeholder', /^Write one line only/);

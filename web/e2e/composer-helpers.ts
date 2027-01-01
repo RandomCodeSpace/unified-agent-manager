@@ -189,13 +189,21 @@ export const ownForm = (page: Page, kind: 'Rewind' | 'Edit' | 'Branch' | 'Ask as
 /** Presses an answer of a form on the message field. One that has just come takes no press for half a second, and says so. */
 export async function pressForm(form: Locator, name: string | RegExp, role: 'button' | 'radio' = 'button') {
   const early = form.getByText('This question is new. Press again to answer it.');
+  const control = form.getByRole(role, { name, exact: true });
   let again = true;
   while (again) {
-    await form.getByRole(role, { name, exact: true }).click();
-    again = await early.waitFor({ timeout: 300 }).then(
-      () => true,
-      () => false,
-    );
+    await control.click();
+    again = await Promise.race([
+      early.waitFor({ timeout: 1000 }).then(
+        () => true,
+        () => false,
+      ),
+      // The form is gone: the press was taken.
+      control.waitFor({ state: 'hidden', timeout: 1000 }).then(
+        () => false,
+        () => false,
+      ),
+    ]);
   }
 }
 

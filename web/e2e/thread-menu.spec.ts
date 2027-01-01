@@ -81,7 +81,7 @@ test('the menu has the same rows in the same order in every state, and its subme
   // The dialog has the focus, and gives it back to the menu's button.
   const again = page.getByRole('dialog');
   await expect(again).toBeVisible();
-  await expect(again.locator(':focus')).toHaveCount(1);
+  await expect.poll(() => again.evaluate((dialog) => dialog.contains(document.activeElement))).toBe(true);
   await page.keyboard.press('Escape');
   await expect(again).toBeHidden();
   await expect(actions(page)).toBeFocused();
