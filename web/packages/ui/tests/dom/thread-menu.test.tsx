@@ -1,5 +1,5 @@
 // The thread's menu (components/taskActions taskMenuItems): few rows, always in one order, with two submenus; and what a
-// thread is asked seldom, each in its own place: the name's field, the state in the header, the composer's Tools.
+// thread is asked seldom, each in its own place: the name's field, the state in the header, a page of the work column.
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Menu } from '@nodaic/ui';

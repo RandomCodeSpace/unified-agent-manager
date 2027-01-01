@@ -40,7 +40,7 @@ export function TurnFacts(told: Readonly<Facts>) {
       {!agent && timing?.budget_wrap_at && (
         <p
           className="text-warning"
-          title="UAM told the agent to wrap up near the thread's budget. Change it in Tools > Usage."
+          title="UAM told the agent to wrap up near the thread's budget. Change it in Context and usage."
         >
           {`Budget: wrap-up at ${timing.budget_wrap_at}%`}
         </p>

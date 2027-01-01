@@ -589,7 +589,7 @@ describe('pickers', () => {
       const region = await screen.findByRole('group', { name: 'Output of /context' });
       expect(region.closest('aside')?.getAttribute('aria-label')).toBe('Terminal');
       expect(document.activeElement).toBe(composer());
-      expect(screen.getByText('Output of /context is in the side panel.')).toBeTruthy();
+      expect(screen.getByText('Output of /context is in Terminal.')).toBeTruthy();
       await user.keyboard('{Escape}');
       expect(screen.getByRole('group', { name: 'Output of /context' })).toBe(region);
       expect(document.activeElement).toBe(composer());

@@ -4,7 +4,7 @@ import { SETTLE_WORDS, type UnsavedTarget } from '../lib/useUnsavedGuard';
 import { Blocks } from './ui/blocks';
 
 const WHERE = {
-  settle: 'Settling moves this thread out of Active (Reopen brings it back)',
+  settle: 'Settling moves this thread to Settled (Reopen brings it back)',
   archive: 'Archiving moves this thread to Settings → Archived threads (Unarchive brings it back)',
 } as const;
 

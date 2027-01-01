@@ -580,7 +580,7 @@ export function useTaskHistory({
     if (!brought) {
       setLocateError(
         spawned
-          ? 'Where this subagent was spawned is not in the retained history. Open it from the Subagents list on the status strip.'
+          ? 'Where this subagent was spawned is not in the retained history. Open it from Agents in Work.'
           : 'That item is not in the retained history.',
       );
       return;

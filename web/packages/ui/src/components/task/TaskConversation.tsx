@@ -60,7 +60,7 @@ function editBlocked(
     return `Edit when ${session.subagents_running === 1 ? '1 subagent finishes' : `${session.subagents_running} subagents finish`}, or stop ${session.subagents_running === 1 ? 'it' : 'them'}.`;
   if (session.background_tasks_running) return 'Edit when the background work finishes, or stop it.';
   if (session.queued) return 'Edit when the waiting messages are sent, or clear them.';
-  if (session.budget?.reached) return 'The budget is reached. Raise or remove it in Tools → Usage to edit.';
+  if (session.budget?.reached) return 'The budget is reached. Raise or remove it in Context and usage to edit.';
   if (!session.open) return 'The conversation is closed. Send a message to open it, then edit.';
   return '';
 }
@@ -430,7 +430,9 @@ function Messages({
                 ? async () => api.prompt(session.id, await rerunRequest(cutCall, loadCall), newRequestId(), 'send')
                 : undefined
             }
-            blocked={session.budget?.reached ? 'The budget is reached; raise it in Tools → Usage to run it again.' : ''}
+            blocked={
+              session.budget?.reached ? 'The budget is reached; raise it in Context and usage to run it again.' : ''
+            }
           />
         )}
         {session.handoff && !live && !session.history_after && (
