@@ -21,10 +21,13 @@ import { offsetOf, settledScrollTop, threadId, topItem } from './transcript-help
 import { bash, chain, commitFixtures, startYoloThread } from './workspace-helpers';
 
 const box = (page: Page) => page.getByRole('textbox', { name: 'Message' });
-/** As Back and Forward do: a press on a row would close a menu by itself. */
+/** As Back and Forward do: a press on a row would close a menu by itself. Home stays below a thread, with the same rows. */
 async function go(page: Page, id: string) {
   await page.evaluate((to) => (location.hash = `#task=${to}`), id);
-  await expect(page.locator(`button[data-key="${id}"]`)).toHaveAttribute('aria-current', 'true');
+  await expect(page.locator(`button[data-key="${id}"]`).filter({ visible: true })).toHaveAttribute(
+    'aria-current',
+    'true',
+  );
   await expect(page.locator('[data-stale]')).toHaveCount(0);
 }
 

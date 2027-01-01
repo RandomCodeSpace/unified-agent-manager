@@ -732,7 +732,7 @@ test('below 960px the rail stays beside a thread: from 760px the sidebar opens i
   await idleThread(uam.api, project, 'Band thread');
   await idleThread(uam.api, project, 'Band other');
   const saved = () => page.evaluate(() => localStorage.getItem('uam.sidebar'));
-  const width = async () => (await page.locator('main').boundingBox())!.width;
+  const width = async () => (await page.getByRole('main').boundingBox())!.width;
   const show = page.getByRole('navigation', { name: 'Sidebar' }).getByRole('button', { name: /^Show sidebar/ });
 
   // 945px: the sidebar starts collapsed to the 48px rail and opens into a column, as on desktop.
@@ -745,7 +745,7 @@ test('below 960px the rail stays beside a thread: from 760px the sidebar opens i
   await show.click();
   await expect.poll(width).toBe(945 - 320);
   await expect(page.getByRole('separator', { name: 'Threads' })).toBeVisible();
-  await page.locator('main').click({ position: { x: 300, y: 400 } });
+  await page.getByRole('main').click({ position: { x: 300, y: 400 } });
   await expect.poll(width).toBe(945 - 320);
   await threads(page)
     .getByRole('button', { name: /^Hide sidebar/ })

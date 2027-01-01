@@ -236,6 +236,7 @@ test.describe('on a phone', () => {
           'Open on the web',
           'Export as Markdown',
           'Open terminal',
+          'Agent and MCP servers',
           'Project settings…',
           'Settle',
           'Archive',

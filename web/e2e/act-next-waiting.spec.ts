@@ -75,6 +75,8 @@ for (const [what, size, touch] of [
         }));
       // The form can leave a moment after the header says Finished, and it takes its height with it.
       await expect(page.getByRole('button', { name: 'Allow once' })).toHaveCount(0);
+      // The counts of the files come after the end of the turn, on a line of their own.
+      if (touch) await expect(page.locator('[data-counts]')).toBeAttached();
       // Steady: two equal reads in a row.
       let before = { top: 0, height: 0, foot: 0 };
       await expect
@@ -86,7 +88,6 @@ for (const [what, size, touch] of [
         .toBe(true);
       // A phone has no room for both: the counts are back after it.
       const counts = page.getByRole('button', { name: /^\d+ files?\b.*Show them$/ });
-      if (touch) await expect(page.locator('[data-counts]')).toBeAttached();
       await expect(counts).toHaveCount(0);
       const message = page.getByRole('textbox', { name: 'Message' });
       await message.pressSequentially('a');

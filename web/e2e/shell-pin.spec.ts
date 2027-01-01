@@ -58,6 +58,8 @@ test('Pin from the row menu puts the Thread in the Pinned section on top; Unpin 
   await expect(row(pinned, project, 'Pinned note')).toBeVisible();
   await row(pinned, project, 'Pinned note').click({ button: 'right' });
   await page.getByRole('menuitem', { name: /^Settle\b/ }).click();
+  // Its row says Undo for some seconds, and as long as the pointer is on it.
+  await page.mouse.move(900, 400);
   await expect(pinned).toHaveCount(0);
   await expect(unpinned('Pinned note')).toHaveCount(0);
   await expect(page.getByRole('button', { name: /^Settled \d+/ })).toBeVisible();

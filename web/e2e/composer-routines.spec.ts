@@ -324,7 +324,13 @@ test('the list has a two-line row per routine: a press anywhere on the row opens
     await card.getByRole('button', { name: /Undo/ }).click();
     await expect(second).toBeVisible();
     await toggleRow(second, names[1]);
-    await expect(second.getByRole('button', { name: 'Run now' })).toBeInViewport();
+    // Run now is at the end of the open row, and in its menu. A line at the foot of the page covers neither.
+    const run = second.getByRole('button', { name: 'Run now' });
+    await run.scrollIntoViewIfNeeded();
+    await expect(run).toBeInViewport({ ratio: 1 });
+    await second.getByRole('button', { name: /^Actions for / }).click();
+    await expect(page.getByRole('menuitem', { name: 'Run now' })).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press('Escape');
   } finally {
     const { routines } = (await uam.api('GET', '/api/routines')) as { routines: { id: string; name: string }[] };
     for (const r of routines.filter((x) => names.includes(x.name))) await uam.api('DELETE', `/api/routines/${r.id}`);

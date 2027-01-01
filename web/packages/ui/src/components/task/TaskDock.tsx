@@ -4,6 +4,7 @@
 import type { ReactNode, RefObject } from 'react';
 import type { Interaction, SessionDetail, Subagent } from '../../api';
 import type { Fault } from '../../lib/undrawn';
+import { cn } from '../../lib/cn';
 import { awaitsUser } from '../../lib/transcript';
 import { NoticeLine, PageNotices } from '../app/PageNotices';
 import { NextThread } from '../NextThread';
@@ -54,6 +55,7 @@ export function TaskDock({
   children: ReactNode;
 }>) {
   const live = !!useDocked(liveDock).now;
+  const asks = !viewed && session.interactions.some(awaitsUser);
   return (
     // A press here leaves the side panels open: the next message or command about them is typed here.
     <div onInput={onWork}>
@@ -67,9 +69,7 @@ export function TaskDock({
           hidden={countsHidden}
           onOpen={onOpenSection}
         />
-        {replied && !viewed && !session.interactions.some(awaitsUser) && (
-          <NextThread after={session.id} scroller={scroller} onWork={onWork} />
-        )}
+        {replied && !viewed && !asks && <NextThread after={session.id} scroller={scroller} onWork={onWork} />}
       </div>
       {history.locateError && (
         <div className="pb-1.5">
@@ -94,7 +94,10 @@ export function TaskDock({
         }}
       />
       {fault && <UndrawnConversation fault={fault} />}
-      <PageNotices />
+      {/* A low pane, such as a phone held sideways, has no room for both: the lines are back after the answer. */}
+      <div className={cn(asks && '[@container_(height<20rem)]:hidden')}>
+        <PageNotices />
+      </div>
       <FieldBoundary session={session}>{children}</FieldBoundary>
     </div>
   );
