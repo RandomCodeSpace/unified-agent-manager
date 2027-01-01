@@ -256,8 +256,6 @@ export function ChangedLines({
       groups={groups}
       sideBySide={sideBySide}
       control={control}
-      // Only the lines near the view are in the page, so the search of the browser does not find the others.
-      search="keys"
       memory={memory}
       onNeedLines={need}
       onSeen={(path) => {

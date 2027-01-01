@@ -116,25 +116,6 @@ test('one jump to the end of a long diff whose lines wrap stays at its last line
   await expect(region.getByRole('textbox', { name: 'Comment on line 4991' })).toBeInViewport();
 });
 
-test('find reaches the lines of a long diff that are not drawn', async ({ page, project, model, workdir }) => {
-  const { panel, region, lines } = await openLargeDiff(page, project, model, workdir);
-  await expect(line(region, 4730)).toHaveCount(0);
-  // The keys of the browser, while the lines have the focus.
-  await lines.focus();
-  await page.keyboard.press('ControlOrMeta+f');
-  const field = panel.getByRole('textbox', { name: /^Find/ });
-  await expect(field).toBeFocused();
-  await field.fill('value4730');
-  await expect(line(region, 4730).first()).toBeInViewport();
-  await page.keyboard.press('Escape');
-  await expect(field).toHaveCount(0);
-  await expect(line(region, 4730).first()).toBeInViewport();
-  // And from the menu.
-  await panel.getByRole('button', { name: 'More for Changes' }).click();
-  await page.getByRole('menuitem', { name: 'Find in the lines' }).click();
-  await expect(field).toBeFocused();
-});
-
 test('selection and copy reach the lines of a long diff that are not drawn', async ({
   page,
   context,
