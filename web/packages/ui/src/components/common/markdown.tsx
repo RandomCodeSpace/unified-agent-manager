@@ -1,6 +1,9 @@
 import { Markdown as NdMarkdown } from '@nodaic/chat/markdown';
 import type { TextSource } from '@nodaic/ui';
-import { DOCUMENT } from './rules';
+import { useContext, useMemo } from 'react';
+import { TempRootContext } from '../../lib/previewContext';
+import { WorkdirContext } from './codeBlock';
+import { DOCUMENT, separatePictures } from './rules';
 
 /**
  * Markdown from a program or a person, as Nodaic draws it, with the rules of the Thread around it (`TextRules`). HTML in it
@@ -25,11 +28,17 @@ export function Markdown({
     | 'page';
   className?: string;
 }>) {
+  const workdir = useContext(WorkdirContext);
+  const tempRoots = useContext(TempRootContext);
+  const shown = useMemo(
+    () => (typeof text === 'string' ? separatePictures(text, workdir, tempRoots) : text),
+    [text, workdir, tempRoots],
+  );
   return (
     <NdMarkdown
-      text={text}
+      text={shown}
       growing={streaming}
-      about={size === 'page' ? DOCUMENT : text}
+      about={size === 'page' ? DOCUMENT : shown}
       rules={breaks ? BREAKS : undefined}
       compact={size !== 'page'}
       size={size ? 'large' : 'medium'}

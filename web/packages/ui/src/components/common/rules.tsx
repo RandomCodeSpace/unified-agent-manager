@@ -454,6 +454,24 @@ function threadRules(facts: Facts): MarkdownRules {
   };
 }
 
+// A temporary image opens a file access request. Inside another link that button would be lost.
+// Keep it beside the link, and leave code, ordinary images and the original text for Copy alone.
+const WITH_PICTURE = /(`+)[^]*?\1|\[((?:[^[\]\n]|!\[[^\]\n]*\]\([^)\s]+\))*)\]\(([^)\s]+)\)/g;
+const TEMP_IMAGE = /!\[[^\]\n]*\]\((\/[^)\s]+)\)/g;
+export function separatePictures(text: string, workdir: string | undefined, roots: Facts['tempRoots']): string {
+  if (!text.includes('![') || !text.includes('](/')) return text;
+  return text.replace(WITH_PICTURE, (all, code: string | undefined, words: string, link: string) => {
+    if (code || !words.includes('![')) return all;
+    const files: string[] = [];
+    const rest = words.replace(TEMP_IMAGE, (picture, address: string) => {
+      if (!tempFile(address, workdir, roots)) return picture;
+      files.push(picture);
+      return '';
+    });
+    return files.length ? `${files.join(' ')} [${rest.trim() || link}](${link})` : all;
+  });
+}
+
 /** The rules of each Thread stay for the life of the page: with new ones, all of its texts are drawn again. */
 const made = new WeakMap<object, Map<string, { rules: MarkdownRules; now: Facts['now'] }>>();
 

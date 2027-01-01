@@ -30,6 +30,7 @@ import { cn } from '../lib/cn';
 import { GrowingTexts } from '../lib/growing';
 import { CUT } from '../lib/heldText';
 import { lazyAgain } from '../lib/lazyAgain';
+import { TempRootContext } from '../lib/previewContext';
 import { onReferencePick } from '../lib/replyReferences';
 import type { Conversation as Facts } from '../lib/transcript/conversation';
 import {
@@ -45,6 +46,7 @@ import { textId } from '../state/pageStore';
 import { useAsideCounts } from './AskAside';
 import { useOpenAttachment } from './Attachments';
 import { Loading, SessionContext, WorkdirContext } from './common';
+import { separatePictures } from './common/rules';
 import { useStableHandlers } from './composer/stable';
 import { useBodyRead } from './Details';
 import { GitLabItemsContext } from './GitLabStrip';
@@ -218,6 +220,7 @@ export function Transcript({
   const [atEnd, setAtEnd] = useState(true);
   const { whole, show: showWhole } = useWhole(items);
   const texts = use(GrowingTexts);
+  const tempRoots = use(TempRootContext);
   const { sessions } = use(TaskList);
   const origin = use(GitLabItemsContext)?.origin;
   const replies = useSubagentReplies();
@@ -225,10 +228,11 @@ export function Transcript({
   // Functions that stay the same: a new one would say that each entry changed.
   const told = useMemo(
     () => ({
+      drawn: (text: string) => separatePictures(text, workdir, tempRoots),
       textOf: texts ? (item: Item) => texts.of(textId(item.id, item.agent_id)) : undefined,
       fileUrl: (id: string) => api.attachmentUrl(sessionId, id),
     }),
-    [texts, api, sessionId],
+    [texts, workdir, tempRoots, api, sessionId],
   );
   const [judged, setJudged] = useState<Pick<EntryFacts, 'claims' | 'cited'>>({});
   const [entriesOf] = useState(conversationEntries);
@@ -252,6 +256,7 @@ export function Transcript({
   const { entries, running, source } = all;
   const ended = useEnded(all, agentId);
   const claims = useReceipts(sessionId, ended);
+  const facts = useMemo(() => ({ source, claims }), [source, claims]);
   const cited = useCitedItems(sessionId, ended);
   if (judged.claims !== claims || judged.cited !== cited) setJudged({ claims, cited });
 
@@ -286,7 +291,11 @@ export function Transcript({
   const press = (action: string, entry: ConversationEntry | InnerEntry, { target }: ActionPlace) => {
     const { id } = entry;
     const of = source(id);
-    if (action === SHOW_WHOLE || action === 'showAll') return void showWhole(id.replace(/^whole:/, ''));
+    if (action === SHOW_WHOLE || action === 'showAll') {
+      // The loaded message can itself be long. The reader already asked to see it all.
+      if (entry.kind === 'user') list.current?.open(id);
+      return void showWhole(id.replace(/^whole:/, ''));
+    }
     if (of?.kind === 'message') {
       const anchor = target;
       if (action === SHOW_ASIDES && of.asideTurn) return openPage?.({ kind: 'asides', turn: of.asideTurn });
@@ -343,7 +352,6 @@ export function Transcript({
   });
   useEffect(() => onReferencePick(showCited), []);
 
-  const facts = useMemo(() => ({ source, claims }), [source, claims]);
   const plan = useMemo(() => ({ version: planVersion, available: planAvailable }), [planVersion, planAvailable]);
   return (
     <SessionContext value={sessionId}>

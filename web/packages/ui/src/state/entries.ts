@@ -70,6 +70,7 @@ export interface EntryFacts extends Omit<Conversation, 'items'> {
   sessions: readonly SessionSummary[];
   /** The text of an item that still grows, as a source (`GrowingTexts`). */
   textOf?: (item: Item) => AnswerEntry['text'];
+  drawn?: (text: string) => string;
   /** The Thread's project, when it is a signed-in GitLab one. */
   origin?: GitLabOrigin;
   /** The claims of a reply that the record judged, by its id. */
@@ -85,7 +86,7 @@ export interface EntryFacts extends Omit<Conversation, 'items'> {
 }
 
 /** What all parts of one conversation read of its facts. It is the same object while they say the same. */
-type Common = Told & Pick<EntryFacts, 'textOf' | 'whole' | 'fileUrl' | 'agentId'>;
+type Common = Told & Pick<EntryFacts, 'textOf' | 'drawn' | 'whole' | 'fileUrl' | 'agentId'>;
 
 /** The turn that runs. It has no line in the conversation: the message field says what it does now and has its steps. */
 export interface Running {
@@ -205,7 +206,7 @@ function maker(common: Common) {
     entries.push({
       kind: 'answer',
       id,
-      text: (item.partial && !isHeld(item) && common.textOf?.(item)) || text,
+      text: (item.partial && !isHeld(item) && common.textOf?.(item)) || (common.drawn?.(text) ?? text),
       agents: spawned.length ? spawned.map(({ id, name }) => ({ id, name })) : undefined,
     });
     const rest = wholeOf(item);
@@ -564,6 +565,7 @@ export function conversationEntries(): (items: Item[], facts: EntryFacts) => Ent
     const common = commonOf({
       icons: facts.icons,
       textOf: facts.textOf,
+      drawn: facts.drawn,
       whole: facts.whole,
       fileUrl: facts.fileUrl,
       workdir: facts.workdir,
