@@ -28,9 +28,10 @@ test('a credentials error on a custom provider model shows one sentence, keeps t
   const cause =
     'The custom provider refused its API key; check the key in Settings, Models, then send your message again.';
   await expect(conversation(page).getByText(`Failed: ${cause}`, { exact: true })).toBeVisible();
-  // A screen reader is told it at once, and one time.
-  const told = await page.evaluate(() => (window as unknown as { said: string[] }).said);
-  expect(told.filter((text) => text.includes(cause))).toHaveLength(1);
+  // A screen reader is told it one time. Its first words come a moment after the text.
+  const told = async () =>
+    (await page.evaluate(() => (window as unknown as { said: string[] }).said)).filter((text) => text.includes(cause));
+  await expect.poll(told).toHaveLength(1);
   await expect(conversation(page).getByText(/HTTP 401/)).toBeHidden();
   await toggleDetails(turnDetails(page));
   await expect(conversation(page).getByText(/HTTP 401/)).toBeVisible();
@@ -40,6 +41,7 @@ test('a credentials error on a custom provider model shows one sentence, keeps t
   await expect(check).toBeVisible();
   await expect(resend).toBeVisible();
   await expect(page.getByRole('button', { name: 'Sign in again' })).toHaveCount(0);
+  expect(await told()).toHaveLength(1);
   const [checkBox, resendBox] = await Promise.all([check.boundingBox(), resend.boundingBox()]);
   expect(checkBox!.x).toBeLessThan(resendBox!.x);
 
