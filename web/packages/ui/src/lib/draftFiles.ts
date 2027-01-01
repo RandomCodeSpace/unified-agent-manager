@@ -3,7 +3,7 @@
 // upload goes on meanwhile. The storage has only their names, for a composer that opens after a reload.
 
 import type { Pending } from '../components/Attachments';
-import { NO_DRAFT, draftForgotten, readDraft, writeDraft } from './drafts';
+import { NO_DRAFT, draftForgotten, readDraft, storeDraft } from './drafts';
 import { away, type DraftFiles } from './filesAway';
 
 /** The composer on screen for a draft. */
@@ -76,7 +76,7 @@ export function changeChip(key: string, chip: string, to: (x: Pending) => Pendin
   if (!ended || !done?.id) return;
   const draft = readDraft(key) ?? NO_DRAFT;
   const { id, name, size, kind } = done;
-  writeDraft(key, {
+  storeDraft(key, {
     ...draft,
     attachments: [...draft.attachments, { id, name, size, kind }],
     notStored: namesOf(chips),

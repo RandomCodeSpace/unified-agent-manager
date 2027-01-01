@@ -37,8 +37,6 @@ export function useSaved<T>({
 }) {
   // What is not saved yet, or was refused.
   const [draft, setDraft] = useState<{ value: T } | null>(null);
-  /** The same, for the end of a save. */
-  const held = useRef<{ value: T } | null>(null);
   const [answer, setAnswer] = useState<{ is: Answer; at: number } | null>(null);
   const [invalid, setInvalid] = useState(false);
   const running = useRef(false);
@@ -49,7 +47,6 @@ export function useSaved<T>({
   const sent = useRef<{ value: T } | null>(null);
 
   const hold = (next: { value: T } | null) => {
-    held.current = next;
     setDraft(next);
     onOpen?.(next !== null);
   };
@@ -67,9 +64,10 @@ export function useSaved<T>({
     const slow = window.setTimeout(() => say({ kind: 'saving' }), QUIET_MS);
     try {
       await save(value);
-      if (held.current && clean(held.current.value) === value) hold(null);
-      if (newest())
+      if (newest()) {
+        hold(null);
         say({ kind: 'saved', text: said, onUndo: back && (() => put({ value: back.value, said: 'Undone' })) });
+      }
     } catch (e) {
       // A wrong value has to be corrected; anything else can be tried again.
       const again = !isStatus(e, 400) && !isStatus(e, 422);

@@ -7,7 +7,10 @@ import {
   createRequest,
   draftKey,
   draftSent,
+  draftsWait,
+  forgetDraft,
   hasDraft,
+  keepDraft,
   newTaskKey,
   parseDraft,
   readDraft,
@@ -158,12 +161,15 @@ test('a snapshot sweeps local state of missing Tasks only while the service can 
 });
 
 /** A browser's storage for the calls that read and write drafts. */
-function storage(t) {
+function storage(t, room = { left: Infinity }) {
   const held = new Map();
   const before = globalThis.localStorage;
   globalThis.localStorage = {
     getItem: (k) => held.get(k) ?? null,
-    setItem: (k, v) => held.set(k, v),
+    setItem: (k, v) => {
+      if (v.length > room.left) throw new Error('The quota has been exceeded.');
+      held.set(k, v);
+    },
     removeItem: (k) => held.delete(k),
   };
   t.after(() => (globalThis.localStorage = before));
@@ -306,4 +312,51 @@ test('a message that did not go comes back before what was typed since, to the o
   ended = draftSent('k', full);
   ended(true, { why: 'offline' });
   assert.equal(taken.length, 1);
+});
+
+test('a draft that the storage does not take stays in the page, until it is stored, sent or taken out', (t) => {
+  const room = { left: 80 };
+  const held = storage(t, room);
+  const long = { ...NO_DRAFT, text: 'a long message '.repeat(6).trim() };
+  const both = { ...NO_DRAFT, text: `${long.text}\n\ntyped since` };
+  const key = draftKey('full');
+  const texts = () => [readDraft(key)?.text, parseDraft(held.get(key) ?? null)?.text, hasDraft('full'), draftsWait()];
+  const older = { ...NO_DRAFT, text: 'a long' };
+
+  // The first words fitted.
+  keepDraft(key, older);
+  keepDraft(key, long);
+  assert.deepEqual(texts(), [long.text, older.text, true, true]);
+  draftSent(key, long)(true, { left: NO_DRAFT });
+  assert.deepEqual(texts(), [undefined, undefined, false, false], 'sent, nothing of it comes back');
+
+  const refuse = () => {
+    keepDraft(key, long);
+    const ended = draftSent(key, long);
+    assert.equal(readDraft(key), null, 'one on its way is no draft');
+    keepDraft(key, typed);
+    assert.deepEqual(texts(), [typed.text, typed.text, true, false]);
+    ended(true, { why: 'offline' });
+    assert.deepEqual(texts(), [both.text, typed.text, true, true], 'both, and only the short one is stored');
+  };
+  refuse();
+  keepDraft(key, both);
+  assert.deepEqual(texts(), [both.text, typed.text, true, true], 'shown and closed again');
+  keepDraft(key, typed);
+  assert.deepEqual(texts(), [typed.text, typed.text, true, false], 'the long one was taken out');
+  refuse();
+  room.left = Infinity;
+  keepDraft(key, both);
+  assert.deepEqual(texts(), [both.text, both.text, true, false], 'there is room again');
+  keepDraft(key, NO_DRAFT);
+  assert.deepEqual(texts(), [undefined, undefined, false, false]);
+
+  room.left = 80;
+  keepDraft(key, long);
+  held.set(key, JSON.stringify(typed));
+  const other = `typed since\n\n${long.text}`;
+  assert.deepEqual(texts(), [other, typed.text, true, true], 'another window stored one too');
+  assert.equal(readDraft(key).text, other, 'read twice, it is the same');
+  forgetDraft(key);
+  assert.equal(draftsWait(), false, 'the thread is gone');
 });

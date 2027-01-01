@@ -3,7 +3,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { api } from '../../src/api';
 import * as data from '../../src/mock/data';
-import { fill, renderApp, type User } from './render';
+import { composer, fill, renderApp, type User } from './render';
 
 beforeEach(() => void vi.spyOn(window.location, 'reload').mockImplementation(() => {}));
 afterEach(() => void vi.restoreAllMocks());
@@ -151,6 +151,25 @@ test('a new routine holds it while something differs from its start, and not onc
   await update();
   expect(reloads()).toBe(0);
   await user.click(subagents);
+  await update();
+  await waitFor(() => expect(reloads()).toBe(1));
+});
+
+test('a message that the full storage did not take holds it, until it is stored', async () => {
+  const { user, update } = start('#new=p1');
+  await waitFor(() => expect(composer()?.disabled).toBe(false));
+  const full = vi.spyOn(localStorage, 'setItem').mockImplementation(() => {
+    throw new DOMException('Storage full', 'QuotaExceededError');
+  });
+  onTestFinished(() => full.mockRestore());
+  await fill(user, composer(), 'Add a sitemap');
+  await toHome(user);
+  await update();
+  expect(reloads()).toBe(0);
+  full.mockRestore();
+  act(() => void (window.location.hash = '#new=p1'));
+  await waitFor(() => expect(composer()?.value).toBe('Add a sitemap'));
+  await toHome(user);
   await update();
   await waitFor(() => expect(reloads()).toBe(1));
 });

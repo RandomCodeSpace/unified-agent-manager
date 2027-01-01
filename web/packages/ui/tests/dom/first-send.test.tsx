@@ -1,6 +1,6 @@
 // The first Send of a new thread: the message goes only to a thread that is as it was asked for, and its text is always
 // somewhere that the page can name.
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { api, ApiError, type SessionSummary, type ThreadPlace } from '../../src/api';
 import type { FirstMessage } from '../../src/components/Composer';
@@ -17,7 +17,7 @@ const sent = (mock: ReturnType<typeof renderApp>['mock']) => mock.received.filte
 const opened = () => waitFor(() => expect(window.location.hash).toMatch(/^#task=t\d+$/));
 
 /** The page of a new thread of notes-site, with new threads in Allow all. */
-async function start() {
+async function start(change?: (state: ReturnType<typeof data.seed>) => void) {
   const state = data.seed();
   state.settings.task_defaults = {
     provider: 'copilot',
@@ -26,6 +26,7 @@ async function start() {
     context_size: 'default',
     mode: 'yolo',
   };
+  change?.(state);
   vi.spyOn(data, 'seed').mockReturnValue(state);
   const rendered = renderApp('#new=p3');
   await findNewThread('notes-site');
@@ -69,7 +70,7 @@ describe('a second try after a lost answer', () => {
     );
     expect(sent(mock)).toHaveLength(0);
     expect(composer().value).toBe('Add a sitemap');
-    expect(localStorage.getItem(DRAFT)).toContain('Add a sitemap');
+    await waitFor(() => expect(localStorage.getItem(DRAFT) ?? '').toContain('Add a sitemap'));
     await press(user);
     await opened();
     const [first, second, third] = create.mock.calls.map(([body]) => body.request_id);
@@ -78,6 +79,38 @@ describe('a second try after a lost answer', () => {
     expect(sent(mock)).toHaveLength(1);
     const made = (await api.sessions()).find((s) => `#task=${s.id}` === window.location.hash)!;
     expect(made.mode).toBe('safe');
+  });
+
+  test('with Autopilot turned off meanwhile, the message does not go to the thread of the first try', async () => {
+    const { user, mock } = await start((state) => {
+      state.settings.autopilot = true;
+      state.settings.task_defaults!.mode = 'safe';
+      const copilot = state.meta.providers.find((p) => p.name === 'copilot')!;
+      copilot.capabilities = { ...copilot.capabilities, execution_modes: true };
+    });
+    const create = loseAnswer();
+    const toggle = async () => {
+      await user.click((await openModels(user)).getByRole('switch', { name: /^Autopilot/ }));
+      await closeModels(user);
+    };
+    await toggle();
+    await fill(user, composer(), 'Add a sitemap');
+    await press(user);
+    expect(await alert()).toContain('Could not reach the server');
+    await toggle();
+    await press(user);
+    await waitFor(async () =>
+      expect(await alert()).toBe(
+        'The thread was created, but your message was not sent: UAM may have started it with Autopilot, not as you chose. Send again to start a new one.',
+      ),
+    );
+    expect(sent(mock)).toHaveLength(0);
+    expect(composer().value).toBe('Add a sitemap');
+    await press(user);
+    await opened();
+    expect(create.mock.calls.map(([body]) => !!body.autopilot)).toEqual([true, false, false]);
+    expect(create.mock.calls[2]![0].request_id).not.toBe(create.mock.calls[0]![0].request_id);
+    expect(sent(mock)).toHaveLength(1);
   });
 
   test('with the same choices, the message goes to the thread that is there', async () => {
@@ -100,8 +133,18 @@ describe('the answer of the service and what was asked', () => {
   const thread = { id: 't', project_id: 'p', provider: 'copilot', model: 'm', mode: 'safe', branch: 'main' };
   const worktree = (branch: string, more = {}) => ({ worktree: { path: '/w', branch, ...more }, branch });
 
+  type Choices = { place?: ThreadPlace; startAfter?: string; settings?: Partial<FirstMessage['settings']> };
+  const first = ({ settings: own, ...asked }: Choices): FirstMessage => ({
+    text: 'Hi',
+    files: [],
+    uploads: [],
+    ...asked,
+    settings: { ...settings, ...own },
+  });
+  const after = (...tried: Choices[]): Creating => new Map([['p', { id: 'r', busy: false, tried: tried.map(first) }]]);
+
   async function send(
-    asked: { place?: ThreadPlace; settings?: Partial<FirstMessage['settings']> },
+    asked: Choices,
     answer: object,
     creating: Creating = new Map(),
     issue?: Parameters<typeof createThread>[3],
@@ -126,7 +169,7 @@ describe('the answer of the service and what was asked', () => {
         folder: 'main',
       },
       'p',
-      { text: 'Hi', files: [], uploads: [], place: asked.place, settings: { ...settings, ...asked.settings } },
+      first(asked),
       issue,
     ).catch((e: Error) => e.message);
     expect(prompt).toHaveBeenCalledTimes(why ? 0 : 1);
@@ -135,7 +178,7 @@ describe('the answer of the service and what was asked', () => {
   const other = (how: string) =>
     `The thread was created, but your message was not sent: UAM started it ${how}, not as you chose. Send again to start a new one.`;
 
-  test.each<[string, { place?: ThreadPlace; settings?: Partial<FirstMessage['settings']> }, object, string]>([
+  test.each<[string, Choices, object, string]>([
     ['the same', {}, {}, ''],
     ['no model named', { settings: { model: '' } }, { model: 'any' }, ''],
     ['Assisted that the CLI refuses', { settings: { mode: 'assisted' } }, {}, ''],
@@ -184,20 +227,153 @@ describe('the answer of the service and what was asked', () => {
   });
 
   test('a thread in Safe is no refused Assisted when the first try asked for Safe', async () => {
-    const tried: Creating = new Map([['p', { id: 'r', busy: false, tried: { mode: 'safe' } }]]);
+    const tried = after({});
     expect(await send({ settings: { mode: 'assisted' } }, {}, tried)).toBe(other('with Safe'));
     expect(tried.has('p')).toBe(false);
   });
 
   test('a new branch that the first try made is the one that was asked for', async () => {
-    const tried = (mode: 'branch' | 'switch'): Creating =>
-      new Map([['p', { id: 'r', busy: false, tried: { mode: 'safe', place: { mode } } }]]);
+    const tried = (mode: 'branch' | 'switch') => after({ place: { mode } });
     expect(await send({ place: { mode: 'branch' } }, {}, tried('branch'))).toBe('');
     expect(await send({ place: { mode: 'branch' } }, {}, tried('switch'))).toBe(other('in another place'));
   });
+
+  const may = (how: string) => other(how).replace('UAM started', 'UAM may have started');
+  const tree = (remote?: true): Choices => ({ place: { mode: 'worktree', base: 'main', ...(remote && { remote }) } });
+  const inTree = worktree('uam/a', { base: 'main' });
+  const auto: Choices = { settings: { autopilot: true } };
+  const runs = (mode: string) => ({ execution: { known: true, mode } });
+  const budget = (credits: number) => ({ budget: { credits, quota_percent: 0 } });
+
+  test.each<[string, Choices[], Choices, object, string]>([
+    ['the same choices', [{ ...tree(true), startAfter: 'x' }], { ...tree(true), startAfter: 'x' }, inTree, ''],
+    ['Autopilot off', [auto], {}, runs('autopilot'), other('with Autopilot')],
+    ['Autopilot off, and the answer does not say it', [auto], {}, {}, may('with Autopilot')],
+    ['Autopilot off, while the service turns it on', [auto], {}, runs('interactive'), may('with Autopilot')],
+    ['Autopilot on', [{}], auto, {}, may('without Autopilot')],
+    ['Autopilot on, which this try did', [{}], auto, runs('autopilot'), ''],
+    ['Autopilot that the service could not turn on', [auto], auto, runs('interactive'), other('without Autopilot')],
+    ['a budget', [{}], { settings: budget(5) }, {}, other('with another budget')],
+    ['a budget, which this try gave', [{}], { settings: budget(5) }, { budget: { credits: 5, spent: 0 } }, ''],
+    ['no budget', [{ settings: budget(5) }], {}, { budget: { credits: 5, spent: 0 } }, other('with another budget')],
+    ['a thread to wait for', [{}], { startAfter: 'x' }, {}, may('with another start')],
+    ['no thread to wait for', [{ startAfter: 'x' }], {}, {}, may('with another start')],
+    ['the worktree from the remote', [tree()], tree(true), inTree, may('in another place')],
+    ['the worktree from the folder', [tree(true)], tree(), inTree, may('in another place')],
+    ['a worktree, which the first try cannot have made', [{}], tree(), inTree, ''],
+    ['another effort', [{ settings: { effort: 'low' } }], {}, { effort: 'low' }, other('with another effort')],
+    ['another context size', [{}], { settings: { context_size: 'long' } }, {}, other('with another context size')],
+    ['another agent', [{ settings: { agent: 'a' } }], {}, { agent: 'a' }, other('with another agent')],
+    [
+      'the output style of the project',
+      [{ settings: { output_style: 'Short' } }],
+      {},
+      { output_style: 'Short' },
+      other('with another output style'),
+    ],
+    [
+      'the output style of the project, which this try took',
+      [{ settings: { output_style: 'Short' } }],
+      {},
+      { output_style: 'Copilot' },
+      '',
+    ],
+    ['other skills', [{}], { settings: { skills: ['b', 'a'] } }, { skills: ['a'] }, other('with other skills')],
+    ['other skills, which this try gave', [{}], { settings: { skills: ['b', 'a'] } }, { skills: ['a', 'b'] }, ''],
+    ['what the second of two tries had', [auto, {}], auto, {}, may('without Autopilot')],
+  ])('chosen since an unanswered try: %s', async (_, tried, asked, answer, why) =>
+    expect(await send(asked, answer, after(...tried))).toBe(why),
+  );
 });
 
 describe('a first message that was not sent, with a full storage', () => {
+  /** A first message with a file, which fails with `answer` the first time. */
+  async function withFile(answer: Error) {
+    const { user, mock } = await start();
+    const upload = vi.spyOn(api, 'upload');
+    const prompt = vi.spyOn(api, 'prompt').mockRejectedValueOnce(answer);
+    const input = document.querySelector<HTMLInputElement>('form input[type="file"]')!;
+    await user.upload(input, new File(['hello\n'], 'build.log', { type: 'text/plain' }));
+    await fill(user, composer(), 'Look at this');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Send' }).getAttribute('aria-disabled')).toBeNull());
+    fullStorage();
+    await press(user);
+    expect(await alert()).toContain('This browser could not keep it there');
+    const again = async () => {
+      await press(user);
+      await opened();
+      return prompt.mock.calls;
+    };
+    return { user, mock, upload, again };
+  }
+
+  test('with a file, it goes again as the same message, and the file is not sent a second time', async () => {
+    const { upload, again } = await withFile(new Error('the connection was lost'));
+    const [first, second] = await again();
+    expect(first![4]!.attachments).toHaveLength(1);
+    expect(second).toEqual(first);
+    expect(upload).toHaveBeenCalledTimes(1);
+  });
+
+  test('with one more file, only that one is sent, and it is another message', async () => {
+    const { user, upload, again } = await withFile(new Error('the connection was lost'));
+    const input = document.querySelector<HTMLInputElement>('form input[type="file"]')!;
+    await user.upload(input, new File(['more\n'], 'more.log', { type: 'text/plain' }));
+    await screen.findByRole('button', { name: 'Remove more.log' });
+    const [first, second] = await again();
+    expect(second![4]!.attachments).toEqual([...first![4]!.attachments!, expect.any(String)]);
+    expect(second![2]).not.toBe(first![2]);
+    expect(upload).toHaveBeenCalledTimes(2);
+  });
+
+  test('refused by the service, its file is sent again', async () => {
+    const { upload, again } = await withFile(new ApiError(400, 'attachment "a" is not an upload of this thread'));
+    const [first, second] = await again();
+    expect(second![4]!.attachments).not.toEqual(first![4]!.attachments);
+    expect(second![2]).not.toBe(first![2]);
+    expect(upload).toHaveBeenCalledTimes(2);
+  });
+
+  test('comes back with what was written since, also where both together do not fit', async () => {
+    const { user } = await start();
+    const write = localStorage.setItem.bind(localStorage);
+    const limit = vi.spyOn(localStorage, 'setItem').mockImplementation((key, value) => {
+      if (key === DRAFT && value.length > 100) throw new DOMException('Storage full', 'QuotaExceededError');
+      write(key, value);
+    });
+    onTestFinished(() => limit.mockRestore());
+    const long = `Add a sitemap. ${'And its tests. '.repeat(8)}End.`;
+    let refuse: (e: Error) => void = () => {};
+    vi.spyOn(api, 'createSession').mockImplementationOnce(() => new Promise((_, reject) => (refuse = reject)));
+    const toNew = async () => {
+      act(() => void (window.location.hash = '#new=p3'));
+      await findNewThread('notes-site');
+      await waitFor(() => expect(composer()?.disabled).toBe(false));
+    };
+    const toThread = async () => {
+      act(() => void (window.location.hash = '#task=t4'));
+      await waitFor(() => expect(document.querySelector('main h1')?.textContent).toBe('Bump GitHub Actions pins'));
+    };
+    await fill(user, composer(), long);
+    await press(user);
+    await toThread();
+    await toNew();
+    expect(composer().value).toBe('');
+    await fill(user, composer(), 'Also a feed');
+    await toThread();
+    expect(localStorage.getItem(DRAFT)).toContain('Also a feed');
+    await act(async () => refuse(new ApiError(409, 'the project directory no longer exists')));
+    for (let i = 0; i < 2; i++) {
+      await toNew();
+      expect(composer().value).toBe(`${long}\n\nAlso a feed`);
+      await toThread();
+    }
+    limit.mockRestore();
+    await toNew();
+    await toThread();
+    expect(JSON.parse(localStorage.getItem(DRAFT)!).text).toBe(`${long}\n\nAlso a feed`);
+  });
+
   test('stays on the page of the new thread, which says so, and goes to the same thread at the next Send', async () => {
     const { user, mock } = await start();
     const create = vi.spyOn(api, 'createSession');
