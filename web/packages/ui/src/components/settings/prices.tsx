@@ -19,6 +19,8 @@ const FIELDS = [
 ] as const;
 type Draft = Record<keyof TokenPrice, string>;
 type Priced = TokenPriceCatalog['models'][number];
+const draftOf = (rates: TokenPrice | null | undefined) =>
+  Object.fromEntries(FIELDS.map(({ key }) => [key, String(rates?.[key] ?? '')])) as Draft;
 const usd = (n: number) => n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 6 });
 const priceText = (rates: TokenPrice | null | undefined) =>
   rates ? `${usd(rates.input)} in, ${usd(rates.output)} out` : 'No price';
@@ -67,7 +69,6 @@ export function PriceButton({
   const row = prices.catalog?.models.find((m) => m.provider === provider && m.model === id);
   const { rates } = row ?? {};
   const billed = model && modelCostLine(model, false);
-  const text = (n: number | undefined) => String(n ?? '');
   if (!prices.catalog) return null;
   return (
     <Button
@@ -78,18 +79,7 @@ export function PriceButton({
       aria-label={`Price of ${name}: ${priceText(rates)}`}
       aria-expanded={!!draft}
       title={billed ? `Copilot bills: ${billed}. ${MODEL_PRICE_UNIT}` : undefined}
-      onClick={() =>
-        setDraft(
-          draft
-            ? null
-            : {
-                input: text(rates?.input),
-                output: text(rates?.output),
-                cache_read: text(rates?.cache_read),
-                cache_write: text(rates?.cache_write),
-              },
-        )
-      }
+      onClick={() => setDraft(draft ? null : draftOf(rates))}
     >
       {priceText(rates)}
     </Button>
@@ -115,7 +105,9 @@ export function PriceForm({
   const key = idOf(provider, id);
   const [draft, setDraft] = useKept<Draft | null>(key, null);
   if (!draft) return null;
-  const source = prices.catalog?.models.find((m) => m.provider === provider && m.model === id)?.source ?? 'unpriced';
+  const { source = 'unpriced', rates } =
+    prices.catalog?.models.find((m) => m.provider === provider && m.model === id) ?? {};
+  const saved = draftOf(rates);
   const billed = model && modelCostLine(model);
   const busy = waits(key);
   const close = () => setDraft(null);
@@ -137,7 +129,7 @@ export function PriceForm({
     <ListItem title={null}>
       <InlineForm
         aria-label={`Prices of ${name}`}
-        onCancel={close}
+        onCancel={() => FIELDS.every(({ key: field }) => draft[field] === saved[field]) && close()}
         onSubmit={(e) => {
           e.preventDefault();
           if (!valid || busy) return;

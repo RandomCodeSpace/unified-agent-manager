@@ -363,6 +363,7 @@ function StyleForm({
   const taken = [PROVIDER_STYLE, ...[...builtin, ...own.filter((s) => s.name !== d.original)].map((s) => s.name)];
   const clash = taken.some((n) => n.toLowerCase() === name.toLowerCase());
   const close = () => setDraft(null);
+  const saved = own.find((s) => s.name === d.original);
   function submit() {
     if (busy || !name || !text || clash) return;
     const style = { name, text };
@@ -376,7 +377,7 @@ function StyleForm({
   return (
     <InlineForm
       aria-label={d.original ? `Edit ${d.original}` : 'Add a style'}
-      onCancel={() => !busy && close()}
+      onCancel={() => name === (saved?.name ?? '') && text === (saved?.text ?? '') && close()}
       onSubmit={(e) => {
         e.preventDefault();
         submit();

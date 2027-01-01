@@ -57,6 +57,8 @@ const ID = 'gitlab-host';
 /** The host that is added or edited; `original` is its saved name. Its token is no part of it: that is not kept. */
 interface HostDraft {
   original?: string;
+  /** The name that the form opened with: of a host that is saved, or that only the server knows. */
+  opened?: string;
   host: string;
   auth_source: GitLabAuthSource;
   clear: boolean;
@@ -74,7 +76,7 @@ export function GitLab({ checks }: Readonly<{ checks: number }>) {
   const { status, busy, error, again } = useStatus(checks + saves);
   const edit = (host: string) => {
     const saved = hosts.find((h) => h.host === host);
-    setDraft({ original: saved?.host, host, auth_source: saved?.auth_source || 'auto', clear: false });
+    setDraft({ original: saved?.host, opened: host, host, auth_source: saved?.auth_source || 'auto', clear: false });
   };
   const send = (list: GitLabHostPatch[]) =>
     save(ID, { gitlab_hosts: list as GitLabHostSetting[] }, true).then((ok) => {
@@ -268,6 +270,8 @@ function HostForm({
   // The service knows the token by the name of the host.
   const kept = !d.clear && hosts.some((h) => h.host === host && h.token_present);
   const change = (next: Partial<HostDraft>) => setDraft({ ...d, ...next });
+  const source = hosts.find((h) => h.host === d.original)?.auth_source || 'auto';
+  const written = host !== (d.opened ?? '') || d.auth_source !== source || d.clear || !!token;
   function submit(e: SubmitEvent) {
     e.preventDefault();
     if (busy) return;
@@ -282,7 +286,7 @@ function HostForm({
       className="my-2"
       aria-label={d.original ? `Edit ${d.original}` : 'Add a GitLab host'}
       onSubmit={submit}
-      onCancel={() => !busy && setDraft(null)}
+      onCancel={() => !busy && !written && setDraft(null)}
       actions={
         <>
           <Button type="submit" variant="primary" loading={busy}>

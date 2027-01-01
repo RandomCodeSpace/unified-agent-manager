@@ -307,7 +307,7 @@ function Rules({
       {draft !== null && (
         <InlineForm
           aria-label="Allow a command"
-          onCancel={close}
+          onCancel={() => !draft.trim() && close()}
           onSubmit={(e) => {
             e.preventDefault();
             if (!busy && draft.trim()) void change(RULES, { add_rule: draft.trim() }).then((ok) => ok && close());
