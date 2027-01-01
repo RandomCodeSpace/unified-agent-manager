@@ -195,6 +195,7 @@ them only when you ask for them. You can talk to the main agent while they work.
   tokens. **Open the conversation** shows its steps and its permissions.
 - **Stop** on a subagent ends only that one. No new work starts: UAM tells the main agent with
   your next message, or with its next step if it works. The details of the turn show this note.
+  If the stop fails, a red line below the head of the subagent says why.
 - To change its task, tell the main agent. What the main agent writes to the subagent
   shows in the subagent's view at once. It has the note **waits for its next step** until
   the subagent reads it.

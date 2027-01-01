@@ -318,11 +318,11 @@ test('with nothing to show Work says so, and it fills when something comes', asy
   const { user, mock } = await openTask('t17');
   await openFromMenu(user, /^Changes/);
   await user.click(await waitFor(() => tab('Work')));
-  expect(panel().getByText(/^Nothing yet\./)).toBeTruthy();
+  expect(panel().getByText('No todos, agents or commands yet.')).toBeTruthy();
   const session = { ...mockData.seed().tasks.find((t) => t.id === 't17')!, artifacts: 1 };
   act(() => mock.broadcast('session', { session }));
   await waitFor(() => expect(inPanel()).toBe(true));
-  expect(panel().queryByText(/^Nothing yet\./)).toBeNull();
+  expect(panel().queryByText('No todos, agents or commands yet.')).toBeNull();
   expect(document.activeElement).toBe(tab('Work'));
 });
 

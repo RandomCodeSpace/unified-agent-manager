@@ -418,7 +418,11 @@ export function McpServers({ sessionId, snapshot }: Readonly<{ sessionId: string
       level={3}
       role="region"
       title="MCP servers"
-      info="A switch holds until the conversation closes or its settings are applied again."
+      info={
+        status?.ready && servers?.length === 0
+          ? 'Add a server with Copilot on the server, then apply current settings.'
+          : 'A switch holds until the conversation closes or its settings are applied again.'
+      }
       aside={serversText(servers)}
     >
       {!status?.ready && !error && <Skeleton label="Reading this thread's MCP servers…" rows={3} />}
@@ -428,9 +432,7 @@ export function McpServers({ sessionId, snapshot }: Readonly<{ sessionId: string
       {status && !status.supported && (
         <Note>Live status is unavailable from this provider. Use Refresh to read it again.</Note>
       )}
-      {status?.ready && servers?.length === 0 && (
-        <Note>This thread has no MCP servers. Add one with Copilot on the server, then apply current settings.</Note>
-      )}
+      {status?.ready && servers?.length === 0 && <Note>No MCP servers.</Note>}
       {servers && servers.length > 0 && (
         <List compact aria-label="This thread's MCP servers">
           {servers.map((s) => (

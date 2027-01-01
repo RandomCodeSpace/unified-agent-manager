@@ -21,7 +21,7 @@ export function NoList({
       {(side || loads) && (
         <div className={cn('min-h-0 min-w-0 px-2 pt-1', side)}>
           {loads && <Skeleton lines={14} size="row" />}
-          {starts && <p className="px-2.5 pt-0.5 text-ui text-muted">Your threads stand here.</p>}
+          {starts && <p className="px-2.5 pt-0.5 text-ui text-muted">No threads yet.</p>}
         </div>
       )}
       {starts && (

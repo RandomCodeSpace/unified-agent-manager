@@ -150,6 +150,7 @@ export function GitLab({ checks }: Readonly<{ checks: number }>) {
     <SettingGroup
       data-setting="gitlab"
       title="GitLab"
+      info="For a host that is not saved here, UAM uses GITLAB_TOKEN or GL_TOKEN, Git Credential Manager or the glab CLI of the server, where it finds one."
       aside={
         <Button
           size="sm"
@@ -200,12 +201,7 @@ export function GitLab({ checks }: Readonly<{ checks: number }>) {
         );
       })}
       <RowAnswer id={ID} />
-      {!names.length && !draft && (
-        <Said>
-          No hosts. UAM uses GITLAB_TOKEN or GL_TOKEN, Git Credential Manager or the glab CLI of the server where it
-          finds one.
-        </Said>
-      )}
+      {!names.length && !draft && <Said>No hosts.</Said>}
       {/* A host that is not in the list still says why it does not answer. */}
       {failed && !names.includes(checked) && status.message && <Said>{status.message}</Said>}
       {!status && !error && <Skeleton label="Checking GitLab access…" rows={2} />}
@@ -327,10 +323,10 @@ function HostForm({
         {usesToken(d.auth_source) && (
           <Field
             label="Personal access token"
+            info="UAM keeps it on the server and never shows it again."
+            // Only while there is something to lose, or something that stays.
             hint={
-              kept
-                ? 'Empty keeps the saved token.'
-                : 'UAM keeps it on the server and never shows it again. Another page forgets it before you save.'
+              token ? 'Another page forgets it before you save.' : kept ? 'Empty keeps the saved token.' : undefined
             }
           >
             <Input

@@ -8,7 +8,7 @@ export function PlainPage({
   text,
   alert,
   children,
-}: Readonly<{ title: string; text: ReactNode; alert?: boolean; children: ReactNode }>) {
+}: Readonly<{ title: string; text?: ReactNode; alert?: boolean; children: ReactNode }>) {
   return (
     <main className="min-h-dvh px-5 pt-[clamp(2.5rem,26dvh,16rem)] pb-5" role={alert ? 'alert' : undefined}>
       <div className="mx-auto flex w-full max-w-[25rem] flex-col">
@@ -18,7 +18,7 @@ export function PlainPage({
         <Heading level={1} size="l" className="mt-3.5 [overflow-wrap:anywhere]">
           {title}
         </Heading>
-        <p className="mt-1.5 text-body">{text}</p>
+        {text && <p className="mt-1.5 text-body">{text}</p>}
         {children}
       </div>
     </main>

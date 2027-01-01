@@ -133,7 +133,8 @@ next one. Then use that port in the steps below.
 ## 5. Open UAM and sign in
 
 On the same machine, also through Citrix, open `http://127.0.0.1:8260/`.
-Enter the access token. This browser stays signed in for 30 days.
+Enter the access token. The **i** beside the field tells how to see it again. This browser
+stays signed in for 30 days.
 
 Too many wrong tokens block sign-in for up to ten minutes. Wait a few
 minutes, then try again.

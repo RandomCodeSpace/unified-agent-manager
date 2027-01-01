@@ -266,7 +266,7 @@ function OutputStyles({ builtin }: Readonly<{ builtin: readonly OutputStyle[] }>
     <SettingGroup
       data-setting={ID}
       title="Output styles"
-      info="How agents write their replies. A project or a thread can choose another one."
+      info="How agents write their replies. A project or a thread can choose another one. A thread that has started keeps its style."
       aside={
         <Button
           size="sm"
@@ -387,7 +387,6 @@ function StyleForm({
           </Button>
         </>
       }
-      note="A thread that has started keeps its style."
     >
       <Field label="Style name" error={clash ? 'Another style has this name.' : undefined}>
         <Input

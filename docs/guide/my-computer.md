@@ -145,7 +145,8 @@ keeps them.
 ## Stop it
 
 - Close the window of the script, or press Ctrl+C in it. This ends the access.
-- Stop the forwarding, or turn off **Settings → Features → My computer**.
+- Stop the forwarding, or turn off **Settings → Features → My computer**. While a command
+  runs, the switch says how many commands this ends.
 - **Stop** in a thread ends its command.
 
 A program that a command started with `Start-Process` goes on. Close its window yourself.

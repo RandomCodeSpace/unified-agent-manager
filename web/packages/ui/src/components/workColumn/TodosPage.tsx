@@ -107,6 +107,7 @@ export function TodosPage({
     <ColumnPage
       {...frame}
       title="Todos"
+      info="The agent keeps this list. To change it, write to the agent."
       counts={{
         options: COUNTS.map((c) => ({ ...c, count: rows.filter((r) => kind(r) === c.value).length })).filter(
           ({ count, value }) => count || value === filter,
@@ -151,12 +152,11 @@ export function TodosPage({
           );
         })}
       </div>
-      {history && (
+      {history && (rows.length === 0 || left || !!view?.omitted) && (
         <Text as="p" size="xs" tone="neutral" className="pt-3">
           {rows.length === 0 && 'No todos yet. '}
           {rows.length > 0 && left && `As the last turn left it, ${clockTime(left)}. `}
-          {!!view?.omitted && `${view.omitted} more not shown. `}
-          To change the list, write to the agent.
+          {!!view?.omitted && `${view.omitted} more not shown.`}
         </Text>
       )}
     </ColumnPage>

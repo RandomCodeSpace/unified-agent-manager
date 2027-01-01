@@ -1,14 +1,21 @@
 import { ArrowRight, FileText, ListTree, X } from 'lucide-react';
 import { memo, type ReactNode } from 'react';
-import { Code, Progress, Row, Separator } from '@nodaic/ui';
+import { Code, InfoTip, Progress, Row, Separator } from '@nodaic/ui';
 import type { SpecFeature, SpecKitChoice } from '../api';
 import { INSTALL_SPECIFY, SPEC_KIT_CHOICES, SPEC_KIT_SENTENCE } from '../lib/specKit';
 import { Button } from './ui/button';
 import { Segmented } from './ui/segmented';
 import { Head, ROW, SECTION } from './workColumn/parts';
 
-/** Spec Kit's line on top of the message box. On a phone the sentence, then the choice, go below the name. */
-function SpecKitLine({ sentence, children }: Readonly<{ sentence: string; children: ReactNode }>) {
+/**
+ * Spec Kit's line on top of the message box. On a phone the sentence, then the choice, go below the name. `info` says what
+ * Spec Kit is, behind an info icon after its name, while nothing is chosen.
+ */
+function SpecKitLine({
+  sentence,
+  info,
+  children,
+}: Readonly<{ sentence?: string; info?: string; children: ReactNode }>) {
   return (
     <>
       <div
@@ -19,8 +26,13 @@ function SpecKitLine({ sentence, children }: Readonly<{ sentence: string; childr
         <span className="flex shrink-0 items-center gap-1.5 text-ui font-semibold text-ink max-sm:order-first">
           <ListTree aria-hidden="true" className="size-4 text-accent" />
           Spec Kit
+          {info && <InfoTip label="Spec Kit">{info}</InfoTip>}
         </span>
-        <p className="min-w-56 flex-1 text-ui text-body max-sm:order-last max-sm:basis-full">{sentence}</p>
+        {sentence ? (
+          <p className="min-w-56 flex-1 text-ui text-body max-sm:order-last max-sm:basis-full">{sentence}</p>
+        ) : (
+          <span className="flex-1" />
+        )}
         {children}
       </div>
       <Separator />
@@ -48,7 +60,7 @@ export function SpecKitRow({
 }: Readonly<{ choice: SpecKitChoice | null; onChoice: (choice: SpecKitChoice | null) => void; missing: boolean }>) {
   if (!choice)
     return (
-      <SpecKitLine sentence="Write a specification, a plan and tasks before the code.">
+      <SpecKitLine info="Write a specification, a plan and tasks before the code.">
         <Button size="sm" variant="secondary" className="max-sm:ml-auto" onClick={() => onChoice('all')}>
           Use
         </Button>

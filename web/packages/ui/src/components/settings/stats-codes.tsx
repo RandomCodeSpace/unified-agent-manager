@@ -6,11 +6,15 @@ import { Button } from '../ui/button';
 import { Note, Skeleton } from '../common';
 import { Page } from './parts';
 
+/** What the codes are, behind the info icon of the page. */
+const ABOUT =
+  'Take one picture with all four codes. They hold the same data as Copy. They include counts, settings and names of models and tools, with no text of a thread.';
+
 /** All the counts in four QR codes that fit one picture. */
 export function StatsCodes({ lines, onClose }: Readonly<{ lines: string; onClose: () => void }>) {
+  const about = useId();
   const [codes, setCodes] = useState<string[] | null>(null);
   const [error, setError] = useState('');
-  const about = useId();
   const back = useRef<HTMLButtonElement>(null);
   // The button that opened the codes is gone.
   useEffect(() => back.current?.focus(), []);
@@ -36,6 +40,7 @@ export function StatsCodes({ lines, onClose }: Readonly<{ lines: string; onClose
   return (
     <Page
       part="QR codes"
+      info={ABOUT}
       tools={
         <>
           <Button size="sm" variant="secondary" disabled={!codes} onClick={() => setFull(true)}>
@@ -48,9 +53,9 @@ export function StatsCodes({ lines, onClose }: Readonly<{ lines: string; onClose
       }
     >
       <section aria-label="Session stats as QR codes" aria-describedby={about} className="flex flex-col gap-3 pt-2">
-        <p id={about} className="text-caption text-muted">
-          Take one picture with all four codes. They hold the same data as Copy. They include counts, settings and names
-          of models and tools, with no text of a thread.
+        {/* For a screen reader at the codes; the page has it behind the info icon of its title. */}
+        <p id={about} hidden>
+          {ABOUT}
         </p>
         {error ? (
           <Note tone="error" role="alert">

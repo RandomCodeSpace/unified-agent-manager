@@ -11,6 +11,7 @@ export function ProjectFrame({
   leading,
   small,
   title,
+  info,
   onClose,
   column,
   columnLabel,
@@ -22,8 +23,10 @@ export function ProjectFrame({
   /** The button of the drawer, on a phone. */
   leading: ReactNode;
   /** The small line above the title. */
-  small: ReactNode;
+  small?: ReactNode;
   title: string;
+  /** What the page is for, behind an info icon after its title. */
+  info?: ReactNode;
   onClose: () => void;
   column: ReactNode;
   columnLabel: string;
@@ -61,6 +64,7 @@ export function ProjectFrame({
           leading={leading}
           above={small}
           title={title}
+          info={info}
           onClose={onClose}
           className="sticky top-0 z-10 bg-canvas"
         />

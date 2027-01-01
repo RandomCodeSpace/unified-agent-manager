@@ -195,7 +195,8 @@ describe('Usage page', () => {
     const page = within(await screen.findByRole('region', { name: 'Usage' }));
     const list = within(await table());
     expect(summary().getByText('$1.87 (partial)')).toBeTruthy();
-    expect(await screen.findByText(/cache saved about \$2.51/)).toBeTruthy();
+    // One model has no price, so the saving is of a part, as the cost in the table.
+    expect(await screen.findByText(/^The cache saved about \$2\.51 \(partial\)\./)).toBeTruthy();
     for (const label of ['Input', 'Output', 'Cache read', 'Cache written'])
       expect(list.getByRole('columnheader', { name: label })).toBeTruthy();
     for (const count of ['102.5K', '45.2K', '992K', '180K']) expect(summary().getByText(count)).toBeTruthy();
@@ -264,6 +265,11 @@ describe('Usage page', () => {
     await user.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByText('No models recorded for this period.')).toBeTruthy();
     expect(screen.queryByRole('alert')).toBeNull();
+    // Without a model there is no cost to estimate: the table has no column for it, and no cost of zero.
+    const list = within(await table());
+    expect(list.getByRole('columnheader', { name: 'Input' })).toBeTruthy();
+    expect(list.queryByRole('columnheader', { name: 'Estimated cost' })).toBeNull();
+    expect(list.queryByText(/\$/)).toBeNull();
   });
 
   test.each([false, true])('opens Token costs from Usage after a prior Settings visit: %s', async (visited) => {
@@ -319,6 +325,19 @@ describe('Usage page', () => {
     const facts = screen.getByText(/The cache saved about/);
     expect(facts.textContent).toMatch(/^The cache saved about/);
     expect(within(facts).getByRole('link', { name: 'Token prices' })).toBeTruthy();
+  });
+
+  test('a cache saving of all models has no mark of a part', async () => {
+    const report = tokenUsageFixture();
+    const priced = report.periods.today.models.filter((m) => m.cost_usd !== null);
+    expect(priced).toHaveLength(1);
+    report.periods.today = { ...report.periods.today, models: priced, total: priced[0]!, unpriced_models: 0 };
+    vi.spyOn(api, 'tokenUsage').mockResolvedValue(report);
+    const user = withMouse(userEvent.setup());
+    render(<UsageView />);
+    await user.click(screen.getByRole('button', { name: /^Usage/ }));
+    await table();
+    expect((await screen.findByText(/^The cache saved about \$\d+\.\d\d\./)).textContent).not.toContain('partial');
   });
 
   test('keeps cost-only harness records, marks partial costs, and explains history limits', async () => {

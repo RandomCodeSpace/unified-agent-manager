@@ -24,11 +24,12 @@ export function ArchivedPage() {
     .sort((x, y) => archivedAt(y).localeCompare(archivedAt(x)));
   const wanted = filter.trim();
   const shown = wanted ? archived.filter((s) => matchesTask(s, projectOf.get(s.project_id)!, filter)) : archived;
+  const all = archived.length ? counted(archived.length, 'thread') : 'No archived threads';
   return (
     <Page>
       <SettingGroup
-        title={wanted ? `${shown.length} of ${counted(archived.length, 'thread')}` : counted(archived.length, 'thread')}
-        info={archived.length > 0 && 'Open one to read it. Search in the thread list finds them too.'}
+        title={wanted ? `${shown.length} of ${all}` : all}
+        info="A thread that you archive stands here, to read only. Search in the thread list finds it too."
         aside={
           archived.length > 0 && (
             <SearchInput
@@ -41,7 +42,6 @@ export function ArchivedPage() {
           )
         }
       >
-        {archived.length === 0 && <Said>A thread that you archive stands here, to read only.</Said>}
         {archived.length > 0 && !shown.length && <Said>No archived threads match “{wanted}”.</Said>}
         {shown.length > 0 && (
           <List columns aria-label="Archived threads">

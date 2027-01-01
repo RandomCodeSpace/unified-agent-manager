@@ -1,5 +1,5 @@
 // What Home shows before the first thread: where it can work.
-import { Row } from '@nodaic/ui';
+import { InfoTip, Row } from '@nodaic/ui';
 import { FolderOpen, SquarePen } from 'lucide-react';
 import type { ReactNode } from 'react';
 import type { Project } from '../../api';
@@ -11,11 +11,19 @@ const ICON = 'size-5 text-muted';
 function Place({
   mark,
   name,
+  info,
   detail,
   children,
-}: Readonly<{ mark: ReactNode; name: string; detail?: string; children: ReactNode }>) {
+}: Readonly<{
+  mark: ReactNode;
+  name: string;
+  /** What the place is, behind an info icon after its name. */
+  info?: string;
+  detail?: string;
+  children: ReactNode;
+}>) {
   return (
-    <li className="border-t border-hairline py-0.5">
+    <li className="border-t border-hairline py-0.5 first:border-t-0">
       <Row
         center
         mark={<span className="grid size-6 place-items-center">{mark}</span>}
@@ -24,6 +32,7 @@ function Place({
         className="font-medium"
       >
         {name}
+        {info && <InfoTip label={name}>{info}</InfoTip>}
       </Row>
     </li>
   );
@@ -42,10 +51,7 @@ export function HomeStart({ projects, ready, onStart, onAddProject }: StartProps
   const scratch = projects.find((p) => p.scratch);
   return (
     <div className="min-h-0 min-w-0 overflow-y-auto px-6 py-7 max-sm:px-4 max-sm:py-3">
-      <p className="text-ui text-muted">
-        {own.length ? 'An agent works in the project that you choose.' : 'An agent works in a folder on this host.'}
-      </p>
-      <ul className="mt-4 max-w-[760px]">
+      <ul className="max-w-[760px]">
         {own.map((p) => (
           <Place key={p.id} mark={<ProjectBadge badge={p.badge} size="m" />} name={p.name} detail={p.dir}>
             <Button
@@ -62,7 +68,7 @@ export function HomeStart({ projects, ready, onStart, onAddProject }: StartProps
         <Place
           mark={<FolderOpen aria-hidden="true" className={ICON} />}
           name={own.length ? 'Another folder' : 'Work in a project'}
-          detail={own.length ? 'Choose a folder on this host.' : 'Choose its folder.'}
+          info={own.length ? undefined : 'An agent works in a folder on this host.'}
         >
           <Button size={own.length ? 'sm' : 'md'} variant={own.length ? 'secondary' : 'primary'} onClick={onAddProject}>
             Open a project
@@ -72,7 +78,7 @@ export function HomeStart({ projects, ready, onStart, onAddProject }: StartProps
           <Place
             mark={<SquarePen aria-hidden="true" className={ICON} />}
             name="Work without a project"
-            detail="UAM makes an empty folder."
+            info="UAM makes an empty folder."
           >
             <Button
               size={own.length ? 'sm' : 'md'}

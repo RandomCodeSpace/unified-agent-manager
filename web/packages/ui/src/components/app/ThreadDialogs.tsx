@@ -3,6 +3,7 @@
 import { ConfirmDialog } from '@nodaic/ui';
 import { memo } from 'react';
 import { useApi } from '../../ApiContext';
+import { lastPrompt } from '../../lib/history';
 import { sessionsUpdate } from '../../lib/overlays';
 import { usePage, useStore } from '../../lib/page';
 import type { useRunTask } from '../../lib/useRunTask';
@@ -34,6 +35,10 @@ export const ThreadDialogs = memo(function ThreadDialogs({
   const { target: ship, ...shipDialog } = shipConfirm;
   const shipped = usePage((s) => (ship ? s.sessions.find(({ id }) => id === ship.id) : undefined));
   const tried = usePage((s) => (tryModel ? s.sessions.find(({ id }) => id === tryModel) : undefined));
+  // The files of its last message, which a second run does not send: known for the thread that is open.
+  const triedFiles = usePage((s) =>
+    tryModel && s.detail?.id === tryModel ? (lastPrompt(s.detail.items)?.attachments?.length ?? 0) : 0,
+  );
 
   const anchor = useOpenAnchor(taskDialogOpen);
 
@@ -86,6 +91,7 @@ export const ThreadDialogs = memo(function ThreadDialogs({
       <ShipDialog {...shipDialog} session={shipped} anchor={ship?.anchor ?? null} />
       <TryModelDialog
         session={tried ?? null}
+        files={triedFiles}
         onClose={() => setTryModel(null)}
         onRun={(model) => rerun(tryModel ?? '', model)}
       />

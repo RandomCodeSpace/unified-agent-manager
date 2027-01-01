@@ -28,6 +28,10 @@ your Thread, at the same place. On a phone you see the list first, then a page.
 Type what you look for into **Find a setting** and press Enter to go there. This changes
 nothing. **Search** finds settings too.
 
+The small **i** after a name tells what the setting does. A line at a row tells only what
+is so now: why it is off, or what a change ends, for example "2 threads ship now. Off ends
+that." at **Ship**.
+
 UAM saves a change at once and says so at its row, with **Undo** for a moment. If the
 server refuses the change, the row tells you why, and **Try again** sends it once more. A
 change applies to the server, so to all your browsers. Only **Appearance**, and the first

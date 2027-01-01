@@ -5,6 +5,7 @@ import { api, type Meta, type ProviderAccount, type ProviderInfo } from '../../s
 import { AppProvider } from '../../src/components/common';
 import { CopilotAccount } from '../../src/components/settings/copilot-account';
 import { install } from '../../src/mock/install';
+import { about } from './about';
 import { chooseModel, fill, projectRow, renderApp, sidebar, type User } from './render';
 import { appValue, closeSettings, explains, pageRow } from './settings-page';
 
@@ -54,12 +55,16 @@ describe('GitHub Copilot sign-in', () => {
     const card = await account();
     expect(await card.findByText('Signed out')).toBeTruthy();
     expect(card.queryByRole('button', { name: 'Sign in with GitHub' })).toBeNull();
-    const field = card.getByLabelText('Token') as HTMLInputElement;
+    const field = card.getByLabelText('Token', { selector: 'input' }) as HTMLInputElement;
     expect(field.type).toBe('password');
     expect(card.getByRole('link', { name: 'Create one on GitHub' }).getAttribute('href')).toBe(
       'https://github.com/settings/personal-access-tokens/new',
     );
     expect(await explains(user, 'copilot-token')).toMatch(/^Changes the account for every thread on this server\./);
+    // Which token it takes is behind the mark at the name of the field; only the link stays below it.
+    expect(await about(user, 'Token')).toMatch(
+      /^A fine-grained personal access token with the Copilot Requests permission/,
+    );
     expect(card.getByText(/not supported here/)).toBeTruthy();
 
     await fill(user, field, 'not-a-token');
@@ -117,7 +122,7 @@ describe('GitHub Copilot sign-in', () => {
     fakeDevicePolling();
     const { user, card } = await renderAccount('?copilot=out');
     const start = await card.findByRole('button', { name: 'Sign in with GitHub' });
-    expect(card.getByLabelText('Token')).toBeTruthy();
+    expect(card.getByLabelText('Token', { selector: 'input' })).toBeTruthy();
     expect(card.queryByText(/not supported here/)).toBeNull();
 
     const opened: unknown[][] = [];
@@ -207,7 +212,7 @@ describe('GitHub Copilot sign-in', () => {
     expect(cancel).toHaveBeenCalledWith('copilot');
     expect(await card.findByRole('button', { name: 'Sign in with GitHub' })).toBeTruthy();
     expect(card.queryByText('B4F2-9C1D')).toBeNull();
-    expect(card.getByLabelText('Token')).toBeTruthy();
+    expect(card.getByLabelText('Token', { selector: 'input' })).toBeTruthy();
   });
 
   test('a device sign-in already waiting shows its code on open and finishes', async () => {
@@ -221,7 +226,7 @@ describe('GitHub Copilot sign-in', () => {
 
   test('with device sign-in on offer, the token form still signs in', async () => {
     const { user, card } = await renderAccount('?copilot=out');
-    await fill(user, await card.findByLabelText('Token'), 'github_pat_example');
+    await fill(user, await card.findByLabelText('Token', { selector: 'input' }), 'github_pat_example');
     await user.click(card.getByRole('button', { name: 'Sign in' }));
     expect(await card.findByText(SIGNED_IN)).toBeTruthy();
     expect(card.queryByRole('button', { name: 'Sign in with GitHub' })).toBeNull();
@@ -456,7 +461,7 @@ describe('one linked Copilot account', () => {
 
   test('a token for another account than the linked one shows the 409 message', async () => {
     const { user, card } = await renderAccount('?copilot=out&device=off&linked=monalisa');
-    await fill(user, await card.findByLabelText('Token'), 'github_pat_example');
+    await fill(user, await card.findByLabelText('Token', { selector: 'input' }), 'github_pat_example');
     await user.click(card.getByRole('button', { name: 'Sign in' }));
     expect((await card.findByRole('alert')).textContent?.trim()).toBe(`Could not sign in: ${NOT_LINKED}`);
     expect(card.getByText('Signed out')).toBeTruthy();

@@ -202,9 +202,10 @@ export function UsagePanel({
                 {priceError
                   ? 'Prices could not be read. '
                   : !!saved.saving &&
+                    // An estimate that leaves out what has no price says so, as the costs in the table do.
                     (saved.saving < 0
-                      ? `The cache cost about ${costText(-saved.saving)} extra. `
-                      : `The cache saved about ${costText(saved.saving)}. `)}
+                      ? `The cache cost about ${costText(-saved.saving)} extra${saved.partial ? ' (partial)' : ''}. `
+                      : `The cache saved about ${costText(saved.saving)}${saved.partial ? ' (partial)' : ''}. `)}
                 {collection && COLLECTION_STATUS[collection.status] && `${COLLECTION_STATUS[collection.status]} `}
                 {collection?.updated_at && (
                   <>

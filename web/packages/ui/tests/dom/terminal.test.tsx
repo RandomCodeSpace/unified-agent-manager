@@ -308,7 +308,7 @@ test('a sign-out ends the command, and the next sign-in finds an empty terminal'
   await user.click(screen.getByRole('button', { name: 'Settings' }));
   await toPage(user, 'Access');
   await user.click(await screen.findByRole('button', { name: 'Log out' }));
-  await user.type(await screen.findByLabelText('Access token'), 'token{Enter}');
+  await user.type(await screen.findByLabelText('Access token', { selector: 'input' }), 'token{Enter}');
   await waitFor(() => expect(screen.queryByRole('heading', { name: 'Sign in to UAM' })).toBeNull());
   expect(dropped()).toEqual([true]);
   if (!screen.queryByRole('button', { name: 'Terminal' })) await goTo('t3', 'Doctor: add terminal line');

@@ -16,7 +16,7 @@ import {
 import { inspectAddresses } from '../../src/components/CopyRow';
 import { questionOf } from '../../src/lib/transcript';
 import { composer, renderApp, checked } from './render';
-import { openSettings, pageRow, setting, toPage } from './settings-page';
+import { openSettings, pageRow, savedSettings, setting, toPage } from './settings-page';
 
 afterEach(() => void vi.restoreAllMocks());
 
@@ -196,4 +196,24 @@ test('the switch for a Chrome without its sandbox is there only when it can be n
   read.mockResolvedValue(status());
   await waitFor(() => expect(server.queryByText('Chrome cannot make its sandbox')).toBeNull(), { timeout: 4000 });
   expect(checked(server.getByRole('switch', { name }))).toBe('true');
+});
+
+test.each([
+  [2, 'Port 9222 leads to a browser. A change disconnects 2 threads.'],
+  [1, 'Port 9222 leads to a browser. A change disconnects 1 thread.'],
+  [0, 'Port 9222 leads to a browser.'],
+])('with %i threads in the browser, the port says what a change ends, or nothing about it', async (threads, words) => {
+  const { page } = await openPage(status({ threads }));
+  expect(await page.findByText(words)).toBeTruthy();
+});
+
+test('the switch of the sandbox says that a change closes Chrome, only while a thread has a tab in it', async () => {
+  savedSettings({ server_browser_no_sandbox: true });
+  vi.spyOn(api, 'checkBrowser').mockResolvedValue(status({}, {}, { runs: true, threads: 0 }));
+  const { user, server } = await openPage(status({}, {}, { runs: true, threads: 3 }), false);
+  const row = within(setting('server-browser-no-sandbox'));
+  expect(await row.findByText('A change closes Chrome: 3 threads lose their tabs.')).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: 'Check again' }));
+  await server.findByText('0 threads use it now.');
+  expect(row.queryByText(/A change closes Chrome/)).toBeNull();
 });

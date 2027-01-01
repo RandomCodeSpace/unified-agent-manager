@@ -192,7 +192,11 @@ export function MyBrowser({ browsers: { status, error, busy, run } }: Browsers) 
         id="browser-port"
         title="Port"
         help="A change disconnects it."
-        fact={ready && `Port ${owner.port} leads to a browser.`}
+        // What a change would end is there only while a thread uses the browser.
+        fact={
+          ready &&
+          `Port ${owner.port} leads to a browser.${owner.threads ? ` A change disconnects ${counted(owner.threads, 'thread')}.` : ''}`
+        }
         more="The port on this server that your forwarding opens, 1024 to 65535. Other users and programs on this server can possibly reach it too. A page can try to give an agent instructions. Follow the rules of your company."
         empty={String(DEFAULT_PORT)}
         value={settings.browser_port ?? DEFAULT_PORT}
@@ -332,6 +336,11 @@ export function ServerBrowser({ browsers: { status, error, busy, run } }: Browse
           title="Start Chrome without its sandbox"
           help="High risk: a page that breaks out of Chrome has the rights of the user that runs UAM."
           more="Many containers need this."
+          // A change starts Chrome again: said only while a thread has a tab in it.
+          fact={
+            !!server?.threads &&
+            `A change closes Chrome: ${counted(server.threads, 'thread loses its tab', 'threads lose their tabs')}.`
+          }
           on={!!settings.server_browser_no_sandbox}
           patch={(server_browser_no_sandbox) => ({ server_browser_no_sandbox })}
         />

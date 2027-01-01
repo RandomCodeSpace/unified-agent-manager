@@ -143,7 +143,8 @@ export function ModelRows({
         count('Cache read', 'read', (m) => m.cache_read, 3),
         count('Cache written', 'write', (m) => m.cache_write, 3),
         { key: 'hit', header: 'From cache', numeric: true, cell: cacheHitText, sum: cacheHitText(all) },
-        ...(all.cost_usd === null ? [] : [cost]),
+        // A period without a model has no cost to estimate, so no column for it.
+        ...(all.cost_usd === null || !models.length ? [] : [cost]),
       ]}
       empty="No models recorded for this period."
     />

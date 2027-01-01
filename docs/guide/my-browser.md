@@ -132,6 +132,8 @@ failed pipeline can never use it. This does not apply to the [[#Browser on the s
 - **Disconnect…** in **Settings → Browser and computer** takes the browser from all threads.
   They get it again only after **Check again**, or after a new start of UAM. To keep it
   away, turn off the feature.
+- A change of the **Port**, and the switch in **Features**, also disconnect the threads that
+  use the browser. While a thread uses it, the page says so at that row.
 - Settle, archive or delete the thread, or turn off the feature.
 - Turn off **My browser** in the routine whose run uses it.
 - Close the browser, or stop the forwarding.

@@ -305,7 +305,7 @@ describe('Log out', () => {
     };
     await endSession();
     expect(screen.getByRole('alert').textContent).toBe(message);
-    await user.type(screen.getByLabelText('Access token'), 'test');
+    await user.type(screen.getByLabelText('Access token', { selector: 'input' }), 'test');
     await user.click(screen.getByRole('button', { name: 'Sign in' }));
     await waitFor(() => expect(screen.queryByRole('heading', { name: 'Sign in to UAM' })).toBeNull());
     await endSession();

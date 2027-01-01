@@ -52,13 +52,22 @@ export function useSuggestion(session: SessionDetail, hidden: boolean): string {
  */
 export function TryModelDialog({
   session,
+  files = 0,
   onClose,
   onRun,
-}: Readonly<{ session: SessionSummary | null; onClose: () => void; onRun: (model: string) => Promise<void> }>) {
+}: Readonly<{
+  session: SessionSummary | null;
+  /** How many files the last message has, where the page knows it: they do not go to the new thread. */
+  files?: number;
+  onClose: () => void;
+  onRun: (model: string) => Promise<void>;
+}>) {
   const { meta, settings } = useApp();
   // The last Task shown stays through the exit transition, so the copy never changes on screen.
   const [shown, setShown] = useState(session);
+  const [lost, setLost] = useState(files);
   if (session && session !== shown) setShown(session);
+  if (session && files !== lost) setLost(files);
   const [model, setModel] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -101,6 +110,7 @@ export function TryModelDialog({
       }
     >
       <div className="flex flex-col gap-2">
+        {lost > 0 && <Note>{lost === 1 ? 'Its file is' : `Its ${lost} files are`} not sent again.</Note>}
         {choices.length === 0 ? (
           <Note>No other model is offered.</Note>
         ) : (

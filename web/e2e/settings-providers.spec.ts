@@ -6,6 +6,7 @@ import { closeModels, modelButton, modelMenu, openModels, pickModel, works } fro
 import {
   conversation,
   expect,
+  explained,
   freshPointer,
   lastUserMessage,
   newThread,
@@ -60,7 +61,9 @@ test('a key from an environment variable: the service refuses a name outside UAM
       .getByRole('radio', { name: 'Environment variable' })
       .click();
     await expect(form.getByRole('textbox', { name: 'API key', exact: true })).toHaveCount(0);
-    await expect(form.getByText('Set it where the service starts, then restart UAM.')).toBeVisible();
+    expect(await explained(page, 'Name of the variable', form)).toBe(
+      'Set it where the service starts, then restart UAM.',
+    );
     await addId(page, 'env-1');
 
     // Any other variable of the service's environment stays out of reach.

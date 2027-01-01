@@ -25,6 +25,7 @@ import { ChangesSection } from '../../src/components/workColumn/changes';
 import { TodosSection, openTodos } from '../../src/components/workColumn/todos';
 import { TodosPage } from '../../src/components/workColumn/TodosPage';
 import { useCurrentTodos } from '../../src/components/workColumn/useTodos';
+import { about } from './about';
 import { firstLine, landedAt, openerOf } from './details';
 import { openChanges, openMenu, openTask, openWork, wide } from './render';
 
@@ -422,7 +423,8 @@ describe('the page Todos', () => {
     expect(
       screen.getByText(`Opened again once. Done ${clock(at(35))}, in progress since ${clock(at(25))}`),
     ).toBeTruthy();
-    expect(screen.getByText(/^As the last turn left it, .* To change the list, write to the agent\.$/)).toBeTruthy();
+    expect(screen.getByText(/^As the last turn left it, \d/).textContent).not.toContain('write to the agent');
+    expect(await about(user, 'Todos')).toBe('The agent keeps this list. To change it, write to the agent.');
   });
 
   test('comes into view at the turn that a press asked for: its own group, else the first todo that it changed', async () => {

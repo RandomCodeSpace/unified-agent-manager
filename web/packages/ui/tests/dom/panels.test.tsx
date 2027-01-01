@@ -392,7 +392,7 @@ describe('the Task header', () => {
     expect(toggle.getAttribute('aria-expanded')).toBe('false');
     expect(document.querySelector('[data-work-column]')).toBeNull();
     await user.click(toggle);
-    expect(await screen.findByText(/^Nothing yet\./)).toBeTruthy();
+    expect(await screen.findByText('No todos, agents or commands yet.')).toBeTruthy();
   });
 
   test('the column button closes and opens the work column, and the choice is kept for this browser', async () => {
