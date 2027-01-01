@@ -54,7 +54,7 @@ async function newToken(user: User) {
   await toAccounts(user);
   await user.click(await screen.findByRole('button', { name: `Edit ${HOST}` }));
   const form = within(await screen.findByRole('form', { name: `Edit ${HOST}` }));
-  await user.type(form.getByLabelText('Personal access token'), 'glpat-other');
+  await user.type(form.getByLabelText('Personal access token', { selector: 'input' }), 'glpat-other');
   await user.click(form.getByRole('button', { name: 'Save host' }));
 }
 
