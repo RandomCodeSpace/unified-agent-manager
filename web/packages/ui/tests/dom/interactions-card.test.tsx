@@ -493,10 +493,10 @@ test('a project folder selected by browsing survives a failed grant and reports 
   await waitFor(() => expect(use).toHaveProperty('disabled', false));
   fireEvent.click(use);
   expect((input as HTMLInputElement).value).toBe('/shared');
-  fireEvent.click(screen.getByRole('button', { name: 'Allow' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Allow for all threads' }));
   expect((await screen.findByRole('alert')).textContent).toContain('Thread busy');
   expect((input as HTMLInputElement).value).toBe('/shared');
-  fireEvent.click(screen.getByRole('button', { name: 'Allow' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Allow for all threads' }));
   await screen.findByText(/Reopen affected threads/);
   expect(api.changeDirectory).toHaveBeenCalledWith('projects', 'p', 'grant', '/shared');
   expect(screen.getByRole('button', { name: 'Revoke access to /shared' })).toBeTruthy();
