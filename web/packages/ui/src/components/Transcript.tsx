@@ -22,6 +22,7 @@ import {
   useState,
   type ReactNode,
   type Ref,
+  type RefObject,
 } from 'react';
 import { createPortal } from 'react-dom';
 import { useApi } from '../ApiContext';
@@ -130,6 +131,32 @@ function Beside({ children }: Readonly<{ children: ReactNode }>) {
 const NO_WHOLE: ReadonlyMap<string, Whole> = new Map<string, Whole>();
 const NOT_READ = 'The full message could not be read.';
 
+// A hundred folded calls can take only one line. Stop filling a short view before it loses its newest message.
+// Conversation asks again when the reader moves or presses the button at that end.
+function usePages(
+  { older, newer, items }: Pick<Props, 'older' | 'newer' | 'items'>,
+  wrapper: RefObject<HTMLElement | null>,
+) {
+  const stopped = useRef<{ older?: string; newer?: string }>({});
+  const [away] = useState(!!newer);
+  function side<T extends NonNullable<Drawn['newer']>>(end: 'older' | 'newer', page?: T) {
+    if (!page || page.state !== 'more' || !(away || (end === 'older' && items.length >= 100))) return page;
+    const edge = (end === 'older' ? items[0] : items.at(-1))?.id;
+    return {
+      ...page,
+      onLoad() {
+        const box = wrapper.current?.querySelector('section');
+        if (box && box.scrollHeight <= box.clientHeight && stopped.current[end] !== edge) {
+          stopped.current[end] = edge;
+          return;
+        }
+        page.onLoad();
+      },
+    };
+  }
+  return { older: side('older', older), newer: side('newer', newer) };
+}
+
 /** The whole texts of shortened messages that the owner asked for. */
 function useWhole(items: Item[]) {
   const read = useBodyRead();
@@ -214,6 +241,7 @@ export function Transcript({
   const wrapper = useRef<HTMLDivElement>(null);
   const list = useRef<ConversationControl>(null);
   const scrollBox = () => wrapper.current?.querySelector('section') ?? null;
+  const pages = usePages({ older, newer, items }, wrapper);
   // One time: with each new render it would be empty for a moment, while what is beside the conversation asks for it.
   useImperativeHandle(scroller, () => wrapper.current!.querySelector('section')!, []);
 
@@ -379,8 +407,8 @@ export function Transcript({
                   detail={(entry) => <Detail id={entry.id} />}
                   actions={actions}
                   onAction={press}
-                  older={older}
-                  newer={newer}
+                  older={pages.older}
+                  newer={pages.newer}
                   memory={memory}
                   start={start ? START : undefined}
                   end={end ? END : undefined}
