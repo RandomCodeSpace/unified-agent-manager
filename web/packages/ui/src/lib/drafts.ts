@@ -8,6 +8,8 @@ import type { Kind } from './attachments';
 
 export const DRAFT_PREFIX = 'uam.draft.';
 const NEW_PREFIX = `${DRAFT_PREFIX}new.`;
+/** What was chosen for a new Thread of a Project (lib/startChoices.ts). */
+export const START_PREFIX = 'uam.start.';
 
 export const draftKey = (taskId: string): string => `${DRAFT_PREFIX}${taskId}`;
 export const newTaskKey = (projectId: string): string => `${NEW_PREFIX}${projectId}`;
@@ -192,7 +194,7 @@ export function hasDraft(taskId: string): boolean {
   return unsentAt(draftKey(taskId));
 }
 /** The same of a new Thread of a Project. */
-function hasNewDraft(projectId: string): boolean {
+export function hasNewDraft(projectId: string): boolean {
   return unsentAt(newTaskKey(projectId));
 }
 function unsentAt(key: string): boolean {
@@ -385,11 +387,11 @@ export function staleDraftKeys(
 ): string[] {
   const live = new Set(liveIds);
   const projects = new Set(liveProjects);
-  return keys.filter((k) =>
-    k.startsWith(NEW_PREFIX)
-      ? !projects.has(k.slice(NEW_PREFIX.length))
-      : k.startsWith(DRAFT_PREFIX) && !live.has(k.slice(DRAFT_PREFIX.length)),
-  );
+  return keys.filter((k) => {
+    const ofProject = [NEW_PREFIX, START_PREFIX].find((prefix) => k.startsWith(prefix));
+    if (ofProject) return !projects.has(k.slice(ofProject.length));
+    return k.startsWith(DRAFT_PREFIX) && !live.has(k.slice(DRAFT_PREFIX.length));
+  });
 }
 
 /** Drops the drafts of what is gone, by `staleDraftKeys`. Throws where there is no storage, after those in this page. */

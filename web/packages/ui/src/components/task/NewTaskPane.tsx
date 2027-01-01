@@ -2,23 +2,16 @@
 // start from.
 
 import { Conversation } from '@nodaic/chat';
-import { useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
-import {
-  offers,
-  provider,
-  type Project,
-  type SessionDetail,
-  type SessionSummary,
-  type TaskDefaults,
-  type ThreadPlace,
-} from '../../api';
+import { offers, provider, type Project, type SessionDetail, type SessionSummary, type TaskDefaults } from '../../api';
 import { cn } from '../../lib/cn';
 import { moveFiles } from '../../lib/draftFiles';
 import { newTaskKey, type copyDraft } from '../../lib/drafts';
 import { usePage } from '../../lib/page';
 import { defaultPlace } from '../../lib/places';
 import { specKitFor } from '../../lib/specKit';
+import { forgetStart, keepStart, keptChoices, keptPlace } from '../../lib/startChoices';
 import { PageNotices } from '../app/PageNotices';
 import { Composer, type FirstMessage, type NewTask } from '../Composer';
 import { OpenIssuesList, OpenIssuesNotes, useOpenIssues, type StartIssue } from '../OpenIssues';
@@ -102,6 +95,7 @@ export function NewTaskPane({ leading, ...all }: Readonly<NewThreadProps & { lea
     subagents: [],
     history_truncated: false,
     last_submission: null,
+    ...keptChoices(project.id, defaults, meta),
   }));
   // The defaults change once a provider that was slow to start has answered. What the owner chose meanwhile stays.
   const [from, setFrom] = useState(defaults);
@@ -127,6 +121,8 @@ export function NewTaskPane({ leading, ...all }: Readonly<NewThreadProps & { lea
       const [from, to] = [newTaskKey(project.id), newTaskKey(id)];
       const result = moveDraft.current?.(to);
       if (result === 'failed') return all.onNotice('Could not save the draft. The project has not changed.');
+      // A place is the Project's own, so none from an earlier draft there.
+      forgetStart(id);
       // Closing the field puts its files away.
       flushSync(() => setMoving(true));
       if (result === 'copied') moveFiles(from, to);
@@ -162,6 +158,7 @@ export function NewTaskPane({ leading, ...all }: Readonly<NewThreadProps & { lea
 function NewThread({
   moveDraft,
   project,
+  defaults,
   session,
   onSettings,
   onSend,
@@ -171,7 +168,7 @@ function NewThread({
   onRoutine,
   onLeave,
 }: Readonly<
-  Omit<NewThreadProps, 'defaults'> & {
+  NewThreadProps & {
     moveDraft: NewTask['moveDraft'];
     session: SessionDetail;
     onSettings: (change: Partial<SessionSummary>) => void;
@@ -181,7 +178,8 @@ function NewThread({
   const projects = usePage((s) => s.projects);
   // Where the Thread runs: chosen in the field's row, applied by the first message.
   const placeable = !project.no_git && (['worktree', 'branch', 'switch'] as const).some((o) => offers(project, o));
-  const [pickedPlace, setPlace] = useState<ThreadPlace | null>(null);
+  const [pickedPlace, setPlace] = useState(() => keptPlace(project.id));
+  useEffect(() => keepStart(project.id, session, defaults, pickedPlace), [project.id, session, defaults, pickedPlace]);
   const place = pickedPlace ?? defaultPlace(project, settings);
   const placed = placeable && place.mode !== 'current';
   // The Thread it starts after; '' starts it at once.
@@ -218,6 +216,7 @@ function NewThread({
       if (issues.reading) throw new Error('UAM still reads the issue. Send again when it shows.');
       if (ticked) return issues.start(first);
       await onSend(project.id, placeIn(first));
+      forgetStart(project.id);
       return true;
     };
   });
