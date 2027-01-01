@@ -51,7 +51,7 @@ test('each arrival is one line in its place in the details, in simple words', as
 test('a message to a working subagent shows in its view at once, and waits for its next step', async () => {
   await open('t-talk&agent=s-summary');
   expect(await screen.findByText('Preview port')).toBeTruthy();
-  const message = screen.getByRole('article', { name: 'Thread · Move the preview to its own port' });
+  const message = screen.getByRole('article', { name: 'Move the preview to its own port' });
   expect(within(message).getByText(/ · waits for its next step$/)).toBeTruthy();
 });
 
@@ -69,7 +69,7 @@ test('a message that the subagent read is only in its transcript', async () => {
   expect(await screen.findAllByText('Preview port')).toHaveLength(1);
   expect(screen.queryByText(/waits for its next step/)).toBeNull();
   const message = screen.getByRole('article', { name: 'Thread · Move the preview to its own port' });
-  await user.click(within(message).getByRole('button', { name: 'Thread · Move the preview to its own port' }));
+  await user.click(within(message).getByRole('button', { name: 'Move the preview to its own port' }));
   await screen.findByRole('region', { name: 'Conversation' });
   expect(window.location.hash).toBe('#task=t-talk');
 });

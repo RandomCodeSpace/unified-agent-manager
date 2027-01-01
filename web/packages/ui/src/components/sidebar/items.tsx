@@ -126,10 +126,7 @@ function memberOf(s: SessionSummary, facts: RowFacts): RowItem {
   const status = taskStatus(s, !!s.unread).label;
   return {
     ...row,
-    tile: {
-      icon: <span className="group-point" data-tone={tone} />,
-      label: [facts.project?.name ?? tile?.label, !own && status].filter(Boolean).join(', '),
-    },
+    point: { tone, label: [facts.project?.name ?? tile?.label, !own && status].filter(Boolean).join(', ') },
     ...(own && { state }),
     signs: signs?.filter((sign) => sign === DRAFT),
   };

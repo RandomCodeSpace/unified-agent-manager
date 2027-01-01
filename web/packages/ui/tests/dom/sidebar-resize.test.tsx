@@ -11,7 +11,7 @@ const MIN = 240;
 
 const handle = () => screen.getByRole('separator', { name: 'Threads' });
 
-/** The width the frame gives the sidebar; empty for the one of the style sheet. */
+/** The width the frame gives the sidebar. */
 const width = () => document.querySelector<HTMLElement>('.nd-workspace-side')!.style.getPropertyValue('--nd-size');
 
 /** happy-dom lays nothing out: the sidebar takes the width it was given, also when the frame first asks for it. */
@@ -40,14 +40,14 @@ describe('desktop sidebar width resize', () => {
     await openPage();
     const line = draggable();
     expect(line.getAttribute('aria-valuenow')).toBe(String(NORMAL));
-    expect(width()).toBe('');
+    expect(width()).toBe(`${NORMAL}px`);
 
     fireEvent.pointerDown(line, { pointerId: 1, button: 0, clientX: NORMAL });
     // The pointer move shifts only the line; the width and the storage stay until the release.
     fireEvent.pointerMove(line, { pointerId: 1, clientX: 444 });
     expect(line.style.getPropertyValue('--nd-shift')).toBe('124px');
     expect(line.getAttribute('aria-valuenow')).toBe('444');
-    expect(width()).toBe('');
+    expect(width()).toBe(`${NORMAL}px`);
     expect(localStorage.getItem('uam:sidebar')).toBeNull();
 
     fireEvent.pointerUp(line, { pointerId: 1, clientX: 444 });
@@ -68,7 +68,7 @@ describe('desktop sidebar width resize', () => {
     expect(line.style.getPropertyValue('--nd-shift')).toBe('');
     expect(line.hasAttribute('data-drag')).toBe(false);
     expect(line.getAttribute('aria-valuenow')).toBe(String(NORMAL));
-    expect(width()).toBe('');
+    expect(width()).toBe(`${NORMAL}px`);
     expect(localStorage.getItem('uam:sidebar')).toBeNull();
   });
 
@@ -90,13 +90,13 @@ describe('desktop sidebar width resize', () => {
     expect(width()).toBe(`${window.innerWidth - 480}px`);
 
     fireEvent.keyDown(line, { key: 'Enter' });
-    expect(width()).toBe('');
-    expect(localStorage.getItem('uam:sidebar')).toBeNull();
+    expect(width()).toBe(`${NORMAL}px`);
+    expect(localStorage.getItem('uam:sidebar')).toBe(String(NORMAL));
 
     fireEvent.keyDown(line, { key: 'ArrowRight', shiftKey: true });
     expect(width()).toBe(`${NORMAL + 64}px`);
     fireEvent.doubleClick(line);
-    expect(width()).toBe('');
+    expect(width()).toBe(`${NORMAL}px`);
   });
 
   test('collapsing mid-drag drops the drag and hides the handle', async () => {
@@ -108,7 +108,7 @@ describe('desktop sidebar width resize', () => {
     await waitFor(() => expect(screen.queryByRole('separator', { name: 'Threads' })).toBeNull());
     expect(line.style.getPropertyValue('--nd-shift')).toBe('');
     expect(document.body.className).toBe('');
-    expect(width()).toBe('');
+    expect(width()).toBe(`${NORMAL}px`);
     expect(localStorage.getItem('uam:sidebar')).toBeNull();
   });
 
@@ -178,7 +178,7 @@ describe('the width of the list on Home', () => {
     expect(list()).toBe(`${MIN}px`);
     fireEvent.doubleClick(line);
     expect(list()).toBe(`${NORMAL}px`);
-    expect(localStorage.getItem('uam:sidebar')).toBeNull();
+    expect(localStorage.getItem('uam:sidebar')).toBe(String(NORMAL));
   });
 });
 

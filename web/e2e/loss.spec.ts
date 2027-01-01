@@ -249,7 +249,7 @@ test('a question that comes while you write waits beside the message, and takes 
   await expect(field(page)).toBeFocused();
   await page.keyboard.type(' the tests too');
   await expect(field(page)).toHaveValue('When you are done, run the tests too');
-  await expect(page.locator('[data-choice]')).toHaveCount(0);
+  await expect(page.locator('.nd-offer')).toHaveCount(0);
 
   await page.getByRole('button', { name: 'Answer it' }).click();
   const port = page.getByRole('button', { name: /8080/ });

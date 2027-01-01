@@ -66,17 +66,17 @@ describe('the row of a thread', () => {
     expect(rests.detail).toBeUndefined();
     expect(rests.state).toBeUndefined();
     expect(rests.signs).toEqual([]);
-    expect(rests.tile?.label).toBe('notes-site, Finished');
+    expect(rests.point?.label).toBe('notes-site, Finished');
     const works = member(
       { state: 'working' },
       { doing: { kind: 'local', tool: 'bash', todos: { done: 1, total: 2 } } },
     );
     expect(works.state).toBeUndefined();
     expect(works.meter).toBeUndefined();
-    expect(works.tile?.label).toBe('notes-site, Working');
+    expect(works.point?.label).toBe('notes-site, Working');
     const asks = member({ state: 'awaiting_answer', ask: { kind: 'question', title: 'Which size?' } });
     expect(asks.state).toMatchObject({ tone: 'attention', text: 'Which size?' });
-    expect(asks.tile?.label).toBe('notes-site');
+    expect(asks.point?.label).toBe('notes-site');
     expect(member({ state: 'failed', state_detail: 'No space left' }).state?.tone).toBe('danger');
     expect(member({}, { draft: 'and then' }).signs).toMatchObject([{ label: 'Draft' }]);
   });

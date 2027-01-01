@@ -197,7 +197,7 @@ const LOOKS = [
     'a Thread row is flat on the rail, unless its content is open in it: no shadow and no ring',
     false,
   ],
-  ['components/sidebar/threadRows.tsx', /look: 'tray',\s*folds: true/, 'the Threads of a named group lie in one card'],
+  ['components/sidebar/threadRows.tsx', /look: 'card',\s*folds: true/, 'the Threads of a named group lie in one card'],
   [
     'components/sidebar/threadRows.tsx',
     /\.\.\.\(pin && \{ icon: <Pin \/>, look: 'tray' \}\)/,

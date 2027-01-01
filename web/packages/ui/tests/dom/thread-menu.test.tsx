@@ -419,6 +419,8 @@ test('archived Delete stands in its own danger section, and hover tips name fail
   const del = menu.getByRole('menuitem', { name: 'Delete' });
   expect(del.previousElementSibling?.getAttribute('role')).toBe('separator');
   const active = { ...data.seed().tasks.find((t) => t.id === 't3')!, stage: 'active' as const };
-  const tip = render(<div>{threadTip(active, undefined, undefined, 'ed')}</div>);
+  const child = (id: string, state: 'failed' | 'completed') => ({ ...active, id, state, spawned_by: 't3' });
+  const all = [active, child('c1', 'completed'), child('c2', 'failed'), { ...child('c3', 'failed'), spawned_by: 't1' }];
+  const tip = render(<div>{threadTip(active, undefined, undefined, all)}</div>);
   expect(tip.getByText('2 threads: 1 failed, 1 done')).toBeTruthy();
 });

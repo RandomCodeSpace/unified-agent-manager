@@ -8,7 +8,7 @@ import { readAhead, useLateCode } from '../../lib/useLateCode';
 import { useDropWaiting } from '../../lib/useThreadViews';
 import { useCodeLost } from '../common/primitives';
 
-export const loadWindows = () => import('./windows');
+const loadWindows = () => import('./windows');
 
 /** The idle page has the windows already, so they open at once, and without a connection too. */
 export const readWindows = () => readAhead(loadWindows);

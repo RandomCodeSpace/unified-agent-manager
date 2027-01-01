@@ -340,11 +340,10 @@ test('a folded message can also load the rest of its text from the service', asy
       </DetailsProvider>
     </ApiContext>,
   );
-  const all = () => screen.getByRole('button', { name: 'Show all' });
-  fireEvent.click(all());
+  fireEvent.click(screen.getByRole('button', { name: 'Show more' }));
   await screen.findByRole('button', { name: 'Show less' });
   expect(itemBody).not.toHaveBeenCalled();
-  fireEvent.click(all());
+  fireEvent.click(screen.getByRole('button', { name: 'Show all' }));
   await waitFor(() => expect(view.container.textContent).toContain('Last words.'));
   expect(itemBody).toHaveBeenCalledTimes(1);
 });

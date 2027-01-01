@@ -5,7 +5,7 @@ import { readOnly, taskName, type CustomModel, type Project, type SessionSummary
 import { formatCredits, lineCountsText } from '../../lib/cost';
 import { threadBrands, type BrandUse } from '../../lib/models';
 import { plural } from '../../lib/plural';
-import { putAwayWork, taskStatus } from '../../lib/tasks';
+import { childParts, putAwayWork, taskStatus } from '../../lib/tasks';
 import { dateTime } from '../../lib/clock';
 import { ProjectBadge } from '../common/status';
 import { uamText } from '../ui/uam';
@@ -72,8 +72,13 @@ const CHILD_STATE: readonly (readonly [string, string, string])[] = [
   ['d', 'done', 'done'],
 ];
 
-/** "1 thread: 1 failed" — what a parent's child threads did, for its hover tooltip. */
-function childSummary(parts: string): string {
+/** "1 thread: 1 failed" — what the threads that `s` started did, for its hover tooltip. */
+function childSummary(s: SessionSummary, sessions: readonly SessionSummary[]): string {
+  const kids = sessions.filter((one) => one.spawned_by === s.id);
+  const parts = childParts(
+    kids.filter((one) => (one.stage ?? 'active') === 'active'),
+    kids.filter((one) => one.stage === 'settled').length,
+  );
   const counts = CHILD_STATE.flatMap(([letter, one, many]) => {
     const n = parts.split(letter).length - 1;
     return n ? [`${n} ${n === 1 ? one : many}`] : [];
@@ -87,20 +92,20 @@ function ActiveFacts({
   project,
   customModels,
   now,
-  parts,
+  sessions,
 }: Readonly<{
   s: SessionSummary;
   project?: Project;
   customModels?: readonly CustomModel[];
   now: number;
-  parts?: string;
+  sessions: readonly SessionSummary[];
 }>) {
   // Its worktree's branch or its folder's, else (older servers, a detached head) the Project's.
   const branch = s.worktree?.branch ?? s.branch ?? project?.branch;
   // The 7-day settle skips a Thread with unsaved work: the tip says why it is still here. The summary shows that work
   // only for a Thread in its own worktree; in a shared folder the folder's counts are not the Thread's.
   const quietDays = putAwayWork(s) ? Math.floor((now - Date.parse(s.updated_at)) / DAY) : 0;
-  const children = parts ? childSummary(parts) : '';
+  const children = childSummary(s, sessions);
   return (
     <span className="mt-1 block text-muted">
       <span className="block">{taskStatus(s, !!s.unread, now, customModels).text}</span>
@@ -125,7 +130,13 @@ function ActiveFacts({
   );
 }
 
-export function threadTip(s: SessionSummary, project?: Project, customModels?: readonly CustomModel[], parts?: string) {
+/** `sessions`: all threads, for what those that it started did. */
+export function threadTip(
+  s: SessionSummary,
+  project: Project | undefined,
+  customModels: readonly CustomModel[] | undefined,
+  sessions: readonly SessionSummary[],
+) {
   return (
     <>
       <span className="block font-medium">{uamText(taskName(s) || 'New thread')}</span>
@@ -138,7 +149,7 @@ export function threadTip(s: SessionSummary, project?: Project, customModels?: r
       {readOnly(s) ? (
         <SettledFacts s={s} project={project} />
       ) : (
-        <ActiveFacts s={s} project={project} customModels={customModels} now={Date.now()} parts={parts} />
+        <ActiveFacts s={s} project={project} customModels={customModels} now={Date.now()} sessions={sessions} />
       )}
       <ModelsUsed s={s} />
     </>

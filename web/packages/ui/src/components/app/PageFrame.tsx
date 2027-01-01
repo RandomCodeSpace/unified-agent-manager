@@ -5,6 +5,7 @@ import { BEHIND, behind, below, keepOut, leaveFocus } from '../../lib/behind';
 import { cn } from '../../lib/cn';
 import { Cover } from '../../lib/covered';
 import { keepOldSizes } from '../../lib/oldSizes';
+import { chooseSideWidth, useSideWidth } from '../../lib/sideWidth';
 import type { useCatalog } from '../../lib/useMeta';
 import type { PageSidebar } from '../../lib/useSidebar';
 import { usePane } from '../../lib/shownPane';
@@ -62,6 +63,7 @@ export function PageFrame({
 }>) {
   const listShown = usePane((pane) => pane.listShown);
   const home = usePane((pane) => pane.home);
+  const size = useSideWidth();
   /** Over a view, which is there again after it. */
   const searches = listShown && !home;
   const rail = !open && !phone;
@@ -90,6 +92,8 @@ export function PageFrame({
                   ? undefined
                   : {
                       label: 'Threads',
+                      size,
+                      onSizeChange: chooseSideWidth,
                       open: open && !(listShown && over),
                       onOpenChange: (next, { reason }) => change(next, reason),
                       // The rail mounts as the sidebar closes: open, it would do its work twice.

@@ -1,5 +1,5 @@
 // What UAM and other agents tell in a conversation, and the prompts that began a turn, as Nodaic entries.
-import type { OwnEntry, StepEntry } from '@nodaic/chat/next';
+import type { IncomingEntry as IncomingMessage, StepEntry } from '@nodaic/chat/next';
 import type { ChildThread, Interaction, Item, Subagent, TurnPeer } from '../api';
 import { subagentName } from '../lib/subagents.ts';
 import { endsOf, type ThreadArrival } from '../lib/transcript/arrivals.ts';
@@ -35,15 +35,10 @@ import type { TurnEnding } from '../lib/transcript/turns.ts';
 import type { TurnView } from '../lib/transcript/views.ts';
 
 /** An incoming message has a sender. It has no owner actions or place on the owner's rail. */
-export interface IncomingEntry extends OwnEntry {
-  what: 'incoming';
-  sender: 'Thread' | 'Subagent';
+export interface IncomingEntry extends IncomingMessage {
+  from: 'Thread' | 'Subagent';
   /** The sender's stable id while it can still be opened. */
   target?: string;
-  label: string;
-  text: string;
-  time: string;
-  status?: Item['steer_status'];
 }
 
 /** Thread questions, replies and steers come in a quoted envelope. Subagent conversations carry the sender separately. */
@@ -64,8 +59,18 @@ export function incomingEntry(
       ? threadName(sessions, sessionId, 'Thread')
       : agent && subagentName(agent);
   const target = peer ? sessions(from.from)?.id : from.thread ? sessionId : agent?.id;
-  const label = name && name !== sender ? `${sender} · ${name}` : sender;
-  return { kind: 'own', what: 'incoming', id, height: 96, sender, target, label, text, time, status };
+  return {
+    kind: 'incoming',
+    id,
+    from: sender,
+    target,
+    sender: { name: name ?? sender },
+    label: name && name !== sender ? `${sender} · ${name}` : sender,
+    text,
+    time,
+    ...(status === 'not_delivered' && { state: 'failed', note: 'Not delivered' }),
+    ...(status === 'accepted' && { note: 'Accepted · Delivery not confirmed' }),
+  };
 }
 
 /** The pictures that a line can have. The page gives one for each. */

@@ -17,7 +17,7 @@ const declineButton = () => box().getByRole('button', { name: 'Decline' });
 /** The composer holds a question: its options are there. */
 const asked = () => {
   const form = document.getElementById(COMPOSER_FORM);
-  return !!form?.querySelector('[data-choice], [type="radio"], [type="checkbox"]');
+  return !!form?.querySelector('.nd-offer, [type="radio"], [type="checkbox"]');
 };
 /** A choice of a single question: a press on it answers. */
 const choice = (name: string) => box().getByRole('button', { name: said(name) });
@@ -363,7 +363,7 @@ describe('the question card', () => {
     // The label, then its effect; the recommended one has its mark.
     expect(remove.textContent).toMatch(/^Yes, delete it +Destructive. The 12 Dec snapshot is gone\.$/);
     expect(keep.textContent).toMatch(/^No, keep it +Recommended +The file stays\.$/);
-    expect(remove.querySelector('[data-tone="warning"]')).not.toBeNull();
+    expect([remove, keep].map((button) => button.hasAttribute('data-warning'))).toEqual([true, false]);
     expect([remove, keep].map((button) => button.hasAttribute('data-recommended'))).toEqual([false, true]);
     expect(answerButton().getAttribute('aria-disabled')).toBe('true');
   });

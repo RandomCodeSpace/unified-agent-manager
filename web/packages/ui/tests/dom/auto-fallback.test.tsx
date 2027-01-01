@@ -77,7 +77,7 @@ test('Auto fallback stages neither answer in Yolo, and a second request needs a 
   // Two buttons: nothing is picked before a press, and there is no Answer to send a pick with.
   expect(ask().queryByRole('radio')).toBeNull();
   expect(box().queryByRole('button', { name: /^Answer/ })).toBeNull();
-  expect(box().getByRole('group', { name: warning }).querySelectorAll('[data-choice]')).toHaveLength(2);
+  expect(box().getByRole('group', { name: warning }).querySelectorAll('.nd-offer')).toHaveLength(2);
   // Nothing is staged, so Enter sends nothing.
   await user.keyboard('{Enter}');
   expect(replies).toEqual([]);

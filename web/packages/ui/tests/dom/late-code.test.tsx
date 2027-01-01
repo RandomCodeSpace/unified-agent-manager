@@ -1,12 +1,14 @@
 // Code that a part of the page asks for as it shows (lib/useLateCode.ts): one that does not come is asked for twice, takes
 // nothing else away, and is asked for again the next time.
 import { render, renderHook, screen, waitFor, within } from '@testing-library/react';
-import { useLayoutEffect } from 'react';
+import userEvent from '@testing-library/user-event';
+import { StrictMode, useLayoutEffect } from 'react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { api } from '../../src/api';
 import { DataTable } from '../../src/components/DataTable';
 import { readAhead, useLateCode } from '../../src/lib/useLateCode';
 import { useDropWaiting } from '../../src/lib/useThreadViews';
+import { UsageView } from './usage-view';
 import { openMenu, openSearch, sectionRows, renderApp, sidebar, wide } from './render';
 
 /** A module whose file does not come for its first `times` reads. */
@@ -147,4 +149,16 @@ test('code that comes between the drawing of a part and its effect is drawn', as
     return late;
   });
   await waitFor(() => expect(result.current).toBe(code));
+});
+
+test('Usage that is pressed before its window is in the page opens as it comes, also where React mounts each part two times', async () => {
+  const view = (here: boolean) => (
+    <StrictMode>
+      <UsageView without={!here} />
+    </StrictMode>
+  );
+  const { rerender } = render(view(false));
+  await userEvent.setup().click(screen.getByRole('button', { name: /^Usage/ }));
+  rerender(view(true));
+  expect(await screen.findByRole('dialog', { name: 'Usage' })).toBeTruthy();
 });

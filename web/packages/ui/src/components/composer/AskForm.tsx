@@ -6,9 +6,8 @@ import type { ComposerAsk } from '@nodaic/chat';
 import { CodeBlock, Menu, Row, RowList, ScrollArea, Separator, Text } from '@nodaic/ui';
 import { Bot, CircleX, Cpu, Ellipsis, Gauge } from 'lucide-react';
 import { useEffect, useId, useRef, type KeyboardEvent, type ReactElement, type ReactNode, type RefObject } from 'react';
-import { cn } from '../../lib/cn';
 import type { CommandOutput } from '../../lib/commandOutput';
-import { isTitle, onePress, type RequestHead } from '../../lib/requests';
+import { isTitle, onePress } from '../../lib/requests';
 import { stripInlineMarkdown } from '../../lib/words';
 import { submitForm } from '../ask/Choices';
 import { FieldsBody } from '../ask/FieldsBody';
@@ -38,33 +37,6 @@ import {
 import type { Asking, Requests } from './shared';
 import type { KeptDraft } from './useKeptDraft';
 import type { SendRules } from './useSendRules';
-
-/** About how many pixels a text takes in the head: narrow, wide and full-width letters differ too much for one number. */
-function widthOf(text: string): number {
-  let width = 0;
-  for (const letter of text) {
-    if (/[\sijlItfr.,:;'!|()[\]-]/.test(letter)) width += 4.4;
-    else if (/[A-Zmw@%&—–]/.test(letter)) width += 10.2;
-    else width += letter > '\u2e7f' ? 15 : 7.3;
-  }
-  return width;
-}
-
-/**
- * The head has one line. Where that is too short for its title, the title stands in the body too: the width of the field
- * from which it fits, by its letters. On a phone the head of one of several requests has no title at all.
- */
-function copyClass({ kind, title }: RequestHead, several: boolean): string | undefined {
-  const needs = widthOf(kind + title) + 100 + (several ? 110 : 0);
-  if (needs <= 328) return 'hidden';
-  if (needs <= 480) return '@min-[30rem]/toolbar:hidden';
-  if (needs <= 576) return '@min-[36rem]/toolbar:hidden';
-  if (needs <= 672) return '@min-[42rem]/toolbar:hidden';
-  if (needs <= 736) return '@min-[46rem]/toolbar:hidden';
-  if (needs <= 800) return '@min-[50rem]/toolbar:hidden';
-  if (needs <= 896) return '@min-[56rem]/toolbar:hidden';
-  return undefined;
-}
 
 /** The box of the field that scrolls what to decide. */
 const scrollBox = (part: HTMLElement | null) => part?.closest<HTMLElement>('.nd-composer-above') ?? null;
@@ -100,16 +72,6 @@ function AskQuestion({
   const part = useRef<HTMLDivElement>(null);
   const others = requests.list.filter((one) => one.interaction.id !== interaction.id);
   const scope = longScope(ask);
-  // A question for a text alone is all in the head, where that has the room.
-  const question = asking.kind === 'question' && shape === 'choice' ? asking.questions[0] : undefined;
-  const alone =
-    !!question &&
-    !question.choices?.length &&
-    !question.header &&
-    !interaction.detail &&
-    !others.length &&
-    ask.head.whole;
-
   // No key and no double click sends a form whose end nobody saw: it first goes on in the form.
   const goesOn = shape === 'several' || shape === 'fields';
   const sawEnd = useRef(false);
@@ -155,10 +117,11 @@ function AskQuestion({
     <div
       ref={part}
       data-request=""
-      className={cn('flex flex-col gap-2', alone && copyClass(ask.head, false))}
+      // A question for a text alone is all in the head.
+      className="flex flex-col gap-2 not-[:has(>:not([hidden]))]:hidden"
       onKeyDownCapture={onKeyDownCapture}
     >
-      <Title ask={ask} labelId={labelId} several={others.length > 0} />
+      <Title ask={ask} labelId={labelId} />
       {body()}
       {scope && (
         <Text id={SCOPE_ID} size="s" tone="neutral" className="whitespace-pre-wrap [overflow-wrap:anywhere]">
@@ -258,17 +221,17 @@ function AskQuestion({
 /** What a wider yes allows, where that has no room in the foot: the button names it. */
 const SCOPE_ID = 'composer-ask-scope';
 
-/** The words of the head that it cannot show whole, what a server or the agent says about its form, and the question itself. */
-function Title({ ask, labelId, several }: Readonly<{ ask: Ask; labelId: string; several: boolean }>) {
+/** What a server or the agent says about its form, and the question itself where the head has only a part of it. */
+function Title({ ask, labelId }: Readonly<{ ask: Ask; labelId: string }>) {
   const { asking, shape, head } = ask;
   const { interaction } = asking;
-  const copy = copyClass(head, several);
+  // The head shows it; here it is only the name of the choices.
   const title = (
-    <Text id={labelId} strong="medium" className={cn('text-ink [overflow-wrap:anywhere]', copy)}>
+    <span id={labelId} hidden>
       {head.title}
-    </Text>
+    </span>
   );
-  if (shape === 'permission') return several ? title : null;
+  if (shape === 'permission') return null;
   const said = interaction.detail?.trim() ?? '';
   if (shape === 'fields' || shape === 'link') {
     if (said === head.title) return title;
@@ -390,6 +353,7 @@ export function askOf(
     (ask.field || !onePress(asking.interaction));
   return {
     id,
+    folds: true,
     question: <AskQuestion key={id} {...props} blocked={props.rules.blocked} />,
     field: ask.field,
     // Beside a permission the text is a message to the agent and not its answer, so also one from before goes at the first press.

@@ -1,17 +1,15 @@
 import { createTexts } from '@nodaic/ui';
 import { Suspense, useCallback, useMemo, useRef, useState } from 'react';
 import { useApi } from './ApiContext';
+import { Covers } from './components/app/Covers';
 import { MainPane } from './components/app/MainPane';
 import { FootNotices, NO_LINES, PageNoticesProvider, useProviderBars } from './components/app/PageNotices';
 import { PageContexts } from './components/app/PageContexts';
 import { PageFollowers } from './components/app/PageFollowers';
-import { ProjectPages } from './components/app/ProjectPages';
-import { RoutinesOver, SettingsOver } from './components/app/SettingsAndRoutines';
-import { UsageWindow } from './components/UsageButton';
 import { PageFrame, useLeading } from './components/app/PageFrame';
 import { useThreadDialogs } from './components/app/useThreadDialogs';
 import { Home } from './components/Home';
-import { LoadingVeil, PaneView } from './components/Panes';
+import { PaneView } from './components/Panes';
 import type { WorkspaceActions } from './components/sidebar/controls';
 import type { Renaming, TaskActions } from './components/taskActions';
 import { TooltipProvider } from './components/ui/tooltip';
@@ -297,24 +295,27 @@ function Views() {
                       )
                     }
                   />
-                  <RoutinesOver view={view} leading={leading} onOpenTask={openTask} onClose={closeView} />
-                  <ProjectPages
+                  <Covers
                     view={view}
                     openers={openers}
                     memory={memory}
                     actions={actions}
                     leading={leading}
                     onNotice={setNotice}
+                    onPage={turnSettings}
+                    onLogout={logout}
+                    onOpenTask={openTask}
+                    onClose={closeView}
+                    onLost={catalog.onCodeLost}
                   />
-                  <LoadingVeil />
+                  {code.views && <code.views.LoadingVeil />}
                 </div>
                 <FootNotices />
               </div>
             </PageFrame>
           </PageNoticesProvider>
         </PaneView>
-        <SettingsOver view={view} onPage={turnSettings} onClose={closeView} onLogout={logout} />
-        <UsageWindow onAddPrices={openers.openPrices} />
+        {code.views && <code.views.UsageWindow onAddPrices={openers.openPrices} />}
         {code.views && (
           <code.views.ThreadDialogs
             dialogs={threadDialogs}

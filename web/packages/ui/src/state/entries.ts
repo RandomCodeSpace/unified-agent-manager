@@ -61,7 +61,7 @@ export interface ReplyEntry extends AnswerEntry {
   agents?: readonly Pick<Subagent, 'id' | 'name'>[];
 }
 export type ConversationEntry =
-  | Exclude<Entry, OwnEntry | AnswerEntry>
+  | Exclude<Entry, OwnEntry | AnswerEntry | { kind: 'incoming' }>
   | ReplyEntry
   | AppEntry
   | IncomingEntry

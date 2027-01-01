@@ -1,3 +1,5 @@
+import { Message } from '@nodaic/chat';
+import { Link } from '@nodaic/ui';
 import { use, type ReactNode } from 'react';
 import type { Item, Subagent } from '../../api';
 import { agentIdOf } from '../../lib/transcript';
@@ -5,7 +7,8 @@ import { threadName } from '../../lib/transcript/news';
 import { useItemBody } from '../Details';
 import { useScope } from '../Subagents';
 import { TaskList } from '../taskActions';
-import { Incoming } from '../transcript/own';
+import { Markdown, clockTime } from '../common';
+import { useSender } from '../transcript/own';
 
 /** What a `write_agent` call says to its subagent; '' while the call's input is not here or cannot be read. */
 function messageOf(call: Item | undefined): string {
@@ -21,6 +24,7 @@ function Waiting({ call, items, sessionId }: Readonly<{ call: Item; items: Item[
   const { item, attach } = useItemBody(call, true);
   const text = messageOf(item);
   const { sessions } = use(TaskList);
+  const { icon, open } = useSender()({ from: 'Thread', target: sessionId });
   const sender = threadName((id) => sessions.find((s) => s.id === id), sessionId);
   // Its own transcript has the message from the step on that reads it.
   const read = items.some(
@@ -29,15 +33,20 @@ function Waiting({ call, items, sessionId }: Readonly<{ call: Item; items: Item[
   return (
     <div ref={attach} className="flex flex-col">
       {text && !read && (
-        <Incoming
-          id={call.id}
-          sender="Thread"
-          target={sessionId}
-          label={`Thread · ${sender}`}
-          time={call.time}
-          text={text}
-          waiting
-        />
+        <Message
+          from="other"
+          size="large"
+          lines={2}
+          author={
+            <Link onClick={() => open?.()}>
+              {icon}
+              {sender}
+            </Link>
+          }
+          time={`${clockTime(call.time)} · waits for its next step`}
+        >
+          <Markdown size="reading" breaks text={text} />
+        </Message>
       )}
     </div>
   );

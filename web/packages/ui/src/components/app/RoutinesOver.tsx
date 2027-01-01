@@ -1,39 +1,15 @@
-// Settings, a window over the page, and Routines, a page over the thread, which stays mounted behind it.
+// Routines, a page over the thread, which stays mounted behind it.
 import { Suspense, useState } from 'react';
 import type { NewRoutine, RoutineDraft } from '../routineFields';
 import { usePane } from '../../lib/shownPane';
 import { ALL_ROUTINES } from '../../lib/useHashRoute';
 import type { ViewState } from '../../lib/useViewState';
-import { useLateCode } from '../../lib/useLateCode';
-import { useCodeLost } from '../common/primitives';
 import { ViewLoading } from '../Panes';
 import { Contained } from '../VisualBoundary';
 import { lazyAgain } from '../../lib/lazyAgain';
-import { loadWindows } from '../ui/late';
-import type { SettingsWindowProps } from './SettingsWindow';
 
 /** Off the first paint: it loads with its first open and stays. */
 const Routines = lazyAgain(() => import('../Routines').then((m) => ({ default: m.RoutinesPage })));
-
-/** A window over the page that is open: the thread behind it goes on. On a phone it fills the screen. */
-export function SettingsOver({
-  view: { page },
-  ...props
-}: Readonly<{ view: ViewState } & Omit<SettingsWindowProps, 'open' | 'at'>>) {
-  const open = page?.kind === 'settings';
-  // It keeps its page while it goes out of view, and what is typed in it after that.
-  const [at, setAt] = useState(open ? page.at : null);
-  if (open && at !== page.at) setAt(page.at);
-  const lost = useCodeLost();
-  // Code that did not come is asked for again with the next opening.
-  const [here, setHere] = useState(false);
-  const windows = useLateCode((open || here) && loadWindows, () => {
-    props.onClose();
-    lost();
-  });
-  if (windows && !here) setHere(true);
-  return windows && at && <windows.SettingsWindow open={open} at={at} {...props} />;
-}
 
 /** What is written in Routines and not saved, by its project or its routine. `tell` is called at each change. */
 class Written<T> extends Map<string, T> {

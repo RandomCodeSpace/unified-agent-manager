@@ -144,7 +144,7 @@ test('a message and reply link to their senders across renames and reload; only 
 
     // The existing message follows the ID before and after a reload.
     await uam.api('PATCH', `/api/sessions/${sender}`, { name: 'New sender name' });
-    const from = log.getByRole('button', { name: 'Thread · New sender name', exact: true });
+    const from = log.getByRole('button', { name: 'New sender name', exact: true });
     await expect(from).toBeVisible();
     await page.reload();
     await from.click();

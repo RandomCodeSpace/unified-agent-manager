@@ -1,9 +1,8 @@
 import { List, ListItem, Note, type ChoiceMenuSetting } from '@nodaic/ui';
-import { Shield, ShieldAlert, ShieldCheck, type LucideIcon } from 'lucide-react';
+import { Shield, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { useState } from 'react';
 import { useApi } from '../../ApiContext';
 import { describeError, type PermissionMode } from '../../api';
-import { cn } from '../../lib/cn';
 import { formatCredits } from '../../lib/cost';
 import { hintPath } from '../../lib/filePaths';
 import { awaitsUser, type SessionGrant } from '../../lib/transcript';
@@ -14,23 +13,19 @@ import { MODE_TEXT, UNKNOWN_RISK, type ComposerTask } from './shared';
 import type { ExecutionControl } from './useComposerPickers';
 import type { NextSettings, SettingsChoices } from './useNextSettings';
 
-/**
- * A permission with its shield, in the colour that the model button has for it. Nodaic shows the `icon` of an option only
- * while it is chosen, so the shield is a part of the words: its menu draws them as they are, and only its type says text.
- */
-const withShield = (Icon: LucideIcon, color: string, words: string) =>
-  (
-    <span className="flex items-center gap-1">
-      <Icon aria-hidden="true" className={cn('size-3.5 shrink-0', color)} />
-      {words}
-    </span>
-  ) as unknown as string;
-
 export function permissionOptions(assisted: boolean, disabled = false) {
   return [
-    { value: 'safe', label: withShield(Shield, 'text-success', 'Safe') },
-    ...(assisted ? [{ value: 'assisted', label: withShield(ShieldCheck, 'text-accent', 'Assisted'), disabled }] : []),
-    { value: 'yolo', label: withShield(ShieldAlert, 'text-attention', 'Allow all'), tone: 'attention' as const },
+    { value: 'safe', label: 'Safe', icon: <Shield />, iconTone: 'success' as const },
+    ...(assisted
+      ? [{ value: 'assisted', label: 'Assisted', icon: <ShieldCheck />, iconTone: 'info' as const, disabled }]
+      : []),
+    {
+      value: 'yolo',
+      label: 'Allow all',
+      icon: <ShieldAlert />,
+      iconTone: 'attention' as const,
+      tone: 'attention' as const,
+    },
   ];
 }
 
@@ -70,6 +65,9 @@ export function usePermissionSettings({
   return [
     {
       label: 'Permissions',
+      // The three say what they are.
+      hideLabel: true,
+      showIcons: true,
       // Without a mode that is known, none is chosen.
       value: unknown ? undefined : mode,
       onValueChange: (next: string) => {
@@ -97,8 +95,8 @@ export function usePermissionSettings({
     ...(executionChoice
       ? [
           {
-            // Second, so that it stands on the line of the permissions (`model-menu` in index.css).
             label: 'Autopilot',
+            beside: true,
             checked: autopilot,
             onCheckedChange: (on: boolean) => {
               if (on && mode === 'yolo') close();

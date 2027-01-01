@@ -2,7 +2,7 @@
 // person can do with one. A press, the menu, the tip and a new name read the thread only when somebody asks.
 
 import { Rows, type RowItem, type RowSection, type RowsControl, type RowsProps } from '@nodaic/ui';
-import { Pin, Sparkles, X } from 'lucide-react';
+import { Layers, Pin, Sparkles, X } from 'lucide-react';
 import { useContext, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { type CustomModel, type Doing, type Project, type SessionSummary } from '../../api';
 import { useHeldOrder, useListUse } from '../../lib/listUse';
@@ -13,11 +13,11 @@ import { useStore } from '../../lib/page';
 import { plural } from '../../lib/plural';
 import { useRowList, useShowPinned } from '../../lib/rowLists';
 import { PaneContext } from '../../lib/shownPane';
-import { childParts, isWorkingThread, needsYouNow, type threadGroups, type ThreadGroup } from '../../lib/tasks';
+import { isWorkingThread, needsYouNow, type threadGroups, type ThreadGroup } from '../../lib/tasks';
 import { canRename, taskMenuItems, useTaskActions } from '../taskActions';
 import { menuData, pressOf } from '../ui/actions';
 import { ThreadTip } from '../ui/late';
-import { GroupMark } from './group';
+import { GroupButton } from './group';
 import { draftItem, isLost, rowMaker, type WideList } from './items';
 
 /** For a list that is not on screen: what the threads do now draws nothing there. */
@@ -64,9 +64,10 @@ export function groupSections(
           id,
           title: name,
           count: state || plural(members.length, 'thread'),
-          icon: <GroupMark {...{ id, name }} pinned={pin} tone={needs ? 'attention' : working ? 'work' : undefined} />,
-          // Its threads are in one card (index.css), each with a short row.
-          look: 'tray',
+          countTone: needs ? 'attention' : working ? 'work' : undefined,
+          icon: pin ? <Pin /> : <Layers />,
+          action: <GroupButton id={id} name={name} />,
+          look: 'card',
           folds: true,
           open: !closed(id),
           rows: members.map((member) => item(member, true)),
@@ -184,11 +185,7 @@ function useThreadPress(
         const { sessions } = store.shown();
         const s = sessions.find((row) => row.id === id);
         if (!s || isLost(s)) return undefined;
-        const kids = sessions.filter((row) => row.spawned_by === s.id);
-        const settledKids = kids.filter((row) => row.stage === 'settled').length;
-        const activeKids = kids.filter((row) => (row.stage ?? 'active') === 'active');
-        const parts = activeKids.length || settledKids ? childParts(activeKids, settledKids) : undefined;
-        return <ThreadTip of={[s, projectOf.get(s.project_id), customModels, parts]} />;
+        return <ThreadTip of={[s, projectOf.get(s.project_id), customModels, sessions]} />;
       },
       rename: {
         label: 'Thread name',

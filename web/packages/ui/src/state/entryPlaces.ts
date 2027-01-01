@@ -85,7 +85,6 @@ export function itemAt(entries: readonly ConversationEntry[], id: string): strin
   const at = entries.findIndex(
     (entry) => entry.id === id || [...within(stepsIn(entry))].some((step) => step.id === id),
   );
-  return entries
-    .slice(0, at + 1)
-    .findLast((e) => e.kind === 'user' || e.kind === 'answer' || (e.kind === 'own' && e.what === 'incoming'))?.id;
+  return entries.slice(0, at + 1).findLast((e) => e.kind === 'user' || e.kind === 'answer' || e.kind === 'incoming')
+    ?.id;
 }

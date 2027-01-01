@@ -198,17 +198,19 @@ test('the question has the weight of a title, and what it explains reads as text
     const { unmount } = await openAsk(question(text, ['Yes', 'No']));
     const titles = [...askForm().querySelector('[data-request]')!.querySelectorAll('[data-strong]')]
       // The words of a choice button have a weight of their own.
-      .filter((el) => !el.closest('[data-choice]'))
+      .filter((el) => !el.closest('.nd-offer'))
       .map((el) => el.textContent);
     // All of it names the choices.
     const names = document.getElementById(
       ask().getByRole('group', { name: /arm64/ }).getAttribute('aria-labelledby')!,
     )!;
     expect(names.textContent).toContain('arm64');
+    expect(head()).toContain(text.slice(0, 12));
     unmount();
     return titles;
   };
-  expect(await strong('Ship arm64 too?')).toEqual(['Ship arm64 too?']);
+  // The head has room for a short one.
+  expect(await strong('Ship arm64 too?')).toEqual([]);
   expect(await strong('Which platforms?\n\nNotes:\n\n- arm64 has no tester')).toEqual(['Which platforms?']);
   // Many lines in one paragraph would be a wall of heavy text.
   expect(await strong(`${'Each platform is a job of four minutes. '.repeat(8)}Ship arm64 too?`)).toEqual([]);

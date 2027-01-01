@@ -616,7 +616,7 @@ test.each([
 
 /** The message or step that a jump went to, and the message of its turn. */
 function found() {
-  const message = document.querySelector<HTMLElement>('.nd-talk-own[data-nd-flash]');
+  const message = document.querySelector('.nd-talk-card[data-nd-flash]')?.closest<HTMLElement>('.nd-talk-user');
   if (message) return { words: message.textContent, turn: message.dataset.id };
   const step = document.querySelector<HTMLElement>('.nd-talk-step[data-nd-flash]');
   return step && { words: `${step.textContent} ${contentOf(step)?.textContent}`, turn: turnOf(step) };

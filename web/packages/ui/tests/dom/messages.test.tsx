@@ -68,12 +68,12 @@ test.each([
     </TaskActionsContext.Provider>,
   );
   const message = screen.getByRole('article', { name: 'Thread · Sender' });
-  expect(message.dataset.from).toBe('user');
+  expect(message.dataset.from).toBe('other');
   expect(within(message).getByText('what').tagName).toBe('STRONG');
   expect(within(message).getByText('Tell me the path.')).toBeTruthy();
   expect(screen.queryByText(/\[uam\] Message from/)).toBeNull();
-  expect(await actionNames(message.closest('.nd-talk-own')!)).toEqual(['Copy text']);
-  await userEvent.click(within(message).getByRole('button', { name: 'Thread · Sender' }));
+  expect(await actionNames(message)).toEqual(['Copy text']);
+  await userEvent.click(within(message).getByRole('button', { name: 'Sender' }));
   openDetails();
   expect(stepCalled(`Sender ${line}`)).toBeTruthy();
   expect(select).toHaveBeenCalledWith('a');
@@ -110,14 +110,14 @@ test('a steer follows a rename by id, keeps its delivery status and loses its li
     </TaskList.Provider>
   );
   const view = render(page('Before'));
-  expect(screen.getByRole('button', { name: 'Thread · Before' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Before' })).toBeTruthy();
   view.rerender(page('After'));
   const message = screen.getByRole('article', { name: 'Thread · After' });
   expect(within(message).getByText('Stop the run.')).toBeTruthy();
   expect(within(message).getByText('Not delivered')).toBeTruthy();
   view.rerender(page());
   expect(screen.getByRole('article', { name: 'Thread · Recorded' })).toBeTruthy();
-  expect(screen.queryByRole('button', { name: 'Thread · Recorded' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Recorded' })).toBeNull();
 });
 
 test('the answer to another thread is in the details with its question, and is no reply to the owner', () => {
@@ -206,8 +206,8 @@ test('a direct report opens the reporting subagent, even when its text looks lik
   view.rerender(withAgents(items, [agent('s1', 'Link check', { label: 'URL audit' })], onShow));
   const message = screen.getByRole('article', { name: 'Subagent · URL audit' });
   expect(within(message).getByText('one link')).toBeTruthy();
-  expect(await actionNames(message.closest('.nd-talk-own')!)).toEqual(['Copy text']);
-  await userEvent.click(within(message).getByRole('button', { name: 'Subagent · URL audit' }));
+  expect(await actionNames(message)).toEqual(['Copy text']);
+  await userEvent.click(within(message).getByRole('button', { name: 'URL audit' }));
   expect(onShow).toHaveBeenCalledWith('s1');
   view.rerender(withAgents(items, [], onShow));
   expect(screen.getByRole('article', { name: 'Subagent' })).toBeTruthy();

@@ -2,7 +2,7 @@
 // them. How this looks is only in AskForm.
 
 import type { ComposerLive } from '@nodaic/chat';
-import { useCallback, useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import type { Option, PlanAction, SessionDetail } from '../../api';
 import { answered, fieldHint } from '../../lib/answer';
 import {
@@ -73,24 +73,11 @@ const WAIT_STATES = [
   { value: 'waits', label: 'waiting', tone: 'neutral' },
 ] as const;
 
-/** A request that the reader folded to its head, to read the conversation. Another request comes open. */
-export function useFolded(ask: Ask | null) {
-  const [id, setId] = useState<string>();
-  const now = ask?.asking.interaction.id;
-  const folded = !!now && id === now;
-  const fold = useCallback(() => setId(folded ? undefined : now), [folded, now]);
-  return { folded, fold };
-}
-
-/**
- * The head of the field while a request has it. The steps of the turn and the counts of its work stay where they are. A
- * press on it folds the form below, and opens it again.
- */
+/** The head of the field while a request has it. The steps of the turn and the counts of its work stay where they are. */
 export function useAskHead(
   ask: Ask | null,
   requests: Requests,
   live: ComposerLive | undefined,
-  { folded, fold }: ReturnType<typeof useFolded>,
 ): ComposerLive | undefined {
   const { list } = requests;
   return useMemo(() => {
@@ -109,9 +96,9 @@ export function useAskHead(
       detailLabel: undefined,
       defaultOpen: undefined,
       onOpenChange: undefined,
-      onOpen: fold,
-      open: !folded,
-      openLabel: 'Show it',
+      onOpen: undefined,
+      open: undefined,
+      openLabel: undefined,
       progress:
         list.length > 1
           ? {
@@ -122,7 +109,7 @@ export function useAskHead(
             }
           : undefined,
     };
-  }, [ask, list, live, folded, fold]);
+  }, [ask, list, live]);
 }
 
 /** A longer note stands in the body, where all of it can be read. */

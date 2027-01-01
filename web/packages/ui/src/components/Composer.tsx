@@ -17,7 +17,7 @@ import { ComposerNotices } from './composer/ComposerNotices';
 import { ComposerQueue } from './composer/ComposerQueue';
 import { ComposerToolbar } from './composer/ComposerToolbar';
 import { marksOf, useMessageField } from './composer/useMessageField';
-import { useAsk, useAskHead, useFolded } from './composer/openRequest';
+import { useAsk, useAskHead } from './composer/openRequest';
 import { RiskDialog, useRiskConfirm } from './composer/RiskDialog';
 import {
   COMPOSER_FORM,
@@ -150,8 +150,7 @@ function ComposerView({
   const editing = own?.kind === 'edit' ? own : null;
   const liveHead = useLiveHead({ dock: liveDock, session, subagent, onOpenSection });
   const aside = !ask && !own && pickers.asideOK && askedAside(text) !== undefined;
-  const fold = useFolded(own || aside ? null : ask);
-  const head = useOwnHead(own ?? (aside ? 'aside' : null), useAskHead(ask, requests, liveHead, fold));
+  const head = useOwnHead(own ?? (aside ? 'aside' : null), useAskHead(ask, requests, liveHead));
   const picks = usePicks({ task, waits, box });
   const specKit = useSpecKit(task, { project, spec, kept: box.draft?.specKit });
   /** What nearly every action of the composer works on. */
@@ -462,10 +461,8 @@ function ComposerView({
           editing && '[&_.nd-composer-yes]:@max-[26rem]/toolbar:basis-full',
           // Some questions in one request stay lower than one request: they scroll, and the conversation keeps its room.
           ask?.shape === 'several' && '[--nd-ask-share:.35]',
-          // Out of sight only, so that what is picked and typed stays.
-          fold.folded && 'folded-ask',
           // A press that was on its way as the request came answers nothing (useArrivalGuard).
-          '[&[data-arrived]_:is(.nd-composer-answers,[data-request]_:is(label,[data-choice]))]:pointer-events-none',
+          '[&[data-arrived]_:is(.nd-composer-answers,[data-request]_:is(label,.nd-offer))]:pointer-events-none',
         )}
         raised={!oneLine}
         stop={{

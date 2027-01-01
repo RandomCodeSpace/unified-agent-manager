@@ -1,7 +1,7 @@
-import { InfoTip, type RowsControl } from '@nodaic/ui';
-import { FolderPlus } from 'lucide-react';
-import { memo, useLayoutEffect, useRef, type ReactNode } from 'react';
+import type { RowsControl } from '@nodaic/ui';
+import { memo, Suspense, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { type CustomModel } from '../api';
+import { lazyAgain } from '../lib/lazyAgain';
 import { usePage } from '../lib/page';
 import { useVisit } from '../lib/visit';
 import { Skeleton } from './common/primitives';
@@ -9,7 +9,8 @@ import { SearchButton, type WorkspaceActions } from './sidebar/controls';
 import { ListFoot, ListHead, Tally } from './sidebar/parts';
 import { ThreadRows } from './sidebar/threadRows';
 import { useThreadList } from './sidebar/useThreadList';
-import { Button } from './ui/button';
+
+const NoProjects = lazyAgain(() => import('./sidebar/NoProjects').then((m) => ({ default: m.NoProjects })));
 
 /**
  * The Threads beside the main pane: the header's controls, the list with Settled under it, and the footer. The list
@@ -64,16 +65,9 @@ export const Sidebar = memo(function Sidebar({
     body = <Skeleton label="Loading threads…" rows={8} size="row" className="gap-px px-2 pt-1" />;
   } else if (!projects.length) {
     body = (
-      <div className="flex flex-col items-start gap-3 px-4 pt-6">
-        <p className="flex items-center gap-1 text-ui text-muted">
-          No projects yet.
-          <InfoTip label="projects">A project is a folder on this host.</InfoTip>
-        </p>
-        <Button variant="secondary" size="sm" onClick={actions.onAddProject}>
-          <FolderPlus />
-          Add project
-        </Button>
-      </div>
+      <Suspense>
+        <NoProjects onAddProject={actions.onAddProject} />
+      </Suspense>
     );
   } else {
     body = (

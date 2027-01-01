@@ -10,7 +10,7 @@ const CHOICES = ['The date of the file', 'The two owners', 'The unknown project'
 /** How many options are whole in the question's box, and what is left of the conversation above the composer. */
 const fit = (page: Page) =>
   page.evaluate(() => {
-    const options = [...document.querySelectorAll('form [data-choice]')];
+    const options = [...document.querySelectorAll('form .nd-offer')];
     const box = options[0].closest('.nd-composer-above')!.getBoundingClientRect();
     const whole = options.filter((el) => {
       const r = el.getBoundingClientRect();
@@ -51,7 +51,7 @@ test('a long question shows its options on a low laptop screen and on a phone he
   model.on({ userMessage: 'ask shorter' }, ask('call_short', 'ask_user', askArgs(`${part} ${ASK}`, CHOICES)));
   await page.setViewportSize({ width: 1280, height: 600 });
   await startThread(page, project, 'ask at length');
-  const options = page.locator('[data-choice]');
+  const options = page.locator('.nd-offer');
   const answer = page.getByRole('button', { name: /^Answer/ });
   await expect(options).toHaveCount(4);
   await expect.poll(() => fit(page).then((f) => f.whole)).toBe(4);
@@ -79,14 +79,14 @@ test('two more bars leave a part of the conversation on a phone held sideways', 
   model.on({ userMessage: 'ask shorter' }, ask('call_short', 'ask_user', askArgs(`${part} ${ASK}`, CHOICES)));
   await startThread(page, project, 'ask shorter');
   await page.setViewportSize({ width: 844, height: 390 });
-  await expect(page.locator('[data-choice]')).toHaveCount(4);
+  await expect(page.locator('.nd-offer')).toHaveCount(4);
   await addBars(page, 2);
   await expect.poll(() => fit(page).then((f) => f.conversation)).toBeGreaterThanOrEqual(40);
   await expect(page.getByRole('button', { name: /^Answer/ })).toBeInViewport({ ratio: 1 });
   await expect(conversation(page)).toBeVisible();
 });
 
-test('the head says a short question alone; one that it cuts is whole below it', async ({ page, project, model }) => {
+test('the head says a short question alone and in full, also on a phone', async ({ page, project, model }) => {
   const long = 'Which of the settings pages should the first release of the new importer change now?';
   model.on(
     { userMessage: 'ask one thing' },
@@ -106,9 +106,10 @@ test('the head says a short question alone; one that it cuts is whole below it',
   // Beside an open work column the head still has the room for it.
   await page.setViewportSize({ width: 1440, height: 900 });
   await expect(said).toHaveCount(1);
+  // On a phone it takes more lines there.
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect(said).toHaveCount(2);
-  await expect(said.last()).toBeInViewport({ ratio: 1 });
+  await expect(said).toHaveCount(1);
+  await expect(said).toBeInViewport({ ratio: 1 });
 });
 
 test('each choice with its reason stays on one line, and the foot has only what answers', async ({

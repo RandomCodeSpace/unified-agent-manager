@@ -462,7 +462,7 @@ test('the turns after a message are one line, with one step for each turn', () =
   const list = once(items, told);
   assert.deepEqual(
     list.map((entry) => entry.kind),
-    ['user', 'answer', 'own', 'turn'],
+    ['user', 'answer', 'incoming', 'turn'],
     'the incoming question is visible while the response to its sender stays in the details',
   );
   assert.equal(list[2].label, 'Thread · Write the docs');

@@ -1,16 +1,16 @@
 import { Gauge } from 'lucide-react';
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId } from 'react';
 import type { Quota } from '../api';
 import { cn } from '../lib/cn';
 import { accountQuota, quotaFace, quotaLabel, quotaPace } from '../lib/cost';
-import { closeUsage, openUsage, useUsageOpen } from '../lib/usageWindow';
-import { readAhead, useLateCode } from '../lib/useLateCode';
-import { useCodeLost, useSecond, useUsage } from './common/primitives';
+import { openUsage, useUsageOpen } from '../lib/usageWindow';
+import { readAhead } from '../lib/useLateCode';
+import { useSecond, useUsage } from './common/primitives';
 import { Button } from './ui/button';
 import { Tip } from './ui/tooltip';
 
 /** The panel's code comes once the page is idle, else with the first press. */
-const loadUsage = () => import('./Usage');
+export const loadUsage = () => import('./Usage');
 
 export const QUOTA_TONES = {
   healthy: 'text-ink',
@@ -29,23 +29,6 @@ export function daysText(days: number, unit = 'day'): string {
 export function allowanceName(quota: Pick<Quota, 'type' | 'unit'>): string {
   const label = quotaLabel(quota).replace(/\bai\b/, 'AI');
   return label.charAt(0).toUpperCase() + label.slice(1);
-}
-
-/** Usage at its button. Its code comes with the idle preload of the gauge, else with the first press. */
-export function UsageWindow({ onAddPrices }: Readonly<{ onAddPrices: () => void }>) {
-  const open = useUsageOpen();
-  // It stays in the page until it is out of view.
-  const [drawn, setDrawn] = useState(false);
-  if (open && !drawn) setDrawn(true);
-  const lost = useCodeLost();
-  const code = useLateCode(drawn && loadUsage, () => {
-    closeUsage();
-    setDrawn(false);
-    lost();
-  });
-  // The next one starts closed.
-  useEffect(() => closeUsage, []);
-  return drawn && code ? <code.UsagePanel onClosed={() => setDrawn(false)} onAddPrices={onAddPrices} /> : null;
 }
 
 /** What is left of the account's allowance; it opens Usage. The Threads at work have their own button (sidebar/working.tsx). */

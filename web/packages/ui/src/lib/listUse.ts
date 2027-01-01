@@ -1,6 +1,6 @@
-// A list of threads must not move under the pointer. While a person uses one, and for a moment after that, the threads
-// that it has keep their order. Nodaic's `Rows` does this inside one section; here it is for the groups and the threads
-// between them, which are sections of their own.
+// A list of threads must not move under the pointer. Nodaic's `Rows` keeps its order while a person uses it, and for a
+// moment after that. Home and the sidebar are two lists of the same threads, and each of them knows only its own use: here
+// the use of one counts for both, so no row moves as the other one comes to the screen.
 import { useEffect, useState, useSyncExternalStore, type RefObject } from 'react';
 
 /** How long the order stays after the last use, in milliseconds: as in Nodaic. */
