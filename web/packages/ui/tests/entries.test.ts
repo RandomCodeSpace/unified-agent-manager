@@ -784,3 +784,19 @@ test('a failed question has a danger result', () => {
   const question = entries.find((entry) => entry.kind === 'asked');
   assert.equal(question?.tone, 'danger', JSON.stringify(entries));
 });
+
+test('the name of a thread a turn mentions still follows a rename', () => {
+  const read = conversationEntries();
+  const items = [
+    say('u', 'user', 0, 'Check.'),
+    say('n', 'notice', 1, 'uam thread: Thread "Initial" (child-1), which you started, was settled.'),
+    say('a', 'assistant', 2, 'Done.'),
+  ];
+  const base = facts({ turnTimings: [turn('t', 'u', 0, 3)] });
+  const view = (name: string) => read(items, { ...base, sessions: [{ ...demo.tasks[0], id: 'child-1', name }] });
+  const before = view('Read one');
+  assert.match(JSON.stringify(before.entries), /Read one/);
+  const after = view('Read two');
+  assert.match(JSON.stringify(after.entries), /Read two/);
+  assert.doesNotMatch(JSON.stringify(after.entries), /Read one/);
+});

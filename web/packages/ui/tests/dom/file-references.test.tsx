@@ -1485,7 +1485,21 @@ test('the file preview gets the subject button that must take the focus back', a
   );
   openDetails();
   const button = document.querySelector<HTMLElement>('[data-do="subject"]')!;
+  expect(button.tagName).toBe('A');
+  expect(button.title).toBe('docs/report.html');
+  expect(decodeURIComponent(button.getAttribute('href')!)).toContain('docs/report.html');
   button.focus();
   fireEvent.click(button);
   await waitFor(() => expect(opened).toHaveBeenCalledWith(expect.objectContaining({ name: 'report.html' }), button));
+});
+
+test('a picture inside a file link stays in the link', async () => {
+  everyFile();
+  const opened = vi.fn();
+  render(<Reply text={'[![shot](shots/a.png)](src/app.go)'} opened={opened} />);
+  const link = await fileLink('src/app.go');
+  expect(within(link).getByRole('img', { name: 'shot' })).toBeTruthy();
+  expect(decodeURIComponent(link.getAttribute('href')!)).toContain('src/app.go');
+  fireEvent.click(link);
+  expect(opened).toHaveBeenCalledWith(expect.objectContaining({ path: 'src/app.go' }), link);
 });

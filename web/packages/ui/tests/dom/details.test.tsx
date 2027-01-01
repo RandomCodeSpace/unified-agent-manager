@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { expect, onTestFinished, test, vi } from 'vitest';
 import type { ApiClient, Item, SessionDetail } from '../../src/api';
 import { ApiContext } from '../../src/ApiContext';
@@ -322,4 +322,29 @@ test('in the app, an unloaded step on the cached copy shown during a Thread swit
   openStep();
   expect(await screen.findByText(SCROLL_TEXT)).toBeTruthy();
   expect(screen.queryByText(CONNECTION_TEXT)).toBeNull();
+});
+
+test('a folded message can also load the rest of its text from the service', async () => {
+  const text = 'a'.repeat(10000);
+  const message: Item = { id: 'long', time: row.time, kind: 'user', clipped: true, text };
+  const itemBody = vi.fn(async () => ({
+    session_id: session.id,
+    epoch: session.epoch,
+    item: { ...message, text: text + ' Last words.', clipped: false },
+  }));
+  const api = { ...fakeApi, itemBody } as unknown as ApiClient;
+  const view = render(
+    <ApiContext value={api}>
+      <DetailsProvider session={session} active generation={0} versions={{}} onAuthLost={() => {}}>
+        <OneTurn sessionId={session.id} items={[message]} />
+      </DetailsProvider>
+    </ApiContext>,
+  );
+  const all = () => screen.getByRole('button', { name: 'Show all' });
+  fireEvent.click(all());
+  await screen.findByRole('button', { name: 'Show less' });
+  expect(itemBody).not.toHaveBeenCalled();
+  fireEvent.click(all());
+  await waitFor(() => expect(view.container.textContent).toContain('Last words.'));
+  expect(itemBody).toHaveBeenCalledTimes(1);
 });

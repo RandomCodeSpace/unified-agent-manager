@@ -71,3 +71,11 @@ test('a csv fence still streaming is a code block until the fence is complete', 
   view.rerender(<Markdown text={`${open}\`\`\`\n`} streaming />);
   expect(body()).toEqual([['1', '2']]);
 });
+
+test('a table in uppercase and a GitLab suggestion with line counts use their usual blocks', async () => {
+  renderText(<Markdown text={'```CSV\nfrom,to\na,b\nc,d\n```\n\n```suggestion:-0+0\nreturn 1;\n```'} />);
+  await ready();
+  expect(screen.getByRole('table', { name: 'Table: from, to' })).toBeTruthy();
+  expect(screen.getByText('Suggested change')).toBeTruthy();
+  expect(document.querySelector('pre')?.textContent).toBe('return 1;');
+});
