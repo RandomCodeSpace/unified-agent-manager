@@ -34,7 +34,9 @@ export function useThreadViews(
   const [press, setPress] = useState({ cause: '', n: 0 });
   const presses = press.cause === cause ? press.n : 0;
   const attempt = cause && `${cause} ${presses}`;
-  const [failedAttempt, setFailedAttempt] = useState('');
+  const [tried, setTried] = useState({ attempt, failed: false });
+  // The same view can wait another time: what an older try for it said is over.
+  if (tried.attempt !== attempt) setTried({ attempt, failed: false });
   useEffect(() => {
     if (views || !attempt) return;
     let over = false;
@@ -42,7 +44,7 @@ export function useThreadViews(
       void (dialog ? load().catch(() => load()) : load()).then(setViews, () => {
         // A newer try speaks for itself.
         if (over) return;
-        setFailedAttempt(attempt);
+        setTried({ attempt, failed: true });
         if (dialog || (presses && connected)) onLost();
       });
     if (waits) {
@@ -60,7 +62,7 @@ export function useThreadViews(
     };
   }, [views, attempt, waits, dialog, presses, connected, onLost, load]);
   const retry = useCallback(() => setPress((p) => ({ cause: cause || '', n: p.n + 1 })), [cause]);
-  return { views, failed: !!wanted && failedAttempt === attempt, retry };
+  return { views, failed: !!wanted && tried.failed, retry };
 }
 
 /**

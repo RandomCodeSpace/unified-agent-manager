@@ -14,16 +14,11 @@ export const FootPlace = ({ children }: Readonly<{ children?: ReactNode }>) => (
   <div className="flex min-h-20 min-w-0 flex-col border-t border-hairline px-4">{children}</div>
 );
 
-/** What a search looked at. */
-export const searchedWords = ({ projects, sessions }: ThreadList) =>
-  `Searched: the names of ${plural(sessions.length, 'thread')}, also settled and archived ones, their conversations, ${plural(projects.length, 'project')} and the settings.`;
-
 export const HomeFoot = memo(function HomeFoot({
   views,
   list,
   side,
-  searches,
-  failed,
+  searched,
   works,
   onRoutines,
   onAll,
@@ -33,10 +28,8 @@ export const HomeFoot = memo(function HomeFoot({
   list: ThreadList;
   /** The width of the list beside a thread. */
   side: number;
-  /** The list has the result of a search. */
-  searches: boolean;
-  /** Why the search could not read the conversations. */
-  failed?: string;
+  /** What a search looked at, or why it could not. */
+  searched?: ReactNode;
   /** The list has only the threads that work. */
   works: boolean;
   onRoutines: (projectId: string) => void;
@@ -51,9 +44,8 @@ export const HomeFoot = memo(function HomeFoot({
       nextRuns.filter((run) => projectOf.has(run.project_id) && (!chosen || run.project_id === chosen.id)).slice(0, 2),
     [nextRuns, projectOf, chosen],
   );
-  let words = '';
-  if (searches) words = failed || searchedWords(list);
-  else if (works && background > 0) words = `Background AI makes ${plural(background, 'call')} now.`;
+  let words = searched;
+  if (!words && works && background > 0) words = `Background AI makes ${plural(background, 'call')} now.`;
   if (!words && (!loaded || bare)) return null;
   return (
     <>

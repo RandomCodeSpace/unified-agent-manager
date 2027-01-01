@@ -5,9 +5,10 @@ import { readWindows } from './ui/late';
 
 export { TryModelDialog } from './Assist';
 export { NotifyOffer } from './NotifyOffer';
+export { ChosenResult } from './home/ChosenResult';
 export { NextRoutines } from './home/NextRoutines';
 export { SettleQuestion } from './home/SettleQuestion';
-export { searchResult } from './home/searchResult';
+export { readConversations, searchResult } from './home/searchResult';
 export { askedRow } from '../lib/askWords';
 export { ThreadPanes } from './ThreadPanes';
 export { NewTaskPane } from './task/NewTaskPane';

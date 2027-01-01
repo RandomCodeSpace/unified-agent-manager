@@ -121,6 +121,18 @@ test('a load that is over changes nothing for the one after it', async () => {
   expect(now().failed).toBe(true);
 });
 
+test('a view that waits another time says nothing of its failure before, while its new try runs', async () => {
+  const { loads, now, set } = page({ wanted: 'search' });
+  await loads[0].fail();
+  expect(now().failed).toBe(true);
+  set({ wanted: null });
+  set({ wanted: 'search' });
+  expect(loads).toHaveLength(3);
+  expect(now().failed).toBe(false);
+  await loads[2].fail();
+  expect(now().failed).toBe(true);
+});
+
 test('ahead of need the code is asked for once the page is up, and a failure then is said by nobody', async () => {
   const { loads, now, set } = page({ loaded: false });
   expect(loads).toHaveLength(0);

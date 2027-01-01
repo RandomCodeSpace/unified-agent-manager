@@ -1,6 +1,6 @@
 // What Home shows in place of the list: that it loads, where the first thread can work, or that a search found nothing.
 import { Skeleton } from '@nodaic/ui';
-import { Suspense } from 'react';
+import { Suspense, type ReactNode } from 'react';
 import { cn } from '../../lib/cn';
 import { lazyAgain } from '../../lib/lazyAgain';
 import type { StartProps } from './HomeStart';
@@ -14,7 +14,7 @@ export function NoList({
   loads,
   searched,
   ...start
-}: StartProps & Readonly<{ side: string | undefined; loads: boolean; searched: string | undefined }>) {
+}: StartProps & Readonly<{ side: string | undefined; loads: boolean; searched: ReactNode }>) {
   const starts = !loads && searched === undefined;
   return (
     <>
