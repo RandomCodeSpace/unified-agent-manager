@@ -1,7 +1,6 @@
 import { Reader, type ReaderProps } from '@nodaic/ui';
-import { useContext, useEffect, useEffectEvent, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { cn } from '../../lib/cn';
-import { CoveredContext } from '../../lib/covered';
 import { PHONE } from '../../lib/phone';
 import { useLeave } from '../../lib/visit';
 import { useMedia } from '../common/primitives';
@@ -27,6 +26,7 @@ export function AnchoredReader({
     | 'aside'
     | 'aria-describedby'
     | 'description'
+    | 'info'
     | 'actions'
     | 'hints'
     | 'className'
@@ -41,11 +41,6 @@ export function AnchoredReader({
   }
 >) {
   const phone = useMedia(PHONE);
-  const covered = useContext(CoveredContext);
-  const close = useEffectEvent(onClose);
-  useEffect(() => {
-    if (covered && open) close();
-  }, [covered, open]);
   useLeave(() => open && onClose());
   return (
     <Reader

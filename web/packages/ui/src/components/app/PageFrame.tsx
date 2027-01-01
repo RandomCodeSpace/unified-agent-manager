@@ -1,5 +1,5 @@
 // The frame of the page: Nodaic's `Workspace` with the threads at its start and the view, and the list of threads over it.
-import { SkipLink, Workspace } from '@nodaic/ui';
+import { Covered, SkipLink, Workspace } from '@nodaic/ui';
 import { useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
 import { BEHIND, behind, below, keepOut, leaveFocus } from '../../lib/behind';
 import { cn } from '../../lib/cn';
@@ -79,32 +79,34 @@ export function PageFrame({
           {...(searches ? below(true) : behind(home))}
           onFocusCapture={searches ? (e) => keepOut(e, 'search-threads') : undefined}
         >
-          <Workspace
-            storageKey="uam"
-            resize="line"
-            className={FRAME}
-            sidebar={
-              phone
-                ? undefined
-                : {
-                    label: 'Threads',
-                    open: open && !(listShown && over),
-                    onOpenChange: (next, { reason }) => change(next, reason),
-                    // The rail mounts as the sidebar closes: open, it would do its work twice.
-                    rail: rail ? <SidebarRail actions={actions} /> : <></>,
-                    content: (
-                      <Resting rests={home} what="The list of threads" className="h-full">
-                        {/* The closed sidebar stays mounted: index.css stops its rings. */}
-                        <div className="contents" aria-hidden={!open || undefined}>
-                          <Sidebar actions={actions} version={meta?.version} customModels={customModels} />
-                        </div>
-                      </Resting>
-                    ),
-                  }
-            }
-          >
-            {children}
-          </Workspace>
+          <Covered value={home}>
+            <Workspace
+              storageKey="uam"
+              resize="line"
+              className={FRAME}
+              sidebar={
+                phone
+                  ? undefined
+                  : {
+                      label: 'Threads',
+                      open: open && !(listShown && over),
+                      onOpenChange: (next, { reason }) => change(next, reason),
+                      // The rail mounts as the sidebar closes: open, it would do its work twice.
+                      rail: rail ? <SidebarRail actions={actions} /> : <></>,
+                      content: (
+                        <Resting rests={home} what="The list of threads" className="h-full">
+                          {/* The closed sidebar stays mounted: index.css stops its rings. */}
+                          <div className="contents" aria-hidden={!open || undefined}>
+                            <Sidebar actions={actions} version={meta?.version} customModels={customModels} />
+                          </div>
+                        </Resting>
+                      ),
+                    }
+              }
+            >
+              {children}
+            </Workspace>
+          </Covered>
         </div>
         <Resting rests={!listShown} what="Home" className="absolute inset-0">
           <Workspace
