@@ -5,7 +5,7 @@ import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import type { SessionDetail } from '../../src/api';
 import { liveNow } from '../../src/components/transcript/liveLine';
 import * as data from '../../src/mock/data';
-import { composer, log, modelButton, openModels, openTask, wordsOf } from './render';
+import { atRest, composer, log, modelButton, openModels, openTask, wordsOf } from './render';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -99,6 +99,7 @@ test('streamed text waits for its batch, and a page that goes to the background 
   await log().findByText('One');
   say(' two');
   await log().findByText('One two');
+  await atRest();
   // The next words come inside the batch: not on screen yet.
   say(' three');
   await wait(30);

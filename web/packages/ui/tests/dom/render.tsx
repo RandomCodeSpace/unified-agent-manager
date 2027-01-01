@@ -316,6 +316,15 @@ export async function openWhole(user: User, path: string) {
   await user.click((await openMenu(user, `Actions for ${path}`)).getByRole('menuitem', { name: 'Open file' }));
 }
 
+/** Waits until the page has drawn all that comes as a thread opens, for a test that measures what is drawn after that. */
+export async function atRest() {
+  let changed = performance.now();
+  const changes = new MutationObserver(() => (changed = performance.now()));
+  changes.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true });
+  while (performance.now() - changed < 200) await act(() => new Promise<void>((resolve) => setTimeout(resolve, 50)));
+  changes.disconnect();
+}
+
 /** The composer's message box (a combobox while the `/`, `$` or `@` picker is open). */
 export const composer = () => {
   const field = document.getElementById('composer-text') as HTMLTextAreaElement;

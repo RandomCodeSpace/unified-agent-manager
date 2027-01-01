@@ -1,7 +1,7 @@
 // The composer is typed in while a turn streams: a streamed text delta must not re-render it.
 import { act, waitFor, within } from '@testing-library/react';
 import { expect, test, vi } from 'vitest';
-import { composer, fill, log, openTask } from './render';
+import { atRest, composer, fill, log, openTask } from './render';
 
 const renders = vi.hoisted(() => ({ count: 0 }));
 vi.mock('../../src/components/Assist', async (importOriginal) => {
@@ -49,7 +49,7 @@ test('a streamed text delta does not re-render the composer; a new item does', a
   const draft = '  keep  this draft';
   await fill(user, composer(), draft);
   composer().setSelectionRange(2, 6);
-  await frame();
+  await atRest();
   renders.count = 0;
   for (const text of [' two', ' three', ' four']) {
     mock.broadcast('delta', { session_id: 't15', item_id: 'streamed', kind: 'assistant', text });
@@ -74,7 +74,7 @@ test('a streamed text delta does not re-render the composer; a new item does', a
 test('a keystroke re-renders the text box, not the toolbar; its Send still sends what was typed', async () => {
   const { mock, user } = await openTask('t15');
   await fill(user, composer(), 'a');
-  await frame();
+  await atRest();
   toolbar.renders = 0;
   await user.type(composer(), 'bcdef');
   await frame();
