@@ -515,6 +515,34 @@ describe('edit project', () => {
     expect(await page.findByText('Saved')).toBeTruthy();
   });
 
+  test('a name that is written again while another one waits is the last one saved', async () => {
+    const { user } = renderApp();
+    const page = await editProject(user, 'notes-site');
+    const real = api.updateProject.bind(api);
+    let answer = () => {};
+    const save = vi
+      .spyOn(api, 'updateProject')
+      .mockImplementationOnce((...sent) => new Promise((resolve) => (answer = () => resolve(real(...sent)))));
+    onTestFinished(() => save.mockRestore());
+    const name = page.getByRole<HTMLInputElement>('textbox', { name: 'Name' });
+    const names = () => save.mock.calls.map(([, patch]) => patch.name);
+    const write = async (text: string) => {
+      await user.clear(name);
+      await user.type(name, text);
+    };
+    await write('Two{Enter}');
+    await write('Three{Enter}');
+    await write('Two');
+    answer();
+    await waitFor(() => expect(names()).toEqual(['Two', 'Three']));
+    await waitFor(async () => expect((await savedProject()).name).toBe('Three'));
+    expect(name.value).toBe('Two');
+    await user.tab();
+    await waitFor(() => expect(names()).toEqual(['Two', 'Three', 'Two']));
+    await waitFor(async () => expect((await savedProject()).name).toBe('Two'));
+    expect(await page.findByText('Saved')).toBeTruthy();
+  });
+
   test('a value that is wrong stays with its reason, also when the page closes, and is not saved', async () => {
     const { user } = renderApp();
     let page = await editProject(user, 'notes-site');
