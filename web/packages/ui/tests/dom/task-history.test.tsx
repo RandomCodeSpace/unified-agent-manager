@@ -490,6 +490,31 @@ test('no page is read a second time as the reader goes up', async () => {
     await pause(60);
   }
   await waitFor(() => expect(has('m0')).toBe(true));
-  const all = read.mock.calls.map((call) => call[1]);
+  const all = read.mock.calls.map((call) => `${call[3]} ${call[1]}`);
   expect(all).toEqual([...new Set(all)]);
+});
+
+test('a read ahead that takes too long is given up once, without another request', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  onTestFinished(() => void vi.useRealTimers());
+  const read = vi
+    .spyOn(api, 'history')
+    .mockImplementation(
+      (_task, _before, signal) =>
+        new Promise((_, reject) => signal?.addEventListener('abort', () => reject(new Error('aborted')))),
+    );
+  onTestFinished(() => read.mockRestore());
+  render(<Reader items={filled(message('here'))} before="first" />);
+  // It starts on its own, then the reader waits for it.
+  await act(() => vi.advanceTimersByTimeAsync(400));
+  expect(read).toHaveBeenCalledOnce();
+  fireEvent.wheel(viewOf(), { deltaY: -100 });
+  viewOf().scrollTop = 0;
+  fireEvent.scroll(viewOf());
+  await act(() => vi.advanceTimersByTimeAsync(300));
+  expect(waits()).toBe(true);
+  await act(() => vi.advanceTimersByTimeAsync(10_000));
+  expect(waits()).toBe(false);
+  expect(screen.getAllByText(/took too long/).length).toBeGreaterThan(0);
+  expect(read).toHaveBeenCalledOnce();
 });

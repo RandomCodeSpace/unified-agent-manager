@@ -111,6 +111,11 @@ export function useTaskHistory({
   const jumps = useRef(0);
   /** Pages that are here or on their way before the reader needs them, by direction and cursor. They are not in the conversation. */
   const ahead = useRef(new Map<string, AheadPage>());
+  /** The page that was given to the conversation and is not drawn yet: until then its cursor is still the one of the session. */
+  const given = useRef<string>(undefined);
+  useLayoutEffect(() => {
+    given.current = undefined;
+  }, [session]);
   /** The end that the list asked for and that is not here yet, and one whose read was broken off. */
   const asked = useRef<Direction>(undefined);
   const broken = useRef<Direction>(undefined);
@@ -172,13 +177,14 @@ export function useTaskHistory({
 
   /** Reads the page at `cursor`; null when there is none, or it did not come. A jump needs it on the page at once (`now`). */
   async function load(cursor: string | undefined, direction: Direction, now = false): Promise<HistoryPage | null> {
-    if (!cursor || !historyLive.current || historyAbort.current || historyRequest?.loading) return null;
+    const key = `${direction} ${cursor}`;
+    if (!cursor || !historyLive.current || historyAbort.current || historyRequest?.loading || given.current === key)
+      return null;
     const commit = (action: Action) => (now ? flushSync(() => dispatch(action)) : dispatch(action));
     const at = { sessionId: session.id, before: cursor };
     const controller = new AbortController();
     historyAbort.current = controller;
     dispatch({ type: 'history_loading', ...at, direction });
-    const key = `${direction} ${cursor}`;
     const reads = ahead.current;
     const timeout = window.setTimeout(() => {
       controller.abort();
@@ -187,8 +193,11 @@ export function useTaskHistory({
       dispatch({ type: 'history_failed', ...at, error: 'History took too long to load.' });
     }, 10000);
     try {
+      const here = await aheadPage(key);
+      // Given up while it waited for that: no other read.
+      if (!here && controller.signal.aborted) return null;
       const page =
-        (await aheadPage(key)) ??
+        here ??
         (await historyPage(session.id, '', cursor, direction, session.epoch, () =>
           api.history(session.id, cursor, controller.signal, direction),
         ));
@@ -199,6 +208,7 @@ export function useTaskHistory({
         onHistoryReset(session.id);
         return null;
       }
+      given.current = key;
       commit({ type: 'history_loaded', ...at, page });
       void readOn(direction === 'older' ? page.before : page.after, direction, AHEAD);
       return page;
@@ -239,8 +249,8 @@ export function useTaskHistory({
   }, [active, session.id, snapshotSeq, historyGeneration]);
   // The first older pages are here before the reader goes up. The thread itself goes first.
   const readFirst = useEffectEvent(() => {
-    // A read under way goes on with the next pages itself.
-    if (!historyAbort.current) void readOn(session.history_before, 'older', AHEAD / 2);
+    // A read under way, or one whose page is not drawn yet, goes on with the next pages itself.
+    if (!historyAbort.current && !given.current) void readOn(session.history_before, 'older', AHEAD / 2);
   });
   // Once for each opening: each page that is shown reads the next ones itself.
   const opened = active && session.history !== 'loading' && !!session.history_before;

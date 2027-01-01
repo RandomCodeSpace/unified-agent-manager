@@ -78,7 +78,8 @@ test("the Usage window shows a turn's exact tokens per period, adds the next tur
 
     await openHome(page);
     await usageButton(page).click();
-    await expect(dialog.getByRole('list', { name: 'Total token split' })).toBeVisible();
+    // The parts are there only once something is recorded.
+    await expect(dialog.getByText('Total tokens', { exact: true })).toBeVisible();
     await expect(dialog.getByRole('alert')).toHaveCount(0);
     await expect(split).toHaveCount(0);
     await dialog.getByRole('button', { name: 'Close', exact: true }).click();
