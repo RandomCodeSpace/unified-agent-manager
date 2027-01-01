@@ -11,7 +11,7 @@ import { useMedia } from '../common';
 import { useDisclosure } from '../Details';
 import { useActions, useScope } from '../Subagents';
 import { GLYPH, Head, RIGHT, ROW, SECTION } from './parts';
-import { taskOf, TodoContent } from './todoRow';
+import { taskOf, TodoContent, useAtWork } from './todoRow';
 import type { TodoRecords } from './useTodos';
 
 /** A low window shows so many open rows, so that the changed files stay in sight; a button shows the others. */
@@ -64,6 +64,7 @@ export const TodosSection = memo(
     names: ReadonlyMap<string, string>;
   }>) {
     const actions = useActions();
+    const atWork = useAtWork(working);
     const turns = changedTurns(timings);
     // While a turn runs, every turn that ended is an earlier one. Between turns the current list is as the last one left
     // it: that turn counts only when it changed a part of the list, or when there is no current list.
@@ -103,7 +104,7 @@ export const TodosSection = memo(
             label={title}
             className="-mx-1.5"
             tasks={[...done, ...open].map((t) =>
-              taskOf(t, working, t.id === opened ? undefined : waitsFor(t, view.todos, failures)),
+              taskOf(t, atWork, t.id === opened ? undefined : waitsFor(t, view.todos, failures)),
             )}
             open={doneOpen}
             onOpenChange={setDoneOpen}
@@ -116,7 +117,7 @@ export const TodosSection = memo(
                   <TodoContent
                     todo={todo}
                     detail={todoDetail(todo, view.todos)}
-                    working={working}
+                    atWork={atWork}
                     agent={names.get(todo.agent_id ?? '')}
                     message={origin?.(id).timing?.user_item_id}
                     onTodo={openTodo}
@@ -127,7 +128,7 @@ export const TodosSection = memo(
             most={low ? MOST_LOW : undefined}
           />
         )}
-        {open.length > 0 && !working && (
+        {!working && open.some((t) => !atWork(t)) && (
           <p className="py-0.5 pl-5.5 text-meta text-muted">Not finished when the turn ended</p>
         )}
         {earlier > 0 && openPage && (

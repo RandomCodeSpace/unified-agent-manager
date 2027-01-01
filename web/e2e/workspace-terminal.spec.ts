@@ -36,8 +36,9 @@ async function openThread(page: Page, project: Project, model: Model, prompt: st
 }
 
 const log = (terminal: Locator) => terminal.getByRole('group', { name: 'Your terminal' });
-/** How the last command ended, at the end of its line. */
-const result = (terminal: Locator) => commandRuns(terminal).last().locator('.nd-log-result');
+/** How the last command ended, at the end of its line. A long output repeats the line at the top, for the eye only. */
+const result = (terminal: Locator) =>
+  commandRuns(terminal).last().locator('.nd-log-head:not([aria-hidden])').locator('.nd-log-result');
 /** What the last command printed. */
 const printed = (terminal: Locator) => commandRuns(terminal).last().locator('pre');
 

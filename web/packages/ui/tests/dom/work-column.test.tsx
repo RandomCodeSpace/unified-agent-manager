@@ -38,6 +38,8 @@ const timing = {
   state: 'working',
   started_at: new Date(start).toISOString(),
 } as TurnTiming;
+/** After the work nothing of it runs any more. */
+const atRest = { subagents: [{ id: 'sub-1', name: 'Index page writer', status: 'completed' } as Subagent] };
 // The page keeps what is unfolded for each Thread: every test has its own.
 let thread = 0;
 beforeEach(() => {
@@ -175,7 +177,15 @@ test('a row that waits for another one names it, and one that a turn left in pro
   const { rerender } = render(draw(withTodos(list)));
   expect(screen.getByText('Waits for: Build the about page')).toBeTruthy();
   expect(screen.queryByText('Not finished when the turn ended')).toBeNull();
-  rerender(draw(withTodos(list, { state: 'completed', turn_timings: [{ ...timing, ended_at: timing.started_at }] })));
+  const ended = { state: 'completed', turn_timings: [{ ...timing, ended_at: timing.started_at }] } as const;
+  rerender(draw(withTodos(list, { ...ended })));
+  // Its agent goes on in the background.
+  expect(rowNames().slice(1, 3)).toEqual(['Running: Build the index page', 'Not started: Build the about page']);
+  expect(screen.getByText('Not finished when the turn ended')).toBeTruthy();
+  rerender(draw(withTodos(listOf(rows([{}, {}, { status: 'done' }, { status: 'done' }])), { ...ended })));
+  expect(rowNames()).toEqual(['3 done', 'Running: Build the index page']);
+  expect(screen.queryByText('Not finished when the turn ended')).toBeNull();
+  rerender(draw(withTodos(list, { ...ended, ...atRest })));
   expect(rowNames().slice(1, 3)).toEqual(['Not started: Build the index page', 'Not started: Build the about page']);
   expect(screen.getByText('Not finished when the turn ended')).toBeTruthy();
 });
@@ -298,6 +308,7 @@ test('a closed Thread shows the last list uam kept; the page has every todo of t
   };
   const todoHistory = vi.fn(async () => history);
   const closed = task({
+    ...atRest,
     state: 'completed',
     turn_timings: [
       t1,
@@ -378,7 +389,7 @@ describe('the page Todos', () => {
     ],
   };
   const idle = (extra: Partial<SessionDetail> = {}) =>
-    withTodos(listOf([a, b, c, d]), { state: 'completed', turn_timings: [plan, fix], ...extra });
+    withTodos(listOf([a, b, c, d]), { ...atRest, state: 'completed', turn_timings: [plan, fix], ...extra });
 
   test('has the todos below the message that added them, with what a list left out; a todo open again says so', async () => {
     const user = userEvent.setup();

@@ -16,7 +16,7 @@ import { clockTime, Skeleton } from '../common';
 import { useScope } from '../Subagents';
 import { ColumnPage, type PageFrame } from './ColumnPage';
 import { MessageGroup } from './MessageGroup';
-import { againText, stateNow, taskOf, TodoContent } from './todoRow';
+import { againText, stateNow, taskOf, TodoContent, useAtWork } from './todoRow';
 import { useTodoRecords } from './useTodos';
 
 /** What the page takes of the thread. */
@@ -48,6 +48,7 @@ export function TodosPage({
   const turns = changedTurns(timings);
   const { kept } = useTodoRecords(sessionId, String(turns.length));
   const messages = useScope((d) => d.messages);
+  const atWork = useAtWork(working);
   const [filter, setFilter] = useState<Filter | null>(null);
   const [opened, setOpened] = useState<string | null>(null);
   const history = useMemo(
@@ -69,7 +70,7 @@ export function TodosPage({
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- Another ask is another page.
   }, [ready]);
-  const kind = (r: LedgerRow): Filter => (r.removed ? 'removed' : stateNow(r.todo.status, working));
+  const kind = (r: LedgerRow): Filter => (r.removed ? 'removed' : stateNow(r.todo, atWork));
   const shown = filter ? rows.filter((r) => kind(r) === filter) : rows;
   const origin = history && todoOrigins(history, timings ?? []);
   const sections = origin ? turnSections(shown, origin) : [];
@@ -79,12 +80,12 @@ export function TodosPage({
   };
   const task = (r: LedgerRow) => {
     const { todo } = r;
-    if (r.removed) return taskOf({ ...todo, status: 'pending' }, working, 'Taken off the list');
+    if (r.removed) return taskOf({ ...todo, status: 'pending' }, atWork, 'Taken off the list');
     const waits =
       kind(r) === 'blocked' &&
       all.filter((t) => t.id !== todo.id && t.status !== 'done' && todo.depends_on?.includes(t.id));
     const why = waits && (waits.length ? `Waits for: ${waits.map((t) => t.title).join(', ')}` : todo.note);
-    return taskOf(todo, working, todo.id === opened ? undefined : why || againText(todo.reopened));
+    return taskOf(todo, atWork, todo.id === opened ? undefined : why || againText(todo.reopened));
   };
   const content = (id: string) => {
     const todo = all.find((t) => t.id === id);
@@ -93,7 +94,7 @@ export function TodosPage({
         <TodoContent
           todo={todo}
           detail={todoDetail(todo, all, history)}
-          working={working}
+          atWork={atWork}
           agent={todo.agent ?? names.get(todo.agent_id ?? '')}
           message={origin?.(id).timing?.user_item_id}
           onTodo={openTodo}
@@ -101,7 +102,7 @@ export function TodosPage({
       )
     );
   };
-  const left = !working && turns.at(-1)?.ended_at;
+  const left = !working && !all.some((t) => t.status === 'in_progress' && atWork(t)) && turns.at(-1)?.ended_at;
   return (
     <ColumnPage
       {...frame}

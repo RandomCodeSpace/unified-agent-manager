@@ -2,26 +2,40 @@
 // for and what then comes, when it changed, its agent and its message. Read only: the owner changes the list in the chat.
 
 import { TaskList, Text, type TaskItem } from '@nodaic/ui';
+import { useMemo } from 'react';
 import type { Todo, TodoStatus } from '../../api';
 import { stepsText, type RowDetail } from '../../lib/todos';
 import { clockTime } from '../common';
-import { useActions } from '../Subagents';
+import { useActions, useScope } from '../Subagents';
 import { Button } from '../ui/button';
 import { RowContent } from './parts';
 
-/** The state as it reads now: one that a turn left in progress is open again. */
-export const stateNow = (status: TodoStatus, working: boolean): TodoStatus =>
-  status === 'in_progress' && !working ? 'pending' : status;
+export type AtWork = (todo: Todo) => boolean;
+
+/** Whether somebody can be at a todo now: the thread while its turn runs, and a background agent at its own, also after that. */
+export function useAtWork(working: boolean): AtWork {
+  const running = useScope((d) =>
+    d.subagents.flatMap(({ id, status }) => (status === 'running' ? [id] : [])).join('\n'),
+  );
+  return useMemo(() => {
+    const agents = new Set(running?.split('\n'));
+    return ({ agent_id }) => working || (!!agent_id && agents.has(agent_id));
+  }, [running, working]);
+}
+
+/** The state as it reads now: one that was left in progress is open again. */
+export const stateNow = (todo: Todo, atWork: AtWork): TodoStatus =>
+  todo.status === 'in_progress' && !atWork(todo) ? 'pending' : todo.status;
 
 const STATE = { in_progress: 'running', pending: 'open', blocked: 'waiting', done: 'done' } as const;
 
-/** A todo as a row. It runs only while the thread works: one that a turn left in progress is open again. */
-export const taskOf = ({ id, title, status, changed_at }: Todo, working: boolean, detail?: string): TaskItem => ({
-  id,
-  title,
-  state: STATE[stateNow(status, working)],
+/** A todo as a row. */
+export const taskOf = (todo: Todo, atWork: AtWork, detail?: string): TaskItem => ({
+  id: todo.id,
+  title: todo.title,
+  state: STATE[stateNow(todo, atWork)],
   detail,
-  end: status === 'done' && changed_at ? clockTime(changed_at) : undefined,
+  end: todo.status === 'done' && todo.changed_at ? clockTime(todo.changed_at) : undefined,
 });
 
 export const againText = (times?: number) =>
@@ -31,9 +45,9 @@ export const againText = (times?: number) =>
 function Others({
   label,
   todos,
-  working,
+  atWork,
   onTodo,
-}: Readonly<{ label: string; todos: readonly Todo[]; working: boolean; onTodo: (id: string) => void }>) {
+}: Readonly<{ label: string; todos: readonly Todo[]; atWork: AtWork; onTodo: (id: string) => void }>) {
   if (!todos.length) return null;
   return (
     <div className="flex flex-col gap-1">
@@ -43,7 +57,7 @@ function Others({
       <TaskList
         order="given"
         label={label}
-        tasks={todos.map(({ id, title, status }) => ({ id, title, state: STATE[stateNow(status, working)] }))}
+        tasks={todos.map((t) => ({ id: t.id, title: t.title, state: STATE[stateNow(t, atWork)] }))}
         most={todos.length}
         className="-mx-1.5"
         onOpen={onTodo}
@@ -55,14 +69,14 @@ function Others({
 export function TodoContent({
   todo,
   detail,
-  working,
+  atWork,
   agent,
   message,
   onTodo,
 }: Readonly<{
   todo: Todo;
   detail: RowDetail;
-  working: boolean;
+  atWork: AtWork;
   /** The name of the agent that wrote it. */
   agent?: string;
   /** The message of the turn that added it. */
@@ -81,9 +95,9 @@ export function TodoContent({
           {todo.note}
         </Text>
       )}
-      <Others label="Waits for" todos={waits} working={working} onTodo={onTodo} />
-      <Others label="Came after" todos={after} working={working} onTodo={onTodo} />
-      <Others label="Then comes" todos={detail.unblocks} working={working} onTodo={onTodo} />
+      <Others label="Waits for" todos={waits} atWork={atWork} onTodo={onTodo} />
+      <Others label="Came after" todos={after} atWork={atWork} onTodo={onTodo} />
+      <Others label="Then comes" todos={detail.unblocks} atWork={atWork} onTodo={onTodo} />
       {(steps || !!todo.reopened) && (
         <Text as="p" size="xs" tone="neutral">
           {[againText(todo.reopened), steps].filter(Boolean).join('. ')}
