@@ -13,7 +13,7 @@ require (
 	github.com/go-json-experiment/json v1.27.2
 	github.com/google/uuid v1.6.0
 	github.com/microsoft/copilot-sdk/go/v2 v2.0.16
-	github.com/sourcegraph/go-diff v0.11.0
+	github.com/sourcegraph/go-diff v0.14.1
 	github.com/yuin/goldmark v1.8.8
 	golang.org/x/crypto v0.62.0
 	golang.org/x/mod v0.44.0
