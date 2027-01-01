@@ -439,7 +439,7 @@ test('a routine has Autopilot only by choice, shown with its risk, kept through 
     await menu.click();
     await expect(autopilot).not.toBeChecked();
     expect(await explained(page, 'Autopilot')).toMatch(
-      /^On: the run keeps working, turn after turn.* Off: the run is one turn/,
+      /^With it, the run keeps working, turn after turn.* Without it, the run is one turn/,
     );
     await page.getByRole('radio', { name: /^Safe/ }).click();
     await switchTarget(autopilot).click();
