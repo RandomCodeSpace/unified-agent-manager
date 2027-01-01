@@ -1,11 +1,20 @@
 import { CommandLog, CommandPrompt, PaneFoot, type CommandEntry, type CommandLogControl } from '@nodaic/ui';
-import { memo, useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent } from 'react';
+import {
+  memo,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type KeyboardEvent,
+} from 'react';
 import { useApi } from '../../ApiContext';
 import { formatDuration } from '../../lib/commandRunner';
 import { isRunning, type Run, type Terminal } from '../../lib/terminals';
 import { useOnce } from '../../lib/visit';
 import { Button } from '../ui/button';
-import { useKeptLog } from '../ui/side-panel';
+import { PanelFrameContext, useKeptLog } from '../ui/side-panel';
 
 /** A command as the log draws it: how it ended, at the end of its line. */
 function entryOf(run: Run): CommandEntry {
@@ -79,6 +88,7 @@ export function OwnTerminal({
   onAdd?: (text: string) => void;
 }>) {
   const api = useApi();
+  const { leave } = useContext(PanelFrameContext);
   const { runs } = useTerminal(terminal);
   const input = useSyncExternalStore(terminal.subscribe, terminal.input);
   const log = useRef<CommandLogControl>(null);
@@ -148,6 +158,11 @@ export function OwnTerminal({
           value={input}
           onValueChange={terminal.type}
           onKeyDown={(e) => {
+            // What is typed stays for the next time.
+            if (e.key === 'Escape' && leave && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              leave();
+            }
             if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
             const next = terminal.history.step(e.key === 'ArrowUp' ? -1 : 1, input);
             if (next === null) return;

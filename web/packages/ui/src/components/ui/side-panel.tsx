@@ -22,6 +22,8 @@ export interface PanelFrame {
   end: ReactNode;
   /** The place of the message field at the foot of a tab, while the panel covers the conversation. */
   field?: ReactNode;
+  /** What Escape does: the full width ends, else the panel closes. For a field whose text stays when the panel closes. */
+  leave?: () => void;
 }
 export const PanelFrameContext = createContext<PanelFrame>({ tabbed: false, end: null });
 

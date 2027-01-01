@@ -204,15 +204,17 @@ export function ThreadFrame({
   const closeLabel = inline ? 'Close the panel' : `Close ${name.toLowerCase()}`;
 
   // Kept while nothing in it changed: a streamed step of the conversation does not draw the head again.
+  const leave = useCallback(() => (expanded ? setExpanded?.(false) : close()), [expanded, setExpanded, close]);
   const frame = useMemo(
     () => ({
       tabbed: inline,
       field,
+      leave,
       end: (
         <PanelEnd close={closeLabel} closeRef={closeRef} onClose={close} expanded={expanded} onExpand={setExpanded} />
       ),
     }),
-    [inline, field, closeLabel, closeRef, close, expanded, setExpanded],
+    [inline, field, leave, closeLabel, closeRef, close, expanded, setExpanded],
   );
   const header = useMemo(
     () =>
@@ -282,7 +284,7 @@ export function ThreadFrame({
         open,
         onOpenChange: (next, { reason }) => {
           if (next) return;
-          if (expanded && reason === 'escape') setExpanded?.(false);
+          if (reason === 'escape') leave();
           else close();
         },
         onClosed: c.dropClosed,

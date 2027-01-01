@@ -131,12 +131,21 @@ test('selection and copy reach the lines of a long diff that are not drawn', asy
   const first = text(7);
   // hover waits until the line stands still.
   await first.hover({ position: { x: 60, y: 10 } });
-  const from = (await first.boundingBox())!;
+  // Whole pixels, as a real mouse gives them: Chromium loses the start of a selection at a part of a pixel.
+  const pointIn = async (part: Locator) => {
+    const box = (await part.boundingBox())!;
+    return [Math.round(box.x + 60), Math.round(box.y + 10)] as const;
+  };
+  const [x, y] = await pointIn(first);
+  await page.mouse.move(x, y);
   await page.mouse.down();
-  await page.mouse.move(from.x + 90, from.y + 50, { steps: 4 });
+  await page.mouse.move(x + 32, y + 40, { steps: 4 });
   await page.mouse.up();
   await scrollTo(lines, 'end');
-  await text(4995).click({ modifiers: ['Shift'], position: { x: 60, y: 10 } });
+  await text(4995).hover({ position: { x: 60, y: 10 } });
+  await page.keyboard.down('Shift');
+  await page.mouse.click(...(await pointIn(text(4995))));
+  await page.keyboard.up('Shift');
   await page.keyboard.press('ControlOrMeta+c');
   const between: string[] = [];
   for (let i = 8; i < 4995; i++) {
