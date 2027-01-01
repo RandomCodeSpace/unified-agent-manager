@@ -60,3 +60,35 @@ test('one that is not true any more by then is not shown', async () => {
   await send(page('working'));
   expect(shown).toEqual([]);
 });
+
+/** A notice whose code is here at once, with what the page knows at the end of its last wait. */
+async function after(kind: Notice['kind'], first: Partial<SessionSummary>, then: Partial<SessionSummary>) {
+  refused = 0;
+  vi.resetModules();
+  const { handleNotice } = await import('../../src/lib/notify');
+  await vi.importActual(path);
+  let s = first;
+  const now = () => ({ sessions: [{ id: 'a', ...s } as SessionSummary], diskLow: null });
+  const sent = handleNotice({ ...notice(1), kind }, now);
+  await vi.advanceTimersByTimeAsync(100);
+  expect(shown).toEqual([]);
+  s = then;
+  await vi.advanceTimersByTimeAsync(1000);
+  await sent;
+  return shown.length;
+}
+const idle = { subagents_running: 0, background_tasks_running: 0, queued: 0 };
+
+test('a request that got its answer during the last wait is not shown', async () => {
+  expect(await after('permission', { state: 'awaiting_permission' }, { state: 'working' })).toBe(0);
+});
+
+test.each([
+  ['nothing of it runs or waits', idle, 1],
+  ['messages wait in its queue', { ...idle, queued: 2 }, 0],
+  ['a subagent runs', { ...idle, subagents_running: 1 }, 0],
+  ['a command runs', { ...idle, background_tasks_running: 1 }, 0],
+])('a thread is finished for a notice as for the service: %s', async (_, facts, times) => {
+  const s = { state: 'completed' as const, ...facts };
+  expect(await after('finished', s, s)).toBe(times);
+});
