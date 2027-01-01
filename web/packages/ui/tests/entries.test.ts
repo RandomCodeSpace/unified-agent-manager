@@ -534,7 +534,7 @@ test('a message says what became of it', () => {
   const missing = { name: 'absent.txt', mime: 'text/plain' };
   assert.equal(plain(once([say('u', 'user', 0, 'Read', { attachments: [missing] })], facts())).length, 1);
   assert.deepEqual(one({ attachments: [missing] }).files, [
-    { id: 'gone:0', name: 'absent.txt', detail: 'no copy stored' },
+    { id: 'gone:0', name: 'absent.txt', detail: 'no copy stored', opens: false },
   ]);
   const picture = { id: 'f1', name: 'shot.png', mime: 'image/png', size: 2048 };
   assert.deepEqual(one({ attachments: [picture] }, { fileUrl: (id) => `/files/${id}` }).files, [

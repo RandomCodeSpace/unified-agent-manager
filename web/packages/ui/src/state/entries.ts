@@ -157,7 +157,7 @@ function maker(common: Common) {
     const files = (item.attachments ?? []).map((file, i) => {
       const size = file.size === undefined ? undefined : formatSize(file.size);
       // An older message has files that UAM keeps no copy of.
-      if (!file.id) return { id: `gone:${i}`, name: file.name, detail: 'no copy stored' };
+      if (!file.id) return { id: `gone:${i}`, name: file.name, detail: 'no copy stored', opens: false };
       const url = common.fileUrl?.(file.id);
       if (!url || kindOf(file.mime) !== 'image') return { id: file.id, name: file.name, detail: size, href: url };
       return { id: file.id, name: file.name, detail: size, picture: url, original: url, download: downloadUrl(url) };

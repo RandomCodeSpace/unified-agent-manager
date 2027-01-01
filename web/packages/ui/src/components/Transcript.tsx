@@ -7,6 +7,7 @@ import {
   type InnerEntry,
   type ConversationRail,
   type ActionPlace,
+  type HistoryReason,
 } from '@nodaic/chat/next';
 import { markdown, markdownWith } from '@nodaic/chat/markdown';
 import {
@@ -22,7 +23,6 @@ import {
   useState,
   type ReactNode,
   type Ref,
-  type RefObject,
 } from 'react';
 import { createPortal } from 'react-dom';
 import { useApi } from '../ApiContext';
@@ -132,27 +132,21 @@ const NO_WHOLE: ReadonlyMap<string, Whole> = new Map<string, Whole>();
 const NOT_READ = 'The full message could not be read.';
 
 // Many folded calls can take only one line. Do not keep filling a short view at the expense of the newest message.
-// When a read ends without moving that edge (for example on Cancel), wait for a new request from the reader.
-function usePages(
-  { older, newer, items }: Pick<Props, 'older' | 'newer' | 'items'>,
-  wrapper: RefObject<HTMLElement | null>,
-) {
-  const fill = useRef(new Map<string, { edge?: string; read: boolean }>());
+// A read that ends without moving that edge (for example on Cancel) comes again only when the reader asks for it.
+function usePages({ older, newer, items }: Pick<Props, 'older' | 'newer' | 'items'>) {
+  const filled = useRef<Partial<Record<'older' | 'newer', string>>>({});
   const [away] = useState(!!newer);
   function side<T extends NonNullable<Drawn['newer']>>(end: 'older' | 'newer', page?: T) {
     if (!page || page.state !== 'more') return page;
     const edge = (end === 'older' ? items[0] : items.at(-1))?.id;
     return {
       ...page,
-      onLoad() {
-        const box = wrapper.current?.querySelector('section');
-        if (box && box.scrollHeight <= box.clientHeight) {
-          const last = fill.current.get(end);
-          const read = last && last.edge === edge ? !last.read : !away && (end === 'newer' || items.length < 100);
-          fill.current.set(end, { edge, read });
-          if (!read) return;
+      onLoad(reason: HistoryReason) {
+        if (reason === 'fill') {
+          if (away || (end === 'older' && items.length >= 100) || filled.current[end] === edge) return;
+          filled.current[end] = edge;
         }
-        page.onLoad();
+        page.onLoad(reason);
       },
     };
   }
@@ -243,7 +237,7 @@ export function Transcript({
   const wrapper = useRef<HTMLDivElement>(null);
   const list = useRef<ConversationControl>(null);
   const scrollBox = () => wrapper.current?.querySelector('section') ?? null;
-  const pages = usePages({ older, newer, items }, wrapper);
+  const pages = usePages({ older, newer, items });
   // One time: with each new render it would be empty for a moment, while what is beside the conversation asks for it.
   useImperativeHandle(scroller, () => wrapper.current!.querySelector('section')!, []);
 

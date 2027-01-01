@@ -59,7 +59,7 @@ test("a turn's changes stay as that turn left them after a later turn", async ({
   await capturedTurn(page, 1);
   await expect(conv.getByRole('button', { name: /^2 files\b/ })).toBeVisible();
   const first = conv.getByRole('button', { name: /^1 file\b/ });
-  await expect(first).toHaveText(/^1 file\s*\+1$/);
+  await expect(first).toHaveText(/^1 file\s*1 added\s*\+1$/);
   await first.click();
   const reader = page.getByRole('dialog', { name: 'This turn’s changes', exact: true });
   await expect(reader.getByRole('listitem')).toHaveCount(1);

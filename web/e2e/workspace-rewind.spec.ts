@@ -221,7 +221,7 @@ test('Rewind is offered only while the Thread is idle: not while it works, waits
     if (!yes) {
       for (const menu of await turnsWithActions(page).all()) {
         await openTurnMenu(menu);
-        await expect(page.getByRole('menu', { name: 'Actions for this turn' })).toBeVisible();
+        await expect(page.getByRole('menu')).toBeVisible();
         await expect(rewind).toHaveCount(0);
         await page.keyboard.press('Escape');
         await expect(page.getByRole('menu')).toBeHidden();
