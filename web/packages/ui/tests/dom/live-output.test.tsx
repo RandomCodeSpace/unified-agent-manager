@@ -23,7 +23,7 @@ test('a running call has no row and no output in the conversation; its step over
   expect(stepCalled('Running make')).toBeNull();
   expect(view.container.textContent).not.toContain('err-1');
   openDetails();
-  expect(stepCalled('Running make')!.textContent).toContain(LAST);
+  expect(stepCalled('Running make')!.nextElementSibling?.textContent).toBe(LAST);
   expect(view.container.querySelector('section')!.textContent).not.toContain('err-1');
 });
 

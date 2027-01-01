@@ -3,7 +3,7 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import { api, type GitLabPipelineState, type Item } from '../../src/api';
-import { held } from '../../src/components/ReferenceCite';
+import { putReferences, referencesOf } from '../../src/lib/replyReferences';
 import { callBodies } from '../../src/lib/gitlabMemory';
 import { checked, composer, renderApp, wide, type User } from './render';
 import { closeSettings, savedSettings, toPage } from './settings-page';
@@ -115,9 +115,10 @@ test('a sign-out of UAM leaves none of it', async () => {
   start('#task=t3');
   await waitFor(() => expect(composer()).toBeTruthy());
   callBodies.set('t3 call completed', { id: 'call' } as Item);
-  held.set('t3 reply', { text: ISSUE, end: '', refs: [] });
+  putReferences('t3', 'reply', { text: ISSUE, end: '', refs: [] });
+  expect(referencesOf('t3', 'reply')?.text).toBe(ISSUE);
   vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response('{}', { status: 401 }));
   await api.listDirs().catch(() => {});
   await screen.findByRole('heading', { name: 'Sign in to UAM' });
-  await waitFor(() => expect([callBodies.size, held.size]).toEqual([0, 0]));
+  await waitFor(() => expect([callBodies.size, referencesOf('t3', 'reply')]).toEqual([0, undefined]));
 });

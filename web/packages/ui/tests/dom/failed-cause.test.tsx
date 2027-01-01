@@ -46,7 +46,10 @@ test('a new failure is announced once and the recorded cause stays in the conver
   expect(await failure()).toBe(sentence);
   // The last words of the reply and the failure can share the same announcement.
   await waitFor(() => {
-    const said = screen.getAllByRole('status').map((el) => el.textContent).join(' ');
+    const said = screen
+      .getAllByRole('status')
+      .map((el) => el.textContent)
+      .join(' ');
     expect(said.split('Failed: ' + sentence)).toHaveLength(2);
   });
 });

@@ -721,7 +721,11 @@ test.each(['t4', 't5', 't14', 't20'])('each word of the end of a turn is there o
   // How the last turn ended: the notice of an early end with a cause, then the line.
   const words = await waitFor(() => {
     const last = [...document.querySelectorAll('.nd-talk-turn, .nd-talk-news')].at(-1)!.parentElement!;
-    const parts = [...last.querySelectorAll<HTMLElement>(':scope > .nd-talk-news, :scope > .nd-talk-turn')];
+    const parts = [
+      ...last.querySelectorAll<HTMLElement>(
+        ':scope > .nd-talk-news:not([data-id^="attachment:"]), :scope > .nd-talk-turn',
+      ),
+    ];
     const all = parts.map((part) => (part.matches('.nd-talk-turn') ? endWords(part) : part.textContent)).join(' ');
     expect(all).toMatch(/\S/);
     return all;

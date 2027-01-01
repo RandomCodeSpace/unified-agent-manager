@@ -472,10 +472,13 @@ test('a column of plain-text paths gets a break point after each separator, whic
   await ready();
   const table = screen.getByRole('table', { name: 'Table: File, Note, Added' });
   const cells = [...table.querySelector('tbody tr')!.children];
-  expect(cells.map((td) => td.querySelectorAll('.path-break').length)).toEqual([3, 0, 0]);
+  expect(cells.map((td) => td.querySelectorAll('.nd-break, .path-break').length)).toEqual([3, 0, 0]);
   expect(cells[0].textContent).toBe(path);
-  expect(cells[0].querySelectorAll('.path-break > wbr')).toHaveLength(3);
-  expect(cells[0].firstChild?.textContent).toBe('review-1201/');
+  expect([...cells[0].querySelectorAll('.nd-break')].map((point) => point.previousSibling?.textContent)).toEqual([
+    'review-1201/',
+    'inventory/',
+    'reconciliation/',
+  ]);
   // A path in code keeps its own break points, once.
   const code = table.querySelector('tbody tr:last-child')!.firstElementChild;
   expect(code?.querySelectorAll('.path-break')).toHaveLength(0);

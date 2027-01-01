@@ -22,13 +22,14 @@ vi.mock('../../src/mock/data', async (importOriginal) => {
 // The native Todo's saved progress is the work column's now: the transcript draws no todo card.
 test('a reply that repeats the todo titles shows no saved progress of its own, and no todo card stands in the turn', async () => {
   await openTask('t3');
-  const boxes = () =>
-    [...document.querySelectorAll('.nd-talk-words li')].flatMap((row) => row.querySelector('input') ?? []);
+  const boxes = () => [...document.querySelectorAll('.nd-talk-words li [role="img"]')];
   await waitFor(() => expect(boxes()).toHaveLength(3));
   expect(screen.queryByRole('region', { name: 'Todo at the end of this turn' })).toBeNull();
-  expect(boxes().map((box) => box.checked)).toEqual([false, false, false]);
+  expect(boxes().map((box) => box.getAttribute('aria-label'))).toEqual(['Not done', 'Not done', 'Not done']);
   expect(document.querySelectorAll('.nd-talk-words ol > li')).toHaveLength(2);
   expect(
-    document.querySelector('.nd-talk-words ol input, .nd-talk-words progress, .nd-talk-words [data-live]'),
+    document.querySelector(
+      '.nd-talk-words ol [role="img"], .nd-talk-words input, .nd-talk-words progress, .nd-talk-words [data-live]',
+    ),
   ).toBeNull();
 });
