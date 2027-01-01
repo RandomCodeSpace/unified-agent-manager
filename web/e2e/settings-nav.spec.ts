@@ -1,6 +1,6 @@
 // Settings as a place: the list of its pages and its search, a phone's list, "More", this browser's look, theme and motion.
 import { type Locator, type Page } from '@playwright/test';
-import { switchTarget, expect, test } from './harness';
+import { switchTarget, expect, test, explained } from './harness';
 import {
   closeSettings,
   keepSettings,
@@ -162,7 +162,7 @@ test.describe('at phone width', () => {
     }
   });
 
-  test('a page starts right under its head, with its help in words', async ({ page }) => {
+  test('a page starts right under its head, with its help behind a mark', async ({ page }) => {
     await page.goto('/#settings');
     const bar = page.locator('header', { has: page.getByRole('button', { name: 'All settings' }) });
     const gap = async (first: Locator) => {
@@ -173,32 +173,40 @@ test.describe('at phone width', () => {
     expect(await gap(page.getByRole('heading', { level: 2, name: 'This browser' }))).toBeLessThanOrEqual(17);
     await page.getByRole('button', { name: 'All settings' }).click();
     await settingsPage(page, 'Features').click();
-    expect(await gap(page.getByText('A feature that is off shows no settings.'))).toBeLessThanOrEqual(17);
+    expect(await explained(page, 'Features')).toContain('A feature that is off shows no settings.');
+    expect(await gap(page.getByRole('switch').first())).toBeLessThanOrEqual(80);
   });
 });
 
-test.describe('More', () => {
+test.describe('the help of a setting', () => {
   // A tap needs a touch screen; the mouse and the keyboard work beside it.
   test.use({ hasTouch: true });
 
-  test('a setting says in one line what it does, and "More" opens its complete rule with the mouse, a finger and the keyboard', async ({
+  test('a mark at its name has the help and the complete rule, for the mouse, a finger and the keyboard', async ({
     page,
   }) => {
     await openSettings(page, 'Conversation');
     const toggle = page.getByRole('switch', { name: 'Suggest replies' });
-    const more = page.getByRole('button', { name: /^(More|Less) Suggest replies$/ });
-    const rule = page.getByText('It writes none when no reply is clearly likely.');
+    const mark = page.getByRole('button', { name: 'About Suggest replies' });
+    const tip = page.getByRole('tooltip');
     await expect(toggle).toBeChecked();
-    await expect(page.getByText('The Utility model writes the reply that you would likely send next.')).toBeVisible();
-    await expect(rule).toBeHidden();
-    await more.click();
-    await expect(rule).toBeVisible();
-    await more.tap();
-    await expect(rule).toBeHidden();
-    await more.focus();
-    await page.keyboard.press('Enter');
-    await expect(rule).toBeVisible();
-    // Reading the rule changed nothing.
+    await expect(toggle).toHaveAccessibleDescription(/^The Utility model writes the reply that you would likely send/);
+    await mark.hover();
+    await expect(tip).toContainText('The Utility model writes the reply that you would likely send next.');
+    await expect(tip).toContainText('It writes none when no reply is clearly likely.');
+    await page.mouse.move(2, 2);
+    await expect(tip).toHaveCount(0);
+    await mark.tap();
+    await expect(tip).toBeVisible();
+    await mark.tap();
+    await expect(tip).toHaveCount(0);
+    await toggle.focus();
+    await page.keyboard.press('Shift+Tab');
+    await expect(mark).toBeFocused();
+    await expect(tip).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(tip).toHaveCount(0);
+    // Escape closed only the text, and reading it changed nothing.
     await expect(toggle).toBeChecked();
 
     // The mock model has no effort levels: the reason is on the page.

@@ -5,6 +5,7 @@ import { api, type PlanReview } from '../../src/api';
 import { ReadPlan } from '../../src/components/Plan';
 import { ARRIVAL_GUARD_MS } from '../../src/lib/arrivalGuard';
 import * as data from '../../src/mock/data';
+import { about } from './about';
 import { composer, log, openTask, checked, off } from './render';
 
 function fixture(overrides: Partial<PlanReview> = {}) {
@@ -237,8 +238,7 @@ describe('native plan review', () => {
     expect(reader.getByRole('heading', { name: 'Plan, revision 2' })).toBeTruthy();
     expect(reader.getByText('Validate it.')).toBeTruthy();
     // What the reader shows is said with its name.
-    const shown = screen.getByRole('dialog', { name: 'Plan, revision 2' }).getAttribute('aria-describedby')!;
-    expect(document.getElementById(shown)!.textContent).toBe('The snapshot that you review.');
+    expect(await about(user, 'Plan, revision 2')).toBe('The snapshot that you review.');
     await user.click(reader.getByRole('button', { name: 'Show changes', pressed: false }));
     expect(reader.getByText(/\+ 2\. Validate it\./)).toBeTruthy();
     // The toggle keeps its name; pressed says the changes are shown.

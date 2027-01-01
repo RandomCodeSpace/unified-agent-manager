@@ -45,6 +45,12 @@ export const setting = (id: string) => {
 };
 
 /** Closes Settings with its button. */
+/** What the mark after the name of a setting says: the tip, which a press opens. */
+export async function explains(user: User, id: string) {
+  await user.click(within(setting(id)).getByRole('button', { name: /^About / }));
+  return screen.getByRole('tooltip').textContent;
+}
+
 export const closeSettings = async (user: User) => {
   await user.click(screen.getByRole('button', { name: 'Close Settings' }));
   await waitFor(() => expect(screen.queryByRole('navigation', { name: 'Settings pages' })).toBeNull());

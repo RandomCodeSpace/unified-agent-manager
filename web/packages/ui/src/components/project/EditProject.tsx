@@ -151,7 +151,6 @@ export function EditProject({
         </>
       }
       title={project.name}
-      note="Each change is saved at once"
       onClose={onClose}
       columnLabel="About this project"
       column={
@@ -193,7 +192,7 @@ export function EditProject({
           <Field
             row
             label="Branch link"
-            hint="{branch} is the name of the branch."
+            info="{branch} is the name of the branch."
             answer={link.answer}
             action={
               offers(project, 'detect_link') && (
@@ -216,7 +215,7 @@ export function EditProject({
           <Field
             row
             label="Branch prefix"
-            hint={`For new branches. Empty: ${globalPrefix ? `${globalPrefix} from Settings` : 'no prefix, as in Settings'}.`}
+            info={`For new branches. Empty: ${globalPrefix ? `${globalPrefix} from Settings` : 'no prefix, as in Settings'}.`}
             answer={prefix.answer}
           >
             <Input
@@ -230,7 +229,7 @@ export function EditProject({
           </Field>
         )}
         {styled && (
-          <Field row label="Output style" hint="How agents write. A thread can have its own." answer={style.answer}>
+          <Field row label="Output style" info="How agents write. A thread can have its own." answer={style.answer}>
             <Select
               wide
               value={style.value}

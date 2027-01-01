@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest';
 import type { Interaction } from '../../src/api';
 import { approvalMark } from '../../src/lib/transcript';
+import { about } from './about';
 import { ask, openAsk } from './ask';
 import { checked, modelButton, off, openModels, openTask, withUam } from './render';
 
@@ -11,7 +12,7 @@ test('Assisted is an opt-in, clearly labelled mode where the provider supports i
   const item = menu.getByRole('radio', { name: 'Assisted' });
   expect(checked(item)).toBe('false');
   await user.click(item);
-  expect(menu.getByText('A small model approves; the rest ask you.')).toBeTruthy();
+  expect(await about(user, 'Permissions')).toContain('With Assisted a small model approves, and the rest ask you.');
   expect(checked(menu.getByRole('radio', { name: 'Assisted' }))).toBe('true');
   expect(await modelButton(/, Permissions: Assisted$/)).toBe(button);
 });
@@ -27,7 +28,7 @@ test('a runtime that refused assisted shows it disabled with the reason', async 
   const { user } = await openTask('t4');
   const menu = await openModels(user);
   expect(off(menu.getByRole('radio', { name: 'Assisted' }))).toBe(true);
-  expect(menu.getByText(/^Asks before risky actions\. .*kept permission mode "manual"/)).toBeTruthy();
+  expect(menu.getByText(/kept permission mode "manual"/)).toBeTruthy();
 });
 
 const request: Interaction = {

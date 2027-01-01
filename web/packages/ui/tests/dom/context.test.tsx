@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { api, type ContextAttribution, type ContextBreakdown, type SessionDetail } from '../../src/api';
 import type { AppContextValue } from '../../src/components/common';
+import { about } from './about';
 import { shownText } from './details';
 import { drawPage, pageApp } from './pages';
 import { off } from './render';
@@ -78,7 +79,7 @@ test('the parts of the context are read as the page opens and at each new report
   await press(/^Context in detail/);
   expect(facts()).toContain('Free space85');
   await press(/^Sources/);
-  expect(screen.getByText(/Source counts can overlap/)).toBeTruthy();
+  expect(await about(userEvent.setup(), 'why the rows overlap')).toMatch(/the sum is more than the total/);
   expect(screen.queryByText('Included in Shared tools')).toBeNull();
   await press(/^future-kind/);
   expect(screen.getByText('Included in Shared tools')).toBeTruthy();
@@ -230,10 +231,9 @@ test('what each request carries: MCP tools by server and the instruction files, 
   await userEvent.click(await screen.findByRole('button', { name: /^Context in detail/ }));
   await press(/^MCP tools and instruction files/);
   const cost = within(await screen.findByRole('region', { name: 'MCP tool cost' }));
-  expect(cost.getAllByRole('button').map((b) => shownText(b).replaceAll(/\s+/g, ' ').trim())).toEqual([
-    'docs (2) 1,200 tokens',
-    'tiny (1) 30 tokens',
-  ]);
+  expect(
+    cost.getAllByRole('button', { name: /tokens$/ }).map((b) => shownText(b).replaceAll(/\s+/g, ' ').trim()),
+  ).toEqual(['docs (2) 1,200 tokens', 'tiny (1) 30 tokens']);
   await userEvent.click(cost.getByRole('button', { name: /^docs/ }));
   const items = (list: HTMLElement) =>
     within(list)

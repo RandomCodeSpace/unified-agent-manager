@@ -109,10 +109,5 @@ export function StyleChoices({
       : []),
     ...lib.map((s) => ({ id: s.name, name: s.name, description: firstLine(s.text), disabled: false })),
   ];
-  return (
-    <div className="flex flex-col gap-1.5">
-      <ChoiceRadioGroup label="Output style" value={chosen} rows={rows} clampDescription onChange={onChange} />
-      <p className="text-caption text-muted">Fixed when the thread starts. The Project default is in Edit project.</p>
-    </div>
-  );
+  return <ChoiceRadioGroup label="Output style" value={chosen} rows={rows} clampDescription onChange={onChange} />;
 }

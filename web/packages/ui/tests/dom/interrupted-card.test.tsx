@@ -4,6 +4,7 @@ import { expect, test, vi } from 'vitest';
 import { InterruptedCard } from '../../src/components/Handoff';
 import { UserBubble } from '../../src/components/transcript/messages';
 import { rerunText } from '../../src/lib/transcript';
+import { about } from './about';
 
 const waiting = { text: 'echo y > b.txt', waiting: true };
 const started = { text: 'sleep 60', waiting: false };
@@ -56,7 +57,7 @@ test("a started call's Run again sends once, is disabled at a reached budget, an
   // The label may be shortened; the tooltip holds what the card has.
   expect(screen.getByText('sleep 60')).toBeTruthy();
   expect(screen.getByText(/This call had started and did not finish/)).toBeTruthy();
-  expect(screen.getByText('Sends a request to run it again.')).toBeTruthy();
+  expect(await about(user, 'Run again')).toBe('Sends a request to run it again.');
   expect(screen.queryByRole('button', { name: 'Ask again' })).toBeNull();
   const again = screen.getByRole('button', { name: 'Run again' });
   await user.click(again);

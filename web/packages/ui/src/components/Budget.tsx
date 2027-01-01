@@ -1,5 +1,5 @@
 // The budget of a Thread: in the menu of a new one, and on the page "Context and usage" of one that runs.
-import { Group, Meter } from '@nodaic/ui';
+import { Group, Meter, InfoTip } from '@nodaic/ui';
 import { useId, useRef, useState, type FormEvent } from 'react';
 import { flushSync } from 'react-dom';
 import { useApi } from '../ApiContext';
@@ -9,7 +9,6 @@ import { Note } from './common';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
 import { PanelSection } from './ui/panel';
-import { HelpTip } from './ui/tooltip';
 
 /** The budget's own figures as typed: a limit of 12.4 is not "12". */
 const budgetNumber = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
@@ -104,7 +103,6 @@ function BudgetForm({
         />
         <span className="min-w-0">{onBudget ? '% account quota used' : '% of the quota'}</span>
       </div>
-      {onBudget && <p className="text-caption text-muted">{AT_THE_LIMIT}</p>}
       <div className="flex gap-2">
         <Button
           type="submit"
@@ -134,7 +132,7 @@ function BudgetForm({
             Cancel
           </Button>
         )}
-        {!onBudget && <HelpTip label="the budget">{AT_THE_LIMIT}</HelpTip>}
+        <InfoTip label="the budget">{AT_THE_LIMIT}</InfoTip>
       </div>
       {error && (
         <Note tone="error" role="alert">
@@ -215,7 +213,8 @@ export function NewBudget({
   return (
     <PanelSection
       label="Budget"
-      meta="Starts with the first message"
+      info="How many AI credits this thread may spend, or at what account quota it stops. It starts with the first message."
+      meta={set ? undefined : 'No limit'}
       action={
         <Button
           type="button"
@@ -229,11 +228,6 @@ export function NewBudget({
       }
     >
       <BudgetState session={session} />
-      {!set && (
-        <p className="text-ui text-muted">
-          No limit. Set how many AI credits this thread may still spend, or at what account quota it stops.
-        </p>
-      )}
       {editing && (
         <div className="mt-2">
           <BudgetForm session={session} onBudget={onBudget} onDone={() => setEditing(false)} />

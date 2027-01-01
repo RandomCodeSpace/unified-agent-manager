@@ -54,7 +54,8 @@ test('a known list shows its count and has a read-only list of cadence, timezone
   expect(
     within(dialog)
       .getAllByRole('button')
-      .map((b) => b.textContent),
+      .map((b) => b.textContent)
+      .filter(Boolean),
   ).toEqual(['Every 5 minutes', weekdays.textContent]);
   expect(fetch).not.toHaveBeenCalled();
 });
@@ -63,7 +64,7 @@ test('a partial list says so; unknown, unsupported, empty and closed Tasks show 
   const partial = { supported: true, known: false, truncated: true, entries: known.entries };
   const view = render(<Schedules snapshot={partial} open />);
   expect(screen.getByRole('region', { name: 'Scheduled in this thread: 4+' }).textContent).toContain(
-    'This list is incomplete',
+    'Only the first 4 show.',
   );
   for (const snapshot of [
     null,

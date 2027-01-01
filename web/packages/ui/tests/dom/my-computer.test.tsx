@@ -72,17 +72,17 @@ test.each<[ComputerStatus['state'], string]>([
 test('the key goes in and never comes back, a refused change says why, and Remove asks first', async () => {
   const change = vi.spyOn(api, 'changeComputer').mockRejectedValueOnce(new Error('this is not the key'));
   const { user, page } = await openPage(status({ has_key: false, state: 'no_key' }));
-  const field = await page.findByLabelText('Key');
+  const field = await page.findByLabelText('Key', { selector: 'input' });
   expect(field.getAttribute('type')).toBe('password');
   await user.type(field, 'abc{Enter}');
   expect(await page.findByText(/this is not the key/)).toBeTruthy();
   change.mockResolvedValue(status());
   const key = within(setting('computer-key'));
   await user.click(key.getByRole('button', { name: 'Save' }));
-  expect(await key.findByText('A key is saved. UAM never shows it again.')).toBeTruthy();
+  expect(await key.findByText('A key is saved.')).toBeTruthy();
   expect(change).toHaveBeenLastCalledWith({ key: 'abc' });
   await user.click(key.getByRole('button', { name: 'Change' }));
-  expect((page.getByLabelText('Key') as HTMLInputElement).value).toBe('');
+  expect((page.getByLabelText('Key', { selector: 'input' }) as HTMLInputElement).value).toBe('');
   await user.click(key.getByRole('button', { name: 'Cancel' }));
   const port = page.getByRole('spinbutton', { name: 'Port' });
   await user.clear(port);

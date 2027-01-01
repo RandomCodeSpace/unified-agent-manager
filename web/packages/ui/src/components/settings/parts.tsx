@@ -67,14 +67,15 @@ function useJump(area: RefObject<HTMLElement | null>, at: PageFrame['at']) {
 
 /**
  * One page: its head, with `tools` for the whole page, over the box that scrolls. On a phone the tools stand below the
- * head. `ready` is false while the settings are on their way. `part` is something that stands in the place of the page.
+ * head. `info` explains the page. `ready` is false while the settings are on their way. `part` is something that stands in the place of the page.
  */
 export function Page({
   part,
+  info,
   tools,
   ready,
   children,
-}: Readonly<{ part?: string; tools?: ReactNode; ready?: boolean; children: ReactNode }>) {
+}: Readonly<{ part?: string; info?: ReactNode; tools?: ReactNode; ready?: boolean; children: ReactNode }>) {
   const { title, onList, onClose, at } = useContext(PageFrameContext);
   const { loaded } = useApp();
   const area = useRef<HTMLElement>(null);
@@ -103,6 +104,7 @@ export function Page({
           </>
         }
         title={part ?? title}
+        info={info}
         close="Close Settings"
         onClose={onClose}
       >
@@ -136,28 +138,55 @@ type RowProps = Readonly<{
   id: string;
   title: ReactNode;
   icon?: ReactElement;
-  /** What it does, in one line. */
+  /** What it does, in one line: behind the info icon after its name. */
   help?: ReactNode;
-  /** The complete rule. */
+  /** The complete rule, after `help`. */
   more?: ReactNode;
+  /** What is so now, always in view: why it is off, what is saved, an error. */
+  fact?: ReactNode;
   question?: ComponentProps<typeof Setting>['question'];
 }>;
+
+/** An explanation is one press away, so that the page is a list of names and controls. */
+const info = (help: ReactNode, more: ReactNode) =>
+  help && more ? (
+    <>
+      {help} {more}
+    </>
+  ) : (
+    help || more
+  );
 
 /** One setting with its own control, and what became of its last change. */
 export function SettingRow({
   id,
   title,
+  help,
+  more,
+  fact,
   answer,
   ...row
 }: RowProps & Readonly<{ answer?: ComponentProps<typeof Setting>['answer']; children: ReactNode }>) {
   const { answerOf } = useRows();
-  return <Setting {...row} data-setting={id} title={title as string} answer={answer ?? answerOf(id)} />;
+  return (
+    <Setting
+      {...row}
+      data-setting={id}
+      title={title as string}
+      info={info(help, more)}
+      help={fact}
+      answer={answer ?? answerOf(id)}
+    />
+  );
 }
 
 /** A setting that is on or off, saved with the press. `risk`: on, it can do harm. */
 export function SwitchRow({
   id,
   title,
+  help,
+  more,
+  fact,
   on,
   risk = false,
   disabled,
@@ -177,6 +206,8 @@ export function SwitchRow({
       {...row}
       data-setting={id}
       title={title as string}
+      info={info(help, more)}
+      help={fact}
       answer={answerOf(id)}
       risk={risk && on}
       checked={on}

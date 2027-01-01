@@ -19,6 +19,11 @@ afterEach(() => {
 
 const table = () => screen.findByRole('table', { name: 'Model usage' });
 const summary = () => within(screen.getByText('All models').closest('tr')!);
+/** What the mark beside the title says. */
+const explanation = async (user: ReturnType<typeof withMouse>) => {
+  await user.click(screen.getByRole('button', { name: 'About tokens and costs' }));
+  return screen.getByRole('tooltip').textContent;
+};
 const row = (name: RegExp) => within(screen.getByRole('row', { name }));
 
 describe('Usage page', () => {
@@ -63,7 +68,7 @@ describe('Usage page', () => {
     const allowance = within(await screen.findByRole('region', { name: 'Allowance' }));
     expect(allowance.getByText('280')).toBeTruthy();
     expect(allowance.getByText(/of 7,000 AI credits used/)).toBeTruthy();
-    expect(allowance.getByText(/^The count starts again on/)).toBeTruthy();
+    expect(allowance.getByText(/^Resets on/)).toBeTruthy();
     expect(allowance.getByText(/^(At this pace about [\d,]+|Runs out around .+)/)).toBeTruthy();
   });
 
@@ -268,9 +273,9 @@ describe('Usage page', () => {
     const nav = await sidebar();
     await user.click(nav.getByRole('button', { name: /^Usage/ }));
     const page = within(await screen.findByRole('region', { name: 'Usage' }));
-    const notice = await page.findByText(/1 model has missing prices/);
+    const notice = await page.findByText(/1 model has no complete price/);
     expect(notice.closest('.sr-only')).toBeNull();
-    const addPrices = page.getByRole('link', { name: 'token prices' });
+    const addPrices = page.getByRole('link', { name: 'Token prices' });
     expect(addPrices.getAttribute('href')).toBe('#settings/models');
     await user.click(addPrices);
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Usage' })).toBeNull());
@@ -296,23 +301,24 @@ describe('Usage page', () => {
     expect(screen.getByRole('status').querySelector('time')?.getAttribute('title')).toBe(
       dateTime(report.collection.updated_at!),
     );
-    const note = screen.getByText(/Costs use/);
-    expect(note.textContent).toContain(message);
+    // What is missing is in view, and not behind the mark.
+    const note = screen.getByText((_, el) => el?.tagName === 'P' && el.textContent.includes(message));
     expect(note.closest('.sr-only')).toBeNull();
     expect(screen.getByRole('img', { name: /claude-sonnet-5 token split/ })).toBeTruthy();
   });
 
-  test('shows prices, server time and cache limits in one note without a pointer', async () => {
+  test('explains prices, server time and cache limits behind one mark, and keeps what changes in view', async () => {
     vi.spyOn(api, 'tokenUsage').mockResolvedValue(tokenUsageFixture());
     const user = withMouse(userEvent.setup());
     render(<UsageView />);
     await user.click(screen.getByRole('button', { name: /^Usage/ }));
     await table();
-    const note = screen.getByText(/Costs use/);
-    for (const text of ['server time', 'known costs only', 'reads only', 'excludes records without prices'])
-      expect(note.textContent).toContain(text);
-    expect(note.closest('.sr-only')).toBeNull();
-    expect(within(note).getByRole('link', { name: 'token prices' })).toBeTruthy();
+    const text = await explanation(user);
+    for (const words of ['time of the server', 'reads only', 'no records without prices', 'Your bill can differ'])
+      expect(text).toContain(words);
+    const facts = screen.getByText(/The cache saved about/);
+    expect(facts.textContent).toMatch(/^1 model has no complete price\./);
+    expect(within(facts).getByRole('link', { name: 'Token prices' })).toBeTruthy();
   });
 
   test('keeps cost-only harness records, marks partial costs, and explains history limits', async () => {
@@ -337,9 +343,10 @@ describe('Usage page', () => {
     expect(summary().getByText('$2.50')).toBeTruthy();
     expect(screen.queryByText('No models recorded for this period.')).toBeNull();
     expect(screen.getByRole('status').textContent).toBe(`Updated ${timeAgo(report.collection.updated_at!)}`);
-    expect(screen.getByText(/since .* in server time/)).toBeTruthy();
-    expect(screen.getByText(/External Copilot since/).textContent).toContain(dateTime(report.collection.copilot_since));
-    expect(screen.getByText(/Costs use/).textContent).toContain('amounts reported by tools');
+    const text = await explanation(user);
+    expect(text).toMatch(/since .*, in the time of the server/);
+    expect(text).toContain(`Copilot outside of UAM: since ${dateTime(report.collection.copilot_since)}.`);
+    expect(text).toContain('amounts that the tools reported');
   });
 
   test.each([
@@ -370,7 +377,7 @@ describe('Usage page', () => {
         .at(-1)!;
       expect(costCell.textContent).toContain(cost === null ? 'No price' : expected + ' (partial)');
       expect(summary().getByText(expected)).toBeTruthy();
-      expect(screen.getByText(/missing prices/)).toBeTruthy();
+      expect(screen.getByText(/no complete price/)).toBeTruthy();
     },
   );
 
@@ -418,7 +425,7 @@ describe('Usage page', () => {
     const modelRow = row(/claude-sonnet-5/);
     for (const value of ['$2.00', '1,500', '17.3%']) expect(modelRow.getByText(value)).toBeTruthy();
     expect(row(/unknown-input/).getByText('—')).toBeTruthy();
-    expect(screen.getByText(/cache rate counts reads only/)).toBeTruthy();
+    expect(await explanation(user)).toMatch(/cache rate counts reads only/);
   });
 
   test('names models as the provider catalog does, keeping the ID findable', async () => {

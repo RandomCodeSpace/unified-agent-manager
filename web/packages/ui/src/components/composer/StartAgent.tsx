@@ -67,7 +67,10 @@ export function StartAgent({
           </PanelSection>
         )}
         {(style || !!settings.output_styles?.length || builtin.length > 0) && (
-          <PanelSection label="Style of the answers">
+          <PanelSection
+            label="Style of the answers"
+            info="Fixed when the thread starts. The project default is in Edit project."
+          >
             <StyleChoices
               settings={settings}
               builtin={builtin}
@@ -76,7 +79,10 @@ export function StartAgent({
             />
           </PanelSection>
         )}
-        <PanelSection label="Skills">
+        <PanelSection
+          label="Skills"
+          info="UAM's own skills are always offered. A skill costs a request only its name. Fixed when the thread starts. The project default is in Edit project."
+        >
           <SkillChoices projectId={session.project_id} value={skills} onChange={(next) => onChange({ skills: next })} />
         </PanelSection>
         <NewBudget

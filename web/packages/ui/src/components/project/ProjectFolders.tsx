@@ -1,4 +1,4 @@
-import { Heading, Row } from '@nodaic/ui';
+import { Heading, Row, InfoTip } from '@nodaic/ui';
 import { Folder } from 'lucide-react';
 import { Suspense, useId, useRef, useState } from 'react';
 import type { Project } from '../../api';
@@ -46,10 +46,14 @@ export function ProjectFolders({
   };
   return (
     <section aria-labelledby={title} className="flex min-w-0 flex-col gap-1.5">
-      <Heading level={2} size="s" id={title}>
-        Folder access
-      </Heading>
-      <Note>Agents and routines of this project can also use the files, skills and agents in these folders.</Note>
+      <div className="flex items-center gap-1">
+        <Heading level={2} size="s" id={title}>
+          Folder access
+        </Heading>
+        <InfoTip label="Folder access">
+          Agents and routines of this project can also use the files, skills and agents in these folders.
+        </InfoTip>
+      </div>
       {shared.length > 0 && (
         <ul aria-label="Folders with access" className="flex flex-col">
           {shared.map((path) => (

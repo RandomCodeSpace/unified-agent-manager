@@ -162,7 +162,7 @@ export function PriceForm({
         </p>
         <div className="grid grid-cols-2 items-start gap-3 sm:grid-cols-4">
           {FIELDS.map(({ key: field, label, required }) => (
-            <Field key={field} label={label} hint={required ? undefined : 'Empty: the input price. 0 is free.'}>
+            <Field key={field} label={label} info={required ? undefined : 'Empty: the input price. 0 is free.'}>
               <Input
                 type="number"
                 min="0"

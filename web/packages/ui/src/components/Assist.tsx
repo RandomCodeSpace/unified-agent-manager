@@ -77,7 +77,7 @@ export function TryModelDialog({
         setError('');
       }}
       title="Run again with another model"
-      description="Starts a new thread in the same project with this thread's last message and settings, on the model you choose. Attachments are not sent again."
+      info="Starts a new thread in the same project with this thread's last message and settings, on the model you choose. Attachments are not sent again."
       actions={
         <>
           <Button variant="ghost" onClick={onClose}>

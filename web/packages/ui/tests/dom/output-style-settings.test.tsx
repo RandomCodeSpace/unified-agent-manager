@@ -3,7 +3,7 @@ import { waitFor, within } from '@testing-library/react';
 import { expect, onTestFinished, test, vi } from 'vitest';
 import { api } from '../../src/api';
 import { off } from './render';
-import { openSettings, savedSettings, setting } from './settings-page';
+import { explains, openSettings, savedSettings, setting } from './settings-page';
 
 const watch = () => {
   const save = vi.spyOn(api, 'updateWebSettings');
@@ -78,10 +78,9 @@ test('a built-in style shows its complete text, can be the default, and cannot b
   const { user, styles } = await openStyles();
   const name = 'Simplified Technical English';
   const row = within(setting(`style ${name}`));
-  expect(row.getByText(/^Built in\./)).toBeTruthy();
+  expect(row.getByText('Built in')).toBeTruthy();
   expect(row.queryByRole('button', { name: /^(Edit|Remove)/ })).toBeNull();
-  await user.click(row.getByRole('button', { name: /^More/ }));
-  expect(row.getByRole('button', { name: /^Less/ })).toBeTruthy();
+  expect(await explains(user, `style ${name}`)).toBe('Follow ASD-STE100 Simplified Technical English.');
   await user.click(styles.getByRole('button', { name: `Make ${name} the default` }));
   expect(send).toHaveBeenCalledWith({ output_style: name });
   await waitFor(() => expect(row.getByText('Default')).toBeTruthy());

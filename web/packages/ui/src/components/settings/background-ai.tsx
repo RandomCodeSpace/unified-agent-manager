@@ -1,5 +1,5 @@
 // Background AI: UAM's own calls on the Utility and the Decision model, how many a day may have, and their log.
-import { Heading, Row, SettingGroup, Tag } from '@nodaic/ui';
+import { Heading, Row, SettingGroup, Tag, InfoTip } from '@nodaic/ui';
 import { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { useApi } from '../../ApiContext';
 import {
@@ -205,9 +205,12 @@ function Log({
     >
       {open && (
         <div className="flex flex-col gap-1">
-          <Note>
-            Newest first. Tokens marked ≈ are estimated from the characters; the others are what the provider reported.
-          </Note>
+          <div className="flex items-center gap-1">
+            <Note>Newest first</Note>
+            <InfoTip label="the numbers of the log">
+              Tokens marked ≈ are estimated from the characters. The others are what the provider reported.
+            </InfoTip>
+          </div>
           {!logRead && <Skeleton label="Loading the log…" rows={3} className="gap-3 pt-2" />}
           {logRead && calls.length === 0 && <Note>No Background AI calls in the last 30 days.</Note>}
           {byDay(calls).map((group) => {
@@ -253,12 +256,8 @@ function UtilityRow({ provider: p, only }: Readonly<{ provider: ProviderInfo; on
     <SettingRow
       id={id}
       title={only ? 'Utility model' : `Utility model of ${p.display_name}`}
-      help={
-        <>
-          Writes titles, suggested replies and notes. Also investigates failed GitLab pipelines.
-          {p.utility_note && <Note tone="warn">{p.utility_note}</Note>}
-        </>
-      }
+      help="Writes titles, suggested replies and notes. Also investigates failed GitLab pipelines."
+      fact={p.utility_note && <Note tone="warn">{p.utility_note}</Note>}
       more="It also writes branch names for messages in another alphabet. Calls use the lowest supported reasoning effort. Left as Cheapest, or when the chosen model can no longer be used, the cheapest model is asked; a thread's own model is asked only when no model is priced. None makes no such calls: a new thread then keeps its first message as the title."
     >
       <Select
@@ -299,7 +298,7 @@ export function BackgroundAIPage({ onToday }: Readonly<{ onToday: (today: Utilit
     <Page>
       {log && <Paused today={log.today} />}
       <CatalogError />
-      <SettingGroup title="Calls" detail="UAM's own AI calls. Each one costs AI credits.">
+      <SettingGroup title="Calls" info="UAM's own AI calls. Each one costs AI credits.">
         {log && (
           <NumberRow
             id="utility-limit"
@@ -325,16 +324,14 @@ export function BackgroundAIPage({ onToday }: Readonly<{ onToday: (today: Utilit
           <SettingRow
             id="decision-model"
             title="Decision model"
-            help={
-              <>
-                Checks titles and finished threads, names what failed in a pipeline and picks project icons.
-                {problem && (
-                  <Note tone="warn">
-                    It does not answer: {problem}. The names of failures and the settle checks wait. Project icons use a
-                    local choice.
-                  </Note>
-                )}
-              </>
+            help="Checks titles and finished threads, names what failed in a pipeline and picks project icons."
+            fact={
+              problem && (
+                <Note tone="warn">
+                  It does not answer: {problem}. The names of failures and the settle checks wait. Project icons use a
+                  local choice.
+                </Note>
+              )
             }
             more="What it gets: a summary of the thread for a title, the last messages of a finished thread, the end of the log of a failed job, or the project name for an icon when no local one is found."
           >

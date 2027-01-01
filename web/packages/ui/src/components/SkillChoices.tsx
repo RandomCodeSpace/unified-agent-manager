@@ -102,7 +102,7 @@ export function SkillChoices({
         <span className="flex-1 text-ui text-ink">Every skill</span>
         <Switch
           aria-label="Every skill"
-          aria-describedby={`${id}-note`}
+          aria-describedby={skills && !every ? `${id}-note` : undefined}
           checked={every}
           disabled={!skills}
           onCheckedChange={setEvery}
@@ -115,11 +115,11 @@ export function SkillChoices({
       )}
       {!skills && !error && <Spinner className="size-4 self-center text-muted" />}
       {skills && !every && <SkillList skills={skills} chosen={effective} onToggle={toggle} />}
-      <p id={`${id}-note`} className="text-caption text-muted">
-        {skills && !every && `${effective.filter((n) => names.includes(n)).length} of ${names.length} offered. `}
-        UAM's own skills are always offered. A skill costs a request only its name.
-        {' Fixed when the thread starts. The Project default is in Edit project.'}
-      </p>
+      {skills && !every && (
+        <p id={`${id}-note`} className="text-caption text-muted">
+          {effective.filter((n) => names.includes(n)).length} of {names.length} offered
+        </p>
+      )}
     </div>
   );
 }

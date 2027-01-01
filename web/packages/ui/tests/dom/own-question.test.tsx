@@ -75,7 +75,7 @@ test('Ask aside is a form from the space after /btw on: Escape leaves it, and th
   await user.type(composer(), '/btw');
   expect(aside()).toBeNull();
   await user.type(composer(), ' Why is it skipped?');
-  expect(within(aside()!).getByText(/^The current model answers from this conversation/)).toBeTruthy();
+  expect(within(aside()!).getByText(/^The current model answers$/)).toBeTruthy();
   await user.keyboard('{Escape}');
   expect(aside()).toBeNull();
   expect(composer().value).toBe('');

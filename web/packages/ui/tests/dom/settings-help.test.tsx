@@ -3,88 +3,71 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, test, vi } from 'vitest';
 import { Field } from '../../src/components/TaskDefaults';
 import { SwitchRow } from '../../src/components/settings/parts';
-import { HelpTip } from '../../src/components/ui/tooltip';
 import { isShown } from './look';
 import { withMouse } from './render';
 
-const tooltip = () => document.querySelector<HTMLElement>('[role="tooltip"]');
-const openTooltip = () =>
-  waitFor(() => {
-    const popup = tooltip();
-    expect(popup).not.toBeNull();
-    return popup!;
-  });
+const tip = () => screen.findByRole('tooltip');
+const noTip = () => waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
+const row = (more?: string) => (
+  <SwitchRow id="gate" title="Gate" help="Runs the check." more={more} on={false} patch={() => {}} />
+);
+const mark = () => screen.getByRole('button', { name: 'About Gate' });
 
 describe('settings help', () => {
-  test('an info icon opens on the keyboard focus, and Escape closes it without a change of the form', async () => {
+  test('the help of a setting is not on the page but behind a mark at its name, with the longer rule, and describes the control', async () => {
+    const { rerender } = render(row('It asks nothing. Off by default.'));
+    expect(screen.queryAllByText(/Runs the check\./).filter(isShown)).toEqual([]);
+    const rule = /^Runs the check\.\s*It asks nothing\. Off by default\.$/;
+    expect(screen.getByRole('switch', { name: 'Gate', description: rule })).toBeTruthy();
+    await userEvent.setup().click(mark());
+    expect((await tip()).textContent).toMatch(rule);
+    rerender(row());
+    expect((await tip()).textContent).toBe('Runs the check.');
+  });
+
+  test('the mark opens on the keyboard focus, and Escape closes it without a change of the setting', async () => {
     const user = withMouse(userEvent.setup());
-    const submitted = vi.fn();
-    render(
-      <form onSubmit={submitted}>
-        <HelpTip label="Example">Optional guidance.</HelpTip>
-        <input aria-label="Example" defaultValue="Unchanged" />
-      </form>,
-    );
-    const help = screen.getByRole('button', { name: 'About Example' });
-    expect(tooltip()).toBeNull();
+    const keys = vi.fn();
+    render(<div onKeyDown={keys}>{row()}</div>);
     await user.tab();
-    expect(document.activeElement).toBe(help);
-    expect((await openTooltip()).textContent).toBe('Optional guidance.');
+    expect(document.activeElement).toBe(mark());
+    expect((await tip()).textContent).toBe('Runs the check.');
     await user.keyboard('{Escape}');
-    await waitFor(() => expect(tooltip()).toBeNull());
-    expect(document.activeElement).toBe(help);
-    expect(submitted).not.toHaveBeenCalled();
+    await noTip();
+    expect(document.activeElement).toBe(mark());
     await user.tab();
-    expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Example' }));
+    const gate = screen.getByRole<HTMLInputElement>('switch', { name: 'Gate' });
+    expect(document.activeElement).toBe(gate);
+    expect(gate.checked).toBe(false);
   });
 
-  test('an info icon opens on hover and closes after leaving', async () => {
+  test('the mark opens below the pointer and closes as the pointer leaves', async () => {
     const user = withMouse(userEvent.setup());
-    render(<HelpTip label="A setting">More about this setting.</HelpTip>);
-    const help = screen.getByRole('button', { name: 'About A setting' });
-    await user.hover(help);
-    expect((await openTooltip()).textContent).toBe('More about this setting.');
-    await user.unhover(help);
-    await waitFor(() => expect(tooltip()).toBeNull());
+    render(row());
+    await user.hover(mark());
+    expect((await tip()).textContent).toBe('Runs the check.');
+    await user.unhover(mark());
+    await noTip();
   });
 
-  test('touch taps toggle help and an outside press dismisses it', async () => {
+  test('a tap opens and closes it, a tap elsewhere closes it, and no tap changes the setting', async () => {
     const user = withMouse(userEvent.setup());
     render(
       <>
-        <HelpTip label="A setting">Touch guidance.</HelpTip>
+        {row()}
         <button type="button">Elsewhere</button>
       </>,
     );
-    const help = screen.getByRole('button', { name: 'About A setting' });
-    const tap = () => user.pointer([{ keys: '[TouchA]', target: help }]);
-    await tap();
-    expect((await openTooltip()).textContent).toBe('Touch guidance.');
-    await tap();
-    await waitFor(() => expect(tooltip()).toBeNull());
-    await tap();
-    await openTooltip();
-    await user.pointer([{ keys: '[TouchA]', target: screen.getByRole('button', { name: 'Elsewhere' }) }]);
-    await waitFor(() => expect(tooltip()).toBeNull());
-  });
-
-  test('the help of a setting is always in sight and describes its control; More opens the complete rule below it', async () => {
-    const user = userEvent.setup();
-    const row = (more?: string) => (
-      <SwitchRow id="gate" title="Gate" help="Runs the check." more={more} on={false} patch={() => {}} />
-    );
-    const { rerender } = render(row('It asks nothing. Off by default.'));
-    expect(isShown(screen.getByText(/^Runs the check\./))).toBe(true);
-    expect(screen.getByRole('switch', { name: 'Gate', description: /^Runs the check\./ })).toBeTruthy();
-    expect(screen.queryByText('It asks nothing. Off by default.')).toBeNull();
-    const more = screen.getByRole('button', { name: 'More Gate' });
-    expect(more.getAttribute('aria-expanded')).toBe('false');
-    await user.click(more);
-    expect(screen.getByText('It asks nothing. Off by default.')).toBeTruthy();
-    expect(more.getAttribute('aria-expanded')).toBe('true');
-    // Without a longer rule there is no button.
-    rerender(row());
-    expect(screen.queryByRole('button', { name: /^(More|Less)/ })).toBeNull();
+    const tap = (target: Element) => user.pointer([{ keys: '[TouchA]', target }]);
+    await tap(mark());
+    expect((await tip()).textContent).toBe('Runs the check.');
+    await tap(mark());
+    await noTip();
+    await tap(mark());
+    await tip();
+    await tap(screen.getByRole('button', { name: 'Elsewhere' }));
+    await noTip();
+    expect(screen.getByRole<HTMLInputElement>('switch', { name: 'Gate' }).checked).toBe(false);
   });
 
   test('the hint of a field in the forms of projects and routines is always in sight', () => {

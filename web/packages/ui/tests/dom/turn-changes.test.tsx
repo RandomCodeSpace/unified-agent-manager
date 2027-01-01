@@ -5,6 +5,7 @@ import { ApiContext } from '../../src/ApiContext';
 import { api, type Item, type TurnChanges, type TurnTiming } from '../../src/api';
 import { Transcript } from '../../src/components/Transcript';
 import { SessionContext } from '../../src/components/common';
+import { about } from './about';
 import { PanelWidth } from './panelWidth';
 
 const at = '2026-10-09T12:00:00Z';
@@ -82,8 +83,7 @@ test('native turn facts load only when its files open and remain historical acro
   expect(await within(dialog).findByText('old.txt')).toBeTruthy();
   expect(f.read).toHaveBeenCalledTimes(1);
   expect(f.read.mock.calls[0].slice(0, 2)).toEqual(['task', 'timing']);
-  expect(dialog.textContent).toContain('The files that this turn changed, as they were when it ended.');
-  expect(dialog.textContent).toContain('They can be different now.');
+  expect(await about(user, 'This turn’s changes')).toMatch(/as they were when it ended\. They can be different now\./);
   // Plain words: nothing of how UAM keeps them.
   expect(dialog.textContent).not.toMatch(/native|captur|histor|patch/i);
   await user.click(within(dialog).getByRole('button', { name: 'Close' }));

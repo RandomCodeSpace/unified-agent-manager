@@ -92,10 +92,9 @@ test('a model hidden in Settings leaves the model menu; a Thread already on it k
     await page.goto(thread);
     await expect(modelButton(page)).toHaveAccessibleName(works(name));
     // The menu of this thread keeps it, and says that it is hidden.
-    const notice = modelMenu(page).getByText(/^You hid this model in Settings\./);
     await openModels(page);
     await expect(modelOption(page, name)).toHaveAttribute('aria-selected', 'true');
-    await expect(notice).toBeVisible();
+    await expect(modelOption(page, name)).toContainText('Hidden');
     await closeModels(page);
     await send(page, 'after it is hidden');
     await expect(conversation(page).getByText('Answered while hidden.')).toBeVisible();
@@ -105,7 +104,6 @@ test('a model hidden in Settings leaves the model menu; a Thread already on it k
     await newThread(page, project);
     await openModels(page);
     await expect(modelOption(page, 'Mock')).toBeVisible();
-    await expect(notice).toHaveCount(0);
     await expect(modelOption(page, name)).toHaveCount(0);
     // The foot of the list counts the models Settings hides, and Manage opens Settings on Models.
     await expect(modelMenu(page).getByText(/^1 hidden model/)).toBeVisible();

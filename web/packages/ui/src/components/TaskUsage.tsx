@@ -1,6 +1,6 @@
 // What a Thread used, on the page "Context and usage": its credits, its time, its tokens and its code, and four folded
 // tables. The native metrics live only while the page is open.
-import { Group, MeterColor, Separator, ShareMeter, Table } from '@nodaic/ui';
+import { Group, MeterColor, Separator, ShareMeter, Table, InfoTip } from '@nodaic/ui';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useApi } from '../ApiContext';
 import {
@@ -278,8 +278,8 @@ function ByModel({ snapshot }: Readonly<{ snapshot: TaskUsageMetrics }>) {
       )}
       <Quiet>
         Native AI credits {units(snapshot.ai_units)}, premium request cost{' '}
-        {requestCost.format(snapshot.premium_request_cost)}, model API time {number.format(snapshot.api_duration_ms)}{' '}
-        ms. The premium request cost is a multiplier, not USD.
+        {requestCost.format(snapshot.premium_request_cost)}, model API time {number.format(snapshot.api_duration_ms)} ms{' '}
+        <InfoTip label="premium request cost">The premium request cost is a multiplier, not USD.</InfoTip>
       </Quiet>
     </>
   );
@@ -304,7 +304,10 @@ function ByAgent({ snapshot, session }: Readonly<{ snapshot: TaskUsageMetrics; s
         ])}
       />
       {snapshot.agents.some((a) => a.id !== 'main' && byType(a)) && (
-        <Quiet>Copilot reports all subagents of one type together, in one row.</Quiet>
+        <Quiet>
+          Subagents by type{' '}
+          <InfoTip label="subagents by type">Copilot reports all subagents of one type together, in one row.</InfoTip>
+        </Quiet>
       )}
     </>
   );

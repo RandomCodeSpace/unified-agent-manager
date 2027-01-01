@@ -1,7 +1,5 @@
 import { Tooltip } from '@nodaic/ui';
-import { Info } from 'lucide-react';
-import { useId, type ComponentProps, type ReactElement, type ReactNode } from 'react';
-import { Button } from './button';
+import type { ComponentProps, ReactElement, ReactNode } from 'react';
 
 export { TooltipProvider } from '@nodaic/ui';
 
@@ -30,23 +28,5 @@ export function Tip({
     <Tooltip {...rest} text={label} side={side} openOnPress={openOnClick} disabled={disabled || !label}>
       {children}
     </Tooltip>
-  );
-}
-
-/** Optional explanation beside a label. The persistent description keeps a field's aria-describedby valid. */
-export function HelpTip({ label, children, id }: Readonly<{ label: string; children: ReactNode; id?: string }>) {
-  const generatedId = useId();
-  const descriptionId = id ?? generatedId;
-  return (
-    <>
-      <Tip label={children} openOnClick>
-        <Button size="icon-sm" aria-label={`About ${label}`} aria-describedby={descriptionId} tone="neutral">
-          <Info aria-hidden="true" />
-        </Button>
-      </Tip>
-      <span id={descriptionId} className="sr-only">
-        {children}
-      </span>
-    </>
   );
 }

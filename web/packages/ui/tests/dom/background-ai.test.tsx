@@ -2,7 +2,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, test, vi } from 'vitest';
 import { api, type UtilityLog } from '../../src/api';
 import { off, pickOption, renderApp, type User } from './render';
-import { pageList, pageRow, setting, toPage } from './settings-page';
+import { explains, pageList, pageRow, setting, toPage } from './settings-page';
 
 async function backgroundAI() {
   const app = renderApp('#settings');
@@ -156,22 +156,12 @@ describe('Background AI', () => {
 
   test('each background model says what uses it and what it gets', async () => {
     const { page, user } = await backgroundAI();
-    const utility = within(setting('utility-model-copilot'));
-    expect(
-      utility.getByText('Writes titles, suggested replies and notes. Also investigates failed GitLab pipelines.'),
-    ).toBeTruthy();
-    await user.click(utility.getByRole('button', { name: 'More Utility model' }));
-    expect(
-      utility.getByText(/None makes no such calls: a new thread then keeps its first message as the title\.$/),
-    ).toBeTruthy();
-    const decision = within(setting('decision-model'));
-    expect(
-      decision.getByText(
-        'Checks titles and finished threads, names what failed in a pipeline and picks project icons.',
-      ),
-    ).toBeTruthy();
-    await user.click(decision.getByRole('button', { name: 'More Decision model' }));
-    expect(decision.getByText(/a summary of the thread for a title.*the end of the log of a failed job/)).toBeTruthy();
+    expect(await explains(user, 'utility-model-copilot')).toMatch(
+      /^Writes titles, suggested replies and notes\. Also investigates failed GitLab pipelines\.[^]*None makes no such calls: a new thread then keeps its first message as the title\.$/,
+    );
+    expect(await explains(user, 'decision-model')).toMatch(
+      /^Checks titles and finished threads, names what failed in a pipeline and picks project icons\.[^]*a summary of the thread for a title.*the end of the log of a failed job/,
+    );
     expect(page.getByText(/^Paused until midnight.*: 40 of 40 calls are used$/)).toBeTruthy();
   });
 

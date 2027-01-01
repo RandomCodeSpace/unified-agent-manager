@@ -91,8 +91,8 @@ test('a restart mid-turn: a started call offers Run again, which sends and shows
     const cut = conv.getByRole('region', { name: 'Interrupted', exact: true });
     await expect(cut).toContainText('This call had started and did not finish:');
     await expect(cut.getByRole('code')).toHaveText('sleep 120');
-    await expect(cut.getByRole('button', { name: 'Ask again' })).toHaveCount(0);
-    await cut.getByRole('button', { name: 'Run again' }).click();
+    await expect(cut.getByRole('button', { name: 'Ask again', exact: true })).toHaveCount(0);
+    await cut.getByRole('button', { name: 'Run again', exact: true }).click();
     // Sent at once: the request shows as the card run again, never as a message bubble, and the composer stays empty.
     await expect(conv.getByText('Slept again.')).toBeVisible();
     const ran = conv.getByRole('region', { name: 'Interrupted, ran again' });
@@ -111,11 +111,11 @@ test('a restart mid-turn: a started call offers Run again, which sends and shows
     await expect(threadState(page, 'Interrupted')).toBeVisible();
     await expect(cut).toContainText('Not run: it was waiting for your permission.');
     await expect(cut.getByRole('code')).toHaveText('printf asked > asked.txt');
-    await expect(cut.getByRole('button', { name: 'Run again' })).toHaveCount(0);
+    await expect(cut.getByRole('button', { name: 'Run again', exact: true })).toHaveCount(0);
     expect(fs.existsSync(path.join(workdir, 'asked.txt'))).toBe(false);
     // It stands where Run again was pressed in the other Thread.
     await freshPointer(page);
-    await cut.getByRole('button', { name: 'Ask again' }).click();
+    await cut.getByRole('button', { name: 'Ask again', exact: true }).click();
     // The request is sent at once, and the permission prompt comes back as usual.
     const card = request(page, 'Run a shell command');
     await expect(card).toContainText('printf asked > asked.txt');

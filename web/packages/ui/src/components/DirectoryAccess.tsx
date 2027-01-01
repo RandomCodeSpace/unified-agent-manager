@@ -1,4 +1,4 @@
-import { Code } from '@nodaic/ui';
+import { Code, InfoTip } from '@nodaic/ui';
 import { Suspense, useEffect, useId, useState } from 'react';
 import { describeError } from '../api';
 import { useApi } from '../ApiContext';
@@ -9,6 +9,9 @@ import { lazyAgain } from '../lib/lazyAgain';
 
 const FolderPicker = lazyAgain(() => import('./FolderPicker').then((m) => ({ default: m.FolderPicker })));
 
+const FOLDER_ACCESS =
+  'Changes save immediately. Copilot can access files under a trusted folder and load its skills and agents. Access for the project includes all its threads and routines.';
+
 type AccessProps = Readonly<{ id: string; collapsed?: boolean; pending?: boolean }>;
 
 /** The folders that a thread can use besides its own. Those of a project are in Edit project (project/ProjectFolders.tsx). */
@@ -16,17 +19,14 @@ export function DirectoryAccess(props: AccessProps) {
   const [open, setOpen] = useState(!props.collapsed);
   return (
     <section className="flex min-w-0 flex-col gap-2 text-ui">
-      {props.collapsed && (
-        <Button
-          className="self-start"
-          variant="secondary"
-          size="sm"
-          aria-expanded={open}
-          onClick={() => setOpen(!open)}
-        >
-          {open ? 'Hide folder access' : 'Manage folder access'}
-        </Button>
-      )}
+      <div className="flex items-center gap-1">
+        {props.collapsed && (
+          <Button variant="secondary" size="sm" aria-expanded={open} onClick={() => setOpen(!open)}>
+            {open ? 'Hide folder access' : 'Manage folder access'}
+          </Button>
+        )}
+        {open && <InfoTip label="folder access">{FOLDER_ACCESS}</InfoTip>}
+      </div>
       {open && <FolderGrants {...props} />}
     </section>
   );
@@ -107,11 +107,7 @@ function FolderGrants({ id, pending }: AccessProps) {
   };
   return (
     <>
-      <p className="text-caption text-muted">
-        Changes save immediately. Copilot can access files under a trusted folder and load its skills and agents.
-        {projectId && ' Project access includes all threads and routines in this Project.'}
-        {pending && ' Answer the current request separately.'}
-      </p>
+      {pending && <p className="text-caption text-muted">Answer the current request separately.</p>}
       {[...local.map((path) => ({ path, all: false })), ...shared.map((path) => ({ path, all: true }))].map(
         ({ path, all }) => (
           <div key={String(all) + path} className="flex items-center gap-2">

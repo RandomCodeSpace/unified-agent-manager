@@ -1,3 +1,4 @@
+import { InfoTip } from '@nodaic/ui';
 import { X } from 'lucide-react';
 import type { ReactNode, Ref } from 'react';
 import { cn } from '../../lib/cn';
@@ -12,6 +13,7 @@ export function PageHead({
   leading,
   above,
   title,
+  info,
   count,
   close = 'Close',
   closeRef,
@@ -24,6 +26,8 @@ export function PageHead({
   /** The small line above the name. */
   above?: ReactNode;
   title: string;
+  /** What the page is about, behind an info icon after its name. */
+  info?: ReactNode;
   count?: number;
   /** What the button says that closes the page. */
   close?: string;
@@ -44,10 +48,13 @@ export function PageHead({
       {leading}
       <div className="flex min-w-0 flex-1 flex-col">
         {above && <div className="flex h-5 min-w-0 items-center gap-1.5 text-meta text-muted">{above}</div>}
-        <h1 className="min-w-0 truncate text-heading text-ink max-sm:text-title sm:leading-7" title={title}>
-          {title}
-          {count !== undefined && <span className="font-medium text-muted tabular-nums"> {count}</span>}
-        </h1>
+        <div className="flex min-w-0 items-center gap-1">
+          <h1 className="min-w-0 truncate text-heading text-ink max-sm:text-title sm:leading-7" title={title}>
+            {title}
+            {count !== undefined && <span className="font-medium text-muted tabular-nums"> {count}</span>}
+          </h1>
+          {info && <InfoTip label={title}>{info}</InfoTip>}
+        </div>
       </div>
       {children}
       <Tip label={close}>

@@ -282,6 +282,7 @@ export function useComposerPickers({
     list: trigger && (
       <ChoicePopup
         data-popup=""
+        size="large"
         field={box.textarea}
         anchor={box.form}
         open

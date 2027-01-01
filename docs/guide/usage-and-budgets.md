@@ -100,9 +100,10 @@ account, in percent. Other programs use the same account. **Context and usage** 
 this Thread spent, with its subagents. **Scheduled** in **Work** lists the schedules the provider runs
 while the conversation is open. Select the time rule to see its exact value.
 
-The estimate in the model menu is the price of the input of **one request**. One
-message can make many requests, and the output costs too. Without a known price,
-there is no estimate.
+The credits beside the tokens in **Context and usage** are an estimate for the input of
+**one request**. One message can make many requests, and the output costs too. Without a
+known price, there is no estimate. The model menu has no prices: they are in
+**Settings → Models**.
 
 ## Budget
 
@@ -220,7 +221,7 @@ this machine. Deleting a Thread does not change the totals.
 
 Choose **Today**, **7 days**, **30 days** or **Lifetime**. Each bar shows the
 model's share of all tokens. The input column excludes cache reads and writes.
-The cache rate is the share of all input that came from cache reads. **token
+The cache rate is the share of all input that came from cache reads. **Token
 prices** opens **Settings → Models**. If a read fails, **Try again** asks for a
 new report. The account allowance comes from a separate source.
 

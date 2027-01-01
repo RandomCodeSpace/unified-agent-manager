@@ -314,7 +314,7 @@ function HostForm({
         </Field>
         <Field
           label="Sign in with"
-          hint="Auto tries a saved token, then GITLAB_TOKEN or GL_TOKEN, Git Credential Manager and the glab CLI."
+          info="Auto tries a saved token, then GITLAB_TOKEN or GL_TOKEN, Git Credential Manager and the glab CLI."
         >
           <Select
             wide

@@ -24,6 +24,7 @@ import {
   checked,
   wordsOf,
 } from './render';
+import { about } from './about';
 import { pageRow } from './settings-page';
 
 const box = () => within(composer().form!);
@@ -59,10 +60,7 @@ describe('settings in the toolbar', () => {
     onTestFinished(() => vi.restoreAllMocks());
     const { user } = await openTask('t3');
     const menu = await openModels(user);
-    expect(menu.getByRole('option', { name: 'Fusion Varies', selected: true })).toBeTruthy();
-    expect(
-      within(menu.getByRole('group', { name: 'Fusion' })).getByText(/^You hid this model in Settings\./),
-    ).toBeTruthy();
+    expect(menu.getByRole('option', { name: 'Fusion Hidden', selected: true })).toBeTruthy();
     await user.click(menu.getByRole('button', { name: 'Manage' }));
     expect((await pageRow('Models')).getAttribute('aria-current')).toBe('page');
   });
@@ -165,7 +163,7 @@ describe('settings in the toolbar', () => {
     expect(effort('High').getAttribute('aria-selected')).toBe('true');
     const size = (name: RegExp) => within(menu.getByRole('listbox', { name: 'Context' })).getByRole('option', { name });
     expect(size(/^200K/).getAttribute('aria-selected')).toBe('true');
-    expect(size(/^1M/).textContent).toContain('May cost more');
+    expect(await about(user, 'Context')).toMatch(/A long context can cost more\./);
     await user.click(size(/^1M/));
     await waitFor(() => expect(size(/^1M/).getAttribute('aria-selected')).toBe('true'));
     // The default takes the effort back.
@@ -235,12 +233,10 @@ describe('settings in the toolbar', () => {
     const menu = await openModels(user);
     await user.click(menu.getByRole('radio', { name: 'Allow all' }));
     expect(await modelButton(/, Permissions: Allow all$/)).toBeTruthy();
-    // The menu stays open, and says what the choice lets through.
-    expect(
-      menu.getByText(
-        'Approves by itself, within spending limits; in threads you start, the agent can also work in other projects and start threads.',
-      ),
-    ).toBeTruthy();
+    // The menu stays open, and its mark says what each choice lets through.
+    expect(await about(user, 'Permissions')).toContain(
+      'Allow all approves by itself, within spending limits. In threads you start, the agent can also work in other projects and start threads.',
+    );
     const autopilot = menu.getByRole('switch', { name: /^Autopilot/ });
     // The execution controls wait for the command list that carries /autopilot.
     await waitFor(() => expect(off(autopilot)).toBe(false));
@@ -646,9 +642,9 @@ describe('composer menus and notices', () => {
     const menu = within(await screen.findByRole('dialog', { name: 'Model and permissions' }));
     expect(menu.getByRole('group', { name: 'GitHub Copilot' })).toBeTruthy();
     expect(document.activeElement).toBe(menu.getByRole('combobox', { name: 'Search models' }));
-    expect(menu.getByRole('option', { name: 'Fusion Varies', selected: true })).toBeTruthy();
+    expect(menu.getByRole('option', { name: 'Fusion', selected: true })).toBeTruthy();
     await user.keyboard('{Enter}');
-    expect(menu.getByRole('option', { name: 'Fusion Varies', selected: true })).toBeTruthy();
+    expect(menu.getByRole('option', { name: 'Fusion', selected: true })).toBeTruthy();
     await closeModels(user);
     expect(await modelButton(/^Fusion/)).toBe(model);
     expect(document.activeElement).toBe(model);
@@ -664,51 +660,29 @@ describe('composer menus and notices', () => {
     await closeModels(user);
   });
 
-  test('the model menu has each price in one unit, says what else it knows of the chosen model, and leads with the new-thread default', async () => {
+  test('the model menu has no prices, also where UAM knows them, and leads with the new-thread default', async () => {
     vi.restoreAllMocks();
     const state = mockData.seed();
     const copilot = state.meta.providers.find((p) => p.name === 'copilot')!;
-    const auto = copilot.models!.find((m) => m.id === 'auto')!;
-    auto.discount_percent = 10;
-    auto.fusion_promos = [
-      { effort: 'fusion-standard', default: true, discount_percent: 30, ends_at: '2099-01-01T00:00:00Z' },
-    ];
-    state.tasks.find((t) => t.id === 't3')!.last_model = 'gpt-5-mini';
-    copilot.models = copilot.models!.map((m) =>
-      m.id === 'claude-haiku-4.5'
-        ? { ...m, prices: { input: 1, output: 5 } }
-        : m.id === 'gpt-5-mini'
-          ? // Priced per 100K tokens: the list reads it per 1M, as every other row.
-            { ...m, prices: { input: 0.25, output: 2, batch_size: 100_000 } }
-          : m,
-    );
+    copilot.models = copilot.models!.map((m) => ({
+      ...m,
+      prices: { input: 1, output: 5 },
+      ...(m.id === 'auto' && { discount_percent: 10 }),
+    }));
     vi.spyOn(mockData, 'seed').mockReturnValue(state);
     onTestFinished(() => vi.restoreAllMocks());
     const { user } = await openTask('t3');
     const menu = await openModels(user);
-    // The unit once, above the provider's own models.
-    expect(menu.getAllByText('credits per 1M, in / out')).toHaveLength(1);
-    const words = () =>
-      within(menu.getByRole('listbox', { name: 'Model and permissions' }))
-        .getAllByRole('option')
-        .map(menuWords);
-    // The model new threads start on (Settings, New threads) is the favourite: first, with a star.
-    expect(words()[0]).toBe('Claude Haiku 4.5 1 / 5');
-    const first = menu.getByRole('option', { name: /^Claude Haiku 4\.5/ });
-    expect(first.querySelector('.lucide-star')).toBeTruthy();
-    expect(words()).toContain('GPT-5 mini 2.5 / 20');
-    expect(words()).toContain('Fusion Varies');
-    // One whose price is not known has none, and a custom provider bills on its own.
-    expect(words()).toContain('MAI-Code-1.1-Flash');
-    expect(words()).toContain('Qwen3 Coder');
-    const fusion = menu.getByRole('group', { name: 'Fusion' }).textContent;
-    expect(fusion).toContain('30% off usage through Dec 31, 2098');
-    expect(fusion).toContain('Example · GPT-5 mini · 1.75 in / 14 out after discount');
-    expect(fusion).not.toContain('10% off');
-    expect(fusion).not.toContain('Estimate');
-    expect(fusion).not.toContain('New threads start with it.');
-    await user.click(first);
-    expect(menu.getByRole('group', { name: 'Claude Haiku 4.5' }).textContent).toContain('New threads start with it.');
+    const options = within(menu.getByRole('listbox', { name: 'Model and permissions' })).getAllByRole('option');
+    // The model new threads start on (Settings, New threads) is the favourite: first, with a star that says so.
+    expect(menuWords(options[0])).toBe('Claude Haiku 4.5');
+    expect(within(options[0]).getByTitle('New threads start with it').querySelector('.lucide-star')).toBeTruthy();
+    expect(options.slice(1).some((option) => option.querySelector('.lucide-star'))).toBe(false);
+    const names = options.map(menuWords);
+    for (const name of ['Fusion', 'GPT-5 mini', 'Qwen3 Coder']) expect(names).toContain(name);
+    expect(screen.getByRole('dialog', { name: 'Model and permissions' }).textContent).not.toMatch(
+      /credits|price|discount|% off|estimate| \/ |unknown|varies/i,
+    );
   });
 
   test('in the example data, too, a change of the model is no activity of the thread', async () => {
@@ -721,24 +695,6 @@ describe('composer menus and notices', () => {
     await chooseModel(user, 'GPT-5 mini');
     await waitFor(async () => expect((await at()).model).toBe('gpt-5-mini'));
     expect((await at()).updated_at).toBe(before.updated_at);
-  });
-
-  test('without a known price the model menu has no prices, and keeps what else it knows of a model', async () => {
-    vi.restoreAllMocks();
-    const state = mockData.seed();
-    const copilot = state.meta.providers.find((p) => p.name === 'copilot')!;
-    copilot.models = copilot.models!.map((m) => ({
-      ...m,
-      prices: undefined,
-      ...(m.id === 'auto' && { discount_percent: 10 }),
-    }));
-    vi.spyOn(mockData, 'seed').mockReturnValue(state);
-    onTestFinished(() => vi.restoreAllMocks());
-    const { user } = await openTask('t3');
-    const menu = await openModels(user);
-    expect(menu.queryByText('credits per 1M, in / out')).toBeNull();
-    for (const option of menu.getAllByRole('option')) expect(option.textContent).not.toMatch(/ \/ |[Uu]nknown/);
-    expect(menu.getByRole('group', { name: 'Fusion' }).textContent).toContain('10% off');
   });
 
   test('a model choice leaves the menu open and the focus in its search while it saves', async () => {

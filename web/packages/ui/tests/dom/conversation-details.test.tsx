@@ -47,21 +47,15 @@ test('a file alone keeps both ways to send while a turn runs', async () => {
   expect(mock.received.find((r) => r.route === 'prompt')!.body).toMatchObject({ text: '', mode: 'queue' });
 });
 
-test('each permission says what it lets through, in one line', async () => {
+test('behind its mark, each permission says what it lets through', async () => {
   const { user } = await openTask('t1');
   const menu = await openModels(user);
-  const said: Record<string, string> = {
-    Safe: 'Asks before risky actions.',
-    Assisted: 'A small model approves; the rest ask you.',
-    'Allow all':
-      'Approves by itself, within spending limits; in threads you start, the agent can also work in other projects and start threads.',
-  };
-  const names = menu.getAllByRole('radio').map((radio) => wordsOf(radio));
-  expect(names).toEqual(Object.keys(said));
-  for (const [name, words] of Object.entries(said)) {
-    await user.click(menu.getByRole('radio', { name }));
-    expect(await menu.findByText(words)).toBeTruthy();
-  }
+  expect(menu.getAllByRole('radio').map((radio) => wordsOf(radio))).toEqual(['Safe', 'Assisted', 'Allow all']);
+  await user.click(menu.getByRole('button', { name: 'About Permissions' }));
+  expect(screen.getByRole('tooltip').textContent).toBe(
+    'Safe asks before risky actions. With Assisted a small model approves, and the rest ask you. ' +
+      'Allow all approves by itself, within spending limits. In threads you start, the agent can also work in other projects and start threads.',
+  );
 });
 
 test('beside a question a Safe Thread has no button of the model menu, and its budget still opens', async () => {

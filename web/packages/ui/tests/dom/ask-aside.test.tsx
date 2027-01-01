@@ -5,6 +5,7 @@ import { ASIDE_COMMAND, withAside } from '../../src/components/AskAside';
 import { forgetAsides, keepAside } from '../../src/lib/asides';
 import { Transcript } from '../../src/components/Transcript';
 import { ASIDE_FOLLOW_UPS, ASIDE_QUESTION_BYTES, asideQuestion, asideTurn } from '../../src/lib/aside';
+import { about } from './about';
 import { composer, openTask, type User } from './render';
 
 afterEach(() => {
@@ -102,7 +103,7 @@ describe('/btw', () => {
     expect(list.querySelector('.nd-spinner')).toBeNull();
     answer();
     expect(await shown.findByText(/TestDoctorDumbTerminal/)).toBeTruthy();
-    expect(shown.getByText(/^Never sent to the agent\. Write \/btw/)).toBeTruthy();
+    expect(await about(user, 'asides')).toMatch(/^Never sent to the agent\. Write \/btw/);
     expect(questions(list)).toEqual(['did the tests pass?', ...NEWEST]);
     expect(ask).toHaveBeenCalledTimes(1);
     expect(ask.mock.calls[0][0]).toBe('t3');

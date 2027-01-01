@@ -16,6 +16,7 @@ import {
   projectRow,
   renderApp,
 } from './render';
+import { about } from './about';
 import { describedBy } from './ask';
 import { openSettings } from './settings-page';
 
@@ -278,7 +279,7 @@ describe('a new thread draft', () => {
 
     const panel = await openStartAgent(user);
     const budget = within(panel.getByRole('region', { name: 'Budget' }));
-    expect(budget.getByText('Starts with the first message')).toBeTruthy();
+    expect(await about(user, 'Budget')).toMatch(/It starts with the first message\.$/);
     await user.click(budget.getByRole('button', { name: 'Set a budget' }));
     await user.type(budget.getByLabelText('Stop after'), '40');
     await user.click(budget.getByRole('button', { name: 'Set budget' }));

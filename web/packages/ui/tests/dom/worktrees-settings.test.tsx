@@ -26,7 +26,7 @@ describe('Settings → Projects and worktrees', () => {
   test('shows the disk, the worktrees largest first with what is not saved, and what settling removed', async () => {
     const { page, list, branches } = await openWorktrees();
     expect(page.getByText('64 GB of 387 GB free')).toBeTruthy();
-    expect(page.getByText('4, together 5.4 GB. The largest one first.')).toBeTruthy();
+    expect(page.getByText('4, together 5.4 GB')).toBeTruthy();
     const rows = list.getAllByRole('listitem').map((li) => li.textContent);
     expect(rows).toHaveLength(4);
     expect(rows[0]).toMatch(
@@ -201,7 +201,8 @@ describe('Settings → Projects and worktrees', () => {
     await openWorktrees();
     const row = within(setting('worktree-folder'));
     expect(row.getByText('~/.uam/worktrees')).toBeTruthy();
-    expect(row.queryAllByRole('button')).toEqual([]);
+    // Only its explanation.
+    expect(row.getAllByRole('button')).toEqual([row.getByRole('button', { name: 'About Folder for new worktrees' })]);
     expect(row.queryAllByRole('textbox')).toEqual([]);
   });
 

@@ -77,7 +77,7 @@ export const ThreadDialogs = memo(function ThreadDialogs({
         onOpenChange={(o) => !o && setTaskDialogOpen(false)}
         onClosed={() => setTaskDialog(null)}
         title="Close this conversation?"
-        description="Closing disconnects the provider conversation. The thread and its conversation ID are kept, so nothing is deleted; sending another prompt reopens the same conversation. To interrupt the current turn without closing, use Stop instead."
+        description="Nothing is deleted: your next message opens the same conversation again. To end only the current turn, use Stop."
         confirmLabel="Close conversation"
         disabled={dialogBusy}
         onConfirm={confirmTaskDialog}

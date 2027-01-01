@@ -44,19 +44,22 @@ function NotifyRow() {
       },
       { doing: on ? 'Asking the browser' : 'Turning off', done: false },
     );
-  let help = 'Not for the thread that you look at. They arrive even with UAM closed, where the browser can do that.';
+  const closed = mode === 'push' ? '' : ', where the browser can do that';
+  const help =
+    mode === 'page'
+      ? 'Not for the thread that you look at. This browser shows them only while UAM is open.'
+      : `Not for the thread that you look at. They arrive even with UAM closed${closed}.`;
+  let fact: string | undefined;
   if (support === 'home-screen')
-    help =
+    fact =
       'On iPhone and iPad this works in the Home Screen app only: tap Share, then Add to Home Screen, open UAM from there and turn this on.';
-  else if (support === 'none') help = 'This browser cannot show notifications.';
-  else if (mode === 'push') help = 'Not for the thread that you look at. They arrive even with UAM closed.';
-  else if (mode === 'page')
-    help = 'Not for the thread that you look at. This browser shows them only while UAM is open.';
+  else if (support === 'none') fact = 'This browser cannot show notifications.';
   return (
     <SwitchRow
       id="notify"
       title="Notify me when a thread needs me or finishes"
       help={help}
+      fact={fact}
       more="When a thread asks you something, needs your permission, fails or finishes."
       on={mode !== null}
       disabled={waits('notify') || support !== 'ok'}
@@ -132,7 +135,7 @@ function WebAddress() {
     <>
       <SettingGroup
         title="A web address"
-        detail="An alert has the title of the thread, its state and its address. No text of the conversation."
+        info="An alert has the title of the thread, its state and its address. No text of the conversation."
       >
         <Address alerts={alerts} change={(url) => change('alerts-address', { url })} />
         <SettingRow id="alerts-format" title="Format">
@@ -147,11 +150,8 @@ function WebAddress() {
         <SwitchRow
           id="alerts-on"
           title="Send alerts"
-          help={
-            alerts.host
-              ? 'The title of a thread can repeat words of your first message.'
-              : 'Off. Save an address first.'
-          }
+          help="The title of a thread can repeat words of your first message."
+          fact={!alerts.host && 'Save an address first.'}
           on={alerts.on}
           disabled={waits('alerts-on') || (!alerts.on && !alerts.host)}
           patch={(on) => void change('alerts-on', { on }, { on: !on })}
@@ -208,13 +208,8 @@ function Address({ alerts, change }: Readonly<{ alerts: Alerts; change: (url: st
     <SettingRow
       id="alerts-address"
       title="Address"
-      help={
-        alerts.error ? (
-          <Note tone="error">{alerts.error}</Note>
-        ) : (
-          'It must start with https://. After you save it, UAM shows only its host.'
-        )
-      }
+      help="It must start with https://. After you save it, UAM shows only its host."
+      fact={alerts.error && <Note tone="error">{alerts.error}</Note>}
       more="http:// works only for this server (localhost)."
       question={
         asked

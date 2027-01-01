@@ -1,6 +1,6 @@
 // What fills the context of the open conversation, on the page "Context and usage": the bar with its parts, where it
 // compacts, Compact now, and the details, which are read as their fold opens.
-import { DescriptionList, Group, MeterColor, ShareMeter, Text } from '@nodaic/ui';
+import { DescriptionList, Group, MeterColor, ShareMeter, Text, InfoTip } from '@nodaic/ui';
 import { useEffect, useEffectEvent, useState, type ReactNode } from 'react';
 import { useApi } from '../ApiContext';
 import {
@@ -66,7 +66,12 @@ function Sources({ attribution }: Readonly<{ attribution: ContextAttribution }>)
   }
   return (
     <>
-      <Quiet>Source counts can overlap. A parent includes its children; do not add these rows together.</Quiet>
+      <Quiet>
+        The rows overlap{' '}
+        <InfoTip label="why the rows overlap">
+          A source includes those inside it, so the sum is more than the total.
+        </InfoTip>
+      </Quiet>
       {[...groups].map(([kind, entries]) => (
         <ItemFold key={kind} label={kind} right={entries.length} openAtStart={groups.size === 1}>
           <Amounts
@@ -154,9 +159,16 @@ function Prefix({ session }: Readonly<{ session: SessionDetail }>) {
       {servers && (
         <section aria-label="MCP tool cost" className="flex flex-col">
           <Quiet>
-            {servers.length
-              ? 'Tool definitions sent with every model call, by server. A tool loaded on demand costs nothing until it is used.'
-              : "No MCP tools in this thread's tool set."}
+            {servers.length ? (
+              <>
+                In every model call{' '}
+                <InfoTip label="what is in every model call">
+                  The definitions of these tools. A tool on demand costs nothing until it is used.
+                </InfoTip>
+              </>
+            ) : (
+              "No MCP tools in this thread's tool set."
+            )}
           </Quiet>
           {servers.map((server) => (
             <ItemFold key={server.name} label={`${server.name} (${server.tools.length})`} right={tokens(server.tokens)}>
@@ -417,14 +429,18 @@ function Detail({
         ]}
       />
       <Quiet>
-        {plural(shown.compactions, 'compaction')} reported. The ring of the message field counts from the latest usage
-        report, so it can differ from the sum of the parts.
+        {plural(shown.compactions, 'compaction')} reported{' '}
+        <InfoTip label="the numbers">
+          The ring of the message field counts from the latest usage report, so it can differ from the sum of the parts.
+        </InfoTip>
       </Quiet>
       {cost !== null && session.context && (
         <Quiet>
-          Estimate: ≈ <Num value={cost} format={formatCredits} /> AI credits per model request at{' '}
-          <Num value={session.context.used} /> context tokens, input only. A prompt makes one or more requests. Reported
-          cached tokens use the cache-read price; actual usage may differ.
+          ≈ <Num value={cost} format={formatCredits} /> AI credits for the input of one request{' '}
+          <InfoTip label="the estimate">
+            For the context of now. A message makes one or more requests. Cached tokens count with the price for a read
+            from the cache. The real cost can differ.
+          </InfoTip>
         </Quiet>
       )}
       <ItemFold label="Sources" right={shown.entries.length}>

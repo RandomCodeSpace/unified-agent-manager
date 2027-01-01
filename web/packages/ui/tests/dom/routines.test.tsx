@@ -7,6 +7,7 @@ import { AppProvider, type AppContextValue } from '../../src/components/common';
 import { RoutinesView } from '../../src/components/Routines';
 import { seed } from '../../src/mock/data';
 import { install } from '../../src/mock/install';
+import { about } from './about';
 import { checked, openProjects, pickOption, renderApp, sidebar } from './render';
 
 /** The branch that the folder of the mock's p1 is on. */
@@ -224,21 +225,20 @@ describe('routines', () => {
     const { user } = renderRoutines('p1');
     await user.click(await screen.findByRole('button', { name: 'New routine' }));
     const page = await rowOf('New routine');
-    expect(page.getByText(/edits files, and nobody watches/)).toBeTruthy();
+    expect(await about(user, 'how the runs work')).toMatch(/edits files, and nobody watches/);
     const menu = await modelMenu(user);
     expect(menu.getByRole('listbox', { name: 'Model and permissions' })).toBeTruthy();
     expect(menu.queryByRole('radio', { name: 'Assisted' })).toBeNull();
     expect(checked(menu.getByRole('radio', { name: 'Allow all' }))).toBe('true');
     const autopilot = menu.getByRole('switch', { name: /^Autopilot/ });
     expect(checked(autopilot)).toBe('false');
-    expect(menu.getByText(/one turn: it ends/)).toBeTruthy();
+    expect(await about(user, 'Permissions')).toMatch(/waits for you/);
     await user.click(menu.getByRole('radio', { name: 'Safe' }));
-    expect(menu.getByText(/waits for you/)).toBeTruthy();
     await user.click(menu.getByRole('radio', { name: 'Allow all' }));
     await user.click(autopilot);
     expect(checked(autopilot)).toBe('true');
     await user.keyboard('{Escape}');
-    expect(await page.findByText(/High risk.*keeps working, turn after turn/)).toBeTruthy();
+    expect(await about(user, 'how the runs work')).toMatch(/nobody watches.*keeps working, turn after turn/);
     await user.type(page.getByLabelText('What the agent should do'), 'Nightly smoke');
     await user.click(createButton(page));
     const card = await rowOf('Nightly smoke');
@@ -257,12 +257,10 @@ describe('routines', () => {
       const subagents = dialog.getByRole('switch', { name: 'Subagents' });
       expect(checked(subagents)).toBe('false');
       expect(subagents).toHaveProperty('checked', false);
-      expect(dialog.queryByText(/They cost more/)).toBeNull();
       if (on) {
         await user.click(subagents);
         expect(checked(subagents)).toBe('true');
-        expect(dialog.getByText(/They cost more and use the budget of the run\./)).toBeTruthy();
-        expect(dialog.queryByText('The agent does all the work itself.')).toBeNull();
+        expect(await about(user, 'Subagents')).toMatch(/They cost more and use the budget of the run\./);
       }
       await user.type(dialog.getByRole('textbox', { name: 'Name' }), name);
       await user.type(dialog.getByRole('textbox', { name: 'What the agent should do' }), 'Sweep the flaky tests.');
@@ -331,12 +329,14 @@ describe('routines', () => {
         expect(checked(toggle)).toBe('true');
       }
       // Each switch says what the agent can do with it, and that nobody watches.
-      expect(dialog.queryByText(/runs the commands on your list on your Windows computer/) !== null).toBe(
-        press.includes('My computer'),
-      );
-      expect(dialog.queryByText(/uses the Edge or Chrome on your computer, with your sign-ins/) !== null).toBe(
-        press.includes('My browser'),
-      );
+      if (shown.includes('My computer'))
+        expect(await about(user, 'My computer')).toMatch(
+          /commands on your list on your Windows computer.*nobody watches/,
+        );
+      if (shown.includes('My browser'))
+        expect(await about(user, 'My browser')).toMatch(
+          /Edge or Chrome on your computer, with your sign-ins.*nobody watches/,
+        );
       await user.type(dialog.getByRole('textbox', { name: 'Name' }), name);
       await user.type(dialog.getByRole('textbox', { name: 'What the agent should do' }), 'Open the page.');
       await user.click(createButton(dialog));
@@ -535,7 +535,9 @@ describe('routines', () => {
     for (const name of ['When a pull request or merge request opens', 'When a pipeline fails on the default branch'])
       expect(within(when).getByRole('option', { name })).toBeTruthy();
     await pickOption(user, when, 'When an issue gets a label');
-    expect(dialog.getByText("Checked every 5 minutes with gh or glab for this project's repository.")).toBeTruthy();
+    expect(await about(user, 'the event')).toBe(
+      "Checked every 5 minutes with gh or glab for this project's repository.",
+    );
     expect(dialog.queryByLabelText('At')).toBeNull();
     const create = createButton(dialog);
     expect((create as HTMLButtonElement).disabled).toBe(true);
@@ -573,7 +575,9 @@ describe('routines', () => {
     const dialog = within(await screen.findByRole('region', { name: 'New routine' }));
     expect(dialog.queryByLabelText('Date')).toBeNull();
     await pickOption(user, dialog.getByRole('combobox', { name: 'When' }), 'Once, on a date');
-    expect(dialog.getByText(/If UAM is off then, it runs at the next start, up to 12 hours later\./)).toBeTruthy();
+    expect(await about(user, 'the first run')).toMatch(
+      /If UAM is off then, it runs at the next start, up to 12 hours later\./,
+    );
     const date = dialog.getByLabelText<HTMLInputElement>('Date');
     const tomorrow = new Date();
     tomorrow.setDate(tomorrow.getDate() + 1);
@@ -712,7 +716,7 @@ describe('routines', () => {
       `As it is, on ${BRANCH}`,
     ]);
     await user.click(menu.getAllByRole('option')[0]);
-    expect(await dialog.findByText(/gets its own worktree and branch/)).toBeTruthy();
+    expect(await about(user, 'how the runs work')).toMatch(/gets its own worktree and branch/);
     await user.type(dialog.getByRole('textbox', { name: 'Name' }), 'Nightly smoke');
     await user.type(
       dialog.getByRole('textbox', { name: 'What the agent should do' }),

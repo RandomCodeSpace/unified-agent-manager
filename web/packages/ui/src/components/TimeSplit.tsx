@@ -1,4 +1,4 @@
-import { Meter } from '@nodaic/ui';
+import { Meter, InfoTip } from '@nodaic/ui';
 import { useEffect, useState } from 'react';
 import { useApi } from '../ApiContext';
 import { describeError, type SessionSummary, type TimeSplit } from '../api';
@@ -64,7 +64,12 @@ export function ToolTimes({ split }: Readonly<{ split: TimeSplit }>) {
           <ul className={grid}>{split.tools.slice(TOP_TOOLS).map(tool)}</ul>
         </ItemFold>
       )}
-      <Quiet>Each tool's own run time without waiting; runs that overlap count for each tool.</Quiet>
+      <Quiet>
+        Without waiting{' '}
+        <InfoTip label="these times">
+          Each tool's own run time, without the time it waited. Runs that overlap count for each tool.
+        </InfoTip>
+      </Quiet>
     </>
   );
 }

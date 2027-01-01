@@ -1,6 +1,6 @@
 // The frame of the two pages of a project, as that of a thread: the head, the sheet with what the owner changes, and the
 // quiet column with what belongs to it. In a narrow place the column stands below the sheet.
-import { Heading, Pane, Separator } from '@nodaic/ui';
+import { Heading, InfoTip, Pane, Separator } from '@nodaic/ui';
 import { useEffect, useRef, type ReactNode } from 'react';
 import { cn } from '../../lib/cn';
 import { editing, keysTaken } from '../../lib/overlays';
@@ -11,7 +11,6 @@ export function ProjectFrame({
   leading,
   small,
   title,
-  note,
   onClose,
   column,
   columnLabel,
@@ -25,8 +24,6 @@ export function ProjectFrame({
   /** The small line above the title. */
   small: ReactNode;
   title: string;
-  /** Quiet words before Close, where there is room. */
-  note?: string;
   onClose: () => void;
   column: ReactNode;
   columnLabel: string;
@@ -66,9 +63,7 @@ export function ProjectFrame({
           title={title}
           onClose={onClose}
           className="sticky top-0 z-10 bg-canvas"
-        >
-          {note && <span className="shrink-0 px-2 text-caption text-muted max-sm:hidden">{note}</span>}
-        </PageHead>
+        />
         {children}
         <Separator className={fixed ? '@2xl/page:hidden' : '@3xl/page:hidden'} />
         <Pane
@@ -89,16 +84,27 @@ export function ProjectFrame({
 /** A part of the column: its title, how many things it has, and these. */
 export function ColumnPart({
   title,
+  info,
   count,
   className,
   children,
-}: Readonly<{ title: string; count?: number; className?: string; children: ReactNode }>) {
+}: Readonly<{
+  title: string;
+  /** What the part is for, behind an info icon after its title. */
+  info?: ReactNode;
+  count?: number;
+  className?: string;
+  children: ReactNode;
+}>) {
   return (
     <section aria-label={title} className={cn('flex min-w-0 flex-col gap-2', className)}>
       <div className="flex items-center gap-2">
-        <Heading level={2} size="s" className="min-w-0 flex-1">
-          {title}
-        </Heading>
+        <div className="flex min-w-0 flex-1 items-center gap-1">
+          <Heading level={2} size="s" className="min-w-0">
+            {title}
+          </Heading>
+          {info && <InfoTip label={title}>{info}</InfoTip>}
+        </div>
         {!!count && <span className="shrink-0 text-caption text-muted tabular-nums">{count}</span>}
       </div>
       {children}

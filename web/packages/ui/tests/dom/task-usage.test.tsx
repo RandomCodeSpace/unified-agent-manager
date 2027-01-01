@@ -1,3 +1,4 @@
+import { about } from './about';
 import { withUam } from './render';
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -84,7 +85,7 @@ test('the numbers are read as the page opens, at each new report and at Refresh;
   expect(screen.getByText('auto, now native-current')).toBeTruthy();
   expect(
     screen.getByText(
-      'Native AI credits 2.0, premium request cost 0.5, model API time 700 ms. The premium request cost is a multiplier, not USD.',
+      (_, el) => el?.textContent === 'Native AI credits 2.0, premium request cost 0.5, model API time 700 ms ',
     ),
   ).toBeTruthy();
   // What the model did not report stays unknown.
@@ -247,7 +248,9 @@ test('a row Copilot keys by subagent type is named once by its type, and a note 
   await tablesReady();
   await userEvent.click(fold(/^By agent/));
   expect(rows('Usage by agent').map(([name]) => name)).toEqual(['Agent', 'general-purpose', 'explore(agent-2)']);
-  expect(screen.getByText('Copilot reports all subagents of one type together, in one row.')).toBeTruthy();
+  expect(await about(userEvent.setup(), 'subagents by type')).toBe(
+    'Copilot reports all subagents of one type together, in one row.',
+  );
 });
 
 test('closed and settled threads read no native numbers and open nothing; a provider without them keeps the quick report', async () => {

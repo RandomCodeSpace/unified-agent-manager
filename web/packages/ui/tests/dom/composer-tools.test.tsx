@@ -6,6 +6,7 @@ import { api, type SessionDetail } from '../../src/api';
 import type { AppContextValue } from '../../src/components/common';
 import { TaskActionsContext, type TaskActions } from '../../src/components/taskActions';
 import * as data from '../../src/mock/data';
+import { about } from './about';
 import { drawPage, pageApp, pageTree } from './pages';
 import {
   checked,
@@ -111,7 +112,7 @@ test('to read the servers opens the conversation, so those of a closed one wait 
     .mockResolvedValue({ servers: [{ name: 'docs', status: 'connected' }] } as never);
   const closed = { ...session, open: false, capabilities: { mcp: true } as Capabilities };
   const view = drawPage('setup', closed);
-  expect(screen.getByText('They connect while the conversation is open.')).toBeTruthy();
+  expect(await about(userEvent.setup(), 'MCP servers')).toBe('They connect while the conversation is open.');
   expect(read).not.toHaveBeenCalled();
   await userEvent.click(screen.getByRole('button', { name: 'Open the conversation and show them' }));
   expect(await screen.findByText('docs')).toBeTruthy();
@@ -162,16 +163,18 @@ test('the skills that a thread started with are named, with what each does; a th
     'code-reviewReview a diff',
     'gone (not installed)',
   ]);
-  expect(screen.getByText(/The list stays as it was when the thread started\./)).toBeTruthy();
+  expect(await about(userEvent.setup(), 'what this list has')).toMatch(
+    /The list stays as it was when the thread started\./,
+  );
   view.unmount();
   draw();
   expect(screen.queryByRole('button', { name: /^Skills offered/ })).toBeNull();
 });
 
-test('the style that a thread started with is a fact, not a control', () => {
+test('the style that a thread started with is a fact, not a control', async () => {
   draw({ capabilities: {} as Capabilities, output_style: 'Terse' });
   expect(screen.getByText('Style of the answers').closest('dl')!.textContent).toBe('Style of the answersTerse');
-  expect(screen.getByText('The style stays as it was when the thread started.')).toBeTruthy();
+  expect(await about(userEvent.setup(), 'Agent')).toBe('The style stays as it was when the thread started.');
   expect(screen.queryByRole('radio')).toBeNull();
 });
 

@@ -2,7 +2,7 @@
 // has them (AskForm). The head is quiet: nothing works and nobody waits. The draft stays in the field behind it.
 
 import type { ComposerAsk, ComposerLive } from '@nodaic/chat';
-import { Field, Text } from '@nodaic/ui';
+import { Field, Text, InfoTip } from '@nodaic/ui';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { SessionDetail, SessionSummary } from '../../api';
 import { askedAside } from '../../lib/aside';
@@ -199,7 +199,12 @@ export function asideAsk({
     draft: 'known',
     question: (
       <OwnBody>
-        <Text>The current model answers from this conversation. The answer stays with the thread.</Text>
+        <Text className="flex items-center gap-1">
+          The current model answers
+          <InfoTip label="a question aside">
+            It answers from this conversation. The answer stays with the thread, under Asides.
+          </InfoTip>
+        </Text>
       </OwnBody>
     ),
     note: files
@@ -258,8 +263,11 @@ function Unsent({ editing: { attachments } }: Readonly<{ editing: Editing }>) {
 function BranchBody({ branch, busy }: Readonly<{ branch: ComposerBranch; busy: boolean }>) {
   return (
     <OwnBody>
-      <Text>A new thread gets the conversation up to this answer. No message goes out until you continue.</Text>
-      <Field label="Model" className="max-w-80">
+      <Field
+        label="Model"
+        info="A new thread gets the conversation up to this answer. No message goes out until you continue."
+        className="max-w-80"
+      >
         <Select
           wide
           value={branch.model}

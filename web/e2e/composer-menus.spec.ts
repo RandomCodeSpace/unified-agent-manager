@@ -26,6 +26,7 @@ import {
   test,
   threadState,
   switchTarget,
+  explained,
 } from './harness';
 import { addMockModels, keepSettings, tag } from './settings-helpers';
 
@@ -164,25 +165,19 @@ test('the foot of the model menu says what each permission lets through, with Au
 
     await openModels(page);
     const menu = modelMenu(page);
-    await expect(menu.getByText('Asks before risky actions.', { exact: true })).toBeVisible();
+    const rules = await explained(page, 'Permissions', menu);
+    expect(rules).toContain('Safe asks before risky actions.');
+    expect(rules).toContain('Allow all approves by itself, within spending limits.');
     const autopilot = autopilotSwitch(page);
-    await expect(autopilot).toHaveAccessibleName('Autopilot keeps working between turns');
+    await expect(autopilot).toHaveAccessibleName('Autopilot');
     await expect(autopilot).not.toBeChecked();
     await switchTarget(autopilot).click();
     await expect(autopilot).toBeChecked();
     await expect(modelButton(page)).toHaveAccessibleName(permits('Safe, Autopilot'));
-    await expect(
-      menu.getByText('Autopilot works best with Allow all: it waits for you at each request.', { exact: true }),
-    ).toBeVisible();
+    expect(await explained(page, 'Autopilot', menu)).toContain('It works best with Allow all');
     await switchTarget(autopilot).click();
     await expect(autopilot).not.toBeChecked();
     await menu.getByRole('radio', { name: 'Allow all' }).click();
-    await expect(
-      menu.getByText(
-        'Approves by itself, within spending limits; in threads you start, the agent can also work in other projects and start threads.',
-        { exact: true },
-      ),
-    ).toBeVisible();
     await expect(modelButton(page)).toHaveAccessibleName(permits('Allow all'));
   } finally {
     await restore();

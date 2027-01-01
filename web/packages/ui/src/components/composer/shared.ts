@@ -82,9 +82,9 @@ export const UNKNOWN_RISK = {
 
 /** What each permission lets through, wherever a mode is chosen; the guide says the rest (docs/guide/approvals-and-safety.md). */
 export const MODE_TEXT = {
-  safe: 'Asks before risky actions',
-  assisted: 'A small model approves; the rest ask you',
-  yolo: 'Approves by itself, within spending limits; in threads you start, the agent can also work in other projects and start threads',
+  safe: 'Safe asks before risky actions.',
+  assisted: 'With Assisted a small model approves, and the rest ask you.',
+  yolo: 'Allow all approves by itself, within spending limits. In threads you start, the agent can also work in other projects and start threads.',
 } as const;
 
 /** A context size in a sentence: "Long context" as it is, "Default context" and a raw id with "context" after it. */

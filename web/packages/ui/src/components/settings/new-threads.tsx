@@ -62,7 +62,7 @@ function StartWith() {
   return (
     <SettingGroup
       title="Start with"
-      detail="For all projects. The message field can still change each one before the first message."
+      info="For all projects. The message field can still change each one before the first message."
     >
       {/* The model fields need the catalog; without it they are left out, never saved from a guess. */}
       {now && <Defaults {...now} saved={settings.task_defaults} />}
@@ -132,10 +132,9 @@ function Defaults({
       <SettingRow
         id="new-threads-mode"
         title="Approval mode"
-        help={
-          noAssisted
-            ? `Assisted is not available now (${noAssisted}): new threads start in Safe until it is offered.`
-            : 'Safe asks you before each command that is not known. Allow all never asks.'
+        help="Safe asks you before each command that is not known. Allow all never asks."
+        fact={
+          noAssisted && `Assisted is not available now (${noAssisted}): new threads start in Safe until it is offered.`
         }
       >
         <Segmented
@@ -196,7 +195,7 @@ function Defaults({
           />
         </SettingRow>
       )}
-      <SettingRow id="new-threads-effort" title="Effort" help={noEffort || undefined}>
+      <SettingRow id="new-threads-effort" title="Effort" fact={noEffort}>
         <Select
           className="sm:w-60"
           value={value.effort}
@@ -205,11 +204,7 @@ function Defaults({
           onValueChange={(effort) => change('new-threads-effort', { effort: effort ?? '' })}
         />
       </SettingRow>
-      <SettingRow
-        id="new-threads-context"
-        title="Context size"
-        help={noContext || (value.context_size === 'long_context' ? 'Long context may cost more.' : undefined)}
-      >
+      <SettingRow id="new-threads-context" title="Context size" help="Long context may cost more." fact={noContext}>
         <Select
           className="sm:w-60"
           value={value.context_size || 'default'}
@@ -271,7 +266,7 @@ function OutputStyles({ builtin }: Readonly<{ builtin: readonly OutputStyle[] }>
     <SettingGroup
       data-setting={ID}
       title="Output styles"
-      detail="How agents write their replies. A project or a thread can choose another one."
+      info="How agents write their replies. A project or a thread can choose another one."
       aside={
         <Button
           size="sm"
@@ -285,7 +280,7 @@ function OutputStyles({ builtin }: Readonly<{ builtin: readonly OutputStyle[] }>
       }
     >
       {draft && !draft.original && form}
-      <SettingRow id="style " title={PROVIDER_LABEL} help="No instructions from UAM">
+      <SettingRow id="style " title={PROVIDER_LABEL} fact="No instructions from UAM">
         {isDefault('')}
       </SettingRow>
       {builtin.map((s) => (
@@ -293,8 +288,8 @@ function OutputStyles({ builtin }: Readonly<{ builtin: readonly OutputStyle[] }>
           key={s.name}
           id={`style ${s.name}`}
           title={s.name}
-          help={`Built in. ${firstLine(s.text)}`}
-          more={<span className="whitespace-pre-line">{s.text}</span>}
+          help={<span className="whitespace-pre-line">{s.text}</span>}
+          fact="Built in"
         >
           {isDefault(s.name)}
         </SettingRow>
@@ -405,7 +400,7 @@ function StyleForm({
       </Field>
       <Field
         label="Style text"
-        hint="It takes the place of Copilot's own style instructions, so it costs only its own length in the context."
+        info="It takes the place of Copilot's own style instructions, so it costs only its own length in the context."
       >
         <Textarea
           rows={5}

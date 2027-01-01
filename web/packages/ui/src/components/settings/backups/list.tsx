@@ -107,7 +107,8 @@ export function BackupList({
   return (
     <SettingGroup
       title="On this server"
-      detail={`UAM keeps the 5 newest. The daily copy keeps 7 days, ${data.daily_copy ? `the last one ${backupWhen(data.daily_copy)}` : 'none yet'}.`}
+      info="UAM keeps the 5 newest, and the daily copies of 7 days. A daily copy has the projects, the threads and the settings, and not the conversations of Copilot. An import replaces the data of this machine and keeps a backup first."
+      detail={`Last daily copy: ${data.daily_copy ? backupWhen(data.daily_copy) : 'none yet'}`}
       aside={
         <>
           <Button
@@ -173,10 +174,6 @@ export function BackupList({
         </List>
       )}
       {!upload && !data.running && data.items.length === 0 && <Said>No backups yet.</Said>}
-      <Said>
-        An import replaces the data of this machine and keeps a backup first. The daily copy has the projects, the
-        threads and the settings, and not the conversations of Copilot.
-      </Said>
     </SettingGroup>
   );
 }

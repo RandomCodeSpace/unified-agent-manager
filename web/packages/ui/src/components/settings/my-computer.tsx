@@ -110,10 +110,9 @@ export function MyComputer({ checks }: Readonly<{ checks: number }>) {
       <SettingGroup
         data-setting="my-computer-state"
         title="My computer"
+        info="Agents run PowerShell commands on your Windows computer, with your rights."
         detail={
-          ready
-            ? `${status.computer} answers. Commands run as ${status.user}, in ${powershell(status.powershell)}.`
-            : 'Agents run PowerShell commands on your Windows computer, with your rights.'
+          ready && `${status.computer} answers. Commands run as ${status.user}, in ${powershell(status.powershell)}.`
         }
         aside={
           <>
@@ -147,8 +146,8 @@ export function MyComputer({ checks }: Readonly<{ checks: number }>) {
             <NumberRow
               id="computer-port"
               title="Port"
-              help={ready ? `${status.computer} answers on port ${status.port}.` : 'The port that your tunnel opens.'}
-              more="The port on this server that your tunnel opens, 1024 to 65535."
+              fact={ready && `${status.computer} answers on port ${status.port}.`}
+              help="The port on this server that your tunnel opens, 1024 to 65535."
               empty={String(DEFAULT_PORT)}
               value={status.port}
               onSave={(port) =>
@@ -204,10 +203,8 @@ function KeyRow({ status, save }: Readonly<{ status: ComputerStatus; save: (key:
     <SettingRow
       id="computer-key"
       title="Key"
-      help={
-        status.key_error ??
-        (saved ? 'A key is saved. UAM never shows it again.' : 'The script shows it when it starts.')
-      }
+      help={saved ? 'UAM never shows it again.' : 'The script shows it when it starts.'}
+      fact={status.key_error ?? (saved && 'A key is saved.')}
       question={
         asked
           ? {
@@ -296,7 +293,8 @@ function Rules({
     <SettingGroup
       data-setting={RULES}
       title="Commands that run without a question"
-      detail={`${rules.length ? `${rules.length}. ` : ''}A * is one argument, ** is any text on one line.`}
+      info="A * is one argument, ** is any text on one line."
+      detail={rules.length > 0 && String(rules.length)}
       aside={
         <Button size="sm" variant="secondary" disabled={draft !== null} onClick={() => setDraft('')}>
           <PlusIcon />
@@ -461,7 +459,7 @@ function History({ query, setQuery, list, error, download }: Readonly<ReturnType
     <SettingGroup
       data-setting="computer-history"
       title="What ran"
-      detail="The newest 100. The download has 90 days, at most 5,000."
+      info="The newest 100. The download has 90 days, at most 5,000."
       aside={
         <>
           <SearchInput

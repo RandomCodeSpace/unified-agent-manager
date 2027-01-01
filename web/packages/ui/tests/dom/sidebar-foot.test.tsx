@@ -45,7 +45,7 @@ describe('Usage', () => {
   test('the button shows what is left; its tip and its description say of what, and Enter opens Usage', async () => {
     const user = userEvent.setup();
     const button = gauge([QUOTA]);
-    expect(button.textContent).toBe('Usage96%');
+    expect(button.textContent).toBe('Usage96% left');
     expect(document.getElementById(button.getAttribute('aria-describedby')!)!.textContent).toMatch(
       /^AI credits: 96% left\. .*Resets in \d+ days$/,
     );

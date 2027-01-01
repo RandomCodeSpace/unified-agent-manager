@@ -63,7 +63,11 @@ describe('tooltips', () => {
     expect(tip.closest('[data-by]')!.getAttribute('data-by')).toBe('pointer');
     // The design system's style sheet lets a press through a tip that the pointer opened.
     const css = readFileSync(createRequire(import.meta.url).resolve('@nodaic/ui/css/tooltip.css'), 'utf8');
-    expect(css).toMatch(/\.nd-tooltip-place:not\(\[data-by=['"]?press['"]?\]\)\s*\{\s*pointer-events:\s*none/);
+    expect(css).toMatch(
+      /\.nd-tooltip-place:not\(\[data-by=['"]?press['"]?\](,\s*\[data-explains\])?\)\s*\{\s*pointer-events:\s*none/,
+    );
+    // Only the text behind an info mark can be reached with the pointer.
+    expect(tip.closest('[data-explains]')).toBeNull();
   });
 });
 

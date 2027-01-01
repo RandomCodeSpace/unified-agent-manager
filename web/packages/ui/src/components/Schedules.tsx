@@ -63,7 +63,7 @@ export function Schedules({
   const { entries, known } = snapshot;
   return (
     <section data-work-section="schedules" aria-label={`Scheduled in this thread: ${count}`} className={SECTION}>
-      <Head label="Scheduled" right={count} />
+      <Head label="Scheduled" info="The provider runs these only while this conversation is open." right={count} />
       <List compact>
         {entries.map((entry) => {
           const rule = entry.cron ? `Cron ${entry.cron}` : entry.interval_ms ? `${entry.interval_ms} ms` : '';
@@ -91,10 +91,7 @@ export function Schedules({
           );
         })}
       </List>
-      <p className="text-caption text-muted">
-        The provider runs these while this conversation is open.
-        {!known && ` Showing the first ${entries.length}. This list is incomplete.`}
-      </p>
+      {!known && <p className="text-caption text-muted">Only the first {entries.length} show.</p>}
     </section>
   );
 }

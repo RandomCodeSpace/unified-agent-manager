@@ -155,6 +155,8 @@ A message stands where its cause is. Nothing lies over the work.
 - A part that cannot be drawn is one line with **Show its text** and **Copy the
   report**. A conversation shows its plain text, and the message field still works. The
   full page with **Load again** is only for a fault of the list itself.
+- Text that only explains is behind an information mark beside its label. On the page are
+  facts that change, faults, why a control is off, and what a step takes away.
 - **Copied** stands beside the tick for a moment. The copy button of a reply always
   shows.
 - Sign in and the last page have one form, at a fixed height from the top.
@@ -240,8 +242,8 @@ pages in one order; what needs the owner is said there in words. In the list
 of a phone, the second line of a page is its state in at most about 40
 characters, or it is absent.
 
-A row has the name of the setting, one line on what it does, its complete rule
-behind **More**, and its control. What became of a change is said at the row:
+A row has the name of the setting and its control. What it does and its complete
+rule are behind the information mark at the name. What became of a change is said at the row:
 saved with **Undo**, or refused with the reason and **Try again**. A form opens
 under its row, and a question before a loss opens in it and names what is lost.
 What can act without the owner, or with their rights, is together under **High

@@ -28,7 +28,7 @@ export function ArchivedPage() {
     <Page>
       <SettingGroup
         title={wanted ? `${shown.length} of ${counted(archived.length, 'thread')}` : counted(archived.length, 'thread')}
-        detail={archived.length > 0 && 'Open one to read it. Search in the thread list finds them too.'}
+        info={archived.length > 0 && 'Open one to read it. Search in the thread list finds them too.'}
         aside={
           archived.length > 0 && (
             <SearchInput

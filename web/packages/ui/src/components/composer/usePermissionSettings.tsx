@@ -80,7 +80,8 @@ export function usePermissionSettings({
         choices.onChooseMode(next as PermissionMode);
       },
       options: permissionOptions(assisted, !!assistedRefused && mode !== 'assisted'),
-      note: unknown ? UNKNOWN_RISK.text : `${MODE_TEXT[mode]}.${assistedRefused ? ` ${assistedRefused}` : ''}`,
+      info: [MODE_TEXT.safe, assisted && MODE_TEXT.assisted, MODE_TEXT.yolo].filter(Boolean).join(' '),
+      note: unknown ? UNKNOWN_RISK.text : assistedRefused || undefined,
       // Allow all also answers the requests already waiting (the service claims each one it can allow once).
       warning: mode !== 'yolo' && !unknown && waiting.length > 0 && (
         <>
@@ -106,12 +107,13 @@ export function usePermissionSettings({
               if (on && mode === 'yolo') close();
               choices.onChooseExecution(on ? 'autopilot' : 'interactive');
             },
-            detail: autopilotOffered ? 'keeps working between turns' : 'is off in Settings; you can only turn it off',
+            info: 'The agent works turn after turn and does not wait for you. It works best with Allow all, because it waits at each request.',
+            detail: autopilotOffered ? undefined : 'is off in Settings; you can only turn it off',
             disabled: !!reason || busy || (!autopilotOffered && !autopilot),
             // It stands in the detail's place, so the menu keeps its height while the commands load.
             reason: reason || undefined,
           } satisfies ChoiceMenuSetting,
-          ...executionFacts(task, settings, mode),
+          ...executionFacts(task),
           ...(error
             ? [
                 {
@@ -130,17 +132,11 @@ export function usePermissionSettings({
 }
 
 /** What the switch cannot say: a mode that is neither on nor off or not known, and the objective of Autopilot. */
-function executionFacts(
-  { session: { execution } }: ComposerTask,
-  { autopilot }: NextSettings,
-  mode: PermissionMode,
-): ChoiceMenuSetting[] {
+function executionFacts({ session: { execution } }: ComposerTask): ChoiceMenuSetting[] {
   const { objective, mode: now } = execution ?? {};
   const current = execution?.known === true;
   const other = now && now !== 'interactive' && now !== 'autopilot' ? now : '';
   const facts: ChoiceMenuSetting[] = [];
-  if (autopilot && mode !== 'yolo')
-    facts.push({ text: 'Autopilot works best with Allow all: it waits for you at each request.' });
   if (other) facts.push({ text: `${current ? 'Mode now' : 'Last reported'}: ${other}` });
   if (!current && !now) facts.push({ text: 'Execution status unavailable.' });
   if (objective)

@@ -51,9 +51,7 @@ export function PlanReader({
       open={open}
       anchor={anchor}
       title={!current && plan?.revision ? `Plan, revision ${plan.revision}` : 'Plan'}
-      description={
-        current ? 'The current draft. It does not replace the reviewed snapshot.' : 'The snapshot that you review.'
-      }
+      info={current ? 'The current draft. It does not replace the reviewed snapshot.' : 'The snapshot that you review.'}
       // Toggles with fixed names: pressed shows the draft or the changes, released goes back to the reviewed plan.
       actions={
         (onCurrent || compares) && (

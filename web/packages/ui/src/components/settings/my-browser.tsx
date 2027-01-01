@@ -142,7 +142,7 @@ export function MyBrowser({ browsers: { status, error, busy, run } }: Browsers) 
     <SettingGroup
       data-setting="my-browser-state"
       title="My browser"
-      detail="The Edge or Chrome on your computer, with everything it is signed in to."
+      info="The Edge or Chrome on your computer, with everything it is signed in to."
       aside={
         <ButtonLink size="small" variant="quiet" href={GUIDE} target="_blank">
           Read the guide
@@ -191,7 +191,8 @@ export function MyBrowser({ browsers: { status, error, busy, run } }: Browsers) 
       <NumberRow
         id="browser-port"
         title="Port"
-        help={`${ready ? `Port ${owner.port} leads to a browser. ` : ''}A change disconnects it.`}
+        help="A change disconnects it."
+        fact={ready && `Port ${owner.port} leads to a browser.`}
         more="The port on this server that your forwarding opens, 1024 to 65535. Other users and programs on this server can possibly reach it too. A page can try to give an agent instructions. Follow the rules of your company."
         empty={String(DEFAULT_PORT)}
         value={settings.browser_port ?? DEFAULT_PORT}
@@ -252,7 +253,7 @@ export function ServerBrowser({ browsers: { status, error, busy, run } }: Browse
     <SettingGroup
       data-setting="server-browser-state"
       title="Browser on the server"
-      detail="One Chrome without your sign-ins. Each thread has its own tab."
+      info="One Chrome without your sign-ins. Each thread has its own tab."
     >
       {!status && !error && <Skeleton label="Looking for the browser…" rows={1} />}
       <div aria-live="polite" className="flex flex-col gap-2">
@@ -282,10 +283,10 @@ export function ServerBrowser({ browsers: { status, error, busy, run } }: Browse
           help={
             <>
               <Code plain>{server.program}</Code>
-              {cli?.version && `, driven by playwright-cli ${cli.version}`}.{' '}
-              {server.runs ? uses : 'It does not run now.'}
+              {cli?.version && `, driven by playwright-cli ${cli.version}`}.
             </>
           }
+          fact={server.runs ? uses : 'It does not run now.'}
           more="UAM starts it when an agent needs it, and closes it after 10 minutes without use."
           question={
             asked

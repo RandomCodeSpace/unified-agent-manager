@@ -3,7 +3,6 @@ import { useState } from 'react';
 import { useApi } from '../../../ApiContext';
 import { describeError, type Backups } from '../../../api';
 import { backupSize, countsText, jobActive, passphraseProblem, PASSPHRASE_MIN } from '../../../lib/backups';
-import { Note } from '../../common';
 import { Button } from '../../ui/button';
 import { Checkbox } from '../../ui/checkbox';
 import { Input } from '../../ui/input';
@@ -41,6 +40,7 @@ export function MakeBackup({ data, refresh }: Readonly<{ data: Backups; refresh:
   return (
     <SettingGroup
       title="Make a backup"
+      info="The folders of the conversations can hold secrets. The passphrase protects only keys and tokens. The Copilot sign-in never leaves this machine."
       detail={`${countsText(e, ', ')}, settings and daily usage totals.`}
       aside={
         <Button
@@ -59,7 +59,7 @@ export function MakeBackup({ data, refresh }: Readonly<{ data: Backups; refresh:
           id="backup-usage"
           checked={usage}
           onCheckedChange={setUsage}
-          help="Every request since the first installation."
+          info="Every request since the first installation."
         >
           Include the detailed usage database, about {backupSize(e.usage_detail_bytes)}
         </Checkbox>
@@ -72,7 +72,7 @@ export function MakeBackup({ data, refresh }: Readonly<{ data: Backups; refresh:
             setPassphrase('');
             setConfirm('');
           }}
-          help="Custom provider keys, GitLab tokens, the alert address and MCP server settings."
+          info="Custom provider keys, GitLab tokens, the alert address and MCP server settings."
         >
           Include keys and tokens, encrypted with a passphrase
         </Checkbox>
@@ -99,10 +99,6 @@ export function MakeBackup({ data, refresh }: Readonly<{ data: Backups; refresh:
           </div>
         )}
         {error && <Refusal text={error} />}
-        <Note>
-          The folders of the conversations can hold secrets. The passphrase protects only keys and tokens. The Copilot
-          sign-in never leaves this machine.
-        </Note>
       </div>
     </SettingGroup>
   );

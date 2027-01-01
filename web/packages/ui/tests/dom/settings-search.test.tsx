@@ -13,7 +13,7 @@ const shownNames = (page: HTMLElement) => [
     [...page.querySelectorAll<HTMLElement>('.nd-setting-title')]
       .filter((el) => !el.closest(LIST))
       // Without a version: "Copilot CLI 1.0.92".
-      .map((el) => el.textContent.trim().replace(/ [\d.]+$/, '')),
+      .map((el) => (el.querySelector('label') ?? el).textContent.trim().replace(/ [\d.]+$/, '')),
   ),
 ];
 

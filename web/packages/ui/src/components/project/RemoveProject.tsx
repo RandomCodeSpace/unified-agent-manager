@@ -44,7 +44,7 @@ export function RemoveProject({
     }
   }
   return (
-    <ColumnPart title="Remove project">
+    <ColumnPart title="Remove project" info="Takes the project and its threads out of UAM. The folder stays.">
       <Question
         // A thread that was not archived in the meantime is in the way again.
         open={asks && !open}
@@ -57,10 +57,11 @@ export function RemoveProject({
           </Button>
         }
       >
-        <Note>
-          Takes the project and its threads out of UAM. The folder stays.
-          {open > 0 && ` First archive its threads: ${open} of ${all} ${open === 1 ? 'is' : 'are'} not archived.`}
-        </Note>
+        {open > 0 && (
+          <Note>
+            First archive its threads: {open} of {all} {open === 1 ? 'is' : 'are'} not archived.
+          </Note>
+        )}
         <div className="mt-2.5 flex">
           {open > 0 ? (
             <Button variant="secondary" onClick={onShowThreads}>

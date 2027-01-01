@@ -1,5 +1,6 @@
-// A destructive button is red only inside its confirm step. On the page, and in a menu, it looks as the buttons beside
-// it. Stop for a running turn is the one exception (composer.test.tsx).
+// On the page a destructive button is red only inside its confirm step; before, it looks as the buttons beside it. Stop
+// for a running turn is the one exception (composer.test.tsx). In a menu, where it stands directly below the others,
+// Delete is red and has a line before it.
 import { screen, waitFor, within } from '@testing-library/react';
 import { expect, onTestFinished, test, vi } from 'vitest';
 import { api } from '../../src/api';
@@ -51,11 +52,13 @@ test('Permissions: Log out, Sign out all others and Make a new token are quiet u
   expect(redButtons()).toHaveLength(1);
 });
 
-test('a menu’s Delete is as quiet as the entries beside it; its confirm step is red', async () => {
+test('a menu’s Delete is the only red entry and has a line before it; its confirm step is red too', async () => {
   const { user } = await openSettings('Archived threads');
   const menu = await openMenu(user, 'More actions for Pin GitHub Actions to Node 24');
-  expect(menu.getAllByRole('menuitem').filter(isRed)).toEqual([]);
-  await user.click(menu.getByRole('menuitem', { name: 'Delete' }));
+  const remove = menu.getByRole('menuitem', { name: 'Delete' });
+  expect(menu.getAllByRole('menuitem').filter(isRed)).toEqual([remove]);
+  expect(remove.previousElementSibling?.getAttribute('role')).toBe('separator');
+  await user.click(remove);
   const confirm = within(await screen.findByRole('alertdialog'));
   expect(isRed(confirm.getByRole('button', { name: 'Delete thread' }))).toBe(true);
 });

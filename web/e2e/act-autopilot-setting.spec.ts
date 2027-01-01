@@ -17,6 +17,7 @@ import {
   startThread,
   test,
   threadState,
+  explained,
 } from './harness';
 import { keepSettings, openSettings } from './settings-helpers';
 
@@ -244,7 +245,7 @@ test('a new thread draft chooses Autopilot and a budget where a running Thread d
     await page.getByRole('button', { name: /^Agent: / }).click();
     const tools = page.getByRole('dialog', { name: 'Agent, style, skills and budget' });
     const budget = tools.getByRole('region', { name: 'Budget' });
-    await expect(budget).toContainText('Starts with the first message');
+    expect(await explained(page, 'Budget', budget)).toContain('It starts with the first message.');
     await budget.getByRole('button', { name: 'Set a budget' }).click();
     await budget.getByLabel('Stop after').fill('40');
     await budget.getByRole('button', { name: 'Set budget' }).click();
@@ -435,16 +436,16 @@ test('a routine has Autopilot only by choice, shown with its risk, kept through 
     const menu = page.locator('#routine-model');
     const autopilot = page.getByRole('switch', { name: /^Autopilot/ });
     await expect(menu).toHaveAccessibleName(/Allow all/);
-    await expect(form.getByText(/High risk/)).toHaveCount(0);
     await menu.click();
     await expect(autopilot).not.toBeChecked();
-    await expect(page.getByText(/The run is one turn/)).toBeVisible();
+    expect(await explained(page, 'Autopilot')).toMatch(/^The run keeps working, turn after turn/);
     await page.getByRole('radio', { name: /^Safe/ }).click();
     await switchTarget(autopilot).click();
     await expect(autopilot).toBeChecked();
     await page.keyboard.press('Escape');
-    await expect(form).toContainText(
-      'High risk. The run keeps working, turn after turn, until the thread is done or the time limit stops it.',
+    await expect(menu).toHaveAccessibleName(/Safe, Autopilot/);
+    expect(await explained(page, 'how the runs work', form)).toContain(
+      'The run keeps working, turn after turn, until the thread is done or the time limit stops it.',
     );
     await form.getByRole('textbox', { name: 'Name' }).fill(name);
     await form.getByRole('textbox', { name: 'What the agent should do' }).fill('sweep twice');

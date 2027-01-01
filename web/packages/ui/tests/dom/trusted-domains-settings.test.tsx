@@ -1,7 +1,7 @@
 import { waitFor, within } from '@testing-library/react';
 import { describe, expect, test } from 'vitest';
 import { describeTrustedDomain } from '../../src/components/settings/access';
-import { openSettings, pageList, savedSettings, toPage } from './settings-page';
+import { explains, openSettings, pageList, savedSettings, toPage } from './settings-page';
 
 /** Opens Settings › Access and returns its Trusted domains. */
 async function openTrustedDomains() {
@@ -23,9 +23,9 @@ describe('Trusted domains settings', () => {
 
   test('says what is so without domains; Escape leaves a form in which nobody wrote, Cancel leaves it always', async () => {
     const { user, section } = await openTrustedDomains();
-    expect(
-      section.getByText('Pages that agents make can load files from these domains, and can send data to them.'),
-    ).toBeTruthy();
+    expect(await explains(user, 'trusted-domains')).toMatch(
+      /^Published pages and opened HTML files can load files from these domains, and can send data to them\./,
+    );
     expect(section.getByText('No domains. The pages load only their own files.')).toBeTruthy();
 
     const add = section.getByRole('button', { name: 'Add domain' });
@@ -57,7 +57,7 @@ describe('Trusted domains settings', () => {
       const item = await section.findByText(saved);
       expect(within(item.closest('li')!).getByText(match)).toBeTruthy();
     }
-    expect(section.getByText(/^For published pages and opened HTML files\./)).toBeTruthy();
+    expect(await explains(user, 'trusted-domains')).toMatch(/^Published pages and opened HTML files/);
 
     // The reason stands under the field, and the saved rows stay.
     await user.click(section.getByRole('button', { name: 'Add domain' }));

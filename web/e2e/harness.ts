@@ -805,8 +805,8 @@ export const turnDetails = (page: Page) =>
 /** The details and the changed files are separate buttons. */
 export const toggleDetails = (line: Locator) => line.click();
 
-/** The switch's label extends the hit area across the input. Use the input for its name, focus and checked state. */
-export const switchTarget = (toggle: Locator) => toggle.locator('xpath=parent::label');
+/** A label around a switch extends its hit area across the input. Beside an info mark the input stands alone. Use the input for its name, focus and checked state. */
+export const switchTarget = (toggle: Locator) => toggle.locator('xpath=(parent::label | self::*[not(parent::label)])');
 
 /** With UAM_E2E_OTHERS set, the service starts with what other cases can leave on it: Threads that wait, work, ended and are settled. */
 async function others(svc: Service) {
@@ -856,4 +856,14 @@ async function others(svc: Service) {
   svc.served = [];
   svc.unscripted = [];
   svc.apply();
+}
+
+/** Presses the info mark "About <label>" in `scope`, gives the text that it shows, and closes it again. */
+export async function explained(page: Page, label: string, scope: Page | Locator = page) {
+  const mark = scope.getByRole('button', { name: `About ${label}`, exact: true });
+  await mark.click();
+  const text = await page.getByRole('tooltip').innerText();
+  await mark.click();
+  await expect(page.getByRole('tooltip')).toHaveCount(0);
+  return text;
 }

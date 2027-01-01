@@ -1,5 +1,5 @@
 import { Composer } from '@nodaic/chat';
-import { Setting, Switch } from '@nodaic/ui';
+import { Setting, Switch, InfoTip } from '@nodaic/ui';
 import { useState, type ReactNode } from 'react';
 import {
   modelCatalog,
@@ -24,7 +24,7 @@ import {
   WEEKDAYS,
   type ScheduleKind,
 } from '../lib/routines';
-import { Note, useApp, useSecond } from './common';
+import { useApp, useSecond } from './common';
 import { ModelPicker } from './composer/ModelMenu';
 import { PERMISSION_LABEL, RISKS } from './composer/shared';
 import { permissionOptions } from './composer/usePermissionSettings';
@@ -185,7 +185,7 @@ function RoutineModel({ draft: d, change }: Readonly<Fields>) {
           label: 'Permissions',
           value: mode,
           options: permissionOptions(false),
-          note: ROUTINE_MODES.find((m) => m.value === mode)?.hint,
+          info: ROUTINE_MODES.map((m) => `${m.label}: ${m.hint}`).join(' '),
           onValueChange: (mode: string) => {
             if (mode === 'safe' || mode === 'yolo') change('mode', { mode }, true);
           },
@@ -193,10 +193,9 @@ function RoutineModel({ draft: d, change }: Readonly<Fields>) {
         {
           label: 'Autopilot',
           checked: autopilot,
-          detail: autopilotHint(autopilot),
+          info: autopilotHint(true),
           onCheckedChange: (autopilot: boolean) => change('autopilot', { autopilot }, true),
         },
-        { text: 'Runs use the default effort and context size.' },
       ]}
       onSettings={({ model }) => {
         if (model) change('model', { model }, true);
@@ -247,20 +246,19 @@ export function RoutinePrompt({ fields, action }: Readonly<{ fields: Fields; act
             ) : (
               <span className="text-caption text-muted">{placeLabel(d.place, target?.scratch)}</span>
             )}
+            <InfoTip label="how the runs work">
+              {d.mode === 'yolo'
+                ? 'With Allow all the agent runs commands and edits files, and nobody watches. The rules for Git and the limits still apply.'
+                : ROUTINE_MODES[1].hint}{' '}
+              {d.autopilot && `${autopilotHint(true)} `}
+              Runs use the default effort and context size.
+              {d.place.mode === 'worktree' &&
+                ' Each run gets its own worktree and branch. Settling its thread removes the worktree, and the branch once it is merged.'}
+            </InfoTip>
             {action}
           </div>
         }
       />
-      {(!edit || d.mode === 'yolo' || d.autopilot || d.place.mode === 'worktree') && (
-        <Note role="status">
-          {d.mode === 'yolo'
-            ? 'With Allow all the agent runs commands and edits files, and nobody watches. The rules for Git and the limits still apply.'
-            : ROUTINE_MODES[1].hint}
-          {d.autopilot && ` High risk. ${autopilotHint(true)}`}
-          {d.place.mode === 'worktree' &&
-            ' Each run gets its own worktree and branch. Settling its thread removes the worktree, and the branch once it is merged.'}
-        </Note>
-      )}
     </>
   );
 }
@@ -269,21 +267,22 @@ export function RoutinePrompt({ fields, action }: Readonly<{ fields: Fields; act
 function Preview({ draft: d }: Readonly<{ draft: RoutineDraft }>) {
   const { meta } = useApp();
   const now = useSecond(true, 60_000);
-  if (isEvent(d.kind)) return <Note>Checked every 5 minutes with gh or glab for this project's repository.</Note>;
+  if (isEvent(d.kind))
+    return <InfoTip label="the event">Checked every 5 minutes with gh or glab for this project's repository.</InfoTip>;
   const here = -new Date(now).getTimezoneOffset();
   const there = meta?.utc_offset ?? here;
   const at = invalidField(d, 'kind') ? null : firstRun(schedule(d), there, now);
   if (!at) return null;
   return (
-    <div>
+    <div className="flex items-center gap-1">
       First run: {runTime(at.toISOString())}
       {(there !== here || d.kind === 'once') && (
-        <Note>
+        <InfoTip label="the first run">
           {there !== here &&
             d.kind !== 'hours' &&
             'The schedule uses the time of the server. The first run is in your time. '}
           {d.kind === 'once' && 'If UAM is off then, it runs at the next start, up to 12 hours later.'}
-        </Note>
+        </InfoTip>
       )}
     </div>
   );
@@ -441,10 +440,10 @@ export function RoutineAccess({ draft: d, edit, change }: Readonly<Fields>) {
           <label key={key} className="flex flex-wrap items-center gap-2">
             <Switch aria-label={title} {...control} />
             {title}
-            {d[key] && <Note>{on}</Note>}
+            {d[key] && key !== 'subagents' && <span className="text-caption text-warning">High risk</span>}
           </label>
         ) : (
-          <Setting key={key} title={title} help={d[key] ? on : undefined} {...control} />
+          <Setting key={key} title={title} info={on} risk={d[key] && key !== 'subagents'} {...control} />
         );
       })}
     </div>

@@ -23,7 +23,7 @@ export function ProjectSkills({
     <Field
       row
       label="Skills"
-      hint="For new threads. UAM’s own are always there."
+      info="For new threads. UAM’s own are always there."
       answer={choice.answer}
       action={
         error ? (

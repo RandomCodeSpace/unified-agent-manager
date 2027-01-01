@@ -13,6 +13,7 @@ import {
   send,
   test,
   toPhone,
+  explained,
 } from './harness';
 import { script } from './activity-helpers';
 import { keepSettings } from './settings-helpers';
@@ -240,9 +241,9 @@ test('with Event triggers for routines on, When offers the repository events: an
     await dialog.getByRole('textbox', { name: 'Name' }).fill(name);
     await dialog.getByRole('textbox', { name: 'What the agent should do' }).fill('Reproduce the issue.');
     await dialog.getByRole('combobox', { name: 'When' }).selectOption({ label: 'When an issue gets a label' });
-    await expect(
-      dialog.getByText("Checked every 5 minutes with gh or glab for this project's repository."),
-    ).toBeVisible();
+    expect(await explained(page, 'the event', dialog)).toBe(
+      "Checked every 5 minutes with gh or glab for this project's repository.",
+    );
     await dialog.getByRole('textbox', { name: 'Label' }).fill('bug');
     await dialog.getByRole('button', { name: 'Create routine' }).click();
     await expect(dialog).toBeHidden();

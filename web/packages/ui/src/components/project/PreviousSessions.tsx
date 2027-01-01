@@ -103,7 +103,11 @@ export function PreviousSessions({ project }: Readonly<{ project: Project }>) {
 
   const shown = all ? sessions : sessions?.slice(0, FEW);
   return (
-    <ColumnPart title="Previous sessions" count={sessions?.length}>
+    <ColumnPart
+      title="Previous sessions"
+      info="Import makes a thread of a recorded conversation. It sends no message."
+      count={sessions?.length}
+    >
       {sessions === null && !error && <Skeleton label="Loading previous sessions…" rows={2} tile className="-mx-2.5" />}
       {sessions?.length === 0 && <Note>No previous sessions are available to import in this project.</Note>}
       {!!shown?.length && (
@@ -145,7 +149,6 @@ export function PreviousSessions({ project }: Readonly<{ project: Project }>) {
           )}
         </ul>
       )}
-      {!!sessions?.length && <Note>Import makes a thread of a recorded conversation. It sends no message.</Note>}
       {error && (
         <Note role="alert" tone="error">
           {error}

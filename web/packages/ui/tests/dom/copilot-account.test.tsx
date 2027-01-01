@@ -6,7 +6,7 @@ import { AppProvider } from '../../src/components/common';
 import { CopilotAccount } from '../../src/components/settings/copilot-account';
 import { install } from '../../src/mock/install';
 import { chooseModel, fill, projectRow, renderApp, sidebar, type User } from './render';
-import { appValue, closeSettings, pageRow } from './settings-page';
+import { appValue, closeSettings, explains, pageRow } from './settings-page';
 
 /** The group of Copilot in Settings, Accounts. */
 const group = async () => within(await screen.findByRole('group', { name: 'GitHub Copilot' }));
@@ -59,7 +59,7 @@ describe('GitHub Copilot sign-in', () => {
     expect(card.getByRole('link', { name: 'Create one on GitHub' }).getAttribute('href')).toBe(
       'https://github.com/settings/personal-access-tokens/new',
     );
-    expect(card.getByText('Changes the account for every thread on this server.')).toBeTruthy();
+    expect(await explains(user, 'copilot-token')).toMatch(/^Changes the account for every thread on this server\./);
     expect(card.getByText(/not supported here/)).toBeTruthy();
 
     await fill(user, field, 'not-a-token');
@@ -286,9 +286,7 @@ describe('GitHub Copilot sign-in', () => {
   test('a gh sign-in says so under the name; how to sign it out is one press away', async () => {
     const { user, card } = await renderAccount('?copilot=gh');
     expect(await card.findByText('Signed in as octocat, through the GitHub CLI (gh) on this server.')).toBeTruthy();
-    expect(card.queryByText('gh auth logout')).toBeNull();
-    await user.click(card.getByRole('button', { name: 'More Use another token' }));
-    expect(card.getByText('gh auth logout')).toBeTruthy();
+    expect(await explains(user, 'copilot-token')).toMatch(/run gh auth logout on the server/);
     expect(card.queryByRole('button', { name: 'Sign out…' })).toBeNull();
   });
 

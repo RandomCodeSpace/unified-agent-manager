@@ -21,7 +21,7 @@ import { INSTALL_SPECIFY } from '../../lib/specKit';
 import { Note, useSettings } from '../common';
 import { Button } from '../ui/button';
 import { Textarea } from '../ui/textarea';
-import { Page, SettingRow, SwitchRow, TextRow, onCount, Said } from './parts';
+import { Page, SettingRow, SwitchRow, TextRow, onCount } from './parts';
 import { useKept, useRows } from './save';
 
 const plain = (s: Settings) => [s.spec_kit, s.check_gate, s.thread_messages, s.routine_events, s.backups];
@@ -125,17 +125,13 @@ export function FeaturesPage({ open }: Readonly<{ open: (page: string, setting?:
   /** The way to the settings of a feature that is on. */
   const way = (on: boolean | undefined, words: string, page: string, setting?: string) =>
     on && (
-      <>
-        {' '}
-        <Button size="sm" variant="link" onClick={() => open(page, setting)}>
-          {words}
-        </Button>
-      </>
+      <Button size="sm" variant="link" onClick={() => open(page, setting)}>
+        {words}
+      </Button>
     );
   return (
-    <Page>
+    <Page info="A feature that is off shows no settings. Your choices stay saved.">
       <SettingGroup>
-        <Said>A feature that is off shows no settings. Your choices stay saved.</Said>
         <SwitchRow
           id="spec-kit"
           icon={<TreeIcon />}
@@ -150,12 +146,8 @@ export function FeaturesPage({ open }: Readonly<{ open: (page: string, setting?:
           id="check-gate"
           icon={<ChecklistIcon />}
           title="Check gate"
-          help={
-            <>
-              After a turn that edited files, UAM runs the project&apos;s check command and sends failures back.
-              {way(settings.check_gate, 'Check commands', 'worktrees', 'check-commands')}
-            </>
-          }
+          help="After a turn that edited files, UAM runs the project's check command and sends failures back."
+          fact={way(settings.check_gate, 'Check commands', 'worktrees', 'check-commands')}
           more="It runs in the thread's folder, at most twice per message. It runs without asking, so only in Allow all threads. Off by default."
           on={!!settings.check_gate}
           patch={(check_gate) => ({ check_gate })}
@@ -182,12 +174,8 @@ export function FeaturesPage({ open }: Readonly<{ open: (page: string, setting?:
           id="backups"
           icon={<DatabaseIcon />}
           title="Backups"
-          help={
-            <>
-              Move projects, threads and settings to another machine. The Copilot sign-in never leaves this one.
-              {way(settings.backups, 'Manage backups', 'backups')}
-            </>
-          }
+          help="Move projects, threads and settings to another machine. The Copilot sign-in never leaves this one."
+          fact={way(settings.backups, 'Manage backups', 'backups')}
           on={!!settings.backups}
           patch={(backups) => ({ backups })}
         />
@@ -196,7 +184,7 @@ export function FeaturesPage({ open }: Readonly<{ open: (page: string, setting?:
         risk
         title="High risk"
         icon={<AlertIcon />}
-        detail="Here an agent acts without your word, or with your rights."
+        info="Here an agent acts without your word, or with your rights."
         aside={
           <Text as="span" size="s" tone="neutral">
             {onCount(risky(settings))}
@@ -238,12 +226,14 @@ export function FeaturesPage({ open }: Readonly<{ open: (page: string, setting?:
           id="my-browser"
           icon={<GlobeIcon />}
           title="My browser"
-          help={
-            <>
-              Agents use the Edge or Chrome on your own computer, with everything it is signed in to.
-              {noPlaywright && ' It does not work yet: the server has no playwright-cli that UAM can use.'}
-              {way(settings.my_browser, 'Connect the browser', 'computer', 'my-browser-state')}
-            </>
+          help="Agents use the Edge or Chrome on your own computer, with everything it is signed in to."
+          fact={
+            (noPlaywright || settings.my_browser) && (
+              <>
+                {noPlaywright && 'It does not work yet: the server has no playwright-cli that UAM can use. '}
+                {way(settings.my_browser, 'Connect the browser', 'computer', 'my-browser-state')}
+              </>
+            )
           }
           more="Turning this off disconnects at once. A conversation that is open now gets this when it opens again. Off by default."
           on={!!settings.my_browser}
@@ -254,12 +244,8 @@ export function FeaturesPage({ open }: Readonly<{ open: (page: string, setting?:
           id="my-computer"
           icon={<LaptopIcon />}
           title="My computer"
-          help={
-            <>
-              Agents run PowerShell commands on your Windows computer, with your rights.
-              {way(settings.my_computer, 'Connect the computer', 'computer', 'my-computer-state')}
-            </>
-          }
+          help="Agents run PowerShell commands on your Windows computer, with your rights."
+          fact={way(settings.my_computer, 'Connect the computer', 'computer', 'my-computer-state')}
           more="UAM asks you before each command that is not on your list, in all permission modes. Turning this off ends the commands at once. A conversation that is open now gets this when it opens again. Off by default."
           on={!!settings.my_computer}
           patch={(my_computer) => ({ my_computer })}

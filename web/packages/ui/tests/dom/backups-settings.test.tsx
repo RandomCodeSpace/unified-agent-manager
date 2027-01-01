@@ -6,6 +6,7 @@ import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { api } from '../../src/api';
 import { backupEventsFor } from '../../src/lib/backups';
 import { MOCK_PASSPHRASE } from '../../src/mock/backups';
+import { about } from './about';
 import { weightOf } from './look';
 import { checked, fill, off, renderApp, withUam, type User } from './render';
 import { openPage, pageRow, toPage } from './settings-page';
@@ -131,13 +132,13 @@ describe('Settings → Backups', () => {
 
   test('the page says when UAM last copied its own state, and what those copies leave out', async () => {
     const first = await openBackups('on');
-    expect(await screen.findByText(/The daily copy keeps 7 days, the last one .*0?4:02/)).toBeTruthy();
-    expect(
-      screen.getByText(/The daily copy has the projects, the threads and the settings, and not the conversations/),
-    ).toBeTruthy();
+    expect(await screen.findByText(/^Last daily copy: .*0?4:02/)).toBeTruthy();
+    expect(await about(first.user, 'On this server')).toMatch(
+      /daily copies of 7 days\. A daily copy has the projects, the threads and the settings, and not the conversations/,
+    );
     first.unmount();
     await openBackups('empty');
-    expect(await screen.findByText(/The daily copy keeps 7 days, none yet\./)).toBeTruthy();
+    expect(await screen.findByText('Last daily copy: none yet')).toBeTruthy();
   });
 
   test('a file has Download, the backup before an import Restore…; its menu deletes after a question, then the focus moves on', async () => {

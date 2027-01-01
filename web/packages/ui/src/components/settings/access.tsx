@@ -170,7 +170,7 @@ function TrustedDomains() {
     <SettingGroup
       data-setting="trusted-domains"
       title="Trusted domains"
-      detail="Pages that agents make can load files from these domains, and can send data to them."
+      info="Published pages and opened HTML files can load files from these domains, and can send data to them. A page that is open now takes a change when you open it again."
       aside={
         <Button size="sm" variant="secondary" disabled={draft !== null} onClick={() => setDraft('')}>
           <PlusIcon />
@@ -200,7 +200,7 @@ function TrustedDomains() {
         >
           <Field
             label="Domain"
-            hint="*.example.com means each subdomain of example.com."
+            info="*.example.com means each subdomain of example.com."
             error={refused?.kind === 'refused' ? refused.text : undefined}
           >
             <Input
@@ -236,9 +236,6 @@ function TrustedDomains() {
               </ListItem>
             ))}
           </List>
-          <Said>
-            For published pages and opened HTML files. A page that is open now takes a change when you open it again.
-          </Said>
         </>
       ) : (
         <Said>No domains. The pages load only their own files.</Said>

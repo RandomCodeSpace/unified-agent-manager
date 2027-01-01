@@ -1,5 +1,5 @@
 // What the sections of the work column share: their classes, their head, their folds and the way to a row.
-import { Row } from '@nodaic/ui';
+import { Row, InfoTip } from '@nodaic/ui';
 import { useCallback, useId, useState, type ReactNode } from 'react';
 import { useDisclosure } from '../Details';
 
@@ -12,12 +12,15 @@ export const GLYPH = 'size-3.5 shrink-0';
 /** A section's head: its name in ink, its count quiet at the right; a button when it opens something. */
 export function Head({
   label,
+  info,
   right,
   onOpen,
   title,
   action,
 }: Readonly<{
   label: string;
+  /** What the section is for, behind an info icon after its name. Only without `onOpen`. */
+  info?: ReactNode;
   right?: ReactNode;
   onOpen?: (e: HTMLElement) => void;
   title?: string;
@@ -45,7 +48,7 @@ export function Head({
         }
         {...press}
       >
-        {label}{' '}
+        {label} {info && <InfoTip label={label}>{info}</InfoTip>}
       </Row>
     </h3>
   );

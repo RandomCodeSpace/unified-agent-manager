@@ -71,7 +71,7 @@ export function TurnChangesReader({
       anchor={anchor}
       className="sm:w-[520px]"
       title="This turn’s changes"
-      description="The files that this turn changed, as they were when it ended."
+      info="The files that this turn changed, as they were when it ended. They can be different now. To see the lines of one edit, open its step in the turn."
       actions={
         onThreadChanges && (
           <Button
@@ -128,9 +128,6 @@ export function TurnChangesReader({
         {!!counts?.omitted && (
           <p className="mt-2 text-caption text-muted">{counts.omitted} more files are not shown.</p>
         )}
-        <p className="mt-3 text-caption text-muted">
-          They can be different now. To see the lines of one edit, open its step in the turn.
-        </p>
       </div>
     </AnchoredReader>
   );

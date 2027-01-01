@@ -149,7 +149,8 @@ export function ModelsPage() {
           <SettingGroup
             key={g.key}
             title={g.label}
-            detail={`${g.models.filter((m) => !settings.hidden_models?.[g.owner]?.includes(m.id)).length} of ${g.models.length} in the menus. A hidden model cannot be used by subagents either.`}
+            detail={`${g.models.filter((m) => !settings.hidden_models?.[g.owner]?.includes(m.id)).length} of ${g.models.length} in the menus`}
+            info="A hidden model cannot be used by subagents either."
             aside={
               <span data-setting={priced ? PRICES : undefined} tabIndex={-1} className="text-caption text-muted">
                 USD for 1M tokens

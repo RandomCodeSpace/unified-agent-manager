@@ -36,7 +36,6 @@ import { TaskList, useTaskActions } from '../taskActions';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 import { Segmented } from '../ui/segmented';
-import { HelpTip } from '../ui/tooltip';
 import {
   Fault,
   Page,
@@ -280,14 +279,10 @@ function Lists({
     <>
       <SettingGroup
         title="Worktrees"
+        info={RULE}
         detail={
-          <span className="flex items-center gap-1">
-            <HelpTip label="Worktrees" id="worktrees-help">
-              {RULE}
-            </HelpTip>
-            {list.worktrees.length > 0 &&
-              `${list.worktrees.length}, together ${measuring ? 'at least ' : ''}${worktreeSizeText(total)}. The largest one first.`}
-          </span>
+          list.worktrees.length > 0 &&
+          `${list.worktrees.length}, together ${measuring ? 'at least ' : ''}${worktreeSizeText(total)}`
         }
         question={asked?.key === CLEAN ? cleanQuestion(list, merged, onOrigin, clean, () => setAsked(null)) : null}
         aside={
@@ -844,7 +839,6 @@ function CheckCommands() {
       title="Check command of each project"
       holds={found ? `${known} of ${rows.length} known` : undefined}
     >
-      <Note>The Check gate runs it after a turn that edited files, in Allow all threads only.</Note>
       {error ? (
         <Note tone="error" role="alert">
           Could not look for the check commands: {error}

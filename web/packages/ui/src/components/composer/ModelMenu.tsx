@@ -9,14 +9,13 @@ import { Star } from 'lucide-react';
 import { useState, type ReactNode, type RefObject } from 'react';
 import { providerLabel, type Model, type SessionDetail, type TaskSettings } from '../../api';
 import { effortLabel } from '../../lib/composer';
-import { estimateTurnCost, formatCount, formatCredits } from '../../lib/cost';
+import { formatCount } from '../../lib/cost';
 import { effortStops, modelChoices, sizeLabel } from '../../lib/models';
 import { sessionGrants } from '../../lib/transcript';
 import { ModelIcon } from '../ModelIcon';
 import { useApp } from '../common';
 import { Button } from '../ui/button';
 import { ModelButton } from './ModelButton';
-import { PRICE_UNIT, costNotes, hasPrice, priceWords } from './modelPrices';
 import { permissionFace } from './permissionFace';
 import { COMPOSER_FORM, contextReason, type ComposerTask } from './shared';
 import type { ExecutionControl } from './useComposerPickers';
@@ -46,6 +45,10 @@ function valuesOf(
   if (stops.length || lost)
     sets.push({
       label: 'Effort',
+      info:
+        model?.id === FUSION
+          ? 'Fusion chooses the model for each step. More effort lets it take stronger models.'
+          : 'How long the model thinks before it answers. More is slower and uses more tokens.',
       value: shown.effort === own ? '' : shown.effort,
       onValueChange: (effort: string) => onSettings({ effort }),
       options: [
@@ -66,6 +69,7 @@ function valuesOf(
   if (sizes.length)
     sets.push({
       label: 'Context',
+      info: 'How much of the conversation the model reads at once. A long context can cost more.',
       value: shown.context_size,
       onValueChange: (size: string) => onSettings({ context_size: size }),
       options: [
@@ -73,7 +77,7 @@ function valuesOf(
         ...sizes.map(({ id, tokens }) => ({
           value: id,
           label: formatCount(tokens),
-          hint: id === 'default' ? 'Default' : id === 'long_context' ? 'May cost more' : sizeLabel(id),
+          hint: id === 'default' ? 'Default' : id === 'long_context' ? undefined : sizeLabel(id),
         })),
       ],
     });
@@ -81,8 +85,7 @@ function valuesOf(
 }
 
 /**
- * Who works on the next message, how hard, and what it may do, in one menu: the models with their prices, beside them
- * the effort and the context size of the chosen one, and at its foot the permissions and Autopilot. It stays open, so
+ * Who works on the next message, how hard, and what it may do, in one menu: the models, beside them the effort and the context size of the chosen one, and at its foot the permissions and Autopilot. It stays open, so
  * that all of it is set in one visit, and it stands beside the message field and not on the words in it.
  */
 export function ModelMenu({
@@ -141,7 +144,7 @@ export function ModelMenu({
   );
 }
 
-/** Threads and routines share the catalog, prices, search, model button and permission controls.
+/** Threads and routines share the catalog, search, model button and permission controls.
  * Only a thread can choose an effort or a context size. */
 export function ModelPicker({
   id,
@@ -191,29 +194,22 @@ export function ModelPicker({
 
   // The model new Threads start on (Settings, New threads) is the favourite: it leads the list with a star. No new setting.
   const favorite = appSettings.task_defaults?.provider === provider ? appSettings.task_defaults.model : '';
-  // What a model costs, where the provider reports usage. A custom provider bills on its own, as in Settings, Models.
   const customOf = (m: Model) => appSettings.custom_models?.find((c) => `${c.name}/${c.model_id}` === m.id)?.name;
-  const billed = (m: Model) => (!session || !!session.capabilities.usage) && !customOf(m);
 
   function option(m: Model, note?: string): ChoiceMenuOption {
     const { id, name } = m;
-    const recent = session?.model === FUSION ? catalog.find((one) => one.id === session.last_model) : undefined;
-    const estimate = session && billed(m) ? estimateTurnCost(m, session.context, shown.context_size) : null;
-    const facts = [
-      note === 'Hidden in Settings' ? 'You hid this model in Settings.' : note && `${note}.`,
-      id === FUSION && 'Fusion chooses the model for each step.',
-      id === favorite && 'New threads start with it.',
-      ...(billed(m) ? costNotes(m, id === shown.model ? shown.effort : '', recent).map((text) => `${text}.`) : []),
-      estimate !== null && `Estimate: ≈ ${formatCredits(estimate)} AI credits for the input of one model request.`,
-      session && !values(m).length && 'This model has one effort and one context size.',
-    ].filter(Boolean);
     return {
       value: id,
       label: name,
       icon: <ModelIcon model={id} fallback={<span aria-hidden="true" className="size-4" />} className="size-4" />,
-      mark: id === favorite && <Star aria-hidden="true" className="size-3 fill-current" />,
-      hint: billed(m) && (hasPrice(m) || id === FUSION) ? priceWords(m) : undefined,
-      note: facts.join(' '),
+      mark: id === favorite && (
+        <span title="New threads start with it">
+          <Star aria-hidden="true" className="size-3 fill-current" />
+        </span>
+      ),
+      // No prices: a model of the owner's own provider can have none. They are in Settings, Models.
+      hint: note === 'Hidden in Settings' ? 'Hidden' : note,
+      note: session && !values(m).length ? 'This model has one effort and one context size.' : undefined,
     };
   }
 
@@ -228,7 +224,6 @@ export function ModelPicker({
       if (!of.length) return [];
       return {
         label: custom || providerLabel(meta, provider),
-        hint: of.some(({ model }) => billed(model) && hasPrice(model)) ? PRICE_UNIT : undefined,
         options: of.map(({ model, note }) => option(model, note)),
       };
     });

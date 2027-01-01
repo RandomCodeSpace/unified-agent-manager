@@ -1,7 +1,7 @@
 // The page "Agent and MCP servers": who works in the open conversation and with what: its agent, its style, its skills
 // and folders, its MCP servers, and Close conversation.
 
-import { Group } from '@nodaic/ui';
+import { Group, InfoTip } from '@nodaic/ui';
 import { useRef, useState } from 'react';
 import { useApi } from '../../ApiContext';
 import { describeError, LIVE, PROVIDER_STYLE, readOnly, type SessionDetail } from '../../api';
@@ -39,10 +39,15 @@ export function SetupPage({ session, ...frame }: Readonly<PageFrame & { session:
   return (
     <ColumnPage grouped {...frame} title="Agent and MCP servers">
       {(capabilities.custom_agents || facts.length > 0) && (
-        <Group size="pane" level={3} role="region" title="Agent">
+        <Group
+          size="pane"
+          level={3}
+          role="region"
+          title="Agent"
+          info={style && 'The style stays as it was when the thread started.'}
+        >
           {capabilities.custom_agents && <Agent session={session} />}
           {facts.length > 0 && <Facts rows={facts} />}
-          {style && <Quiet>The style stays as it was when the thread started.</Quiet>}
         </Group>
       )}
       {(skills || !!loaded?.length || folders) && (
@@ -70,20 +75,27 @@ export function SetupPage({ session, ...frame }: Readonly<PageFrame & { session:
         (session.open || asked ? (
           <McpServers key={id} sessionId={id} snapshot={session.mcp_status} />
         ) : (
-          <Group size="pane" level={3} role="region" title="MCP servers">
-            <Quiet>They connect while the conversation is open.</Quiet>
+          <Group
+            size="pane"
+            level={3}
+            role="region"
+            title="MCP servers"
+            info="They connect while the conversation is open."
+          >
             <Button size="sm" variant="secondary" className="justify-self-start" onClick={() => setAsked(true)}>
               Open the conversation and show them
             </Button>
           </Group>
         ))}
       {(session.open || closed) && !readOnly(session) && (
-        <Group size="pane" level={3} role="region" title="Conversation">
-          <Quiet>
-            {closed
-              ? 'Everything is kept. Your next message opens it again.'
-              : 'Close it to disconnect Copilot. Everything stays, and your next message opens it again.'}
-          </Quiet>
+        <Group
+          size="pane"
+          level={3}
+          role="region"
+          title="Conversation"
+          info="Close it to disconnect Copilot. Everything stays, and your next message opens it again."
+        >
+          {closed && <Quiet>Closed. Your next message opens it again.</Quiet>}
           <Button
             size="sm"
             variant="secondary"
@@ -171,7 +183,12 @@ function OfferedSkills({ projectId, names }: Readonly<{ projectId: string; names
           {error}
         </Note>
       )}
-      <Quiet>UAM's own skills are always offered. The list stays as it was when the thread started.</Quiet>
+      <Quiet>
+        What this list has{' '}
+        <InfoTip label="what this list has">
+          UAM's own skills are always offered. The list stays as it was when the thread started.
+        </InfoTip>
+      </Quiet>
     </>
   );
 }

@@ -1,4 +1,4 @@
-import { Card, CodeBlock } from '@nodaic/ui';
+import { Card, CodeBlock, InfoTip } from '@nodaic/ui';
 import { describeError, taskName, type Item, type SessionSummary } from '../api';
 import { useState } from 'react';
 import { cn } from '../lib/cn';
@@ -53,12 +53,11 @@ export function HandoffCard({
               Continue in a new thread
             </Button>
           )}
-          <p className="min-w-48 flex-1 text-caption text-muted">
-            {onContinue
-              ? 'Opens a draft in this Project with the handoff as its message; nothing is sent until you send it. '
-              : ''}
+          <InfoTip label="how to go on">
+            {onContinue &&
+              'Continue opens a draft in this project with the handoff as its message. Nothing is sent until you send it. '}
             To go on here, raise the budget in Context and usage.
-          </p>
+          </InfoTip>
         </div>
       </Card>
     </section>
@@ -137,9 +136,13 @@ export function InterruptedCard({
             >
               Ask again
             </Button>
-            <p className="min-w-48 flex-1 text-caption text-muted">
-              {blocked || 'Sends a request to run it again; you are asked for permission as usual.'}
-            </p>
+            {blocked ? (
+              <p className="min-w-48 flex-1 text-caption text-muted">{blocked}</p>
+            ) : (
+              <InfoTip label="Ask again">
+                Sends a request to run it again. You are asked for permission as usual.
+              </InfoTip>
+            )}
           </div>
         )}
         {!call.waiting && onRunAgain && (
@@ -152,7 +155,11 @@ export function InterruptedCard({
             >
               Run again
             </Button>
-            <p className="min-w-48 flex-1 text-caption text-muted">{blocked || 'Sends a request to run it again.'}</p>
+            {blocked ? (
+              <p className="min-w-48 flex-1 text-caption text-muted">{blocked}</p>
+            ) : (
+              <InfoTip label="Run again">Sends a request to run it again.</InfoTip>
+            )}
           </div>
         )}
         {error && (

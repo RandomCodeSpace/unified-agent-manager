@@ -6,7 +6,7 @@ import { retryText } from '../../src/lib/failureWords';
 import * as data from '../../src/mock/data';
 import { toneOf, onScreen } from './look';
 import { log, openTask, renderApp, checked, wordsOf } from './render';
-import { openPage, openSettings, setting } from './settings-page';
+import { explains, openPage, openSettings } from './settings-page';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -242,8 +242,7 @@ test('Retry failed turns is on by default and saves off', async () => {
   const { user } = await openSettings('Conversation');
   const toggle = await screen.findByRole('switch', { name: 'Retry failed turns' });
   expect(checked(toggle)).toBe('true');
-  await user.click(within(setting('failure-retry')).getByRole('button', { name: /^More/ }));
-  expect(within(setting('failure-retry')).getByText(/never sends your message again/)).toBeTruthy();
+  expect(await explains(user, 'failure-retry')).toMatch(/never sends your message again/);
   const fetch = vi.spyOn(window, 'fetch');
   await user.click(toggle);
   await waitFor(() =>

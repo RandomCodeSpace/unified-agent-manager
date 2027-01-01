@@ -18,7 +18,7 @@ export function GitPage() {
     <Page>
       <SettingGroup
         title="Back to the thread"
-        detail="UAM sends these to the thread as a new turn. Never while it works, is stopped or is settled."
+        info="UAM sends these to the thread as a new turn. Never while it works, is stopped or is settled."
       >
         <SwitchRow
           id="ci-fix-loop"
@@ -45,14 +45,11 @@ export function GitPage() {
           patch={(gitlab_auto_investigate) => ({ gitlab_auto_investigate })}
         />
       </SettingGroup>
-      <SettingGroup
-        title="Ship"
-        detail="One click: the agent commits, pushes and opens the request. UAM follows it until it is merged."
-      >
+      <SettingGroup title="Ship">
         <SwitchRow
           id="ship"
           title="Ship"
-          help="Offers Ship in the menu of a thread and in Changes. Turned off, it ends the ones that run."
+          help="One click in the menu of a thread or in Changes: the agent commits, pushes and opens the request. UAM follows it until it is merged. Turned off, it ends the ones that run."
           more="UAM follows the request for that thread alone, sends failed checks, review comments and conflicts back to the agent, and merges it into its base branch once its checks pass, or only opens it if you choose so."
           on={!!settings.ship}
           patch={(ship) => ({ ship })}
@@ -71,7 +68,7 @@ export function GitPage() {
       </SettingGroup>
       <SettingGroup
         title="Texts"
-        detail="Rules for every project. A thread that is open now takes them when it opens again."
+        info="Rules for every project. A thread that is open now takes them when it opens again."
       >
         <Instructions
           id="git-commit-prompt"
@@ -145,15 +142,13 @@ function Instructions({
       <SettingRow
         id={id}
         title={title}
-        help={
-          <>
-            {saved ? (
-              <Code plain>{first.length > 80 ? `${first.slice(0, 80)}…` : first}</Code>
-            ) : (
-              `Default${standard ? `: ${standard}` : ''}.`
-            )}{' '}
-            {help}
-          </>
+        help={help}
+        fact={
+          saved ? (
+            <Code plain>{first.length > 80 ? `${first.slice(0, 80)}…` : first}</Code>
+          ) : (
+            `Default${standard ? `: ${standard}` : ''}`
+          )
         }
       >
         <Button

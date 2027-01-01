@@ -96,7 +96,10 @@ export function UsageButton({
           <span className="sr-only">Usage</span>
           <span className={cn('flex items-center', QUOTA_TONES[pace.tone], rail ? 'flex-col gap-0.5' : 'gap-1.5')}>
             <Gauge aria-hidden="true" className="size-4" />
-            <span className="whitespace-nowrap">{remaining}</span>
+            <span className="whitespace-nowrap">
+              <span>{remaining}</span>
+              {!rail && available && !quota.unlimited && ' left'}
+            </span>
           </span>
         </Button>
       </Tip>

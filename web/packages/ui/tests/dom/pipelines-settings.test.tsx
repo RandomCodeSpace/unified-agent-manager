@@ -3,7 +3,7 @@ import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { api } from '../../src/api';
 import { gitState } from '../../src/components/settings/git';
 import { checked } from './render';
-import { lastPatch, openSettings, savedSettings, setting } from './settings-page';
+import { explains, lastPatch, openSettings, savedSettings, setting } from './settings-page';
 
 const watch = () => {
   const fetch = vi.spyOn(window, 'fetch');
@@ -49,11 +49,10 @@ describe('Git and pipelines', () => {
   });
 
   test('Merge when green and Ship say what they never do and what they end', async () => {
-    const { user, page } = await openSettings('Features');
-    await user.click(within(setting('merge-when-green')).getByRole('button', { name: /^More/ }));
-    expect(page.getByText(/never forced, never as an admin, never past a rule/)).toBeTruthy();
-    const git = await openSettings('Git and pipelines');
-    expect(git.page.getByText(/Turned off, it ends the ones that run/)).toBeTruthy();
+    const { user } = await openSettings('Features');
+    expect(await explains(user, 'merge-when-green')).toMatch(/never forced, never as an admin, never past a rule/);
+    await openSettings('Git and pipelines');
+    expect(await explains(user, 'ship')).toMatch(/Turned off, it ends the ones that run/);
   });
 
   test('Review by a second model is offered only while Ship is on, and is off by default', async () => {

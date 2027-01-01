@@ -28,12 +28,12 @@ describe('what the menus offer', () => {
     const meta = vi.spyOn(api, 'meta');
     const toggle = () => page.getByRole('switch', { name: 'Show Kimi K3' });
     const all = group('GitHub Copilot').getAllByRole('switch').length;
-    expect(page.getByText(new RegExp(`^${all} of ${all} in the menus\\.`))).toBeTruthy();
+    expect(page.getByText(new RegExp(`^${all} of ${all} in the menus$`))).toBeTruthy();
     await user.click(toggle());
     await waitFor(() => expect(save).toHaveBeenCalledWith({ hidden_models: { copilot: ['kimi-k3'] } }));
     await waitFor(() => expect(meta).toHaveBeenCalled());
     expect(checked(toggle())).toBe('false');
-    expect(page.getByText(new RegExp(`^${all - 1} of ${all} in the menus\\.`))).toBeTruthy();
+    expect(page.getByText(new RegExp(`^${all - 1} of ${all} in the menus$`))).toBeTruthy();
     await user.click(toggle());
     await waitFor(() => expect(save).toHaveBeenLastCalledWith({ hidden_models: { copilot: [] } }));
     expect(checked(toggle())).toBe('true');

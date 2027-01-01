@@ -1,10 +1,11 @@
-import { Heading } from '@nodaic/ui';
+import { Heading, InfoTip } from '@nodaic/ui';
 import type { ReactNode } from 'react';
 import { cn } from '../../lib/cn';
 
 /** One section of a panel's body: an eyebrow label behind an optional glyph, a muted line beside it, an action at its end. */
 export function PanelSection({
   label,
+  info,
   icon,
   meta,
   action,
@@ -12,6 +13,8 @@ export function PanelSection({
   children,
 }: Readonly<{
   label: string;
+  /** What the section is for, behind an info icon after its label. */
+  info?: ReactNode;
   icon?: ReactNode;
   meta?: ReactNode;
   action?: ReactNode;
@@ -25,6 +28,7 @@ export function PanelSection({
         <Heading level={3} size="caption" className="shrink-0">
           {label}
         </Heading>
+        {info && <InfoTip label={label}>{info}</InfoTip>}
         {meta && <span className="min-w-0 truncate text-caption text-muted">{meta}</span>}
         <span className="flex-1" />
         {action}

@@ -27,6 +27,7 @@ import {
   test,
   threadState,
   toolResult,
+  explained,
 } from './harness';
 import { mockMcpServer, openSettings, readSettings } from './settings-helpers';
 import { ownService } from './shell-helpers';
@@ -573,7 +574,7 @@ test('an output style added in Settings is offered to a new Thread, reaches the 
     const setup = await openSetup(page);
     await expect(setup.locator('dl > *').filter({ hasText: 'Style of the answers' })).toContainText('Captain');
     await expect(styles).toHaveCount(0);
-    await expect(setup.getByText('The style stays as it was when the thread started.')).toBeVisible();
+    expect(await explained(page, 'Agent', setup)).toBe('The style stays as it was when the thread started.');
     await closePage(page);
   } finally {
     await uam.api('PATCH', '/api/settings', { output_styles: [] });

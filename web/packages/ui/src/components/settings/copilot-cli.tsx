@@ -174,11 +174,13 @@ export function CopilotCli({ provider, checks = 0 }: Readonly<{ provider: Provid
       id="copilot-cli"
       title={`Copilot CLI ${cli.installed ?? ''}`.trim()}
       help={
+        updating
+          ? 'Copilot threads keep running; new ones use the current version until it restarts.'
+          : 'A restart stops the threads that work.'
+      }
+      fact={
         <div role="status">
-          {status && <>{status}. </>}
-          {updating
-            ? 'Copilot threads keep running; new ones use the current version until it restarts.'
-            : 'A restart stops the threads that work.'}
+          {status && <>{status}.</>}
           {cli.minimum && !updating && (
             <Note tone="warn">
               Copilot CLI {cli.installed} is too old for this UAM. Update to {cli.minimum} or newer.

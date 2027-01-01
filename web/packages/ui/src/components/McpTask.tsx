@@ -16,7 +16,6 @@ import { Input } from './ui/input';
 import { Switch } from './ui/switch';
 import { serversText } from '../lib/mcp';
 import { plural } from '../lib/plural';
-import { Quiet } from './workColumn/facts';
 
 const STATE: Record<string, { label: string; tone: Tone }> = {
   connected: { label: 'Connected', tone: 'success' },
@@ -414,7 +413,14 @@ export function McpServers({ sessionId, snapshot }: Readonly<{ sessionId: string
   }
 
   return (
-    <Group size="pane" level={3} role="region" title="MCP servers" aside={serversText(servers)}>
+    <Group
+      size="pane"
+      level={3}
+      role="region"
+      title="MCP servers"
+      info="A switch holds until the conversation closes or its settings are applied again."
+      aside={serversText(servers)}
+    >
       {!status?.ready && !error && <Skeleton label="Reading this thread's MCP servers…" rows={3} />}
       {status?.truncated && (
         <Note tone="warn">Some server states could not fit in this view. Refresh to read current status.</Note>
@@ -456,7 +462,6 @@ export function McpServers({ sessionId, snapshot }: Readonly<{ sessionId: string
           {error}
         </Note>
       )}
-      <Quiet>A switch holds until the conversation closes or its settings are applied again.</Quiet>
       <div className="flex items-center gap-1 pointer-coarse:gap-4">
         <Button
           size="sm"

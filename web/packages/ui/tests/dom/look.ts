@@ -5,7 +5,7 @@
 export const isBehind = (el: Element) => !!el.closest('[inert], [aria-hidden="true"]');
 
 /** Whether the words are on the screen; the others are only for a screen reader. */
-export const isShown = (el: Element) => !el.closest('.sr-only');
+export const isShown = (el: Element) => !el.closest('.sr-only, [hidden]');
 
 const RED = /^(\[&_svg\]:)?(text-error|bg-error|bg-destructive)/;
 /** A destructive button in its confirm step. */

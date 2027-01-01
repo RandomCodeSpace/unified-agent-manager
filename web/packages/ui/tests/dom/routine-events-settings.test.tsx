@@ -1,15 +1,14 @@
-import { waitFor, within } from '@testing-library/react';
+import { waitFor } from '@testing-library/react';
 import { expect, onTestFinished, test, vi } from 'vitest';
 import { checked } from './render';
-import { lastPatch, openSettings, savedSettings, setting } from './settings-page';
+import { explains, lastPatch, openSettings, savedSettings } from './settings-page';
 
 test('Event triggers for routines is off by default, saves on, and shows a stored on', async () => {
   const name = 'Event triggers for routines';
   const { user, page, unmount } = await openSettings('Features');
   const toggle = page.getByRole('switch', { name });
   expect(checked(toggle)).toBe('false');
-  await user.click(within(setting('routine-events')).getByRole('button', { name: /^More/ }));
-  expect(page.getByText(/every 5 minutes with gh or glab/)).toBeTruthy();
+  expect(await explains(user, 'routine-events')).toMatch(/every 5 minutes with gh or glab/);
   const fetch = vi.spyOn(window, 'fetch');
   onTestFinished(() => fetch.mockRestore());
   await user.click(toggle);

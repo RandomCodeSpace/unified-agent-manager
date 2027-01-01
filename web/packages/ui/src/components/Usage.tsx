@@ -1,4 +1,4 @@
-import { ForecastMeter, Link, type Tone } from '@nodaic/ui';
+import { ForecastMeter, Link, type Tone, InfoTip } from '@nodaic/ui';
 import { useApi } from '../ApiContext';
 import { Check, Gauge, TriangleAlert } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
@@ -166,7 +166,17 @@ export function UsagePanel({
         ))}
         <section aria-label="Tokens">
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-title">Tokens {(!error || report) && when}</h2>
+            <div className="flex items-center gap-1">
+              <h2 className="text-title">Tokens {(!error || report) && when}</h2>
+              {shown && (
+                <InfoTip label="tokens and costs">
+                  Costs use the token prices of Settings, Models, or amounts that the tools reported. Your bill can
+                  differ. The cache rate counts reads only. The total has no records without prices, counts or a cost.
+                  UAM has counted since {since}, in the time of the server.
+                  {collection && ` Copilot outside of UAM: since ${dateTime(collection.copilot_since)}.`}
+                </InfoTip>
+              )}
+            </div>
             {(!error || report) && (
               <Segmented
                 aria-label="Usage period"
@@ -200,20 +210,7 @@ export function UsagePanel({
                 onAddPrices={onAddPrices}
               />
               <p className="mt-4 text-caption text-muted [overflow-wrap:anywhere]">
-                Costs use{' '}
-                <Link
-                  className="inline-flex min-h-6 items-center pointer-coarse:min-h-11"
-                  href="#settings/models"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    onAddPrices();
-                  }}
-                >
-                  token prices
-                </Link>{' '}
-                or amounts reported by tools. Your bill can differ. The cache rate counts reads only.{' '}
-                {unpriced > 0 &&
-                  `${unpriced} ${unpriced === 1 ? 'model has' : 'models have'} missing prices. The total includes known costs only. `}
+                {unpriced > 0 && `${unpriced} ${unpriced === 1 ? 'model has' : 'models have'} no complete price. `}
                 {shown.cost_usd === null && 'Cost unavailable. '}
                 {priceError
                   ? 'Cache saving unavailable. Prices could not be read. '
@@ -224,14 +221,7 @@ export function UsagePanel({
                       : saved.saving < 0
                         ? `The cache cost about ${costText(-saved.saving)} extra. `
                         : `The cache saved about ${costText(saved.saving)}. `}
-                {saved.partial && prices && 'The estimate excludes records without prices, counts or a cost. '}
-                UAM has counted since {since} in server time.{' '}
-                {collection && (
-                  <>
-                    External Copilot since {dateTime(collection.copilot_since)}.{' '}
-                    {COLLECTION_STATUS[collection.status]}{' '}
-                  </>
-                )}
+                {collection && COLLECTION_STATUS[collection.status] && `${COLLECTION_STATUS[collection.status]} `}
                 {collection?.updated_at && (
                   <>
                     <span role="status">
@@ -240,9 +230,19 @@ export function UsagePanel({
                         {timeAgo(collection.updated_at, now)}
                       </time>
                     </span>
-                    .
+                    .{' '}
                   </>
                 )}
+                <Link
+                  className="inline-flex min-h-6 items-center pointer-coarse:min-h-11"
+                  href="#settings/models"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    onAddPrices();
+                  }}
+                >
+                  Token prices
+                </Link>
               </p>
               {priceError && (
                 <Button size="sm" onClick={() => setRetry((n) => n + 1)}>
@@ -311,7 +311,7 @@ function Allowance({
               )}
           {reset !== null && !q.unlimited && (
             <span title={`${dateTime(new Date(reset))} · ${daysText(pace.daysUntilReset!)}`}>
-              The count starts again on {day(reset, 'UTC')}.
+              Resets on {day(reset, 'UTC')}.
             </span>
           )}
         </p>
@@ -333,7 +333,7 @@ function Allowance({
                 ? `Runs out around ${day(burn.runsOut)}`
                 : `At this pace about ${count(burn.projected)} on ${day(burn.reset, 'UTC')}`}
             </span>
-            <span>Even use until today: {count(burn.elapsed)}</span>
+            <span title="Where you would be today with the same use each day">Even pace: {count(burn.elapsed)}</span>
             <span>{number(q.entitlement)}</span>
           </figcaption>
         </figure>
