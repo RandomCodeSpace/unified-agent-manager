@@ -12,7 +12,7 @@ import {
   Undo2,
 } from 'lucide-react';
 import { useContext, useEffect, useState, type ReactNode } from 'react';
-import { ButtonLink, DiffCount, Menu, Tag, Text } from '@nodaic/ui';
+import { ButtonLink, Dialog, DiffCount, Lightbox, Menu, Tag, Text, useBackButton } from '@nodaic/ui';
 import { describeError, readOnly, type ChangeFile, type Changes, type FileDiff, type SessionSummary } from '../api';
 import { formatSize } from '../lib/attachments';
 import { useCopied } from '../lib/clipboard';
@@ -21,7 +21,6 @@ import { PlaceContext, markPlace, type FileTarget, type PanelPlace } from '../li
 import { plural } from '../lib/plural';
 import { downloadUrl, projectPlace } from '../lib/preview';
 import { useFilePreview } from '../lib/useFilePreview';
-import { Lightbox } from './Attachments';
 import { FileMedia, Note, Spinner } from './common';
 import { CodeView } from './CodeView';
 import { lensChanges, runHunk, type LensChange } from '../lib/lens';
@@ -104,6 +103,7 @@ export function FilePreview({
   onBack,
   onClose,
   onClosed,
+  finalFocus,
   changes,
   onComment,
   onReverted,
@@ -123,6 +123,7 @@ export function FilePreview({
   onClose: () => void;
   /** An image over the page is out of view. */
   onClosed?: () => void;
+  finalFocus?: () => HTMLElement | null;
   /** This Thread's changed files: a file among them shows its changes (Lens). */
   changes?: Changes | null;
   /** Comment on a line of a changed file, in Changes. */
@@ -218,34 +219,33 @@ export function FilePreview({
     "This file's contents can change. Temporary-file access expires after five minutes, or when this preview closes or goes behind something else, including in a new browser tab. Sibling assets are unavailable.";
   const reloadable = !temporary && !image && !!file;
   const linked = target.url && target.original !== false && !selection.gone ? target.url : undefined;
-  // An image over the page stays there while it is asked for, and says there that it cannot be had.
-  if (asked.image || (image && target.url)) {
-    return (
-      <Lightbox
-        open={open}
-        onOpenChange={(next) => !next && onClose()}
-        onClosed={onClosed}
-        title={target.name}
-        description={target.description}
-        src={error ? undefined : target.url}
-        alt={target.name}
-        size={target.size}
-        missing={
-          error ? (
-            <Note tone="error">{error}</Note>
-          ) : (
-            <output className="flex items-center gap-2 text-caption text-muted">
-              <Spinner />
-              Opening file…
-            </output>
-          )
-        }
-        footer={
-          <div className="flex max-w-prose flex-col gap-2">
-            {temporary && <p className="text-caption text-muted">{limitation}</p>}
-            {file?.fromProject && <p className="text-caption text-muted">{projectPlace(file.fromProject)}</p>}
-            {linked && (
-              <div className="flex flex-wrap justify-end gap-2">
+  const src = target.url;
+  const picture = asked.image || (image && !!src);
+  const notice = temporary || !!file?.fromProject || !!error || !src;
+  // Back closes a picture with an access notice also on a computer with a mouse.
+  useBackButton(!!picture && open && notice, onClose);
+  if (picture) {
+    const viewer = {
+      open,
+      onOpenChange: (next: boolean) => {
+        if (!next) onClose();
+      },
+      onClosed,
+      finalFocus,
+    };
+    // Keep the full access notice in view. The viewer has room only for a short size beside the name.
+    if (notice) {
+      return (
+        <Dialog
+          {...viewer}
+          closeOnBack={false}
+          title={target.name}
+          description={target.description}
+          size="content"
+          actions={
+            linked &&
+            !error && (
+              <>
                 <ButtonLink href={linked} target="_blank" rel="noopener noreferrer" variant="secondary" size="small">
                   <ExternalLink />
                   Open original
@@ -254,10 +254,39 @@ export function FilePreview({
                   <Download />
                   Download
                 </ButtonLink>
-              </div>
-            )}
-          </div>
-        }
+              </>
+            )
+          }
+        >
+          {temporary && <Note>{limitation}</Note>}
+          {file?.fromProject && <Note>{projectPlace(file.fromProject)}</Note>}
+          {error ? (
+            <Note tone="error">{error}</Note>
+          ) : target.url ? (
+            <img src={target.url} alt={target.name} />
+          ) : (
+            <output>
+              <Spinner /> Opening file…
+            </output>
+          )}
+        </Dialog>
+      );
+    }
+    return (
+      <Lightbox
+        {...viewer}
+        hidden
+        label={target.name}
+        images={[
+          {
+            src,
+            alt: target.name,
+            fileName: target.name,
+            facts: file?.size ? formatSize(file.size) : undefined,
+            original: linked,
+            download: linked && downloadUrl(linked),
+          },
+        ]}
       />
     );
   }

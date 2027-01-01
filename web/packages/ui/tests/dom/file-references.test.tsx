@@ -382,7 +382,7 @@ test("the panel and the tooltip name the place of a file of the project's folder
   fireEvent.click(folder);
   expect(await screen.findByText(removed)).toBeTruthy();
   fireEvent.click(screen.getByRole('link', { name: "Open shots/old.png, from the project's folder" }));
-  expect(within(await screen.findByRole('dialog')).getByText(removed)).toBeTruthy();
+  await waitFor(() => expect(within(screen.getByRole('dialog')).getByText(removed)).toBeTruthy());
 });
 
 test('an absolute path into another project links to that file, named with its project; any other stays code', async () => {
@@ -556,8 +556,12 @@ for (const [gone, role, name] of [
     });
     render(<Conversation entries={[{ ...items[1], text: `See \`${gone}\`.` }]} />);
     fireEvent.click(await screen.findByRole('link', { name: `Open ${gone}` }));
-    const panel = await screen.findByRole(role, { name });
-    expect(await within(panel).findByText('This file is no longer available.')).toBeTruthy();
+    // The answer can replace the picture with the reason it is gone.
+    const panel = await waitFor(() => {
+      const shown = screen.getByRole(role, { name });
+      expect(within(shown).getByText('This file is no longer available.')).toBeTruthy();
+      return shown;
+    });
     const panels = [...screen.queryAllByRole('complementary'), ...screen.queryAllByRole('dialog')];
     expect(panels.filter((el) => !isBehind(el))).toEqual([panel]);
     // Nothing is offered for a file that is not there.
@@ -1445,6 +1449,8 @@ test('a folder reference opens its listing in Files: files open, folders list in
       }[dir];
       return Response.json({ files, reason: '' });
     }
+    if (url.pathname.endsWith('/files/view/src/logo.png') && init?.method === 'HEAD')
+      return new Response(null, { headers: { 'Content-Type': 'image/png' } });
     if (url.pathname.endsWith('/files/view/src/app.go'))
       return new Response(init?.method === 'HEAD' ? null : 'package app\n', {
         headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Content-Length': '12' },

@@ -363,18 +363,17 @@ test('an image of Changes is asked for as well, as its answer alone says where i
   const { user } = await openTask('t1');
   await openFromMenu(user, /^Changes/);
   await openWhole(user, path);
-  const viewer = within(await screen.findByRole('dialog', { name: 'shot.png' }));
-  expect(await viewer.findByText(/^From the project's folder\./)).toBeTruthy();
+  const viewer = () => within(screen.getByRole('dialog', { name: 'shot.png' }));
+  await waitFor(() => expect(viewer().getByText(/^From the project's folder\./)).toBeTruthy());
   expect(read).toHaveBeenCalledTimes(1);
-  await user.click(viewer.getByRole('button', { name: 'Close' }));
+  await user.click(viewer().getByRole('button', { name: 'Close' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 
   read.mockRejectedValue(new ApiError(404, 'It is gone.'));
   await openWhole(user, path);
-  const again = within(await screen.findByRole('dialog', { name: 'shot.png' }));
-  expect(await again.findByText('It is gone.')).toBeTruthy();
-  expect(again.queryByRole('img')).toBeNull();
-  await user.click(again.getByRole('button', { name: 'Close' }));
+  await waitFor(() => expect(viewer().getByText('It is gone.')).toBeTruthy());
+  expect(viewer().queryByRole('img')).toBeNull();
+  await user.click(viewer().getByRole('button', { name: 'Close' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   expect(front()).toBe('Changes');
 });

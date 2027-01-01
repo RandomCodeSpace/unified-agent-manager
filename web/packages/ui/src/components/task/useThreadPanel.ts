@@ -116,13 +116,11 @@ export function useThreadPanel({
     },
     [active, remember],
   );
-  const closeImage = useCallback(() => {
-    setImage((i) => i && { ...i, open: false });
-    const from = image?.opener;
-    if (!image) return;
-    if (from?.isConnected) from.focus({ preventScroll: true });
-    else scrollerRef.current?.focus({ preventScroll: true });
-  }, [image, scrollerRef]);
+  const closeImage = useCallback(() => setImage((i) => i && { ...i, open: false }), []);
+  const imageFocus = useCallback(
+    () => (image?.opener?.isConnected ? image.opener : scrollerRef.current),
+    [image, scrollerRef],
+  );
   const dropImage = useCallback(() => setImage(null), []);
 
   /** Brings a tab to the front, from its button or from a menu. */
@@ -272,6 +270,7 @@ export function useThreadPanel({
     commandRuns,
     image,
     closeImage,
+    imageFocus,
     dropImage,
     changes,
     changesError,

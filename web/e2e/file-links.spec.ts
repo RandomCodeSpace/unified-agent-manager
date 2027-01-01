@@ -19,6 +19,39 @@ import { PNG } from './composer-helpers';
 import { yolo } from './transcript-helpers';
 import { git, startWorktreeThread, worktrees } from './workspace-helpers';
 
+for (const width of [1440, 390]) {
+  test(`a picture fits, zooms, and gives Back and focus to the thread at ${width}px`, async ({
+    page,
+    project,
+    model,
+    workdir,
+  }) => {
+    fs.writeFileSync(path.join(workdir, 'shot.png'), PNG);
+    model.reply('show the shot', '![the shot](shot.png)');
+    await startThread(page, project, 'show the shot');
+    await expect(threadState(page, 'Finished')).toBeVisible();
+    await page.setViewportSize({ width, height: 844 });
+    const open = conversation(page).getByRole('button', { name: 'Open the shot' });
+    const here = page.url();
+    await open.click();
+    const viewer = page.getByRole('dialog', { name: 'the shot' });
+    const picture = viewer.locator('img');
+    const size = async () => (await picture.boundingBox())?.width;
+    await expect.poll(size).toBe(4);
+    await viewer.getByRole('button', { name: 'Zoom in' }).click();
+    await expect.poll(size).toBeGreaterThan(4);
+    await viewer.getByTitle('Actual size').click();
+    await expect.poll(size).toBe(2);
+    await viewer.getByRole('button', { name: 'Fit' }).click();
+    await expect.poll(size).toBe(4);
+    await expect(viewer.getByRole('link', { name: 'Download' })).toHaveAttribute('download', 'the shot');
+    await page.goBack();
+    await expect(viewer).toHaveCount(0);
+    await expect(page).toHaveURL(here);
+    await expect(open).toBeFocused();
+  });
+}
+
 test('an exact path links while the search of a name still runs; the name links in its place, also after a scroll', async ({
   page,
   project,
@@ -187,8 +220,15 @@ test("the links of a removed worktree open the same files in the project's folde
   // An image of the reply comes from there, too, and says so when it is opened.
   const shot = conv.getByRole('img', { name: 'the shot' });
   await expect.poll(() => shot.evaluate((el) => (el as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
-  await conv.getByRole('button', { name: 'Open the shot' }).click();
-  await expect(page.getByRole('dialog', { name: 'the shot' }).getByText(from)).toBeVisible();
+  const open = conv.getByRole('button', { name: 'Open the shot' });
+  const here = page.url();
+  await open.click();
+  const viewer = page.getByRole('dialog', { name: 'the shot' });
+  await expect(viewer.getByText(from)).toBeVisible();
+  await page.goBack();
+  await expect(viewer).toHaveCount(0);
+  await expect(page).toHaveURL(here);
+  await expect(open).toBeFocused();
 });
 
 test('a name that several files have offers them in a menu, and nothing opens before the choice', async ({
