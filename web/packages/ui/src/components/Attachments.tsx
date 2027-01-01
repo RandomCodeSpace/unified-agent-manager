@@ -276,7 +276,6 @@ export function Lightbox({
   return (
     <Dialog
       size={size ? 'full' : 'content'}
-      shade="strong"
       open={open}
       onOpenChange={onOpenChange}
       onClosed={onClosed}

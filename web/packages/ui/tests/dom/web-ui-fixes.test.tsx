@@ -255,5 +255,6 @@ describe('lightbox', () => {
     expect(image.classList).not.toContain('size-full');
     // The window takes its size from the picture, and holds it within the screen (Nodaic).
     expect(screen.getByRole('dialog').closest('[data-size]')?.getAttribute('data-size')).toBe('content');
+    expect(screen.getByRole('dialog').closest('[data-shade="strong"]')).toBeNull();
   });
 });
