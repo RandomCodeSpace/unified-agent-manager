@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch } from 'react';
 import { describeError, type ApiClient, type CustomModel, type Meta } from '../api';
 import type { Auth } from '../state';
+import { draftsWait } from './drafts';
 import { filesWait } from './filesAway';
 import { editing, FRAME_DIALOG, popupOpen } from './overlays';
 import { usePage } from './page';
@@ -8,7 +9,7 @@ import { checkDue, decideUpdate, reloadOrOffer, type UpdateBlockers, type Update
 import { increment } from './useEventStream';
 
 const blockers = (): UpdateBlockers => ({
-  draft: !!document.querySelector('[data-draft=""]') || editing() || filesWait(),
+  draft: !!document.querySelector('[data-draft=""]') || editing() || filesWait() || draftsWait(),
   popup: popupOpen() || !!document.querySelector(FRAME_DIALOG),
 });
 

@@ -1,6 +1,6 @@
 // The first Send of a new thread: the message goes only to a thread that is as it was asked for, and its text is always
 // somewhere that the page can name.
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { api, ApiError, type SessionSummary, type ThreadPlace } from '../../src/api';
 import type { FirstMessage } from '../../src/components/Composer';
@@ -332,6 +332,46 @@ describe('a first message that was not sent, with a full storage', () => {
     expect(second![4]!.attachments).not.toEqual(first![4]!.attachments);
     expect(second![2]).not.toBe(first![2]);
     expect(upload).toHaveBeenCalledTimes(2);
+  });
+
+  test('comes back with what was written since, also where both together do not fit', async () => {
+    const { user } = await start();
+    const write = localStorage.setItem.bind(localStorage);
+    const limit = vi.spyOn(localStorage, 'setItem').mockImplementation((key, value) => {
+      if (key === DRAFT && value.length > 100) throw new DOMException('Storage full', 'QuotaExceededError');
+      write(key, value);
+    });
+    onTestFinished(() => limit.mockRestore());
+    const long = `Add a sitemap. ${'And its tests. '.repeat(8)}End.`;
+    let refuse: (e: Error) => void = () => {};
+    vi.spyOn(api, 'createSession').mockImplementationOnce(() => new Promise((_, reject) => (refuse = reject)));
+    const toNew = async () => {
+      act(() => void (window.location.hash = '#new=p3'));
+      await findNewThread('notes-site');
+      await waitFor(() => expect(composer()?.disabled).toBe(false));
+    };
+    const toThread = async () => {
+      act(() => void (window.location.hash = '#task=t4'));
+      await waitFor(() => expect(document.querySelector('main h1')?.textContent).toBe('Bump GitHub Actions pins'));
+    };
+    await fill(user, composer(), long);
+    await press(user);
+    await toThread();
+    await toNew();
+    expect(composer().value).toBe('');
+    await fill(user, composer(), 'Also a feed');
+    await toThread();
+    expect(localStorage.getItem(DRAFT)).toContain('Also a feed');
+    await act(async () => refuse(new ApiError(409, 'the project directory no longer exists')));
+    for (let i = 0; i < 2; i++) {
+      await toNew();
+      expect(composer().value).toBe(`${long}\n\nAlso a feed`);
+      await toThread();
+    }
+    limit.mockRestore();
+    await toNew();
+    await toThread();
+    expect(JSON.parse(localStorage.getItem(DRAFT)!).text).toBe(`${long}\n\nAlso a feed`);
   });
 
   test('stays on the page of the new thread, which says so, and goes to the same thread at the next Send', async () => {
