@@ -34,7 +34,7 @@ export const ProjectMenu = memo(function ProjectMenu({
   narrow?: ReturnType<typeof useMarkRead> & { onAllRoutines: () => void };
 }>) {
   const [open, setOpen] = useState(false);
-  const windows = useWindows(open, () => setOpen(false));
+  const windows = useWindows(open, open, () => setOpen(false));
   const name = chosen?.name ?? 'All projects';
   const mark = chosen ? <ProjectBadge badge={chosen.badge} /> : <Layers />;
   const then = (run: () => void) => {

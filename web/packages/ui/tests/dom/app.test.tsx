@@ -492,10 +492,9 @@ describe('collapsed sidebar rail', () => {
     const threads = nav().getByRole('button', { name: 'All threads' });
     expect(threads.textContent).toBe('');
     await user.hover(threads);
-    // The code of the popover came with the pointer; a browser tells the button again that the pointer is on it.
-    await waitFor(() => expect(threads.isConnected).toBe(false));
-    await user.hover(nav().getByRole('button', { name: 'All threads' }));
     const filter = await screen.findByRole('searchbox', { name: 'Filter threads' });
+    // The code of the list came with the pointer, and the button is still the same one.
+    expect(nav().getByRole('button', { name: 'All threads' })).toBe(threads);
     await user.type(filter, 'Doctor');
     const popup = within(screen.getByRole('dialog', { name: 'All threads' }));
     await user.click(await popup.findByRole('button', { name: /Doctor: add terminal line/ }));

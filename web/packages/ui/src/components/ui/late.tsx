@@ -1,7 +1,10 @@
 import type { Popover } from '@nodaic/ui';
-import { cloneElement, useId, useState, type ComponentProps, type ReactElement } from 'react';
+import { cloneElement, useContext, useId, useState, type ComponentProps, type ReactElement } from 'react';
 import { taskName } from '../../api';
+import { usePage } from '../../lib/page';
+import { PaneContext } from '../../lib/shownPane';
 import { readAhead, useLateCode } from '../../lib/useLateCode';
+import { useDropWaiting } from '../../lib/useThreadViews';
 import { useCodeLost } from '../common/primitives';
 
 const loadWindows = () => import('./windows');
@@ -9,13 +12,20 @@ const loadWindows = () => import('./windows');
 /** The idle page has the windows already, so they open at once, and without a connection too. */
 export const readWindows = () => readAhead(loadWindows);
 
-/** The code of the windows, from the time that one is `asked` for. If it does not come, `drop` takes the wish back. */
-export function useWindows(asked: boolean, drop: () => void) {
+/**
+ * The code of the windows, from the time that one is `asked` for. `waits`: a press wants one on the screen. `drop` takes the
+ * wish back: when the code does not come, and at Esc or a move to another view before it is here.
+ */
+export function useWindows(asked: boolean, waits: boolean, drop: () => void) {
   const lost = useCodeLost();
-  return useLateCode(asked && loadWindows, () => {
+  const windows = useLateCode(asked && loadWindows, () => {
     drop();
     lost();
   });
+  const { openPage } = useContext(PaneContext);
+  const selectedId = usePage((s) => s.selectedId);
+  useDropWaiting({ waits, here: !!windows, place: `${selectedId} ${openPage}`, drop });
+  return windows;
 }
 
 type ThreadTip = (typeof import('./windows'))['threadTip'];
@@ -37,7 +47,7 @@ export function ButtonPopover({ button, open, onOpenChange, ...popover }: Button
   // It stays after the first opening, so that it can close with its movement.
   const [asked, setAsked] = useState(false);
   if (open && !asked) setAsked(true);
-  const windows = useWindows(asked, () => {
+  const windows = useWindows(asked, open, () => {
     setAsked(false);
     onOpenChange(false);
   });

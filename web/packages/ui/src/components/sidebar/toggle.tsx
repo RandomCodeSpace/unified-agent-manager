@@ -72,7 +72,7 @@ export const SidebarToggle = memo(function SidebarToggle({
   // What the menu holds and does (logoMenu.tsx). A restart can also start in Settings.
   const [asked, setAsked] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
-  const windows = useWindows(asked || service?.restart === 'restarting', () => {
+  const windows = useWindows(asked || service?.restart === 'restarting', menuOpen, () => {
     setAsked(false);
     setMenuOpen(false);
   });
