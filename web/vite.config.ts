@@ -8,7 +8,7 @@ import { nodaicStyles, readAhead } from '@nodaic/ui/vite';
 export default defineConfig({
   base: '/',
   publicDir: 'packages/ui/public',
-  plugins: [nodaicStyles(), react(), tailwindcss(), classicScripts(), mockAttachmentRoute()],
+  plugins: [nodaicStyles(), react(), tailwindcss(), classicScripts(), numericValueURL(), mockAttachmentRoute()],
   build: {
     outDir: '../internal/web/dist',
     emptyOutDir: true,
@@ -47,6 +47,33 @@ export default defineConfig({
     },
   },
 });
+
+// Some browsers block /stat.js as analytics. This is Nodaic's numeric
+// display. Give only its public URL a different name so the normal
+// transforms still see the real file and load the component's styles.
+function numericValueURL(): Plugin {
+  const component = '/@nodaic/ui/dist/components/';
+  const original = component + 'stat.js';
+  const display = component + 'numeric-value.js';
+  return {
+    name: 'uam-numeric-value-url',
+    apply: 'serve',
+    transform: {
+      order: 'post',
+      handler(code, id) {
+        if (id.split('?', 1)[0].endsWith('/@nodaic/ui/dist/index.js')) return code.replaceAll(original, display);
+      },
+    },
+    configureServer(server) {
+      server.middlewares.use((req, _res, next) => {
+        if (req.url?.startsWith('/node_modules/') && req.url.split('?', 1)[0].endsWith(display)) {
+          req.url = req.url.replace(display, original);
+        }
+        next();
+      });
+    },
+  };
+}
 
 // Theme must run before first paint. The service worker needs a stable URL at the site root.
 // Compile both as standalone scripts, without the module runtime or a dependency on the app.
@@ -105,6 +132,8 @@ function mockAttachmentRoute(): Plugin {
     name: 'uam-mock-attachments',
     apply: 'serve',
     configureServer(server) {
+      // With make dev the service must handle attachments, including its access checks.
+      if (server.config.server.proxy?.['/api']) return;
       server.middlewares.use((rawReq, rawRes, next) => {
         const req = rawReq as unknown as { url?: string; method?: string };
         const res = rawRes as unknown as {
