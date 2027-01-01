@@ -1,4 +1,5 @@
-// The rail while the code of its list of threads is on its way: the press waits for it, and the button stays.
+// What a press opens while its code is on its way, on the rail and on Home: the press waits for it as long as its page is
+// there, and the button stays.
 import { act, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { renderApp } from './render';
@@ -62,4 +63,44 @@ test('a move to another view ends a press that waits', async () => {
   await user.click(rail.getByRole('button', { name: /^Home/ }));
   await arrive();
   expect(list()).toBeNull();
+});
+
+/** Home with the projects of its head asked for, before their code is here. */
+async function projectsAsked() {
+  localStorage.setItem('uam.sidebar', 'true');
+  localStorage.setItem('uam.projectFilter', '"p3"');
+  const { renderApp: open } = (await import('./render')) as { renderApp: typeof renderApp };
+  const { user } = open();
+  const projects = await screen.findByRole('button', { name: /^Projects: / });
+  const start = screen.getAllByRole('button', { name: 'New thread' }).find((button) => button.textContent)!;
+  await waitFor(() => expect(start.matches(':disabled, [aria-disabled="true"]')).toBe(false));
+  await user.click(projects);
+  return { user, projects, start };
+}
+const projectList = () => document.querySelector('[role="dialog"][aria-label="Projects"]');
+
+test('the projects of Home do not open over the page of a new thread', async () => {
+  const { user, start } = await projectsAsked();
+  await user.click(start);
+  await waitFor(() => expect(window.location.hash).toBe('#new=p3'));
+  await arrive();
+  // Its page comes with the same code.
+  await screen.findByRole('textbox', { name: 'Message' });
+  expect(projectList()).toBeNull();
+});
+
+test('the projects of Home open when their code comes', async () => {
+  const { projects } = await projectsAsked();
+  expect(projects.getAttribute('aria-expanded')).toBe('true');
+  await arrive();
+  await waitFor(() => expect(projectList()).not.toBeNull());
+});
+
+test('a search over the page ends a press that waits below it', async () => {
+  const { user, rail, button } = await waiting();
+  await user.click(button);
+  await user.click(rail.getByRole('button', { name: 'Search threads' }));
+  await screen.findByRole('searchbox', { name: 'Search threads' });
+  await arrive();
+  expect(document.querySelector('[role="dialog"][aria-labelledby]')).toBeNull();
 });

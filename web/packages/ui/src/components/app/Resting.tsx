@@ -1,9 +1,9 @@
 // A part of the page that stays ready while another one has its place: the list of threads beside a thread while Home
 // shows, and Home behind a thread.
-import { Covered } from '@nodaic/ui';
 import { memo, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { BEHIND, behind, leaveFocus } from '../../lib/behind';
 import { cn } from '../../lib/cn';
+import { Cover } from '../../lib/covered';
 import { Page, useStore } from '../../lib/page';
 import { useVisit, Visit } from '../../lib/visit';
 import { pageAtRest } from '../../state/pageStore';
@@ -44,7 +44,7 @@ export const Resting = memo(
             {/* One that failed is tried again at the next visit. */}
             <Contained what={what} of={now.visit}>
               {/* What is open over it closes as it goes to rest. */}
-              <Covered value={rests}>{children}</Covered>
+              <Cover value={rests}>{children}</Cover>
             </Contained>
           </Visit>
         </Page>

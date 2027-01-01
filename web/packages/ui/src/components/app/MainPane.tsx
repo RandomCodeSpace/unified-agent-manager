@@ -1,9 +1,9 @@
-import { Covered, Heading } from '@nodaic/ui';
+import { Heading } from '@nodaic/ui';
 // The main pane in each of its forms (lib/shownPane.ts chooses): another account signed in, a new thread, a thread, one
 // that could not load, and the skeleton. Home, which also says that a thread is gone, has a place of its own
 // (components/Home.tsx).
 import { memo, Suspense, useContext, type ReactNode, type RefObject } from 'react';
-import { CoveredContext } from '../../lib/covered';
+import { Cover } from '../../lib/covered';
 import { usePage } from '../../lib/page';
 import { PaneContext, usePane } from '../../lib/shownPane';
 import type { useNewTask } from '../../lib/useNewTask';
@@ -44,9 +44,7 @@ function Place({ children }: Readonly<{ children: ReactNode }>) {
   const under = usePane((pane) => pane.under);
   return (
     <WorkspacePane className="flex min-h-0 flex-1 flex-col" stale={stale} own={own} covered={covered} below={!under}>
-      <CoveredContext.Provider value={covered}>
-        <Covered value={covered}>{children}</Covered>
-      </CoveredContext.Provider>
+      <Cover value={covered}>{children}</Cover>
     </WorkspacePane>
   );
 }

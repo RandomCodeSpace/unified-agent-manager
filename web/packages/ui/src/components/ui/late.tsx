@@ -1,6 +1,7 @@
 import type { Popover } from '@nodaic/ui';
 import { cloneElement, useContext, useId, useState, type ComponentProps, type ReactElement } from 'react';
 import { taskName } from '../../api';
+import { CoveredContext } from '../../lib/covered';
 import { usePage } from '../../lib/page';
 import { PaneContext } from '../../lib/shownPane';
 import { readAhead, useLateCode } from '../../lib/useLateCode';
@@ -14,7 +15,7 @@ export const readWindows = () => readAhead(loadWindows);
 
 /**
  * The code of the windows, from the time that one is `asked` for. `waits`: a press wants one on the screen. `drop` takes the
- * wish back: when the code does not come, and at Esc or a move to another view before it is here.
+ * wish back: when the code does not come, and before it is here at Esc, at a move to another view, and when one covers it.
  */
 export function useWindows(asked: boolean, waits: boolean, drop: () => void) {
   const lost = useCodeLost();
@@ -22,9 +23,11 @@ export function useWindows(asked: boolean, waits: boolean, drop: () => void) {
     drop();
     lost();
   });
-  const { openPage } = useContext(PaneContext);
+  const { openPage, newTask } = useContext(PaneContext);
+  const covered = useContext(CoveredContext);
   const selectedId = usePage((s) => s.selectedId);
-  useDropWaiting({ waits, here: !!windows, place: `${selectedId} ${openPage}`, drop });
+  const place = `${selectedId ?? newTask?.projectId} ${openPage} ${covered}`;
+  useDropWaiting({ waits, here: !!windows, place, drop });
   return windows;
 }
 
