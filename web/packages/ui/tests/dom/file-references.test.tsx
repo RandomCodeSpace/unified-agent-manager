@@ -1068,10 +1068,11 @@ test('a finished step names its file with the same chip: a click on it opens the
   openDetails();
   const made = stepCalled('Created step.go')!;
   const row = openerOf(made);
-  // The file stands beside the step's button, as a button of its own.
-  const chip = within(made).getByRole('button', { name: 'step.go' });
+  // The file stands beside the step's button, as a link of its own.
+  const chip = within(made).getByRole('link', { name: 'step.go' });
+  expect(chip.getAttribute('href')).toContain('src/step.go');
   // A call that failed names no file that is known to be there.
-  expect(document.querySelectorAll('.nd-talk-step button[data-do="subject"]')).toHaveLength(1);
+  expect(document.querySelectorAll('.nd-talk-step a[data-do="subject"]')).toHaveLength(1);
   fireEvent.click(chip);
   expect(await screen.findByRole('complementary', { name: 'Preview step.go' })).toBeTruthy();
   expect(row.getAttribute('aria-expanded')).toBe('false');

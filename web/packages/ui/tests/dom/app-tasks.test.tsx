@@ -132,7 +132,7 @@ describe('new task', () => {
     await user.click(screen.getByRole('button', { name: 'Send' }));
     await waitFor(() => expect(window.location.hash).toMatch(/^#task=t\d+$/));
     const log = within(await screen.findByRole('region', { name: 'Conversation' }));
-    expect(await log.findByRole('button', { name: /^build\.log/ })).toBeTruthy();
+    expect((await log.findByRole('link', { name: /^build\.log/ })).getAttribute('href')).toBeTruthy();
     const sent = mock.received.filter((r) => r.route === 'prompt');
     expect(sent).toHaveLength(1);
     expect(sent[0].body.text).toBe('');

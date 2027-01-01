@@ -36,7 +36,11 @@ const draw = (tool: ToolCall | undefined, interaction?: Interaction, live = fals
 };
 const line = () => document.querySelector<HTMLElement>('[data-id^="asked:"]')!;
 /** What the line says: the question and the answer. */
-const said = () => [openerOf(line()).textContent, line().querySelector('.nd-talk-result')!.textContent];
+const said = () => {
+  const result = line().querySelector('.nd-talk-result')!.textContent;
+  expect(result).toMatch(/^Answer: /);
+  return [openerOf(line()).textContent, result.slice('Answer: '.length)];
+};
 /** What the open line shows below it. */
 const open = async () => {
   await userEvent.click(openerOf(line()));
@@ -76,15 +80,15 @@ describe('a settled question', () => {
     expect(said()).toEqual([question, long]);
   });
 
-  test('inline code in the answer and in the open question shows as code, as the waiting question shows it', async () => {
+  test('the answer is plain text and the open question keeps the inline code of its choices', async () => {
     draw(
       ask('Should I delete `reports/low_stock.txt`?', ['Delete only `w1-probe.txt` (Recommended)', 'Keep both'], {
         output: 'User selected: Delete only `w1-probe.txt` (Recommended)',
       }),
     );
     const codes = (root: Element) => [...root.querySelectorAll('code')].map((c) => c.textContent);
-    expect(said()).toEqual(['Should I delete reports/low_stock.txt?', 'Delete only w1-probe.txt (Recommended)']);
-    expect(codes(line())).toEqual(['w1-probe.txt']);
+    expect(said()).toEqual(['Should I delete reports/low_stock.txt?', 'Delete only `w1-probe.txt` (Recommended)']);
+    expect(codes(line())).toEqual(['reports/low_stock.txt']);
     const body = await open();
     expect(codes(contentOf(line())!)).toEqual(expect.arrayContaining(['reports/low_stock.txt', 'w1-probe.txt']));
     expect(body.getByText('Keep both')).toBeTruthy();

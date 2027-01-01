@@ -1,10 +1,11 @@
 // A failed Thread reads as one plain sentence on its last turn's end line, with the raw detail in that turn's
 // details; it uses "Error" consistently and offers the real fix before Resend for known causes.
-import { screen, waitFor, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import * as data from '../../src/mock/data';
 import { contentOf, endWords, firstLine, openerOf } from './details';
 import { toneOf, onScreen } from './look';
+import { OneTurn } from './talk';
 import { log, openTask, renderApp, checked, wordsOf } from './render';
 import { openPage, openSettings, setting } from './settings-page';
 
@@ -27,6 +28,28 @@ const endOf = (cause: Element) => {
 /** The line in the conversation that says why the turn ended, in its tone. */
 const causeLine = (words: string | RegExp) => log().getByText(words).closest<HTMLElement>('.nd-talk-news')!;
 const endLine = () => openerOf(endOf(causeLine(/^Failed: /)));
+const failure = async () => (await log().findByText(/^Failed: /)).textContent.replace(/^Failed: /, '');
+
+test('a new failure is announced once and the recorded cause stays in the conversation', async () => {
+  const sentence = 'The provider stopped with an error. Send your message again.';
+  const ending = { word: 'Failed' as const, sentence };
+  const view = render(<OneTurn live liveCard items={[]} />);
+  await screen.findByText('Do it.');
+  const failed = {
+    id: 't',
+    user_item_id: 'u',
+    started_at: '2026-10-08T09:59:00Z',
+    ended_at: '2026-10-08T10:09:00Z',
+    state: 'failed' as const,
+  };
+  view.rerender(<OneTurn liveCard items={[]} turnTimings={[failed]} ending={ending} />);
+  expect(await failure()).toBe(sentence);
+  // The last words of the reply and the failure can share the same announcement.
+  await waitFor(() => {
+    const said = screen.getAllByRole('status').map((el) => el.textContent).join(' ');
+    expect(said.split('Failed: ' + sentence)).toHaveLength(2);
+  });
+});
 
 test('a rate limit reads as one plain sentence, folds raw detail into Details, and keeps Resend only', async () => {
   withFailed((t) => {
@@ -35,10 +58,10 @@ test('a rate limit reads as one plain sentence, folds raw detail into Details, a
     t.items = t.items.filter((i) => i.kind !== 'notice');
   });
   const { user } = await openTask('t4');
-  const alert = await screen.findByRole('alert');
-  expect(alert.textContent).toBe('Rate limit reached; wait a moment, then send your message again.');
+  const sentence = await failure();
+  expect(sentence).toBe('Rate limit reached; wait a moment, then send your message again.');
   // Said once: in the line above the last turn's end line, none under it.
-  expect(causeLine(`Failed: ${alert.textContent}`).dataset.tone).toBe('danger');
+  expect(causeLine(`Failed: ${sentence}`).dataset.tone).toBe('danger');
   expect(log().getAllByText(/wait a moment/)).toHaveLength(1);
   expect(screen.queryByText(/^Turn failed/)).toBeNull();
   expect(log().queryByText('429 user_weekly_rate_limited')).toBeNull();
@@ -56,8 +79,8 @@ test('a rate limit reads as one plain sentence, folds raw detail into Details, a
 
 test('mock t4 (401 Bad credentials) shows one sentence, folds the raw notice into Details, and offers Sign in again before Resend', async () => {
   const { user } = await openTask('t4');
-  const alert = await screen.findByRole('alert');
-  expect(alert.textContent).toBe('Sign in to your account in Settings, then send your message again.');
+  const sentence = await failure();
+  expect(sentence).toBe('Sign in to your account in Settings, then send your message again.');
   // The failed command's text is not on the line: one red line for the one failure.
   expect(log().queryByText(/HTTP 401 Bad credentials/)).toBeNull();
   // The raw provider notice is in the turn's details rather than shown inline or deleted.
@@ -78,9 +101,7 @@ test('a backend-classified authentication failure offers Sign in again and opens
     t.items = t.items.filter((i) => i.kind === 'user');
   });
   const { user } = await openTask('t4');
-  expect((await screen.findByRole('alert')).textContent).toBe(
-    'Sign in to your account in Settings, then send your message again.',
-  );
+  expect(await failure()).toBe('Sign in to your account in Settings, then send your message again.');
   const signIn = screen.getByRole('button', { name: 'Sign in again' });
   const resend = screen.getByRole('button', { name: 'Resend last prompt' });
   expect(signIn.compareDocumentPosition(resend) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -97,7 +118,7 @@ test('on a custom provider model a refused key is worded for that provider, and 
     t.items = t.items.filter((i) => i.kind === 'user');
   });
   const { user } = await openTask('t4');
-  expect((await screen.findByRole('alert')).textContent).toBe(
+  expect(await failure()).toBe(
     'The custom provider refused its API key; check the key in Settings, Models, then send your message again.',
   );
   const state = await screen.findByRole('group', { name: 'State: Error' });
@@ -142,7 +163,7 @@ test.each([
     t.items = t.items.filter((i) => i.kind === 'user');
   });
   await openTask('t4');
-  expect((await screen.findByRole('alert')).textContent).toBe(sentence);
+  expect(await failure()).toBe(sentence);
   const state = await screen.findByRole('group', { name: 'State: Error' });
   expect(within(state).getByText('Error').closest('[title]')?.getAttribute('title')).toBe(cause);
   expect(!!screen.queryByRole('button', { name: 'Check provider' })).toBe(fix);
@@ -172,7 +193,7 @@ test('a failure with no known cause uses the Error vocabulary, folds detail into
     t.items = t.items.filter((i) => i.kind === 'user');
   });
   const { user } = await openTask('t4');
-  expect((await screen.findByRole('alert')).textContent).toBe('Stopped with an error.');
+  expect(await failure()).toBe('Stopped with an error.');
   expect(screen.queryByText(/^Turn failed/)).toBeNull();
   expect(log().queryByText(/Provider process exited \(code 1\)/)).toBeNull();
   // A short reason stands in the line itself.
@@ -197,8 +218,11 @@ test('while UAM retries by itself nothing reads as an error: the row, the header
     t.queue_paused = true;
   });
   const { user } = await openTask('t4');
-  await log().findByText(/^Rate limit reached\. Retrying at \d{1,2}:\d\d.* \(1 of 3\)\.$/);
+  await log().findByText(/^Rate limit reached\./);
   const line = causeLine(/^Rate limit reached\./);
+  // The clock shows whole minutes until the final minute.
+  await waitFor(() => expect(line.textContent).toBe('Rate limit reached. Retrying in 1m (1 of 3).'));
+  expect(within(line).getByRole('timer').textContent).toBe('1m');
   const end = endOf(line);
   expect(line.dataset.tone).toBe('warning');
   // No alert: it goes on by itself.

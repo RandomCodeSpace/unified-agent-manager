@@ -64,9 +64,10 @@ test('a numbered list keeps the numbers the agent wrote', () => {
 
 test('a Markdown checklist preserves its marks without a second progress tracker', () => {
   const { container } = render(<Markdown text={'- [x] write\n- [x] test\n- [ ] ship'} />);
-  const boxes = screen.getAllByRole('checkbox');
+  const boxes = screen.getAllByRole('img', { name: /^(?:Done|Not done)$/ });
+  expect(boxes.map((box) => box.dataset.state)).toEqual(['done', 'done', 'open']);
   expect(boxes.map((box) => box.getAttribute('aria-label'))).toEqual(['Done', 'Done', 'Not done']);
-  expect([...container.querySelectorAll('li')].map(words)).toEqual(['write', 'test', 'ship']);
+  expect([...container.querySelectorAll('li')].map(words)).toEqual(['[x] write', '[x] test', '[ ] ship']);
   expect(screen.queryByRole('progressbar')).toBeNull();
 });
 

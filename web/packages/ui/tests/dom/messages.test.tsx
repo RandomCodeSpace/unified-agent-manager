@@ -104,7 +104,7 @@ test('the answer to another thread is in the details with its question, and is n
     ),
   );
   expect(screen.queryByText('Finished the review.')).toBeNull();
-  expect(screen.getByRole('button', { name: 'Answered Sender · 2s' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Answered Sender 2s' })).toBeTruthy();
   openDetails();
   expect(stepsIn().map(titleOf)).toEqual(['Sender asked: “status?”', 'Finished the review.']);
 });
