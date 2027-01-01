@@ -41,14 +41,15 @@ and in [[#Assisted]] its reviewer answers some of these requests. UAM only adds
 the question for [[#Commands that use UAM|its own commands]]. UAM and
 provider rules can also refuse an action before you see a request.
 
-A Thread that waits shows **Permission** or **Answer** in the sidebar. The request itself
+A Thread that waits shows an orange point with the command or question in the sidebar,
+and **Needs permission** or **Needs answer** above its name. The request itself
 is on the message box, and its head says what it is and who asks.
 
 **A permission.** Read the command, the path or the address, and the reason. Then
 choose **Allow once** or **Deny**. **Allow in this session** also covers later actions.
 The text beside the buttons names all that it allows, so read it first. The model menu
-tells how many you allowed in this way: **Show** there lists them, and **Revoke** ends all
-of it. In Assisted, a model can write the summary of a command, so read the command itself.
+tells how many you allowed in this way: **Show** there lists them, and **Revoke** (or
+**Revoke all**) ends all of them. In Assisted, a model can write the summary of a command, so read the command itself.
 
 A long command has a list of what is dangerous in it. Press a line number to see that
 line. The panel button shows the command in **Terminal**, in the right column. The text
@@ -278,7 +279,8 @@ past it.
 Copilot asks when it needs a folder outside the Thread's folder. **Allow once**
 covers one request. To give access for longer:
 
-1. Open **… → Folders** below the message box, or **Manage folder access** on the request.
+1. Open **… → Folders** below the message box (on a phone, open **Work** and choose
+   **Agent and MCP servers → Folders**), or **Manage folder access** on the request.
 2. Enter or select the folder.
 3. Choose **Allow for this thread** or **Allow for this Project**. The second
    covers all its Threads and routines.
@@ -296,7 +298,8 @@ in Assisted the reviewer judges it. Changes there can be missing from **Changes*
 that user's credentials and without agent approval checks.** Give the access
 token only to people who may have that.
 
-1. Open **Terminal** from the header of a Thread, on a phone from its menu.
+1. Open **Terminal** from the header of a Thread, from the **Terminal** tab of the
+   right column, or on a phone from **Thread actions**.
 2. Check the folder that it shows. Then type a command.
 
 Each command runs in a new shell. The folder stays, but variables do not.

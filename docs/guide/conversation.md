@@ -127,15 +127,16 @@ still loads. Send waits until it has loaded.
 ## Work column
 
 The column at the right of the conversation shows the Thread's **Todos**,
-**Agents**, **Threads**, **Commands**, **Changes**, the commands that it ran on
-[[guide/my-computer|your computer]], and its checks and links. A section is there only
-when it has something.
+**Agents**, **Threads**, **Commands**, **Scheduled**, **Spec**, **Changes**,
+**Your computer** (commands on [[guide/my-computer|your computer]]), and its checks
+and links. A section is there only when it has something.
 
 - Select an item to open it in its place.
 - **Threads** has the Threads that this one started, with their state. If one asks
   you something, its question is there with **Answer**.
-- **Commands** has the commands that run in the background. The square on a running
-  command stops it, after a question.
+- **Commands** has the commands that run in the background. Select a command to open
+  it in its place: **Show the output** opens it in **Terminal**, and **Stop** stops a
+  running command after a question.
 - The last lines are **Asides**, **Context and usage** and **Agent and MCP servers**.
 
 While the panel is open, the column is its tab **Work**. See [[#Side panels]].
@@ -377,15 +378,16 @@ The check gate runs your Project's tests after a turn that changed files, and
 sends the failures back to the agent. It works only in Threads in **Allow all**.
 
 1. Turn on **Settings → Features → Check gate**. It is off by default.
-2. Open **Check command of each project** there and look at the commands. UAM
+2. Open **Settings → Projects and worktrees → Check command of each project** (or
+   select **Check commands** below the switch) and look at the commands. UAM
    suggests a test target of a Makefile, a test script of a package, or
    `go test ./...`. Without a command there is no check.
 
 **Use it only for Projects you trust.** The check runs as your user without
 approval, also scripts that the agent just changed.
 
-A check can run for ten minutes. Its result is in the details of the turn, where **Show
-output** shows a part of its output. When the check still fails and UAM does not send it
+A check can run for ten minutes. Its result is in the details of the turn; select
+the check step to read a part of its output. When the check still fails and UAM does not send it
 back again, the conversation says so. A failure can start a turn that costs credits, at
 most twice for each message you send. Then it waits for you. UAM runs no check when the
 turn failed or stopped, when a message waits, or when the budget is reached. A new
@@ -530,7 +532,8 @@ when it cannot read all calls of a subagent, as in a very long Thread.
 ## Finish evidence
 
 UAM collects what a turn did, so that you can compare it with the reply. Select
-the checks in the work column, or open **Changes → Evidence**.
+the checks in the work column, or the checks button at the foot of **Changes**.
+Without Git, open **Evidence** from the Thread's menu.
 
 - **Tests, builds, linters and type checks** with their results. **Show output**
   opens the command. **Unclear** means that UAM cannot see the result, for
