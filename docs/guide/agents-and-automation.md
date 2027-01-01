@@ -291,7 +291,7 @@ Open a row to change the routine or see its runs. UAM saves a field when you
 leave it and a choice when you make it. **Undo** reverses the last change.
 Use the switch to pause or resume. The row menu also has **Run now**, **Edit**,
 **History** and **Delete**. After **Delete**, choose **Undo** before the row
-goes away or you leave the list.
+goes away or you leave the page. If deleting fails, the row comes back with the reason.
 
 A good first routine looks for flaky tests every weekday and reports new failures. You
 can also ask the agent of a Thread to [[#Acting through UAM|make a routine]].

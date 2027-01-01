@@ -35,6 +35,7 @@ switch of **Alerts**, apply to one browser.
 
 If you type a text and open another page or a Thread before you save, the text is still
 there when you come back in the same window. A key, a token or a passphrase is not kept.
+While a form has unsaved edits, Escape leaves it open; choose **Cancel** to discard them.
 
 A word at the end of a page in the list tells you that the page needs you, or that its
 feature is **Off**.

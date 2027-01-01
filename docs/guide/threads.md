@@ -274,7 +274,7 @@ the menu at the end of the line above the list.
 
 A Thread is unread when its turn ends while no visible page shows it. Open it
 to mark it as read in every browser and on your phone. A hidden tab, or a tab
-that shows Settings or the search, marks nothing.
+where another page or the search covers the Thread, marks nothing.
 
 **Since you left** sums up what happened in a Thread while you were away from
 this browser. **Jump to where you stopped** goes to the first new item.
@@ -303,7 +303,7 @@ necessary.
 
 **Close conversation…** disconnects the Thread from Copilot and keeps
 everything. The next message opens it again. It is on the page **Agent and MCP servers**,
-which **…** below the message box opens, or the **Thread actions** menu on a phone.
+which **…** below the message box opens, or the last line of **Work** on a phone.
 
 ## Settle, archive, and delete
 
