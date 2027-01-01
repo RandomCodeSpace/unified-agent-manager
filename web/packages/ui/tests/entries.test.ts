@@ -669,3 +669,58 @@ test('a change outside the finished turns keeps their answers and their work', (
   );
   assert.deepEqual(changes, { sidebar: 0, copy: 0, otherAgent: 0, whole: 1, working: 0, start: 0 });
 });
+
+test('a shortened notice says that the full notice is loading or why it failed', () => {
+  const items = [say('n', 'notice', 1, 'Short preview', { clipped: true })];
+  const read = (answer: { error?: string }) => plain(once(items, facts({ whole: new Map([['n', answer]]) })));
+  assert.ok(read({}).some((one) => one.text === 'Loading the full message…'));
+  const error = 'The file cannot be read.';
+  assert.ok(read({ error }).some((one) => one.text === error && (one.fix as { label: string }).label === 'Retry'));
+});
+
+test('a turn that only has a long cause of failure has no empty line below it', () => {
+  const list = once(
+    [say('u', 'user', 0, 'Go'), say('a', 'notice', 1, 'Waiting for a reply.')],
+    facts({
+      ending: {
+        word: 'Failed',
+        sentence: 'The provider did not answer for a long time, and the connection was closed.',
+      },
+    }),
+  );
+  assert.equal(list.filter((one) => one.id.startsWith('cause:')).length, 1);
+  assert.ok(
+    !list.some(
+      (one) => one.kind === 'turn' && !one.steps && !one.opens && !one.took && !one.parts && !one.state && !one.text,
+    ),
+  );
+});
+
+test('the last of two turns shows that it runs, with the time of its start', () => {
+  const items = [
+    say('u', 'user', 0, 'Go'),
+    say('a', 'assistant', 1, 'Ready.'),
+    say('p', 'user', 3, 'Can I start?'),
+    ran('c', 4, 'make', { status: 'running' }),
+  ];
+  const list = conversationEntries()(
+    items,
+    facts({
+      live: true,
+      working: true,
+      turnTimings: [
+        turn('t', 'u', 0, 2),
+        {
+          id: 'other',
+          user_item_id: 'p',
+          started_at: at(3),
+          state: 'working',
+          peer: { from: 'other', from_name: 'Build' },
+        },
+      ],
+    }),
+  );
+  const step = list.running?.steps(Date.parse(at(5))).steps.find((one) => one.id === 'part:p');
+  assert.equal(step?.state, 'running');
+  assert.equal(step?.since, at(3));
+});

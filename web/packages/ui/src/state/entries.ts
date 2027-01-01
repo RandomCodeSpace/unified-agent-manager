@@ -279,14 +279,15 @@ function maker(common: Common) {
     // The summary of a completion is under its line, unless the reply above says the same.
     const replied = around.some((e) => e.item?.id === `completion-reply:${id}`);
     const summary = replied ? undefined : completion?.summary;
+    const rest = wholeOf(item);
     const said = noticeLine(item, words);
     const more = summary ?? (said.trim().includes('\n') ? said : undefined);
     if (more) source(id, { kind: 'words', text: more });
     line(id, {
       text: more ? written(firstLine(said)) : said.trim(),
       opens: !!more || undefined,
-      fix: wholeOf(item)?.fix,
     });
+    if (rest) line(`whole:${id}`, { text: rest.says ?? SHORTENED, fix: rest.fix });
   };
 
   return { entries, sources, source, message, standing, stepsOf, line };
@@ -419,7 +420,7 @@ function blockEntries(
       subject: head?.subject,
       since: turn.timing?.started_at ?? turn.entries[0]?.item?.time,
       took: working ? undefined : workedMs(turn.timing),
-      state: early && early.word !== 'Failed' ? 'stopped' : early ? 'failed' : head?.state,
+      state: working ? 'running' : early && early.word !== 'Failed' ? 'stopped' : early ? 'failed' : head?.state,
       result: joined([
         head?.result,
         early?.word,
@@ -481,14 +482,15 @@ function blockEntries(
     !!view.gitlab?.length ||
     !!ending?.detail;
   const took = workedMs(timing);
-  if (!opens && !several && !early && !asked && !parts.length && took === undefined && !turn.end) return make;
+  const state = earlyState(early);
+  if (!opens && !several && !state.state && !asked && !parts.length && took === undefined && !turn.end) return make;
   source(id, { kind: 'turn', block, views, said, ending });
   const listed = several || opens ? stepTimes(steps()) : undefined;
   entries.push({
     kind: 'turn',
     id,
     text: asked ? `Answered ${asked}` : undefined,
-    ...earlyState(early),
+    ...state,
     took,
     parts: parts.length ? parts : undefined,
     time: view.turn.timing?.ended_at ?? view.turn.end?.at,
