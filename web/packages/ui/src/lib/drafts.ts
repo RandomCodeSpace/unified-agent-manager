@@ -136,30 +136,39 @@ function rawOf(key: string): string | null {
   }
 }
 
-/** Drafts that the storage did not take, by key: until it does, only this page has them, and the storage an older one. */
-const unstored = new Map<string, Draft>();
+/** A draft as the storage gives it back, to compare two. */
+const form = (d: Draft | null) => JSON.stringify(parseDraft(d && serializeDraft(d)));
+/** Whether it is the message that is on its way: with its ID, as a draft can say the same. */
+const isSent = (d: Draft | null, sent: Draft | undefined) => !!d && !!sent && form(d) === form(sent);
+
+/**
+ * Drafts that the storage did not take, by key: until it does, only this page has them. What the storage has is never
+ * joined to one here, as another window can take it back. `over`: the older one in the storage, whose place it takes.
+ */
+const unstored = new Map<string, { draft: Draft; over: string | null | undefined }>();
 /** Whether a reload would lose a draft. */
 export const draftsWait = (): boolean => unstored.size > 0;
 
-/** The kept draft, unless its text is `sent`. */
-function stored(key: string, sent = sending.get(key)?.text): Draft | null {
-  const draft = unstored.get(key) ?? parseDraft(rawOf(key));
-  return draft?.text === sent ? null : draft;
+/** The draft as it is now: what only this page has, then what the storage has. Without `sent`, which is on its way. */
+function draftAt(key: string, sent = sending.get(key)): Draft | null {
+  const raw = rawOf(key);
+  const held = unstored.get(key);
+  const [own, other] = [held?.draft ?? null, held?.over === raw ? null : parseDraft(raw)];
+  if (!own || isSent(own, sent)) return isSent(other, sent) ? null : other;
+  return holds(other) && !isSent(other, sent) ? joinDrafts(own, other) : own;
 }
 
-/** The stored drafts as this window last read or wrote them: one that is different now is from another window. */
-const seen = new Map<string, string | null>();
+/**
+ * What this window knows of each key: the storage as it last read or wrote it, where a later one is from another window,
+ * and the draft that its composer showed then.
+ */
+const seen = new Map<string, { raw: string | null; shown: string }>();
 
 /** The draft for a composer that opens on it. */
-export function readDraft(key: string, sent = sending.get(key)?.text): Draft | null {
-  const other = unstored.has(key) ? fromOther(key) : null;
-  if (other) {
-    const mine = stored(key, sent);
-    if (mine) unstored.set(key, joinDrafts(other, mine));
-    else unstored.delete(key);
-  }
-  seen.set(key, rawOf(key));
-  return stored(key, sent);
+export function readDraft(key: string): Draft | null {
+  const draft = draftAt(key);
+  seen.set(key, { raw: rawOf(key), shown: form(draft) });
+  return draft;
 }
 
 /** Whether each key holds unsent text or files, for the sidebar's marks: read from the storage once, then kept, only while watched. */
@@ -170,7 +179,7 @@ let drafts = { has: hasDraft, hasNew: hasNewDraft };
 export const knownDrafts = () => drafts;
 const holds = (d: Draft | null): d is Draft => !!d && !draftEmpty({ ...d, settings: undefined });
 /** Tells the watchers when `key` starts or stops holding something, not on each write. */
-function note(key: string, has = holds(stored(key))) {
+function note(key: string, has = holds(draftAt(key))) {
   // Without a watcher nobody hears of another tab's writes either.
   if (!watchers.size || unsent.get(key) === has) return;
   unsent.set(key, has);
@@ -189,7 +198,7 @@ function hasNewDraft(projectId: string): boolean {
 function unsentAt(key: string): boolean {
   const kept = unsent.get(key);
   if (kept !== undefined) return kept;
-  const has = holds(stored(key));
+  const has = holds(draftAt(key));
   if (watchers.size) unsent.set(key, has);
   return has;
 }
@@ -215,8 +224,23 @@ function otherTab({ key }: StorageEvent) {
 /** What another window stored since this one last read or wrote the draft, if it holds text or files. */
 function fromOther(key: string): Draft | null {
   const raw = rawOf(key);
-  const draft = raw === (seen.get(key) ?? null) ? null : parseDraft(raw);
+  const draft = raw === (seen.get(key)?.raw ?? null) ? null : parseDraft(raw);
   return holds(draft) ? draft : null;
+}
+
+/** Writes the draft over what the storage has; false when that does not take it. `shown`: what the composer has. */
+function put(key: string, draft: Draft, shown = form(draft)): boolean {
+  const raw = serializeDraft(draft);
+  try {
+    if (raw) localStorage.setItem(key, raw);
+    else localStorage.removeItem(key);
+  } catch {
+    return false;
+  }
+  seen.set(key, { raw, shown });
+  unstored.delete(key);
+  note(key);
+  return true;
 }
 
 /**
@@ -224,28 +248,27 @@ function fromOther(key: string): Draft | null {
  * What another window stored meanwhile stays instead: only `keepDraft` puts the two together.
  */
 export function writeDraft(key: string, draft: Draft): boolean {
-  const raw = serializeDraft(draft);
-  // A message on its way stays stored until its answer, or until something is typed: a reload brings it back.
-  if (!raw && sending.has(key)) return false;
-  if (!raw) unstored.delete(key);
-  if (draftForgotten(key) || fromOther(key)) return false;
-  try {
-    if (raw) localStorage.setItem(key, raw);
-    else localStorage.removeItem(key);
-    seen.set(key, raw);
-    unstored.delete(key);
-    note(key, holds(draft) && draft.text !== sending.get(key)?.text);
-    return true;
-  } catch {
-    return false;
+  const sent = sending.get(key);
+  if (draftEmpty(draft)) {
+    if (!isSent(unstored.get(key)?.draft ?? null, sent)) unstored.delete(key);
+    // A message on its way stays stored until its answer, or until something is typed: a reload brings it back.
+    if (isSent(parseDraft(rawOf(key)), sent)) return false;
   }
+  return !draftForgotten(key) && !fromOther(key) && put(key, draft);
+}
+
+/** Keeps the draft in this page, in the place of the one that the storage has as `over`. */
+function hold(key: string, draft: Draft, over: string | null | undefined) {
+  unstored.set(key, { draft, over });
+  note(key);
 }
 
 /** Stores the draft, or keeps it in this page while the storage does not take it. */
 export function storeDraft(key: string, draft: Draft): void {
-  if (writeDraft(key, draft) || draftForgotten(key) || !serializeDraft(draft)) return;
-  unstored.set(key, draft);
-  note(key);
+  if (writeDraft(key, draft) || draftForgotten(key) || draftEmpty(draft)) return;
+  const raw = seen.get(key)?.raw ?? null;
+  hold(key, draft, raw);
+  seen.set(key, { raw, shown: form(draft) });
 }
 
 /** Whether the finished upload `id` is among the files. */
@@ -269,25 +292,31 @@ export const joinDrafts = (sent: Draft, typed: Draft | null): Draft =>
       }
     : sent;
 
-/** What a stored form says, whatever wrote it. */
-const read = (raw: string | null) => JSON.stringify(parseDraft(raw));
-
 /**
  * Keeps what the composer of this window has, if it changed here since the draft was read or written: a window that
  * only shows a draft writes nothing. What another window stored meanwhile goes first in the draft, and is returned
  * for the box.
  */
 export function keepDraft(key: string, draft: Draft): Draft | null {
-  const raw = serializeDraft(draft);
-  if (draftForgotten(key) || (!unstored.has(key) && read(raw) === read(seen.get(key) ?? null))) return null;
+  if (draftForgotten(key) || isSent(draft, sending.get(key))) return null;
+  const was = seen.get(key);
   const other = fromOther(key);
-  // An empty box takes nothing away from the other window, and what this one sends goes without it.
-  if (other && (!raw || sending.has(key))) {
-    if (!raw && !sending.has(key)) unstored.delete(key);
+  if (form(draft) === (was?.shown ?? 'null')) {
+    // The storage can have room by now. It takes what is there at this time: another window can have taken its part back.
+    const now = unstored.has(key) && !other && draftAt(key);
+    if (now) put(key, now, was?.shown);
     return null;
   }
-  if (other) readDraft(key);
-  storeDraft(key, other ? joinDrafts(other, draft) : draft);
+  if (draftEmpty(draft)) {
+    // It takes nothing away from the other window.
+    writeDraft(key, draft);
+    return null;
+  }
+  const both = other ? joinDrafts(other, draft) : draft;
+  if (!put(key, both)) {
+    hold(key, draft, was?.raw ?? null);
+    seen.set(key, { raw: rawOf(key), shown: form(both) });
+  }
   return other;
 }
 
@@ -311,15 +340,22 @@ export function draftSent(key: string, sent: Draft) {
   note(key);
   return (gone: boolean, end: { left: Draft } | { why: string; refused?: boolean }) => {
     if (sending.get(key) === sent) sending.delete(key);
+    const own = unstored.get(key);
     if ('left' in end) {
-      if (!gone || !stored(key, sent.text)) storeDraft(key, end.left);
+      // What was typed since stays.
+      if (!gone || !draftAt(key, sent)) storeDraft(key, end.left);
+      else if (isSent(own?.draft ?? null, sent)) unstored.delete(key);
       return;
     }
     if (!gone) return note(key);
     const back = end.refused ? asNew(sent) : sent;
     const take = takers.get(key);
     if (take) return take(back, end.why);
-    storeDraft(key, joinDrafts(back, readDraft(key, sent.text)));
+    if (draftForgotten(key)) return;
+    const raw = rawOf(key);
+    const typed = own && !isSent(own.draft, sent) ? own.draft : null;
+    hold(key, joinDrafts(back, typed), isSent(parseDraft(raw), sent) ? raw : own?.over);
+    put(key, draftAt(key)!);
   };
 }
 
@@ -354,6 +390,12 @@ export function staleDraftKeys(
       ? !projects.has(k.slice(NEW_PREFIX.length))
       : k.startsWith(DRAFT_PREFIX) && !live.has(k.slice(DRAFT_PREFIX.length)),
   );
+}
+
+/** Drops the drafts of what is gone, by `staleDraftKeys`. Throws where there is no storage, after those in this page. */
+export function sweepDrafts(liveIds: readonly string[], liveProjects: readonly string[]): void {
+  for (const key of staleDraftKeys([...unstored.keys()], liveIds, liveProjects)) unstored.delete(key);
+  for (const key of staleDraftKeys(Object.keys(localStorage), liveIds, liveProjects)) localStorage.removeItem(key);
 }
 
 /** A Task's own settings, as its next message takes them. */

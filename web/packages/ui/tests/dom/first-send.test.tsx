@@ -411,6 +411,37 @@ describe('a first message that was not sent, with a full storage', () => {
     expect(upload).toHaveBeenCalledTimes(2);
   });
 
+  test('leaves the same words that were written again for another thread', async () => {
+    const { user } = await start();
+    const answer = Promise.withResolvers<void>();
+    const real = api.createSession;
+    vi.spyOn(api, 'createSession').mockImplementationOnce(async (body) => {
+      await answer.promise;
+      return real(body);
+    });
+    const toNew = async () => {
+      act(() => void (window.location.hash = '#new=p3'));
+      await findNewThread('notes-site');
+      await waitFor(() => expect(composer()?.disabled).toBe(false));
+    };
+    const toThread = async () => {
+      act(() => void (window.location.hash = '#task=t4'));
+      await waitFor(() => expect(document.querySelector('main h1')?.textContent).toBe('Bump GitHub Actions pins'));
+    };
+    await fill(user, composer(), 'Go on');
+    await press(user);
+    await toThread();
+    await toNew();
+    expect(composer().value).toBe('');
+    await fill(user, composer(), 'Go on');
+    await toThread();
+    await act(async () => answer.resolve());
+    await opened();
+    await waitFor(() => expect(window.location.hash).not.toBe('#task=t4'));
+    await toNew();
+    expect(composer().value).toBe('Go on');
+  });
+
   test('comes back with what was written since, also where both together do not fit', async () => {
     const { user } = await start();
     const write = localStorage.setItem.bind(localStorage);
