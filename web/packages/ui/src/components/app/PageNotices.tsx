@@ -4,6 +4,7 @@ import { Note, type NoteProps } from '@nodaic/ui';
 import { CircleX, TriangleAlert } from 'lucide-react';
 import { createContext, memo, Suspense, useContext, useMemo, type ReactElement, type ReactNode, type Ref } from 'react';
 import type { Meta } from '../../api';
+import { cn } from '../../lib/cn';
 import { lazyAgain } from '../../lib/lazyAgain';
 import { usePage } from '../../lib/page';
 import { PaneContext, usePane } from '../../lib/shownPane';
@@ -195,11 +196,18 @@ export function PageNoticesProvider({
 /** What stands in the head of Home. */
 const inHead = ({ id }: Line) => id === 'said' || id === 'disk';
 
-/** The lines above a message field, or at the foot of Home (`home`), whose head has the others. */
+/** One that can wait for the answer to a request: not a failure, nor the one that the service counts as read. */
+const canWait = ({ id, tone }: Line) => tone !== 'danger' && id !== 'remote';
+
+/**
+ * The lines above a message field, or at the foot of Home (`home`), whose head has the others. `asks`: the field has a
+ * request, and a low pane, such as a phone held sideways, shows only what cannot wait until it is answered.
+ */
 export const PageNotices = memo(function PageNotices({
   home,
+  asks,
   className,
-}: Readonly<{ home?: boolean; className?: string }>) {
+}: Readonly<{ home?: boolean; asks?: boolean; className?: string }>) {
   const { lines, undo } = useContext(NoticesContext);
   const { last } = undo;
   const shown = home ? lines.filter((line) => !inHead(line)) : lines;
@@ -207,7 +215,9 @@ export const PageNotices = memo(function PageNotices({
   return (
     <div data-notices="" className={className ?? 'flex flex-col gap-1.5 pb-1.5'}>
       {shown.map((line) => (
-        <NoticeLine key={line.id} line={line} />
+        <div key={line.id} className={cn(asks && canWait(line) && '[@container_(height<20rem)]:hidden')}>
+          <NoticeLine line={line} />
+        </div>
       ))}
       {last && (
         <Suspense>

@@ -160,7 +160,8 @@ function BranchMenu({
       ),
       ...rowState,
     });
-  const showSearch = !data || listed || options.length > 0;
+  // What is typed can take the last row away, and the field stays for it.
+  const showSearch = !data || listed || options.length > 0 || !!query;
   return (
     <Popover
       anchor={anchor}

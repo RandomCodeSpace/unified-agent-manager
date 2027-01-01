@@ -70,6 +70,11 @@ test('a permission says what it does and that it goes outside the project', () =
   assert.equal(readAway.facts.risky, true);
   assert.equal(read(permission('Read file', 'notes.md')).title, 'Read a file');
 
+  const address = 'https://example.com/a';
+  assert.equal(read(permission('Fetch URL', address)).facts.risky, false);
+  const outside = `${address}\n\nRequests to run outside the sandbox. It needs the net.`;
+  assert.equal(read(permission('Fetch URL', outside)).facts.risky, true);
+
   const clean = read(permission('Run shell command', 'rm -rf dist'));
   assert.equal(clean.title, 'Run a shell command');
   assert.equal(clean.facts.risky, true);

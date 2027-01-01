@@ -3,6 +3,8 @@ import { SETTING, shellCommands, type ShellCommand, type Word } from './shellTex
 /** The text uam's Copilot adapter appends to a shell request's command (permission.go `describePermission`). */
 const CLI_WARNING = '\n\nWarning: ';
 const SANDBOX_BYPASS = '\n\nRequests to run outside the sandbox.';
+/** What the service adds to the detail of each kind of request that asks for it. */
+export const leavesSandbox = (detail: string) => detail.includes(SANDBOX_BYPASS);
 
 const ROOT = 'Runs as root';
 const DELETES = 'Deletes files';

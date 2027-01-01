@@ -4,7 +4,6 @@
 import type { ReactNode, RefObject } from 'react';
 import type { Interaction, SessionDetail, Subagent } from '../../api';
 import type { Fault } from '../../lib/undrawn';
-import { cn } from '../../lib/cn';
 import { awaitsUser } from '../../lib/transcript';
 import { NoticeLine, PageNotices } from '../app/PageNotices';
 import { NextThread } from '../NextThread';
@@ -94,10 +93,7 @@ export function TaskDock({
         }}
       />
       {fault && <UndrawnConversation fault={fault} />}
-      {/* A low pane, such as a phone held sideways, has no room for both: the lines are back after the answer. */}
-      <div className={cn(asks && '[@container_(height<20rem)]:hidden')}>
-        <PageNotices />
-      </div>
+      <PageNotices asks={asks} />
       <FieldBoundary session={session}>{children}</FieldBoundary>
     </div>
   );

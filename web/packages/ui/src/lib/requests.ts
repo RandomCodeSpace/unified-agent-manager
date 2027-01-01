@@ -3,7 +3,7 @@
 
 import type { Interaction, Option, SecretRequest } from '../api';
 import { hintPath } from './filePaths.ts';
-import { isRisky, shellRequest, type ShellRequest } from './shellRisk.ts';
+import { isRisky, leavesSandbox, shellRequest, type ShellRequest } from './shellRisk.ts';
 import { PERMISSION_WORDS } from './tasks.ts';
 import { stripInlineMarkdown } from './words.ts';
 
@@ -81,15 +81,16 @@ export function permissionFacts(ix: Interaction, roots: string[]): PermissionFac
     const shell = shellRequest(command, roots);
     return { shell, text: detail.slice(0, cut), outside: true, risky: true };
   }
+  const unsandboxed = leavesSandbox(detail);
   const write = writePatch(detail);
   if (write) {
     const { path, patch } = write;
     const outside = away(path);
-    return { write: { path: inFolder(path) ?? path, patch }, outside, risky: outside };
+    return { write: { path: inFolder(path) ?? path, patch }, outside, risky: outside || unsandboxed };
   }
   const file = ix.title === 'Read file' || ix.title === 'Write file' || !!ix.path_access;
   const outside = file && away(line(detail));
-  return { text: (file && inFolder(detail)) || detail, outside, risky: outside };
+  return { text: (file && inFolder(detail)) || detail, outside, risky: outside || unsandboxed };
 }
 
 /** The words of the head: what kind of request it is, and what it asks. */
