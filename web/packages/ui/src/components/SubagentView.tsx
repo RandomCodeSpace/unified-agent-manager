@@ -1,6 +1,6 @@
 import { Menu } from '@nodaic/ui';
 import { ArrowLeft, ChevronRight, Ellipsis, Square, Workflow } from 'lucide-react';
-import { type ReactNode } from 'react';
+import { useRef, type ReactNode } from 'react';
 import { taskName, type Badge, type SessionDetail, type Subagent } from '../api';
 import { PHONE_LINES, cn } from '../lib/cn';
 import { awaitsUser } from '../lib/transcript';
@@ -210,11 +210,13 @@ export function SubagentView({ session, subagent: s }: Readonly<{ session: Sessi
   const snapshotSeq = useScope((d) => d.snapshotSeq) ?? 0;
   const parent = useScope((d) => d.summaries.calls.get(s.parent_tool_call_id ?? ''));
   const seek = useScope((d) => (d.seek?.agent === s.id ? d.seek : null));
+  const opened = useRef(false);
   if (!task) return null;
   const spawner = spawners(s, subagents).at(-1);
   return (
     <AgentTranscriptView
       key={s.id}
+      opened={opened}
       name={agentName(s)}
       sessionId={task.id}
       workdir={task.workdir}

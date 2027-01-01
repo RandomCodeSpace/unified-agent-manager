@@ -1,6 +1,6 @@
 import { Card, CopyButton } from '@nodaic/ui';
 import { CornerUpLeft } from 'lucide-react';
-import { use, useLayoutEffect, useRef, type ReactNode } from 'react';
+import { use, useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react';
 import type { Interaction, Item, Subagent } from '../../api';
 import { GrowingTexts } from '../../lib/growing';
 import type { AgentTranscript } from '../../state';
@@ -22,6 +22,7 @@ import { useWaitingMessages } from './waiting';
  * Reloads on every fresh snapshot to close any gap.
  */
 export function AgentTranscriptView({
+  opened,
   sessionId,
   workdir,
   subagent,
@@ -34,6 +35,8 @@ export function AgentTranscriptView({
   spawner,
   seek,
 }: Readonly<{
+  /** Shared across agents while this pane stays open. */
+  opened?: RefObject<boolean>;
   sessionId: string;
   workdir: string;
   subagent: Subagent;
@@ -86,18 +89,14 @@ export function AgentTranscriptView({
   // A compact transcript gets its words from the detail stream. Only the older stream fills the page's text sources.
   const texts = use(GrowingTexts);
   const root = useRef<HTMLDivElement>(null);
-  // The row that opened it is under the view now: the transcript takes the focus, so the keys scroll it at once.
-  const isHere = useRef(false);
+  // The first press opens the transcript for keyboard scrolling. Further presses in the list leave focus there.
+  const alone = useRef(false);
+  const seen = opened ?? alone;
   useLayoutEffect(() => {
-    if (
-      document.activeElement?.closest('.nd-pane-page') ||
-      (isHere.current && document.activeElement !== document.body)
-    )
-      return;
-    isHere.current = true;
-    // No ring: the reader did not move there by keyboard.
+    if (seen.current && document.activeElement !== document.body) return;
+    seen.current = true;
     root.current?.querySelector('section')?.focus({ preventScroll: true, focusVisible: false });
-  }, [ready]);
+  }, [ready, seen]);
 
   // Its live line names the step in the words its row in Agents shows.
   const summary = useScope((d) => rowSummary(d.summaries, subagent, d.task.interactions)) ?? '';

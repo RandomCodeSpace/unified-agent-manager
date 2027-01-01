@@ -62,7 +62,7 @@ test('native turn facts load only when its files open and remain historical acro
   const user = userEvent.setup();
   const f = fixture();
   const foot = screen.getByRole('button', { name: FILES });
-  expect(foot.textContent).toBe('1 file+2−1');
+  expect(foot.textContent).toBe('1 file 2 added, 1 removed+2−1');
   expect(f.read).not.toHaveBeenCalled();
   const later: TurnTiming = {
     ...timing,
@@ -152,7 +152,7 @@ test('one reply menu carries the turn changes and Branch from here', async () =>
   );
   expect(await actionNames(line())).toEqual(['Copy message', "This turn's changes", 'Branch from here']);
   await user.click((await actionsOf(line())).getByRole('menuitem', { name: 'Branch from here' }));
-  expect(branch).toHaveBeenCalledWith('owner', line());
+  expect(branch).toHaveBeenCalledWith('owner', screen.getByRole('button', { name: FILES }));
 });
 
 test('a turn that changed no file shows no changes in its outcome bar or its menu', async () => {
