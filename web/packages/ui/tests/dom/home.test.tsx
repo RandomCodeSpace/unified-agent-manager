@@ -210,6 +210,23 @@ describe('Home', () => {
     await waitFor(() => expect(document.querySelector('[data-request]')).not.toBeNull());
   });
 
+  test.each([1440, 390])('a row in a card shows no command, so it has only Review, %i px wide', async (width) => {
+    wide(width);
+    seedWith((state) => {
+      Object.assign(find(state, 't14'), { spawned_by: 't8' });
+      Object.assign(
+        find(state, 't14').interactions.find((i) => i.state === 'pending')!,
+        { detail: 'npm test' },
+      );
+    });
+    const { user } = renderApp();
+    await sidebar();
+    expect(row('t14').hasAttribute('data-child')).toBe(true);
+    await waitFor(() => expect(buttons('t14')).toEqual(['Review']));
+    await user.click(inRow('t14').getByRole('button', { name: /^Review: / }));
+    await waitFor(() => expect(window.location.hash).toBe('#task=t14'));
+  });
+
   test('a press on its way answers no request that just came', async () => {
     const respond = vi.spyOn(api, 'respond');
     const state = seedWith((state) => {

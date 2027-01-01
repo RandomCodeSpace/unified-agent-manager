@@ -77,6 +77,22 @@ test('nobody allows a text that the row does not show whole: only the way to the
   assert.equal(offers('echo a\rmake'), 0);
   assert.equal(offers(`${line}a`), 0);
   assert.equal(offers(line, {}, 40), 0, 'a narrow row shows less');
+  assert.equal(offers(`echo ${'字'.repeat(60)}`), 0, 'a wide letter takes two places');
+  assert.equal(offers(`echo ${'字'.repeat(40)}`), 3);
+  assert.equal(offers('echo a\u200bb'), 0, 'a sign that draws nothing');
+  assert.deepEqual(
+    askedRow(
+      {
+        ask: { id: 'r1', kind: 'permission', title: 'Run shell command', options, detail: 'go test ./...' },
+        workdir: '/work/project',
+        capabilities: { permissions: true, questions: true },
+      } as never,
+      ROW_TEXT,
+      true,
+    )!.buttons,
+    [{ value: 'open-request', label: 'Review' }],
+    'a row in a card has no line for it',
+  );
   assert.equal(offers('ls', { options: undefined }), 0);
   assert.equal(offers('', { title: `Run MCP tool ${'a'.repeat(120)}` }), 0);
 });

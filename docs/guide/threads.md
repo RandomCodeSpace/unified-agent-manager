@@ -228,7 +228,7 @@ Beside its two lines, each row has more room for what counts now:
 - **What it asks:** the whole question or the command, with the answer in the row.
   **Allow once** is blue only when UAM found nothing risky in the command. A risky one
   names the risk. **Review** and **Answer** open the Thread at a request that is too long
-  for the row, or that needs an answer in words.
+  for the row, that needs an answer in words, or that a child Thread on a card asks.
 - **What it does:** the step and the bar of the todos.
 - **What came out:** a short result, failed tests, the changed files, the GitLab merge
   request, and what the Thread spent of its [[guide/usage-and-budgets#Budget|budget]].

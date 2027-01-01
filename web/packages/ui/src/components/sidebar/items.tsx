@@ -205,7 +205,7 @@ function itemOf(s: SessionSummary, facts: RowFacts): RowItem {
             ? undefined
             : settles && s.settle_suggestion
               ? settleLines(s, parts)
-              : asked?.(s, fits!)?.lines,
+              : asked?.(s, fits!, child)?.lines,
       }),
     }),
     ...(children && { rows: children, open: !closed }),

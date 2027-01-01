@@ -25,6 +25,11 @@ export const threadRoots = (s: Pick<SessionSummary, 'workdir' | 'real_workdir'>)
 
 const isShell = (ask: Ask) => ask.kind === 'permission' && ask.title === 'Run shell command';
 
+/** A line break, or a sign that draws nothing. */
+const HIDDEN = /[^\P{C}\t]/u;
+/** How many places of one letter a text takes: a letter of many other scripts is as wide as two. */
+const places = (text: string) => text.length + (text.match(/[^ -~]/g)?.length ?? 0);
+
 /**
  * What a row may offer for the request it waits on; null when there is none that it can answer (an older service names
  * none). `fits`: how many characters of the text the row shows, in its one line.
@@ -48,8 +53,8 @@ export function rowRequest(s: Row, fits = ROW_TEXT): RowRequest | null {
   const text = ((permission && ask.detail) || ask.title).trim();
   const review =
     !takes ||
-    text.length > fits ||
-    /[\n\r]/.test(text) ||
+    places(text) > fits ||
+    HIDDEN.test(text) ||
     !!ask.cut ||
     !!ask.more_choices ||
     !!ask.fields ||

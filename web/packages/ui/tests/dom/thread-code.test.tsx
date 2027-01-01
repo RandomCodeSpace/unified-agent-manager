@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test, vi } from 'vitest';
 import { onScreen } from './look';
-import { rowAction, withUam, type User } from './render';
+import { rowAction, wide, withUam, type User } from './render';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -273,4 +273,23 @@ test('a dialog that waits goes with a move to another page of Settings', async (
   await come();
   await act(async () => {});
   expect(screen.queryByRole('alertdialog')).toBeNull();
+});
+
+test('buttons that come into a row with their code take no press that was on its way', async () => {
+  wide();
+  const { load, come } = gate();
+  await open(load);
+  const { api } = await import('../../src/api');
+  const respond = vi.spyOn(api, 'respond').mockResolvedValue(undefined as never);
+  await screen.findByRole('button', { name: 'Review: Tidy zsh startup' });
+  // Longer than a new row takes none.
+  await act(() => new Promise((r) => setTimeout(r, 700)));
+  await come();
+  const allow = () => screen.getByRole('button', { name: 'Allow once: Tidy zsh startup' });
+  await waitFor(allow);
+  fireEvent.click(allow());
+  expect(respond).not.toHaveBeenCalled();
+  await act(() => new Promise((r) => setTimeout(r, 700)));
+  fireEvent.click(allow());
+  expect(respond).toHaveBeenCalledTimes(1);
 });
