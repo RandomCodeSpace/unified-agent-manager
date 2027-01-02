@@ -13,7 +13,7 @@ import { submitForm } from '../ask/Choices';
 import { FieldsBody } from '../ask/FieldsBody';
 import { LinkBody, PlanBody, SecretBody } from '../ask/OtherBodies';
 import { PermissionBody } from '../ask/PermissionBody';
-import { AskedText, ChoiceBody, SeveralBody } from '../ask/QuestionBody';
+import { AskedText, ChoiceBody, ConfirmBody, SeveralBody } from '../ask/QuestionBody';
 import { Markdown, Note } from '../common';
 import { ActionItems, type ActionItem } from '../ui/actions';
 import { Button } from '../ui/button';
@@ -176,6 +176,8 @@ function AskQuestion({
         return (
           <CodeBlock translate="no" variant="quiet" copy="none" wrap label="Command" code={interaction.detail ?? ''} />
         );
+      case 'confirm':
+        return <ConfirmBody interaction={interaction} title={ask.head.title} labelId={labelId} />;
       case 'link':
         return <LinkBody url={interaction.elicitation?.url} doneLabel={interaction.options?.[0]?.label} />;
       case 'fields':
@@ -231,7 +233,7 @@ function Title({ ask, labelId }: Readonly<{ ask: Ask; labelId: string }>) {
       {head.title}
     </span>
   );
-  if (shape === 'permission') return null;
+  if (shape === 'permission' || shape === 'confirm') return null;
   const said = interaction.detail?.trim() ?? '';
   if (shape === 'fields' || shape === 'link') {
     if (said === head.title) return title;
@@ -242,9 +244,7 @@ function Title({ ask, labelId }: Readonly<{ ask: Ask; labelId: string }>) {
   if (shape !== 'choice' && shape !== 'several') return title;
   const question = asking.kind === 'question' ? asking.questions[0] : undefined;
   const text = question?.text ?? '';
-  // The command behind an approval of UAM is no reason; its body has it.
-  const approval = interaction.id.startsWith('uam-approval-');
-  const reason = approval || stripInlineMarkdown(said) === head.title ? '' : said;
+  const reason = stripInlineMarkdown(said) === head.title ? '' : said;
   if (shape === 'several')
     return (
       <>
@@ -268,12 +268,7 @@ function Title({ ask, labelId }: Readonly<{ ask: Ask; labelId: string }>) {
   const words = (
     <div id={labelId} className="flex flex-col gap-1">
       {header}
-      {/* Branch names, paths and the reason of an approval are data, never Markdown. */}
-      {approval ? (
-        <Text className="whitespace-pre-wrap [overflow-wrap:anywhere]">{text}</Text>
-      ) : (
-        <AskedText text={reason ? `${reason} ${text}` : text} />
-      )}
+      <AskedText text={reason ? `${reason} ${text}` : text} />
     </div>
   );
   return isTitle(reason + text) ? words : <Low>{words}</Low>;
@@ -349,6 +344,7 @@ export function askOf(
     shape !== 'permission' &&
     shape !== 'browser' &&
     shape !== 'computer' &&
+    shape !== 'confirm' &&
     // Its choices answer by themselves, and there is no text to send.
     (ask.field || !onePress(asking.interaction));
   return {

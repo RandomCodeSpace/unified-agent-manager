@@ -2,6 +2,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  confirmChoices,
+  confirmText,
   hostKey,
   permissionButtons,
   permissionFacts,
@@ -25,6 +27,8 @@ test('each kind of request has its own form', () => {
     ['secret', ask({ secret: { input: 'secret' } } as Partial<Interaction>)],
     ['browser', ask({ id: 'uam-browser-1' })],
     ['computer', ask({ id: 'uam-computer-1', options: [{ id: 'once', label: 'Run once' }] })],
+    ['confirm', ask({ id: 'uam-approval-1' })],
+    ['confirm', ask({ id: 'uam-confirm-1' })],
     ['link', ask({ elicitation: { mode: 'url', source: 'release-mcp' } } as Partial<Interaction>)],
     ['fields', ask({ elicitation: { mode: 'form', source: 'release-mcp' } } as Partial<Interaction>)],
     ['fields', ask({ options: [{ id: 'save', label: 'Save' }] })],
@@ -167,6 +171,38 @@ test("ssh's question about an unknown server reads as the server and its key", (
 
 test('an approval of UAM has names and paths, never Markdown', () => {
   const text = 'Delete [branch](https://example.test)?';
-  const approval = { ...asks({ text, choices: ['Allow once'] }), id: 'uam-approval-1' };
-  assert.deepEqual(requestHead(approval, {}), { kind: 'Question', title: text, whole: true });
+  const approval = { ...asks({ text, choices: ['Allow once'] }), id: 'uam-approval-1', title: 'Delete a branch' };
+  assert.deepEqual(requestHead(approval, {}), { kind: 'The agent asks', title: text });
+  assert.deepEqual(requestHead(approval, { agent: 'a subagent' }), { kind: 'A subagent asks', title: text });
+  // The head has no room for a long one: it says what it is about, and the body has the question.
+  const long = { ...approval, questions: [{ text: `Delete ${'x'.repeat(80)}?`, custom: false }] };
+  assert.equal(requestHead(long, {}).title, 'Delete a branch');
+});
+
+test('what UAM asks has the question, what follows from it, and the words of the agent', () => {
+  assert.deepEqual(
+    confirmText("Raise it from 90 to 180 credits? Other limits stay.\nAgent's reason: Is it enough? No."),
+    ['Raise it from 90 to 180 credits?', 'Other limits stay.', "Agent's reason: Is it enough? No."],
+  );
+  assert.deepEqual(confirmText('Start a new thread in "a?b", on Mock? It runs here. Its first message: go'), [
+    'Start a new thread in "a?b", on Mock?',
+    'It runs here.',
+    'Its first message: go',
+  ]);
+  assert.deepEqual(confirmText('No question mark'), ['No question mark']);
+});
+
+test('what UAM asks has one yes, and a no of its own needs no second one', () => {
+  const of = (choices: string[], detail?: string) =>
+    confirmChoices({ ...asks({ text: 'Do it?', choices }), id: 'uam-confirm-1', detail });
+  assert.deepEqual(of(['Add project', 'Cancel']), { yes: 'Add project', no: ['Cancel'], declines: true, risky: false });
+  assert.deepEqual(of(['Use subagents instead', 'Start thread']), {
+    yes: 'Start thread',
+    no: ['Use subagents instead'],
+    declines: false,
+    risky: false,
+  });
+  assert.deepEqual(of(['Decline', 'Start thread']).declines, true);
+  assert.equal(of(['Delete routine', 'Cancel']).risky, true);
+  assert.equal(of(['Allow once'], 'git branch -D -- topic').risky, true);
 });

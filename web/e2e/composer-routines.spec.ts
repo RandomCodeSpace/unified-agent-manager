@@ -10,6 +10,7 @@ import {
   newThread,
   openHome,
   openRoutines,
+  request,
   send,
   test,
   toPhone,
@@ -370,10 +371,13 @@ test("an agent in Allow all makes a routine of its Project without a card; in Sa
 
     await newThread(page, project);
     await send(page, 'and check it safely');
-    const card = page.getByRole('group', { name: /^Create the routine "Asked / });
-    await expect(card).toHaveAccessibleName(
-      `Create the routine "Asked ${suffix}" in this Project? It runs every day at 02:00, in Safe mode, on Mock, at most 24 times a day. Its first message: check deps`,
-    );
+    const card = request(page, /^The agent asks: Create/);
+    for (const part of [
+      `Create the routine "Asked ${suffix}" in this Project?`,
+      'It runs every day at 02:00, in Safe mode, on Mock, at most 24 times a day.',
+      'Its first message: check deps',
+    ])
+      await expect(card.getByText(part, { exact: true })).toBeVisible();
     await card.getByRole('button', { name: 'Create routine' }).click();
     await expect(conversation(page).getByText('It runs every night too.')).toBeVisible();
 

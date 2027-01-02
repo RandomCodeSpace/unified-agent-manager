@@ -9,7 +9,8 @@ import { stripInlineMarkdown } from './words.ts';
 
 /**
  * The form of a request. `choice` is one question of the agent, `several` some of them in one request, and `fields` the
- * form of a server or one with its own buttons.
+ * form of a server or one with its own buttons. `confirm` is a yes or no that UAM asks before it does something for the
+ * agent: its buttons stand where those of a permission do.
  */
 export type RequestShape =
   | 'permission'
@@ -17,6 +18,7 @@ export type RequestShape =
   | 'secret'
   | 'browser'
   | 'computer'
+  | 'confirm'
   | 'link'
   | 'fields'
   | 'several'
@@ -26,9 +28,10 @@ export function shapeOf(ix: Interaction): RequestShape {
   if (ix.kind === 'permission') return 'permission';
   if (ix.kind === 'plan_review') return 'plan';
   if (ix.secret) return 'secret';
-  // UAM itself asks these two.
+  // UAM itself asks these.
   if (ix.id.startsWith('uam-browser-')) return 'browser';
   if (ix.id.startsWith('uam-computer-')) return 'computer';
+  if (/^uam-(?:approval|confirm)-/.test(ix.id)) return 'confirm';
   if (ix.elicitation?.mode === 'url') return 'link';
   if (ix.options?.length || ix.elicitation?.source) return 'fields';
   return (ix.questions?.length ?? 0) > 1 ? 'several' : 'choice';
@@ -137,6 +140,13 @@ export function requestHead(
       return { kind: 'Your browser', title: ix.title };
     case 'computer':
       return { kind: 'Your computer', title: line(text) || ix.title };
+    case 'confirm': {
+      const [question = ''] = confirmText(text);
+      return {
+        kind: agent ? `${first(agent)} asks` : 'The agent asks',
+        title: question.length > HEAD_MAX ? ix.title : question,
+      };
+    }
     case 'link':
       return { kind: ix.title, title: line(ix.detail) };
     case 'fields':
@@ -145,16 +155,44 @@ export function requestHead(
     case 'choice': {
       const { header } = ix.questions?.[0] ?? {};
       const only = shapeOf(ix) === 'choice';
-      // What UAM asks an approval for has names and paths: data, never Markdown.
-      const plain = ix.id.startsWith('uam-approval-') ? (words: string) => words : stripInlineMarkdown;
       // A title that names nobody new says less than the question itself.
       const named = ix.title && ix.title !== 'Question from Copilot' ? ix.title : '';
-      const asked = text.trim().includes('\n') || text.length > HEAD_MAX ? '' : plain(text.trim());
-      const title = only ? asked || header || named || plain(line(text)) : named || line(ix.detail) || header || asked;
-      const whole = only && isTitle(text) && title === plain(text.trim());
+      const asked = text.trim().includes('\n') || text.length > HEAD_MAX ? '' : stripInlineMarkdown(text.trim());
+      const title = only
+        ? asked || header || named || stripInlineMarkdown(line(text))
+        : named || line(ix.detail) || header || asked;
+      const whole = only && isTitle(text) && title === stripInlineMarkdown(text.trim());
       return { kind: `Question${from}`, title, ...(whole && { whole }) };
     }
   }
+}
+
+/**
+ * What UAM asks for the agent, in parts: the question, what follows from a yes, and what the agent says itself. It has
+ * names, paths and words of the agent: data, never Markdown.
+ */
+export function confirmText(text: string): string[] {
+  const end = text.search(/\?(?=\s|$)/) + 1 || text.length;
+  return [text.slice(0, end), ...text.slice(end).split(/\n|\s(?=Its first message: )/)]
+    .map((part) => part.trim())
+    .filter(Boolean);
+}
+
+/** The choices that UAM itself offers beside a yes (owner_confirm.go, create_task.go). */
+const NOT_YES = ['Cancel', 'Decline', 'Use subagents instead'];
+
+/** The answers to what UAM asks, by their place. `declines`: one of them is a no, so the form needs no other one. */
+export function confirmChoices(ix: Interaction): { no: string[]; yes?: string; declines: boolean; risky: boolean } {
+  const choices = ix.questions?.[0]?.choices ?? [];
+  const yes = choices.find((choice) => !NOT_YES.includes(choice));
+  const no = choices.filter((choice) => choice !== yes);
+  return {
+    no,
+    yes,
+    declines: no.some((choice) => choice === 'Cancel' || choice === 'Decline'),
+    // Work can be lost: a command of Git stands behind it, or it deletes a routine.
+    risky: !!ix.detail || !!yes?.startsWith('Delete '),
+  };
 }
 
 /** The head has one line: about so many letters fit on a wide page. */

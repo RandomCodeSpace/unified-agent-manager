@@ -7,6 +7,7 @@ import type { Option, PlanAction, SessionDetail } from '../../api';
 import { answered, fieldHint } from '../../lib/answer';
 import {
   computerRule,
+  confirmChoices,
   permissionButtons,
   permissionFacts,
   requestHead,
@@ -62,11 +63,11 @@ export function useAsk(asking: Asking | null, { workdir, real_workdir, subagents
 }
 
 /**
- * A question of the agent waits only for its answer: the model, the permissions and the pages come back after it. A
- * permission, a question of UAM about a command and a plan keep them, because there they change what happens next.
+ * A question waits only for its answer: the model, the permissions and the pages come back after it. A permission, a
+ * command for the owner's computer and a plan keep them, because there they change what happens next.
  */
-export const onlyAnswers = ({ shape, asking: { interaction } }: Ask): boolean =>
-  ['choice', 'several', 'fields', 'secret', 'link'].includes(shape) && !interaction.id.startsWith('uam-approval-');
+export const onlyAnswers = ({ shape }: Ask): boolean =>
+  ['choice', 'several', 'fields', 'secret', 'link', 'confirm'].includes(shape);
 
 const WAIT_STATES = [
   { value: 'open', label: 'open', tone: 'attention' },
@@ -220,6 +221,23 @@ export function buttonsOf({ ask, answer, picks }: FormProps): {
         press: () => void answer.press(choice, { answers: [[choice]] }),
       }));
       return { no: [decline('Do not run', 'The agent goes on without this command')], wider: more, yes: once ?? null };
+    }
+    case 'confirm': {
+      const { no, yes, declines, risky } = confirmChoices(interaction);
+      const choose = (choice: string, primary = false): AnswerWith => ({
+        key: choice,
+        words: choice,
+        primary,
+        press: () => void answer.press(choice, { answers: [[choice]] }),
+      });
+      const others = no.map((choice) => choose(choice));
+      return {
+        // Another way to do the work stands between no and yes.
+        no: declines ? others : [decline('Decline', 'The agent goes on without it')],
+        wider: declines ? [] : others,
+        // As for a permission: with a risk, a press on the blue button must not be a habit.
+        yes: yes ? choose(yes, !risky) : null,
+      };
     }
     case 'fields': {
       const actions: readonly Option[] = interaction.options ?? [];

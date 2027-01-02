@@ -25,6 +25,12 @@ var approvalTool = agentapi.HostTool{
 	}),
 }
 
+// approvalTitles head the question of an action.
+var approvalTitles = map[string]string{
+	"discard_changes": "Discard changes", "delete_branch": "Delete a branch", deleteRemoteAction: "Delete a remote branch",
+	"remove_worktree": "Remove a worktree", "increase_budget": "Raise the budget",
+}
+
 type approvalArgs struct {
 	Action       string  `json:"action"`
 	Target       string  `json:"target"`
@@ -122,9 +128,16 @@ func (m *Manager) requestApproval(ctx context.Context, id string, call agentapi.
 	}
 	// Question cards and the composer already supply Decline. Leave the
 	// affirmative choice unselected, even in Allow all.
-	const allow = "Allow once"
+	allow := "Allow once"
+	switch {
+	case a.Action != "increase_budget":
+	case a.Credits > 0:
+		allow = fmt.Sprintf("Raise to %g credits", a.Credits)
+	default:
+		allow = fmt.Sprintf("Raise to %g%%", a.QuotaPercent)
+	}
 	answer, err := m.askIf(ctx, id, "uam-approval-", agentapi.Interaction{
-		ToolCallID: call.CallID, Title: "Owner approval", Detail: detail,
+		ToolCallID: call.CallID, Title: approvalTitles[a.Action], Detail: detail,
 		Questions: []agentapi.Question{{Text: text + "\nAgent's reason: " + a.Reason, Choices: []string{allow}}},
 	}, func(current *webSession) error { return m.checkApprovalLocked(ctx, current, a) })
 	if err != nil {

@@ -166,11 +166,15 @@ test('an approval of UAM shows its words literally, the command folded, and noth
     questions: [question],
   };
   await openAsk(asked);
-  expect(ask().getAllByText(question.text).length).toBeGreaterThan(0);
+  expect(head()).toContain('The agent asks');
+  expect(head()).toContain(question.text);
   expect(ask().queryByRole('link')).toBeNull();
-  // One question with one choice is a button, so nothing is picked before a press.
   expect(ask().queryByRole('radio')).toBeNull();
-  expect(button('Allow once').getAttribute('aria-pressed')).toBeNull();
+  // Work can be lost, so the yes is not blue. Its place is the one of a permission's yes.
+  expect(answers()).toEqual([
+    { name: 'Decline', weight: 'neutral' },
+    { name: 'Allow once', weight: 'neutral' },
+  ]);
   const summary = ask().getByText('View command and affected work');
   expect(summary.closest('details')!.open).toBe(false);
   // A request that has just come takes no press for half a second.
@@ -179,9 +183,61 @@ test('an approval of UAM shows its words literally, the command folded, and noth
     expect(summary.closest('details')!.open).toBe(true);
   });
   expect(summary.closest('details')!.querySelector('pre')!.textContent).toBe(asked.detail);
-  // No Answer: the press on the choice is the only way to agree.
+  // No Answer: the press on the button is the only way to agree.
   expect(ask().queryByRole('button', { name: /^Answer/ })).toBeNull();
-  expect(ask().getAllByText('Decline')).toHaveLength(1);
+});
+
+test('a yes or no of UAM has its answers beside each other in the foot, each once, and sends the one that is pressed', async () => {
+  const asks = (id: string, title: string, text: string, choices: string[]): Interaction => ({
+    id,
+    kind: 'question',
+    title,
+    state: 'pending',
+    time: '2026-11-04T00:00:00Z',
+    questions: [{ text, choices, custom: false }],
+  });
+  const budget = asks(
+    'uam-approval-2',
+    'Raise the budget',
+    "Raise this thread's total budget from 90 to 180 credits? Previous spending still counts.\nAgent's reason: *More* tests.",
+    ['Raise to 180 credits'],
+  );
+  const first = await openAsk(budget);
+  expect(head()).toContain("Raise this thread's total budget from 90 to 180 credits?");
+  // The head has the question, so the body has only what follows. The words of the agent are no Markdown.
+  expect(ask().getByText('Previous spending still counts.')).toBeTruthy();
+  expect(ask().getByText("Agent's reason: *More* tests.")).toBeTruthy();
+  expect(answers()).toEqual([
+    { name: 'Decline', weight: 'neutral' },
+    { name: 'Raise to 180 credits', weight: 'primary' },
+  ]);
+  // As for each other question, the model and the permissions wait.
+  expect(ask().queryByRole('button', { name: /^Model/ })).toBeNull();
+  // A request that has just come takes no press for half a second.
+  await waitFor(() => {
+    const yes = ask().queryByRole('button', { name: 'Raise to 180 credits' });
+    if (yes) fireEvent.click(yes);
+    expect(first.sent()).toContainEqual({ answers: [['Raise to 180 credits']] });
+  });
+  first.unmount();
+  const names = async (ix: Interaction) => {
+    const { unmount } = await openAsk(ix);
+    const all = answers().map((a) => a.name);
+    unmount();
+    return all;
+  };
+  // Its own Cancel is the no: there is no Decline beside it.
+  expect(
+    await names(asks('uam-confirm-1', 'Add a project', 'Add /srv/a as project "a"?', ['Add project', 'Cancel'])),
+  ).toEqual(['Cancel', 'Add project']);
+  const start = 'Start a new thread in project "a"? Its first message: go';
+  expect(
+    await names(asks('uam-confirm-2', 'Start a new thread', start, ['Use subagents instead', 'Start thread'])),
+  ).toEqual(['Decline', 'Use subagents instead', 'Start thread']);
+  expect(await names(asks('uam-confirm-3', 'Start a new thread', start, ['Decline', 'Start thread']))).toEqual([
+    'Decline',
+    'Start thread',
+  ]);
 });
 
 const question = (text: string, choices: string[]): Interaction => ({

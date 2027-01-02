@@ -19,7 +19,7 @@ import {
   turnLine,
   fromMenu,
 } from './harness';
-import { commandRow, commandsHead, commandsSection, script, spawn } from './activity-helpers';
+import { commandRow, commandsHead, commandsSection, launchCard, script, spawn } from './activity-helpers';
 import { keepSettings } from './settings-helpers';
 
 type Uam = Parameters<typeof keepSettings>[0] & { url: string };
@@ -317,7 +317,7 @@ test('in Allow all a thread does what another one asks: it starts a thread witho
         .map((s) => s.name);
     await expect.poll(children).toEqual(['Reviewer']);
     await expect(threadState(page, 'Finished')).toBeVisible();
-    await expect(page.getByRole('radiogroup', { name: /^Start a new thread in project / })).toHaveCount(0);
+    await expect(launchCard(page)).toHaveCount(0);
     await openDetails(page);
     const asked = arrivals(page, 'Writer').first();
     await expect(asked.locator('.nd-talk-title')).toHaveText(/^Writer\s*asked: “Please start a separate review/);
