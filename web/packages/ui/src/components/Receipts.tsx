@@ -122,7 +122,7 @@ export function Receipts({ stamps: shown }: Readonly<{ stamps: readonly Receipt[
       })}
       {more > 0 && (
         <li>
-          <Button variant="link" onClick={() => setAll(true)}>
+          <Button variant="link" tone="neutral" quiet onClick={() => setAll(true)}>
             {`Show ${more} more`}
           </Button>
         </li>

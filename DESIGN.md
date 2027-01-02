@@ -115,6 +115,10 @@ names before the last one get shorter first. On a phone only the name stays, beh
 or the mark of the Project. A subagent, a page
 and Settings have the same line.
 
+A part of the line is a button that looks as a link: grey, with no background and no blue,
+and a line under the words at the pointer. **Show more**, **Show less** and the name of a
+Thread or a subagent in a message look the same. Only an address is a blue link.
+
 The mark of its row in the list says that a Thread finished, so the header does not. The
 header has a state only where a Thread asks for something, failed, was stopped or can
 settle. A phone has no list beside the Thread, so there the header has the mark.

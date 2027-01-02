@@ -214,15 +214,23 @@ function Messages({
     isStart && session.rerun_of && (
       <Note>
         Runs again the last message of{' '}
-        {rerunOf ? <Link onClick={() => actions.select(session.rerun_of!)}>{rerunOf}</Link> : 'another thread'}, to
-        compare.
+        {rerunOf ? (
+          <Link tone="neutral" quiet className="font-medium" onClick={() => actions.select(session.rerun_of!)}>
+            {rerunOf}
+          </Link>
+        ) : (
+          'another thread'
+        )}
+        , to compare.
       </Note>
     ),
     isStart && session.fork_of && (
       <Note>
         Branched from{' '}
         {forkSourceLive ? (
-          <Link onClick={() => actions.select(session.fork_of!)}>the source thread</Link>
+          <Link tone="neutral" quiet className="font-medium" onClick={() => actions.select(session.fork_of!)}>
+            the source thread
+          </Link>
         ) : (
           'the source thread'
         )}

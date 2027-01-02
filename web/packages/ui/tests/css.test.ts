@@ -87,12 +87,21 @@ test('in a narrow header the crumbs above the title get shorter, and the title l
   const css = source('@nodaic/ui/css/breadcrumbs.css');
   assert.match(css, /\[data-one-line\] li\{flex:0 99999 auto;/);
   assert.match(css, /\[data-one-line\] li:last-child\{flex:0 1 auto;/);
+  // A part that opens something is a button that looks as a link: at the pointer its words get a line, no field and no blue.
+  assert.match(css, /:hover>\.nd-breadcrumbs-words\{text-decoration:underline/);
+  assert.doesNotMatch(css, /--nd-fill-hover/);
+  assert.match(source('@nodaic/chat/css/talk.css'), /\.nd-talk-fix\{[^}]*color:var\(--nd-dim\)/);
 });
 
 // happy-dom loads no stylesheet, so the DOM tests (tests/dom) assert what a user or a screen reader gets: roles, names,
 // text and state attributes. How a thing looks lives here, once: [file under src or of Nodaic, the pattern it keeps, what the
 // pattern guarantees, false when the pattern must be absent]. A restyle that changes one of these updates this table.
 const LOOKS = [
+  [
+    '@nodaic/ui/css/rows.css',
+    /\.nd-items-title>svg\{[^}]*block-size:\.875rem/,
+    'the sign of a heading, such as the pin, is as small as its words',
+  ],
   [
     '@nodaic/ui/css/task-list.css',
     /\.nd-task-mark\[data-state=running\]\{[^}]*background:var\(--nd-work-point\)/,
@@ -198,7 +207,7 @@ const LOOKS = [
   ['components/sidebar/threadRows.tsx', /look: 'card',\s*folds: true/, 'the Threads of a named group lie in one card'],
   [
     'components/sidebar/threadRows.tsx',
-    /\.\.\.\(pin && \{ icon: <PinIcon \/>, look: 'tray' \}\)/,
+    /\.\.\.\(pin && \{ icon: <Pin \/>, look: 'tray' \}\)/,
     'the pinned Threads lie in a tray of their own tone',
   ],
   [

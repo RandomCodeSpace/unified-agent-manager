@@ -248,12 +248,14 @@ test('a narrow header shrinks the parent Thread crumb instead of drawing it over
   await page.setViewportSize({ width: 490, height: 800 });
   const crumb = page.getByRole('button', { name: parent, exact: true });
   await expect(crumb).toBeVisible();
-  // The crumb stands over the title, in one line with the Project, whose name keeps room beside it.
+  // All stand in one line, and the name of the thread has its room first.
   const own = page.getByRole('main').locator('header').getByText(project.name, { exact: true });
   await expect
     .poll(async () => {
       const [c, t, p] = [await crumb.boundingBox(), await title.boundingBox(), await own.boundingBox()];
-      return c!.y + c!.height / 2 < t!.y && c!.x + c!.width <= p!.x + 1;
+      const middle = (box: typeof c) => box!.y + box!.height / 2;
+      return Math.abs(middle(c) - middle(t)) <= 2 && c!.x + c!.width <= p!.x + 1 && p!.x + p!.width <= t!.x + 1;
     })
     .toBe(true);
+  expect(await title.evaluate((el) => el.scrollWidth - el.clientWidth), 'px of the name cut').toBe(0);
 });

@@ -7,6 +7,8 @@ overrides:
   # Advisory GHSA-37g9-w4hg-h9qr below 8.23.0 (dev tooling only: happy-dom in DOM tests).
   ws@>=8.0.0 <8.23.0: 8.23.0
 
-# A conversation that opens at its end stays there when its first content gets shorter. Remove this when Nodaic has it.
+# A conversation that opens at its end stays there when its first content gets shorter; breadcrumbs for a long way; and
+# buttons that look as links, without blue. Remove these when Nodaic has them.
 patchedDependencies:
+  '@nodaic/chat@0.2.0-nightly.25': patches/@nodaic__chat@0.2.0-nightly.25.patch
   '@nodaic/ui@0.2.0-nightly.25': patches/@nodaic__ui@0.2.0-nightly.25.patch
