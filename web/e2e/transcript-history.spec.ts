@@ -381,6 +381,38 @@ test('Home reaches the top of a short Thread in one press, its unseen tall repli
   await reader.context().close();
 });
 
+test('a conversation at its end stays there when something above gets shorter and nobody scrolled', async ({
+  page,
+  project,
+  model,
+}) => {
+  for (const n of [1, 2, 3]) model.reply(ask(n), `${answer(n)}\n\n${lines(30)}`);
+  await startThread(page, project, ask(1));
+  await expect(threadState(page, 'Finished')).toBeVisible();
+  for (const n of [2, 3]) {
+    await send(page, ask(n));
+    await expect(conversation(page).getByText(answer(n), { exact: true })).toBeAttached();
+    await expect(threadState(page, 'Finished')).toBeVisible();
+  }
+  await page.reload();
+  await expect(conversation(page).getByText(line(30), { exact: true }).last()).toBeInViewport();
+  const end = () =>
+    conversation(page).evaluate((el) => Math.round(el.scrollHeight - el.clientHeight - el.scrollTop) <= 2);
+  await expect.poll(end).toBe(true);
+  // For one moment the answer is not there, as a card that gets its real height. The browser moves the page to the new end.
+  await conversation(page).evaluate((el) => {
+    const reply = [...el.querySelectorAll<HTMLElement>('.nd-talk-message')].at(-1)!;
+    const height = reply.offsetHeight;
+    reply.style.display = 'none';
+    el.getBoundingClientRect();
+    reply.style.cssText = `block-size: ${height - 120}px; overflow: hidden`;
+    // The browser can tell of this before the list measures its content.
+    el.dispatchEvent(new Event('scroll'));
+  });
+  await expect.poll(() => settledScrollTop(page)).toBeGreaterThan(0);
+  expect(await end()).toBe(true);
+});
+
 test('a short last turn after a reply larger than the first page opens with that reply read in, without scrolling', async ({
   page,
   project,
