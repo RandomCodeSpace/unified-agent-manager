@@ -1,0 +1,1 @@
+function e(e,t,n=!1){let r=n?`9bfolto9ddjm9e9imflkmlljllaammmiyoopolkppajojtqrmrnllooxnnmeiemh9jkjkjdkkaajaukkkkehekjskjjebem`:`9aenktn8ccim8e8hmellllkilk99mmmixnnpnljqqajnjtqqmqnlkoowlmmdhdmh8ikjkjdkj99i9tjkkkegdjiriiidadm`,i=0;for(let t of e){let e=t.codePointAt(0)??0,n=r[e-32];i+=n?parseInt(n,36)*3:e>=4352?100:62}return i*t/100}export{e as t};
