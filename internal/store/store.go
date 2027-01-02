@@ -808,6 +808,9 @@ type WebState struct {
 	// SubagentLabels are the names an earlier uam gave the Thread's
 	// subagents, by agent ID; new ones are named from their description.
 	SubagentLabels map[string]string `json:"subagent_labels,omitempty"`
+	// SubagentModes are the Thread's permissions while each of its subagents
+	// last worked, by agent ID.
+	SubagentModes map[string]Mode `json:"subagent_modes,omitempty"`
 	// UnseenEnd marks a Task whose turn ended while no visible page showed
 	// it, and that none has shown since: its unread mark in every browser.
 	// Older versions set it for a failed or interrupted turn alone, so a

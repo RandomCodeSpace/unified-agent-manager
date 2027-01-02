@@ -364,9 +364,8 @@ describe('task lifecycle', () => {
     await waitFor(() => expect(header().textContent).toBe('Doctor: add terminal line'));
     await closeConversation(user);
     // The focus is back at what asked, and a closed conversation has nothing to close.
-    const page = within(screen.getByRole('region', { name: 'Agent and MCP servers' }));
+    const page = within(screen.getByRole('dialog', { name: 'Thread details' }));
     await waitFor(() => expect(page.queryByRole('button', { name: 'Close conversation…' })).toBeNull());
-    expect(page.getByRole('region', { name: 'MCP servers' })).toBeTruthy();
     await waitFor(() => expect(document.activeElement?.textContent).toBe('Conversation closed'));
   });
 

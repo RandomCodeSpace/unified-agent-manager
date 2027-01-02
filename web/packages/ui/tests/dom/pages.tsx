@@ -1,11 +1,12 @@
-// A page of the work column on its own ("Context and usage", "Agent and MCP servers"): the service client and the app
-// context that it reads, around the thread that a test gives. In the app the message field and Work open it.
+// What is in the popup "Thread details", on its own: the service client and the app context that it reads, around the
+// thread that a test gives. `usage` is the tabs Context and Usage together, `setup` Agent and MCP servers.
 import { render } from '@testing-library/react';
-import { createRef } from 'react';
+import { useState } from 'react';
 import { ApiContext } from '../../src/ApiContext';
 import { api, type SessionDetail } from '../../src/api';
 import { AppProvider, type AppContextValue } from '../../src/components/common';
-import { Page } from '../../src/components/workColumn/pages';
+import { PopupContent } from '../../src/components/workColumn/pages';
+import { popupTabs } from '../../src/components/workColumn/popupTabs';
 
 export const pageApp = { settings: {}, dispatch: () => {} } as unknown as AppContextValue;
 
@@ -16,11 +17,29 @@ interface PageProps {
   app?: AppContextValue;
 }
 
-const opener = createRef<HTMLElement>();
+/** With Refresh, which the head of the popup has. */
+function Parts({ kind, session }: Pick<PageProps, 'kind' | 'session'>) {
+  const [asked, setAsked] = useState(0);
+  return (
+    <>
+      {kind === 'usage' && (
+        <button type="button" onClick={() => setAsked((n) => n + 1)}>
+          Refresh
+        </button>
+      )}
+      {popupTabs(session)
+        .filter(({ value }) => (kind === 'usage') === (value === 'context' || value === 'usage'))
+        .map(({ value }) => (
+          <PopupContent key={value} tab={value} session={session} asked={asked} />
+        ))}
+    </>
+  );
+}
+
 export const pageTree = ({ kind, session, client = api, app = pageApp }: PageProps) => (
   <ApiContext.Provider value={client}>
     <AppProvider value={app}>
-      <Page to={{ kind }} session={session} todos={{ names: new Map() }} onBack={() => {}} opener={opener} />
+      <Parts kind={kind} session={session} />
     </AppProvider>
   </ApiContext.Provider>
 );

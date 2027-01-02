@@ -52,7 +52,7 @@ import { clockTime, useApp, useSecond } from './common';
 import { Button } from './ui/button';
 import { useConfirm } from './ui/confirm';
 import { type CommandOutput } from '../lib/commandOutput';
-import type { WorkPage } from '../lib/workPages';
+import type { ThreadPopup, WorkPage } from '../lib/workPages';
 
 /** A stop request for one subagent; the provider's SSE still owns its terminal status. */
 export interface StopState {
@@ -97,19 +97,11 @@ export const clock = (iso?: string) => {
   return at && !Number.isNaN(at.getTime()) ? clockTime(at) : '';
 };
 
-/** A run picked in the row of its subagent: its transcript shows the run's first item. `n` counts the picks. */
-export interface Seek {
-  agent: string;
-  time: string;
-  /** The first run: the transcript's start. */
-  first: boolean;
-  /** Still running: with nothing of it recorded yet, the transcript's end. */
-  running: boolean;
-  n: number;
-}
-
 /** What of the Task the transcript reads; kept while those fields are unchanged, so streaming leaves it alone. */
-export type TaskInfo = Pick<SessionDetail, 'id' | 'provider' | 'workdir' | 'interactions' | 'stage' | 'state'>;
+export type TaskInfo = Pick<
+  SessionDetail,
+  'id' | 'provider' | 'workdir' | 'interactions' | 'stage' | 'state' | 'mode' | 'mode_unknown'
+>;
 
 /** What a subagent's one line is read from: its transcript or latest step, and its `task` call. */
 interface Summaries {
@@ -147,7 +139,6 @@ interface ScopeData {
   /** The subagent in the place of the conversation, while the work is beside it. */
   shown?: string;
   /** The last run picked to scroll its subagent's transcript to. */
-  seek: Seek | null;
 }
 
 /** Stable for the life of the scope, so rows never render for a new callback. */
@@ -158,13 +149,13 @@ interface ScopeActions {
   jumpToReply: (key: string) => void;
   /** Asks to confirm, then stops. */
   stop: (s: Subagent) => void;
-  /** Opens a page of the work column. */
-  /** `from`: what gets the focus back, if it is not what has the focus now. */
-  open: (page: WorkPage, from?: HTMLElement | null) => void;
+  /**
+   * Opens a page of the work column, or the popup of the conversation beside `from`. `from` gets the focus back; without
+   * it, what has the focus now.
+   */
+  open: (page: WorkPage | ThreadPopup, from?: HTMLElement | null) => void;
   /** Shows a subagent in the Conversation pane, or the Thread again for null. */
   show: (agentId: string | null) => void;
-  /** Scrolls the open subagent's transcript to a run's first item. */
-  seek: (run: Omit<Seek, 'n'>) => void;
   /** Opens a background command's output in the command output panel. */
   output: (output: CommandOutput) => void;
 }
@@ -278,7 +269,6 @@ export function SubagentScope({
   const [stops, stopNow] = useStops(session.id, session.subagents);
   // Stopping a subagent ends its work for good, so it is confirmed first (DESIGN.md Confirmations).
   const stopConfirm = useConfirm<Subagent>();
-  const [seek, setSeek] = useState<Seek | null>(null);
   // The items and the index change with every streamed token; what is read from them (the user
   // messages and the `task` calls) only with a message or a call, so those lists are kept until then.
   const byParent = parentMap(session.subagents);
@@ -300,10 +290,10 @@ export function SubagentScope({
     [outline, session.subagents, session.turn_timings],
   );
   const summaries = useMemo<Summaries>(() => ({ agents, agentSteps, calls: callMap }), [agents, agentSteps, callMap]);
-  const { id, provider, workdir, interactions, stage, state } = session;
+  const { id, provider, workdir, interactions, stage, state, mode, mode_unknown } = session;
   const task = useMemo<TaskInfo>(
-    () => ({ id, provider, workdir, interactions, stage, state }),
-    [id, provider, workdir, interactions, stage, state],
+    () => ({ id, provider, workdir, interactions, stage, state, mode, mode_unknown }),
+    [id, provider, workdir, interactions, stage, state, mode, mode_unknown],
   );
   const follow = useMemo(() => followUps(replies), [replies]);
   const fusion = session.turn_activity?.fusion;
@@ -325,7 +315,6 @@ export function SubagentScope({
       background,
       stops,
       shown,
-      seek,
     }),
     [
       task,
@@ -343,7 +332,6 @@ export function SubagentScope({
       background,
       stops,
       shown,
-      seek,
     ],
   );
   const [store] = useState(() => new ScopeStore(data));
@@ -361,7 +349,6 @@ export function SubagentScope({
         stop: (s: Subagent) => handlers.current.ask(s),
         open: (...asked: Parameters<ScopeActions['open']>) => handlers.current.onOpen?.(...asked),
         show: (agentId: string | null) => handlers.current.onShow(agentId),
-        seek: (run: Omit<Seek, 'n'>) => setSeek((x) => ({ ...run, n: (x?.n ?? 0) + 1 })),
         output: (output: CommandOutput) => handlers.current.onOutput?.(output),
       } satisfies ScopeActions,
     };

@@ -11,7 +11,6 @@ import type { WorkFacts } from '../task/ThreadTabs';
 import { useSpecFeature } from '../task/useSpecFeature';
 import { hasAgents } from './agents';
 import { changeTotals } from './changes';
-import { hasSetup, hasUsage } from './hasSetup';
 import { hasLinks, type WorkLinks } from './links';
 import { useCurrentTodos, useSame } from './useTodos';
 
@@ -59,7 +58,7 @@ export function useWorkContent({
     !!session.computer ||
     linksShown;
   const tab = useSame<WorkFacts | undefined>(
-    any || hasUsage(session) || hasSetup(session)
+    any
       ? { todos: todoCounts?.total ? { done: todoCounts.done ?? 0, total: todoCounts.total } : undefined }
       : undefined,
   );

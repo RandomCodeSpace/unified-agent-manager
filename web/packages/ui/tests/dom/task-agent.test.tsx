@@ -8,8 +8,7 @@ import {
   modelButton,
   off,
   openStartAgent,
-  openSetup,
-  openUsage,
+  openDetails,
   projectRow,
   renderApp,
   sidebar,
@@ -44,7 +43,7 @@ describe('custom agent', () => {
 
     // While the created Task's turn runs, the agent cannot change; between turns it can, back to the default.
     await screen.findByRole('button', { name: 'Stop turn' });
-    const panel = await openSetup(user);
+    const panel = await openDetails(user, 'Agent');
     expect(panel.getByText('The agent changes between turns.')).toBeTruthy();
     await waitFor(() => expect(panel.queryByText('The agent changes between turns.')).toBeNull(), { timeout: 10000 });
     expect(checked(await panel.findByRole('radio', { name: /Reviewer/ }))).toBe('true');
@@ -71,10 +70,7 @@ describe('custom agent', () => {
     // t7 reports its context but cannot select agents. Its turn runs: its composer is the one that guides it.
     await waitFor(() => expect(composer().placeholder).toBe('Guide this turn…'));
     expect(document.getElementById('composer-setup')).toBeNull();
-    const page = await openUsage(user);
-    expect(page.getAllByRole('region')).toEqual([
-      page.getByRole('region', { name: 'Context' }),
-      page.getByRole('region', { name: 'Budget' }),
-    ]);
+    const page = await openDetails(user, 'Context');
+    expect(page.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Context', 'Usage']);
   });
 });

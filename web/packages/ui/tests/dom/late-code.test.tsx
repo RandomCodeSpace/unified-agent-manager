@@ -40,11 +40,11 @@ test('Usage whose code does not come says so, and opens at the next press', asyn
   expect(await screen.findByRole('dialog', { name: 'Usage' })).toBeTruthy();
 });
 
-test('A page of the work column whose code does not come says so, leaves the thread, and opens at the next press', async () => {
+test('The details of a thread whose code does not come says so, leaves the thread, and opens at the next press', async () => {
   const read = missing('../../src/components/workColumn/pages', 2);
   const { user } = renderApp('#task=t6');
   const press = async () =>
-    user.click((await openMenu(user, 'More actions')).getByRole('menuitem', { name: 'Agent and MCP servers' }));
+    user.click((await openMenu(user, 'More actions')).getByRole('menuitem', { name: 'Thread details' }));
   const meta = vi.spyOn(api, 'meta').mockRejectedValue(new Error('the service does not answer'));
   await press();
   expect(await screen.findByText(/Could not open this: the service does not answer/)).toBeTruthy();
@@ -52,7 +52,7 @@ test('A page of the work column whose code does not come says so, leaves the thr
   expect(screen.getByRole('region', { name: 'Conversation' })).toBeTruthy();
   meta.mockRestore();
   await press();
-  expect(await screen.findByRole('region', { name: 'MCP servers' })).toBeTruthy();
+  expect(await screen.findByRole('dialog', { name: 'Thread details' })).toBeTruthy();
 });
 
 test('a long table whose code does not come shows all its rows', async () => {

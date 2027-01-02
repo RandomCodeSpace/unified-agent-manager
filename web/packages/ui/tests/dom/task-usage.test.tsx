@@ -143,7 +143,7 @@ test('the budget comes first, then the numbers of this thread, then four folded 
   await tablesReady();
   // The first region is the page, named by its title.
   const parts = screen.getAllByRole('region').map((r) => r.querySelector('h3')?.textContent);
-  expect(parts.slice(1)).toEqual(['Context', 'Budget', 'This thread']);
+  expect(parts).toEqual(['Context', 'Budget', 'This thread']);
   // The budget is a meter with its line, and the form waits behind Change.
   const budget = within(screen.getByRole('region', { name: 'Budget' }));
   expect(budget.getByText('stops at 20').parentElement!.textContent).toBe(

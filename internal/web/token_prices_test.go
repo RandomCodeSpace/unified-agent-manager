@@ -77,6 +77,33 @@ func TestBundledTokenPricesAndOverrides(t *testing.T) {
 	}
 }
 
+// Copilot's own prices, in AI credits, are what its models cost, before a price
+// that the owner saved; a model of a custom provider has only the owner's.
+func TestProviderPricesComeFirst(t *testing.T) {
+	t.Parallel()
+	m, _, _ := newTestManager(t)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	info := m.infos["fake"]
+	info.Models = []agentapi.Model{
+		{ID: "own", Prices: &agentapi.Prices{BatchSize: 1000, TierPrices: agentapi.TierPrices{Input: new(0.4), Output: new(2.0), CacheRead: new(0.02)}}},
+		{ID: "half", Prices: &agentapi.Prices{TierPrices: agentapi.TierPrices{Input: new(0.4)}}},
+		{ID: "acme/m"},
+	}
+	m.infos["fake"] = info
+	mine := store.WebTokenPrice{Input: new(7.0), Output: new(8.0)}
+	m.settings.TokenPrices = map[string]map[string]store.WebTokenPrice{"fake": {"own": mine, "half": mine, "acme/m": mine}}
+	got := m.tokenPriceLocked("fake", "own")
+	if got.Source != "provider" || got.Rates == nil || *got.Rates.Input != 4 || *got.Rates.Output != 20 || *got.Rates.CacheRead != 0.2 || got.Rates.CacheWrite != nil {
+		t.Fatalf("reported prices = %+v", got)
+	}
+	for _, id := range []string{"half", "acme/m"} {
+		if got := m.tokenPriceLocked("fake", id); got.Source != "manual" || *got.Rates.Input != 7 {
+			t.Fatalf("price of %s = %+v", id, got)
+		}
+	}
+}
+
 // Prices that are equal to the saved ones are not saved again.
 func TestEqualTokenPricesAreNotSaved(t *testing.T) {
 	t.Parallel()

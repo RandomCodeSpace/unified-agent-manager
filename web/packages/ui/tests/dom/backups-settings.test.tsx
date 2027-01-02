@@ -104,15 +104,10 @@ function stuckUploads() {
 }
 
 describe('Settings → Backups', () => {
-  test('with the switch off the page says so and leads to it; turning it on in Features lists the backups', async () => {
-    const { user } = await openBackups();
-    expect(screen.getByText('This feature is off')).toBeTruthy();
-    expect(await about(user, 'This feature is off')).toBe('UAM makes no copy of its projects, threads and settings.');
-    expect(screen.queryByRole('button', { name: 'Make backup' })).toBeNull();
-    await user.click(button('Turn on in Features'));
+  test('with the switch off there is no page; turning it on in Features brings it and leads to it', async () => {
+    const { user } = renderApp('#settings');
     const features = await openPage('Features');
     const toggle = features.getByRole('switch', { name: 'Backups' });
-    await waitFor(() => expect(document.activeElement).toBe(toggle));
     expect(checked(toggle)).toBe('false');
     expect(features.getByText(/The Copilot sign-in never leaves this one\./)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Manage backups' })).toBeNull();

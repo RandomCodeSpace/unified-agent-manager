@@ -39,6 +39,32 @@ describe('what the menus offer', () => {
     expect(checked(toggle())).toBe('true');
   });
 
+  test('the models that are out of the menus are in a closed line, each time that the page opens', async () => {
+    savedSettings({ hidden_models: { copilot: ['kimi-k3'] } });
+    const { user, ...app } = await openSettings('Models');
+    let { page } = app;
+    const line = () => page.getByText('Not in the menus').closest('details')!;
+    expect(line().open).toBe(false);
+    expect(within(line()).getByText('1 model')).toBeTruthy();
+    expect(line().contains(page.getByLabelText('Show Kimi K3'))).toBe(true);
+    await user.click(page.getByText('Not in the menus'));
+    expect(line().open).toBe(true);
+    await user.click(page.getByRole('switch', { name: 'Show Kimi K3' }));
+    await waitFor(async () => expect((await api.webSettings()).hidden_models?.copilot ?? []).toEqual([]));
+    // It stays at its place until the page opens again.
+    expect(line().contains(page.getByRole('switch', { name: 'Show Kimi K3' }))).toBe(true);
+    await toPage(user, 'Alerts');
+    page = await toPage(user, 'Models');
+    expect(page.queryByText('Not in the menus')).toBeNull();
+    await user.click(page.getByRole('switch', { name: 'Show Claude Haiku 4.5' }));
+    await toPage(user, 'Alerts');
+    page = await toPage(user, 'Models');
+    expect(line().open).toBe(false);
+    // What Find a model finds is in view.
+    await user.type(page.getByRole('searchbox', { name: 'Find a model' }), 'haiku 4.5');
+    expect(line().open).toBe(true);
+  });
+
   test('a change that the service refuses goes back and says why at its row', async () => {
     const { user, page } = await openSettings('Models');
     vi.spyOn(api, 'updateWebSettings').mockRejectedValue(new Error('the settings file is read-only'));
@@ -198,8 +224,8 @@ describe('Add provider', () => {
     expect(form().getByText('4 chosen')).toBeTruthy();
     await user.click(form().getByRole('button', { name: 'Save provider' }));
     const saved = within(await page.findByRole('group', { name: 'ollama' }));
-    expect(saved.getByText('ollama/llama4:scout')).toBeTruthy();
-    expect(saved.getByText('ollama/gpt-oss:120b')).toBeTruthy();
+    expect(saved.getByText(/llama4:scout/)).toBeTruthy();
+    expect(saved.getByText(/gpt-oss:120b/)).toBeTruthy();
     const vision = async () => (await customModels()).filter((m) => m.vision).map((m) => m.model_id);
     expect(await vision()).toEqual(['gemma3:27b', 'llama4:scout']);
     expect((await offered('ollama/gemma3:27b'))?.media).toEqual({ images: true, pdf: false });

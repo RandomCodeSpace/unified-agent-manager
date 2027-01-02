@@ -5,13 +5,12 @@ import { useApi } from '../../ApiContext';
 import {
   describeError,
   taskName,
-  type Model,
   type ProviderInfo,
   type Settings,
   type UtilityCall,
   type UtilityLog,
 } from '../../api';
-import { modelCostLine, formatCredits } from '../../lib/cost';
+import { formatCredits, modelCost } from '../../lib/cost';
 import { UTILITY_NONE, cheapestLabel, modelChoices } from '../../lib/models';
 import {
   byDay,
@@ -193,6 +192,7 @@ function Log({
   return (
     <ClosedLine
       title="Log of the last 30 days"
+      scrolls
       holds={
         today && (
           <span className="tabular-nums">
@@ -243,14 +243,13 @@ function Log({
   );
 }
 
-/** The Utility model of one provider: Cheapest (the default), None, then its visible models with their prices. */
+/** The Utility model of one provider: Cheapest (the default), None, then its visible models, each with how much it costs beside the others. */
 function UtilityRow({ provider: p, only }: Readonly<{ provider: ProviderInfo; only: boolean }>) {
   const { settings } = useApp();
   const { save } = useRows();
   const id = `utility-model-${p.name}`;
   const current = settings.title_model?.[p.name] ?? '';
   const choices = modelChoices(p.models, settings.hidden_models?.[p.name], current === UTILITY_NONE ? '' : current);
-  const cost = (m: Model) => (p.capabilities.usage ? modelCostLine(m) : '');
   const cheapest = p.models.find((m) => m.id === p.cheapest_model);
   return (
     <SettingRow
@@ -264,12 +263,12 @@ function UtilityRow({ provider: p, only }: Readonly<{ provider: ProviderInfo; on
         className="sm:w-60"
         value={current}
         items={[
-          { value: '', label: cheapestLabel(p), description: cheapest && cost(cheapest) },
+          { value: '', label: cheapestLabel(p), description: cheapest && modelCost(cheapest) },
           { value: UTILITY_NONE, label: 'None (no utility AI)' },
           ...choices.map(({ model, note }) => ({
             value: model.id,
             label: choiceLabel(model.name, note),
-            description: cost(model),
+            description: modelCost(model),
             hidden: !!note,
           })),
         ]}

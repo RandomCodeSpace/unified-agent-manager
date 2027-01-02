@@ -1,18 +1,25 @@
 // Where the work of a thread is and what opens it: in its column beside the conversation, or in the panel's tab Work,
 // which a narrow window shows over the page; the header's button; the move to one section from the live line; and the
-// pages that stand in the place of its sections (lib/workPages.ts).
+// pages that stand in the place of its sections, and the popup of the conversation (lib/workPages.ts).
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { beforeWork } from '../../lib/threadPanel';
 import { useOnce } from '../../lib/visit';
+import { THREAD_ACTIONS } from '../../lib/overlays';
 import { readAhead } from '../../lib/useLateCode';
-import { WorkPages, type WorkPage } from '../../lib/workPages';
+import { WorkPages, type OpenPopup, type ThreadPopup, type WorkPage } from '../../lib/workPages';
 import { useStableHandlers } from '../composer/stable';
 import type { WorkSection } from '../StatusLine';
 import { showSection, type useWorkColumnOpen } from '../WorkColumn';
 import { TAB_NAME } from '../task/ThreadTabs';
 import type { ThreadPanelControl } from '../task/useThreadPanel';
 import { loadPages } from './OpenPage';
+
+/** The button of the popup, when a command opens it: the ring, "…", or the menu of the thread. */
+const itsButton = () =>
+  ['composer-context', 'composer-setup', THREAD_ACTIONS]
+    .map((id) => document.getElementById(id))
+    .find((button) => button?.checkVisibility?.({ visibilityProperty: true })) ?? null;
 
 export function useWorkColumn(
   [columnOpen, setColumnOpen]: ReturnType<typeof useWorkColumnOpen>,
@@ -56,8 +63,14 @@ export function useWorkColumn(
   const opener = useRef<HTMLElement>(null);
   /** What opened with the page and closes with it. */
   const opened = useRef<'column' | 'tab' | 'panel'>(undefined);
+  const [popups] = useState(() => new WorkPages<OpenPopup>());
+  const closePopup = useCallback(() => popups.set(null), [popups]);
   /** Shows a page in the place of the sections, where the column is or, if it is hidden, where it opens. */
-  function openPage(to: WorkPage, from?: HTMLElement | null) {
+  function openPage(to: WorkPage | ThreadPopup, from?: HTMLElement | null) {
+    if (to.kind === 'details') {
+      const at = { anchor: from ?? itsButton(), opener: from ?? (document.activeElement as HTMLElement | null) };
+      return popups.set({ ...to, ...at });
+    }
     const shown = columnShown || inWork;
     // A page that leads to another one keeps the way back.
     if (!shown || !pages.now()) {
@@ -120,6 +133,8 @@ export function useWorkColumn(
     leaveWork,
     pages,
     opener,
+    popups,
+    closePopup,
     ...ways,
   };
 }

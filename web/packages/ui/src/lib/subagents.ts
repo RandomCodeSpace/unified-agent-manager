@@ -256,13 +256,11 @@ export function workCount(running: readonly boolean[]): WorkCount {
 /** "2 running", or "3" when none runs; "" with nothing to count. */
 export const workCountText = ({ running, n }: WorkCount) => (n ? `${n}${running ? ' running' : ''}` : '');
 
+type Run = NonNullable<Subagent['runs']>[number];
+
 /** An ISO time as milliseconds, whatever its zone or fraction; NaN when absent or unreadable. */
 export const ms = (iso?: string) => (iso ? Date.parse(iso) : NaN);
 
-/** The service keeps a subagent's first run and its newest 49: at this many, runs in between may be gone. */
-export const RUNS_KEPT = 50;
-
-export type Run = NonNullable<Subagent['runs']>[number];
 export interface Family {
   /** A subagent no other one in the list spawned. */
   head: Subagent;

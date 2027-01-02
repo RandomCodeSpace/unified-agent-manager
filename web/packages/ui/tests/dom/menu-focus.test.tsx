@@ -38,7 +38,7 @@ test.each<[string, string, () => void, string | RegExp, string?]>([
   ['Ship', 't-chart', () => seed('t-chart', { branch: 'uam/chart', ship_base: 'main' }), 'Ship…'],
   ['Delete', 't12', () => {}, 'Delete'],
   ['the project settings', 't3', onPhone, 'Project settings…'],
-  ['Agent and MCP servers, beside a permission', 't6', () => {}, 'Agent and MCP servers'],
+  ['Thread details, beside a permission', 't6', () => {}, 'Thread details'],
 ])('%s', async (_, id, before, item, submenu) => {
   before();
   const { user } = renderApp(`#task=${id}`);

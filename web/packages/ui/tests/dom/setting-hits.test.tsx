@@ -2,7 +2,7 @@
 import { screen, waitFor } from '@testing-library/react';
 import { beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { openSearch, renderApp, sectionRows, wide } from './render';
-import { openPage, pageRow } from './settings-page';
+import { openPage, pageRow, savedSettings } from './settings-page';
 
 // Loaded with the first word typed; read here once, it is there within a tick.
 import '../../src/components/home/settingHits';
@@ -63,6 +63,7 @@ test('the arrow keys mark a setting and Enter opens it', async () => {
 });
 
 test('a page and a setting on it of the same name are two rows, each its own', async () => {
+  savedSettings({ backups: true });
   const { user } = renderApp();
   const { box } = await openSearch(user);
   const error = vi.spyOn(console, 'error');

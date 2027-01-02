@@ -33,14 +33,14 @@ const status = (
 const OWNER = 'my-browser-state';
 const SERVER = 'server-browser-state';
 
-/** The page Browser and computer, with the owner's browser turned on unless `on` is false. */
+/** The page Browser and computer, with the owner's browser turned on. Without `on`, only the owner's computer is on. */
 async function openPage(first?: BrowserStatus, on = true) {
   const read = vi.spyOn(api, 'browserStatus');
   if (first) read.mockResolvedValue(first);
   const { user } = await openSettings('Features');
-  if (on) await user.click(screen.getByRole('switch', { name: 'My browser' }));
+  await user.click(screen.getByRole('switch', { name: on ? 'My browser' : 'My computer' }));
   await toPage(user, 'Browser and computer');
-  return { user, read, page: within(setting(OWNER)), server: within(setting(SERVER)) };
+  return { user, read, page: within(setting(on ? OWNER : SERVER)), server: within(setting(SERVER)) };
 }
 
 test('a browser that is connected says who can use it; Disconnect asks, and takes it from the threads until Check again', async () => {
@@ -162,8 +162,7 @@ test('a call that waited for the browser stays a call in the conversation, not a
 });
 
 test('the Chrome on the server is there without a switch, says what it is and does, and Close Chrome… ends it after a question', async () => {
-  const { user, page, server } = await openPage(undefined, false);
-  expect(page.getByText('Off. Agents cannot use the browser on your computer.')).toBeTruthy();
+  const { user, server } = await openPage(undefined, false);
   expect(server.queryByRole('switch')).toBeNull();
   expect(await server.findByText('Chrome 149')).toBeTruthy();
   expect(await server.findByText(/3 threads use it now\./)).toBeTruthy();

@@ -1,5 +1,5 @@
 // Models: what the menus offer, by provider, with the prices, and the providers of the owner.
-import { List, ListCell, ListItem, PlusIcon, SettingGroup, Code } from '@nodaic/ui';
+import { List, ListItem, PlusIcon, SettingGroup, Code } from '@nodaic/ui';
 import { useState } from 'react';
 import type { Model, Settings } from '../../api';
 import { customProviders, withProvider, type CustomProvider } from '../../lib/customModels';
@@ -10,8 +10,8 @@ import { ModelIcon } from '../ModelIcon';
 import { Button } from '../ui/button';
 import { SearchInput } from '../ui/input';
 import { Switch } from '../ui/switch';
-import { CatalogError, Fault, Page, RowAnswer, Said, type Catalog, type RowQuestion } from './parts';
-import { OtherPrices, PriceButton, PriceForm, usePrices, type Prices } from './prices';
+import { CatalogError, ClosedLine, Fault, Page, RowAnswer, Said, type Catalog, type RowQuestion } from './parts';
+import { OtherPrices, PriceButton, PriceForm, unpriced, usePrices, type Prices } from './prices';
 import { PRICES } from './names';
 import { ProviderForm, draftOf, useProviderDraft } from './provider-form';
 import { useRows } from './save';
@@ -23,8 +23,6 @@ interface ModelGroup {
   owner: string;
   models: Model[];
   offered: Model[];
-  /** Copilot says what it bills for them. */
-  usage: boolean;
   custom?: CustomProvider;
 }
 
@@ -39,7 +37,6 @@ export function modelGroups(meta: Catalog, settings: Settings): ModelGroup[] {
       label: p.display_name,
       owner: p.name,
       offered: p.models,
-      usage: !!p.capabilities.usage,
       models: [
         ...p.models,
         ...(settings.hidden_models?.[p.name] ?? [])
@@ -52,7 +49,6 @@ export function modelGroups(meta: Catalog, settings: Settings): ModelGroup[] {
       label: p.name,
       owner: 'copilot',
       offered: copilotModels,
-      usage: false,
       custom: p,
       models: p.models
         .filter((m) => m.role !== 'decision')
@@ -78,7 +74,7 @@ export function ModelsPage() {
   const listed = (owner: string, id: string) =>
     groups.some((g) => g.owner === owner && g.models.some((m) => m.id === id));
   const others = prices.catalog?.models.filter((m) => !listed(m.provider, m.model)) ?? [];
-  const priced = prices.catalog && others.every((m) => m.rates);
+  const priced = prices.catalog && !others.some(unpriced);
   const shown = groups.filter((g) => !find || g.models.some(fits));
   const form = draft && <ProviderForm models={custom} draft={draft} setDraft={setDraft} />;
   const removal = (p: CustomProvider): RowQuestion => ({
@@ -157,7 +153,7 @@ export function ModelsPage() {
               </span>
             }
           >
-            <ModelList group={g} prices={prices} fits={fits} />
+            <ModelList group={g} prices={prices} fits={fits} finds={!!find} />
           </SettingGroup>
         ))}
       {!prices.catalog && !prices.error && <Skeleton label="Reading the prices…" rows={1} />}
@@ -225,7 +221,7 @@ export function ModelsPage() {
                 )}
               </Fault>
             )}
-            <ModelList group={g} prices={prices} fits={fits} provider={p} />
+            <ModelList group={g} prices={prices} fits={fits} finds={!!find} provider={p} />
           </SettingGroup>
         );
       })}
@@ -236,14 +232,17 @@ export function ModelsPage() {
 const ROLE = { decision: 'Decision only', 'chat-decision': 'Chat and decision' } as const;
 
 function ModelList({
-  group: { label, owner, models, offered, usage },
+  group: { label, owner, models, offered },
   prices,
   fits,
+  finds,
   provider,
 }: Readonly<{
   group: ModelGroup;
   prices: Prices;
   fits: (m: { name: string; id: string }) => boolean;
+  /** Find a model has text. */
+  finds: boolean;
   provider?: CustomProvider;
 }>) {
   const { settings } = useApp();
@@ -251,82 +250,87 @@ function ModelList({
   const hidden = settings.hidden_models?.[owner] ?? [];
   const hide = (id: string, ids: string[]) =>
     save(`model ${id}`, { hidden_models: { ...settings.hidden_models, [owner]: ids } });
+  // Those that are out of the menus stand in a closed line. One that a press hides or shows stays at its place until the
+  // page opens again.
+  const [away] = useState(hidden);
+  const fit = models.filter(fits).sort(byModelName);
+  const rest = fit.filter((m) => away.includes(m.id));
+  const [open, setOpen] = useState(false);
   const roleOf = (id: string) => provider?.models.find((m) => `${provider.name}/${m.model_id}` === id)?.role;
   const decisions = provider?.models.filter((m) => m.role === 'decision') ?? [];
+  const rows = (m: Model) => {
+    const on = !hidden.includes(m.id);
+    const isOffered = offered.some((v) => v.id === m.id);
+    const role = roleOf(m.id);
+    return [
+      <ListItem
+        key={m.id}
+        mark={<ModelIcon model={m.id} />}
+        title={m.name}
+        answer={answerOf(`model ${m.id}`)}
+        actions={
+          <>
+            <PriceButton prices={prices} provider={owner} id={m.id} name={m.name} />
+            {!isOffered && !on ? (
+              <Button
+                size="sm"
+                variant="secondary"
+                aria-label={`Remove ${m.name} from hidden models`}
+                onClick={() =>
+                  void hide(
+                    m.id,
+                    hidden.filter((id) => id !== m.id),
+                  )
+                }
+              >
+                Remove
+              </Button>
+            ) : (
+              <Switch
+                aria-label={`Show ${m.name}`}
+                checked={on}
+                disabled={!isOffered}
+                onCheckedChange={(next) =>
+                  void hide(m.id, next ? hidden.filter((id) => id !== m.id) : [...hidden, m.id])
+                }
+              />
+            )}
+          </>
+        }
+      >
+        {[!isOffered && 'Not offered now', role && ROLE[role]].filter(Boolean).join(', ') || undefined}
+      </ListItem>,
+      <PriceForm key={`${m.id} price`} prices={prices} provider={owner} id={m.id} name={m.name} />,
+    ];
+  };
   return (
-    <List columns dense aria-label={`${label} models`}>
-      {[...models]
-        .filter(fits)
-        .sort(byModelName)
-        .flatMap((m) => {
-          const on = !hidden.includes(m.id);
-          const isOffered = offered.some((v) => v.id === m.id);
-          const role = roleOf(m.id);
-          const billed = usage ? m : undefined;
-          return [
+    <>
+      <List split dense aria-label={`${label} models`}>
+        {fit.filter((m) => !rest.includes(m)).flatMap(rows)}
+        {decisions
+          .filter((m) => fits({ name: m.display_name || m.model_id, id: m.model_id }))
+          .map((m) => (
             <ListItem
-              key={m.id}
-              mark={<ModelIcon model={m.id} />}
-              title={m.name}
-              answer={answerOf(`model ${m.id}`)}
-              cells={
-                <>
-                  {/* A hidden model that the catalog lists no more has its ID as its name. */}
-                  <ListCell width="xl">{m.name !== m.id && <Code plain>{m.id}</Code>}</ListCell>
-                  <ListCell numeric width="l">
-                    <PriceButton prices={prices} provider={owner} id={m.id} name={m.name} model={billed} />
-                  </ListCell>
-                </>
-              }
-              actions={
-                !isOffered && !on ? (
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    aria-label={`Remove ${m.name} from hidden models`}
-                    onClick={() =>
-                      void hide(
-                        m.id,
-                        hidden.filter((id) => id !== m.id),
-                      )
-                    }
-                  >
-                    Remove
-                  </Button>
-                ) : (
-                  <Switch
-                    aria-label={`Show ${m.name}`}
-                    checked={on}
-                    disabled={!isOffered}
-                    onCheckedChange={(next) =>
-                      void hide(m.id, next ? hidden.filter((id) => id !== m.id) : [...hidden, m.id])
-                    }
-                  />
-                )
-              }
-            >
-              {[!isOffered && 'Not offered now', role && ROLE[role]].filter(Boolean).join(', ') || undefined}
-            </ListItem>,
-            <PriceForm key={`${m.id} price`} prices={prices} provider={owner} id={m.id} name={m.name} model={billed} />,
-          ];
-        })}
-      {decisions
-        .filter((m) => fits({ name: m.display_name || m.model_id, id: m.model_id }))
-        .map((m) => (
-          <ListItem
-            key={m.model_id}
-            mark={<ModelIcon model={m.model_id} />}
-            title={m.display_name || m.model_id}
-            cells={
-              <>
-                <ListCell width="xl">
-                  <Code plain>{`${m.name}/${m.model_id}`}</Code>
-                </ListCell>
-                <ListCell width="l">{ROLE.decision}</ListCell>
-              </>
-            }
-          />
-        ))}
-    </List>
+              key={m.model_id}
+              mark={<ModelIcon model={m.model_id} />}
+              title={m.display_name || m.model_id}
+              actions={<span className="text-caption text-muted">{ROLE.decision}</span>}
+            />
+          ))}
+      </List>
+      {rest.length > 0 && (
+        <ClosedLine
+          title="Not in the menus"
+          holds={counted(rest.length, 'model')}
+          // What Find a model finds is never behind a closed line.
+          open={open || finds}
+          onOpenChange={setOpen}
+        >
+          <List split dense aria-label={`${label} models that are not in the menus`}>
+            {rest.flatMap(rows)}
+          </List>
+        </ClosedLine>
+      )}
+    </>
   );
 }

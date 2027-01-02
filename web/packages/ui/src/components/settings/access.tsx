@@ -9,15 +9,25 @@ import { Note, useSettings } from '../common';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 import { Left } from '../ui/left';
-import { Page, Said, SettingRow, ifRefused } from './parts';
+import { ListGroup, Page, PageLists, Said, SettingRow, ifRefused } from './parts';
 import { useKept, useLeft, useRows } from './save';
 
 export function AccessPage({ onLogout }: Readonly<{ onLogout?: () => void }>) {
   return (
     <Page>
       {onLogout && <SignIns onLogout={onLogout} />}
-      <SavedSecrets />
-      <TrustedDomains />
+      <PageLists
+        label="Passwords and domains"
+        lists={[
+          {
+            id: 'secrets',
+            title: 'Saved passwords and tokens',
+            settings: ['saved-secrets'],
+            content: <SavedSecrets />,
+          },
+          { id: 'domains', title: 'Trusted domains', settings: ['trusted-domains'], content: <TrustedDomains /> },
+        ]}
+      />
     </Page>
   );
 }
@@ -67,7 +77,7 @@ function SignIns({ onLogout }: Readonly<{ onLogout: () => void }>) {
         }
       : null;
   return (
-    <SettingGroup title="Who can open UAM">
+    <SettingGroup split title="Who can open UAM">
       <SettingRow id="logout" title="This browser" help="Ends this browser's sign-in to UAM.">
         <Button size="sm" variant="secondary" onClick={onLogout}>
           Log out
@@ -156,7 +166,7 @@ function SavedSecrets() {
   );
   useEffect(() => void load(), [load]);
   return (
-    <SettingGroup
+    <ListGroup
       data-setting="saved-secrets"
       title="Saved passwords and tokens"
       info="What UAM remembers for commands that need it. The values are only in the memory of UAM: a restart or 24 hours ends them, and nothing shows them. The card of such a command saves one."
@@ -192,7 +202,7 @@ function SavedSecrets() {
           ))}
         </List>
       )}
-    </SettingGroup>
+    </ListGroup>
   );
 }
 
@@ -230,7 +240,7 @@ function TrustedDomains() {
     void takeBack(idOf(domain), { trusted_domains: all });
   }
   return (
-    <SettingGroup
+    <ListGroup
       data-setting="trusted-domains"
       title="Trusted domains"
       info="Published pages and opened HTML files can load files from these domains, and can send data to them. A page that is open now takes a change when you open it again."
@@ -305,6 +315,6 @@ function TrustedDomains() {
       ) : (
         <Said>No domains.</Said>
       )}
-    </SettingGroup>
+    </ListGroup>
   );
 }

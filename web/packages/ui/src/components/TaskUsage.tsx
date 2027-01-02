@@ -1,4 +1,4 @@
-// What a Thread used, on the page "Context and usage": its credits, its time, its tokens and its code, and four folded
+// What a Thread used, in the popup "Thread details": its credits, its time, its tokens and its code, and four folded
 // tables. The native metrics live only while the page is open.
 import { Group, MeterColor, Separator, ShareMeter, Table, InfoTip } from '@nodaic/ui';
 import { useEffect, useState, type ReactNode } from 'react';

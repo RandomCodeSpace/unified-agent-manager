@@ -320,8 +320,8 @@ necessary.
 ## Close session
 
 **Close conversation…** disconnects the Thread from Copilot and keeps
-everything. The next message opens it again. It is on the page **Agent and MCP servers**,
-which **…** below the message box opens, or the last line of **Work** on a phone.
+everything. The next message opens it again. Press the ring below
+the message box: it is in the tab **Agent**.
 
 ## Settle, archive, and delete
 

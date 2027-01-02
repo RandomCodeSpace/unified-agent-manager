@@ -174,24 +174,19 @@ test('Run again and the pages on the web are submenus, for the arrow keys too', 
   ]);
 });
 
-test('on a phone the menu has Terminal, the page of the agent and the project settings, which have no button there', async () => {
+test('on a phone the menu has Terminal and the project settings, which have no button there', async () => {
   onPhone();
   const { user } = await openTask('t3');
   const menu = await openMenu(user, 'Thread actions');
-  expect(rows(menu).slice(-7)).toEqual([
+  expect(rows(menu).slice(-6)).toEqual([
     'Export as Markdown',
     'Open terminal',
-    'Agent and MCP servers',
     'Project settings…',
     'Settle',
     'Check for settling',
     'Archive',
   ]);
-  await user.click(menu.getByRole('menuitem', { name: 'Agent and MCP servers' }));
-  expect(await screen.findByRole('button', { name: 'Close conversation…' })).toBeTruthy();
-  await user.keyboard('{Escape}');
-  await waitFor(() => expect(document.activeElement?.getAttribute('aria-label')).toBe('Thread actions'));
-  await user.click((await openMenu(user, 'Thread actions')).getByRole('menuitem', { name: 'Project settings…' }));
+  await user.click(menu.getByRole('menuitem', { name: 'Project settings…' }));
   expect(await screen.findByRole('region', { name: 'Edit project' })).toBeTruthy();
 });
 
@@ -214,13 +209,13 @@ test('on a phone a thread whose project is gone has no project settings', async 
   expect(menu.queryByRole('menuitem', { name: 'Project settings…' })).toBeNull();
 });
 
-test('beside a permission, whose row has no place for them, More actions opens the page Agent and MCP servers and the model menu', async () => {
+test('beside a permission, whose row has no place for them, More actions opens Thread details and the model menu', async () => {
   const { user } = await openTask('t6');
   const more = await openMenu(user, 'More actions');
-  expect(rows(more)).toEqual(['Agent and MCP servers', 'Model and permissions']);
-  await user.click(more.getByRole('menuitem', { name: 'Agent and MCP servers' }));
-  const page = within(await screen.findByRole('region', { name: 'Agent and MCP servers' }));
-  expect(await page.findByRole('region', { name: 'MCP servers' })).toBeTruthy();
+  expect(rows(more)).toEqual(['Thread details', 'Model and permissions']);
+  await user.click(more.getByRole('menuitem', { name: 'Thread details' }));
+  const page = within(await screen.findByRole('dialog', { name: 'Thread details' }));
+  expect(page.getByRole('tab', { name: 'MCP servers' })).toBeTruthy();
 });
 
 async function show(items: ActionItem[]): Promise<{ user: User; menu: ReturnType<typeof within> }> {

@@ -71,10 +71,12 @@ test('a command waits for the owner, Always allow puts it on the list, and Setti
 
     await openSettings(page, 'Browser and computer');
     await expect(page.getByText(/^WORK-PC answers on port/)).toBeVisible();
+    await page.getByRole('tab', { name: 'What ran' }).click();
     // Its head, and the three commands.
     const history = page.getByRole('table', { name: 'What ran' });
     await expect(history.getByRole('row')).toHaveCount(4);
     await expect(history.getByText('refused')).toBeVisible();
+    await page.getByRole('tab', { name: /^Run without a question/ }).click();
     await page.getByRole('button', { name: 'Remove Start-Process a:*' }).click();
     // Its place says so and offers the way back for a moment.
     const rules = page.getByRole('list', { name: 'Commands that run without a question' });

@@ -323,7 +323,13 @@ export interface TokenPrice {
 
 export interface TokenPriceCatalog {
   commit: string;
-  models: { provider: string; model: string; rates: TokenPrice | null; source: 'manual' | 'bundled' | 'unpriced' }[];
+  models: {
+    provider: string;
+    model: string;
+    rates: TokenPrice | null;
+    /** `provider`: what the provider itself bills for the model. */
+    source: 'provider' | 'manual' | 'bundled' | 'unpriced';
+  }[];
 }
 
 /** `GET /api/usage`, the `usage` frame and the snapshot's `usage`: the last quota read that succeeded. */

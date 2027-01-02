@@ -87,11 +87,8 @@ subject.
 |---|---|
 | **Attach**, the paper clip | Add files. |
 | **The model**, such as **GPT-6 Luna Low** | Choose who works and how hard: the [[guide/copilot#Models|model]], its [[guide/copilot#Effort|effort]] and, if the model has a choice, the [[guide/copilot#Context size|context size]]. At the foot of the same menu, choose what the agent may do: the [[guide/approvals-and-safety|permission]] and, if it is on in Settings, **Autopilot**. |
-| **The ring**, such as **42%** | See how full the context is. It opens the page [[guide/usage-and-budgets|Context and usage]] in the work column. |
-| **…** | Open the page **Agent and MCP servers**: the agent, the style, the skills and folders, the MCP servers and **Close conversation…**. |
-
-On a phone the ring has the place of **…**. **Agent and MCP servers** is then the last
-line of **Work**, and it is in the menu **…** at the top of the Thread.
+| **The ring**, such as **42%** | See how full the context is. It opens [[#Thread details]] beside it. |
+| **…** | Open [[#Thread details]] too. It is there until the ring has figures. |
 
 At the right are the branch, **Stop** while a turn runs, and Send.
 
@@ -141,7 +138,7 @@ and links. A section is there only when it has something.
 - **Commands** has the commands that run in the background. Select a command to open
   it in its place: **Show the output** opens it in **Terminal**, and **Stop** stops a
   running command after a question.
-- The last lines are **Asides**, **Context and usage** and **Agent and MCP servers**.
+- The last line is **Asides**, if the Thread has some.
 
 While the panel is open, the column is its tab **Work**. See [[#Side panels]].
 
@@ -156,6 +153,19 @@ If Copilot does not confirm a stop, UAM can close the conversation. Look for wor
 that still runs before you send another message. See
 [[guide/threads#Stop turn]].
 
+## Thread details
+
+The ring below the message box opens **Thread details**, a window with tabs. `/context`
+opens it too. While a question waits, it is in the **…** menu at the left of the row.
+Escape closes it.
+
+| Tab | What is there |
+|---|---|
+| **Context** | [[guide/usage-and-budgets#Context usage|How full the context is]], and its parts. |
+| **Usage** | The [[guide/usage-and-budgets#Budget|budget]], the credits, the tokens and the time. |
+| **Agent** | The agent, the style, the skills, the folders and **Close conversation…**. |
+| **MCP servers** | [[guide/copilot#MCP servers|The servers of this Thread]], with their switches. |
+
 ## Pages of the work column
 
 Select a name with an arrow, such as **Agents**, **Commands** or **Todos**, to see all of
@@ -164,9 +174,9 @@ and Escape go back. If the column was closed, it closes again.
 
 - The counts at the top, such as **2 running**, show only these. Press again to see all.
 - The items stand below the message that they belong to. Select the message to go there.
-- **Agents**: select an agent to see its task, each time that it worked, its result or
-  error, its model and its tokens. **Open the conversation** shows it in the middle, and
-  the list stays beside it. The magnifier searches the agents.
+- **Agents**: select an agent to see the first lines of its result or error, its model,
+  its effort and the permission that it worked with. **Open the conversation** shows all
+  of it in the middle, and the list stays beside it. The magnifier searches the agents.
 - **Commands**: select a command to read all of it, to copy it or to stop it. **Show the
   output** opens it in **Terminal**.
 

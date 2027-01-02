@@ -228,7 +228,7 @@ function ComposerView({
     onTakeTokensOut: tokens.takeOut,
     onSendPress: pickers.wakeCommands,
     onDecline: (how?: 'decline' | 'cancel') => void answer.decline(how),
-    onOpenUsage: () => pages?.open({ kind: 'usage' }),
+    onOpenUsage: () => pages?.open({ kind: 'details', tab: 'usage' }),
     onRetryCommands: () => {
       pickers.reloadCommands();
       pickers.reopen();

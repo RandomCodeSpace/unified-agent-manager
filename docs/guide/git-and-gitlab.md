@@ -55,7 +55,7 @@ message box says where the Thread runs, for example **New worktree from
 origin/main**, and opens the list of the places. A Project without Git or without
 a remote starts in its folder.
 To start each Thread in the Project folder, set **Settings → Projects and
-worktrees → New threads start in**.
+worktrees → New threads in**.
 
 | Choice | What happens |
 |---|---|

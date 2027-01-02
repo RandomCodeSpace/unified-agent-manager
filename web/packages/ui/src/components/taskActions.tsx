@@ -217,7 +217,7 @@ const NOTHING: OpenThreadItems = { work: [], web: [], more: [] };
  * Settle and Archive, or what brings it back. The order is the same in every state, so a hand finds a row without
  * reading; what cannot be done now is dimmed or left out, never moved. What a thread is asked seldom has its place
  * elsewhere: a new title in the name's field (InlineName), MCP
- * servers and Close conversation on the page Agent and MCP servers.
+ * servers and Close conversation in the popup Thread details.
  */
 export function taskMenuItems(
   s: SessionSummary,

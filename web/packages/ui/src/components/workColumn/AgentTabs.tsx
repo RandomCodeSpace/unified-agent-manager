@@ -1,5 +1,5 @@
-// The page "Agent and MCP servers": who works in the open conversation and with what: its agent, its style, its skills
-// and folders, its MCP servers, and Close conversation.
+// The tabs Agent and MCP servers of the popup "Thread details": who works in the open conversation and with what: its
+// agent, its style, its skills and folders, and Close conversation; and its MCP servers.
 
 import { Group, InfoTip } from '@nodaic/ui';
 import { useRef, useState } from 'react';
@@ -12,11 +12,9 @@ import { AgentChoices, LoadedSkills, sandboxLine, useTaskAgents } from '../TaskA
 import { Note, useApp } from '../common';
 import { useTaskActions } from '../taskActions';
 import { Button } from '../ui/button';
-import { ColumnPage, type PageFrame } from './ColumnPage';
 import { Facts, ItemFold, Quiet, type Fact } from './facts';
-import { hasServers, hasSetup } from './hasSetup';
 
-export function SetupPage({ session, ...frame }: Readonly<PageFrame & { session: SessionDetail }>) {
+export function AgentTab({ session }: Readonly<{ session: SessionDetail }>) {
   const actions = useTaskActions();
   const { id, capabilities, output_style: style, skills_loaded: loaded, skills } = session;
   const sandbox = sandboxLine(session.sandbox);
@@ -25,19 +23,16 @@ export function SetupPage({ session, ...frame }: Readonly<PageFrame & { session:
     ...(sandbox ? [{ label: 'Sandbox', value: sandbox }] : []),
   ];
   const folders = !!session.conversation_id && capabilities.directory_grants;
-  // To read the servers of a closed conversation opens it, so that waits for a press.
-  const [asked, setAsked] = useState(false);
   // Close conversation stays in its place once it has closed it: the focus is at it.
   const [closed, setClosed] = useState(false);
   const [wasOpen, setWasOpen] = useState(session.open);
   if (wasOpen !== session.open) {
     setWasOpen(session.open);
-    setAsked(false);
     setClosed(!session.open);
   }
   const still = closed || !!actions.busy[id];
   return (
-    <ColumnPage grouped {...frame} title="Agent and MCP servers">
+    <>
       {(capabilities.custom_agents || facts.length > 0) && (
         <Group
           size="pane"
@@ -71,22 +66,6 @@ export function SetupPage({ session, ...frame }: Readonly<PageFrame & { session:
           </div>
         </Group>
       )}
-      {hasServers(session) &&
-        (session.open || asked ? (
-          <McpServers key={id} sessionId={id} snapshot={session.mcp_status} />
-        ) : (
-          <Group
-            size="pane"
-            level={3}
-            role="region"
-            title="MCP servers"
-            info="They connect while the conversation is open."
-          >
-            <Button size="sm" variant="secondary" className="justify-self-start" onClick={() => setAsked(true)}>
-              Open the conversation and show them
-            </Button>
-          </Group>
-        ))}
       {(session.open || closed) && !readOnly(session) && (
         <Group
           size="pane"
@@ -107,12 +86,26 @@ export function SetupPage({ session, ...frame }: Readonly<PageFrame & { session:
           </Button>
         </Group>
       )}
-      {!hasSetup(session) && (
-        <div className="px-4.5">
-          <Quiet>Nothing to set in this thread.</Quiet>
-        </div>
-      )}
-    </ColumnPage>
+    </>
+  );
+}
+
+export function ServersTab({ session }: Readonly<{ session: SessionDetail }>) {
+  const { id, open } = session;
+  // To read the servers of a closed conversation opens it, so that waits for a press, each time that it closes.
+  const [asked, setAsked] = useState(false);
+  const [wasOpen, setWasOpen] = useState(open);
+  if (wasOpen !== open) {
+    setWasOpen(open);
+    setAsked(false);
+  }
+  if (open || asked) return <McpServers key={id} sessionId={id} snapshot={session.mcp_status} />;
+  return (
+    <Group size="pane" level={3} role="region" title="MCP servers" info="They connect while the conversation is open.">
+      <Button size="sm" variant="secondary" className="justify-self-start" onClick={() => setAsked(true)}>
+        Open the conversation and show them
+      </Button>
+    </Group>
   );
 }
 

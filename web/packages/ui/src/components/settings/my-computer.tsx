@@ -30,7 +30,7 @@ import { CopyRow } from '../CopyRow';
 import { clockTime, dateTime, Skeleton, useSettings } from '../common';
 import { Button } from '../ui/button';
 import { Input, SearchInput } from '../ui/input';
-import { Fault, NumberRow, Refusal, RowAnswer, Said, SettingRow, ifRefused } from './parts';
+import { Fault, ListGroup, NumberRow, PageLists, Refusal, RowAnswer, Said, SettingRow, ifRefused } from './parts';
 import { useKept, useLeft, useRows } from './save';
 
 const DEFAULT_PORT = 9223;
@@ -161,8 +161,24 @@ export function MyComputer({ checks }: Readonly<{ checks: number }>) {
           </>
         )}
       </SettingGroup>
-      {status && <Rules rules={status.rules} change={change} />}
-      <History {...history} />
+      <PageLists
+        label="Commands on my computer"
+        lists={[
+          !!status && {
+            id: 'rules',
+            title: 'Run without a question',
+            count: status.rules.length,
+            settings: [RULES],
+            content: <Rules rules={status.rules} change={change} />,
+          },
+          {
+            id: 'history',
+            title: 'What ran',
+            settings: ['computer-history'],
+            content: <History {...history} />,
+          },
+        ]}
+      />
     </>
   );
 }
@@ -290,11 +306,10 @@ function Rules({
     void change(key, { remove_rule: rule }).then((ok) => ok || forget(key));
   }
   return (
-    <SettingGroup
+    <ListGroup
       data-setting={RULES}
       title="Commands that run without a question"
       info="A * is one argument, ** is any text on one line."
-      detail={rules.length > 0 && String(rules.length)}
       aside={
         <Button size="sm" variant="secondary" disabled={draft !== null} onClick={() => setDraft('')}>
           <PlusIcon />
@@ -365,7 +380,7 @@ function Rules({
           })}
         </List>
       )}
-    </SettingGroup>
+    </ListGroup>
   );
 }
 
@@ -456,7 +471,7 @@ function useHistory(checks: number) {
 
 function History({ query, setQuery, list, error, download }: Readonly<ReturnType<typeof useHistory>>) {
   return (
-    <SettingGroup
+    <ListGroup
       data-setting="computer-history"
       title="What ran"
       info="The newest 100. The download has 90 days, at most 5,000."
@@ -532,6 +547,6 @@ function History({ query, setQuery, list, error, download }: Readonly<ReturnType
           ]}
         />
       )}
-    </SettingGroup>
+    </ListGroup>
   );
 }

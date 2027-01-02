@@ -1,5 +1,6 @@
-// Browser and computer: the browser and the Windows computer of the owner, and the Chrome on the server.
-import { RefreshIcon, SettingGroup } from '@nodaic/ui';
+// Browser and computer: the browser and the Windows computer of the owner, and the Chrome on the server. One that is off is
+// not here (SettingsNav.tsx shownPages).
+import { RefreshIcon } from '@nodaic/ui';
 import { useState } from 'react';
 import { useSettings } from '../common';
 import { Button } from '../ui/button';
@@ -7,22 +8,10 @@ import { MyBrowser, ServerBrowser, useBrowsers } from './my-browser';
 import { MyComputer } from './my-computer';
 import { Page, Refusal } from './parts';
 
-export function ComputerPage({ open }: Readonly<{ open: (page: string, setting: string) => void }>) {
+export function ComputerPage() {
   const { my_browser, my_computer } = useSettings();
   const [checks, setChecks] = useState(0);
   const browsers = useBrowsers();
-  const off = (id: string, title: string, detail: string, setting: string) => (
-    <SettingGroup
-      data-setting={id}
-      title={title}
-      detail={detail}
-      aside={
-        <Button size="sm" variant="secondary" onClick={() => open('features', setting)}>
-          Turn on in Features
-        </Button>
-      }
-    />
-  );
   return (
     <Page
       tools={
@@ -41,22 +30,9 @@ export function ComputerPage({ open }: Readonly<{ open: (page: string, setting: 
       }
     >
       {browsers.error && <Refusal text={browsers.error} />}
-      {my_browser ? (
-        <MyBrowser browsers={browsers} />
-      ) : (
-        off('my-browser-state', 'My browser', 'Off. Agents cannot use the browser on your computer.', 'my-browser')
-      )}
+      {my_browser && <MyBrowser browsers={browsers} />}
       <ServerBrowser browsers={browsers} />
-      {my_computer ? (
-        <MyComputer checks={checks} />
-      ) : (
-        off(
-          'my-computer-state',
-          'My computer',
-          'Off. Agents cannot run commands on your Windows computer.',
-          'my-computer',
-        )
-      )}
+      {my_computer && <MyComputer checks={checks} />}
     </Page>
   );
 }

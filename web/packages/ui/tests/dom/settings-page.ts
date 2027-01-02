@@ -11,9 +11,12 @@ import { renderApp, type User } from './render';
 /** The list of the pages, with Find a setting. */
 export const pageList = async () => within(await screen.findByRole('navigation', { name: 'Settings pages' }));
 
-/** The row of a page: a link that says its name, and at its end what needs the owner. */
+/**
+ * The row of a page: a link that says its name, and at its end what needs the owner. The one of a feature comes with the
+ * settings, which say that it is on.
+ */
 export const pageRow = async (name: string) =>
-  (await pageList()).getByRole('link', { name: (words) => words === name || words.startsWith(`${name} `) });
+  (await pageList()).findByRole('link', { name: (words) => words === name || words.startsWith(`${name} `) });
 
 /** The open page, once its settings are there. */
 export async function openPage(name: string) {
@@ -37,6 +40,10 @@ export async function openSettings(name = 'Features', query = '') {
   return { ...app, page };
 }
 
+/** Chooses one of the lists below the settings of a page. */
+export const toList = (user: User, name: string) =>
+  user.click(screen.getByRole('tab', { name: (words) => words === name || words.startsWith(name) }));
+
 /** One setting, or a part of a page, by the name that the search uses. */
 export const setting = (id: string) => {
   const row = document.querySelector<HTMLElement>(`[data-setting="${id}"]`);
@@ -47,7 +54,9 @@ export const setting = (id: string) => {
 /** Closes Settings with its button. */
 /** What the mark after the name of a setting says: the tip, which a press opens. */
 export async function explains(user: User, id: string) {
-  await user.click(within(setting(id)).getByRole('button', { name: /^About / }));
+  // The one of a list in a tab stands at the end of the row of tabs.
+  const place = setting(id).closest<HTMLElement>('.nd-tabs') ?? setting(id);
+  await user.click(within(place).getByRole('button', { name: /^About / }));
   return screen.getByRole('tooltip').textContent;
 }
 

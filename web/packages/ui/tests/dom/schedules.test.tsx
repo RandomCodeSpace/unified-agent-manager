@@ -112,18 +112,6 @@ test('on a phone Work has the schedules, and Esc returns to the thread', async (
   expect(location.hash).toBe('#task=t1');
 });
 
-test('the page Context and usage returns to Work with the opener focused', async () => {
-  wide();
-  const { user } = renderApp('#task=t3');
-  const work = within(await screen.findByRole('complementary', { name: 'Work' }));
-  const head = { name: /^Context and usage / };
-  await user.click(await work.findByRole('button', head));
-  expect(await work.findByRole('region', { name: 'This thread' })).toBeTruthy();
-  await user.click(work.getByRole('button', { name: 'Back' }));
-  expect(work.queryByRole('region', { name: 'This thread' })).toBeNull();
-  expect(document.activeElement).toBe(work.getByRole('button', head));
-});
-
 test('an unrecognised rule stays exact and the next run falls back to local time for an unknown zone', () => {
   render(
     <Schedules

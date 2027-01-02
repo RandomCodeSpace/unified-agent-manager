@@ -1,4 +1,4 @@
-// What fills the context of the open conversation, on the page "Context and usage": the bar with its parts, where it
+// What fills the context of the open conversation, in the popup "Thread details": the bar with its parts, where it
 // compacts, Compact now, and the details, which are read as their fold opens.
 import { DescriptionList, Group, MeterColor, ShareMeter, Text, InfoTip } from '@nodaic/ui';
 import { useEffect, useEffectEvent, useState, type ReactNode } from 'react';

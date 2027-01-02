@@ -1,12 +1,13 @@
 import { waitFor, within } from '@testing-library/react';
 import { describe, expect, test } from 'vitest';
 import { describeTrustedDomain } from '../../src/components/settings/access';
-import { explains, openSettings, pageList, savedSettings, toPage } from './settings-page';
+import { explains, openSettings, pageList, savedSettings, toList, toPage } from './settings-page';
 
 /** Opens Settings › Access and returns its Trusted domains. */
 async function openTrustedDomains() {
   const view = await openSettings('Access');
-  return { ...view, section: within(view.page.getByRole('group', { name: 'Trusted domains' })) };
+  await toList(view.user, 'Trusted domains');
+  return { ...view, section: view.page };
 }
 
 describe('Trusted domains settings', () => {
@@ -73,7 +74,7 @@ describe('Trusted domains settings', () => {
       await section.findByText(/Enter the host name only, for example x\.com\. Leave out https:\/\/ and the path\./),
     ).toBeTruthy();
     expect(input.getAttribute('aria-invalid')).toBe('true');
-    expect(section.getAllByRole('listitem')).toHaveLength(3);
+    expect(within(section.getByRole('list', { name: 'Trusted domains' })).getAllByRole('listitem')).toHaveLength(3);
     await user.click(section.getByRole('button', { name: 'Cancel' }));
 
     // Remove takes effect at once; the row keeps its place for a moment and offers Undo.

@@ -15,7 +15,7 @@ import {
   todosPage,
 } from './harness';
 import { agentsHead, agentsPage, delegate, script, subagentAsked } from './activity-helpers';
-import { closePage, openSetup, systemText, useMockUtility, pickMode } from './composer-helpers';
+import { closePage, openDetails, systemText, useMockUtility, pickMode } from './composer-helpers';
 import { openSettings } from './settings-helpers';
 
 test('a todo of the page Todos says what it waits for and what then comes, each a way to that todo, and its description', async ({
@@ -232,7 +232,7 @@ test("the Agent tab lists the Project's custom agents, holds the choice during a
   model.reply('review this please', 'Reviewed.');
   await startThread(page, project, 'slow turn first');
   await expect(conversation(page).getByText('agent line 1', { exact: true })).toBeVisible();
-  const agents = (await openSetup(page)).getByRole('radiogroup', { name: 'Agent' });
+  const agents = (await openDetails(page, 'Agent')).getByRole('radiogroup', { name: 'Agent' });
   await expect(agents.getByRole('radio', { name: 'Default' })).toBeChecked();
   const reviewer = agents.getByRole('radio', { name: 'reviewer Reviews code carefully' });
   // While the turn runs the choice cannot change.
@@ -241,7 +241,7 @@ test("the Agent tab lists the Project's custom agents, holds the choice during a
   await page.getByRole('button', { name: 'Stop turn' }).click();
   await expect(threadState(page, 'Stopped')).toBeVisible();
 
-  await openSetup(page);
+  await openDetails(page, 'Agent');
   await expect(reviewer).toBeEnabled();
   await reviewer.click();
   await expect(reviewer).toBeChecked();

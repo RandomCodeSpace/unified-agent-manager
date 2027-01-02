@@ -412,7 +412,7 @@ describe('Usage window', () => {
 
   test('says nothing of costs when no model has a price', async () => {
     const report = tokenUsageFixture();
-    const model = { ...report.periods.today.models[0], cost_usd: null, cost_partial: true };
+    const model = { ...report.periods.today.models[0], provider: 'codex', cost_usd: null, cost_partial: true };
     report.periods.today = { models: [model], total: model, cost_usd: null, unpriced_models: 1 };
     vi.spyOn(api, 'tokenUsage').mockResolvedValue(report);
     const user = withMouse(userEvent.setup());

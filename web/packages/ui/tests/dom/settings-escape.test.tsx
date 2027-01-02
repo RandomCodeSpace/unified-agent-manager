@@ -4,7 +4,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { api } from '../../src/api';
 import type { User } from './render';
-import { openSettings, savedSettings, toPage } from './settings-page';
+import { openSettings, savedSettings, toList, toPage } from './settings-page';
 
 afterEach(() => void vi.restoreAllMocks());
 
@@ -35,7 +35,7 @@ const FORMS: Form[] = [
     saved: 'gitlab.example.com',
   },
   { page: 'Models', open: 'Add provider', form: 'Add a provider', field: 'Base URL' },
-  { page: 'Models', open: /^Price of Kimi K3/, form: 'Prices of Kimi K3', field: 'Input', saved: '2' },
+  { page: 'Models', open: /^Price of Qwen3 Coder/, form: 'Prices of Qwen3 Coder', field: 'Input', saved: '2' },
 ];
 
 const type = async (user: User, field: HTMLInputElement, text: string) => {
@@ -50,10 +50,13 @@ test.each(FORMS)('$page, $form', async ({ page: name, open, form: title, field: 
     gitlab_hosts: [{ host: 'gitlab.example.com', auth_source: 'auto', token_present: false }],
   });
   vi.spyOn(api, 'tokenPrices').mockResolvedValue({
-    models: [{ provider: 'copilot', model: 'kimi-k3', rates: { input: 2, output: 8 }, source: 'manual' }],
+    models: [
+      { provider: 'copilot', model: 'openrouter/qwen/qwen3-coder', rates: { input: 2, output: 8 }, source: 'manual' },
+    ],
   } as Awaited<ReturnType<typeof api.tokenPrices>>);
   vi.spyOn(api, 'gitlabStatus').mockReturnValue(new Promise(() => {}));
   const { user } = await openSettings(name);
+  if (name === 'Access') await toList(user, 'Trusted domains');
   const form = () => screen.queryByRole('form', { name: title });
   const field = () =>
     within(form()!)

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
 
@@ -35,14 +36,46 @@ type ModelTokenPrice struct {
 	Provider string               `json:"provider"`
 	Model    string               `json:"model"`
 	Rates    *store.WebTokenPrice `json:"rates"`
-	Source   string               `json:"source"` // manual, bundled, or unpriced
+	Source   string               `json:"source"` // provider, manual, bundled, or unpriced
 }
 
-// Match exact registry IDs first. Copilot spells Claude versions with a dot;
+// creditsPerUSD is what GitHub bills for one US dollar: an AI credit is a cent.
+const creditsPerUSD = 100
+
+// reportedRates are the prices that the provider itself reports for its model,
+// in USD for 1M tokens; nil when it reports none. They are those of the
+// default context tier.
+func (m *Manager) reportedRatesLocked(provider, model string) *store.WebTokenPrice {
+	models := m.infos[provider].Models
+	i := slices.IndexFunc(models, func(mo agentapi.Model) bool { return mo.ID == model })
+	if i < 0 || models[i].Prices == nil {
+		return nil
+	}
+	p := models[i].Prices
+	usd := func(credits *float64) *float64 {
+		if credits == nil {
+			return nil
+		}
+		return new(*credits / creditsPerUSD * 1e6 / float64(cmp.Or(p.BatchSize, defaultPriceBatch)))
+	}
+	rates := store.WebTokenPrice{Input: usd(p.Input), Output: usd(p.Output), CacheRead: usd(p.CacheRead), CacheWrite: usd(p.CacheWrite)}
+	if !rates.Valid() {
+		return nil
+	}
+	return &rates
+}
+
+// What the provider bills for its own model comes first, then the owner's
+// price, which the models of their own providers have. In the registry, match
+// exact IDs first. Copilot spells Claude versions with a dot;
 // Anthropic's registry IDs spell that same version with a hyphen. Arbitrary
 // provider prefixes are never stripped, so custom endpoints need their own rate.
 func (m *Manager) tokenPriceLocked(provider, model string) ModelTokenPrice {
 	p := ModelTokenPrice{Provider: provider, Model: model, Source: "unpriced"}
+	if rates := m.reportedRatesLocked(provider, model); rates != nil {
+		p.Rates, p.Source = rates, "provider"
+		return p
+	}
 	if rates, ok := m.settings.TokenPrices[provider][model]; ok && rates.Valid() {
 		p.Rates, p.Source = &rates, "manual"
 		return p

@@ -4,7 +4,7 @@
 import type { Project, SessionDetail } from '../../api';
 import { turnBusy } from '../../lib/turnState';
 import { Schedules } from '../Schedules';
-import { MorePages } from './MorePages';
+import { AsidesLine } from './AsidesLine';
 import { SpecSection } from '../SpecKit';
 import { NoWork } from '../task/ThreadPanel';
 import type { ThreadPanelControl } from '../task/useThreadPanel';
@@ -49,7 +49,7 @@ export function TaskWork({
       {session.computer && <ComputerSection computer={session.computer} />}
       <LinksSection sessionId={session.id} links={links} actions={actions} />
       {!any && <NoWork />}
-      <MorePages session={session} />
+      <AsidesLine sessionId={session.id} />
     </>
   );
 }

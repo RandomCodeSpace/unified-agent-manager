@@ -88,6 +88,8 @@ export const ThreadDialogs = memo(function ThreadDialogs({
       <ConfirmDialog
         open={taskDialogOpen && taskDialog?.kind === 'close'}
         anchor={anchor}
+        // The popup that asked says at once that it is closed, and would keep the focus itself.
+        finalFocus={() => (anchor instanceof HTMLElement ? anchor : null)}
         onOpenChange={(o) => !o && setTaskDialogOpen(false)}
         onClosed={() => setTaskDialog(null)}
         title="Close this conversation?"

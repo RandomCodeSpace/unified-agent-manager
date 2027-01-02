@@ -4,7 +4,7 @@
 
 import type { ComposerAsk } from '@nodaic/chat';
 import { CodeBlock, Menu, Row, RowList, ScrollArea, Separator, Text } from '@nodaic/ui';
-import { Bot, CircleX, Cpu, Ellipsis, Gauge } from 'lucide-react';
+import { CircleX, Cpu, Ellipsis, Gauge } from 'lucide-react';
 import { useEffect, useId, useRef, type KeyboardEvent, type ReactElement, type ReactNode, type RefObject } from 'react';
 import type { CommandOutput } from '../../lib/commandOutput';
 import { isTitle, onePress } from '../../lib/requests';
@@ -17,10 +17,10 @@ import { AskedText, ChoiceBody, SeveralBody } from '../ask/QuestionBody';
 import { Markdown, Note } from '../common';
 import { ActionItems, type ActionItem } from '../ui/actions';
 import { Button } from '../ui/button';
-import { PAGE_TITLE } from '../../lib/workPages';
+import { POPUP_TITLE } from '../../lib/workPages';
 import { useActions } from '../Subagents';
 import { Tip } from '../ui/tooltip';
-import { hasSetup, hasUsage } from '../workColumn/hasSetup';
+import { popupTabs } from '../workColumn/popupTabs';
 import { KeptDraftLine } from './KeptDraftLine';
 import { AnswerButton, SendButton, type HeldMessage, type SendHandlers } from './SendButton';
 import {
@@ -392,6 +392,9 @@ function AskButton({
   );
 }
 
+/** The button of its menu: a popup that the menu opens stands beside it. */
+const MORE = 'composer-more';
+
 /** What else the owner can need while a request or an edit has the field, at the start of the foot. */
 export function AskStart({
   ask,
@@ -422,15 +425,13 @@ export function AskStart({
   const permission = ask?.shape === 'permission';
   const answers = !!ask && onlyAnswers(ask);
   const items: ActionItem[] = [];
-  if (pages && !answers && hasUsage(session))
+  if (pages && !answers && popupTabs(session).length)
     items.push({
-      key: 'usage',
-      label: PAGE_TITLE.usage,
+      key: 'details',
+      label: POPUP_TITLE,
       icon: <Gauge />,
-      onSelect: () => pages.open({ kind: 'usage' }),
+      onSelect: () => pages.open({ kind: 'details' }, document.getElementById(MORE)),
     });
-  if (pages && !answers && hasSetup(session))
-    items.push({ key: 'setup', label: PAGE_TITLE.setup, icon: <Bot />, onSelect: () => pages.open({ kind: 'setup' }) });
   if (onModels) items.push({ key: 'models', label: 'Model and permissions', icon: <Cpu />, onSelect: onModels });
   if (ask?.asking.interaction.elicitation && ask.asking.permitted)
     items.push({
@@ -451,6 +452,7 @@ export function AskStart({
             <Tip label="More actions">
               <Button
                 ref={more}
+                id={MORE}
                 size="icon-md"
                 variant="subtle"
                 aria-label="More actions"

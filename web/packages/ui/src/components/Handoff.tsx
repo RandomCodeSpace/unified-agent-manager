@@ -56,7 +56,7 @@ export function HandoffCard({
           <InfoTip label="how to go on">
             {onContinue &&
               'Continue opens a draft in this project with the handoff as its message. Nothing is sent until you send it. '}
-            To go on here, raise the budget in Context and usage.
+            To go on here, raise the budget on the tab Usage of the thread details.
           </InfoTip>
         </div>
       </Card>

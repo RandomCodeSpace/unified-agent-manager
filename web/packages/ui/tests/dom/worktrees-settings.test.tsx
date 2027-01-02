@@ -1,22 +1,27 @@
 // Settings → Projects and worktrees (src/mock/worktrees.ts): the disk, the Thread worktrees largest first, and the removal log.
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import userEvent from '@testing-library/user-event';
 import { api, ApiError, type Worktrees } from '../../src/api';
 import { ApiContext } from '../../src/ApiContext';
 import { AppProvider, type AppContextValue } from '../../src/components/common';
 import { TaskList } from '../../src/components/taskActions';
 import { WorktreesPage } from '../../src/components/settings/worktrees';
 import { seed } from '../../src/mock/data';
-import { openSettings, pageRow, setting, toPage } from './settings-page';
+import type { User } from './render';
+import { openSettings, pageRow, setting, toList, toPage } from './settings-page';
 
 afterEach(() => vi.restoreAllMocks());
 
 async function openWorktrees(query = '') {
   const rendered = await openSettings('Projects and worktrees', query);
   const list = within(await screen.findByRole('list', { name: 'Worktrees' }));
-  const branches = within(await screen.findByRole('list', { name: 'Branches without a worktree' }));
-  return { ...rendered, list, branches };
+  return { ...rendered, list };
+}
+
+/** The list of the other tab. */
+async function toBranches(user: User) {
+  await toList(user, 'Branches');
+  return within(await screen.findByRole('list', { name: 'Branches without a worktree' }));
 }
 
 const rowOf = (list: ReturnType<typeof within>, thread: RegExp) =>
@@ -24,9 +29,10 @@ const rowOf = (list: ReturnType<typeof within>, thread: RegExp) =>
 
 describe('Settings → Projects and worktrees', () => {
   test('shows the disk, the worktrees largest first with what is not saved, and what settling removed', async () => {
-    const { page, list, branches } = await openWorktrees();
+    const { user, page, list } = await openWorktrees();
     expect(page.getByText('64 GB of 387 GB free')).toBeTruthy();
-    expect(page.getByText('4, together 5.4 GB')).toBeTruthy();
+    expect(page.getByText('Together 5.4 GB')).toBeTruthy();
+    expect(page.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Worktrees4', 'Branches3', 'Removed2']);
     const rows = list.getAllByRole('listitem').map((li) => li.textContent);
     expect(rows).toHaveLength(4);
     expect(rows[0]).toMatch(
@@ -35,8 +41,8 @@ describe('Settings → Projects and worktrees', () => {
     expect(rows[1]).toMatch(/Doctor: add terminal line.*All saved.*1\.7 GB/);
     expect(rows[2]).toMatch(/Pin GitHub Actions to Node 24.*archived/);
     expect(rows[3]).toMatch(/412 MB/);
-    expect(branches.getAllByRole('listitem')).toHaveLength(3);
-    await userEvent.click(page.getByText('Removed on settling: 2 worktrees'));
+    expect((await toBranches(user)).getAllByRole('listitem')).toHaveLength(3);
+    await toList(user, 'Removed');
     const removed = within(page.getByRole('list', { name: 'Removed on settling' }));
     expect(removed.getAllByRole('listitem')[0].textContent).toMatch(
       /Drop the vterm build tag from CI.*uam\/drop-vterm-build-tag.*1\.6 GB freed/,
@@ -122,29 +128,37 @@ describe('Settings → Projects and worktrees', () => {
   });
 
   test('each row of finished work says why it stays; the request it waits for is a link', async () => {
-    const { list, branches } = await openWorktrees();
+    const { user, list } = await openWorktrees();
+    // An active thread's worktree has no reason, and files not committed are said once.
+    expect(rowOf(list, /Doctor/).queryByText(/merged/i)).toBeNull();
+    expect(rowOf(list, /Pin GitHub Actions/).getAllByText(/not committed/)).toHaveLength(1);
+    const branches = await toBranches(user);
     const shorter = rowOf(branches, /Try a shorter status line/);
     expect(shorter.getByText('Not merged')).toBeTruthy();
     expect(shorter.getByText('3 commits only here')).toBeTruthy();
     const open = rowOf(branches, /uam\/post-reading-time/).getByRole('link', { name: /^Pull request #12 is open/ });
     expect(open.getAttribute('href')).toBe('https://github.com/example/notes-site/pull/12');
-    // An active thread's worktree has no reason, and files not committed are said once.
-    expect(rowOf(list, /Doctor/).queryByText(/merged/i)).toBeNull();
-    expect(rowOf(list, /Pin GitHub Actions/).getAllByText(/not committed/)).toHaveLength(1);
   });
 
   test('the name in a row opens its thread; a branch without a thread has nothing to open', async () => {
-    const { user, list, branches } = await openWorktrees();
-    const orphan = rowOf(branches, /uam\/post-reading-time/).getAllByRole('button');
+    const { user } = await openWorktrees();
+    const orphan = rowOf(await toBranches(user), /uam\/post-reading-time/).getAllByRole('button');
     expect(orphan.map((b) => b.getAttribute('aria-label'))).toEqual(['Delete branch uam/post-reading-time']);
+    await toList(user, 'Worktrees');
+    const list = within(screen.getByRole('list', { name: 'Worktrees' }));
     await user.click(rowOf(list, /Doctor/).getByRole('button', { name: 'Doctor: add terminal line' }));
     await waitFor(() => expect(location.hash).toMatch(/^#task=/));
     expect(await screen.findByRole('heading', { level: 1, name: 'Doctor: add terminal line' })).toBeTruthy();
   });
 
   test('Clean up merged names what goes, takes it, and says what stays', async () => {
-    const { user, page, branches } = await openWorktrees();
+    const { user, page } = await openWorktrees();
+    // Both lists have it. A Cancel gives the focus back to its button.
     const clean = () => page.getByRole('button', { name: 'Clean up merged…' });
+    await user.click(clean());
+    await user.click(page.getByRole('button', { name: /^Cancel/ }));
+    await waitFor(() => expect(document.activeElement).toBe(clean()));
+    const branches = await toBranches(user);
     await user.click(clean());
     expect(page.getByText('1 branch goes, here and on origin:')).toBeTruthy();
     await user.click(page.getByRole('button', { name: 'Delete 1 branch' }));
@@ -159,13 +173,14 @@ describe('Settings → Projects and worktrees', () => {
     await user.click(page.getByRole('button', { name: 'Look and clean up' }));
     const failed = (await page.findByText(/no connection/)).closest('[role="alert"]')!;
     // Where the result stood, not under a list that can be long.
-    const rows = page.getByRole('list', { name: 'Worktrees' });
+    const rows = page.getByRole('list', { name: 'Branches without a worktree' });
     expect(failed.compareDocumentPosition(rows) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(page.queryByText(/3 stay/)).toBeNull();
   });
 
   test('says how many branches went on origin, and why others stay there; with the switch off it names no origin', async () => {
     const { user, page } = await openWorktrees();
+    await toList(user, 'Branches');
     expect(page.getByText(/The last clean-up deleted 7 merged branches on origin\.$/)).toBeTruthy();
     await user.click(page.getByText('Stays on origin: 1 branch'));
     expect(page.getByText(/You can only delete protected branches using the web interface\./)).toBeTruthy();
@@ -175,7 +190,8 @@ describe('Settings → Projects and worktrees', () => {
   });
 
   test('Delete of a branch asks first and names what is lost', async () => {
-    const { user, branches } = await openWorktrees();
+    const { user } = await openWorktrees();
+    const branches = await toBranches(user);
     await user.click(branches.getByRole('button', { name: 'Delete branch uam/post-reading-time' }));
     let row = rowOf(branches, /uam\/post-reading-time/);
     // What a reset took off the branch is only in its reflog, so nothing says that nothing is lost.
@@ -202,7 +218,7 @@ describe('Settings → Projects and worktrees', () => {
     const row = within(setting('worktree-folder'));
     expect(row.getByText('~/.uam/worktrees')).toBeTruthy();
     // Only its explanation.
-    expect(row.getAllByRole('button')).toEqual([row.getByRole('button', { name: 'About Folder for new worktrees' })]);
+    expect(row.getAllByRole('button')).toEqual([row.getByRole('button', { name: 'About Worktree folder' })]);
     expect(row.queryAllByRole('textbox')).toEqual([]);
   });
 

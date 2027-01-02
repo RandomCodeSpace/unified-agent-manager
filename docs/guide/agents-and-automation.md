@@ -190,8 +190,8 @@ message starts it again. Only you can stop any other Thread.
 Subagents work inside the Thread, at the same time, and use its budget. The agent starts
 them only when you ask for them. You can talk to the main agent while they work.
 
-- Open **Agents** in the work column to see each one: its task, its result and its
-  tokens. **Open the conversation** shows its steps and its permissions.
+- Open **Agents** in the work column to see each one: the first lines of its result, its
+  model, its effort and its permission. **Open the conversation** shows all of it.
 - **Stop** on a subagent ends only that one. No new work starts: UAM tells the main agent with
   your next message, or with its next step if it works. The details of the turn show this note.
   If the stop fails, a red line below the head of the subagent says why.

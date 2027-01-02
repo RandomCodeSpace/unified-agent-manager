@@ -6,11 +6,12 @@ import { Note } from '../../src/components/common';
 import { SETTINGS_PAGES } from '../../src/components/SettingsNav';
 import { Dialog } from '@nodaic/ui';
 import { renderApp, sidebar } from './render';
-import { openSettings, toPage } from './settings-page';
+import { openSettings, savedSettings, toPage } from './settings-page';
 
 const marks = (root: ParentNode = document) => root.querySelectorAll('[data-uam-name]').length;
 
 test('no Settings page draws the mark in its name, its labels or its help', async () => {
+  savedSettings({ backups: true, my_browser: true, my_computer: true });
   const { user } = await openSettings();
   for (const { label } of SETTINGS_PAGES) {
     await toPage(user, label);

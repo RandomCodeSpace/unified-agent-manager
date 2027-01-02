@@ -1,6 +1,6 @@
 import path from 'node:path';
 import type { Page } from '@playwright/test';
-import { closePage, openSetup } from './composer-helpers';
+import { closePage, openDetails, showTab } from './composer-helpers';
 import {
   conversation,
   expect,
@@ -35,7 +35,7 @@ const idleThread = async (api: Api, project: Project, name: string) =>
 const threads = (page: Page) => page.getByRole('navigation', { name: 'Threads' });
 /** Closes the open Thread's conversation from its page, and confirms. */
 const closeConversation = async (page: Page) => {
-  await (await openSetup(page)).getByRole('button', { name: 'Close conversation…' }).click();
+  await (await openDetails(page, 'Agent')).getByRole('button', { name: 'Close conversation…' }).click();
   const confirm = page.getByRole('alertdialog', { name: 'Close this conversation?' });
   await confirm.getByRole('button', { name: 'Close conversation' }).click();
   await expect(confirm).toBeHidden();
@@ -167,8 +167,9 @@ test('Close conversation asks first, closes the CLI session, and the next messag
 
   await closeConversation(page);
   // A closed one has nothing to close; its MCP servers stay.
-  const setup = await openSetup(page);
+  const setup = await openDetails(page, 'MCP servers');
   await expect(setup.getByRole('region', { name: 'MCP servers' })).toBeVisible();
+  await showTab(page, 'Agent');
   await expect(setup.getByRole('button', { name: 'Close conversation…' })).toHaveCount(0);
   await closePage(page);
 

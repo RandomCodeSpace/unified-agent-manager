@@ -22,6 +22,7 @@ import {
   UserIcon,
 } from '@nodaic/ui';
 import { useMemo, useRef, type KeyboardEvent, type ReactElement, type ReactNode } from 'react';
+import type { Settings } from '../api';
 import type { SettingsPlace } from '../lib/useViewState';
 import { Note, useMedia } from './common';
 
@@ -149,6 +150,15 @@ export const SETTINGS_PAGES = [
 export type SettingsPage = (typeof SETTINGS_PAGES)[number]['id'];
 type Page = (typeof SETTINGS_PAGES)[number];
 
+/** What turns a page on, where it belongs to features that can be off. A page of no other feature has nothing to show then. */
+const FEATURES: Partial<Record<SettingsPage, (s: Settings) => unknown>> = {
+  computer: (s) => s.my_browser || s.my_computer,
+  backups: (s) => s.backups,
+};
+/** The pages that there are now: a feature that is off shows no page. Features has its switch. */
+export const shownPages = (settings: Settings) =>
+  SETTINGS_PAGES.filter(({ id }) => FEATURES[id]?.(settings) ?? !(id in FEATURES));
+
 /** Where the content of the pages from before is now: for addresses that were kept, and for the pages that the service names. */
 const FORMER: Record<string, SettingsPage> = {
   'new-tasks': 'new-threads',
@@ -166,9 +176,11 @@ const FORMER: Record<string, SettingsPage> = {
   browser: 'look',
 };
 
-/** The page that `name` means, a present or a former one. */
-export const settingsPage = (name: string): SettingsPage | undefined =>
-  SETTINGS_PAGES.find((page) => page.id === name)?.id ?? FORMER[name];
+/** The page that `name` means, a present or a former one; with `settings`, only one that there is now. */
+export function settingsPage(name: string, settings?: Settings): SettingsPage | undefined {
+  const page = SETTINGS_PAGES.find(({ id }) => id === name)?.id ?? FORMER[name];
+  return settings && !shownPages(settings).some(({ id }) => id === page) ? undefined : page;
+}
 
 /** Every word of the query is in the page's label, keywords or current values. */
 export function pageMatches(page: Page, query: string, summary = ''): boolean {
@@ -247,11 +259,11 @@ export function matchSettings(entries: readonly SettingEntry[], query: string): 
     });
 }
 
-/** What a page says at the end of its row: that it needs the owner, or that its feature is off. */
+/** What a page says at the end of its row: that it needs the owner. */
 export interface PageWord {
   /** One or two words. */
   text: string;
-  tone: 'attention' | 'danger' | 'neutral';
+  tone: 'attention' | 'danger';
   /** The complete sentence. */
   title: string;
 }
@@ -260,10 +272,11 @@ export interface PageWord {
 const LOW = '(height < 720px)';
 
 /**
- * The list of the pages: Find a setting, then all pages, which never change their place. On a phone (`list`) it is the
+ * The list of the pages: Find a setting, then all `pages`, which never change their order. On a phone (`list`) it is the
  * first view, each page with its state under its name.
  */
 export function SettingsList({
+  pages,
   current,
   results,
   matches,
@@ -275,6 +288,7 @@ export function SettingsList({
   states,
   list,
 }: Readonly<{
+  pages: readonly Page[];
   /** The open page. */
   current: SettingsPage | null;
   /** What the search found: settings, then the pages that match by their own words. */
@@ -332,7 +346,7 @@ export function SettingsList({
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-2">
         {!searching && (
           <RowList label="All pages">
-            {SETTINGS_PAGES.map((page) => {
+            {pages.map((page) => {
               const word = words[page.id];
               return (
                 <Row

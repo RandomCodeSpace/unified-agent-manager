@@ -1,7 +1,7 @@
 import { waitFor, within } from '@testing-library/react';
 import { expect, onTestFinished, test, vi } from 'vitest';
 import * as mockData from '../../src/mock/data';
-import { modelButton, openTask, openUsage } from './render';
+import { modelButton, openTask, openDetails } from './render';
 
 /** Thread t3 with `used` of 200K tokens in its context. */
 function contextAt(used: number) {
@@ -20,7 +20,7 @@ test.each([
   const { user } = await openTask('t3');
   const pct = Math.round((used / 200_000) * 100);
   const ring = document.getElementById('composer-context')!;
-  expect(ring.getAttribute('aria-label')).toBe(`Context ${pct}% used. Context and usage`);
+  expect(ring.getAttribute('aria-label')).toBe(`Context ${pct}% used. Thread details`);
   expect(ring.querySelector('.nd-progress-circle')!.getAttribute('data-tone')).toBe(tone);
   // The number stays quiet until the context is nearly full; the permission button never says it.
   expect(within(ring).getByText(`${pct}%`).getAttribute('data-tone')).toBe(pct >= 80 ? tone : null);
@@ -30,5 +30,5 @@ test.each([
   await waitFor(() =>
     expect(document.querySelector('[role="tooltip"]')?.textContent).toContain(`${used / 1000}K of 200K tokens`),
   );
-  expect((await openUsage(user)).getByRole('region', { name: 'Context' })).toBeTruthy();
+  expect((await openDetails(user, 'Context')).getByRole('region', { name: 'Context' })).toBeTruthy();
 });

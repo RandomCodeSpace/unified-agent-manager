@@ -141,7 +141,7 @@ export interface SessionSummary {
    */
   models_used?: ModelUsage[];
   /**
-   * The owner's spending limit (the page Context and usage): `credits` more AI units from when it was set, `spent` of them so far,
+   * The owner's spending limit (Thread details, Usage): `credits` more AI units from when it was set, `spent` of them so far,
    * and the account quota used up to `quota_percent` (`quota_used` now, while known). Once `reached`, a running turn
    * wraps up (`wrapping_up`: tools denied, the agent writes a handoff), and uam refuses sends until the budget changes.
    */
@@ -429,6 +429,8 @@ export interface Subagent {
   /** Model id and effort level the subagent runs with, when the provider reports them. */
   model?: string;
   effort?: string;
+  /** The permission of the thread while it last worked; absent when that was not recorded. */
+  mode?: PermissionMode;
   /**
    * Its periods of work, oldest first, when the provider tracks them: a reused subagent keeps its id and
    * gains a run each time the main agent (`agent`) or a UAM follow-up (`user`) starts it again; the first

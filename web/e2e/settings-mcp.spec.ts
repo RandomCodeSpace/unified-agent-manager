@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { type Page } from '@playwright/test';
-import { openSetup } from './composer-helpers';
+import { openDetails } from './composer-helpers';
 import {
   switchTarget,
   conversation,
@@ -20,9 +20,9 @@ import { ownService } from './shell-helpers';
 // MCP tools are loaded on demand: a request names the tool for the model to search for, and carries no definition of it.
 const TOOL = '"pack_echo"';
 
-/** Opens the open Thread's page "Agent and MCP servers" and returns the row of `name`. */
+/** Opens the open Thread's "Thread details" at its MCP servers and returns the row of `name`. */
 async function openMcp(page: Page) {
-  const setup = await openSetup(page);
+  const setup = await openDetails(page, 'MCP servers');
   const row = (name: string) =>
     setup
       .getByRole('list', { name: "This thread's MCP servers" })

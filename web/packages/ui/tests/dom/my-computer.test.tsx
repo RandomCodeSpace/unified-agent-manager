@@ -4,7 +4,7 @@ import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import { api, type ComputerCommand, type ComputerStatus } from '../../src/api';
 import { askForm, describedBy } from './ask';
 import { composer, renderApp, wide } from './render';
-import { openSettings, setting, toPage } from './settings-page';
+import { openSettings, setting, toList, toPage } from './settings-page';
 
 afterEach(() => void vi.restoreAllMocks());
 
@@ -100,7 +100,7 @@ test('commands are added to the list and removed from it, with Undo except for a
   await page.findByText('WORK-PC answers on port 9223.');
   const rules = within(setting('computer-rules'));
   expect(rules.getByText('Only this text')).toBeTruthy();
-  await user.click(rules.getByRole('button', { name: 'Add command' }));
+  await user.click(screen.getByRole('button', { name: 'Add command' }));
   const form = () => within(rules.getByRole('form', { name: 'Allow a command' }));
   const field = form().getByRole('textbox', { name: 'Command' });
   expect(document.activeElement).toBe(field);
@@ -114,7 +114,7 @@ test('commands are added to the list and removed from it, with Undo except for a
   await user.click(rules.getByRole('button', { name: 'Remove Remove-Item C:\\Temp\\build\\*' }));
   await waitFor(() => expect(rules.queryByText('Remove-Item C:\\Temp\\build\\*')).toBeNull());
   expect(rules.queryByRole('button', { name: /^Undo/ })).toBeNull();
-  await user.click(rules.getByRole('button', { name: 'Add command' }));
+  await user.click(screen.getByRole('button', { name: 'Add command' }));
   await user.click(form().getByRole('button', { name: 'Cancel' }));
   expect(rules.queryByRole('textbox')).toBeNull();
 });
@@ -137,6 +137,7 @@ test('What ran says how each command was decided and how it ended', async () => 
     ],
   });
   const { user } = await openPage(status());
+  await toList(user, 'What ran');
   const history = within(setting('computer-history'));
   await waitFor(() => expect(history.getAllByRole('row')).toHaveLength(12));
   const ends = history
@@ -159,11 +160,11 @@ test('What ran says how each command was decided and how it ended', async () => 
   // What runs now is said above, with the way to end it.
   expect(within(setting('my-computer-state')).getByText('1 command runs on WORK-PC now')).toBeTruthy();
   read.mockResolvedValue({ commands: [] });
-  await user.type(history.getByRole('searchbox', { name: 'Find a command' }), 'zz');
+  await user.type(screen.getByRole('searchbox', { name: 'Find a command' }), 'zz');
   expect(await history.findByText('No command has this text.')).toBeTruthy();
   expect(read).toHaveBeenLastCalledWith('zz', expect.anything());
   vi.spyOn(api, 'computerHistoryFile').mockRejectedValue(new Error('offline'));
-  await user.click(history.getByRole('button', { name: 'Download' }));
+  await user.click(screen.getByRole('button', { name: 'Download' }));
   expect((await history.findByRole('alert')).textContent?.trim()).toBe('Could not download the history: offline');
 });
 

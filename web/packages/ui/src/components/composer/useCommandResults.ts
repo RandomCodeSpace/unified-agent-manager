@@ -83,7 +83,7 @@ export function useCommandResults({
         return;
       }
       if (targetAction === 'context') {
-        pages?.open({ kind: 'usage' });
+        pages?.open({ kind: 'details', tab: 'context' });
         return;
       }
       // The model and the permissions are in one menu.

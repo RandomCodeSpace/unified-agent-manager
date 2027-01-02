@@ -4,7 +4,7 @@ import type { RowItem } from '@nodaic/ui';
 import type { Meta, Settings } from '../../api';
 import { loadMotion } from '../../lib/motion';
 import { loadTheme } from '../../lib/theme';
-import { SETTINGS_PAGES, type SettingResult } from '../SettingsNav';
+import { shownPages, type SettingResult } from '../SettingsNav';
 import { collectSettings, findAmong } from '../settings/find';
 
 /** The most rows the search gives to Settings. */
@@ -35,7 +35,7 @@ export function settingHits(query: string, settings: Settings, meta: Meta | null
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   const named = ({ label }: Hit) => words.every((word) => label.toLowerCase().includes(word));
   const found: Hit[] = findAmong(entriesOf(settings, meta), query);
-  const pages = SETTINGS_PAGES.map((page): Hit => ({ page: page.id, path: 'Page', label: page.label }));
+  const pages = shownPages(settings).map((page): Hit => ({ page: page.id, path: 'Page', label: page.label }));
   return [...found.filter(named), ...pages.filter(named), ...found.filter((hit) => !named(hit))]
     .slice(0, CAP)
     .map((hit) => ({

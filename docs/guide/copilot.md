@@ -74,7 +74,8 @@ New threads** sets the model for new Threads.
 
 ## Model visibility
 
-**Settings → Models** hides models from the menus, and from the agents: a
+**Settings → Models** hides models from the menus, and from the agents. The hidden ones are
+in the closed line **Not in the menus**: a
 subagent does not run on a hidden model. If the default of its agent is hidden, it runs
 on the model of the Thread. **That model can cost more** than a small one that you hid.
 
@@ -191,9 +192,8 @@ request. When a test, build or lint command prints more than 8 KiB, the
 agent also gets its exit code, counts and first failures. Copilot's built-in
 GitHub server starts off. Turn it on for one Thread as described below.
 
-For one Thread, press **…** below its message box (or open **Agent and MCP servers** at
-the foot of **Work** on a phone). While a question waits, choose **Agent and MCP servers**
-in the **…** menu at the left of the row. What failed and what needs you stands first. The
+For one Thread, press the ring below its message box and choose the tab **MCP servers**.
+While a question waits, choose **Thread details** in the **…** menu at the left of the row. What failed and what needs you stands first. The
 servers of a closed conversation show after you choose **Open the conversation and show
 them**, because that opens the conversation.
 

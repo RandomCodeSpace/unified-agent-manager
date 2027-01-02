@@ -30,6 +30,10 @@ type threadSubagents struct {
 	// labels are the names an earlier uam saved, by agent ID
 	// (subagent_labels.go).
 	labels map[string]string
+	// modes are the Thread's permissions while each subagent last worked, by
+	// agent ID. A subagent has none of its own, and the Thread's can change
+	// after it.
+	modes map[string]store.Mode
 	// backgroundTasks are the shell commands that the provider runs in the
 	// background.
 	backgroundTasks *agentapi.BackgroundTasks
@@ -252,6 +256,12 @@ func (m *Manager) upsertSubagentLocked(s *webSession, in agentapi.Subagent, publ
 	if cur.Status == agentapi.SubagentCancelled {
 		m.expireSubagentLocked(s, cur.ID)
 	}
+	if publish && cur.Status == agentapi.SubagentRunning && !s.modeChange.unknown {
+		if s.subagents.modes == nil {
+			s.subagents.modes = map[string]store.Mode{}
+		}
+		s.subagents.modes[cur.ID] = s.mode
+	}
 	s.trimSubagents()
 	if publish {
 		m.publishSubagentLocked(s, cur)
@@ -367,6 +377,7 @@ func (s *webSession) trimSubagents() {
 		if excess > 0 && sa.Status.Terminal() && i < len(s.subagents.all)-1 {
 			head, dropped = max(head, i+1), dropped+1
 			delete(s.subagents.index, sa.ID)
+			delete(s.subagents.modes, sa.ID)
 			if state := s.items.previews[sa.ID]; state != nil {
 				if state.timer != nil {
 					state.timer.Stop()

@@ -178,7 +178,7 @@ func sessionFromRecord(rec store.SessionRecord) *webSession {
 		}
 		s.budget.handoff = web.Handoff
 		s.memory.notes = loadMemoryNotes(web.MemoryNotes)
-		s.subagents.labels = loadSubagentLabels(web.SubagentLabels)
+		s.subagents.labels, s.subagents.modes = loadSubagentLabels(web.SubagentLabels), loadSubagentModes(web.SubagentModes)
 		s.peers.outbox, s.family.endOwed = keptSent(slices.Clone(web.SentMessages)), web.EndOwed
 		if s.family.endOwed && s.base == StateInterrupted {
 			// It is the end of the cut turn (savedEndOwed), which comes only if

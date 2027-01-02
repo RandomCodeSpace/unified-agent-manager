@@ -96,7 +96,7 @@ test('a Thread at its budget shows no estimate, disables Send with the reason be
   expect(mock.received.filter((r) => r.route === 'prompt')).toHaveLength(0);
   expect(composer().value).toBe('One more fixture');
   await user.click(screen.getByRole('button', { name: 'Change budget' }));
-  const page = () => within(screen.getByRole('region', { name: 'Context and usage' }));
+  const page = () => within(screen.getByRole('dialog', { name: 'Thread details' }));
   await waitFor(() => expect(page().getByRole('region', { name: 'Budget' })).toBeTruthy());
 });
 

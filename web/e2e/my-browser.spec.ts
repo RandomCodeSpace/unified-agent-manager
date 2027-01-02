@@ -127,6 +127,8 @@ test('an agent uses the Chrome on the server with playwright-cli in its shell, a
     await expect(conversation(page).getByText('I sent it.', { exact: true })).toBeVisible();
     expect(toolResult(model, 'call_send')).toContain('Sent: Yes');
 
+    // The page is there while the owner's browser or computer is on.
+    await uam.api('PATCH', '/api/settings', { my_computer: true });
     await openSettings(page, 'Browser and computer');
     const server = page.getByRole('group', { name: 'Browser on the server' });
     await expect(server.getByText('1 thread uses it now.')).toBeVisible();
@@ -137,6 +139,7 @@ test('an agent uses the Chrome on the server with playwright-cli in its shell, a
     await expect(close).toHaveCount(0);
     expect((await state()).server.runs).toBe(false);
   } finally {
+    await uam.api('PATCH', '/api/settings', { my_computer: false });
     site.close();
   }
 });

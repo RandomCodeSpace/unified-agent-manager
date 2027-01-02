@@ -1,7 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { api } from '../../src/api';
-import { RUNS_KEPT } from '../../src/lib/subagents';
 import * as mockData from '../../src/mock/data';
 import { isBehind, joinedWords } from './look';
 import { log, openPage, openTask, wide, type User } from './render';
@@ -61,14 +60,13 @@ describe('subagents', () => {
     expect(names()).toHaveLength(1);
     await user.click(counts.getByRole('button', { name: '1 failed' }));
     expect(names()).toHaveLength(4);
-    // The row opens in its place: what it was asked, its error in full, what it used.
+    // The row opens in its place: its error, and what it worked with.
     const row = names()[0];
     await user.click(row);
     expect(row.getAttribute('aria-expanded')).toBe('true');
     const card = cardOf(row);
-    expect(card.getByText('Run axe on the rendered post page and report violations.')).toBeTruthy();
     expect(card.getByText('axe-core is not installed in this project.')).toBeTruthy();
-    expect(card.getByText('Claude Haiku 4.5, high effort, 41.8K tokens, 3 steps')).toBeTruthy();
+    expect(card.getByText('Claude Haiku 4.5, High effort, Safe (the thread now)')).toBeTruthy();
     expect(card.queryByRole('button', { name: /^Stop subagent/ })).toBeNull();
     expect(screen.queryByRole('region', { name: /^Transcript of / })).toBeNull();
     // One at a time.
@@ -167,7 +165,7 @@ describe('subagents', () => {
     ).toBeTruthy();
     vi.restoreAllMocks();
   });
-  test("a Utility name leads the row; the agent's own name, its kind and the background are in the opened row, and the foot says where names come from", async () => {
+  test('a Utility name leads the row, and the foot says where names come from', async () => {
     const state = mockData.seed();
     const t8 = state.tasks.find((t) => t.id === 't8')!;
     t8.subagents = t8.subagents.map((x) =>
@@ -178,8 +176,6 @@ describe('subagents', () => {
     const index = await openPage(user, 'Agents');
     const row = index.getByRole('button', { name: /^Accessibility lint axe-core .*, failed$/ });
     await user.click(row);
-    expect(cardOf(row).getByText('Run the accessibility linter.')).toBeTruthy();
-    expect(cardOf(row).getByText(/, kind explore, in the background$/)).toBeTruthy();
     expect(cardOf(row).getByRole('button', { name: 'Copy the agent ID' })).toBeTruthy();
     expect(index.getByText('Names from each prompt, Utility model')).toBeTruthy();
     // A search finds both names, and says so when it finds nothing.
@@ -285,65 +281,32 @@ describe('subagents', () => {
     expect(await screen.findByRole('alertdialog', { name: 'Stop subagent “Contrast Check”?' })).toBeTruthy();
   });
 
-  test('an agent with several runs lists them in its row, with who asked and what each said; a press goes to that place of its conversation', async () => {
-    wide();
-    const { user } = await openTask('t22');
-    const index = await openPage(user, 'Agents');
-    // One agent is one row, below the message that it worked for last.
-    const rows = index.getAllByRole('button', { name: /^Audit package internal\/store / });
-    expect(rows).toHaveLength(1);
-    expect(rows[0].closest('section')!.getAttribute('aria-label')).toMatch(/^“Retry the failed ones/);
-    await user.click(rows[0]);
-    const card = cardOf(rows[0]);
-    const runs = () => card.getAllByRole('button', { name: /^(First run|You asked again|The thread asked again), / });
-    expect(runs().map((run) => run.textContent.split(',')[0])).toEqual([
-      'First run',
-      'You asked again',
-      'The thread asked again',
-    ]);
-    expect(await card.findByText('internal/store: 1 exports without callers.')).toBeTruthy();
-    expect(card.getByText('internal/store test helpers: 1 export without callers.')).toBeTruthy();
-    await user.click(runs()[1]);
-    await view('Audit package internal/store');
-    expect(screen.queryByText('That run is not in the retained transcript.')).toBeNull();
-  });
-
-  test('an agent whose record is full says that runs between are not kept, and a run without its time is no way to anywhere', async () => {
+  test('an open row has at most three lines of a long result, without its marks, and the permission it worked with', async () => {
     wide();
     const state = mockData.seed();
-    const agent = state.tasks.find((t) => t.id === 't8')!.subagents!.find((s) => s.id === 'a2')!;
-    agent.runs = Array.from({ length: RUNS_KEPT }, (_, i) => ({
-      trigger: i ? ('agent' as const) : ('spawn' as const),
-      status: 'completed' as const,
-      started_at: i === 1 ? undefined : new Date(Date.now() - (RUNS_KEPT - i) * 60_000).toISOString(),
-    }));
+    const agent = state.tasks.find((t) => t.id === 't8')!.subagents!.find((s) => s.id === 'a1')!;
+    Object.assign(agent, {
+      status: 'completed',
+      background: true,
+      mode: 'yolo',
+      result_summary:
+        '## Findings\n\n- **12 images** have no `alt`\n\n| File | Line |\n| --- | --- |\n| post.html | 4 |',
+    });
     vi.spyOn(mockData, 'seed').mockReturnValue(state);
     onTestFinished(() => vi.restoreAllMocks());
     const { user } = await openTask('t8');
     const index = await openPage(user, 'Agents');
-    const row = await index.findByRole('button', { name: /^Check contrast of the theme tokens / });
+    await unfold(user, index);
+    const row = await index.findByRole('button', { name: /^Survey templates for missing alt text and labels / });
     await user.click(row);
     const card = cardOf(row);
-    expect(card.getAllByText('Runs between are not kept.')).toHaveLength(1);
-    // The one after the gap has no time, so it is words alone.
-    expect(card.getByText('The thread asked again', { exact: true }).closest('button')).toBeNull();
-    expect(card.getAllByRole('button', { name: /^The thread asked again, / })).toHaveLength(RUNS_KEPT - 2);
+    const said = card.getByText('Findings: 12 images have no alt File Line post.html 4');
+    expect(said.className).toContain('line-clamp-3');
+    expect(card.getByText('Claude Haiku 4.5, Medium effort, Allow all')).toBeTruthy();
+    await user.click(card.getByRole('button', { name: 'Open the conversation' }));
+    await view('Survey templates for missing alt text and labels');
   });
 
-  test('picking a run never calls it gone while the transcript can still show it: the first run is the start, a fresh running run the end', async () => {
-    wide();
-    const { user } = await openTask('t8');
-    const index = await open(user, /^Check contrast of the theme tokens .*, running$/);
-    const transcript = await view('Check contrast of the theme tokens');
-    await within(transcript).findByText(/is 2\.85:1, below AA/);
-    await user.click(index.getByRole('button', { name: /^The thread asked again/ }));
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(screen.queryByText('That run is not in the retained transcript.')).toBeNull();
-    transcript.scrollTop = 40;
-    await user.click(index.getByRole('button', { name: /^First run/ }));
-    await waitFor(() => expect(transcript.scrollTop).toBe(0));
-    expect(screen.queryByText('That run is not in the retained transcript.')).toBeNull();
-  });
   test('a subagent another spawned sits under it; its trail leads back up a level', async () => {
     const { user } = await openTask('t8');
     await open(user, /^Verify store callers .*, running$/);

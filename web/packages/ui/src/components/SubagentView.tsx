@@ -199,7 +199,6 @@ export function SubagentView({ session, subagent: s }: Readonly<{ session: Sessi
   const transcript = useScope((d) => d.agents[s.id]);
   const snapshotSeq = useScope((d) => d.snapshotSeq) ?? 0;
   const parent = useScope((d) => d.summaries.calls.get(s.parent_tool_call_id ?? ''));
-  const seek = useScope((d) => (d.seek?.agent === s.id ? d.seek : null));
   // The first press opens the transcript for keyboard scrolling. Further presses in the list leave focus there.
   const opened = useRef(false);
   const onShow = useCallback((view: HTMLElement | null) => {
@@ -223,7 +222,6 @@ export function SubagentView({ session, subagent: s }: Readonly<{ session: Sessi
       parent={parent}
       spawner={spawner ? agentName(spawner) : threadName(session)}
       result={(s.status === 'completed' || s.status === 'idle') && !s.background ? parent?.tool?.output : undefined}
-      seek={seek}
     />
   );
 }
