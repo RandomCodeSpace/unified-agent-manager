@@ -852,6 +852,16 @@ export async function fromMenu(entry: Locator, action: string | RegExp) {
 /** The details and the changed files are separate buttons. */
 export const toggleDetails = (line: Locator) => line.click();
 
+/** The note of a compaction is a step in the details of the turn before it, and no line of the conversation. */
+export async function expectCompacted(page: Page, turn = turnDetails(page)) {
+  const note = conversation(page).getByText(/^Compacted the conversation(?: · freed [\d,]+ tokens)?\.$/);
+  await expect(note).toHaveCount(0);
+  await toggleDetails(turn);
+  await expect(note).toBeVisible({ timeout: 60_000 });
+  await toggleDetails(turn);
+  await expect(note).toHaveCount(0);
+}
+
 /** A label around a switch extends its hit area across the input. Beside an info mark the input stands alone. Use the input for its name, focus and checked state. */
 export const switchTarget = (toggle: Locator) => toggle.locator('xpath=(parent::label | self::*[not(parent::label)])');
 
