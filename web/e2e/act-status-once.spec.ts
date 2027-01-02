@@ -20,7 +20,7 @@ const row = (page: Page, project: Project, title: string) =>
     .getByRole('button', { name: rowName({ project: project.name }) })
     .filter({ hasText: title });
 
-test('a permission: the header keeps its Needs permission pill, no live line repeats the wait, and Finished returns once answered', async ({
+test('a permission: the header keeps its Needs permission pill, no live line repeats the wait, and the pill goes once answered', async ({
   page,
   project,
   model,
@@ -51,10 +51,12 @@ test('a permission: the header keeps its Needs permission pill, no live line rep
 
   await card.getByRole('button', { name: 'Allow once' }).click();
   await expect(conversation(page).getByText('Said hi.')).toBeVisible();
-  await expect(threadState(page, 'Finished').getByText('Finished', { exact: true })).toBeVisible();
+  await expect(threadState(page, 'Finished')).toBeVisible();
+  // The row in the list shows it, so the header does not.
+  await expect(threadState(page, 'Finished').getByText('Finished', { exact: true })).toHaveCount(0);
 });
 
-test('a question in the composer: the header keeps its Needs answer pill, the composer and the live line do not repeat it, and Finished returns once answered', async ({
+test('a question in the composer: the header keeps its Needs answer pill, the composer and the live line do not repeat it, and the pill goes once answered', async ({
   page,
   project,
   model,
@@ -84,5 +86,7 @@ test('a question in the composer: the header keeps its Needs answer pill, the co
 
   await page.getByRole('button', { name: 'Blue' }).click();
   await expect(conversation(page).getByText('Colour noted.')).toBeVisible();
-  await expect(threadState(page, 'Finished').getByText('Finished', { exact: true })).toBeVisible();
+  await expect(threadState(page, 'Finished')).toBeVisible();
+  // The row in the list shows it, so the header does not.
+  await expect(threadState(page, 'Finished').getByText('Finished', { exact: true })).toHaveCount(0);
 });

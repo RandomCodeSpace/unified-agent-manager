@@ -268,17 +268,22 @@ export function RoutinesView({
     <div className="flex min-h-0 flex-1 flex-col">
       <PageHead
         leading={leading}
-        above={
-          <RoutinesProjectPicker
-            projects={projects}
-            value={project?.id ?? null}
-            counts={counts}
-            onPick={(id) => {
-              setOpen('');
-              onScope(id);
-            }}
-          />
-        }
+        crumbs={[
+          {
+            id: 'project',
+            label: (
+              <RoutinesProjectPicker
+                projects={projects}
+                value={project?.id ?? null}
+                counts={counts}
+                onPick={(id) => {
+                  setOpen('');
+                  onScope(id);
+                }}
+              />
+            ),
+          },
+        ]}
         title="Routines"
         info="A routine starts a thread on a schedule or on an event, for example each weekday to check dependencies."
         count={routines ? (counts.get(scope ?? 'all') ?? 0) : undefined}

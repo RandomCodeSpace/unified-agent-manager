@@ -4,11 +4,11 @@ import { api, ApiError } from '../../src/api';
 import * as data from '../../src/mock/data';
 import { keysTaken } from '../../src/lib/overlays';
 import {
-  checked,
   closeConversation,
   fill,
   findNewThread,
   newThreadIn,
+  openSubmenu,
   projectRow,
   renderApp,
   rowActions,
@@ -317,7 +317,7 @@ describe('task lifecycle', () => {
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Reopen' })).toBeNull());
   });
 
-  test('the finished state in the header opens the settle check: its last result, Check now, and whether UAM suggests settling', async () => {
+  test('the menu in the header has the settle check: its last result, Check now, and whether UAM suggests settling', async () => {
     const state = data.seed();
     const at = new Date(Date.now() - 2 * 3_600_000).toISOString();
     state.tasks.find((t) => t.id === 't3')!.settle_check = { choice: 'asks', at };
@@ -326,20 +326,21 @@ describe('task lifecycle', () => {
     const { user } = renderApp('#task=t3');
     await waitFor(() => expect(header().textContent).toBe('Doctor: add terminal line'));
     const check = vi.spyOn(api, 'checkSettle');
-    await user.click(within(document.querySelector('main')!).getByRole('button', { name: 'Finished' }));
-    const settle = within(await screen.findByRole('dialog', { name: 'Settle suggestion' }));
-    expect(settle.getByText('Last check: asks you something · 2h ago')).toBeTruthy();
-    const now = settle.getByRole('button', { name: 'Check now' }) as HTMLButtonElement;
-    const suggest = settle.getByRole('switch', { name: 'Suggest settling' });
-    // Off, the settle check skips the thread, so there is no check to start either.
-    await user.click(suggest);
-    await waitFor(() => expect(checked(suggest)).toBe('false'));
-    expect(now.disabled).toBe(true);
-    await user.click(suggest);
-    await waitFor(() => expect(now.disabled).toBe(false));
-    expect(checked(suggest)).toBe('true');
-    await user.click(now);
+    const pick = async (name: RegExp) => {
+      await openMenu(user);
+      await user.click((await openSubmenu(user, 'Check for settling')).getByRole('menuitem', { name }));
+    };
+    await pick(/^Check now.*Last check: asks you something · 2h ago/);
     await waitFor(() => expect(check).toHaveBeenCalledWith('t3'));
+    await pick(/^Stop suggesting/);
+    // Out of the check, the one thing left is the way back: it needs no submenu.
+    await waitFor(async () => {
+      const menu = within(await openMenu(user));
+      expect(menu.queryByRole('menuitem', { name: 'Check for settling' })).toBeNull();
+      await user.click(menu.getByRole('menuitem', { name: 'Suggest settling' }));
+    });
+    await openMenu(user);
+    expect(await screen.findByRole('menuitem', { name: 'Check for settling' })).toBeTruthy();
   });
 
   test('archive makes the task read-only; delete removes it and its draft', async () => {

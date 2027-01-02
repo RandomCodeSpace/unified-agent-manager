@@ -1,4 +1,4 @@
-import { InfoTip } from '@nodaic/ui';
+import { Breadcrumbs, InfoTip, type Crumb } from '@nodaic/ui';
 import { X } from 'lucide-react';
 import type { ReactElement, ReactNode, Ref } from 'react';
 import { cn } from '../../lib/cn';
@@ -6,13 +6,16 @@ import { Button } from '../ui/button';
 import { Tip } from '../ui/tooltip';
 
 /**
- * The head of a page beside the thread list: where it belongs, its name, what can be done with it (`children`) and Close.
+ * The head of a page beside the thread list, one line: where it belongs and its name as breadcrumbs, what can be done with it
+ * (`children`) and Close.
  * It has the measures of the head of a thread (task/TaskHeader.tsx), so nothing moves from a thread to a page.
  */
 export function PageHead({
   leading,
-  above,
+  crumbs = [],
+  icon,
   title,
+  note,
   info,
   count,
   close = 'Close',
@@ -23,9 +26,13 @@ export function PageHead({
 }: Readonly<{
   /** The way to the list on a phone. */
   leading?: ReactNode;
-  /** The small line above the name. */
-  above?: ReactNode;
+  /** What it belongs to, from the top. */
+  crumbs?: readonly Crumb[];
+  /** Before its name. */
+  icon?: ReactElement;
   title: string;
+  /** Quiet words after its name, for example its folder. */
+  note?: string;
   /** What the page is about, behind an info icon after its name. */
   info?: ReactNode;
   count?: number;
@@ -39,22 +46,38 @@ export function PageHead({
   return (
     <header
       className={cn(
-        'flex shrink-0 flex-wrap items-center gap-x-2 border-b border-hairline py-1.5 pr-1.5 pl-3 sm:pr-3 [@media(max-height:40rem)]:py-0.5',
+        'flex shrink-0 flex-wrap items-center gap-x-2 min-h-header border-b border-hairline py-1 pr-1.5 pl-3 sm:pr-3 [@media(max-height:40rem)]:py-0.5',
         !leading && 'sm:pl-6',
-        !above && 'min-h-14',
         className,
       )}
     >
       {leading}
-      <div className="flex min-w-0 flex-1 flex-col">
-        {above && <div className="flex h-5 min-w-0 items-center gap-1.5 text-meta text-muted">{above}</div>}
-        <div className="flex min-w-0 items-center gap-1">
-          <h1 className="min-w-0 truncate text-heading text-ink max-sm:text-title sm:leading-7" title={title}>
-            {title}
-            {count !== undefined && <span className="font-medium text-muted tabular-nums"> {count}</span>}
-          </h1>
-          {info && <InfoTip label={title}>{info}</InfoTip>}
-        </div>
+      <div className="flex min-w-0 flex-1 items-center gap-2">
+        <Breadcrumbs
+          oneLine
+          className="flex-initial"
+          items={[
+            ...crumbs,
+            {
+              id: 'title',
+              icon,
+              label: (
+                <>
+                  <h1 className="min-w-0 truncate text-title text-ink" title={title}>
+                    {title}
+                    {count !== undefined && <span className="font-medium text-muted tabular-nums"> {count}</span>}
+                  </h1>
+                  {info && <InfoTip label={title}>{info}</InfoTip>}
+                </>
+              ),
+            },
+          ]}
+        />
+        {note && (
+          <span className="min-w-0 shrink-9999 truncate text-meta text-muted" title={note}>
+            {note}
+          </span>
+        )}
       </div>
       {children}
       {typeof close === 'string' ? (

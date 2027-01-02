@@ -41,7 +41,7 @@ test('each arrival is one line in its place in the details, in simple words', as
   // Its menu opens the subagent's view, and the thread.
   await user.click((await actionsOf(lines[0])).getByRole('menuitem', { name: 'Open the subagent' }));
   await screen.findByRole('region', { name: 'Transcript of Link check' });
-  await user.click(within(screen.getByRole('navigation', { name: 'Trail' })).getAllByRole('button')[0]);
+  await user.click(within(screen.getByRole('navigation', { name: 'Trail' })).getAllByRole('button')[1]);
   openDetails();
   const asked = arrivals().find((step) => titleOf(step).startsWith('Write the preview docs asked'))!;
   await user.click((await actionsOf(asked)).getByRole('menuitem', { name: 'Open the thread' }));

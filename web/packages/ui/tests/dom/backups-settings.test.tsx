@@ -279,7 +279,7 @@ describe('Settings → Backups', () => {
     const { user } = await openBackups('on');
     const page = await openPreview(user, OLD);
     expect(document.activeElement?.id).toBe('import-preview-title');
-    expect(page.getByRole('navigation', { name: 'Breadcrumb' }).textContent).toContain('Import preview');
+    expect(page.getAllByRole('navigation', { name: 'Breadcrumbs' }).at(-1)!.textContent).toContain('Import preview');
     expect(
       page.getByText(/Keys and tokens left out; custom providers and GitLab hosts ask for theirs again\./),
     ).toBeTruthy();

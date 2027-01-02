@@ -69,7 +69,17 @@ test('the menu has the same rows in the same order in every state, and its subme
   await expectRows(['Pin', 'Rename', 'Group', 'Changes', 'Files', ...middle, 'Settle | answer first', 'Archive']);
   await page.getByRole('button', { name: 'Allow once' }).click();
   await expect(threadState(page, 'Finished')).toBeVisible();
-  const finished = ['Pin', 'Rename', 'Group', 'Changes | 1 file', 'Files', ...middle, 'Settle', 'Archive'];
+  const finished = [
+    'Pin',
+    'Rename',
+    'Group',
+    'Changes | 1 file',
+    'Files',
+    ...middle,
+    'Settle',
+    'Check for settling',
+    'Archive',
+  ];
   await expectRows(finished);
 
   // The mouse: on a row its submenu opens, the pointer goes into it, and a press runs the entry.
@@ -241,6 +251,7 @@ test.describe('on a phone', () => {
           'Agent and MCP servers',
           'Project settings…',
           'Settle',
+          'Check for settling',
           'Archive',
         ]);
       await inside(menu);

@@ -62,12 +62,13 @@ test("a subagent's view keeps its own name readable, and its step reads the same
   await openAgent(page, name, 'running');
   await expect(page.getByRole('region', { name: /^Transcript of / })).toBeVisible();
   await expect(liveLine(page)).toHaveText(/^Running\s*sleep 12; echo pages/);
-  // The Thread's crumb gives way first, down to its badge: the subagent's own name shows whole.
+  // The name of the subagent shows whole: where there is no room for it, what is above goes into the menu of "…".
   const trail = page.getByRole('navigation', { name: 'Trail' });
   const own = trail.locator('[aria-current="page"] .truncate');
   await expect(own).toHaveText(name);
   expect(await own.evaluate((el) => el.scrollWidth - el.clientWidth), 'px of the name cut').toBe(0);
-  const crumb = trail.getByRole('button').first();
-  expect(Math.round((await crumb.boundingBox())!.width)).toBeGreaterThanOrEqual(28);
-  expect(await crumb.locator('.truncate').evaluate((el) => el.scrollWidth - el.clientWidth)).toBeGreaterThan(0);
+  await trail.getByRole('button', { name: 'Show the levels above' }).click();
+  await expect(page.getByRole('menuitem', { name: project.name })).toBeVisible();
+  await page.getByRole('menuitem', { name: title }).click();
+  await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible();
 });

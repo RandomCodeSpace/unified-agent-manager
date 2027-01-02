@@ -33,6 +33,14 @@ export function useReceipts(
   const api = useApi();
   const [read, setRead] = useState<ReadonlyMap<string, TurnReceipts>>(NONE);
   const asked = useRef(new Map<string, string>());
+  // An answer can come after the thread is closed.
+  const open = useRef(false);
+  useEffect(() => {
+    open.current = true;
+    return () => {
+      open.current = false;
+    };
+  }, []);
   useEffect(() => {
     const versions = asked.current;
     for (const { id, version } of replies) {
@@ -40,7 +48,7 @@ export function useReceipts(
       versions.set(id, version);
       void askReceipts(api, session, id).then((one) =>
         arrive(() => {
-          if (versions.get(id) !== version) return;
+          if (!open.current || versions.get(id) !== version) return;
           const some = one && one.contradicted.length + one.unrecorded.length > 0;
           setRead((now) => (some ? new Map(now).set(id, one) : now.has(id) ? without(now, id) : now));
         }),

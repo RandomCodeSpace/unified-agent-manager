@@ -5,9 +5,9 @@ import userEvent from '@testing-library/user-event';
 import { Menu } from '@nodaic/ui';
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import { InlineName } from '../../src/components/common';
-import { SettleChip } from '../../src/components/task/SettleChip';
+import { settleItems } from '../../src/components/task/settleItems';
 import { threadTip } from '../../src/components/sidebar/tip';
-import { TaskActionsContext, type TaskActions } from '../../src/components/taskActions';
+import { type TaskActions } from '../../src/components/taskActions';
 import { ActionItems, type ActionItem } from '../../src/components/ui/actions';
 import { Button } from '../../src/components/ui/button';
 import { PHONE } from '../../src/lib/phone';
@@ -42,8 +42,8 @@ const onPhone = () => {
 const MIDDLE = ['Changes', 'Files', 'Run again', 'Open on the web', 'Export as Markdown', 'Project settings…'];
 
 test.each<[string, Partial<SessionSummary>, string[]]>([
-  ['finished', {}, ['Pin', 'Rename', 'Group', ...MIDDLE, 'Settle', 'Archive']],
-  ['pinned', { pinned: true }, ['Unpin', 'Rename', 'Group', ...MIDDLE, 'Settle', 'Archive']],
+  ['finished', {}, ['Pin', 'Rename', 'Group', ...MIDDLE, 'Settle', 'Check for settling', 'Archive']],
+  ['pinned', { pinned: true }, ['Unpin', 'Rename', 'Group', ...MIDDLE, 'Settle', 'Check for settling', 'Archive']],
   [
     'with a subagent at work',
     { subagents_running: 1 },
@@ -178,12 +178,13 @@ test('on a phone the menu has Terminal, the page of the agent and the project se
   onPhone();
   const { user } = await openTask('t3');
   const menu = await openMenu(user, 'Thread actions');
-  expect(rows(menu).slice(-6)).toEqual([
+  expect(rows(menu).slice(-7)).toEqual([
     'Export as Markdown',
     'Open terminal',
     'Agent and MCP servers',
     'Project settings…',
     'Settle',
+    'Check for settling',
     'Archive',
   ]);
   await user.click(menu.getByRole('menuitem', { name: 'Agent and MCP servers' }));
@@ -346,7 +347,7 @@ test('the row asks for no second title while one is written, and says why', asyn
 });
 
 test.each<[string, Partial<SessionSummary>, string]>([
-  ['no check', {}, 'Not checked yet.'],
+  ['no check', {}, 'Not checked yet'],
   ['a reason', { settle_suggestion: 'The change is merged' }, 'Can settle: The change is merged'],
   [
     'a reason and its time',
@@ -364,32 +365,21 @@ test.each<[string, Partial<SessionSummary>, string]>([
   ],
   ['a pick without a time', { settle_check: { choice: 'unfinished' } }, 'Last check: work left to do'],
   ['no pick', { settle_check: {} }, 'Last check: no clear answer'],
-])('the settle check of a thread with %s, in one line', async (_what, over, line) => {
-  const user = userEvent.setup();
+])('the settle check of a thread with %s, in one line', (_what, over, line) => {
   const actions = { busy: {}, checkSettle: vi.fn(), settleSuggestions: vi.fn() } as unknown as TaskActions;
-  render(
-    <TaskActionsContext value={actions}>
-      <SettleChip session={{ id: 's1', ...over } as SessionSummary} phone={false}>
-        Finished
-      </SettleChip>
-    </TaskActionsContext>,
-  );
-  await user.click(screen.getByRole('button', { name: 'Finished' }));
-  expect(await screen.findByText(line)).toBeTruthy();
-  await user.click(screen.getByRole('switch', { name: 'Suggest settling' }));
+  const thread = { id: 's1', state: 'completed', ...over } as SessionSummary;
+  const [check, suggest] = settleItems(thread, actions)[0].items!;
+  expect(check.detail).toBe(line);
+  suggest.onSelect!();
   expect(actions.settleSuggestions).toHaveBeenCalledWith('s1', false);
+  // Out of the check, there is none to start: only the way back.
+  const out = settleItems({ ...thread, no_settle_suggestion: true }, actions)[0].items!;
+  expect(out.map((item) => item.label)).toEqual(['Suggest settling']);
 });
 
-test('without a settle check the state in the header is text, as it is for a thread that is not finished', async () => {
-  render(
-    <TaskActionsContext value={{ busy: {} } as TaskActions}>
-      <SettleChip session={{ id: 's1' } as SessionSummary} phone={false}>
-        Finished
-      </SettleChip>
-    </TaskActionsContext>,
-  );
-  expect(screen.getByText('Finished')).toBeTruthy();
-  expect(screen.queryByRole('button')).toBeNull();
+test('without a settle check the menu has no row for it', () => {
+  const thread = { id: 's1', state: 'completed' } as SessionSummary;
+  expect(settleItems(thread, { busy: {} } as TaskActions)).toEqual([]);
 });
 
 // What the service checks (internal/web settleQuietLocked): a completed thread that waits for nothing.
@@ -402,13 +392,14 @@ test.each<[string, Partial<SessionSummary>, boolean]>([
   ['Waiting to start', { waiting: { reason: 'limit', limit: 2 } }, false],
   ['Working', { subagents_running: 1 }, false],
   ['Error', { state: 'failed' }, false],
-])('the state %s in the header opens the settle check only where there is one', async (word, over, button) => {
+])('a thread in the state %s has the settle check in its menu only where there is one', async (word, over, has) => {
   seed('t3', over);
-  await openTask('t3');
+  const { user } = await openTask('t3');
   const bar = within(document.querySelector<HTMLElement>('main header')!);
   // A thread at work says it only in the name of the bar: the live line shows it.
   expect(bar.getByRole('group', { name: new RegExp(`^State: ${word}`) })).toBeTruthy();
-  expect(!!bar.queryByRole('button', { name: new RegExp(word) })).toBe(button);
+  const menu = await openMenu(user, 'Thread actions');
+  expect(!!menu.queryByRole('menuitem', { name: 'Check for settling' })).toBe(has);
 });
 
 test('archived Delete stands in its own danger section, and hover tips name failed child threads', async () => {

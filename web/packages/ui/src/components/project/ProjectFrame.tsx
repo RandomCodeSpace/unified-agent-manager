@@ -1,7 +1,7 @@
 // The frame of the two pages of a project, as that of a thread: the head, the sheet with what the owner changes, and the
 // quiet column with what belongs to it. In a narrow place the column stands below the sheet.
 import { Heading, InfoTip, Pane, Separator } from '@nodaic/ui';
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useRef, type ReactElement, type ReactNode } from 'react';
 import { cn } from '../../lib/cn';
 import { editing, keysTaken } from '../../lib/overlays';
 import { PageHead } from '../common/PageHead';
@@ -9,8 +9,9 @@ import { PageHead } from '../common/PageHead';
 export function ProjectFrame({
   label,
   leading,
-  small,
+  icon,
   title,
+  note,
   info,
   onClose,
   column,
@@ -22,9 +23,11 @@ export function ProjectFrame({
   label: string;
   /** The button of the drawer, on a phone. */
   leading: ReactNode;
-  /** The small line above the title. */
-  small?: ReactNode;
+  /** Before the title. */
+  icon?: ReactElement;
   title: string;
+  /** Quiet words after the title. */
+  note?: string;
   /** What the page is for, behind an info icon after its title. */
   info?: ReactNode;
   onClose: () => void;
@@ -62,8 +65,9 @@ export function ProjectFrame({
       >
         <PageHead
           leading={leading}
-          above={small}
+          icon={icon}
           title={title}
+          note={note}
           info={info}
           onClose={onClose}
           className="sticky top-0 z-10 bg-canvas"

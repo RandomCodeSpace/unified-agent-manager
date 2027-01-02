@@ -1,8 +1,8 @@
 // The list of threads, as the sidebar, the rail and Search show it: `threadItem` makes the rows, and here is what a
 // person can do with one. A press, the menu, the tip and a new name read the thread only when somebody asks.
 
-import { Rows, type RowItem, type RowSection, type RowsControl, type RowsProps } from '@nodaic/ui';
-import { Layers, Pin, Sparkles, X } from 'lucide-react';
+import { LayersIcon, PinIcon, Rows, type RowItem, type RowSection, type RowsControl, type RowsProps } from '@nodaic/ui';
+import { Sparkles, X } from 'lucide-react';
 import { useContext, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { type CustomModel, type Doing, type Project, type SessionSummary } from '../../api';
 import { useHeldOrder, useListUse } from '../../lib/listUse';
@@ -65,7 +65,7 @@ export function groupSections(
           title: name,
           count: state || plural(members.length, 'thread'),
           countTone: needs ? 'attention' : working ? 'work' : undefined,
-          icon: pin ? <Pin /> : <Layers />,
+          icon: pin ? <PinIcon /> : <LayersIcon />,
           action: <GroupButton id={id} name={name} />,
           look: 'card',
           folds: true,
@@ -79,7 +79,7 @@ export function groupSections(
           sections.push({
             id: first ? singles : `${singles}:${members[0].id}`,
             title: pin ? 'Pinned' : first ? title : '',
-            ...(pin && { icon: <Pin />, look: 'tray' }),
+            ...(pin && { icon: <PinIcon />, look: 'tray' }),
             rows,
           });
           first = false;

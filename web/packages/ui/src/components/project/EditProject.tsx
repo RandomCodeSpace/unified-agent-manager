@@ -141,15 +141,9 @@ export function EditProject({
     <ProjectFrame
       label="Edit project"
       leading={leading}
-      small={
-        <>
-          <ProjectBadge badge={{ ...project.badge, ...badge.value }} size="s" />
-          <span className="min-w-0 truncate" title={scratch ? undefined : project.dir}>
-            {scratch ? 'Each thread has a folder of its own' : project.dir}
-          </span>
-        </>
-      }
+      icon={<ProjectBadge badge={{ ...project.badge, ...badge.value }} />}
       title={project.name}
+      note={scratch ? 'Each thread has a folder of its own' : project.dir}
       onClose={onClose}
       columnLabel="About this project"
       column={

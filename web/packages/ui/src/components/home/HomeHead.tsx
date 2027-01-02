@@ -1,5 +1,6 @@
 // The head of Home: the projects that the list has, its title, and what can be done with the list as a whole.
-import { ChevronDown, Layers } from 'lucide-react';
+import { LayersIcon } from '@nodaic/ui';
+import { ChevronDown } from 'lucide-react';
 import { memo, useCallback, useMemo, useState, type ReactNode } from 'react';
 import { useApi } from '../../ApiContext';
 import { describeError, type SessionSummary } from '../../api';
@@ -37,7 +38,7 @@ export const ProjectMenu = memo(function ProjectMenu({
   const [open, setOpen] = useState(false);
   const windows = useWindows(open, open, () => setOpen(false));
   const name = chosen?.name ?? 'All projects';
-  const mark = chosen ? <ProjectBadge badge={chosen.badge} /> : <Layers />;
+  const mark = chosen ? <ProjectBadge badge={chosen.badge} /> : <LayersIcon />;
   const then = (run: () => void) => {
     setOpen(false);
     // The page that opens now gives it the focus back.

@@ -537,7 +537,7 @@ export const stepsSoFar = (timeout = 4000) =>
 export function newThreadIn(): string | null {
   if (!screen.queryByRole('region', { name: 'Project' })) return null;
   const title = [...document.querySelectorAll('h1')].find((h) => h.textContent === 'New thread');
-  return title?.previousElementSibling?.textContent ?? null;
+  return title?.closest('li')?.previousElementSibling?.textContent ?? null;
 }
 /** Waits for the page of a new Thread in `project`. */
 export const findNewThread = (project: string) => waitFor(() => expect(newThreadIn()).toBe(project), { timeout: 4000 });

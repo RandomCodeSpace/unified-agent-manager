@@ -83,12 +83,10 @@ test("a wide screen's copy and its phone copy switch at one width, so exactly on
   assert.equal(query('sm\\\\:hidden'), `width >= ${below}`);
 });
 
-test('the parent Thread crumb shrinks in a narrow header instead of spilling over the title', () => {
-  const crumb = flat('components/task/TaskHeader.tsx').match(
-    /<Tip label=\{`Started by [^>]*>\s*<Button [^>]*className="([^"]*)"/,
-  )[1];
-  // Nodaic's button does not shrink by itself; a layout class wins over it.
-  assert.ok(crumb.split(' ').includes('shrink') && crumb.split(' ').includes('min-w-0'), crumb);
+test('in a narrow header the crumbs above the title get shorter, and the title last', () => {
+  const css = source('@nodaic/ui/css/breadcrumbs.css');
+  assert.match(css, /\[data-one-line\] li\{flex:0 99999 auto;/);
+  assert.match(css, /\[data-one-line\] li:last-child\{flex:0 1 auto;/);
 });
 
 // happy-dom loads no stylesheet, so the DOM tests (tests/dom) assert what a user or a screen reader gets: roles, names,
@@ -200,7 +198,7 @@ const LOOKS = [
   ['components/sidebar/threadRows.tsx', /look: 'card',\s*folds: true/, 'the Threads of a named group lie in one card'],
   [
     'components/sidebar/threadRows.tsx',
-    /\.\.\.\(pin && \{ icon: <Pin \/>, look: 'tray' \}\)/,
+    /\.\.\.\(pin && \{ icon: <PinIcon \/>, look: 'tray' \}\)/,
     'the pinned Threads lie in a tray of their own tone',
   ],
   [
@@ -215,7 +213,7 @@ const LOOKS = [
   ],
   [
     'components/task/TaskHeader.tsx',
-    /<div className="group\/title flex min-w-28 flex-1 /,
+    /className="group\/title min-w-28 flex-initial"/,
     "the Thread title keeps at least 7rem beside the header's buttons",
   ],
   [

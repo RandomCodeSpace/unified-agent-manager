@@ -3068,7 +3068,7 @@ describe('history', () => {
     await user.click(index.getByRole('button', { name: /^Audit the remaining packages/ }));
     await user.click(index.getByRole('button', { name: 'Open the conversation' }));
     expect(await screen.findByRole('region', { name: 'Transcript of Audit the remaining packages' })).toBeTruthy();
-    await user.click(within(screen.getByRole('navigation', { name: 'Trail' })).getAllByRole('button')[0]);
+    await user.click(within(screen.getByRole('navigation', { name: 'Trail' })).getAllByRole('button')[1]);
     await waitFor(() => expect(screen.queryByRole('region', { name: /^Transcript of / })).toBeNull());
     // The conversation lands at the step that started it, in the open details of its turn, where its reply's chip is.
     await waitFor(() =>
