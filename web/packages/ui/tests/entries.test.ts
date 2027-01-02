@@ -462,11 +462,11 @@ test('the turns after a message are one line, with one step for each turn', () =
   const list = once(items, told);
   assert.deepEqual(
     list.map((entry) => entry.kind),
-    ['user', 'answer', 'incoming', 'turn'],
-    'the incoming question is visible while the response to its sender stays in the details',
+    ['user', 'answer', 'incoming', 'answer', 'turn'],
+    'the question of another thread and its answer are visible',
   );
   assert.equal(list[2].label, 'Thread · Write the docs');
-  const line = list[3];
+  const line = list[4];
   assert.ok(line.kind === 'turn' && line.steps);
   assert.deepEqual(
     line.steps.map(({ id, action, subject, took }) => ({ id, action, subject, took })),
@@ -478,7 +478,7 @@ test('the turns after a message are one line, with one step for each turn', () =
   // Its head says the question: no step says it again.
   assert.deepEqual(
     line.steps[1].steps?.map((step) => step.id),
-    ['step:c2', 'step:a2'],
+    ['step:c2'],
   );
 });
 
@@ -624,14 +624,14 @@ test('each item of a Thread has a place to go to: its entry, its step, or the li
     'step:late',
   ]);
   assert.equal(place('unknown'), undefined);
-  // The reply starts after the message. The reply to another thread stays in its turn details.
+  // The reply starts after the message, also the one to another thread.
   assert.equal(placeOfReply(all, 'u'), 'a1');
   assert.equal(placeOfReply(all, 'v'), 'a3');
   assert.equal(place('p'), 'p');
-  assert.equal(placeOfReply(all, 'p'), 'turn:c1');
+  assert.equal(placeOfReply(all, 'p'), 'a2');
   assert.equal(placeOfReply(all, 'start'), 'u');
   assert.equal(placeOfEnd(all, 'a2'), 'part:p');
-  assert.equal(itemAt(all.entries, 'step:c2'), 'p');
+  assert.equal(itemAt(all.entries, 'step:c2'), 'a2');
   assert.equal(itemAt(all.entries, 'a3'), 'a3');
   assert.equal(itemAt(all.entries, 'v'), 'v');
 });

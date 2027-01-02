@@ -1,11 +1,11 @@
-// What of a turn goes into its details once it ended: the agent's short remarks, the answer to another Thread, a visual's
-// caption, and a failure that a later try made good. And the turn itself, as its block is told of it.
+// What of a turn goes into its details once it ended: the agent's short remarks, a visual's caption,
+// and a failure that a later try made good. And the turn itself, as its block is told of it.
 import type { Item, Subagent, TurnPeer, TurnTiming } from '../../api';
 import { plainWords, proseOnly } from '../markdown.ts';
 import { sameData, sameProps, type SameRules } from '../sameProps.ts';
 import type { TurnRecord } from './blocks.ts';
 import type { Entry } from './interactions.ts';
-import { askedBy, type Began } from './news.ts';
+import type { Began } from './news.ts';
 import { callProduct } from './tools.ts';
 import { sameEntries, sameList, type ReplyEnd, type TurnEnding } from './turns.ts';
 
@@ -31,8 +31,6 @@ export interface BlockTurn {
   final?: string;
   /** Its last call came after that reply. */
   acted: boolean;
-  /** The owner wrote in it while it ran. */
-  steered: boolean;
   /** Texts before that one that answered too: the turn was over, and the provider went on by itself later. */
   answers: Item[];
   /** What began the turn, when the owner did not. */
@@ -186,31 +184,22 @@ export function kept<Told extends { turn: BlockTurn }, Out>(of: (told: Told) => 
   };
 }
 
-/** What of a turn goes into its details: its texts that fold, and its last one when that only names the visual before it (`caption`). `answers`: it only answers another Thread. */
+/** What of a turn goes into its details: its texts that fold, and its last one when that only names the visual before it (`caption`). */
 export const foldsOf = kept(
   (told: { turn: BlockTurn; sessionId: string; agentId?: string; runs: boolean; ending?: TurnEnding }) => {
     const { turn, sessionId, agentId, runs, ending } = told;
-    const { entries, timing, began, final, lastReply } = turn;
+    const { entries, timing, final, lastReply } = turn;
     // The agent's short remarks go there once their work ended with an answer: while the agent goes on after its
-    // subagents, that is the work before. The answer to another Thread goes there whole.
+    // subagents, that is the work before.
     const texts = textsOf(entries);
     const over = !agentId && !ending && (!timing || timing.state === 'completed');
     const goesOn = turn.live || runs;
-    const answers =
-      over &&
-      !!askedBy(began) &&
-      !!final &&
-      !goesOn &&
-      // Its answer is also for the owner when they wrote in it too.
-      !turn.steered;
-    if (answers) return { texts, folds: texts, answers, caption: false };
     const done = goesOn ? entries.filter(({ item }) => item && Date.parse(item.time) < turn.liveSince) : entries;
     const answered = !!final && !turn.acted;
     const folds = [...progressNotes(entries, final), ...(over && (goesOn || answered) ? remarks(done, final) : [])];
     return {
       texts,
       folds: folds.filter((text) => !turn.answers.includes(text)),
-      answers,
       caption:
         !!sessionId &&
         !agentId &&

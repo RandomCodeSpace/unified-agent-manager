@@ -87,10 +87,6 @@ export type Began = { id: string } & (
   | { ci: NonNullable<TurnTiming['ci']> }
 );
 
-/** The other Thread that asked, when the turn answers one. */
-export const askedBy = (began: Began | undefined) =>
-  began && 'peer' in began && !began.peer.reply ? began.peer : undefined;
-
 /** What the name of a Thread is read from. */
 export type NamedThread = Pick<SessionSummary, 'id' | 'name' | 'title'>;
 export type ThreadLookup = (id: string) => NamedThread | undefined;

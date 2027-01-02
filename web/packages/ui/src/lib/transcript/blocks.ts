@@ -120,21 +120,20 @@ export function blockOwners(
 }
 
 /**
- * What a part of a turn outside the window can change, so it is read from the index: the turns that the owner wrote in
- * while they ran (`steered`), and those whose last call came after their last text, so that no answer ended them
- * (`acted`). `last`: the latest turn. `peers`: the messages of other Threads; `before`: the prompt that the first items answer.
+ * What a part of a turn outside the window can change, so it is read from the index: the turns whose last call came after
+ * their last text, so that no answer ended them (`acted`). `last`: the latest turn. `before`: the prompt that the first
+ * items answer.
  */
-export function turnMarks(items: readonly Item[], peers: ReadonlyMap<string, unknown>, before = 'start') {
-  const [steered, acted] = [new Set<string>(), new Set<string>()];
+export function turnMarks(items: readonly Item[], before = 'start') {
+  const acted = new Set<string>();
   let turn = before;
   for (const item of items) {
     if (item.agent_id) continue;
     if (isRealUserTurn(item)) turn = item.id;
-    else if (item.kind === 'user' && !peers.has(item.id)) steered.add(turn);
     else if (item.kind === 'tool') acted.add(turn);
     else if (item.kind === 'assistant') acted.delete(turn);
   }
-  return { steered, acted, last: turn };
+  return { acted, last: turn };
 }
 
 /** Whether a subagent that the agent started since `from` was at work at `at`. What is not recorded does not count. */

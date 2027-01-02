@@ -99,28 +99,23 @@ export const viewOf = kept(
       Pick<Block, 'latest' | 'ending'> & {
         turn: BlockTurn;
         folded: Item[];
-        exchange: boolean;
         caption: boolean;
         retried: boolean;
         working: boolean;
         /** The Thread's project, when it is a signed-in GitLab one. */ origin?: GitLabOrigin;
       },
   ) => {
-    const { turn, folded, exchange, caption, retried, working, agentId, scratch, origin } = told;
+    const { turn, folded, caption, retried, working, agentId, scratch, origin } = told;
     const { entries, lastReply, end, final, spawned } = turn;
     const steps = stepsOf(turn, told, folded, retried);
     const changed = changedFiles(entries, scratch);
     return {
       turn,
       folded,
-      exchange,
       caption,
       retried,
       steps,
-      hasSteps:
-        entries.some(isWork) ||
-        // The answer itself is no remark.
-        [...steps.notes!].some((item) => !exchange || item !== lastReply),
+      hasSteps: entries.some(isWork) || steps.notes!.size > 0,
       edits:
         told.changedLine && changed.length > 0
           ? turnChangeFor(
@@ -187,8 +182,6 @@ export function blockViews(
       ...shared,
       turn,
       folded: texts,
-      /** It answered another Thread, and none of its texts stand in the conversation. */
-      exchange: folds[i].answers && texts.length === folds[i].texts.length,
       caption: !!folded.get(`caption ${turn.lastReply?.id}`),
       retried: !!folded.get(`failure ${turn.key}`),
       working: runs && turn === last,

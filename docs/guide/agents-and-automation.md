@@ -176,10 +176,10 @@ What to know:
   send each other, also in Allow all: if the agents go on, only a
   [[guide/usage-and-budgets#Budget|budget]] or **Stop** ends it.
 
-Incoming messages and replies appear in the conversation. Select the
-name at its start to open the sender. The name follows the current name when you
-rename the Thread. The details of the turn also show the exchange. A message
-that waits is above the message box. You can cancel it there.
+Incoming messages and replies appear in the conversation, and so does each answer that
+the agent gives to another Thread. What the agent thought is in the details of the turn. Select
+the name at the start of a message to open the sender. The name follows the current name when
+you rename the Thread. A message that waits is above the message box. You can cancel it there.
 
 An agent can also stop a Thread that it started, for example when you change the plan. The
 Threads below that one stop too. The stopped Thread says which Thread did it, and the next

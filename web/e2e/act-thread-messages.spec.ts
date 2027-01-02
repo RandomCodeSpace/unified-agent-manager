@@ -16,7 +16,6 @@ import {
   openerOf,
   openStep,
   arrivals,
-  stepCalled,
   turnLine,
   fromMenu,
 } from './harness';
@@ -120,7 +119,7 @@ test('a message and reply link to their senders across renames and reload; only 
     expect(await log.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
     await page.setViewportSize({ width: 1280, height: 720 });
 
-    // The receiver's side: the menu of the line opens it, and the whole exchange is in its details.
+    // The receiver's side: the menu of the line opens it. The question and the answer stand in the conversation.
     await fromMenu(answered, 'Open the thread');
     await expect(page).toHaveURL(`${uam.url}/#task=${receiver}`);
     const asked = arrivals(page, 'Sender');
@@ -129,17 +128,13 @@ test('a message and reply link to their senders across renames and reload; only 
       await expect(turnLine(page)).toContainText('Sender asked');
       await expect(log.getByRole('article', { name: 'Thread · Sender' })).toContainText('What is your folder?');
       await expect(log.getByText('Waiting.')).toBeVisible();
-      await expect(log.getByText('I keep it.')).toHaveCount(0);
+      await expect(log.getByText('I keep it.')).toBeVisible();
       await openDetails(page);
       await expect(asked.locator('.nd-talk-title')).toHaveText(/^Sender\s*asked: “What is your folder\?”$/);
-      // The answer stands under the question, whose step is the whole turn that it began, and opens to all its words.
+      // The details have the whole question, and not the answer a second time.
       await openStep(asked);
       await expect(log.getByText('I need it.')).toHaveCount(2);
-      const reply = openerOf(stepCalled(page, /^My folder is/));
-      await reply.focus();
-      await reply.press('Enter');
-      await expect(reply).toHaveAttribute('aria-expanded', 'true');
-      await expect(log.getByText('I keep it.')).toBeVisible();
+      await expect(log.getByText('I keep it.')).toHaveCount(1);
     }
 
     // The existing message follows the ID before and after a reload.
@@ -218,22 +213,22 @@ test('a child asks the thread that started it: the details have one line for the
     // The end of the turn that only asked is no end: it woke nobody and left no line.
     const lines = arrivals(page, 'Writer');
     const inPlace = async () => {
-      // The owner reads one line for all that followed the message, and not the answer to the child.
+      // The owner reads the answer to the child, and one line for all that followed the message.
       await expect(turnLine(page)).toContainText('Writer finished');
       await expect(log.getByRole('article', { name: 'Thread · Writer' })).toContainText('Which port do I use?');
       await expect(log.locator('.nd-talk-turn')).toHaveCount(2);
-      await expect(log.getByText('Use port 8080.', { exact: true })).toHaveCount(0);
+      const question = log
+        .getByRole('article', { name: 'Thread · Writer' })
+        .filter({ hasText: 'Which port do I use?' });
+      const answer = log.getByText('Use port 8080.', { exact: true });
+      await expect(answer).toHaveCount(1);
+      expect(await top(question)).toBeLessThan(await top(answer));
       await openDetails(page);
       await expect(lines.locator('.nd-talk-title')).toHaveText([
         /^Writer\s*finished: The outline is ready\./,
         /^Writer\s*asked: “Which port do I use\?”/,
         /^Writer\s*finished: Draft with port 8080\./,
       ]);
-      // The answer stands under the question, whose step is the whole turn that it began.
-      await openStep(lines.nth(1));
-      const answer = await top(log.getByText('Use port 8080.', { exact: true }));
-      expect(await top(lines.nth(1))).toBeLessThan(answer);
-      expect(await top(lines.last())).toBeGreaterThan(answer);
     };
     await expect(threadState(page, 'Finished')).toBeVisible();
     await inPlace();
