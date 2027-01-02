@@ -914,3 +914,15 @@ export async function explained(page: Page, label: string, scope: Page | Locator
   await expect(page.getByRole('tooltip')).toHaveCount(0);
   return text;
 }
+
+/** What in a window scrolls that must not: the window itself, or any part of it to the side. */
+export const wrongScrolls = (window: Locator) =>
+  window.evaluate((root) =>
+    [root, ...root.querySelectorAll('*')].flatMap((el) => {
+      const { overflowX, overflowY } = getComputedStyle(el);
+      const scrolls = (overflow: string) => overflow === 'auto' || overflow === 'scroll';
+      const side = scrolls(overflowX) && el.scrollWidth > el.clientWidth + 1;
+      const whole = el === root && scrolls(overflowY) && el.scrollHeight > el.clientHeight + 1;
+      return side || whole ? [`${side ? 'sideways' : 'whole'}: ${el.tagName} ${el.className}`] : [];
+    }),
+  );

@@ -68,8 +68,8 @@ test('Settings is a window over the thread, which stays in sight; Escape and a p
   const window = page.getByRole('dialog', { name: 'Settings', exact: true });
   const size = page.viewportSize()!;
   const box = (await window.boundingBox())!;
-  expect(Math.round(box.width)).toBe(Math.min(1040, size.width - 48));
-  expect(Math.round(box.height)).toBe(Math.min(768, size.height - 64));
+  expect(Math.round(box.width)).toBe(Math.min(1280, size.width - 48));
+  expect(Math.round(box.height)).toBe(Math.min(1200, size.height - 48));
   await expect(page.locator('h1', { hasText: 'Sidebar highlight check' })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.getByRole('heading', { level: 1, name: 'Sidebar highlight check' })).toBeVisible();

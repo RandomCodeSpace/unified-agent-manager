@@ -14,6 +14,7 @@ import {
   openModels,
   openDetails,
   permits,
+  showTab,
   works,
 } from './composer-helpers';
 import {
@@ -27,6 +28,7 @@ import {
   threadState,
   switchTarget,
   explained,
+  wrongScrolls,
 } from './harness';
 import { addMockModels, keepSettings, tag } from './settings-helpers';
 
@@ -160,6 +162,10 @@ test('the foot of the model menu says what each permission lets through, with Au
     await expect(contextRing(page)).toHaveAccessibleName(/^Context \d+% used\. Thread details$/);
     await expect(contextRing(page)).toHaveText(/^\d+%$/);
     await openDetails(page, 'Context');
+    // On a low screen too, only the open tab scrolls, and only down.
+    await page.setViewportSize({ width: 1280, height: 600 });
+    for (const tab of ['Context', 'Usage', 'Agent', 'MCP servers'] as const)
+      expect(await wrongScrolls(await showTab(page, tab)), tab).toEqual([]);
     await closePage(page);
     await expect(contextRing(page)).toBeFocused();
 

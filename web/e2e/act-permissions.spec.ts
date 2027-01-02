@@ -1,7 +1,7 @@
 // Permission requests: what the form shows, session approval, yolo.
 import fs from 'node:fs';
 import path from 'node:path';
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import {
   stepCalled,
   conversation,
@@ -173,8 +173,21 @@ test('a destructive shell request says why and has no main button; a harmless on
   await expect(risky.getByText('Deletes files · Changes file permissions')).toBeVisible();
   // The command wraps only at spaces, so no line break splits "rm -f".
   const flag = risky.locator('pre span', { hasText: /^-f$/ });
-  // `pre` is the word that the code block keeps whole: it breaks no line inside it.
-  expect(await flag.evaluate((el) => getComputedStyle(el).whiteSpace)).toBe('pre');
+  // The code block keeps a word whole, also where the line is full: at each width its text is on one line.
+  const parts = (word: Locator) =>
+    word.evaluate((el) => {
+      const text = document.createRange();
+      text.selectNodeContents(el);
+      return new Set([...text.getClientRects()].map((r) => Math.round(r.top))).size;
+    });
+  const block = flag.locator('xpath=ancestor::pre');
+  for (const width of [60, 80, 100, 120, 400]) {
+    await block.evaluate((el, px) => (el.style.width = `${px}px`), width);
+    expect(await parts(flag), `${width}px`).toBe(1);
+    // A word that is longer than the line breaks, so nothing of the command is out of sight at the side.
+    expect(await block.evaluate((el) => el.scrollWidth - el.clientWidth), `${width}px`).toBeLessThanOrEqual(1);
+  }
+  await block.evaluate((el) => el.style.removeProperty('width'));
   // No option is the main button: Allow once looks like Deny, and stays last.
   // The previous approval leaves the pointer over this button. Compare both buttons at rest.
   await page.mouse.move(0, 0);

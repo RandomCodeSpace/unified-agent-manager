@@ -554,8 +554,9 @@ export const ClosedLine = ({
     }
   >
     {scrolls ? (
-      <ScrollArea label={title} fade className="max-h-96 max-[820px]:max-h-none">
-        {children}
+      <ScrollArea label={title} fade className="max-h-96 overflow-x-hidden max-[820px]:max-h-none">
+        {/* The ghost buttons at the end of a row stand out of it. */}
+        <div className="pr-3">{children}</div>
       </ScrollArea>
     ) : (
       children
