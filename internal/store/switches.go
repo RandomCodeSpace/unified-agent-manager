@@ -68,6 +68,9 @@ type WebSwitches struct {
 	// Autopilot lets the owner turn autopilot on in a Thread (autopilot.go);
 	// a routine's own choice does not depend on it.
 	Autopilot bool `json:"autopilot,omitempty"`
+	// OwnPrompt gives the main agent of a Thread UAM's instructions in place of
+	// the provider's own working rules (agent_prompt.go).
+	OwnPrompt bool `json:"own_prompt,omitempty"`
 	// GitLabAutoInvestigate starts an investigation when a Task's own GitLab
 	// pipeline fails (gitlab_monitor.go).
 	GitLabAutoInvestigate bool `json:"gitlab_auto_investigate,omitempty"`

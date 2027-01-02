@@ -1241,6 +1241,9 @@ type WebSettings struct {
 	// CommitPrompt is the instructions for commit messages; the built-in
 	// ones when empty.
 	CommitPrompt string `json:"commit_prompt,omitempty"`
+	// AgentPrompt is the instructions for the main agent while OwnPrompt is
+	// on; the built-in ones when empty.
+	AgentPrompt string `json:"agent_prompt,omitempty"`
 	// OutputStyles is the owner's library of response styles, by unique
 	// name; OutputStyle names the default one, "" for the provider's own.
 	OutputStyles []WebOutputStyle `json:"output_styles,omitempty"`

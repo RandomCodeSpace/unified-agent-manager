@@ -386,6 +386,11 @@ type ProviderSettings struct {
 	// runtime add its own co-author trailer.
 	GitRules         string
 	ProviderCoAuthor bool
+	// AgentPrompt takes the place of the runtime's own working rules for the
+	// main agent of a Thread, not for its subagents; "" leaves the runtime's.
+	// What only the runtime knows, such as its safety rules, the instruction
+	// files and the skills, stays either way.
+	AgentPrompt string
 }
 
 // CustomModel is an OpenAI-compatible model the owner brought. Its model ID

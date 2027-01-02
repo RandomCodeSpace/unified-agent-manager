@@ -1124,6 +1124,10 @@ export interface Settings {
   gitlab_mr_prompt?: string;
   /** Agents' commit message instructions (`git-rules-v1`); absent for `DEFAULT_COMMIT_PROMPT`. PATCH `''` puts the default back. */
   commit_prompt?: string;
+  /** The main agent of a Thread gets `agent_prompt` in place of Copilot's own working rules; absent while off, the default. */
+  own_prompt?: boolean;
+  /** The instructions for the main agent while `own_prompt` is on; absent for `DEFAULT_AGENT_PROMPT`. PATCH `''` puts the default back. */
+  agent_prompt?: string;
   /** The Co-authored-by trailer of agents' commits (`git-rules-v1`); an empty name lets the provider pick one. Absent while off with no name kept. */
   coauthor?: { enabled?: boolean; name?: string };
   /** The output style library (`output-style-v1`): named texts that replace the provider's own response style. PATCH replaces the list; a default no longer in it is cleared. */

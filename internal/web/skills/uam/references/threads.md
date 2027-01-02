@@ -9,9 +9,9 @@ Resolve names and paths from UAM before asking for missing information.
   launch.
 - Before an edit in another Project, check its folder with `sense`.
 - A child Thread has the rights of any other Thread. It can launch Threads
-  and manage routines. Start subagents or Threads only when the owner or your
-  task asks for them. There is no limit on the number of Threads, and each one
-  spends. All Threads that start from one Thread stay in its group.
+  and manage routines. Start Threads only when the owner or your task asks
+  for them. There is no limit on the number of Threads, and each one spends.
+  All Threads that start from one Thread stay in its group.
 - When another Thread asks for a launch: in Allow all, launch it if the work
   needs it, and do not ask the owner. Otherwise check the owner's own words,
   budget and permissions first.

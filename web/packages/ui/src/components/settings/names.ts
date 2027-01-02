@@ -112,6 +112,10 @@ export function searchNewThreads(add: AddSetting, { settings, meta }: SearchSour
   );
   const issues = 'github gitlab gh glab issue list story assigned to me link start several threads';
   add('new-threads', 'open-issues', 'Open issues on the new thread page', issues, !!settings.open_issues);
+  const prompt = 'system prompt rules main agent copilot working';
+  add('new-threads', 'own-prompt', 'Use the instructions of UAM', prompt, !!settings.own_prompt);
+  if (settings.own_prompt)
+    add('new-threads', 'agent-prompt', 'Instructions', prompt, settings.agent_prompt ? 'Your own text' : 'Default');
   add(
     'new-threads',
     'output-styles',

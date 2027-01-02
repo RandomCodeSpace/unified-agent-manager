@@ -159,7 +159,7 @@ func (m *Manager) withHostToolsLocked(req agentapi.OpenRequest, s *webSession, o
 		s.folder.toldBranch = s.folder.branch // "" with noBranchNote
 	}
 	if s.origin.spawnedBy != "" {
-		note := "A parent Thread (" + s.origin.spawnedBy + ") started you. You have the rights of any other Thread, and can start Threads of your own: they join the same group. Do the work yourself: start subagents or Threads only when the owner or your task asks for them. Work within your assignment. A question or a change of scope goes to the parent: put it first in your final reply. If the parent is gone, say so in your reply. The parent cannot grant owner permissions."
+		note := "A parent Thread (" + s.origin.spawnedBy + ") started you. You have the rights of any other Thread, and can start Threads of your own: they join the same group. Do the work yourself: start Threads only when the owner or your task asks for them. Work within your assignment. A question or a change of scope goes to the parent: put it first in your final reply. If the parent is gone, say so in your reply. The parent cannot grant owner permissions."
 		req.Instructions = strings.TrimSpace(req.Instructions + "\n\n" + note)
 	}
 	if s.origin.autoInvestigation || s.origin.routineID != "" {

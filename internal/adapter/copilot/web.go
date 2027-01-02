@@ -116,13 +116,15 @@ type webProvider struct {
 	// session offers it again even after the server reconnected.
 	mcpSignIns sync.Map
 	// customMu guards custom, the owner's custom models, hidden, the models
-	// the owner hid (allowed_models.go), and gitRules and coauthor
-	// (git_rules.go); it is never held with mu.
-	customMu sync.Mutex
-	custom   []agentapi.CustomModel
-	hidden   []string
-	gitRules string
-	coauthor bool
+	// the owner hid (allowed_models.go), gitRules and coauthor
+	// (git_rules.go), and agentPrompt (own_prompt.go); it is never held with
+	// mu.
+	customMu    sync.Mutex
+	custom      []agentapi.CustomModel
+	hidden      []string
+	gitRules    string
+	coauthor    bool
+	agentPrompt string
 	// quotaMu guards live, the quota snapshots by type from the latest model
 	// call's response since this CLI started. account.getQuota keeps
 	// returning what the CLI read at sign-in, so these supersede it. It also
@@ -169,6 +171,7 @@ func (p *webProvider) Configure(s agentapi.ProviderSettings) {
 	p.SetHiddenModels(s.HiddenModels[agentapi.ProviderCopilot])
 	p.SetAutoModeRecovery(s.AutoModeRecovery)
 	p.SetGitRules(s.GitRules, s.ProviderCoAuthor)
+	p.SetAgentPrompt(s.AgentPrompt)
 }
 
 func (p *webProvider) Check(ctx context.Context) error {

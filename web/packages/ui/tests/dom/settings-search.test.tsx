@@ -23,6 +23,7 @@ test('Find a setting finds every setting that Settings shows', async () => {
   Object.assign(state.settings, {
     backups: true,
     open_issues: true,
+    own_prompt: true,
     thread_limit: 4,
     spec_kit: true,
     my_browser: true,
