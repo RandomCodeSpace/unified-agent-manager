@@ -11,9 +11,12 @@ import { renderApp, type User } from './render';
 /** The list of the pages, with Find a setting. */
 export const pageList = async () => within(await screen.findByRole('navigation', { name: 'Settings pages' }));
 
-/** The row of a page: a link that says its name, and at its end what needs the owner. */
+/**
+ * The row of a page: a link that says its name, and at its end what needs the owner. The one of a feature comes with the
+ * settings, which say that it is on.
+ */
 export const pageRow = async (name: string) =>
-  (await pageList()).getByRole('link', { name: (words) => words === name || words.startsWith(`${name} `) });
+  (await pageList()).findByRole('link', { name: (words) => words === name || words.startsWith(`${name} `) });
 
 /** The open page, once its settings are there. */
 export async function openPage(name: string) {
