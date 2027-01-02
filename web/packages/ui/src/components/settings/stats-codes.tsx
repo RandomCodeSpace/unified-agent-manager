@@ -8,7 +8,7 @@ import { Page } from './parts';
 
 /** What the codes are, behind the info icon of the page. */
 const ABOUT =
-  'Take one picture with all four codes. They hold the same data as Copy. They include counts, settings and names of models and tools, with no text of a thread.';
+  'Take one picture with all four codes. They hold the same data as Copy. They include counts, settings and names of models, tools and well-known programs, with no text of a thread.';
 
 /** All the counts in four QR codes that fit one picture. */
 export function StatsCodes({ lines, onClose }: Readonly<{ lines: string; onClose: () => void }>) {

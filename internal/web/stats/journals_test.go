@@ -210,12 +210,12 @@ func TestPromptSizesAndBackgroundShells(t *testing.T) {
 		`{"type":"tool.execution_start","timestamp":"2026-10-05T10:00:06Z","data":{"toolCallId":"t3","toolName":"bash","arguments":{"command":"ls","mode":"sync"}}}`,
 	)
 	got := count(t, home, time.Now())
-	for _, want := range []Stat{{"work.prompts_over_8kb", "1"}, {"work.prompt_bytes_p90", strconv.Itoa(len(big))}, {"polling.background_shells", "2"}, {"scan.skipped", "0"}} {
+	for _, want := range []Stat{{"work.prompts_over_8kb", "1"}, {"work.prompt_bytes_p90", strconv.Itoa(len(big))}, {"polling.background_shells", "2"}, {"scan.skipped", "0"}, {"shell_programs.npm", "2"}} {
 		if !slices.Contains(got.All, want) {
 			t.Errorf("missing %v in %v", want, got.All)
 		}
 	}
-	assertExcludes(t, text(got), "secret", "npm")
+	assertExcludes(t, text(got), "secret", "run dev", "npm test")
 }
 
 // uam's message that keeps the prompt cache active is no prompt of the owner's
