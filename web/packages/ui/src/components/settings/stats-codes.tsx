@@ -77,7 +77,7 @@ export function StatsCodes({ lines, onClose }: Readonly<{ lines: string; onClose
                 </Button>
               ))}
             </div>
-            <div className="mx-auto w-full max-w-3xl">{!full && drawing}</div>
+            <div className="mx-auto w-full max-w-[clamp(47rem,calc(100dvh-13rem),64rem)]">{!full && drawing}</div>
             {full && (
               <Dialog
                 open
@@ -90,7 +90,7 @@ export function StatsCodes({ lines, onClose }: Readonly<{ lines: string; onClose
                 title="Session stats as QR codes"
                 size="full"
               >
-                <div className="mx-auto w-full max-w-[calc(100dvh-6rem)]">{drawing}</div>
+                <div className="mx-auto w-full max-w-[max(47rem,calc(100dvh-7.5rem))]">{drawing}</div>
               </Dialog>
             )}
           </>

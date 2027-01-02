@@ -59,15 +59,17 @@ function Popup({ column: { popups, closePopup }, session }: Readonly<ThreadPopup
           </IconButton>
         )
       }
-      className="sm:w-[480px]"
+      // One height for all tabs, so that the popup stays as it is from one to the other. Only the open tab scrolls.
+      className="h-[37rem] sm:w-[480px] [&_.nd-body]:flex-1 [&_.nd-body]:overflow-hidden [&_.nd-body-content]:h-full [&>.nd-modal-body]:flex-1"
       onClose={closePopup}
       onClosed={() => setDrawn(null)}
     >
       {tab && (
-        // One height for all tabs, so that the popup stays as it is from one to the other.
-        <div className="flex h-[min(32rem,calc(100dvh-10rem))] min-h-0 flex-col">
+        <div className="flex h-full min-h-0 flex-col">
           <Tabs
             fill
+            // The groups have margins of their own: their text stands below the title.
+            className="[&>.nd-tab-panel]:relative [&>.nd-tab-panel]:-mx-4.5 [&>.nd-tab-panel]:overflow-x-hidden"
             label={POPUP_TITLE}
             value={tab}
             onValueChange={(next) => setChosen({ n, tab: next })}
@@ -77,8 +79,7 @@ function Popup({ column: { popups, closePopup }, session }: Readonly<ThreadPopup
               content: (
                 <Contained what="This tab" of={`${n} ${value}`} close={{ label: 'Close', onClose: closePopup }}>
                   {code ? (
-                    // The groups have margins of their own: their text stands below the title.
-                    <div className="-mx-4.5 flex flex-col">
+                    <div className="flex flex-col">
                       <code.PopupContent tab={value} session={session} asked={reads} />
                     </div>
                   ) : (

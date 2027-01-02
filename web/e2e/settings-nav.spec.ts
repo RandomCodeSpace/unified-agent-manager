@@ -1,6 +1,6 @@
 // Settings as a place: the list of its pages and its search, a phone's list, "More", this browser's look, theme and motion.
 import { type Locator, type Page } from '@playwright/test';
-import { switchTarget, expect, test, explained } from './harness';
+import { switchTarget, expect, test, explained, wrongScrolls } from './harness';
 import {
   closeSettings,
   keepSettings,
@@ -73,6 +73,32 @@ test('the list has all pages in one order, the address names the open one; Find 
   await find(page).press('Escape');
   await expect(find(page)).toHaveValue('');
   await expect(name).toHaveValue('kept-while-away');
+});
+
+test('Settings takes nearly the whole screen, and only a part of a page scrolls, never to the side', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 650 });
+  await page.goto('/#settings');
+  const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
+  await expect(settingsPage(page, 'Features')).toBeVisible();
+  const box = (await settings.boundingBox())!;
+  expect(box.width).toBeGreaterThan(1200);
+  expect(box.height).toBeGreaterThan(600);
+  for (const name of PAGES) {
+    await openSettings(page, name);
+    await expect(page.getByRole('region', { name, exact: true })).toBeVisible();
+    expect(await wrongScrolls(settings), name).toEqual([]);
+  }
+
+  // The switches of a long report stay in view while it scrolls.
+  await openSettings(page, 'Session stats');
+  const stats = page.getByRole('region', { name: 'Session stats', exact: true });
+  const view = stats.getByRole('radiogroup', { name: 'View' });
+  await view.getByRole('radio', { name: 'Every counter' }).click();
+  await stats.getByRole('region', { name: 'config', exact: true }).scrollIntoViewIfNeeded();
+  await expect(view).toBeInViewport();
+  expect(await wrongScrolls(settings)).toEqual([]);
 });
 
 test('the addresses that the pages had before go to the page that has their settings now', async ({ page }) => {

@@ -586,7 +586,13 @@ export function SessionStatsPage() {
         )}
       </div>
       {error && <Refusal text={error} />}
-      {body}
+      {/* The switches stay, and the report scrolls. On a phone the page scrolls as one. */}
+      <div
+        data-lists=""
+        className="flex min-w-0 flex-col gap-3 pb-6 *:shrink-0 min-[821px]:-mx-6 min-[821px]:min-h-0 min-[821px]:flex-[1_0_18rem] min-[821px]:overflow-x-hidden min-[821px]:overflow-y-auto min-[821px]:overscroll-contain min-[821px]:px-6"
+      >
+        {body}
+      </div>
     </Page>
   );
 }

@@ -126,12 +126,12 @@
       }
     }
   }
-  /* Settings is a window over the page: wide enough for a model in one line (owner, 2027-01-01), and larger on a large
-     screen (owner, 2027-01-02). Nodaic gives it the whole screen of a phone. */
+  /* Settings is a window over the page that takes nearly all of it, so that little is left to scroll; its text stays
+     within reach of the eye (owner, 2027-01-02). Nodaic gives it the whole screen of a phone. */
   @media (width >= 40rem) and (height >= 30rem) {
     .settings-window {
-      inline-size: min(max(65rem, 50vw), 100vw - 3rem, 80rem) !important;
-      block-size: min(max(48rem, 80dvh), 100dvh - 4rem, 75rem) !important;
+      inline-size: min(80rem, 100vw - 3rem) !important;
+      block-size: min(75rem, 100dvh - 3rem) !important;
       max-block-size: none !important;
     }
   }
@@ -168,6 +168,14 @@
     [data-nd-popup='reader'] h2 .nd-info::after {
       inset-block: -0.8125rem -0.5625rem !important;
     }
+  }
+  /* A command breaks at its spaces. Only a word that is longer than the line breaks in itself, so nothing is out of
+     sight at the side (Nodaic does this in a ShellBlock). */
+  .nd-code-block[data-wrap] .nd-code-word {
+    display: inline-block;
+    max-inline-size: 100%;
+    white-space: pre-wrap !important;
+    overflow-wrap: anywhere !important;
   }
   /* The time and the arrow in the head of a request stand on the line of its words. In Nodaic 0.2.0-nightly.25 they are
      5px and 2px too high. */

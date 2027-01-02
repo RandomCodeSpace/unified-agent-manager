@@ -132,7 +132,7 @@ function NativeEdit({ item, edit }: Readonly<{ item: Item; edit: NativeFileEdit 
             </Text>
           )}
           {visible && (
-            <div role="region" aria-label={`Diff for ${label}`} className="overflow-x-auto">
+            <div role="region" aria-label={`Diff for ${label}`}>
               {state?.status === 'loaded' ? (
                 state.data.status === 'available' && state.data.patch ? (
                   <Suspense

@@ -43,6 +43,10 @@ is the quietest. Weights are 400, 500 and 600. Each line of text is a whole numb
 of pixels high. Blue is for actions, the selection and links. Teal is only for
 running work. Orange needs you, red failed, and green passed or was added.
 
+Nothing scrolls to the side: text, code and tables take the width that is there. Only a table with too
+many columns for its place does, in its own box. A window never scrolls as a whole: its head
+and its switches stay, and one part of it scrolls down.
+
 ## Movement
 
 One mark moves at most: the dot of the live line, in the open conversation. All
@@ -289,8 +293,8 @@ place of the button, with the safe answer where the press was.
 Labels and help write UAM in letters. The mark is for the logo and for what
 UAM itself says or does in a conversation.
 
-Settings is a window over the page, 65rem wide, and the thread goes on behind it. On a
-phone it fills the screen. Usage is a small window at its button. Rows of settings stand
+Settings is a window over the page, up to 80rem wide and nearly as high as the screen, and the
+thread goes on behind it. On a phone it fills the screen. Usage is a small window at its button. Rows of settings stand
 close: one line of text has 38px with a mouse, and the room of a finger with touch.
 
 The list has the pages in one order, without those of features that are off; what needs
