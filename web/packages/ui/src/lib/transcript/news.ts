@@ -159,7 +159,9 @@ export function isNews(
   if (item.plan || item.completion) return false;
   const text = item.text ?? '';
   const check = CHECK_GATE.exec(text);
-  return check ? !OWNERS.test(check[2]) : RESUME_WARNING.test(text) || text.startsWith('uam budget: ');
+  return check
+    ? !OWNERS.test(check[2])
+    : RESUME_WARNING.test(text) || text.startsWith('uam budget: ') || text.startsWith('Compacted the conversation');
 }
 
 /** Something that came from another agent, as one line: who, what came of it with the first words of its text, and how long it took. */

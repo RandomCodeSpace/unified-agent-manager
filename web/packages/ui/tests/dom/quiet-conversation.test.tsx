@@ -535,21 +535,30 @@ test('what UAM did is in the details; what the owner must act on stays', () => {
     trail: notice('trail', 2, 'uam place: this folder is now on branch main.'),
     check: notice('check', 3, 'UAM ran `make test` · passed in 41s'),
     resume: notice('resume', 4, 'Warning: 1 tool call(s) had no recorded result at resume.'),
+    compacted: notice('compacted', 4, 'Compacted the conversation · freed 41,210 tokens.'),
   };
   const act = {
     rounds: notice('rounds', 5, 'UAM ran `make test` · 2 failed · not sent back: its 2 rounds were used'),
     setup: notice('setup', 6, 'UAM ran `make` · exit 1 · the worktree setup failed, and the agent was told'),
     error: notice('error', 7, 'Error: sign in again'),
+    full: notice('full', 8, 'Compacting the conversation failed: the model is busy'),
   };
   show([user('u', 0), ...Object.values(notes), ...Object.values(act), said('a', 9)], [turn('u', 0, 10)]);
   const conversation = talked().join(' ');
   expect(conversation).toContain('its 2 rounds were used');
   expect(conversation).toContain('the worktree setup failed');
   expect(conversation).toContain('sign in again');
-  expect(conversation).not.toMatch(/kept the cache|branch main|passed|had no result/);
+  expect(conversation).toContain('Compacting the conversation failed');
+  expect(conversation).not.toMatch(/kept the cache|branch main|passed|had no result|Compacted/);
   openDetails();
   const steps = stepsIn().map((step) => step.textContent);
-  for (const words of [/kept the cache/, /branch main/, /passed/, /had no result/])
+  for (const words of [
+    /kept the cache/,
+    /branch main/,
+    /passed/,
+    /had no result/,
+    /Compacted the conversation · freed/,
+  ])
     expect(
       steps.some((step) => words.test(step)),
       String(words),

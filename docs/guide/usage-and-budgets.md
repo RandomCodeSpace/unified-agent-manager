@@ -54,6 +54,8 @@ everything.
 - Copilot does it by itself at 80% of the context. **Settings → New threads**
   changes this value. Open Threads get it when they reopen.
 - After it, say important limits, file names and decisions again.
+- The details of the turn before it say that it happened, and how many tokens it freed.
+  When it fails, the conversation says so.
 
 ## Compact first
 

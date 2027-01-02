@@ -1,6 +1,17 @@
 // "Compact first": once a Thread's prompt cache has expired, a message can compact the conversation before it is sent.
 import type { Browser, Page } from '@playwright/test';
-import { binary, conversation, expect, type Model, send, startThread, test, threadState, liveLine } from './harness';
+import {
+  binary,
+  conversation,
+  expect,
+  expectCompacted,
+  liveLine,
+  type Model,
+  send,
+  startThread,
+  test,
+  threadState,
+} from './harness';
 import { ownService, type OwnService } from './shell-helpers';
 
 // A prompt cache lives 30 minutes, and the mock is a custom model, which reports no expiry. The case's own service
@@ -83,9 +94,9 @@ test('Send becomes Compact and send when the prompt cache expires, with no reloa
     expect(model.served().map((s) => s.fixture)).not.toContain('reply after the break');
 
     const conv = conversation(page);
-    await expect(conv.getByText(/^Compacted the conversation/)).toBeVisible({ timeout: 60_000 });
-    await expect(conv.getByText('Welcome back.')).toBeVisible();
+    await expect(conv.getByText('Welcome back.')).toBeVisible({ timeout: 60_000 });
     await expect(threadState(page, 'Finished')).toBeVisible();
+    await expectCompacted(page, conv.locator('.nd-talk-turn > .nd-talk-open').nth(-2));
     await expect(page.getByText(/\d+ waiting/)).toHaveCount(0);
     // Compacted first, then sent; and a compacted context is too small to offer it again.
     const served = model.served().map((s) => s.fixture);
@@ -120,8 +131,8 @@ test('Stop while a message waits for its compaction holds it in the paused queue
     await expect(page.getByTitle('keep these words', { exact: true })).toBeVisible();
     // The compaction that had started finishes; the message stays where it is.
     const conv = conversation(page);
-    await expect(conv.getByText(/^Compacted the conversation/)).toBeVisible({ timeout: 60_000 });
-    await expect(threadState(page, 'Stopped')).toBeVisible();
+    await expect(threadState(page, 'Stopped')).toBeVisible({ timeout: 60_000 });
+    await expectCompacted(page);
     await expect(page.getByText('1 waiting', { exact: true })).toBeVisible();
     expect(model.served().map((s) => s.fixture)).not.toContain('reply keep these words');
 

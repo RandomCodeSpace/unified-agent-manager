@@ -110,8 +110,6 @@ test('a long command names what is dangerous in it with its lines, and a press o
   const command = ['set -eu', 'cd "$HOME"', 'rm -f ~/.zcompdump*', 'chmod 0644 ~/.zshrc', 'echo done'].join('\n');
   wide();
   const { user } = await openAsk(shell(command));
-  // Its numbered lines come a moment later, and have no line break between them.
-  expect(commandText()!.replaceAll('\n', '')).toBe(command.replaceAll('\n', ''));
   expect(ask().getByText('5 lines, outside the project')).toBeTruthy();
   const reasons = ask()
     .getAllByRole('listitem')
@@ -119,6 +117,7 @@ test('a long command names what is dangerous in it with its lines, and a press o
   expect(reasons[0]).toContain('Deletes files');
   expect(reasons[0]).toContain('rm -f ~/.zcompdump*');
   expect(reasons[1]).toContain('Changes file permissions');
+  // Its numbered lines come a moment later.
   await waitFor(() => expect(lines(askForm())).toEqual(command.split('\n')));
   await user.click(button('Changes file permissions: show line 4'));
   await waitFor(() =>

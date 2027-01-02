@@ -4,6 +4,7 @@ import path from 'node:path';
 import {
   conversation,
   expect,
+  expectCompacted,
   newThread,
   openHome,
   pageTodo,
@@ -129,7 +130,7 @@ test('the page Todos has each todo once, below the message that added it, with c
   await expect(pageTodo(page, 'Read code')).toHaveCount(0);
 });
 
-test('/compact reads Compacting the conversation on the status line of a working Thread, then leaves a quiet note', async ({
+test('/compact reads Compacting the conversation on the status line of a working Thread, then leaves a note in the details of the turn', async ({
   page,
   project,
   model,
@@ -159,9 +160,9 @@ test('/compact reads Compacting the conversation on the status line of a working
     .getByRole('button', { name: rowName({ project: project.name }) });
   await expect(row).toHaveAccessibleName(rowName({ project: project.name, state: 'Working' }));
 
-  await expect(conversation(page).getByText(/^Compacted the conversation/)).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
   await expect(page.getByRole('main').getByText(/^Compacting the conversation/)).toHaveCount(0);
+  await expectCompacted(page);
   await expect(row).toHaveAccessibleName(rowName({ project: project.name, state: 'Finished' }));
   await send(page, 'after the compaction');
   await expect(conversation(page).getByText('Still here.')).toBeVisible();
@@ -206,8 +207,7 @@ test('automatic compaction beside a turn is a quiet note on the line above the c
     const conv = conversation(page);
     await expect(conv.getByText('Worked beside it.')).toBeVisible();
     // The turn ended first: the compaction neither held it nor has reported yet.
-    await expect(conv.getByText(/^Compacted the conversation/)).toHaveCount(0);
-    await expect(conv.getByText(/^Compacted the conversation · freed [\d,]+ tokens\.$/)).toBeVisible();
+    await expectCompacted(page);
     await expect(threadState(page, 'Finished')).toBeVisible();
   } finally {
     await uam.api('PATCH', '/api/settings', { compact_threshold: 80 });
