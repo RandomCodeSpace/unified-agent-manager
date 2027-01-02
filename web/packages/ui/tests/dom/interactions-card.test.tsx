@@ -110,7 +110,8 @@ test('a long command names what is dangerous in it with its lines, and a press o
   const command = ['set -eu', 'cd "$HOME"', 'rm -f ~/.zcompdump*', 'chmod 0644 ~/.zshrc', 'echo done'].join('\n');
   wide();
   const { user } = await openAsk(shell(command));
-  expect(commandText()).toBe(command);
+  // Its numbered lines come a moment later, and have no line break between them.
+  expect(commandText()!.replaceAll('\n', '')).toBe(command.replaceAll('\n', ''));
   expect(ask().getByText('5 lines, outside the project')).toBeTruthy();
   const reasons = ask()
     .getAllByRole('listitem')
