@@ -5,7 +5,7 @@ import type { Interaction, Question } from '../../api';
 import { fieldError, fieldHint } from '../../lib/answer';
 import { cn } from '../../lib/cn';
 import { firstBlock } from '../../lib/markdown';
-import { isTitle, onePress } from '../../lib/requests';
+import { confirmText, isTitle, onePress } from '../../lib/requests';
 import type { AnswerPicks } from '../composer/usePicks';
 import { Markdown } from '../common';
 import { ApprovalDetails } from '../interactions/parts';
@@ -21,6 +21,32 @@ export function AskedText({ text }: Readonly<{ text: string }>) {
       <Markdown strong size="reading" text={title} />
       {rest && <Markdown size="reading" text={rest} />}
     </div>
+  );
+}
+
+/** What UAM asks for the agent, all of it as it is, and below it the command of Git that a yes lets run. */
+export function ConfirmBody({
+  interaction,
+  title,
+  labelId,
+}: Readonly<{
+  interaction: Interaction;
+  /** The question itself, when the head has room for it. */ title: string;
+  labelId: string;
+}>) {
+  const [question = '', ...more] = confirmText(interaction.questions?.[0]?.text ?? '');
+  return (
+    <>
+      <div id={labelId} className="flex flex-col gap-2 whitespace-pre-wrap [overflow-wrap:anywhere]">
+        {question !== title && <Text>{question}</Text>}
+        {more.map((part, i) => (
+          <Text key={i} tone={i ? 'neutral' : undefined}>
+            {part}
+          </Text>
+        ))}
+      </div>
+      <ApprovalDetails detail={interaction.detail} />
+    </>
   );
 }
 
@@ -47,8 +73,6 @@ export function ChoiceBody({
 }>) {
   return (
     <>
-      {/* The command behind an approval of UAM: data, never Markdown. */}
-      {interaction.id.startsWith('uam-approval-') && <ApprovalDetails detail={interaction.detail} />}
       {!!question.choices?.length &&
         (onePress(interaction) ? (
           <ChoiceButtons

@@ -1,6 +1,6 @@
 // Helpers for the activity specs: multi-step scripts, subagent requests and the mode menu.
 import type { ChatCompletionRequest, FixtureMatch, FixtureOpts } from '@copilotkit/aimock';
-import { expect, lastUserText, rowName, type Model } from './harness';
+import { expect, lastUserText, request, rowName, type Model } from './harness';
 import type { Page } from '@playwright/test';
 
 export type Call = { id: string; name: string; arguments: Record<string, unknown> };
@@ -44,9 +44,12 @@ export const spawn = (
 ): Call[] => [
   { id, name: 'uam_create_task', arguments: { project: projectId, prompt, name, worktree: false, ...more } },
 ];
+/** The launch card of the model's uam_create_task call: what would start, and its answers. */
+export const launchCard = (page: Page) => request(page, 'The agent asks: Start a new thread');
+
 /** Starts the Thread the model's uam_create_task call asks for, on its launch card. */
 export async function startLaunched(page: Page) {
-  const launch = page.getByRole('group', { name: /^Start a new thread in project / });
+  const launch = launchCard(page);
   await launch.getByRole('button', { name: 'Start thread' }).click();
   await expect(launch).toBeHidden();
 }

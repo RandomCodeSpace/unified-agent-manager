@@ -2,7 +2,7 @@
 import { conversation, expect, send, startThread, test, threadState, toolResult, type Project } from './harness';
 import fs from 'node:fs';
 import path from 'node:path';
-import { childRow, delegate, script, spawn, subagentAsked } from './activity-helpers';
+import { childRow, delegate, script, spawn, subagentAsked, launchCard } from './activity-helpers';
 import { pickMode } from './composer-helpers';
 
 test('starting a Thread waits on the launch card, naming the Project and its folder, mode, model and prompt; Start thread starts it', async ({
@@ -17,16 +17,22 @@ test('starting a Thread waits on the launch card, naming the Project and its fol
   model.reply('helper thread task', 'Helper reply.');
   await startThread(page, project, 'start a helper thread');
   const conv = conversation(page);
-  const card = page.getByRole('group', { name: /^Start a new thread in project / });
+  const card = launchCard(page);
   await expect(card).toBeVisible();
   await expect(threadState(page, 'Needs answer')).toBeVisible();
-  await expect(card).toHaveAccessibleName(
-    `Start a new thread in project "${project.name}" (~/projects/${path.basename(project.dir)}), in the shared Project folder, in Safe mode, on Mock? It runs on this thread's model and effort. Its first message: helper thread task`,
-  );
+  for (const part of [
+    `Start a new thread in project "${project.name}" (~/projects/${path.basename(project.dir)}), in the shared Project folder, in Safe mode, on Mock?`,
+    "It runs on this thread's model and effort.",
+    'Its first message: helper thread task',
+  ])
+    await expect(card.getByText(part, { exact: true })).toBeVisible();
   await expect(childRow(page, 'Launched helper')).toHaveCount(0);
-  // Use subagents instead comes first and Start thread second; a press on one answers.
-  await expect(card.getByRole('button').first()).toHaveAccessibleName(/^Use subagents instead/);
-  await expect(card.getByRole('button').nth(1)).toHaveAccessibleName(/^Start thread/);
+  // No stands first, then the other way to do the work, then yes at the place of Send; a press on one answers.
+  await expect(card.locator('.nd-composer-answers').getByRole('button')).toHaveText([
+    'Decline',
+    'Use subagents instead',
+    'Start thread',
+  ]);
 
   await card.getByRole('button', { name: 'Start thread' }).click();
   await expect(conv.getByText('Helper started.')).toBeVisible();
@@ -45,7 +51,7 @@ test('Use subagents instead, picked on the launch card, starts nothing and sends
   ]);
   await startThread(page, project, 'start another helper');
   const conv = conversation(page);
-  const card = page.getByRole('group', { name: /^Start a new thread in project / });
+  const card = launchCard(page);
   await card.getByRole('button', { name: 'Use subagents instead' }).click();
   await expect(conv.getByText('Working here instead.')).toBeVisible();
   expect(toolResult(model, 'call_decline')).toContain(
@@ -93,7 +99,7 @@ test('a subagent calling uam_create_task is refused before it runs, with no laun
   expect(toolResult(model, 'call_sub_spawn')).toContain(
     'uam: a subagent cannot add projects, start or message threads',
   );
-  await expect(page.getByRole('group', { name: /^Start a new thread in project / })).toHaveCount(0);
+  await expect(launchCard(page)).toHaveCount(0);
   await expect(childRow(page, 'Subagent helper')).toHaveCount(0);
 });
 
@@ -112,14 +118,18 @@ test("a Thread with a budget starts a Thread only as the owner's exception: the 
     'Staying in this thread.',
   ]);
   await send(page, 'start a capped helper');
-  const card = page.getByRole('group', { name: /^Start a new thread in project / });
-  await expect(card).toHaveAccessibleName(
-    /, on Mock\? This thread has a budget; the new thread starts without a limit, outside it\. It runs on this thread's model and effort\. Its first message: capped helper task$/,
-  );
-  // Use subagents instead is still first; the second choice names the exception, and plain Start thread is not offered.
-  await expect(card.getByRole('button')).toHaveCount(2);
-  await expect(card.getByRole('button').first()).toHaveAccessibleName(/^Use subagents instead/);
-  await expect(card.getByRole('button').nth(1)).toHaveAccessibleName(/^Start thread outside this thread's budget/);
+  const card = launchCard(page);
+  await expect(
+    card.getByText(
+      "This thread has a budget; the new thread starts without a limit, outside it. It runs on this thread's model and effort.",
+    ),
+  ).toBeVisible();
+  // The yes names the exception, and plain Start thread is not offered.
+  await expect(card.locator('.nd-composer-answers').getByRole('button')).toHaveText([
+    'Decline',
+    'Use subagents instead',
+    "Start thread outside this thread's budget",
+  ]);
   await card.getByRole('button', { name: 'Use subagents instead' }).click();
   await expect(conversation(page).getByText('Staying in this thread.')).toBeVisible();
   expect(toolResult(model, 'call_capped')).toContain(
@@ -193,7 +203,7 @@ test('in Allow all one request starts several Threads, and none waits on a card'
     expect(toolResult(model, `call_part_${i}`)).toMatch(/^Started thread /);
     await expect(childRow(page, name)).toBeVisible();
   }
-  await expect(page.getByRole('group', { name: /^Start a new thread in project / })).toHaveCount(0);
+  await expect(launchCard(page)).toHaveCount(0);
 });
 
 test('setting a Thread to Safe takes the Thread it started in Allow all along; one the owner set keeps its mode', async ({
@@ -227,7 +237,7 @@ test('setting a Thread to Safe takes the Thread it started in Allow all along; o
     await expect(childRow(page, helper)).toBeVisible();
   }
   await expect(conversation(page).getByText('Both started.')).toBeVisible();
-  await expect(page.getByRole('group', { name: /^Start a new thread in project / })).toHaveCount(0);
+  await expect(launchCard(page)).toHaveCount(0);
   expect(await modeOf('Following helper')).toBe('yolo');
   // The owner sets one helper's mode themselves: Safe, then Allow all again.
   const owned = ((await uam.api('GET', '/api/sessions')) as { id: string; name: string; project_id: string }[]).find(

@@ -70,7 +70,7 @@ func (f approvalFixture) request(t *testing.T, raw, agent string, answer func(ag
 
 func (f approvalFixture) choose(t *testing.T, ix agentapi.Interaction, choice string) {
 	t.Helper()
-	if len(ix.Questions) != 1 || len(ix.Questions[0].Choices) != 1 || ix.Questions[0].Choices[0] != "Allow once" {
+	if len(ix.Questions) != 1 || len(ix.Questions[0].Choices) != 1 || choice != "Decline" && ix.Questions[0].Choices[0] != choice {
 		t.Fatalf("unexpected confirmation: %+v", ix.Questions)
 	}
 	answer := agentapi.Answer{Answers: [][]string{{choice}}}
@@ -374,9 +374,9 @@ func TestOwnerApprovalBudget(t *testing.T) {
 			noErr(t, err)
 			before := budgetOf(f.m, f.s.id)
 			setSession(f.m, f.s.id, func(s *webSession) { s.usage.total = &agentapi.Usage{AIUnits: before.From + 2} })
-			raw, summary := raiseRequest, "5 to 8 credits"
+			raw, summary, yes := raiseRequest, "5 to 8 credits", "Raise to 8 credits"
 			if tc == "quota" {
-				raw, summary = `{"action":"increase_budget","quota_percent":70,"reason":"Finish release tests"}`, "60% to 70%"
+				raw, summary, yes = `{"action":"increase_budget","quota_percent":70,"reason":"Finish release tests"}`, "60% to 70%", "Raise to 70%"
 			}
 			asked := false
 			res := f.request(t, raw, "", func(ix agentapi.Interaction) {
@@ -407,7 +407,7 @@ func TestOwnerApprovalBudget(t *testing.T) {
 					f.choose(t, ix, "Decline")
 					return
 				}
-				f.choose(t, ix, "Allow once")
+				f.choose(t, ix, yes)
 			})
 			if !asked || res.Failed != (tc != "credit" && tc != "quota") {
 				t.Fatalf("question=%v result=%+v", asked, res)
