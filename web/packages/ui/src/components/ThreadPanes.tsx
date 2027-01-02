@@ -85,10 +85,6 @@ const ThreadPane = memo(function ThreadPane({
   const snapshotSeq = usePage((s) => s.snapshotSeq);
   const historyRequest = usePage((s) => s.historyRequest);
   const project = usePage((s) => s.projects.find((p) => p.id === shown?.project_id));
-  const spawner = usePage((s) =>
-    shown?.spawned_by ? s.sessions.find((one) => one.id === shown.spawned_by) : undefined,
-  );
-  const spawnerBadge = usePage((s) => spawner && s.projects.find((p) => p.id === spawner.project_id)?.badge);
   const rerunOf = usePage((s) =>
     taskName(s.sessions.find((one) => one.id === shown?.rerun_of) ?? { name: '', title: '' }),
   );
@@ -130,8 +126,6 @@ const ThreadPane = memo(function ThreadPane({
           onSessionUpdate={onSessionUpdate}
           onInteractionUpdate={onInteractionUpdate}
           leading={leading}
-          spawnerName={spawner && taskName(spawner)}
-          spawnerBadge={spawnerBadge}
           rerunOf={rerunOf}
           forkSourceLive={forkSourceLive}
           subagent={agentOf({ agentView }, shown.id)}

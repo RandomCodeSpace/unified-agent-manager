@@ -74,7 +74,7 @@ A Thread, its forks and the Threads they start share a named group, even across
 Projects. A group is one white card with a line of 1px and no shadow. Its heading folds it
 and has a tile with the sign of a group, the name, and one count: what needs the owner, or
 else what works, or else the number of Threads. Under the pointer **⋯** opens the menu of
-the group. A member has a short row of 36px with a point for its state. Only a member that
+the group. A member has a short row of 36px with a point for its state, or a check when it finished. Only a member that
 needs the owner or failed has a second line. A pinned member brings its group to the top.
 The control to fold a group is 44px high for a finger.
 
@@ -107,7 +107,22 @@ The edge between the two takes the width with the mouse, as beside a Thread.
 
 ## Thread header
 
-Two lines: the Project and the state, small, and under them the name of the Thread.
+One line of breadcrumbs (Nodaic's `Breadcrumbs`): all Threads above this one, the Project,
+and the name of the Thread, which is strong. Each part opens something; the Project opens
+Home with only its Threads. The line never gets longer than four parts: the first one,
+**…** with a menu of the parts between, and the last two. Where the room is small, the
+names before the last one get shorter first. On a phone only the name stays, behind **…**
+or the mark of the Project. A subagent, a page
+and Settings have the same line.
+
+A part of the line is a button that looks as a link: grey, with no background and no blue,
+and a line under the words at the pointer. **Show more**, **Show less** and the name of a
+Thread or a subagent in a message look the same. Only an address is a blue link.
+
+The mark of its row in the list says that a Thread finished, so the header does not. The
+header has a state only where a Thread asks for something, failed, was stopped or can
+settle. A phone has no list beside the Thread, so there the header has the mark.
+
 The text starts where the text of the conversation starts. The buttons stand at the
 right. The button of the work column is always there: where the window has no room for the
 column, it opens it over the conversation, 440px wide at the right, and over all of it only

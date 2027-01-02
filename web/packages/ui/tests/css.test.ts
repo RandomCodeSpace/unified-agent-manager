@@ -83,18 +83,25 @@ test("a wide screen's copy and its phone copy switch at one width, so exactly on
   assert.equal(query('sm\\\\:hidden'), `width >= ${below}`);
 });
 
-test('the parent Thread crumb shrinks in a narrow header instead of spilling over the title', () => {
-  const crumb = flat('components/task/TaskHeader.tsx').match(
-    /<Tip label=\{`Started by [^>]*>\s*<Button [^>]*className="([^"]*)"/,
-  )[1];
-  // Nodaic's button does not shrink by itself; a layout class wins over it.
-  assert.ok(crumb.split(' ').includes('shrink') && crumb.split(' ').includes('min-w-0'), crumb);
+test('in a narrow header the crumbs above the title get shorter, and the title last', () => {
+  const css = source('@nodaic/ui/css/breadcrumbs.css');
+  assert.match(css, /\[data-one-line\] li\{flex:0 99999 auto;/);
+  assert.match(css, /\[data-one-line\] li:last-child\{flex:0 1 auto;/);
+  // A part that opens something is a button that looks as a link: at the pointer its words get a line, no field and no blue.
+  assert.match(css, /:hover>\.nd-breadcrumbs-words\{text-decoration:underline/);
+  assert.doesNotMatch(css, /--nd-fill-hover/);
+  assert.match(source('@nodaic/chat/css/talk.css'), /\.nd-talk-fix\{[^}]*color:var\(--nd-dim\)/);
 });
 
 // happy-dom loads no stylesheet, so the DOM tests (tests/dom) assert what a user or a screen reader gets: roles, names,
 // text and state attributes. How a thing looks lives here, once: [file under src or of Nodaic, the pattern it keeps, what the
 // pattern guarantees, false when the pattern must be absent]. A restyle that changes one of these updates this table.
 const LOOKS = [
+  [
+    '@nodaic/ui/css/rows.css',
+    /\.nd-items-title>svg\{[^}]*block-size:\.875rem/,
+    'the sign of a heading, such as the pin, is as small as its words',
+  ],
   [
     '@nodaic/ui/css/task-list.css',
     /\.nd-task-mark\[data-state=running\]\{[^}]*background:var\(--nd-work-point\)/,
@@ -215,7 +222,7 @@ const LOOKS = [
   ],
   [
     'components/task/TaskHeader.tsx',
-    /<div className="group\/title flex min-w-28 flex-1 /,
+    /className="group\/title min-w-28 flex-initial"/,
     "the Thread title keeps at least 7rem beside the header's buttons",
   ],
   [

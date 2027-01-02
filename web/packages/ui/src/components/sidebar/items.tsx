@@ -1,8 +1,8 @@
 // A thread as one row of a list, as data for Nodaic's `Rows`: what it belongs to, its name, why it is in its state, how
 // far it is and the models it used. The list draws a row again only when this data says something else.
 
-import type { RowItem, RowSign } from '@nodaic/ui';
-import { Pencil, Repeat } from 'lucide-react';
+import { CircleCheckIcon, DoubleCheckIcon, RepeatIcon, type RowItem, type RowSign } from '@nodaic/ui';
+import { Pencil } from 'lucide-react';
 import { taskName, type CustomModel, type Doing, type Project, type SessionSummary } from '../../api';
 import type { askedRow } from '../../lib/askWords';
 import type { NewDraft } from '../../lib/drafts';
@@ -118,15 +118,25 @@ export const rowsIn = (rows: readonly RowItem[]): RowItem[] => rows.flatMap((row
 export const threadItem = (s: SessionSummary, facts: RowFacts = {}) =>
   rowOr(s, () => (facts.member ? memberOf(s, facts) : itemOf(s, facts)));
 
-/** A thread in the card of its group. The color of its point is its state; the tip has the project and the models. */
+/** A thread in the card of its group. Its mark has the color of its state, and a check when it finished; the tip has the project and the models. */
 function memberOf(s: SessionSummary, facts: RowFacts): RowItem {
   const { tile, signs, meter: _, state, detail: __, ...row } = itemOf(s, facts);
   const tone = rowReason(s, !!s.unread, facts.doing, facts.customModels)?.tone ?? 'neutral';
   const own = tone === 'attention' || tone === 'danger';
   const status = taskStatus(s, !!s.unread).label;
+  const ended =
+    status !== 'Finished' || s.budget?.reached ? undefined : s.settle_suggestion ? (
+      <DoubleCheckIcon />
+    ) : (
+      <CircleCheckIcon />
+    );
   return {
     ...row,
-    point: { tone, label: [facts.project?.name ?? tile?.label, !own && status].filter(Boolean).join(', ') },
+    point: {
+      tone,
+      icon: ended,
+      label: [facts.project?.name ?? tile?.label, !own && status].filter(Boolean).join(', '),
+    },
     ...(own && { state }),
     signs: signs?.filter((sign) => sign === DRAFT),
   };
@@ -137,7 +147,7 @@ function itemOf(s: SessionSummary, facts: RowFacts): RowItem {
   const unread = !!s.unread;
   const reason = rowReason(s, unread, doing, customModels);
   const signs: RowSign[] = [];
-  if (s.routine_id) signs.push({ icon: <Repeat />, label: 'Started by a routine' });
+  if (s.routine_id) signs.push({ icon: <RepeatIcon />, label: 'Started by a routine' });
   let second = secondLine(s, reason, facts);
   // Beside the name there is the room of the last message, and a state goes before the draft.
   const says = draft && !second.state && !columns && !facts.member;

@@ -2,15 +2,7 @@
 // order in which their effects must run.
 
 import { memo, useCallback, useMemo, useRef, useState, type ReactNode } from 'react';
-import {
-  LIVE,
-  type Badge,
-  type Interaction,
-  type Project,
-  type PromptMode,
-  type SessionDetail,
-  type SessionSummary,
-} from '../api';
+import { LIVE, type Interaction, type Project, type PromptMode, type SessionDetail, type SessionSummary } from '../api';
 import { sameFacts } from '../lib/sameProps';
 import { turnBusy } from '../lib/turnState';
 import type { Fault } from '../lib/undrawn';
@@ -65,9 +57,6 @@ interface Props {
   onInteractionUpdate: (sessionId: string, i: Interaction) => void;
   /** Leading header control (the drawer button on narrow screens). */
   leading?: ReactNode;
-  /** The Thread that started this one (`spawned_by`), with its Project's badge; undefined when that Thread is gone. */
-  spawnerName?: string;
-  spawnerBadge?: Badge;
   /** The name of the Task whose last message this one runs again (`rerun_of`); empty when that Task is gone or unnamed. */
   rerunOf?: string;
   /** Whether the Thread this one branched from (`fork_of`) still exists. */
@@ -92,8 +81,6 @@ export const Task = memo(function Task({
   onSessionUpdate,
   onInteractionUpdate,
   leading,
-  spawnerName,
-  spawnerBadge,
   rerunOf,
   forkSourceLive,
   subagent,
@@ -225,15 +212,13 @@ export const Task = memo(function Task({
             <SubagentBar
               session={session}
               subagent={viewed}
-              badge={project?.badge}
+              project={project}
               leading={leading}
               onBack={backToThread}
             />
           ) : (
             <Contained what="The head of this thread" of={session.id}>
               <TaskHeader
-                spawnerName={spawnerName}
-                spawnerBadge={spawnerBadge}
                 leading={leading}
                 session={session}
                 project={project}

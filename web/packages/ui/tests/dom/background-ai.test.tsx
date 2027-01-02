@@ -21,7 +21,7 @@ async function backgroundAI() {
 type Page = Awaited<ReturnType<typeof backgroundAI>>['page'];
 
 const log = (page: Page) => page.getByText('Log of the last 30 days').closest('summary')!;
-const calls = (page: Page) => page.queryAllByRole('listitem');
+const calls = (page: Page) => page.queryAllByRole('listitem').filter((row) => !row.closest('nav'));
 
 /** Opens the log and waits for its first page. */
 async function openLog(page: Page, user: User) {

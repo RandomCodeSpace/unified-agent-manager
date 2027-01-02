@@ -38,7 +38,7 @@ function Waiting({ call, items, sessionId }: Readonly<{ call: Item; items: Item[
           size="large"
           lines={2}
           author={
-            <Link onClick={() => open?.()}>
+            <Link tone="neutral" quiet onClick={() => open?.()}>
               {icon}
               {sender}
             </Link>

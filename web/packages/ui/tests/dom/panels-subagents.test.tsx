@@ -350,7 +350,16 @@ describe('subagents', () => {
     await view('Verify store callers');
     // The trail: the Thread, the subagent that spawned it, then this one, current; its type beside the time.
     const trail = within(screen.getByRole('navigation', { name: 'Trail' }));
-    expect(trail.getByRole('button', { name: 'Accessibility pass on the post template' })).toBeTruthy();
+    expect([...document.querySelectorAll('nav[aria-label="Trail"] li')].map((li) => li.textContent)).toEqual([
+      'notes-site',
+      '',
+      'Check contrast of the theme tokens',
+      'Verify store callers',
+    ]);
+    // The way is long: the thread between its ends is behind "…".
+    await user.click(trail.getByRole('button', { name: 'Show the levels above' }));
+    expect(await screen.findByRole('menuitem', { name: 'Accessibility pass on the post template' })).toBeTruthy();
+    await user.keyboard('{Escape}');
     expect(trail.getByText('Verify store callers').closest('[aria-current="page"]')).toBeTruthy();
     expect(bar().textContent).toContain('task');
     await user.click(trail.getByRole('button', { name: 'Check contrast of the theme tokens' }));

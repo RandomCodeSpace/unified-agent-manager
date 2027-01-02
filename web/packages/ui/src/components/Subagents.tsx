@@ -431,14 +431,14 @@ export function SubagentTag({
     </>
   );
   // In prose a long name breaks with the text around it.
-  const box = prose ? className : cn('inline-flex min-w-0 items-center gap-1', className);
+  const box = prose ? cn('font-medium', className) : cn('inline-flex min-w-0 items-center gap-1', className);
   if (still || !show) return <span className={box}>{body}</span>;
   // The target reaches past the words, and past a dot alone, to 24px and more on touch.
   const reach = prose
     ? 'pointer-coarse:py-3'
     : "relative after:absolute after:-inset-x-2 after:-inset-y-1 after:content-[''] pointer-coarse:after:-inset-x-4 pointer-coarse:after:-inset-y-3";
   return (
-    <Link quiet={!prose} title={`Open the subagent ${name}`} onClick={() => show(id)} className={cn(reach, box)}>
+    <Link quiet tone="neutral" title={`Open the subagent ${name}`} onClick={() => show(id)} className={cn(reach, box)}>
       {body}
     </Link>
   );

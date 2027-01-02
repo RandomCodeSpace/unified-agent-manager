@@ -51,6 +51,7 @@ test('on a phone the trail folds the levels above into "…"', async () => {
   const trail = within(screen.getByRole('navigation', { name: 'Trail' }));
   await user.click(trail.getByRole('button', { name: 'Show the levels above' }));
   expect((await screen.findAllByRole('menuitem')).map((item) => item.textContent)).toEqual([
+    'notes-site',
     'Accessibility pass on the post template',
     'Check contrast of the theme tokens',
   ]);

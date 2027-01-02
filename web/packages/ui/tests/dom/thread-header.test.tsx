@@ -1,4 +1,4 @@
-// The Thread header is a card bar whose still left edge is the Thread's state (DESIGN.md Thread header): no state word or dot on it.
+// The Thread header is one line of breadcrumbs (DESIGN.md Thread header), and says a state only where it asks something or went wrong.
 import { screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import * as data from '../../src/mock/data';
@@ -15,7 +15,6 @@ const bar = () => screen.getByRole('group', { name: /^State: / });
 test.each([
   ['t5', 'Interrupted', 'bad'],
   ['t4', 'Error', 'bad'],
-  ['t-chart', 'Finished', 'done'],
 ])('%s says %s beside the title, on a flat bar', async (id, word, rung) => {
   await openTask(id);
   expect(bar().getAttribute('aria-label')).toBe(`State: ${word}`);
@@ -29,13 +28,16 @@ test('a Thread at work has its state in the name of the bar alone: the live line
   expect(liveLines()).toHaveLength(1);
 });
 
-test('a finished turn says Finished once, muted, and the menu has names alone', async () => {
+test('a finished Thread is one line: its Project and its name, no state, which its row shows; the menu has names alone', async () => {
   const { user } = await openTask('t-chart');
-  const finished = within(bar()).getByText('Finished');
-  expect(finished.title).toBe('Turn finished');
-  expect(finished.dataset.tone).toBe('neutral');
-  // The sidebar row and the composer already say a reply is welcome.
-  expect(bar().textContent).not.toContain('You can reply');
+  expect(bar().getAttribute('aria-label')).toBe('State: Finished');
+  expect(within(bar()).queryByText('Finished')).toBeNull();
+  const crumbs = within(bar()).getByRole('navigation', { name: 'Breadcrumbs' });
+  expect([...crumbs.querySelectorAll('li')].map((li) => li.textContent)).toEqual([
+    'unified-agent-manager',
+    "Chart this month's commits",
+  ]);
+  expect(crumbs.querySelector('[aria-current="page"]')!.textContent).toBe("Chart this month's commits");
   const menu = await openMenu(user, 'Thread actions');
   for (const name of [/^Settle…?$/, 'Archive'])
     expect(menu.getByRole('menuitem', { name }).getAttribute('aria-describedby')).toBeNull();
@@ -118,13 +120,39 @@ test('with a draft in the composer, Tell the agent why puts the caret after "bec
   expect([composer().selectionStart, composer().selectionEnd]).toEqual([start.length, start.length]);
 });
 
-test("an idle Thread's header label has no colour", async () => {
+test('a long way keeps its first level and its last two; the levels between are in a menu, and each one opens', async () => {
+  const state = data.seed();
+  const find = (id: string) => state.tasks.find((t) => t.id === id)!;
+  find('t-chart').spawned_by = 't3';
+  find('t3').spawned_by = 't10';
+  find('t10').spawned_by = 't21';
+  vi.spyOn(data, 'seed').mockReturnValue(state);
+  const { user } = await openTask('t-chart');
+  const crumbs = () => within(bar()).getByRole('navigation', { name: 'Breadcrumbs' });
+  const said = () => [...crumbs().querySelectorAll('li')].map((li) => li.textContent);
+  expect(said()).toEqual(['Sign the release archives', '', 'unified-agent-manager', "Chart this month's commits"]);
+  const menu = await openMenu(user, 'Show the levels above');
+  expect(menu.getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
+    'Bump dependencies',
+    'Doctor: add terminal line',
+  ]);
+  await user.click(menu.getByRole('menuitem', { name: 'Bump dependencies' }));
+  await waitFor(() => expect(window.location.hash).toBe('#task=t10'));
+  await waitFor(() => expect(said()).toEqual(['Sign the release archives', 'notes-site', 'Bump dependencies']));
+  // The Project opens Home with only its Threads.
+  await user.click(within(crumbs()).getByRole('button', { name: 'notes-site' }));
+  await waitFor(() => expect(window.location.hash).toBe(''));
+  expect(localStorage.getItem('uam.projectFilter')).toBe('"p3"');
+  localStorage.removeItem('uam.projectFilter');
+});
+
+test('an idle Thread says it in the name of the bar alone', async () => {
   const state = data.seed();
   state.tasks.find((t) => t.id === 't-chart')!.state = 'idle';
   vi.spyOn(data, 'seed').mockReturnValue(state);
   await openTask('t-chart');
   expect(bar().getAttribute('aria-label')).toBe('State: Idle');
-  expect(within(bar()).getByText('Idle').dataset.rung).toBe('off');
+  expect(within(bar()).queryByText('Idle')).toBeNull();
 });
 
 const onPhone = () => {
@@ -142,6 +170,16 @@ test("on a phone the state is also a glyph after the title, the Thread list's ow
   const word = within(bar()).getByText('Error', { selector: '.sr-only' });
   expect(word.parentElement!.dataset.rung).toBe('bad');
   expect(word.parentElement!.querySelector('.lucide-triangle-alert')).not.toBeNull();
+});
+
+test('on a phone, which has no list beside it, a finished Thread has its glyph', async () => {
+  onPhone();
+  await openTask('t-chart');
+  const word = within(bar()).getByText('Finished', { selector: '.sr-only' });
+  expect(word.parentElement!.dataset.tone).toBe('neutral');
+  expect(word.parentElement!.querySelector('.lucide-circle-check')).not.toBeNull();
+  // The Project is its mark alone, and its name is for a screen reader.
+  expect(within(bar()).getByText('unified-agent-manager').className).toContain('nd-hidden');
 });
 
 test('on a phone a Thread waiting on a permission shows its glyph in the bar', async () => {

@@ -42,7 +42,7 @@ the question for [[#Commands that use UAM|its own commands]]. UAM and
 provider rules can also refuse an action before you see a request.
 
 A Thread that waits shows an orange point with the command or question in the sidebar,
-and **Needs permission** or **Needs answer** above its name. The request itself
+and **Needs permission** or **Needs answer** beside its name. The request itself
 is on the message box, and its head says what it is and who asks.
 
 **A permission.** Read the command, the path or the address, and the reason. Then

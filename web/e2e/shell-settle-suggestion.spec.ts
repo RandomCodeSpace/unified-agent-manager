@@ -171,25 +171,32 @@ test("the logo's menu and the state in the header start the settle check, which 
     await row.hover();
     await expect(page.getByRole('tooltip')).toContainText('Started by a routine');
 
-    // The finished state in the header shows the last result; its check is refused without a decision model.
+    // The menu in the header shows the last result; its check is refused without a decision model.
     await row.click();
-    const state = page.getByRole('main').getByRole('button', { name: 'Finished', exact: true });
-    await state.click();
-    const settle = page.getByRole('dialog', { name: 'Settle suggestion' });
-    await expect(settle).toContainText('Last check: asks you something · 2h ago');
-    await settle.getByRole('button', { name: 'Check now' }).click();
+    const main = page.getByRole('main');
+    const open = async () => {
+      await main.getByRole('button', { name: 'Thread actions' }).click();
+      await page.getByRole('menuitem', { name: 'Check for settling' }).click();
+    };
+    await open();
+    const check = page.getByRole('menuitem', { name: /^Check now/ });
+    await expect(check).toContainText('Last check: asks you something · 2h ago');
+    await check.click();
     await expect(page.getByText(/^Could not check the thread:/)).toBeVisible();
     // Out of the check, and in it again.
-    const suggest = settle.getByRole('switch', { name: 'Suggest settling' });
-    await switchTarget(suggest).click();
-    await expect(suggest).not.toBeChecked();
-    await expect(settle.getByRole('button', { name: 'Check now' })).toBeDisabled();
-    await switchTarget(suggest).click();
-    await expect(suggest).toBeChecked();
-    await expect(settle.getByRole('button', { name: 'Check now' })).toBeEnabled();
+    await open();
+    await page.getByRole('menuitem', { name: 'Stop suggesting' }).click();
+    await expect(page.getByRole('menu')).toHaveCount(0);
+    await expect(async () => {
+      await main.getByRole('button', { name: 'Thread actions' }).click();
+      await page.getByRole('menuitem', { name: 'Suggest settling' }).click({ timeout: 2000 });
+    }).toPass();
+    await expect(page.getByRole('menu')).toHaveCount(0);
+    await open();
+    await expect(check).toBeVisible();
     await page.keyboard.press('Escape');
-    await expect(settle).toBeHidden();
-    await expect(state).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('menu')).toHaveCount(0);
 
     // The interval: under the switch, kept across a reload, gone with the switch.
     await openSettings(page, 'Conversation');

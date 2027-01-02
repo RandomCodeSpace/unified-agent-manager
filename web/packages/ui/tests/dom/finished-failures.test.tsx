@@ -25,7 +25,7 @@ test('failed tests in the outcome stay Finished', async () => {
   await openTask('t-chart');
   const state = await screen.findByRole('group', { name: 'State: Finished' });
   expect(state.hasAttribute('title')).toBe(false);
-  expect(within(state).getByText('Finished').getAttribute('data-rung')).toBe('done');
+  expect(within(state).queryByText('Finished')).toBeNull();
   // Read, it rests: its row has its Project, and no colour.
   await waitFor(() => expect(within(row()).getByText('unified-agent-manager')).toBeTruthy());
   expect(row().dataset.tone).toBeUndefined();
@@ -51,7 +51,7 @@ test("a reply claim the turn's record contradicts leaves the Thread Finished", a
     });
   });
   await openTask('t-chart');
-  expect(within(await screen.findByRole('group', { name: 'State: Finished' })).getByText('Finished')).toBeTruthy();
+  expect(await screen.findByRole('group', { name: 'State: Finished' })).toBeTruthy();
 });
 
 test('failed commands alone are no state: the turn stays Finished, green', async () => {
@@ -60,15 +60,6 @@ test('failed commands alone are no state: the turn stays Finished, green', async
   });
   await openTask('t-chart');
   await screen.findByRole('group', { name: 'State: Finished' });
-  expect(within(bar()).getByText('Finished').getAttribute('data-rung')).toBe('done');
+  expect(within(bar()).queryByText(/Finished|failed/)).toBeNull();
   expect(row().textContent).not.toContain('failed');
-});
-
-test('a clean finished turn says Finished in the header, green on its glyph alone', async () => {
-  await openTask('t-chart');
-  await screen.findByRole('group', { name: 'State: Finished' });
-  const label = within(bar()).getByText('Finished');
-  // Done: the glyph alone in green, the word muted (css.test.ts); read, so the check, not the unread eye.
-  expect(label.getAttribute('data-rung')).toBe('done');
-  expect(label.querySelector('.lucide-circle-check')).not.toBeNull();
 });

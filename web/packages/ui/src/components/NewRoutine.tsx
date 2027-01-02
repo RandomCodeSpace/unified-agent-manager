@@ -117,15 +117,21 @@ export function NewRoutine({
         <div className="flex min-w-0 flex-col @4xl:flex-1">
           <PageHead
             leading={leading}
-            above={
-              <RoutinesProjectPicker
-                projects={projects}
-                value={projectId}
-                onPick={(id) => {
-                  if (id && id !== projectId) keep({ projectId: id, draft: { ...draft, place: { mode: 'current' } } });
-                }}
-              />
-            }
+            crumbs={[
+              {
+                id: 'project',
+                label: (
+                  <RoutinesProjectPicker
+                    projects={projects}
+                    value={projectId}
+                    onPick={(id) => {
+                      if (id && id !== projectId)
+                        keep({ projectId: id, draft: { ...draft, place: { mode: 'current' } } });
+                    }}
+                  />
+                ),
+              },
+            ]}
             title="New routine"
             close="Close new routine"
             onClose={onClose}

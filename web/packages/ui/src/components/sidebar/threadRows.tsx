@@ -1,8 +1,8 @@
 // The list of threads, as the sidebar, the rail and Search show it: `threadItem` makes the rows, and here is what a
 // person can do with one. A press, the menu, the tip and a new name read the thread only when somebody asks.
 
-import { Rows, type RowItem, type RowSection, type RowsControl, type RowsProps } from '@nodaic/ui';
-import { Layers, Pin, Sparkles, X } from 'lucide-react';
+import { Rows, SparkIcon, type RowItem, type RowSection, type RowsControl, type RowsProps } from '@nodaic/ui';
+import { Layers, Pin, X } from 'lucide-react';
 import { useContext, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { type CustomModel, type Doing, type Project, type SessionSummary } from '../../api';
 import { useHeldOrder, useListUse } from '../../lib/listUse';
@@ -199,7 +199,7 @@ function useThreadPress(
           return s && a.regenerateTitle
             ? {
                 label: 'Suggest a title',
-                icon: <Sparkles />,
+                icon: <SparkIcon />,
                 disabled: !!s.title_pending || !!a.titling?.[id],
                 reason: 'A title is being written',
                 // The title is made in the background: the row shows it when it is there, and a line says how it ended.

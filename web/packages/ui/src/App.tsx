@@ -27,7 +27,7 @@ import { usePageCode } from './lib/usePageCode';
 import { usePageSize } from './lib/usePageSize';
 import { useGoHome, useListView } from './lib/useListView';
 import { useOpenNew } from './lib/useOpenNew';
-import { useProjectFilter } from './lib/useProjectFilter';
+import { useProjectFilter, useProjectPlaces } from './lib/useProjectFilter';
 import { usePutAway } from './lib/usePutAway';
 import { useRunAgain } from './lib/useRunAgain';
 import { useRunTask } from './lib/useRunTask';
@@ -162,18 +162,19 @@ function Views() {
   const { rerun, againActions } = useRunAgain({ api, runTask, select, latestOpenDraft, catalog });
   const { titleSpoken, titleActions } = useThreadTitle({ api, runTask, renaming, setRenaming, setSaid });
   const [rareLines, setRareLines] = useState(NO_LINES);
+  const projectPlaces = useProjectPlaces(projectActions.showProject, filterActions.onFilter, goHome);
   const taskActions: TaskActions = useMemo(
     () => ({
       select: openTask,
       busy: busyTasks,
-      editProject: projectActions.showProject,
+      ...projectPlaces,
       ...titleActions,
       ...requests,
       ...putAwayActions,
       ...againActions,
       ...askActions,
     }),
-    [openTask, busyTasks, projectActions, titleActions, requests, putAwayActions, againActions, askActions],
+    [openTask, busyTasks, projectPlaces, titleActions, requests, putAwayActions, againActions, askActions],
   );
   const actions: WorkspaceActions = useMemo(
     () => ({

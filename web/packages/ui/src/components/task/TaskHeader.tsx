@@ -1,7 +1,6 @@
-import { Menu, MenuGroup, MenuItem, Popover } from '@nodaic/ui';
+import { Menu, MenuGroup, Popover } from '@nodaic/ui';
 import {
   Bot,
-  ChevronRight,
   CheckCheck,
   CircleDot,
   CircleStop,
@@ -19,7 +18,6 @@ import {
   readOnly,
   stageLabel,
   taskName,
-  type Badge,
   type Changes as ChangesData,
   type Project,
   type SessionDetail,
@@ -40,21 +38,13 @@ import { turnBusy } from '../../lib/turnState';
 import { sameOutsideTranscript } from '../../state/same';
 import { GitLabItemsContext, KindGlyph } from '../GitLabStrip';
 import { SetUpGitButton } from '../SetUpGitButton';
-import {
-  HostMark,
-  InlineName,
-  ProjectBadge,
-  STATE_LABELS,
-  StateLabel,
-  TaskTitle,
-  useMedia,
-  type StatusWord,
-} from '../common';
+import { HostMark, InlineName, STATE_LABELS, StateLabel, TaskTitle, useMedia, type StatusWord } from '../common';
 import { useActions } from '../Subagents';
 import { shipActions } from '../shipActions';
 import { canRename, taskMenuItems, useTaskActions } from '../taskActions';
 import { hasSetup } from '../workColumn/hasSetup';
-import { SettleChip } from './SettleChip';
+import { settleItems } from './settleItems';
+import { Trail } from './trail';
 import { Button } from '../ui/button';
 import { PHONE } from '../../lib/phone';
 import { ActionItems, type ActionItem } from '../ui/actions';
@@ -83,9 +73,6 @@ export interface HeaderProps {
   evidence?: boolean;
   /** The work column's button: whether the work shows, what a press does, and the press. */
   column: { shown: boolean; label: string; onToggle: () => void };
-  /** The Thread that started this one, as the trail's first crumb (`session.spawned_by`): its name, undefined once it is gone, and its Project's badge. */
-  spawnerName?: string;
-  spawnerBadge?: Badge;
 }
 
 const CAN_SETTLE = 'Can settle';
@@ -141,52 +128,10 @@ function headerState(
   return { word, detail, icon };
 }
 
-/** The Thread that started this one (`spawned_by`), as the trail's first crumb, then "›"; on a phone a "…" menu holds it. */
-function ParentCrumb({
-  id,
-  name,
-  badge,
-  phone,
-}: Readonly<{ id: string; name?: string; badge?: Badge; phone: boolean }>) {
-  const actions = useTaskActions();
-  const open = () => actions.select(id);
-  let crumb: ReactNode;
-  // A Thread that is gone is only said to have been.
-  if (name === undefined) crumb = <span className="shrink-0 px-1.5 text-ui text-muted">Another thread</span>;
-  else if (phone) {
-    crumb = (
-      <Menu
-        trigger={
-          <Button size="icon" aria-label="Show the thread that started this one" className="shrink-0" tone="neutral">
-            <Ellipsis />
-          </Button>
-        }
-      >
-        <MenuItem onClick={open}>{name || 'New thread'}</MenuItem>
-      </Menu>
-    );
-  } else {
-    crumb = (
-      <Tip label={`Started by ${name || 'New thread'}. Open it`}>
-        <Button variant="ghost" size="sm" className="flex min-w-0 max-w-60 shrink justify-start" onClick={open}>
-          {badge && <ProjectBadge badge={badge} />}
-          <span className="truncate">{name || 'New thread'}</span>
-        </Button>
-      </Tip>
-    );
-  }
-  return (
-    // Only the named crumb's button can give room: the "…" menu and "Another thread" keep theirs, or the chevron lands on the title.
-    <span
-      className={cn('-ml-1.5 flex items-center gap-0.5', phone || name === undefined ? 'shrink-0' : 'min-w-0 shrink')}
-    >
-      {crumb}
-      <ChevronRight aria-hidden="true" className="size-3.5 shrink-0 text-faint" />
-    </span>
-  );
-}
-
-/** The header's state chip: a read-only Thread's stage, a request that waits, else the state of a Thread at rest. */
+/**
+ * The header's state chip: a read-only Thread's stage, a request that waits, or why a Thread at rest did not just end. That it
+ * finished is the mark of its row in the list; a phone has no list beside it, so there the glyph says it.
+ */
 function HeaderState({
   session,
   state,
@@ -215,15 +160,14 @@ function HeaderState({
   // The live line over the message field says that it works, and at what: here it would be said twice.
   if (turnBusy(state) && !session.waiting) return null;
   const finished = shown.word === STATE_LABELS.completed;
+  if (!phone && (finished || shown.word === STATE_LABELS.idle)) return null;
   const stopped = shown.word === STOPPED_BY_YOU;
-  // Where its settle check is, of a thread that the service checks: completed, and not about to go on.
-  const settles = state === 'completed' && !session.waiting;
   const status = stopped
     ? 'Stopped'
     : shown.word === WAITING || shown.word === SHIP_STUCK
       ? shown.word
       : STATE_LABELS[state];
-  const label = (
+  return (
     <StateLabel
       status={status as StatusWord}
       bare={phone}
@@ -232,14 +176,8 @@ function HeaderState({
       title={shown.detail ?? (finished ? 'Turn finished' : undefined)}
       // Done asks nothing: the glyph alone keeps the colour of the state.
       tint={finished || stopped || shown.word === BUDGET_REACHED ? 'neutral' : undefined}
-      className={cn(!phone && !settles && 'ml-1')}
+      className={cn(!phone && 'ml-1')}
     />
-  );
-  if (!settles) return label;
-  return (
-    <SettleChip session={session} phone={phone}>
-      {label}
-    </SettleChip>
   );
 }
 
@@ -287,7 +225,8 @@ function NoGitWarning({
 }
 
 /**
- * The Thread's header: its Project and state, small, over its name; then the work column's button, Terminal and the actions menu.
+ * The Thread's header, one line: its Project and its name as breadcrumbs, and its state if that is more than that it ended;
+ * then the work column's button, Terminal and the actions menu.
  * Changes, Files with the published pages, and the pages on the web are in the actions menu too, so they stay near while
  * the panel and the column are closed. A phone folds Terminal into the menu. The branch is on the composer's control row
  * (PlaceFoot).
@@ -309,8 +248,6 @@ export const TaskHeader = memo(
     onTerminal,
     evidence,
     column,
-    spawnerName,
-    spawnerBadge,
   }: Readonly<HeaderProps>) {
     const actions = useTaskActions();
     const ways = useActions();
@@ -420,76 +357,69 @@ export const TaskHeader = memo(
         icon: <Settings />,
         onSelect: () => editProject(project.id, document.getElementById(THREAD_ACTIONS)),
       });
-    const items = taskMenuItems(session, actions, 'header', { work, web, more });
+    const items = taskMenuItems(session, actions, 'header', { work, web, more, settle: settleItems(session, actions) });
     const renamable = canRename(session, actions);
     // The state is the card's still fill and its name (DESIGN.md Thread header); a read-only Thread's stage chip stands for it.
     const shown = headerState(session, state, failures, failureCause);
     const word = readOnly(session) ? stageLabel(session) : shown.word;
 
+    const title = renaming ? (
+      <InlineName
+        initial={taskName(session)}
+        label="Thread name"
+        className="h-8 w-md max-w-full text-title"
+        onSave={(v) => void actions.rename(session.id, v)}
+        onCancel={actions.cancelRename}
+        onSuggest={actions.regenerateTitle && (() => actions.regenerateTitle!(session.id))}
+        suggesting={!!session.title_pending || !!actions.titling?.[session.id]}
+      />
+    ) : (
+      <>
+        <h1
+          className={cn('min-w-0 truncate text-title text-ink', PHONE_LINES)}
+          title={name || undefined}
+          onDoubleClick={() => renamable && actions.startRename(session.id, 'header')}
+        >
+          <TaskTitle session={session} />
+        </h1>
+        {/* The pencil keeps its slot after the title and only fades in when the title is hovered or it is focused: nothing beside it moves. */}
+        {renamable && (
+          <Tip label="Rename">
+            <Button
+              size="icon"
+              aria-label="Rename thread"
+              className="shrink-0 opacity-0 group-hover/title:opacity-100 focus-visible:opacity-100 max-sm:hidden"
+              tone="neutral"
+              onClick={() => actions.startRename(session.id, 'header')}
+            >
+              <Pencil />
+            </Button>
+          </Tip>
+        )}
+      </>
+    );
+
     return (
-      <header className="relative z-10 flex shrink-0 border-b border-hairline px-1.5 py-1.5 sm:px-2 [@media(max-height:40rem)]:py-0.5">
+      <header className="relative z-10 flex shrink-0 border-b border-hairline px-1.5 py-1 sm:px-2 [@media(max-height:40rem)]:py-0.5">
         <div
           role="group"
           aria-label={`State: ${word}`}
           className={cn('flex min-w-0 flex-1 items-center gap-1.5 pl-1.5 sm:pr-1', !leading && 'sm:pl-4')}
         >
           {leading}
-          {/* In a low pane, such as a phone held sideways, both lines are one: the title, then the project and the state. */}
-          <div className="group/title flex min-w-28 flex-1 flex-col [@container_(height<20rem)]:flex-row-reverse [@container_(height<20rem)]:items-center [@container_(height<20rem)]:justify-end [@container_(height<20rem)]:gap-3">
-            {/* Where it belongs and how it is, small; then its name. */}
-            <div className="flex h-5 min-w-0 items-center gap-1.5 text-meta text-muted">
-              {session.spawned_by && (
-                <ParentCrumb id={session.spawned_by} name={spawnerName} badge={spawnerBadge} phone={phone} />
-              )}
-              {project && (
-                <>
-                  <ProjectBadge badge={project.badge} size="s" />
-                  <span className="min-w-0 truncate">{project.name}</span>
-                </>
-              )}
-              {/* The state, in the Thread list's label (StateLabel); a finished thread's opens its settle check. A phone keeps the glyph alone, and a settled or archived one says so in its composer row. */}
-              <HeaderState session={session} state={state} shown={shown} phone={phone} />
-              {/* A Task action in flight is words: nothing in the header turns. */}
-              {(busy || refreshing) && (
-                <output className="shrink-0">{refreshing ? 'Refreshing thread…' : 'Updating…'}</output>
-              )}
-            </div>
-            <div className="flex min-w-0 items-center gap-1 sm:gap-1.5">
-              {renaming ? (
-                <InlineName
-                  initial={taskName(session)}
-                  label="Thread name"
-                  className="h-8 max-w-md text-title"
-                  onSave={(v) => void actions.rename(session.id, v)}
-                  onCancel={actions.cancelRename}
-                  onSuggest={actions.regenerateTitle && (() => actions.regenerateTitle!(session.id))}
-                  suggesting={!!session.title_pending || !!actions.titling?.[session.id]}
-                />
-              ) : (
-                <h1
-                  className={cn('min-w-0 truncate text-heading text-ink max-sm:text-title', PHONE_LINES)}
-                  title={name || undefined}
-                  onDoubleClick={() => renamable && actions.startRename(session.id, 'header')}
-                >
-                  <TaskTitle session={session} />
-                </h1>
-              )}
-              {/* The pencil keeps its slot after the title and only fades in when the title is hovered or it is focused: nothing beside it moves. */}
-              {renamable && !renaming && (
-                <Tip label="Rename">
-                  <Button
-                    size="icon"
-                    aria-label="Rename thread"
-                    className="shrink-0 opacity-0 group-hover/title:opacity-100 focus-visible:opacity-100 max-sm:hidden"
-                    tone="neutral"
-                    onClick={() => actions.startRename(session.id, 'header')}
-                  >
-                    <Pencil />
-                  </Button>
-                </Tip>
-              )}
-            </div>
-          </div>
+          <Trail
+            session={session}
+            project={project}
+            className="group/title min-w-28 flex-initial"
+            own={[{ id: session.id, label: title }]}
+          />
+          {/* A phone keeps the glyph alone, and a settled or archived one says so in its composer row. */}
+          <HeaderState session={session} state={state} shown={shown} phone={phone} />
+          {/* A Task action in flight is words: nothing in the header turns. */}
+          {(busy || refreshing) && (
+            <output className="shrink-0 text-meta text-muted">{refreshing ? 'Refreshing thread…' : 'Updating…'}</output>
+          )}
+          <span className="min-w-0 flex-1" />
           {noGit && <NoGitWarning session={session} noGit={noGit} onDone={onRefreshChanges} />}
           <Tip label={column.label}>
             <Button

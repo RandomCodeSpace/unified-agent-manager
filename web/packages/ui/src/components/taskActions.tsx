@@ -58,6 +58,8 @@ export interface TaskActions {
   checkSettle?: (id: string) => void;
   /** Turns the settle suggestion on or off for one Thread; absent where the instance cannot. */
   settleSuggestions?: (id: string, on: boolean) => void;
+  /** Opens Home with only the Threads of a Project. */
+  showProject?: (projectId: string) => void;
   /** Opens the settings of the Thread's Project (Edit project); absent where the instance cannot. */
   /** `opener` gets the focus back, when the pressed row of a menu is gone by then. */
   editProject?: (projectId: string, opener?: Element | null) => void;
@@ -204,14 +206,17 @@ export interface OpenThreadItems {
   web: ActionItem[];
   /** What has no button: the project settings, and more on a phone. */
   more: ActionItem[];
+  /** Whether it can settle, and whether UAM looks (task/settleItems.tsx). */
+  settle?: ActionItem[];
 }
+
 const NOTHING: OpenThreadItems = { work: [], web: [], more: [] };
 
 /**
  * The thread's menu, in the header and on its rows: Pin and Rename; its work, a second run, the web and the export; then
  * Settle and Archive, or what brings it back. The order is the same in every state, so a hand finds a row without
  * reading; what cannot be done now is dimmed or left out, never moved. What a thread is asked seldom has its place
- * elsewhere: a new title in the name's field (InlineName), the settle check on the header's state (task/SettleChip), MCP
+ * elsewhere: a new title in the name's field (InlineName), MCP
  * servers and Close conversation on the page Agent and MCP servers.
  */
 export function taskMenuItems(
@@ -289,6 +294,7 @@ export function taskMenuItems(
       hint: stageHint(s),
       onSelect: () => a.settle(s.id),
     });
+  end.push(...(open.settle ?? []));
   if (stage === 'settled')
     end.push({ key: 'reopen', label: 'Reopen', icon: <ArchiveRestore />, disabled, onSelect: () => a.reopen(s.id) });
   if (stage === 'archived' && unarchive)

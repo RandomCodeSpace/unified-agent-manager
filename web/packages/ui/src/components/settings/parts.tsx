@@ -98,12 +98,10 @@ export function Page({
             </Tip>
           )
         }
-        above={
-          <>
-            <Gear aria-hidden="true" className="size-4" />
-            {part ? `Settings, ${title}` : 'Settings'}
-          </>
-        }
+        crumbs={[
+          { id: 'settings', label: 'Settings', icon: <Gear aria-hidden="true" className="size-4" /> },
+          ...(part ? [{ id: 'page', label: title }] : []),
+        ]}
         title={part ?? title}
         info={info}
         close={close}

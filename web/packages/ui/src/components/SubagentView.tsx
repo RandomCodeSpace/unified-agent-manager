@@ -1,17 +1,17 @@
-import { Menu, Text } from '@nodaic/ui';
-import { ArrowLeft, ChevronRight, Ellipsis, Square, Workflow } from 'lucide-react';
+import { Text } from '@nodaic/ui';
+import { ArrowLeft, Square, Workflow } from 'lucide-react';
 import { useCallback, useRef, type ReactNode } from 'react';
-import { taskName, type Badge, type SessionDetail, type Subagent } from '../api';
+import { taskName, type Project, type SessionDetail, type Subagent } from '../api';
 import { PHONE_LINES, cn } from '../lib/cn';
 import { awaitsUser } from '../lib/transcript';
 import { subagentName as agentName } from '../lib/subagents';
-import { BAR_ROW, BAR_BOX, ProjectBadge, STATE_LABELS, useMedia } from './common';
+import { BAR_ROW, BAR_BOX, STATE_LABELS, useMedia } from './common';
 import { NOT_STOPPING, STATUS_LABEL, SubagentMark, Took, useActions, useScope } from './Subagents';
 import { AgentTranscriptView } from './subagents/transcript';
 import { StopSubagent } from './subagents/stop';
+import { Trail } from './task/trail';
 import { Button } from './ui/button';
 import { PHONE } from '../lib/phone';
-import { ActionItems, type ActionItem } from './ui/actions';
 import { Tip } from './ui/tooltip';
 
 /** A subagent's state as the bar's still fill (DESIGN.md subagent view): running blue, failed red, done green; the rest neutral. */
@@ -31,14 +31,6 @@ function spawners(s: Subagent, all: readonly Subagent[]): Subagent[] {
 const threadName = (session: SessionDetail) => taskName(session) || 'this thread';
 /** One glyph for every subagent level, in the trail's 16px identity box. */
 const AgentGlyph = () => <Workflow aria-hidden="true" className="size-4 shrink-0 text-muted" />;
-const SEP = <ChevronRight aria-hidden="true" className="size-3.5 shrink-0 text-faint" />;
-/**
- * A level above gives way first, down to its glyph: the name of the subagent on screen is the one to read. The factor is
- * this large because the name's own share must round to nothing: a fraction of a pixel less already cuts it with a "…".
- */
-const YIELD = 'shrink-99999';
-/** A crumb: a ghost `sm` Button, kept to its 6px inset and the `ui` regular weight. */
-const CRUMB = `flex min-w-7 justify-start overflow-hidden pointer-coarse:min-h-11 ${YIELD}`;
 
 /** Back to the Thread at the spawn point: the outermost spawner's call is in the Thread's conversation (Task `locate`). */
 function useBack(s: Subagent, onBack: () => void): () => void {
@@ -74,12 +66,12 @@ export function SubagentBar(props: Readonly<BarProps>) {
 interface BarProps {
   session: SessionDetail;
   subagent: Subagent;
-  badge?: Badge;
+  project?: Project;
   leading?: ReactNode;
   onBack: () => void;
 }
 
-function Bar({ session, subagent: s, badge, leading, onBack }: Readonly<BarProps>) {
+function Bar({ session, subagent: s, project, leading, onBack }: Readonly<BarProps>) {
   const actions = useActions();
   const subagents = useScope((d) => d.subagents) ?? [];
   const task = useScope((d) => d.task);
@@ -94,10 +86,6 @@ function Bar({ session, subagent: s, badge, leading, onBack }: Readonly<BarProps
   const word = ask
     ? STATE_LABELS[ask.kind === 'permission' ? 'awaiting_permission' : 'awaiting_answer']
     : STATUS_LABEL[s.status];
-  const levels: ActionItem[] = [
-    { key: 'thread', label: name, icon: badge ? <ProjectBadge badge={badge} /> : undefined, onSelect: back },
-    ...chain.map((a) => ({ key: a.id, label: agentName(a), icon: <Workflow />, onSelect: () => actions.show(a.id) })),
-  ];
   return (
     <header className={BAR_ROW}>
       <div role="group" aria-label={`State: ${word}`} className={cn(BAR_BOX, '@container/bar')}>
@@ -114,59 +102,44 @@ function Bar({ session, subagent: s, badge, leading, onBack }: Readonly<BarProps
             <ArrowLeft />
           </Button>
         </Tip>
-        <nav aria-label="Trail" className="flex min-w-0 flex-1 items-center gap-1">
-          {phone ? (
-            <Menu
-              trigger={
-                <Button size="icon" aria-label="Show the levels above" className="shrink-0" tone="neutral">
-                  <Ellipsis />
-                </Button>
-              }
-            >
-              <ActionItems items={levels} />
-            </Menu>
-          ) : (
-            <>
-              <Tip label={`Back to ${name}, where it was spawned`}>
-                <Button variant="ghost" size="sm" className={CRUMB} onClick={back}>
-                  {badge && <ProjectBadge badge={badge} />}
-                  <span className="min-w-0 max-w-64 truncate">{name}</span>
-                </Button>
-              </Tip>
-              {chain.map((a) => (
-                <span key={a.id} className={cn('flex items-center gap-1', YIELD, 'min-w-11')}>
-                  {SEP}
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className={CRUMB}
-                    title={`Open ${agentName(a)}`}
-                    onClick={() => actions.show(a.id)}
-                  >
-                    <AgentGlyph />
-                    <span className="min-w-0 max-w-48 truncate">{agentName(a)}</span>
-                  </Button>
-                </span>
-              ))}
-            </>
-          )}
-          {SEP}
-          <span
-            aria-current="page"
-            className="flex h-7 min-w-0 items-center gap-1.5 px-1.5 text-ui font-medium text-ink max-sm:h-auto max-sm:leading-[18px]"
-          >
-            {!phone && <AgentGlyph />}
-            <span className={cn('truncate', PHONE_LINES)} title={agentName(s)}>
-              {agentName(s)}
-            </span>
-            {phone && (
-              <span className="flex size-4 shrink-0 items-center justify-center">
-                <SubagentMark status={s.status} model={s.model} waits={!!ask} />
-                <span className="sr-only">{word}</span>
-              </span>
-            )}
-          </span>
-        </nav>
+        <Trail
+          session={session}
+          project={project}
+          label="Trail"
+          className="flex-1"
+          own={[
+            {
+              id: 'thread',
+              label: name,
+              tip: `Back to ${name}, where it was spawned`,
+              onPress: back,
+            },
+            ...chain.map((a) => ({
+              id: a.id,
+              label: agentName(a),
+              icon: <AgentGlyph />,
+              tip: `Open ${agentName(a)}`,
+              onPress: () => actions.show(a.id),
+            })),
+            {
+              id: s.id,
+              icon: phone ? undefined : <AgentGlyph />,
+              label: (
+                <>
+                  <span className={cn('min-w-0 truncate', PHONE_LINES)} title={agentName(s)}>
+                    {agentName(s)}
+                  </span>
+                  {phone && (
+                    <span className="flex size-4 shrink-0 items-center justify-center">
+                      <SubagentMark status={s.status} model={s.model} waits={!!ask} />
+                      <span className="sr-only">{word}</span>
+                    </span>
+                  )}
+                </>
+              ),
+            },
+          ]}
+        />
         {!phone && (
           <span className="flex shrink-0 items-center gap-2 pr-1 text-caption text-muted">
             {/* Its state in a word: the mark and the word the agents sheet uses. */}

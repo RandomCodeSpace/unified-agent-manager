@@ -181,6 +181,14 @@ Threads. A new report replaces the saved values.
 | A green point with the changed files or a short result | It finished, and you did not read it. |
 | The Project, also with a word such as **stopped**, **can settle** or **starts after** another Thread | It is at rest. See also [[#Threads that wait to start]]. |
 
+A Thread in a group has one short line. Its mark has the same colors, and a Thread that
+finished has a check in a circle. Two checks mean that it can settle.
+
+The line above an open Thread shows where it belongs: the Thread that started it, its
+Project and its name. Select a part to open it; the Project opens Home with only its
+Threads. The line of a subagent works in the same way. A long line has **…**, which opens
+a list of the parts between.
+
 A strong title needs you or is unread. Point at a Thread to see the full title, the
 Project, the branch and the changed files.
 
@@ -388,13 +396,12 @@ the suggestion.
 - Change the interval or turn this off with **Settings → Conversation → Suggest
   settling**. The automatic settlement above stays.
 - To check all finished Threads now, right-click or long-press the UAM logo and choose
-  **Suggest auto settle**. For one Thread, also one that was checked, select its state
-  above its name, such as **Finished**, **Can settle** or **Budget reached**, and
-  choose **Check now**. You see there what the last check said.
+  **Suggest auto settle**. For one Thread, also one that was checked, open its menu
+  **⋯** and choose **Check for settling → Check now**. You see there what the last
+  check said.
 - These calls count for the [[guide/usage-and-budgets#Background AI|daily limit]].
 
-Turn off **Suggest settling** in the same place to keep a Thread out of the settle
-check.
+Choose **Stop suggesting** in the same place to keep a Thread out of the settle check.
 
 ## Archived
 

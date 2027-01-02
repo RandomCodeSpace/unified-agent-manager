@@ -1,4 +1,4 @@
-import { Card, ChevronLeftIcon, Code, Heading as NdHeading, Question, Separator, Stat } from '@nodaic/ui';
+import { Breadcrumbs, Card, Code, Heading as NdHeading, Question, Separator, Stat } from '@nodaic/ui';
 import { backupWhen, countsText, unmapped } from '../../../lib/backups';
 import { Note, Skeleton } from '../../common';
 import { Button } from '../../ui/button';
@@ -42,18 +42,13 @@ export function ImportPreview({
   } = useImportPreview(id, onRestore);
 
   const crumbs = (
-    <nav aria-label="Breadcrumb" className="flex items-center gap-1 text-ui">
-      <Button size="sm" tone="neutral" disabled={busy} onClick={onBack}>
-        <ChevronLeftIcon />
-        Backups
-      </Button>
-      <span aria-hidden="true" className="text-faint">
-        /
-      </span>
-      <span aria-current="page" className="font-medium text-ink">
-        Import preview
-      </span>
-    </nav>
+    <Breadcrumbs
+      oneLine
+      items={[
+        { id: 'backups', label: 'Backups', onPress: onBack, disabled: busy },
+        { id: 'preview', label: 'Import preview' },
+      ]}
+    />
   );
   const heading = (
     <NdHeading level={2} size="m" ref={title} tabIndex={-1} id="import-preview-title" className="break-all">

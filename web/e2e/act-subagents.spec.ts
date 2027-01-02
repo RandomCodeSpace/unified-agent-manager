@@ -160,7 +160,7 @@ test('the page Agents groups by message, its counts filter, and a press opens an
   await group.getByRole('button', { name: 'Open the conversation' }).click();
   await expect(page.getByRole('region', { name: 'Transcript of Run quick' })).toBeVisible();
   await expect(quick).toBeVisible();
-  await page.getByRole('navigation', { name: 'Trail' }).getByRole('button').first().click();
+  await page.getByRole('navigation', { name: 'Trail' }).getByRole('button').nth(1).click();
 
   // Escape closes the row, then the page; the focus goes to the head.
   await quick.focus();

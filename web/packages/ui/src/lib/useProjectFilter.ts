@@ -13,3 +13,19 @@ export function useProjectFilter() {
   const filterActions = useMemo(() => ({ filter, onFilter: applyFilter }), [filter, applyFilter]);
   return { filter, setFilter, filterActions };
 }
+
+/** Where a thread leads to of its project: its settings, and Home with only its threads. */
+export function useProjectPlaces(
+  editProject: (id: string, opener?: Element | null) => void,
+  onFilter: (id: string) => void,
+  goHome: () => void,
+) {
+  const showProject = useCallback(
+    (id: string) => {
+      onFilter(id);
+      goHome();
+    },
+    [onFilter, goHome],
+  );
+  return useMemo(() => ({ editProject, showProject }), [editProject, showProject]);
+}
