@@ -29,8 +29,15 @@ func (s Settings) gitRules() (string, bool) {
 
 // defaultMRPrompt is the pull and merge request instructions when Settings
 // leaves them empty. Agents get them.
-const defaultMRPrompt = `- Title: one short line in plain, professional words that names the outcome, in the style of the repository's commits (Conventional Commits when it uses them).
-- Description: explain the change to a reader who has not seen the work: the problem or need, what is different now, why it is solved this way, and how it was checked. Use short paragraphs or bullets in plain words, as long as the change needs. Do not go through the files and what changed in each: the diff shows that.`
+const defaultMRPrompt = `- Write for a colleague who uses the product but does not read code, such as a product owner, a tester or a manager.
+- Title: one short line that says what is better for the people who use it. Keep the style of the repository's commits (Conventional Commits when it uses them).
+- Description, at most 120 words, in three short parts:
+  **What was wrong** (or **What was missing**): what a person saw or could not do, with one real example.
+  **What is different now**: what the person sees or can do now.
+  **How to check it**: the steps to see it in the product, then one sentence about the automatic tests.
+- Name things as the product shows them. Use no names of files, functions, components, libraries or tests, and no internal words.
+- When people see no difference, say that first, then what the change is good for. Here the name of a library or a tool is fine.
+- Add **Good to know** only for a risk, a limit, or something that people must do after the update.`
 
 // mrPrompt is the prompt in force.
 func (s Settings) mrPrompt() string {

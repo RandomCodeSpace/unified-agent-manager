@@ -1144,8 +1144,15 @@ export const DEFAULT_COMPACT_THRESHOLD = 80;
 export const DEFAULT_COMMIT_PROMPT = `Write one line only: "type(scope): summary" (Conventional Commits). Type is feat, fix, docs, style, refactor, perf, test, build, ci, chore or revert. The scope is optional, and "!" after it marks a breaking change. Write the summary in the imperative, in plain words, at most 72 characters, with no period at the end. Add no body.`;
 
 /** The service's built-in pull and merge request instructions: what an empty `Settings.gitlab_mr_prompt` uses. */
-export const DEFAULT_MR_PROMPT = `- Title: one short line in plain, professional words that names the outcome, in the style of the repository's commits (Conventional Commits when it uses them).
-- Description: explain the change to a reader who has not seen the work: the problem or need, what is different now, why it is solved this way, and how it was checked. Use short paragraphs or bullets in plain words, as long as the change needs. Do not go through the files and what changed in each: the diff shows that.`;
+export const DEFAULT_MR_PROMPT = `- Write for a colleague who uses the product but does not read code, such as a product owner, a tester or a manager.
+- Title: one short line that says what is better for the people who use it. Keep the style of the repository's commits (Conventional Commits when it uses them).
+- Description, at most 120 words, in three short parts:
+  **What was wrong** (or **What was missing**): what a person saw or could not do, with one real example.
+  **What is different now**: what the person sees or can do now.
+  **How to check it**: the steps to see it in the product, then one sentence about the automatic tests.
+- Name things as the product shows them. Use no names of files, functions, components, libraries or tests, and no internal words.
+- When people see no difference, say that first, then what the change is good for. Here the name of a library or a tool is fine.
+- Add **Good to know** only for a risk, a limit, or something that people must do after the update.`;
 
 /** Replies suggested for the transcript ending with item `item_id`; both empty when none are offered. */
 export interface Suggestions {
