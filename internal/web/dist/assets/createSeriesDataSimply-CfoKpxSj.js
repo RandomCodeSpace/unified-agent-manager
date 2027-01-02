@@ -1,0 +1,1 @@
+import{Ia as e,ja as t,nn as n,tn as r}from"./echarts-DjJnnZ0z.js";function i(i,a,o){a=e(a)&&{coordDimensions:a}||t({encodeDefine:i.getEncode()},a);var s=i.getSource(),c=r(s,a).dimensions,l=new n(c,i);return l.initData(s,o),l}export{i as t};
