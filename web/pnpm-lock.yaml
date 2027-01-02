@@ -12,7 +12,7 @@ patchedDependencies:
     hash: 6beeec44b768deac4e8ff12ed9c22516c915d3ff8e25b9748a30812c8cc9c128
     path: patches/@nodaic__chat@0.2.0-nightly.25.patch
   '@nodaic/ui@0.2.0-nightly.25':
-    hash: 75e42abf8fb68e0186d2ddb753397eb6a32ef9d1803e14486e58afc77ebce838
+    hash: a15037ae6fb623711dda280e2149ba5ad322af8edc886b0fe66f721feb6a7a33
     path: patches/@nodaic__ui@0.2.0-nightly.25.patch
 
 importers:
@@ -34,10 +34,10 @@ importers:
         version: 1.59.2(vitest@5.1.2)
       '@nodaic/chat':
         specifier: 0.2.0-nightly.25
-        version: 0.2.0-nightly.25(patch_hash=6beeec44b768deac4e8ff12ed9c22516c915d3ff8e25b9748a30812c8cc9c128)(@nodaic/ui@0.2.0-nightly.25(patch_hash=75e42abf8fb68e0186d2ddb753397eb6a32ef9d1803e14486e58afc77ebce838)(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        version: 0.2.0-nightly.25(patch_hash=6beeec44b768deac4e8ff12ed9c22516c915d3ff8e25b9748a30812c8cc9c128)(@nodaic/ui@0.2.0-nightly.25(patch_hash=a15037ae6fb623711dda280e2149ba5ad322af8edc886b0fe66f721feb6a7a33)(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@nodaic/ui':
         specifier: 0.2.0-nightly.25
-        version: 0.2.0-nightly.25(patch_hash=75e42abf8fb68e0186d2ddb753397eb6a32ef9d1803e14486e58afc77ebce838)(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        version: 0.2.0-nightly.25(patch_hash=a15037ae6fb623711dda280e2149ba5ad322af8edc886b0fe66f721feb6a7a33)(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@playwright/test':
         specifier: 1.66.0
         version: 1.66.0
@@ -106,16 +106,16 @@ importers:
     dependencies:
       '@nodaic/chat':
         specifier: 0.2.0-nightly.25
-        version: 0.2.0-nightly.25(patch_hash=6beeec44b768deac4e8ff12ed9c22516c915d3ff8e25b9748a30812c8cc9c128)(@nodaic/ui@0.2.0-nightly.25(patch_hash=75e42abf8fb68e0186d2ddb753397eb6a32ef9d1803e14486e58afc77ebce838)(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        version: 0.2.0-nightly.25(patch_hash=6beeec44b768deac4e8ff12ed9c22516c915d3ff8e25b9748a30812c8cc9c128)(@nodaic/ui@0.2.0-nightly.25(patch_hash=a15037ae6fb623711dda280e2149ba5ad322af8edc886b0fe66f721feb6a7a33)(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@nodaic/graph':
         specifier: 0.2.0-nightly.25
-        version: 0.2.0-nightly.25(@nodaic/ui@0.2.0-nightly.25(patch_hash=75e42abf8fb68e0186d2ddb753397eb6a32ef9d1803e14486e58afc77ebce838)(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(echarts@6.1.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(use-sync-external-store@1.7.0(react@19.3.1))
+        version: 0.2.0-nightly.25(@nodaic/ui@0.2.0-nightly.25(patch_hash=a15037ae6fb623711dda280e2149ba5ad322af8edc886b0fe66f721feb6a7a33)(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(echarts@6.1.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(use-sync-external-store@1.7.0(react@19.3.1))
       '@nodaic/table':
         specifier: 0.2.0-nightly.25
-        version: 0.2.0-nightly.25(@nodaic/ui@0.2.0-nightly.25(patch_hash=75e42abf8fb68e0186d2ddb753397eb6a32ef9d1803e14486e58afc77ebce838)(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        version: 0.2.0-nightly.25(@nodaic/ui@0.2.0-nightly.25(patch_hash=a15037ae6fb623711dda280e2149ba5ad322af8edc886b0fe66f721feb6a7a33)(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@nodaic/ui':
         specifier: 0.2.0-nightly.25
-        version: 0.2.0-nightly.25(patch_hash=75e42abf8fb68e0186d2ddb753397eb6a32ef9d1803e14486e58afc77ebce838)(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        version: 0.2.0-nightly.25(patch_hash=a15037ae6fb623711dda280e2149ba5ad322af8edc886b0fe66f721feb6a7a33)(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       clsx:
         specifier: 2.1.1
         version: 2.1.1
@@ -1931,10 +1931,10 @@ snapshots:
       '@jridgewell/resolve-uri': 3.1.2
       '@jridgewell/sourcemap-codec': 1.6.0
 
-  '@nodaic/chat@0.2.0-nightly.25(patch_hash=6beeec44b768deac4e8ff12ed9c22516c915d3ff8e25b9748a30812c8cc9c128)(@nodaic/ui@0.2.0-nightly.25(patch_hash=75e42abf8fb68e0186d2ddb753397eb6a32ef9d1803e14486e58afc77ebce838)(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+  '@nodaic/chat@0.2.0-nightly.25(patch_hash=6beeec44b768deac4e8ff12ed9c22516c915d3ff8e25b9748a30812c8cc9c128)(@nodaic/ui@0.2.0-nightly.25(patch_hash=a15037ae6fb623711dda280e2149ba5ad322af8edc886b0fe66f721feb6a7a33)(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
-      '@nodaic/table': 0.2.0-nightly.25(@nodaic/ui@0.2.0-nightly.25(patch_hash=75e42abf8fb68e0186d2ddb753397eb6a32ef9d1803e14486e58afc77ebce838)(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-      '@nodaic/ui': 0.2.0-nightly.25(patch_hash=75e42abf8fb68e0186d2ddb753397eb6a32ef9d1803e14486e58afc77ebce838)(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@nodaic/table': 0.2.0-nightly.25(@nodaic/ui@0.2.0-nightly.25(patch_hash=a15037ae6fb623711dda280e2149ba5ad322af8edc886b0fe66f721feb6a7a33)(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@nodaic/ui': 0.2.0-nightly.25(patch_hash=a15037ae6fb623711dda280e2149ba5ad322af8edc886b0fe66f721feb6a7a33)(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       highlight.js: 11.13.0
       katex: 0.19.7
       mdast-util-from-markdown: 2.1.0
@@ -1946,10 +1946,10 @@ snapshots:
       - '@types/react'
       - supports-color
 
-  '@nodaic/graph@0.2.0-nightly.25(@nodaic/ui@0.2.0-nightly.25(patch_hash=75e42abf8fb68e0186d2ddb753397eb6a32ef9d1803e14486e58afc77ebce838)(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(echarts@6.1.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(use-sync-external-store@1.7.0(react@19.3.1))':
+  '@nodaic/graph@0.2.0-nightly.25(@nodaic/ui@0.2.0-nightly.25(patch_hash=a15037ae6fb623711dda280e2149ba5ad322af8edc886b0fe66f721feb6a7a33)(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(echarts@6.1.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(use-sync-external-store@1.7.0(react@19.3.1))':
     dependencies:
       '@dagrejs/dagre': 3.1.5
-      '@nodaic/ui': 0.2.0-nightly.25(patch_hash=75e42abf8fb68e0186d2ddb753397eb6a32ef9d1803e14486e58afc77ebce838)(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@nodaic/ui': 0.2.0-nightly.25(patch_hash=a15037ae6fb623711dda280e2149ba5ad322af8edc886b0fe66f721feb6a7a33)(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@xyflow/react': 13.1.0(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(use-sync-external-store@1.7.0(react@19.3.1))
       pele: 1.13.0
       react: 19.3.1
@@ -1962,9 +1962,9 @@ snapshots:
       - immer
       - use-sync-external-store
 
-  '@nodaic/table@0.2.0-nightly.25(@nodaic/ui@0.2.0-nightly.25(patch_hash=75e42abf8fb68e0186d2ddb753397eb6a32ef9d1803e14486e58afc77ebce838)(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+  '@nodaic/table@0.2.0-nightly.25(@nodaic/ui@0.2.0-nightly.25(patch_hash=a15037ae6fb623711dda280e2149ba5ad322af8edc886b0fe66f721feb6a7a33)(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
-      '@nodaic/ui': 0.2.0-nightly.25(patch_hash=75e42abf8fb68e0186d2ddb753397eb6a32ef9d1803e14486e58afc77ebce838)(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@nodaic/ui': 0.2.0-nightly.25(patch_hash=a15037ae6fb623711dda280e2149ba5ad322af8edc886b0fe66f721feb6a7a33)(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@tanstack/react-table': 9.3.8(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@tanstack/react-virtual': 3.15.6(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       react: 19.3.1
@@ -1972,7 +1972,7 @@ snapshots:
     transitivePeerDependencies:
       - '@types/react'
 
-  '@nodaic/ui@0.2.0-nightly.25(patch_hash=75e42abf8fb68e0186d2ddb753397eb6a32ef9d1803e14486e58afc77ebce838)(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+  '@nodaic/ui@0.2.0-nightly.25(patch_hash=a15037ae6fb623711dda280e2149ba5ad322af8edc886b0fe66f721feb6a7a33)(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
       '@base-ui/react': 1.10.0(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       react: 19.3.1

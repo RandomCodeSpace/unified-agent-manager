@@ -6,7 +6,7 @@ import { expect, onTestFinished, test, vi } from 'vitest';
 import { api } from '../../src/api';
 import { isBehind, isRed, weightOf } from './look';
 import { openMenu, openTask } from './render';
-import { openSettings, toPage } from './settings-page';
+import { openSettings, toPage, toList } from './settings-page';
 
 /** What the red buttons on screen say. */
 const redButtons = () =>
@@ -31,6 +31,7 @@ test('Permissions: a button that removes, unlinks or signs out is not red until 
     ['Access', 'Remove cdn.example.com'],
   ] as const) {
     await toPage(user, page);
+    if (page === 'Access') await toList(user, 'Trusted domains');
     await waitFor(() => expect(screen.getAllByRole('button', { name }).length).toBeGreaterThan(0));
     expect(redButtons(), page).toEqual([]);
     expect(new Set(screen.getAllByRole('button', { name }).map(weightOf)), `${name}`).toEqual(new Set(['neutral']));

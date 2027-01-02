@@ -1,4 +1,5 @@
-// The pages of the work column: one long list, or the settings of the conversation, in the place of its sections.
+// The pages of the work column: one long list in the place of its sections. And the popup of the conversation, which
+// opens beside what was pressed.
 import { useSyncExternalStore } from 'react';
 
 /** A page, and what of it a press asked for. */
@@ -9,28 +10,39 @@ export type WorkPage =
   /** `turn`: what that turn did to the list, by its timing. */
   | { kind: 'todos'; turn?: string }
   /** `turn`: the asides of that message. */
-  | { kind: 'asides'; turn?: string }
-  | { kind: 'usage' }
-  | { kind: 'setup' };
+  | { kind: 'asides'; turn?: string };
+
+/** The tabs of the popup "Thread details". */
+export type PopupTab = 'context' | 'usage' | 'agent' | 'servers';
+
+/** The popup, at one of its tabs. */
+export interface ThreadPopup {
+  kind: 'details';
+  /** Its first one, if the thread does not have this. */
+  tab?: PopupTab;
+}
+
+/** The popup while it is open: what it stands beside, and what gets the focus back. */
+export type OpenPopup = ThreadPopup & Readonly<{ anchor: HTMLElement | null; opener: HTMLElement | null }>;
+
+export const POPUP_TITLE = 'Thread details';
 
 export const PAGE_TITLE: Record<WorkPage['kind'], string> = {
   agents: 'Agents',
   commands: 'Commands',
   todos: 'Todos',
   asides: 'Asides',
-  usage: 'Context and usage',
-  setup: 'Agent and MCP servers',
 };
 
 /** `n` counts the asks: a page that is asked for again starts anew at what was asked for. */
-export interface OpenPage {
-  to: WorkPage;
+export interface OpenPage<To = WorkPage> {
+  to: To;
   n: number;
 }
 
-/** The page of one thread. It is no state of the thread, so a page that opens in an open column draws nothing else. */
-export class WorkPages {
-  private page: OpenPage | null = null;
+/** The page, or the popup, of one thread. It is no state of the thread, so one that opens draws nothing else. */
+export class WorkPages<To = WorkPage> {
+  private page: OpenPage<To> | null = null;
   private asked = 0;
   private listeners = new Set<() => void>();
   readonly now = () => this.page;
@@ -40,11 +52,11 @@ export class WorkPages {
       this.listeners.delete(listener);
     };
   };
-  set(to: WorkPage | null) {
+  set(to: To | null) {
     if (!to && !this.page) return;
     this.page = to && { to, n: ++this.asked };
     this.listeners.forEach((listener) => listener());
   }
 }
 
-export const useWorkPage = (pages: WorkPages) => useSyncExternalStore(pages.subscribe, pages.now);
+export const useWorkPage = <To>(pages: WorkPages<To>) => useSyncExternalStore(pages.subscribe, pages.now);

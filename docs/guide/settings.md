@@ -96,14 +96,14 @@ default. A started Thread keeps its style.
 
 ## Projects and Git
 
-- **Projects and worktrees** has the disk space, and all worktrees and branches that UAM
-  made, the largest first. **Clean up merged…** removes the ones that are
-  [[guide/git-and-gitlab#Cleanup and recovery|merged]]. Below them are the choices for new
-  Threads: a [[guide/git-and-gitlab#Branches and worktrees|new worktree]] or the Project
+- **Projects and worktrees** has the disk space and the choices for new Threads: a [[guide/git-and-gitlab#Branches and worktrees|new worktree]] or the Project
   folder, the branch prefix, the first folder for **Add project**, the
   [[guide/git-and-gitlab#Worktree setup|setup command]] of each Project, and (while
   **Check gate** is on) the [[guide/conversation#Check gate|check command]] of each Project.
-  **Delete merged branches on the remote too** is on by default.
+  **Delete merged branches on the remote too** is on by default. Below them, tabs have all
+  worktrees that UAM made, the largest first, the branches without a worktree, and what was
+  removed. **Clean up merged…** removes the ones that are
+  [[guide/git-and-gitlab#Cleanup and recovery|merged]].
 - **Archived threads** lists the [[guide/threads#Archived|archived Threads]].
 - **Git and pipelines** has what UAM does by itself with a Thread's branch: send
   failed pipelines or review comments back, and investigate failed GitLab pipelines.
@@ -116,17 +116,18 @@ default. A started Thread keeps its style.
 
 ## Models and accounts
 
-- **Models** hides models from the menus, has the token price of each model, and
-  adds providers with [[guide/copilot#Custom models (bring your own model)|your own
-  models]].
+- **Models** hides models from the menus and has the token price of each model. The models
+  of the menus are in view. **Not in the menus** opens the others. It also adds providers with
+  [[guide/copilot#Custom models (bring your own model)|your own models]].
 - **Background AI** has the two models that UAM uses itself, their daily limit and
   their log. See [[guide/usage-and-budgets#Background AI]].
 - **Accounts** has the [[guide/copilot#GitHub Copilot sign-in|sign-in to GitHub Copilot]],
   the update of the Copilot CLI, the restart of Copilot, and the
   [[guide/git-and-gitlab#GitLab authentication and settings|sign-in for each GitLab
   host]].
-- **Browser and computer** checks what the [[guide/my-browser|browsers for agents]] need
-  and shows how many threads use them. It has the
+- **Browser and computer** is there while **My browser** or **My computer** is on. It
+  checks what the [[guide/my-browser|browsers for agents]] need and shows how many threads
+  use them. It has the
   [[guide/my-computer|script and the key of your Windows computer]], the list of allowed
   commands and what ran.
 
@@ -139,7 +140,8 @@ default. A started Thread keeps its style.
 - **Alerts** has the [[guide/running-the-service#Notifications|notifications]] of this
   browser and the [[guide/running-the-service#Alerts to a web address|web address]] that
   gets the same notices, for example ntfy, Slack, Teams or a script.
-- **Backups** makes and restores [[guide/backups|backups]].
+- **Backups** makes and restores [[guide/backups|backups]]. It is there while the feature
+  is on.
 - **Session stats** shows [[guide/usage-and-budgets#Session stats|counts over all
   sessions]].
 

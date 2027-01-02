@@ -17,7 +17,7 @@ export function tokenUsageFixture(settings: Partial<Settings> = {}): TokenUsageR
         cost_usd: null as number | null,
       },
       {
-        provider: 'copilot',
+        provider: 'codex',
         model: 'gpt-6-luna',
         input: 24500 * scale,
         output: 3200 * scale,
@@ -58,19 +58,33 @@ export function tokenUsageFixture(settings: Partial<Settings> = {}): TokenUsageR
   return { since: '2026-01-01T00:00:00Z', today: '2026-10-03', periods };
 }
 
+const COPILOT_PRICES = {
+  'claude-haiku-4.5': { input: 1, output: 5, cache_read: 0.1, cache_write: 1.25 },
+  'claude-sonnet-5': { input: 3, output: 15, cache_read: 0.3, cache_write: 3.75 },
+  'gpt-5-mini': { input: 0.25, output: 2, cache_read: 0.025 },
+  'gpt-5.6-luna': { input: 0.2, output: 1.2, cache_read: 0.02, cache_write: 0.25 },
+  'kimi-k3': { input: 2, output: 10, cache_read: 0.2, cache_write: 2 },
+  'mai-code-1.1-flash': { input: 0.1, output: 0.5, cache_read: 0.01 },
+};
+
 export function tokenPriceFixture(settings: Partial<Settings> = {}): TokenPriceCatalog {
   return {
     commit: 'e768ad55cef70b13385807474724f832b20a6903',
-    models: ['claude-sonnet-5', 'gpt-6-luna'].map((model) => {
-      const manual = settings.token_prices?.copilot?.[model];
-      // Illustrative preview prices, not the bundled catalog.
-      const bundled = model === 'claude-sonnet-5' ? { input: 3, output: 15, cache_read: 0.3, cache_write: 3.75 } : null;
-      return {
+    // Illustrative preview prices. Copilot says what its own models cost; the others have the price that the owner saved.
+    models: [
+      ...Object.entries(COPILOT_PRICES).map(([model, rates]) => ({
         provider: 'copilot',
         model,
-        rates: manual ?? bundled,
-        source: manual ? 'manual' : bundled ? 'bundled' : 'unpriced',
-      };
-    }),
+        rates,
+        source: 'provider' as const,
+      })),
+      ...[
+        { provider: 'copilot', model: 'openrouter/qwen/qwen3-coder' },
+        { provider: 'codex', model: 'gpt-6-luna' },
+      ].map((of) => {
+        const rates = settings.token_prices?.[of.provider]?.[of.model] ?? null;
+        return { ...of, rates, source: rates ? ('manual' as const) : ('unpriced' as const) };
+      }),
+    ],
   };
 }

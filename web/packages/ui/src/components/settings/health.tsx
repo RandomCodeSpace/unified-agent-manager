@@ -6,7 +6,7 @@ import { saveBlob } from '../../lib/assist';
 import { Skeleton, dateTime, timeAgo, useApp } from '../common';
 import { SETTINGS_PAGES, settingsPage } from '../SettingsNav';
 import { Button } from '../ui/button';
-import { Fault, Page } from './parts';
+import { Fault, ListGroup, Page, PageLists } from './parts';
 import { UamService } from './uam-service';
 
 type Open = (page: string, setting?: string) => void;
@@ -162,28 +162,39 @@ export function HealthPage({
       {meta?.service && <UamService />}
       {!health && running && <Skeleton label="Running the checks…" rows={6} />}
       {passed.length > 0 && (
-        <SettingGroup title={`${passed.length} ${meta?.service ? 'more ' : ''}checks passed`}>
-          <List compact="tight" lines aria-label="Checks that passed">
-            {passed.map((check) => (
-              <ListItem
-                key={check.name + check.text}
-                mark={
-                  <Text as="span" tone="success">
-                    <CheckIcon />
-                  </Text>
-                }
-                title={
-                  <span className="grid gap-x-3 @min-[40rem]/nd-settings:grid-cols-[13.5rem_minmax(0,1fr)]">
-                    <span className="font-medium">{check.name}</span>
-                    <Text as="span" size="s" tone="neutral">
-                      {check.text} {check.detail && <Code plain>{check.detail}</Code>}
-                    </Text>
-                  </span>
-                }
-              />
-            ))}
-          </List>
-        </SettingGroup>
+        <PageLists
+          label="Checks"
+          lists={[
+            {
+              id: 'passed',
+              title: 'Checks that passed',
+              content: (
+                <ListGroup title={`${passed.length} ${meta?.service ? 'more ' : ''}checks passed`}>
+                  <List compact="tight" lines aria-label="Checks that passed">
+                    {passed.map((check) => (
+                      <ListItem
+                        key={check.name + check.text}
+                        mark={
+                          <Text as="span" tone="success">
+                            <CheckIcon />
+                          </Text>
+                        }
+                        title={
+                          <span className="grid gap-x-3 @min-[40rem]/nd-settings:grid-cols-[13.5rem_minmax(0,1fr)]">
+                            <span className="font-medium">{check.name}</span>
+                            <Text as="span" size="s" tone="neutral">
+                              {check.text} {check.detail && <Code plain>{check.detail}</Code>}
+                            </Text>
+                          </span>
+                        }
+                      />
+                    ))}
+                  </List>
+                </ListGroup>
+              ),
+            },
+          ]}
+        />
       )}
     </Page>
   );

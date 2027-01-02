@@ -1,10 +1,10 @@
-import { List, SettingGroup, UploadIcon } from '@nodaic/ui';
+import { List, UploadIcon } from '@nodaic/ui';
 import { useEffect, useRef, useState } from 'react';
 import { useApi } from '../../../ApiContext';
 import { describeError, type BackupItem, type Backups } from '../../../api';
 import { backupWhen, jobActive } from '../../../lib/backups';
 import { Button } from '../../ui/button';
-import { Refusal, Said } from '../parts';
+import { ListGroup, Refusal, Said } from '../parts';
 import { focusRow } from './parts';
 import { ProgressRow, RunRow, ItemRow } from './rows';
 
@@ -105,7 +105,7 @@ export function BackupList({
   }
 
   return (
-    <SettingGroup
+    <ListGroup
       title="On this server"
       info="UAM keeps the 5 newest, and the daily copies of 7 days. A daily copy has the projects, the threads and the settings, and not the conversations of Copilot. An import replaces the data of this machine and keeps a backup first."
       detail={`Last daily copy: ${data.daily_copy ? backupWhen(data.daily_copy) : 'none yet'}`}
@@ -174,6 +174,6 @@ export function BackupList({
         </List>
       )}
       {!upload && !data.running && data.items.length === 0 && <Said>No backups yet.</Said>}
-    </SettingGroup>
+    </ListGroup>
   );
 }

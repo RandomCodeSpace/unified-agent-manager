@@ -1,5 +1,5 @@
 // Backups: make one, keep the newest on the server, and bring one in from another machine.
-import { Note as NdNote, SettingGroup } from '@nodaic/ui';
+import { Note as NdNote } from '@nodaic/ui';
 import { useState } from 'react';
 import { countsText, markImportSeen, seenImport } from '../../lib/backups';
 import { Skeleton, useApp } from '../common';
@@ -8,27 +8,14 @@ import { ImportPreview } from './backups/importPreview';
 import { BackupList } from './backups/list';
 import { MakeBackup } from './backups/makeBackup';
 import { useBackups } from './backups/useBackups';
-import { Page, Refusal } from './parts';
+import { Page, PageLists, Refusal } from './parts';
 
 type Open = (page: string, setting?: string) => void;
 
 export function BackupsPage({ open }: Readonly<{ open: Open }>) {
-  const { settings } = useApp();
   return (
     <Page>
-      {settings.backups ? (
-        <Backups open={open} />
-      ) : (
-        <SettingGroup
-          title="This feature is off"
-          info="UAM makes no copy of its projects, threads and settings."
-          aside={
-            <Button size="sm" variant="secondary" onClick={() => open('features', 'backups')}>
-              Turn on in Features
-            </Button>
-          }
-        />
-      )}
+      <Backups open={open} />
     </Page>
   );
 }
@@ -94,15 +81,26 @@ function Backups({ open }: Readonly<{ open: Open }>) {
       {data && (
         <>
           <MakeBackup data={data} refresh={refresh} />
-          <BackupList
-            data={data}
-            locked={restoring}
-            stalled={stalled}
-            refresh={refresh}
-            apply={apply}
-            onStopWaiting={stopWaiting}
-            onPreview={openPreview}
-            onRestore={startRestore}
+          <PageLists
+            label="Backups on this server"
+            lists={[
+              {
+                id: 'server',
+                title: 'On this server',
+                content: (
+                  <BackupList
+                    data={data}
+                    locked={restoring}
+                    stalled={stalled}
+                    refresh={refresh}
+                    apply={apply}
+                    onStopWaiting={stopWaiting}
+                    onPreview={openPreview}
+                    onRestore={startRestore}
+                  />
+                ),
+              },
+            ]}
           />
         </>
       )}

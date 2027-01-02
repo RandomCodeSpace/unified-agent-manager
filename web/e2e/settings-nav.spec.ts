@@ -22,11 +22,9 @@ const PAGES = [
   'Models',
   'Background AI',
   'Accounts',
-  'Browser and computer',
   'Health',
   'Access',
   'Alerts',
-  'Backups',
   'Session stats',
   'Appearance',
 ];
@@ -38,8 +36,8 @@ test('the list has all pages in one order, the address names the open one; Find 
   const links = settingsPages(page).getByRole('list', { name: 'All pages' }).getByRole('link');
   await expect(links).toHaveCount(PAGES.length);
   for (const [at, name] of PAGES.entries()) await expect(links.nth(at)).toHaveAccessibleName(new RegExp(`^${name}`));
-  // A page that is off stays in the list and says so.
-  await expect(settingsPage(page, 'Backups')).toHaveAccessibleName('Backups Off');
+  // The page of a feature that is off is not there.
+  for (const name of ['Browser and computer', 'Backups']) await expect(links.filter({ hasText: name })).toHaveCount(0);
   await expect(settingsPage(page, 'Accounts')).toHaveAccessibleName('Accounts Signed out');
   // A wide screen opens on a page: Features, before another one was open.
   await expect(page).toHaveURL(/#settings\/features$/);

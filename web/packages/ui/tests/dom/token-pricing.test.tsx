@@ -1,29 +1,47 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, test } from 'vitest';
 import { sidebar } from './render';
-import { closeSettings, openSettings, toPage } from './settings-page';
+import { closeSettings, openSettings, savedSettings, toPage } from './settings-page';
 
 const field = (form: ReturnType<typeof within>, name: string) =>
   form.getByRole<HTMLInputElement>('spinbutton', { name, exact: true });
 
 describe('model token prices', () => {
-  test('each model has its price at its row; the models that only the usage names stand in one line', async () => {
+  test("Copilot's own models have the price that Copilot bills, which nobody edits; a model of another provider has a price of its own", async () => {
     const { user, page } = await openSettings('Models');
     const own = within(page.getByRole('group', { name: 'GitHub Copilot' }));
-    expect(await own.findByRole('button', { name: 'Price of GPT-5 mini: No price' })).toBeTruthy();
+    expect(await own.findByText('1.00 in, 5.00 out')).toBeTruthy();
+    expect(own.getByText('Varies by model')).toBeTruthy();
+    expect(own.queryByRole('button', { name: /^Price of / })).toBeNull();
+    // The name says which model it is: no ID beside it.
+    expect(own.queryByText('claude-haiku-4.5')).toBeNull();
+    await user.click(page.getByRole('button', { name: 'Price of Qwen3 Coder: No price' }));
+    const form = within(page.getByRole('form', { name: 'Prices of Qwen3 Coder' }));
+    await user.click(form.getByRole('button', { name: 'About these prices' }));
+    expect(screen.getByRole('tooltip').textContent).toBe(
+      'For the estimates in Usage only. Input and output are necessary for an estimate.',
+    );
+    // What only the usage names stands in one line.
     const others = within(await page.findByRole('list', { name: 'Prices of other models', hidden: true }));
     expect(others.getByRole('button', { name: 'Price of gpt-6-luna: No price', hidden: true })).toBeTruthy();
-    // A press opens the form below the row, with the prices that stand now and where they come from.
-    await user.click(
-      others.getByRole('button', { name: 'Price of claude-sonnet-5: 3.00 in, 15.00 out', hidden: true }),
-    );
-    const form = within(others.getByRole('form', { name: 'Prices of claude-sonnet-5', hidden: true }));
-    expect(form.getByText(/^From LiteLLM\./).textContent).not.toContain('take their place');
-    await user.click(form.getByRole('button', { name: 'About these prices', hidden: true }));
-    expect(screen.getByRole('tooltip').textContent).toBe(
-      'For the estimates in Usage only. Prices that you save take their place.',
-    );
-    expect(field(form, 'Input').value).toBe('3');
+    expect(others.getByText('3.00 in, 15.00 out')).toBeTruthy();
+  });
+
+  test('the models of the menus come first; one that a press hides stays at its place until the page opens again', async () => {
+    savedSettings({ hidden_models: { copilot: ['claude-haiku-4.5'] } });
+    const { user, page } = await openSettings('Models');
+    const names = (of: typeof page) =>
+      within(of.getByRole('group', { name: 'GitHub Copilot' }))
+        .getAllByRole('switch')
+        .map((s) => s.getAttribute('aria-label'));
+    expect(names(page).at(-1)).toBe('Show Claude Haiku 4.5');
+    const [first] = names(page);
+    await user.click(page.getByRole('switch', { name: first! }));
+    await waitFor(() => expect(page.getByRole<HTMLInputElement>('switch', { name: first! }).checked).toBe(false));
+    expect(names(page)[0]).toBe(first);
+    await toPage(user, 'Features');
+    const again = await toPage(user, 'Models');
+    expect(names(again).slice(-2)).toEqual(['Show Claude Haiku 4.5', first]);
   });
 
   test('saves input and output without cache, keeps them, and recalculates Usage; Remove my prices takes them back', async () => {

@@ -10,7 +10,7 @@ import { Transcript } from '../Transcript';
 import { SaysLive, agentNow } from '../transcript/liveLine';
 import { Button } from '../ui/button';
 import { PanelSection } from '../ui/panel';
-import { clock, rowSummary, useScope, type Seek } from '../Subagents';
+import { clock, rowSummary, useScope } from '../Subagents';
 import { useTranscript } from './useTranscript';
 import { useWaitingMessages } from './waiting';
 
@@ -33,7 +33,6 @@ export function AgentTranscriptView({
   parent,
   name,
   spawner,
-  seek,
 }: Readonly<{
   onShow?: (view: HTMLElement | null) => void;
   sessionId: string;
@@ -49,8 +48,6 @@ export function AgentTranscriptView({
   name: string;
   /** Who spawned it: the Thread's name or a subagent's, for "asked by" and "returned to". */
   spawner: string;
-  /** A run picked in its Tools: show the first item at or after its start, paging to it if need be. */
-  seek?: Seek | null;
 }>) {
   const {
     scroller,
@@ -64,7 +61,6 @@ export function AgentTranscriptView({
     prompt,
     result,
     live,
-    lost,
     visibleInteractions,
     readsParent,
     parentBody,
@@ -83,7 +79,6 @@ export function AgentTranscriptView({
     snapshotSeq,
     result: returned,
     parent,
-    seek,
   });
   // A compact transcript gets its words from the detail stream. Only the older stream fills the page's text sources.
   const texts = use(GrowingTexts);
@@ -118,10 +113,9 @@ export function AgentTranscriptView({
   const ended = clock(subagent.ended_at);
   const pageError = older?.state === 'failed' || newer?.state === 'failed' ? undefined : detail.agent?.pageError;
   const start =
-    pageError || lost || (prompt && !prompt.subagent_message) ? (
+    pageError || (prompt && !prompt.subagent_message) ? (
       <div className="-mb-3 flex flex-col gap-4">
         {pageError && <Note tone="error">{pageError}</Note>}
-        {lost && <Note role="status">That run is not in the retained transcript.</Note>}
         {prompt && !prompt.subagent_message && (
           <p className="self-end text-caption text-muted">
             Asked by {spawner}

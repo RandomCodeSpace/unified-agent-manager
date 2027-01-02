@@ -126,16 +126,17 @@ describe('edit and resend', () => {
     const { user, mock } = await startEdit();
     // The row of buttons is the form's: what else the owner can need is in one menu.
     await user.click(screen.getByRole('button', { name: 'More actions' }));
-    await user.click(await screen.findByRole('menuitem', { name: 'Context and usage' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Thread details' }));
+    await user.click(await screen.findByRole('tab', { name: 'Usage' }));
     await screen.findByRole('region', { name: 'Budget' });
-    await setBudget(user, '40', within(screen.getByRole('region', { name: 'Context and usage' })));
+    await setBudget(user, '40', within(screen.getByRole('dialog', { name: 'Thread details' })));
     await waitFor(() => expect(settings).toHaveBeenCalledWith('t3', { budget: { credits: 40, quota_percent: 0 } }));
     expect(resend).not.toHaveBeenCalled();
     expect(rewind).not.toHaveBeenCalled();
     expect(mock.received.filter((r) => r.route === 'prompt')).toHaveLength(0);
     // Escape closes the page only; the edit is still open.
     await user.keyboard('{Escape}');
-    await waitFor(() => expect(screen.queryByRole('region', { name: 'Context and usage' })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Thread details' })).toBeNull());
     expect(screen.getByRole('form', { name: /^Edit: / })).toBeTruthy();
     expect(composer().value).toContain('Does it handle `TERM=dumb`?');
   });

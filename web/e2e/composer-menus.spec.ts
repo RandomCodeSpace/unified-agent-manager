@@ -12,7 +12,7 @@ import {
   modelMenu,
   modelOption,
   openModels,
-  openUsage,
+  openDetails,
   permits,
   works,
 } from './composer-helpers';
@@ -139,7 +139,7 @@ test('the model menu sets the model and its effort in one visit, by press and by
   }
 });
 
-test('the foot of the model menu says what each permission lets through, with Autopilot as a switch; the ring opens Context and usage', async ({
+test('the foot of the model menu says what each permission lets through, with Autopilot as a switch; the ring opens Thread details', async ({
   page,
   uam,
   project,
@@ -157,9 +157,9 @@ test('the foot of the model menu says what each permission lets through, with Au
     await send(page, 'warm the ring');
     await expect(conversation(page).getByText('Ready.')).toBeVisible();
     await expect(threadState(page, 'Finished')).toBeVisible();
-    await expect(contextRing(page)).toHaveAccessibleName(/^Context \d+% used\. Context and usage$/);
+    await expect(contextRing(page)).toHaveAccessibleName(/^Context \d+% used\. Thread details$/);
     await expect(contextRing(page)).toHaveText(/^\d+%$/);
-    await openUsage(page);
+    await openDetails(page, 'Context');
     await closePage(page);
     await expect(contextRing(page)).toBeFocused();
 

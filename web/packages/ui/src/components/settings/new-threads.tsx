@@ -21,7 +21,17 @@ import { Input } from '../ui/input';
 import { Segmented } from '../ui/segmented';
 import { Select } from '../ui/select';
 import { Textarea } from '../ui/textarea';
-import { CatalogError, Fault, Page, RowAnswer, SettingRow, SwitchRow, type Catalog } from './parts';
+import {
+  CatalogError,
+  Fault,
+  ListGroup,
+  Page,
+  PageLists,
+  RowAnswer,
+  SettingRow,
+  SwitchRow,
+  type Catalog,
+} from './parts';
 import { useKept, useLeft, useRows } from './save';
 import { COMPACT_THRESHOLDS, newThreadDefaults } from './names';
 
@@ -49,7 +59,12 @@ export function NewThreadsPage() {
     <Page ready={!!meta || !!metaError}>
       <CatalogError />
       <StartWith />
-      <OutputStyles builtin={meta?.output_styles ?? []} />
+      <PageLists
+        label="Output styles"
+        lists={[
+          { id: 'styles', title: 'Output styles', content: <OutputStyles builtin={meta?.output_styles ?? []} /> },
+        ]}
+      />
     </Page>
   );
 }
@@ -61,6 +76,7 @@ function StartWith() {
   const threshold = settings.compact_threshold ?? DEFAULT_COMPACT_THRESHOLD;
   return (
     <SettingGroup
+      split
       title="Start with"
       info="For all projects. The message field can still change each one before the first message."
     >
@@ -68,12 +84,13 @@ function StartWith() {
       {now && <Defaults {...now} saved={settings.task_defaults} />}
       <SettingRow
         id="compact-threshold"
+        full
         title="Compact the conversation when its context reaches"
         help="Earlier keeps answers fast and cheap, but drops older detail sooner."
         more="A thread that is open now takes a change when it opens again."
       >
         <Select
-          className="sm:w-60"
+          className="sm:w-56"
           value={String(threshold)}
           items={COMPACT_THRESHOLDS.map((n) => ({
             value: String(n),
@@ -88,6 +105,7 @@ function StartWith() {
       </SettingRow>
       <SwitchRow
         id="open-issues"
+        full
         title="Open issues on the new thread page"
         help="Lists the repository's open issues, and those assigned to you. UAM never writes to an issue."
         more="For a project with a GitHub or GitLab remote. The issues assigned to you come from all projects of GitLab, where you can also paste the link of an issue. Select one or more to start a thread from each. UAM reads a list only when it shows, with your account."
@@ -170,7 +188,7 @@ function Defaults({
       {catalog.length > 0 && (
         <SettingRow id="new-threads-model" title="Model">
           <Select
-            className="sm:w-60"
+            className="sm:w-56"
             value={value.model}
             // Without a model the field asks for one. It is always in the list, hidden, so the field never loses the
             // item that it starts on.
@@ -197,7 +215,7 @@ function Defaults({
       )}
       <SettingRow id="new-threads-effort" title="Effort" fact={noEffort}>
         <Select
-          className="sm:w-60"
+          className="sm:w-56"
           value={value.effort}
           disabled={!!noEffort}
           items={efforts}
@@ -206,7 +224,7 @@ function Defaults({
       </SettingRow>
       <SettingRow id="new-threads-context" title="Context size" help="Long context may cost more." fact={noContext}>
         <Select
-          className="sm:w-60"
+          className="sm:w-56"
           value={value.context_size || 'default'}
           disabled={!!noContext}
           items={sizes}
@@ -263,7 +281,7 @@ function OutputStyles({ builtin }: Readonly<{ builtin: readonly OutputStyle[] }>
     );
   const form = draft && <StyleForm draft={draft} setDraft={setDraft} own={own} builtin={builtin} busy={waits(ID)} />;
   return (
-    <SettingGroup
+    <ListGroup
       data-setting={ID}
       title="Output styles"
       info="How agents write their replies. A project or a thread can choose another one. A thread that has started keeps its style."
@@ -334,7 +352,7 @@ function OutputStyles({ builtin }: Readonly<{ builtin: readonly OutputStyle[] }>
           );
         })}
       </List>
-    </SettingGroup>
+    </ListGroup>
   );
 }
 

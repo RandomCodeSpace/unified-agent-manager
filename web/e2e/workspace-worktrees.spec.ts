@@ -491,7 +491,7 @@ test('a new Thread starts in a new worktree from the newest commit on the remote
   try {
     await openSettings(page, 'Projects and worktrees');
     await page
-      .getByRole('radiogroup', { name: 'New threads start in' })
+      .getByRole('radiogroup', { name: 'New threads in' })
       .getByRole('radio', { name: 'Project folder' })
       .click();
     await expect
@@ -535,6 +535,7 @@ test('Settings says why a branch stays, deletes one only after it named what is 
   expect(branches()).toEqual(['main', tree.branch, left].sort());
 
   await openSettings(page, 'Projects and worktrees');
+  await page.getByRole('tab', { name: /^Branches/ }).click();
   const rows = page.getByRole('list', { name: 'Branches without a worktree' }).getByRole('listitem');
   const row = rows.filter({ hasText: tree.branch });
   await expect(row).toContainText('Not merged');
@@ -543,7 +544,7 @@ test('Settings says why a branch stays, deletes one only after it named what is 
 
   // Nothing is merged yet: the clean-up leaves both.
   const clean = page.getByRole('button', { name: 'Clean up merged…' });
-  const cleanUp = page.getByRole('group', { name: 'Worktrees', exact: true });
+  const cleanUp = page.getByRole('group', { name: 'Branches without a worktree' });
   await clean.click();
   await expect(cleanUp.getByText('UAM knows of nothing that is merged now.')).toBeVisible();
   await cleanUp.getByRole('button', { name: 'Look and clean up' }).click();
@@ -568,7 +569,7 @@ test('Settings says why a branch stays, deletes one only after it named what is 
 
   git(workdir, 'push', '-q', 'origin', `${tree.branch}:main`);
   await clean.click();
-  await cleanUp.getByRole('button', { name: /^(Look and clean up|Delete )/ }).click();
+  await cleanUp.getByRole('button', { name: /^(Look and clean up|Delete \d)/ }).click();
   await expect(page.getByRole('status').filter({ hasText: /^Removed .*branch/ })).toBeVisible();
   await expect(row).toContainText('Merged and deleted');
   expect(branches()).toEqual(['main']);

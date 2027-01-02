@@ -1201,6 +1201,7 @@ export function seed(): MockState {
           {
             id: 'claude-haiku-4.5',
             name: 'Claude Haiku 4.5',
+            cost_tier: 'low',
             efforts: ['low', 'medium', 'high'],
             default_effort: 'medium',
             context_sizes: SIZES,
@@ -1213,6 +1214,7 @@ export function seed(): MockState {
           {
             id: 'gpt-5.6-luna',
             name: 'GPT-5.6 Luna',
+            cost_tier: 'low',
             efforts: ['low', 'medium', 'high', 'xhigh'],
             default_effort: 'medium',
             context_sizes: SIZES,
@@ -1221,6 +1223,7 @@ export function seed(): MockState {
           {
             id: 'gpt-5-mini',
             name: 'GPT-5 mini',
+            cost_tier: 'low',
             efforts: ['low', 'medium', 'high'],
             context_sizes: [],
             media: {
@@ -1236,7 +1239,14 @@ export function seed(): MockState {
             context_sizes: [],
             media: { images: false, pdf: false },
           },
-          { id: 'kimi-k3', name: 'Kimi K3', efforts: [], context_sizes: [], media: { images: false, pdf: false } },
+          {
+            id: 'kimi-k3',
+            name: 'Kimi K3',
+            cost_tier: 'medium',
+            efforts: [],
+            context_sizes: [],
+            media: { images: false, pdf: false },
+          },
           // A custom (BYOM) model, as the service lists it after Copilot's own.
           {
             id: 'openrouter/qwen/qwen3-coder',

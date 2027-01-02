@@ -302,8 +302,8 @@ past it.
 Copilot asks when it needs a folder outside the Thread's folder. **Allow once**
 covers one request. To give access for longer:
 
-1. Open **… → Folders** below the message box (on a phone, open **Work** and choose
-   **Agent and MCP servers → Folders**), or **Manage folder access** on the request.
+1. Press the ring below the message box and choose **Agent → Folders**, or choose
+   **Manage folder access** on the request.
 2. Enter or select the folder.
 3. Choose **Allow for this thread** or **Allow for this Project**. The second
    covers all its Threads and routines.

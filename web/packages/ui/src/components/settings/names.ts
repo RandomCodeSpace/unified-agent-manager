@@ -197,13 +197,13 @@ export function searchWorktrees(add: AddSetting, { settings }: SearchSources) {
   add(
     'worktrees',
     'threads-in-folder',
-    'New threads start in',
+    'New threads in',
     'place folder worktree branch origin default checkout',
     settings.threads_in_folder ? 'Project folder' : 'New worktree',
     ['New worktree', 'Project folder'],
   );
   add('worktrees', 'branch-prefix', 'Branch prefix', 'branch name');
-  add('worktrees', 'worktree-folder', 'Folder for new worktrees', 'worktreePathTemplate path location');
+  add('worktrees', 'worktree-folder', 'Worktree folder', 'worktreePathTemplate path location');
   const remote = 'clean up origin github gitlab push';
   add(
     'worktrees',
@@ -323,16 +323,17 @@ export function searchAccounts(add: AddSetting, { meta }: SearchSources) {
 }
 
 function searchBrowsers(add: AddSetting, { settings }: SearchSources) {
-  add('computer', 'my-browser-state', 'My browser', 'edge chrome setup connect forwarding ssh remote debugging');
-  if (settings.my_browser)
+  if (settings.my_browser) {
+    add('computer', 'my-browser-state', 'My browser', 'edge chrome setup connect forwarding ssh remote debugging');
     add('computer', 'browser-port', 'Port of My browser', 'browser forwarding ssh remote debugging 9222');
+  }
   const words = 'chrome chromium headless web page playwright playwright-cli uam_browser sandbox';
   add('computer', 'server-browser-state', 'Browser on the server', words);
 }
 
 function searchMyComputer(add: AddSetting, { settings }: SearchSources) {
-  add('computer', 'my-computer-state', 'My computer', 'windows powershell script connect tunnel ssh');
   if (!settings.my_computer) return;
+  add('computer', 'my-computer-state', 'My computer', 'windows powershell script connect tunnel ssh');
   add('computer', 'computer-key', 'Key of My computer', 'powershell script key secret');
   add('computer', 'computer-port', 'Port of My computer', 'computer powershell forwarding ssh 9223');
   const rules = 'allowed commands computer powershell list rule allow always';
@@ -341,6 +342,8 @@ function searchMyComputer(add: AddSetting, { settings }: SearchSources) {
 }
 
 export function searchComputer(add: AddSetting, sources: SearchSources) {
+  const { my_browser, my_computer } = sources.settings;
+  if (!my_browser && !my_computer) return;
   searchBrowsers(add, sources);
   searchMyComputer(add, sources);
 }

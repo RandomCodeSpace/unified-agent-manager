@@ -32,6 +32,7 @@ import { useTaskActions } from './taskActions';
 import { useLiveDock } from './transcript/liveLine';
 import { TaskWork } from './workColumn/TaskWork';
 import { OpenPage } from './workColumn/OpenPage';
+import { ThreadPopup } from './workColumn/ThreadPopup';
 import { useEvidence } from './workColumn/useEvidence';
 import { useWorkColumn } from './workColumn/useWorkColumn';
 import { useWorkContent } from './workColumn/useWorkContent';
@@ -303,6 +304,7 @@ export const Task = memo(function Task({
           />
         </div>
         <OpenImage session={session} control={control} />
+        <ThreadPopup column={column} session={session} />
       </ThreadFrame>
     </TaskLinks>
   );

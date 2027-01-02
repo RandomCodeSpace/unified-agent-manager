@@ -66,7 +66,7 @@ test('beside a question a Safe Thread has no button of the model menu, and its b
   await screen.findByRole('button', { name: /^Answer/ });
   expect(document.getElementById('composer-model')).toBeNull();
   await user.click(screen.getByRole('button', { name: 'Change budget' }));
-  expect(await screen.findByRole('region', { name: 'Context and usage' })).toBeTruthy();
+  expect(await screen.findByRole('dialog', { name: 'Thread details' })).toBeTruthy();
 });
 
 test('Assisted stays in sight beside a permission', async () => {

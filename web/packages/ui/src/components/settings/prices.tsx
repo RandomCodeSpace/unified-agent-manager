@@ -1,9 +1,10 @@
-// The prices of the models, in USD for 1M tokens: UAM estimates the cost of the tokens with them.
+// The prices of the models, in USD for 1M tokens: UAM estimates the cost of the tokens with them. Those of Copilot's own
+// models come from Copilot. The owner sets those of the others.
 import { Field, InfoTip, InlineForm, Link, List, ListCell, ListItem } from '@nodaic/ui';
 import { useCallback, useContext, useEffect, useState } from 'react';
 import { useApi } from '../../ApiContext';
-import { describeError, type Model, type TokenPrice, type TokenPriceCatalog } from '../../api';
-import { MODEL_PRICE_UNIT, modelCostLine } from '../../lib/cost';
+import { describeError, type TokenPrice, type TokenPriceCatalog } from '../../api';
+import { ownPrice } from '../../lib/cost';
 import { useSettings } from '../common';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
@@ -50,26 +51,22 @@ export type Prices = ReturnType<typeof usePrices>;
 
 const idOf = (provider: string, model: string) => `price ${provider} ${model}`;
 
-/** The price of a model at its row. A press opens the form below the row. */
+/** It waits for a price of the owner. */
+export const unpriced = (m: Priced) => !m.rates && ownPrice(m.provider, m.model);
+
+/** The price of a model at its row. Where the owner sets it, a press opens the form below the row. */
 export function PriceButton({
   prices,
   provider,
   id,
   name,
-  model,
-}: Readonly<{
-  prices: Prices;
-  provider: string;
-  id: string;
-  name: string;
-  /** With the price that Copilot bills, which its catalog says. */
-  model?: Model;
-}>) {
+}: Readonly<{ prices: Prices; provider: string; id: string; name: string }>) {
   const [draft, setDraft] = useKept<Draft | null>(idOf(provider, id), null);
   const row = prices.catalog?.models.find((m) => m.provider === provider && m.model === id);
   const { rates } = row ?? {};
-  const billed = model && modelCostLine(model, false);
   if (!prices.catalog) return null;
+  if (!ownPrice(provider, id))
+    return <span className="text-muted">{rates ? priceText(rates) : id === 'auto' ? 'Varies by model' : ''}</span>;
   return (
     <Button
       size="sm"
@@ -78,7 +75,6 @@ export function PriceButton({
       flush="end"
       aria-label={`Price of ${name}: ${priceText(rates)}`}
       aria-expanded={!!draft}
-      title={billed ? `Copilot bills: ${billed}. ${MODEL_PRICE_UNIT}` : undefined}
       onClick={() => setDraft(draft ? null : draftOf(rates))}
     >
       {priceText(rates)}
@@ -87,12 +83,14 @@ export function PriceButton({
 }
 
 const SOURCE = {
+  provider: 'From the provider.',
   manual: 'These prices are yours.',
   bundled: 'From LiteLLM.',
   unpriced: 'No price yet.',
 };
 /** What the prices are for, behind the info icon after where they come from. */
 const ABOUT = {
+  provider: 'For the estimates in Usage only.',
   manual: 'For the estimates in Usage only.',
   bundled: 'For the estimates in Usage only. Prices that you save take their place.',
   unpriced: 'For the estimates in Usage only. Input and output are necessary for an estimate.',
@@ -104,8 +102,7 @@ export function PriceForm({
   provider,
   id,
   name,
-  model,
-}: Readonly<{ prices: Prices; provider: string; id: string; name: string; model?: Model }>) {
+}: Readonly<{ prices: Prices; provider: string; id: string; name: string }>) {
   const settings = useSettings();
   const { save, waits } = useRows();
   const key = idOf(provider, id);
@@ -114,7 +111,6 @@ export function PriceForm({
   const { source = 'unpriced', rates } =
     prices.catalog?.models.find((m) => m.provider === provider && m.model === id) ?? {};
   const saved = draftOf(rates);
-  const billed = model && modelCostLine(model);
   const busy = waits(key);
   const close = () => setDraft(null);
   const valid = FIELDS.every(({ key: field, required }) => {
@@ -166,7 +162,6 @@ export function PriceForm({
         <p className="flex flex-wrap items-center gap-x-1 text-caption text-muted">
           {SOURCE[source]}
           <InfoTip label="these prices">{ABOUT[source]}</InfoTip>
-          {billed && `Copilot bills: ${billed}.`}
         </p>
         <div className="grid grid-cols-2 items-start gap-3 sm:grid-cols-4">
           {FIELDS.map(({ key: field, label, required }) => (
@@ -194,12 +189,13 @@ export function PriceForm({
 export function OtherPrices({ prices, others }: Readonly<{ prices: Prices; others: Priced[] }>) {
   const { catalog, error, load } = prices;
   const wanted = useContext(PageFrameContext).at.setting === PRICES;
-  const missing = others.find((m) => !m.rates);
+  const missing = others.find(unpriced);
   if (error) return <Refusal text={`Could not read the prices: ${error}`} again={() => void load()} />;
   if (!catalog || !others.length) return null;
   return (
     <ClosedLine
       key={String(wanted)}
+      scrolls
       defaultOpen={wanted}
       title="Prices of models that are not in the list"
       holds={others

@@ -68,7 +68,7 @@ test('a nearly full disk is one line above the message field with the way to the
 
   await line.getByRole('button', { name: 'Remove old worktrees' }).click();
   await expect(settingsPage(page, 'Projects and worktrees')).toHaveAttribute('aria-current', 'page');
-  await expect(page.getByText('Folder for new worktrees')).toBeVisible();
+  await expect(page.getByText('Worktree folder')).toBeVisible();
   await page.keyboard.press('Escape');
 
   await line.getByRole('button', { name: 'Close' }).click();

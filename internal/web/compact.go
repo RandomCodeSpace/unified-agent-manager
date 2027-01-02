@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/toolargs"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 )
@@ -55,9 +56,12 @@ type compactTestCounts struct {
 type compactSubagent struct {
 	agentapi.Subagent
 	// Label is a short name for it from its description; Name stays the agent's.
-	Label         string `json:"label,omitempty"`
-	Preview       string `json:"preview"`
-	ResultSummary string `json:"result_summary"`
+	Label string `json:"label,omitempty"`
+	// Mode is the Thread's permission while it last worked; "" when that was
+	// not recorded.
+	Mode          store.Mode `json:"mode,omitempty"`
+	Preview       string     `json:"preview"`
+	ResultSummary string     `json:"result_summary"`
 }
 type compactSessionDetail struct {
 	SessionDetail
@@ -324,7 +328,7 @@ func (s *webSession) projectSubagent(sa agentapi.Subagent, grouped map[string][]
 	if preview == "" {
 		preview = s.subagents.tails[sa.ID].preview
 	}
-	return compactSubagent{Subagent: sa, Label: cmp.Or(s.subagents.labels[sa.ID], subagentLabel(sa.Description)), Preview: boundedPreview(preview, 512), ResultSummary: boundedResultSummary(result)}
+	return compactSubagent{Subagent: sa, Label: cmp.Or(s.subagents.labels[sa.ID], subagentLabel(sa.Description)), Mode: s.subagents.modes[sa.ID], Preview: boundedPreview(preview, 512), ResultSummary: boundedResultSummary(result)}
 }
 
 // subagentResult is the result text of one item: a subagent's own assistant

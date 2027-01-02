@@ -1,17 +1,30 @@
 // What every page of Settings shares: its head, its rows, and the rows that save.
-import { AlertIcon, CircleCrossIcon, Disclosure, flash, Note as NdNote, Setting } from '@nodaic/ui';
+import {
+  AlertIcon,
+  CircleCrossIcon,
+  Disclosure,
+  flash,
+  InfoTip,
+  Note as NdNote,
+  ScrollArea,
+  Setting,
+  SettingGroup,
+  Tabs,
+} from '@nodaic/ui';
 import { ChevronLeft, Settings as Gear } from 'lucide-react';
 import {
   createContext,
   useContext,
   useEffect,
   useRef,
+  useState,
   type ComponentProps,
   type ReactElement,
   type ReactNode,
   type RefObject,
   type SubmitEvent,
 } from 'react';
+import { createPortal } from 'react-dom';
 import type { Settings, SettingsPatch } from '../../api';
 import type { Motion } from '../../lib/motion';
 import type { Theme } from '../../lib/theme';
@@ -114,7 +127,8 @@ export function Page({
       </PageHead>
       <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-6 pt-2.5 [scrollbar-gutter:stable] max-[820px]:px-4 max-[820px]:pt-1">
         {/* The space at the end is in the content, so that the foot of a long form stands on the lower edge. */}
-        <div className="flex max-w-[96rem] flex-col gap-3 pb-8 max-[820px]:pb-6">
+        {/* With lists (PageLists), the page has the height of the window: the settings stay, and the lists scroll. */}
+        <div className="flex max-w-[96rem] flex-col gap-3 pb-8 *:shrink-0 max-[820px]:pb-6 min-[821px]:has-[>[data-lists]]:h-full min-[821px]:has-[>[data-lists]]:pb-0">
           {onList && tools && <div className="flex flex-wrap items-center gap-2 pt-2">{tools}</div>}
           {loaded && ready !== false ? (
             children
@@ -124,6 +138,138 @@ export function Page({
         </div>
       </div>
     </section>
+  );
+}
+
+/** One of the lists below the settings of a page. */
+interface PageList {
+  id: string;
+  title: string;
+  /** How many it has, in its tab. */
+  count?: number;
+  /** The settings in it that Find a setting knows. */
+  settings?: readonly string[];
+  /** A `ListGroup`. */
+  content: ReactNode;
+}
+
+/** The place at the end of the row of tabs for the buttons of the open list; undefined for a list that stands alone. */
+const ListEndContext = createContext<HTMLElement | null | undefined>(undefined);
+
+/**
+ * The lists of a page, below its settings: they take the rest of the window and scroll there, each one in a tab of its own. On
+ * a phone the page scrolls as one.
+ */
+export function PageLists({ label, lists }: Readonly<{ label: string; lists: readonly (PageList | false)[] }>) {
+  const { at } = useContext(PageFrameContext);
+  const shown = lists.filter((list) => !!list);
+  const [asked, setAsked] = useState<PageFrame['at'] | null>(null);
+  /** The tab that was chosen, also when the page opens again. */
+  const [tab, setTab] = useKept(`list ${label}`, '');
+  /** The tab of the setting that was asked for, until a press. */
+  const [found, setFound] = useState('');
+  const [end, setEnd] = useState<HTMLElement | null>(null);
+  if (at !== asked) {
+    setAsked(at);
+    setFound(shown.find((list) => at.setting && list.settings?.includes(at.setting))?.id ?? '');
+  }
+  const open = shown.find((list) => list.id === (found || tab)) ?? shown[0];
+  if (!open) return null;
+  return (
+    <div data-lists="" className="flex min-w-0 flex-col min-[821px]:min-h-0 min-[821px]:flex-[1_0_18rem]">
+      {shown.length === 1 ? (
+        open.content
+      ) : (
+        <ListEndContext value={end}>
+          <Tabs
+            fill
+            // The line around a row that asks or that is gone stands out of the list.
+            className="[&>.nd-tab-panel]:-mx-4"
+            label={label}
+            value={open.id}
+            onValueChange={(next) => {
+              setFound('');
+              setTab(next);
+            }}
+            end={<span ref={setEnd} className="flex flex-wrap items-center gap-2" />}
+            options={shown.map(({ id, title, count, content }) => ({
+              value: id,
+              text: title,
+              label: (
+                <>
+                  {title}
+                  {count !== undefined && <span className="ml-1.5 font-normal text-muted tabular-nums">{count}</span>}
+                </>
+              ),
+              content,
+            }))}
+          />
+        </ListEndContext>
+      )}
+    </div>
+  );
+}
+
+/** A list in `PageLists`, with the props of a `SettingGroup`. In a tab, its buttons stand at the end of the row of tabs. */
+export function ListGroup({
+  title,
+  info,
+  detail,
+  aside,
+  question,
+  children,
+  ...rest
+}: Omit<ComponentProps<typeof SettingGroup>, 'title' | 'className'> & Readonly<{ title: string }>) {
+  const end = useContext(ListEndContext);
+  // The button that asked comes back with an answer, and takes the focus again.
+  const asks = !!question;
+  useEffect(() => {
+    if (!asks || !end) return;
+    return () => {
+      requestAnimationFrame(() => {
+        // Nothing has the focus, or the window around it.
+        if (document.activeElement?.contains(end)) end.querySelector<HTMLElement>('.nd-button')?.focus();
+      });
+    };
+  }, [asks, end]);
+  if (end === undefined)
+    return (
+      <SettingGroup
+        {...(rest as object)}
+        title={title}
+        info={info}
+        detail={detail}
+        aside={aside}
+        question={question}
+        className="flex min-h-0 flex-1 flex-col"
+      >
+        <div className="-mx-4 min-h-0 flex-1 px-4 min-[821px]:overflow-x-hidden min-[821px]:overflow-y-auto min-[821px]:overscroll-contain min-[821px]:pb-4">
+          {children}
+        </div>
+      </SettingGroup>
+    );
+  return (
+    <SettingGroup
+      {...(rest as object)}
+      aria-label={question ? undefined : title}
+      // A question has a title line, for its Cancel.
+      title={question ? title : undefined}
+      question={question}
+      // The line of the tabs is the one above the first row.
+      className="mx-4 -mt-[13px]"
+    >
+      {end &&
+        !question &&
+        createPortal(
+          <>
+            {detail && <span>{detail}</span>}
+            {info && <InfoTip label={title}>{info}</InfoTip>}
+            {aside}
+          </>,
+          end,
+        )}
+      {children}
+    </SettingGroup>
   );
 }
 
@@ -143,6 +289,8 @@ type RowProps = Readonly<{
   /** What is so now, always in view: why it is off, what is saved, an error. */
   fact?: ReactNode;
   question?: ComponentProps<typeof Setting>['question'];
+  /** In a group with two columns, it takes both. */
+  full?: boolean;
 }>;
 
 /** An explanation is one press away, so that the page is a list of names and controls. */
@@ -386,9 +534,16 @@ export const Said = (props: ComponentProps<typeof Note>) => (
 export const ClosedLine = ({
   title,
   holds,
+  scrolls,
+  children,
   ...rest
 }: Omit<ComponentProps<typeof Disclosure>, 'summary' | 'end' | 'title'> &
-  Readonly<{ title: string; holds?: ReactNode }>) => (
+  Readonly<{
+    title: string;
+    holds?: ReactNode;
+    /** It can be long: it scrolls in an area of its own, and on a phone with the page. */
+    scrolls?: boolean;
+  }>) => (
   <Disclosure
     {...(rest as object)}
     summary={
@@ -397,7 +552,15 @@ export const ClosedLine = ({
         {holds && <span className="ml-2 text-caption font-normal text-muted tabular-nums">{holds}</span>}
       </>
     }
-  />
+  >
+    {scrolls ? (
+      <ScrollArea label={title} fade className="max-h-96 max-[820px]:max-h-none">
+        {children}
+      </ScrollArea>
+    ) : (
+      children
+    )}
+  </Disclosure>
 );
 
 export type Catalog = ReturnType<typeof useApp>['meta'];

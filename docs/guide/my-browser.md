@@ -37,6 +37,7 @@ it. As the user that runs UAM:
 npm install -g @playwright/cli@latest
 ```
 
+While **My browser** or **My computer** is on in **Settings → Features**,
 **Settings → Browser and computer** shows if UAM finds it. After an installation, press
 **Check again**.
 

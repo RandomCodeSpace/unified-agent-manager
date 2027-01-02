@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
 
 func subagentLabelOf(m *Manager, id, agentID string) string {
@@ -77,5 +78,48 @@ func TestSubagentIsNamedWithoutAModelCall(t *testing.T) {
 	rec, _ := loadRecord(t, st, "fake", sum.ID)
 	if rec.Web == nil || len(rec.Web.SubagentLabels) != 1 || rec.Web.SubagentLabels["old"] != "Inventory bug review" {
 		t.Fatalf("saved names = %+v", rec.Web)
+	}
+}
+
+// A subagent uses the permission of its Thread, so what it used is recorded
+// while it works: the Thread's can change afterwards.
+func TestSubagentKeepsThePermissionItWorkedWith(t *testing.T) {
+	t.Parallel()
+	prov := newAssistProvider()
+	st := openTestStore(t)
+	m, project := assistManager(t, st, prov)
+	sum, err := m.Create(CreateRequest{Provider: "fake", ProjectID: project, Name: "t", Mode: string(store.ModeYolo)})
+	noErr(t, err)
+	conv := prov.Last()
+	emit := func(sub agentapi.Subagent) {
+		conv.Emit(agentapi.Event{Kind: agentapi.EventSubagent, Subagent: &sub})
+	}
+	modeOf := func(agentID string) store.Mode {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		s := m.sessions[sum.ID]
+		return s.compactSubagent(*s.subagents.index[agentID]).Mode
+	}
+	emit(agentapi.Subagent{ID: "a1", Status: agentapi.SubagentRunning})
+	m.mu.Lock()
+	m.sessions[sum.ID].mode = store.ModeSafe
+	m.mu.Unlock()
+	emit(agentapi.Subagent{ID: "a1", Status: agentapi.SubagentCompleted})
+	emit(agentapi.Subagent{ID: "a2", Status: agentapi.SubagentRunning})
+	// Its start was never seen: nothing says what it used.
+	emit(agentapi.Subagent{ID: "a3", Status: agentapi.SubagentCompleted})
+	for id, want := range map[string]store.Mode{"a1": store.ModeYolo, "a2": store.ModeSafe, "a3": ""} {
+		if got := modeOf(id); got != want {
+			t.Errorf("permission of %s = %q, want %q", id, got, want)
+		}
+	}
+	noErr(t, m.Shutdown(t.Context()))
+	rec, _ := loadRecord(t, st, "fake", sum.ID)
+	if rec.Web == nil || len(rec.Web.SubagentModes) != 2 || rec.Web.SubagentModes["a1"] != store.ModeYolo {
+		t.Fatalf("saved permissions = %+v", rec.Web)
+	}
+	loaded := loadSubagentModes(map[string]store.Mode{"a1": store.ModeYolo, "bad": "root", "": store.ModeSafe})
+	if len(loaded) != 1 || loaded["a1"] != store.ModeYolo {
+		t.Fatalf("loaded permissions = %+v", loaded)
 	}
 }

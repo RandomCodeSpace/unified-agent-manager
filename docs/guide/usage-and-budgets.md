@@ -23,22 +23,22 @@ Part of [[guide/index]].
 Copilot's work costs AI credits. This page tells where you see the cost and how
 you limit it.
 
-- **To limit one Thread**, open **Context and usage** and set a [[#Budget]].
+- **To limit one Thread**, open **Usage** in [[guide/conversation#Thread details|Thread details]] and set a
+  [[#Budget]].
 - **To see what is left on your account**, look at the **Usage** button beside
   Settings.
 - **To see how full the conversation is**, look at the ring below the message box.
 - **To limit UAM's own model calls**, see [[#Background AI]].
 
-The page **Context and usage** opens in the
-[[guide/conversation#Pages of the work column|work column]], from the ring below the
-message box or from the last lines of the column. `/context` opens it too.
+The ring below the message box opens [[guide/conversation#Thread details|Thread details]],
+with the tabs **Context** and **Usage**. `/context` opens it too. Escape closes it.
 
 ## Context usage
 
 The context is all that the model reads with each request: the conversation, the
 instructions and the tools. A large context costs more for each request.
 
-**Context and usage** shows its size and its parts. **Compacts at** is the size at which
+The tab **Context** shows its size and its parts. **Compacts at** is the size at which
 Copilot makes it smaller. It is the mark in the bar. If a short conversation is already
 large, open **Context in detail** and then **MCP tools and instruction files**. Turn off
 servers that you do not need, or shorten your instructions. An empty bar means that
@@ -97,19 +97,19 @@ that matters: say the rule again.
 
 The **Usage** button at the bottom of the sidebar shows how much is left on your Copilot
 account, in percent. Select it to see the credits of the month, the pace and the tokens of
-each model, in a window at the button. Other programs use the same account. **Context and usage** shows what
-this Thread spent, with its subagents. **Scheduled** in **Work** lists the schedules the provider runs
+each model, in a window at the button. Other programs use the same account. The tab **Usage** of
+Thread details shows what this Thread spent, with its subagents. **Scheduled** in **Work** lists the schedules the provider runs
 while the conversation is open. Select the time rule to see its exact value.
 
-The credits beside the tokens in **Context and usage** are an estimate for the input of
+The credits beside the tokens in the tab **Context** are an estimate for the input of
 **one request**. One message can make many requests, and the output costs too. Without a
 known price, there is no estimate. The model menu has no prices: they are in
 **Settings → Models**.
 
 ## Budget
 
-A budget stops a Thread before it spends too much. Set it in **Context and usage**, also
-during a turn. For a new Thread, set it in **Default agent** below the message box.
+A budget stops a Thread before it spends too much. Set it in the tab **Usage** of
+Thread details, also during a turn. For a new Thread, set it in **Default agent** below the message box.
 
 - **AI credits**: the Thread can spend this many more credits from now on.
 - **Account quota**: the Thread stops when your account has used this share. Other
@@ -139,7 +139,7 @@ send. In a shared folder, it can list commits of others.
 
 ## Time split
 
-**Context and usage** also shows how long the **Model** and the **Tools** worked, and how
+The tab **Usage** also shows how long the **Model** and the **Tools** worked, and how
 long the Thread waited for you. The bar compares the three. **Time by tool** finds slow
 commands.
 
@@ -218,7 +218,7 @@ UAM makes some model calls of its own. They cost credits too. Two models do them
 
 Ask in any Thread, for example "How many tokens did this Thread use, by model?" or "What did
 all Threads use this week?" Tag a Thread with `@` to ask about that one. The agent reads the
-same figures as **Context and usage** and **Usage**: the models, tokens, cache, AI credits and
+same figures as **Thread details** and **Usage**: the models, tokens, cache, AI credits and
 subagents.
 
 - **A closed Thread** gives the figures of its last close. If Copilot recorded no tokens
@@ -245,7 +245,8 @@ minutes, because your Threads go first.
 **The cost is an estimate, not a bill.** It uses the prices of today, also for the
 past. A model without a price shows a dash, and the total says **partial**. The line of the
 cache saving says **partial** too. Without any price, and for a period without a model, the
-page shows no costs. Set the prices in **Settings →
-Models**, with the price at the end of a model's row, in USD for one million tokens. An empty cache price
-means the input price. Enter 0 if it is free. The bill of your provider is what
+page shows no costs. The prices are in **Settings → Models**, in USD for one million
+tokens. For the models of Copilot, they are what Copilot bills, and you cannot change
+them. For a model of your own provider, select the price in its row and enter yours. An
+empty cache price means the input price. Enter 0 if it is free. The bill of your provider is what
 counts.

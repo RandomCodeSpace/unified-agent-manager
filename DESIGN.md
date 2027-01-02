@@ -236,16 +236,17 @@ others.
 ## Pages of the work column
 
 A list that needs more room opens as a page in the same column: Agents, Commands, Todos,
-Asides, Context and usage, Agent and MCP servers. There is no window and no shade, and
-the conversation does not move. All pages have one form (`ColumnPage`): the arrow back,
+Asides. There is no window and no shade, and the conversation does not move. All pages have one form (`ColumnPage`): the arrow back,
 the title, a search where the list is long, a line of counts that filter, and groups
 below the message that they belong to.
 
 - A press opens a row in its place, as a light card. One row at a time is open.
 - Back and Escape go one step back, and the focus goes to what opened the page. Work
   stays at its place behind it. A hidden column opens for the page and hides again.
-- On a phone the page fills the window. The message field has room for the ring alone, so
-  the menu of the thread has Agent and MCP servers.
+- On a phone the page fills the window.
+- What is no list is in one `Reader` beside the ring, "Thread details", on a phone from the
+  bottom: tabs Context, Usage, Agent and MCP servers, and one height for all. The column and the
+  menu of the thread do not repeat it. "…" has the place of the ring until the context has figures.
 - What is closed draws and reads nothing. While the agent works, only the rows that
   change are drawn.
 - A part that a thread cannot change is a fact, not a control that is off.
@@ -292,9 +293,18 @@ Settings is a window over the page, 65rem wide, and the thread goes on behind it
 phone it fills the screen. Usage is a small window at its button. Rows of settings stand
 close: one line of text has 38px with a mouse, and the room of a finger with touch.
 
-The list has all pages in one order; what needs the owner is said there in words. In the list
+The list has the pages in one order, without those of features that are off; what needs
+the owner is said there in words. In the list
 of a phone, the second line of a page is its state in at most about 40
 characters, or it is absent.
+
+The settings of a page are at the top, two beside each other where there is room
+(`SettingGroup split`). Its lists come below (`PageLists`): they take the rest of the window and
+scroll there, each one in a tab, and their buttons stand at the end of the row of tabs. On a phone
+the page scrolls as one. A long list in a closed line scrolls in its own place.
+
+Models are rows in two columns: logo, name, price, switch. Those out of the menus are in
+one closed line.
 
 A row has the name of the setting and its control. What it does and its complete
 rule are behind the information mark at the name. What became of a change is said at the row:

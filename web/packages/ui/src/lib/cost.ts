@@ -214,11 +214,11 @@ export function formatCredits(n: number): string {
   return formatCount(Math.round(n));
 }
 
-export const COST_TIER_LABEL: Record<CostTier, string> = {
-  low: 'Low cost',
-  medium: 'Medium cost',
-  high: 'High cost',
-  very_high: 'Very high cost',
+const COST_TIER_LABEL: Record<CostTier, string> = {
+  low: 'Low',
+  medium: 'Medium',
+  high: 'High',
+  very_high: 'Very high',
 };
 
 const promoDate = new Intl.DateTimeFormat('en-US', {
@@ -249,33 +249,12 @@ export function modelDiscount(model: Pick<Model, 'discount_percent' | 'fusion_pr
   return { percent, label: percent ? `${percent}% off usage${expiry}` : '' };
 }
 
-/**
- * "Low cost · 0.25 in, 2 out credits per 1M tokens", "10% off usage", or "" when the model reports no cost. Prices are in AI Credits.
- * Without `unit` (a list that says MODEL_PRICE_UNIT once): "Low cost · 0.25 in / 2 out", naming only a batch other than 1M.
- */
-export function modelCostLine(
-  model: Pick<Model, 'cost_tier' | 'discount_percent' | 'fusion_promos' | 'prices'> & { id?: string },
-  unit = true,
-): string {
-  const parts: string[] = [];
-  if (model.cost_tier) parts.push(COST_TIER_LABEL[model.cost_tier]);
-  if (model.id === 'auto' && !model.prices) parts.push('Varies by model');
-  const discount = modelDiscount(model);
-  if (discount.label) parts.push(discount.label);
-  const p = model.prices;
-  if (p && (p.input !== undefined || p.output !== undefined)) {
-    const batch = p.batch_size || BATCH;
-    const io = [p.input !== undefined ? `${p.input} in` : '', p.output !== undefined ? `${p.output} out` : '']
-      .filter(Boolean)
-      .join(unit ? ', ' : ' / ');
-    if (unit) parts.push(`${io} credits per ${formatCount(batch)} tokens`);
-    else parts.push(batch === BATCH ? io : `${io} per ${formatCount(batch)}`);
-  }
-  return parts.join(' · ');
-}
+/** What a model costs beside the others, in short: "Low", "Very high", or "" when the provider does not say. */
+export const modelCost = ({ id, cost_tier: tier }: Pick<Model, 'id' | 'cost_tier'>): string =>
+  tier ? COST_TIER_LABEL[tier] : id === 'auto' ? 'Varies by model' : '';
 
-/** The unit of `modelCostLine` without its own. */
-export const MODEL_PRICE_UNIT = `credits per ${formatCount(BATCH)} tokens`;
+/** The owner sets the price of this model: Copilot says what its own models cost, but not those of a custom provider. */
+export const ownPrice = (provider: string, model: string) => provider !== 'copilot' || model.includes('/');
 
 /** "AI credits" when the provider bills the quota by tokens, "premium requests" for Copilot's premium_interactions; other types read as words. */
 export function quotaLabel(quota: Pick<Quota, 'type' | 'unit'>): string {

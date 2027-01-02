@@ -1,7 +1,7 @@
-// The pages behind the ring and "…" of the message field: "Agent and MCP servers" on its own, and both in the app.
+// The popup behind the ring and "…" of the message field: its tabs Agent and MCP servers on their own, and all in the app.
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
+import { afterEach, expect, test, vi } from 'vitest';
 import { api, type SessionDetail } from '../../src/api';
 import type { AppContextValue } from '../../src/components/common';
 import { TaskActionsContext, type TaskActions } from '../../src/components/taskActions';
@@ -13,10 +13,9 @@ import {
   composer,
   findNewThread,
   off,
-  openSetup,
   openStartAgent,
   openTask,
-  openUsage,
+  openDetails,
   projectRow,
   renderApp,
   setBudget,
@@ -42,11 +41,7 @@ const REVIEWER = { id: 'reviewer', name: 'reviewer', display_name: 'Reviewer', d
 const agents = (list: object[] = [REVIEWER]) =>
   vi.spyOn(api, 'taskAgents').mockResolvedValue({ agents: list } as unknown as Agents);
 const draw = (over: Partial<SessionDetail> = {}, app = pageApp) => drawPage('setup', { ...session, ...over }, api, app);
-const parts = () =>
-  screen
-    .getAllByRole('region')
-    .map((r) => r.querySelector('h3')?.textContent)
-    .slice(1);
+const parts = () => screen.queryAllByRole('region').map((r) => r.querySelector('h3')?.textContent);
 
 test('a press on an agent changes it at once; one that the service refuses says why', async () => {
   agents();
@@ -86,7 +81,7 @@ test('a project without agents says so; an agent that is gone stays in sight, so
 });
 
 test.each<[string, Partial<SessionDetail>, string[]]>([
-  ['open, with MCP servers', { open: true }, ['MCP servers', 'Conversation']],
+  ['open, with MCP servers', { open: true }, ['Conversation', 'MCP servers']],
   ['closed, with MCP servers', { open: false }, ['MCP servers']],
   ['open, without MCP servers', { open: true, capabilities: {} as never }, ['Conversation']],
   ['settled', { open: true, stage: 'settled' }, []],
@@ -99,7 +94,6 @@ test.each<[string, Partial<SessionDetail>, string[]]>([
     </TaskActionsContext>,
   );
   expect(parts()).toEqual(want);
-  if (!want.length) expect(screen.getByText('Nothing to set in this thread.')).toBeTruthy();
   expect(read).toHaveBeenCalledTimes(want.length === 2 ? 1 : 0);
   if (!want.includes('Conversation')) return;
   await userEvent.click(screen.getByRole('button', { name: 'Close conversation…' }));
@@ -202,24 +196,23 @@ function seed(over: Partial<SessionDetail>) {
   vi.spyOn(data, 'seed').mockReturnValue(state);
 }
 
-test('the ring and "…" open their pages in the column that was hidden; Escape hides it again and gives the focus back', async () => {
+test('the ring opens Thread details with a tab for each part, and neither "…" nor Work has it too; Escape closes it and gives the focus back', async () => {
   wide();
-  localStorage.setItem('uam.workColumn', 'false');
-  onTestFinished(() => localStorage.clear());
   const { user } = await openTask('t3');
-  for (const [open, id, title, lost] of [
-    [openUsage, 'composer-context', 'Context and usage', false],
-    // Also after a press on plain text, which leaves the focus nowhere.
-    [openSetup, 'composer-setup', 'Agent and MCP servers', true],
-  ] as const) {
-    await open(user);
-    expect(document.querySelector('[role="dialog"]')).toBeNull();
-    if (lost) (document.activeElement as HTMLElement).blur();
-    await user.keyboard('{Escape}');
-    await waitFor(() => expect(screen.queryByRole('region', { name: title })).toBeNull());
-    await waitFor(() => expect(document.activeElement?.id).toBe(id));
-    expect(screen.queryByRole('button', { name: /Close the work column/ })).toBeNull();
-  }
+  const popup = await openDetails(user, 'Usage');
+  expect(popup.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Context', 'Usage', 'Agent', 'MCP servers']);
+  expect(popup.getByRole('region', { name: 'This thread' })).toBeTruthy();
+  expect(popup.queryByRole('region', { name: 'Context' })).toBeNull();
+  // The arrow keys go from tab to tab.
+  popup.getByRole('tab', { name: 'Usage' }).focus();
+  await user.keyboard('{ArrowRight}');
+  expect(await popup.findByRole('radiogroup', { name: 'Agent' })).toBeTruthy();
+  await user.keyboard('{Escape}');
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  await waitFor(() => expect(document.activeElement?.id).toBe('composer-context'));
+  expect(document.getElementById('composer-setup')).toBeNull();
+  const work = within(screen.getByRole('complementary', { name: 'Work' }));
+  expect(work.queryByRole('button', { name: /^(Context|Usage|Agent and|MCP)/ })).toBeNull();
 });
 
 test('a thread with nothing on a page has no button for it', async () => {
@@ -235,7 +228,7 @@ test('a thread with nothing on a page has no button for it', async () => {
   expect(document.getElementById('composer-setup')).toBeNull();
 });
 
-test('/context opens the page "Context and usage"', async () => {
+test('/context opens "Thread details" at Context', async () => {
   vi.spyOn(api, 'commands').mockResolvedValue([
     { name: 'context', description: 'Show context', kind: 'command', input_hint: '' },
   ]);
@@ -250,7 +243,7 @@ test('/context opens the page "Context and usage"', async () => {
   await user.type(composer(), '/context');
   await within(await screen.findByRole('listbox', { name: 'Commands' })).findByRole('option', { name: /^\/context/ });
   await user.keyboard('{Enter}{Enter}');
-  const page = within(await screen.findByRole('region', { name: 'Context and usage' }));
+  const page = within(await screen.findByRole('dialog', { name: 'Thread details' }));
   expect(await page.findByRole('region', { name: 'Context' })).toBeTruthy();
 });
 

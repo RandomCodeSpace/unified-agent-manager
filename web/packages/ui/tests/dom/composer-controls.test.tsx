@@ -18,7 +18,7 @@ import {
   openMenu,
   openModels,
   openTask,
-  openUsage,
+  openDetails,
   openWork,
   renderApp,
   withUam,
@@ -319,7 +319,7 @@ describe('settings in the toolbar', () => {
       expect.stringMatching(/^Attach files/),
       'Fusion Standard, Permissions: Safe',
       // Without the ring: this thread has no figures of its context yet.
-      'Agent and MCP servers',
+      'Thread details',
       expect.stringMatching(/^(?:Branch|.*feat\/)/),
       'Stop turn',
       'Send now',
@@ -753,7 +753,7 @@ describe('composer menus and notices', () => {
       [...row.querySelectorAll('[aria-disabled="true"], :disabled')].map((b) => b.getAttribute('aria-label')),
     ).toEqual(['Send']);
     expect(row.querySelector('[data-composer-foot] [data-place]')).not.toBeNull();
-    await openUsage(user);
+    await openDetails(user, 'Usage');
     await user.keyboard('{Escape}');
     await user.click(reopen);
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Reopen' })).toBeNull());

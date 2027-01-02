@@ -47,6 +47,8 @@ import {
   SwitchRow,
   TextRow,
   ClosedLine,
+  ListGroup,
+  PageLists,
   type RowQuestion,
 } from './parts';
 import { useKept, useRows } from './save';
@@ -135,9 +137,9 @@ export function WorktreesPage() {
           {error}
         </Fault>
       )}
+      <NewWorktrees list={list} />
       {list && <Lists list={list} measuring={measuring} onChanged={load} />}
       {!list && !error && <Skeleton label="Reading the worktrees…" rows={3} />}
-      <NewWorktrees list={list} />
     </Page>
   );
 }
@@ -276,56 +278,93 @@ function Lists({
       />
     );
   };
-  return (
-    <>
-      <SettingGroup
-        title="Worktrees"
-        info={RULE}
-        detail={
-          list.worktrees.length > 0 &&
-          `${list.worktrees.length}, together ${measuring ? 'at least ' : ''}${worktreeSizeText(total)}`
-        }
-        question={asked?.key === CLEAN ? cleanQuestion(list, merged, onOrigin, clean, () => setAsked(null)) : null}
-        aside={
-          (list.worktrees.length > 0 || branches.length > 0) && (
-            <Button
-              size="sm"
-              variant="secondary"
-              loading={busy === CLEAN}
-              disabled={off}
-              onClick={() => setAsked({ key: CLEAN })}
-            >
-              Clean up merged…
-            </Button>
-          )
-        }
+  // The clean-up takes worktrees and branches, so both lists have it.
+  const cleaning = {
+    question: asked?.key === CLEAN ? cleanQuestion(list, merged, onOrigin, clean, () => setAsked(null)) : null,
+    aside: (list.worktrees.length > 0 || branches.length > 0) && (
+      <Button
+        size="sm"
+        variant="secondary"
+        loading={busy === CLEAN}
+        disabled={off}
+        onClick={() => setAsked({ key: CLEAN })}
       >
-        <div role="status">{cleaned && <Said>{cleaned}</Said>}</div>
-        {failed?.key === CLEAN && <Refusal {...failed} />}
-        {worktreeRows.length ? (
-          <List columns aria-label="Worktrees">
-            {worktreeRows.map(row)}
-          </List>
-        ) : (
-          <Said>No worktrees.</Said>
-        )}
-      </SettingGroup>
-      {branchRows.length > 0 && (
-        <SettingGroup
-          title="Branches without a worktree"
-          detail={`${branches.length ? `${branches.length}, all made by UAM.` : 'None.'}${
-            list.remote?.deleted
-              ? ` The last clean-up deleted ${counted(list.remote.deleted, 'merged branch', 'merged branches')} on origin.`
-              : ''
-          }`}
-        >
-          <List columns aria-label="Branches without a worktree">
-            {branchRows.map(row)}
-          </List>
-        </SettingGroup>
-      )}
-      <Facts list={list} />
+        Clean up merged…
+      </Button>
+    ),
+  };
+  const cleanedUp = (
+    <>
+      <div role="status">{cleaned && <Said>{cleaned}</Said>}</div>
+      {failed?.key === CLEAN && <Refusal {...failed} />}
     </>
+  );
+  const refused = list.remote?.refused ?? [];
+  const { removed } = list;
+  const freed = removed.reduce((n, r) => n + (r.size_bytes ?? 0), 0);
+  return (
+    <PageLists
+      label="Worktrees and branches"
+      lists={[
+        {
+          id: 'worktrees',
+          title: 'Worktrees',
+          count: list.worktrees.length,
+          content: (
+            <ListGroup
+              title="Worktrees"
+              info={RULE}
+              detail={list.worktrees.length > 0 && `Together ${measuring ? 'at least ' : ''}${worktreeSizeText(total)}`}
+              {...cleaning}
+            >
+              {cleanedUp}
+              {worktreeRows.length ? (
+                <List columns aria-label="Worktrees">
+                  {worktreeRows.map(row)}
+                </List>
+              ) : (
+                <Said>No worktrees.</Said>
+              )}
+            </ListGroup>
+          ),
+        },
+        (branchRows.length > 0 || refused.length > 0) && {
+          id: 'branches',
+          title: 'Branches',
+          count: branches.length,
+          content: (
+            <ListGroup
+              title="Branches without a worktree"
+              info="UAM made all of them."
+              detail={
+                list.remote?.deleted
+                  ? `The last clean-up deleted ${counted(list.remote.deleted, 'merged branch', 'merged branches')} on origin.`
+                  : undefined
+              }
+              {...cleaning}
+            >
+              {cleanedUp}
+              {branchRows.length > 0 && (
+                <List columns aria-label="Branches without a worktree">
+                  {branchRows.map(row)}
+                </List>
+              )}
+              {refused.length > 0 && <Refused refused={refused} />}
+            </ListGroup>
+          ),
+        },
+        removed.length > 0 && {
+          id: 'removed',
+          title: 'Removed',
+          count: removed.length,
+          content: (
+            <ListGroup title="Removed on settling" detail={freed ? `${worktreeSizeText(freed)} freed` : undefined}>
+              <Removed removed={removed} />
+            </ListGroup>
+          ),
+        },
+      ]}
+    />
   );
 }
 
@@ -602,62 +641,55 @@ function branchQuestion(b: KeptBranch) {
   };
 }
 
-/** Closed lines below the lists: what stays on origin and why, and what settling removed. */
-function Facts({ list }: Readonly<{ list: Worktrees }>) {
+/** The merged branches that origin kept, and why. */
+function Refused({ refused }: Readonly<{ refused: NonNullable<NonNullable<Worktrees['remote']>['refused']> }>) {
+  return (
+    <ClosedLine
+      title={`Stays on origin: ${counted(refused.length, 'branch', 'branches')}`}
+      holds={refused.length === 1 ? refused[0]!.branch : undefined}
+    >
+      <DescriptionList
+        orientation="between"
+        aria-label="Stays on origin"
+        items={refused.map(({ branch, reason }) => ({
+          key: branch,
+          label: <Code plain>{branch}</Code>,
+          value: reason,
+        }))}
+      />
+      <Note>UAM tries again at the next clean-up.</Note>
+    </ClosedLine>
+  );
+}
+
+/** What settling removed, the newest first. */
+function Removed({ removed }: Readonly<{ removed: Worktrees['removed'] }>) {
   const { projects } = useContext(TaskList);
   useMinuteTick();
-  const refused = list.remote?.refused ?? [];
-  const { removed } = list;
-  const freed = removed.reduce((n, r) => n + (r.size_bytes ?? 0), 0);
-  if (!refused.length && !removed.length) return null;
   return (
-    <div>
-      {refused.length > 0 && (
-        <ClosedLine
-          title={`Stays on origin: ${counted(refused.length, 'branch', 'branches')}`}
-          holds={refused.length === 1 ? refused[0]!.branch : undefined}
-        >
-          <DescriptionList
-            orientation="between"
-            aria-label="Stays on origin"
-            items={refused.map(({ branch, reason }) => ({
-              key: branch,
-              label: <Code plain>{branch}</Code>,
-              value: reason,
-            }))}
-          />
-          <Note>UAM tries again at the next clean-up.</Note>
-        </ClosedLine>
-      )}
-      {removed.length > 0 && (
-        <ClosedLine
-          title={`Removed on settling: ${counted(removed.length, 'worktree')}`}
-          holds={`${freed ? `${worktreeSizeText(freed)} freed, the last one ` : 'The last one '}${timeAgo(removed[0]!.at)}`}
-        >
-          <List compact aria-label="Removed on settling">
-            {removed.map((r) => {
-              const project = projects.find((p) => p.id === r.project_id);
-              return (
-                <ListItem
-                  key={`${r.path}:${r.at}`}
-                  mark={project && <ProjectBadge badge={project.badge} />}
-                  title={r.thread || 'New thread'}
-                  actions={
-                    <time className="text-caption text-muted" dateTime={r.at} title={dateTime(r.at)}>
-                      {timeAgo(r.at)}
-                    </time>
-                  }
-                >
-                  <Code plain>{r.branch}</Code>
-                  {r.branch_removed && ' · merged, branch removed'}
-                  {r.size_bytes !== undefined && ` · ${worktreeSizeText(r.size_bytes)} freed`}
-                </ListItem>
-              );
-            })}
-          </List>
-        </ClosedLine>
-      )}
-    </div>
+    <List columns dense aria-label="Removed on settling">
+      {removed.map((r) => {
+        const project = projects.find((p) => p.id === r.project_id);
+        return (
+          <ListItem
+            key={`${r.path}:${r.at}`}
+            mark={project && <ProjectBadge badge={project.badge} />}
+            title={r.thread || 'New thread'}
+            cells={
+              <ListCell numeric width="s" tone="neutral">
+                <time dateTime={r.at} title={dateTime(r.at)}>
+                  {timeAgo(r.at)}
+                </time>
+              </ListCell>
+            }
+          >
+            <Code plain>{r.branch}</Code>
+            {r.branch_removed && ' · merged, branch removed'}
+            {r.size_bytes !== undefined && ` · ${worktreeSizeText(r.size_bytes)} freed`}
+          </ListItem>
+        );
+      })}
+    </List>
   );
 }
 
@@ -683,10 +715,10 @@ function NewWorktrees({ list }: Readonly<{ list: Worktrees | null }>) {
   };
   return (
     <>
-      <SettingGroup title="New worktrees">
+      <SettingGroup split aria-label="New worktrees">
         <SettingRow
           id="threads-in-folder"
-          title="New threads start in"
+          title="New threads in"
           help="A new worktree starts from the newest state on the remote."
           more="It gives each thread its own copy of the repository. A project without git or without a remote always uses its folder. You can pick another place for each thread."
         >
@@ -713,8 +745,33 @@ function NewWorktrees({ list }: Readonly<{ list: Worktrees | null }>) {
           value={prefix}
           onSave={(branch_prefix) => save('branch-prefix', { branch_prefix })}
         />
+        <SwitchRow
+          id="delete-remote-branches"
+          title="Delete merged branches on the remote too"
+          help="The clean-up and settling also delete the copy on origin."
+          more="UAM deletes a branch that it made once its pull or merge request is merged and nothing would be lost. The copy on origin stays when somebody pushed to it after the merge, or when an open request merges into it."
+          on={!settings.keep_remote_branches}
+          patch={(on) => ({ keep_remote_branches: !on })}
+        />
+        {list && (
+          <SettingRow
+            id="worktree-folder"
+            title="Worktree folder"
+            help={
+              <>
+                Copilot sets it with <Code plain>worktreePathTemplate</Code>. Worktrees that exist stay where they are.
+              </>
+            }
+          >
+            <Code plain title={list.root}>
+              {/* Each worktree has its branch there: the title and the help say it. */}
+              {homePath(list.root, list.default_root).replace(/\/<branch>$/, '')}
+            </Code>
+          </SettingRow>
+        )}
         <TextRow
           id="default-project-dir"
+          full
           title="Default project location"
           help="Add project starts here. Empty is the home folder."
           width="w-64"
@@ -746,29 +803,6 @@ function NewWorktrees({ list }: Readonly<{ list: Worktrees | null }>) {
             />
           </Suspense>
         )}
-        {list && (
-          <SettingRow
-            id="worktree-folder"
-            title="Folder for new worktrees"
-            help={
-              <>
-                Copilot sets it with <Code plain>worktreePathTemplate</Code>. Worktrees that exist stay where they are.
-              </>
-            }
-          >
-            <Code plain title={list.root}>
-              {homePath(list.root, list.default_root)}
-            </Code>
-          </SettingRow>
-        )}
-        <SwitchRow
-          id="delete-remote-branches"
-          title="Delete merged branches on the remote too"
-          help="The clean-up and settling also delete the copy on origin."
-          more="UAM deletes a branch that it made once its pull or merge request is merged and nothing would be lost. The copy on origin stays when somebody pushed to it after the merge, or when an open request merges into it."
-          on={!settings.keep_remote_branches}
-          patch={(on) => ({ keep_remote_branches: !on })}
-        />
       </SettingGroup>
       <div>
         <SetupCommands />
@@ -786,6 +820,7 @@ function SetupCommands() {
   return (
     <ClosedLine
       id="setup-commands"
+      scrolls
       title="Setup command of each project"
       holds={`${rows.filter((p) => p.setup_command).length} of ${rows.length} set`}
     >
@@ -840,6 +875,7 @@ function CheckCommands() {
   return (
     <ClosedLine
       id="check-commands"
+      scrolls
       title="Check command of each project"
       holds={found ? `${known} of ${rows.length} known` : undefined}
     >

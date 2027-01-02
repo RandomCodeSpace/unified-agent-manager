@@ -128,7 +128,6 @@ test('the list says in words which pages need the owner', async () => {
   const word = async (page: string, title: string) => within(await pageRow(page)).findByTitle(title);
   expect((await word('Background AI', 'Background AI is paused for today')).textContent).toBe('Paused');
   expect((await word('Models', 'API key missing: openrouter')).textContent).toBe('No key');
-  expect((await word('Backups', 'This feature is off')).textContent).toBe('Off');
   expect((await pageRow('Conversation')).textContent?.trim()).toBe('Conversation');
 });
 
@@ -328,7 +327,7 @@ describe('Log out', () => {
 
   test('is not there where the server asks for no sign-in', async () => {
     const { page } = await openSettings('Access');
-    expect(page.getByRole('group', { name: 'Trusted domains' })).toBeTruthy();
+    expect(page.getByRole('tab', { name: 'Trusted domains' })).toBeTruthy();
     expect(page.queryByRole('group', { name: 'Who can open UAM' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Log out' })).toBeNull();
   });

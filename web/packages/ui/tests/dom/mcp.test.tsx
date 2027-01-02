@@ -1,6 +1,6 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, test, vi } from 'vitest';
-import { checked, openSetup, openTask, renderApp } from './render';
+import { checked, openDetails, openTask, renderApp } from './render';
 
 describe('MCP servers', () => {
   test.each(['Sign in', 'sign in again'])('a public callback finishes in its own tab for %s', async (action) => {
@@ -26,7 +26,7 @@ describe('MCP servers', () => {
         : original(input, init),
     );
     try {
-      const page = await openSetup(user);
+      const page = await openDetails(user, 'MCP servers');
       await page.findByRole('list', { name: "This thread's MCP servers" });
       await user.click(page.getByRole('button', { name: action, exact: true }));
       const name = action === 'Sign in' ? 'tracker' : 'docs-search';
@@ -80,7 +80,7 @@ describe('MCP servers', () => {
         : original(input, init),
     );
     try {
-      const page = await openSetup(user);
+      const page = await openDetails(user, 'MCP servers');
       await page.findByRole('list', { name: "This thread's MCP servers" });
       await user.click(page.getByRole('button', { name: 'sign in again', exact: true }));
       const form = within(await page.findByRole('form', { name: 'Sign in to docs-search' }));
@@ -118,7 +118,7 @@ describe('MCP servers', () => {
         : original(input, init),
     );
     try {
-      const page = await openSetup(user);
+      const page = await openDetails(user, 'MCP servers');
       await page.findByRole('list', { name: "This thread's MCP servers" });
       fetch.mockClear();
       const showTools = page.getByRole('button', { name: 'show tools', exact: true });
@@ -151,7 +151,7 @@ describe('MCP servers', () => {
     };
     await screen.findByRole('region', { name: 'Conversation' });
     await waitFor(() => expect(stream).toBeDefined());
-    const page = await openSetup(user);
+    const page = await openDetails(user, 'MCP servers');
     await page.findByRole('list', { name: "This thread's MCP servers" });
     await user.click(page.getByRole('button', { name: 'Sign in', exact: true }));
     await page.findByRole('form', { name: 'Sign in to tracker' });
@@ -191,7 +191,7 @@ describe('MCP servers', () => {
     };
     await screen.findByRole('region', { name: 'Conversation' });
     await waitFor(() => expect(stream).toBeDefined());
-    const page = await openSetup(user);
+    const page = await openDetails(user, 'MCP servers');
     await page.findByRole('list', { name: "This thread's MCP servers" });
     act(() =>
       stream!.dispatchEvent(
@@ -237,7 +237,7 @@ describe('MCP servers', () => {
     await waitFor(() => expect(stream).toBeDefined());
     const fetch = vi.spyOn(window, 'fetch');
     try {
-      const page = await openSetup(user);
+      const page = await openDetails(user, 'MCP servers');
       await page.findByRole('list', { name: "This thread's MCP servers" });
       const calls = () =>
         fetch.mock.calls.filter(
@@ -301,7 +301,7 @@ describe('MCP servers', () => {
 
   test('a Task leaves the built-in GitHub server off by default, and can still turn it on for itself', async () => {
     const { user } = await openTask('t1');
-    const page = await openSetup(user);
+    const page = await openDetails(user, 'MCP servers');
     const servers = within(await page.findByRole('list', { name: "This thread's MCP servers" }));
     const github = servers.getByRole('switch', { name: 'Use github-mcp-server in this thread' });
     expect(checked(github)).toBe('false');
@@ -311,7 +311,7 @@ describe('MCP servers', () => {
 
   test('a Task shows each server state and signs in by pasting the address the browser ended on', async () => {
     const { user } = await openTask('t1');
-    const page = await openSetup(user);
+    const page = await openDetails(user, 'MCP servers');
     const servers = within(await page.findByRole('list', { name: "This thread's MCP servers" }));
     expect(servers.getByText(/failed to spawn MCP server process/)).toBeTruthy();
     expect(servers.getByText('Needs sign-in')).toBeTruthy();

@@ -470,24 +470,20 @@ export async function fill(user: User, el: HTMLElement, text: string) {
   await user.paste(text);
 }
 
-/** Opens a page of the conversation from the buttons on the composer's row, and returns it. */
-async function openFromField(user: User, id: string, name: string) {
-  await user.click(await waitFor(() => document.getElementById(id)!));
-  // The code of the pages comes with the first one.
-  return waitFor(() => {
-    const page = screen.getByRole('region', { name });
-    expect(page.textContent).not.toContain('Loading the page');
-    return within(page);
-  });
+/** Opens "Thread details" from the ring of the message field, or from "…" without it, at a tab; returns the popup. */
+export async function openDetails(user: User, tab: 'Context' | 'Usage' | 'Agent' | 'MCP servers') {
+  const button = () => document.getElementById('composer-context') ?? document.getElementById('composer-setup');
+  await user.click(await waitFor(() => button()!));
+  const popup = within(await screen.findByRole('dialog', { name: 'Thread details' }));
+  await user.click(popup.getByRole('tab', { name: tab }));
+  // The code of the tabs comes with the first one.
+  await waitFor(() => expect(popup.getByRole('tabpanel').textContent).not.toContain('Loading…'));
+  return popup;
 }
-/** "Context and usage", from the ring. */
-export const openUsage = (user: User) => openFromField(user, 'composer-context', 'Context and usage');
-/** "Agent and MCP servers", from "…". */
-export const openSetup = (user: User) => openFromField(user, 'composer-setup', 'Agent and MCP servers');
 
-/** Closes the conversation from the page "Agent and MCP servers", and confirms. */
+/** Closes the conversation from "Thread details", and confirms. */
 export async function closeConversation(user: User) {
-  await user.click((await openSetup(user)).getByRole('button', { name: 'Close conversation…' }));
+  await user.click((await openDetails(user, 'Agent')).getByRole('button', { name: 'Close conversation…' }));
   const confirm = await screen.findByRole('alertdialog', { name: 'Close this conversation?' });
   await user.click(within(confirm).getByRole('button', { name: 'Close conversation' }));
   await waitFor(() => expect(document.querySelector('[role="alertdialog"]')).toBeNull());
@@ -499,9 +495,9 @@ export async function openStartAgent(user: User) {
   return within(await screen.findByRole('dialog', { name: 'Agent, style, skills and budget' }));
 }
 
-/** Saves a budget of `credits` AI credits from the form in `from`, else on the page "Context and usage"; returns the Budget region. */
+/** Saves a budget of `credits` AI credits from the form in `from`, else in "Thread details"; returns the Budget region. */
 export async function setBudget(user: User, credits: string, from?: ReturnType<typeof within>) {
-  const panel = from ?? (await openUsage(user));
+  const panel = from ?? (await openDetails(user, 'Usage'));
   const budget = within(panel.getByRole('region', { name: 'Budget' }));
   await user.click(budget.getByRole('button', { name: 'Set a budget' }));
   await user.type(budget.getByLabelText('Stop after'), credits);

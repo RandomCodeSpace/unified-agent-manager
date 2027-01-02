@@ -5,15 +5,14 @@ import type { Page } from '@playwright/test';
 import { after, delegate, script, subagentAsked } from './activity-helpers';
 import {
   closePage,
+  details,
   contextRing,
   modelButton,
-  openSetup,
-  openUsage,
+  openDetails,
   ownForm,
   permits,
-  setupPage,
+  showTab,
   systemText,
-  usagePage,
 } from './composer-helpers';
 import {
   conversation,
@@ -58,7 +57,7 @@ test('the context ring opens its page in the work column and Escape goes back to
   const button = contextRing(page);
   const share = async () => {
     const name = (await button.getAttribute('aria-label')) ?? '';
-    const m = /^Context (\d+)% used\. Context and usage$/.exec(name);
+    const m = /^Context (\d+)% used\. Thread details$/.exec(name);
     expect(m, name).not.toBeNull();
     await expect(button).toHaveText(`${m![1]}%`);
     return Number(m![1]);
@@ -68,8 +67,7 @@ test('the context ring opens its page in the work column and Escape goes back to
   // The button of the model menu says nothing of the context.
   await expect(modelButton(page)).toHaveAccessibleName(permits('Safe'));
 
-  const context = (await openUsage(page)).getByRole('region', { name: 'Context', exact: true });
-  await expect(page.getByRole('dialog')).toHaveCount(0);
+  const context = (await openDetails(page, 'Context')).getByRole('region', { name: 'Context', exact: true });
   // The page counts the conversation afresh, so its total can differ a little from the ring's last report.
   const total = async () => Number(/([\d.]+)K of 128K tokens/.exec(await context.innerText())?.[1]);
   await expect(context).toContainText(/[\d.]+K of 128K tokens/);
@@ -91,14 +89,14 @@ test('the context ring opens its page in the work column and Escape goes back to
   await context.getByRole('button', { name: 'Context in detail' }).click();
   await expect(context.locator('dl > *').filter({ hasText: 'Counted for' })).toContainText('Mock');
   await page.keyboard.press('Escape');
-  await expect(usagePage(page)).toHaveCount(0);
+  await expect(details(page)).toHaveCount(0);
   await expect(button).toBeFocused();
 
-  // A long message fills the context: the ring and the page that is open move with it.
-  await openUsage(page);
+  // A long message fills the context: the ring and its popup move with it.
   await send(page, `grow the context ${'lorem ipsum dolor sit amet '.repeat(1500)}`);
   await expect(conversation(page).getByText('Grown.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
+  await openDetails(page, 'Context');
   await expect.poll(share).toBeGreaterThan(before + 3);
   await expect.poll(total).toBeGreaterThan(totalBefore + 3);
   await expect.poll(() => count('Messages')).toBeGreaterThan(messages + 3000);
@@ -147,7 +145,7 @@ test('MCP tools are loaded on demand, not sent with every call; a server set to 
     await expect(conversation(page).getByText('Ready.')).toBeVisible();
     await expect(threadState(page, 'Finished')).toBeVisible();
 
-    const context = (await openUsage(page)).getByRole('region', { name: 'Context', exact: true });
+    const context = (await openDetails(page, 'Context')).getByRole('region', { name: 'Context', exact: true });
     await context.getByRole('button', { name: 'Context in detail' }).click();
     await context.getByRole('button', { name: 'MCP tools and instruction files' }).click();
     const count = (text: string) => Number(/([\d,]+) tokens/.exec(text)![1].replace(/,/g, ''));
@@ -336,7 +334,7 @@ test("UAM's rarely used tools stay out of a request until the agent looks one up
   await expect(conversation(page).getByText('Pack page').first()).toBeVisible();
 });
 
-test("a Thread's budget is set, shown with what is spent, kept over a reload and removed on the page Context and usage", async ({
+test("a Thread's budget is set, shown with what is spent, kept over a reload and removed in Thread details", async ({
   page,
   uam,
   project,
@@ -352,8 +350,8 @@ test("a Thread's budget is set, shown with what is spent, kept over a reload and
       }
     ).budget;
 
-  await openUsage(page);
-  const budget = usagePage(page).getByRole('region', { name: 'Budget' });
+  await openDetails(page, 'Usage');
+  const budget = details(page).getByRole('region', { name: 'Budget' });
   await expect(budget.getByText('No limit', { exact: true })).toBeVisible();
   await budget.getByRole('button', { name: 'Set a budget' }).click();
   const set = budget.getByRole('button', { name: 'Set budget' });
@@ -373,7 +371,7 @@ test("a Thread's budget is set, shown with what is spent, kept over a reload and
 
   await page.reload();
   await expect(conversation(page).getByText('Ready.')).toBeVisible();
-  await openUsage(page);
+  await openDetails(page, 'Usage');
   await expect(budget).toContainText('0 of 12.5 AI credits since set · 0%');
   await budget.getByRole('button', { name: 'Change' }).click();
   await expect(budget.getByRole('textbox', { name: 'Stop after' })).toHaveValue('12.5');
@@ -435,8 +433,8 @@ test('Set budget saves only the budget: a draft does not start and an open edit 
   await box.fill('replace this turn');
   // The form has the page in the menu of its foot.
   await formMenu(page).click();
-  await page.getByRole('menuitem', { name: 'Context and usage' }).click();
-  const own = usagePage(page).getByRole('region', { name: 'Budget' });
+  await page.getByRole('menuitem', { name: 'Thread details' }).click();
+  const own = (await showTab(page, 'Usage')).getByRole('region', { name: 'Budget' });
   await own.getByRole('button', { name: 'Change' }).click();
   await own.getByRole('textbox', { name: 'Stop after' }).fill('20');
   await own.getByRole('button', { name: 'Set budget' }).click();
@@ -449,7 +447,7 @@ test('Set budget saves only the budget: a draft does not start and an open edit 
   expect(model.served().map((s) => s.fixture)).toEqual(['reply keep this turn']);
 });
 
-test('the page Agent and MCP servers picks a Project custom agent between turns only, and lists the skills the agent loaded', async ({
+test('Thread details picks a Project custom agent between turns only, and lists the skills the agent loaded', async ({
   page,
   uam,
   project,
@@ -487,12 +485,12 @@ test('the page Agent and MCP servers picks a Project custom agent between turns 
   const conv = conversation(page);
   const agentOf = async () => ((await uam.api('GET', `/api/sessions/${id}`)) as { agent?: string }).agent ?? '';
 
-  await openSetup(page);
-  const agents = setupPage(page).getByRole('radiogroup', { name: 'Agent' });
+  await openDetails(page, 'Agent');
+  const agents = details(page).getByRole('radiogroup', { name: 'Agent' });
   const reviewer = agents.getByRole('radio', { name: /^reviewer/ });
   await expect(agents.getByRole('radio', { name: 'Default' })).toBeChecked();
   await expect(reviewer).toHaveAccessibleName(/Reviews the fixture\./);
-  const loadedSkills = setupPage(page).getByRole('button', { name: /^Skills loaded/ });
+  const loadedSkills = details(page).getByRole('button', { name: /^Skills loaded/ });
   await expect(loadedSkills).toHaveCount(0);
   await reviewer.click();
   await expect.poll(agentOf).toBe('reviewer');
@@ -505,11 +503,12 @@ test('the page Agent and MCP servers picks a Project custom agent between turns 
   await expect(allow).toBeVisible();
   // A permission that waits has the page in its menu.
   await formMenu(page).click();
-  await page.getByRole('menuitem', { name: 'Agent and MCP servers' }).click();
+  await page.getByRole('menuitem', { name: 'Thread details' }).click();
+  await showTab(page, 'Agent');
   await expect(reviewer).toBeChecked();
   await expect(reviewer).toBeDisabled();
   await expect(agents.getByRole('radio', { name: 'Default' })).toBeDisabled();
-  await expect(setupPage(page).getByText('The agent changes between turns.')).toBeVisible();
+  await expect(details(page).getByText('The agent changes between turns.')).toBeVisible();
   await closePage(page);
   await allow.click();
   await expect(conv.getByText('Held turn done.')).toBeVisible();
@@ -524,9 +523,9 @@ test('the page Agent and MCP servers picks a Project custom agent between turns 
   await send(page, 'load the skill');
   await expect(conv.getByText('Skill loaded.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
-  await openSetup(page);
+  await openDetails(page, 'Agent');
   await loadedSkills.click();
-  const loaded = setupPage(page).getByRole('list', { name: 'Skills loaded' }).getByRole('listitem');
+  const loaded = details(page).getByRole('list', { name: 'Skills loaded' }).getByRole('listitem');
   await expect(loaded).toHaveCount(1);
   await expect(loaded).toContainText('tidy-up');
   await expect(loaded).toContainText('Tidies the fixture.');
@@ -571,7 +570,7 @@ test('an output style added in Settings is offered to a new Thread, reaches the 
     );
 
     // Started, the Thread shows the style it began with and offers no change.
-    const setup = await openSetup(page);
+    const setup = await openDetails(page, 'Agent');
     await expect(setup.locator('dl > *').filter({ hasText: 'Style of the answers' })).toContainText('Captain');
     await expect(styles).toHaveCount(0);
     expect(await explained(page, 'Agent', setup)).toBe('The style stays as it was when the thread started.');
@@ -597,7 +596,7 @@ test('revoking a Thread folder closes the conversation but not its page, which s
     ((await uam.api('GET', '/api/sessions')) as { id: string; open: boolean }[]).find((s) => s.id === id)?.open;
   expect(await isOpen()).toBe(true);
 
-  const folders = await openSetup(page);
+  const folders = await openDetails(page, 'Agent');
   await folders.getByRole('button', { name: 'Folders', exact: true }).click();
   await folders.getByRole('textbox', { name: 'Additional folder' }).fill(extra);
   await folders.getByRole('button', { name: 'Allow for this thread' }).click();
@@ -609,6 +608,6 @@ test('revoking a Thread folder closes the conversation but not its page, which s
   await expect(folders.getByRole('button', { name: /^Revoke thread access/ })).toHaveCount(0);
   await expect(folders.getByRole('button', { name: 'Close conversation…' })).toHaveCount(0);
   await closePage(page);
-  await openUsage(page);
-  await expect(usagePage(page).getByText('The parts are not available for a closed conversation.')).toBeVisible();
+  await openDetails(page, 'Context');
+  await expect(details(page).getByText('The parts are not available for a closed conversation.')).toBeVisible();
 });

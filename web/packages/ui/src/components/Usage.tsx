@@ -10,7 +10,7 @@ import {
   type TokenPriceCatalog,
   type TokenUsageReport,
 } from '../api';
-import { accountQuota, fullNumber, planName, quotaBurn, quotaFace, quotaLabel, quotaPace } from '../lib/cost';
+import { accountQuota, fullNumber, ownPrice, planName, quotaBurn, quotaFace, quotaLabel, quotaPace } from '../lib/cost';
 import { isBehind } from '../lib/behind';
 import { closeUsage, useUsageOpen } from '../lib/usageWindow';
 import { dateTime, Note, timeAgo, useApp, useSecond, useUsage } from './common';
@@ -129,6 +129,7 @@ export function UsagePanel({ onClosed, onAddPrices }: Readonly<{ onClosed: () =>
   const models = groupUsageModels(shown?.models ?? []);
   const saved = estimateCacheSaving(shown?.models ?? [], prices);
   const unpriced = models.filter((model) => model.cost_usd === null || model.cost_partial).length;
+  const addable = shown?.models.some((m) => (m.cost_usd === null || m.cost_partial) && ownPrice(m.provider, m.model));
   const collection = report?.collection;
   return (
     <Reader
@@ -247,7 +248,7 @@ export function UsagePanel({ onClosed, onAddPrices }: Readonly<{ onClosed: () =>
                 collection={collection}
                 now={now}
                 unpriced={unpriced}
-                onAddPrices={onAddPrices}
+                onAddPrices={addable ? onAddPrices : undefined}
                 onRetryPrices={priceError ? () => setRetry((n) => n + 1) : undefined}
               />
             </>
@@ -270,7 +271,8 @@ function Foot({
   now: number;
   /** How many models have no price for some or all of their tokens. */
   unpriced: number;
-  onAddPrices: () => void;
+  /** One of them can have a price of the owner. */
+  onAddPrices?: () => void;
   /** The prices could not be read. */
   onRetryPrices?: () => void;
 }>) {
@@ -296,17 +298,22 @@ function Foot({
       ) : (
         unpriced > 0 && (
           <p className="ml-auto">
-            {unpriced} {unpriced === 1 ? 'model' : 'models'} without a price ·{' '}
-            <Link
-              className="inline-flex min-h-6 items-center pointer-coarse:min-h-11"
-              href="#settings/models"
-              onClick={(e) => {
-                e.preventDefault();
-                onAddPrices();
-              }}
-            >
-              Add prices
-            </Link>
+            {unpriced} {unpriced === 1 ? 'model' : 'models'} without a price
+            {onAddPrices && (
+              <>
+                {' · '}
+                <Link
+                  className="inline-flex min-h-6 items-center pointer-coarse:min-h-11"
+                  href="#settings/models"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    onAddPrices();
+                  }}
+                >
+                  Add prices
+                </Link>
+              </>
+            )}
           </p>
         )
       )}

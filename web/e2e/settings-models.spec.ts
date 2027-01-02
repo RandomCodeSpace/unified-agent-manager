@@ -25,7 +25,7 @@ const hidden = async (uam: Api) =>
 const settingsError = (page: Page) => page.getByText('Not saved. at least one GitHub Copilot model must stay visible');
 /** The switch in Models that offers a model of the mock's provider in the menus. */
 const showSwitch = (page: Page, name: string) =>
-  page.getByRole('list', { name: 'mock models' }).getByRole('switch', { name: `Show ${name}`, exact: true });
+  page.getByRole('list', { name: /^mock models/ }).getByRole('switch', { name: `Show ${name}`, exact: true });
 
 test('a save the service refuses puts the old value back and says why', async ({ page, uam }) => {
   try {
@@ -83,6 +83,9 @@ test('a model hidden in Settings leaves the model menu; a Thread already on it k
     await expect.poll(() => hidden(uam)).toEqual([`mock/${id}`]);
     await page.reload();
     await openSettings(page, 'Models');
+    // It is in the line that is closed each time that the page opens.
+    await expect(show).toBeHidden();
+    await page.getByRole('group', { name: 'mock', exact: true }).getByText('Not in the menus').click();
     await expect(show).not.toBeChecked();
     // The defaults for new Threads no longer offer it either.
     await openSettings(page, 'New threads');

@@ -1,15 +1,15 @@
-// The pages of the work column, whose code loads apart from the thread (OpenPage.tsx).
+// The pages of the work column and the tabs of the popup of the conversation, whose code loads apart from the thread (OpenPage.tsx, ThreadPopup.tsx).
 
 import type { SessionDetail } from '../../api';
 import { turnBusy } from '../../lib/turnState';
-import type { WorkPage } from '../../lib/workPages';
+import type { PopupTab, WorkPage } from '../../lib/workPages';
 import { AgentsPage } from './AgentsPage';
 import type { PageFrame } from './ColumnPage';
 import { AsidesPage } from './AsidesPage';
 import { CommandsPage } from './CommandsPage';
-import { SetupPage } from './SetupPage';
+import { AgentTab, ServersTab } from './AgentTabs';
 import { TodosPage, type PageTodos } from './TodosPage';
-import { UsagePage } from './UsagePage';
+import { ContextTab, UsageTab } from './UsageTabs';
 
 /** The agents and the commands come from the scope of the thread. */
 export function Page({
@@ -29,9 +29,23 @@ export function Page({
       );
     case 'asides':
       return <AsidesPage {...frame} sessionId={session.id} turn={to.turn} />;
+  }
+}
+
+/** `asked` counts the presses on Refresh. */
+export function PopupContent({
+  tab,
+  session,
+  asked,
+}: Readonly<{ tab: PopupTab; session: SessionDetail; asked: number }>) {
+  switch (tab) {
+    case 'context':
+      return <ContextTab session={session} asked={asked} />;
     case 'usage':
-      return <UsagePage {...frame} session={session} />;
-    case 'setup':
-      return <SetupPage {...frame} session={session} />;
+      return <UsageTab session={session} asked={asked} />;
+    case 'agent':
+      return <AgentTab session={session} />;
+    case 'servers':
+      return <ServersTab session={session} />;
   }
 }

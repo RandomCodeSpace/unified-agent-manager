@@ -12,7 +12,7 @@ import {
   threadList,
   threadState,
 } from './harness';
-import { closePage, openUsage, pickModel } from './composer-helpers';
+import { closePage, openDetails, pickModel } from './composer-helpers';
 import {
   addMockModels,
   keepSettings,
@@ -155,7 +155,7 @@ test("the Usage window shows a turn's exact tokens per period, adds the next tur
   }
 });
 
-test("a Thread's page Context and usage counts its turns, and still does once the Thread is settled and reopened", async ({
+test('Thread details counts its turns, and still does once it is settled and reopened', async ({
   page,
   uam,
   project,
@@ -178,7 +178,7 @@ test("a Thread's page Context and usage counts its turns, and still does once th
       await expect(value('Tokens out')).toHaveText('100');
       await expect(usage.getByText('2 calls', { exact: true })).toBeVisible();
     };
-    await openUsage(page);
+    await openDetails(page, 'Usage');
     await expectCounts();
     await page.getByRole('button', { name: 'Refresh' }).click();
     await expectCounts();
@@ -190,7 +190,7 @@ test("a Thread's page Context and usage counts its turns, and still does once th
     await expect(threadState(page, 'Settled')).toBeVisible();
     await page.reload();
     await expect(threadState(page, 'Settled')).toBeVisible();
-    await openUsage(page);
+    await openDetails(page, 'Usage');
     await expectCounts();
     expect(model.served()).toHaveLength(2);
   } finally {

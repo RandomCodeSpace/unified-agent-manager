@@ -18,11 +18,9 @@ export function ColumnPage<Filter extends string = string>({
   title,
   info,
   above,
-  grouped,
   onBack,
   opener,
   search,
-  tools,
   counts,
   children,
 }: Readonly<
@@ -30,12 +28,8 @@ export function ColumnPage<Filter extends string = string>({
     title: string;
     /** What the page is for, behind an info icon after its title. */
     info?: ReactNode;
-    /** Pane groups supply their own margins. */
-    grouped?: boolean;
     /** `query` is null while the search is closed. */
     search?: { label: string; query: string | null; onQuery: (query: string | null) => void };
-    /** What the head has at its end, in place of a search. */
-    tools?: ReactNode;
     /** The counts of the list. A press shows only these. */
     counts?: { options: CountOption<Filter>[]; value: Filter | null; onValue: (value: Filter | null) => void };
     children: ReactNode;
@@ -56,7 +50,7 @@ export function ColumnPage<Filter extends string = string>({
       onBack={onBack}
       opener={opener}
       tools={
-        search ? (
+        search && (
           <IconButton
             ref={button}
             label={search.label}
@@ -67,8 +61,6 @@ export function ColumnPage<Filter extends string = string>({
           >
             <Search />
           </IconButton>
-        ) : (
-          tools
         )
       }
     >
@@ -93,7 +85,7 @@ export function ColumnPage<Filter extends string = string>({
         <CountFilter label="Show only" options={counts.options} value={counts.value} onValueChange={counts.onValue} />
       )}
       {(searching || !!counts?.options.length) && <PageLine className="mt-2" />}
-      {grouped ? children : <div className="flex flex-col px-4.5 pb-4">{children}</div>}
+      <div className="flex flex-col px-4.5 pb-4">{children}</div>
     </PanePage>
   );
 }

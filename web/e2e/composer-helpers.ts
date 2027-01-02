@@ -212,39 +212,36 @@ export async function pressForm(form: Locator, name: string | RegExp, role: 'but
 export const rewindResult = (page: Page) =>
   page.locator('#composer-form').getByRole('status').filter({ hasText: 'Rewound.' });
 
-/** The two buttons of the message field that open a page of the work column: the context ring and "…". */
+/** The two buttons of the message field that open a popup: the context ring and "…". */
 export const contextRing = (page: Page) => page.locator('#composer-context');
 export const setupButton = (page: Page) => page.locator('#composer-setup');
 /** The one of the two that a phone shows: "…" until the context has figures. */
 export const pagesButton = (page: Page) => contextRing(page).or(setupButton(page)).filter({ visible: true });
 
-/** The pages that they open. */
-export const usagePage = (page: Page) => page.getByRole('region', { name: 'Context and usage' });
-export const setupPage = (page: Page) => page.getByRole('region', { name: 'Agent and MCP servers' });
+/** The popup that they open, with its tabs. */
+export const details = (page: Page) => page.getByRole('dialog', { name: 'Thread details' });
+type DetailsTab = 'Context' | 'Usage' | 'Agent' | 'MCP servers';
 
-/** Opens "Context and usage" from the ring. */
-export async function openUsage(page: Page) {
-  await contextRing(page).click();
-  await expect(usagePage(page).getByRole('region', { name: 'This thread' })).toBeVisible();
-  return usagePage(page);
+/** Chooses a tab of "Thread details", which is open. */
+export async function showTab(page: Page, tab: DetailsTab) {
+  const button = details(page).getByRole('tab', { name: tab, exact: true });
+  await button.click();
+  await expect(button).toHaveAttribute('aria-selected', 'true');
+  return details(page);
 }
 
-/** Opens "Agent and MCP servers" from "…", or on a phone, where the ring has its room, from the thread's menu. */
-export async function openSetup(page: Page) {
-  if (await setupButton(page).isVisible()) await setupButton(page).click();
-  else {
-    await page.getByRole('button', { name: 'Thread actions' }).click();
-    await page.getByRole('menuitem', { name: 'Agent and MCP servers' }).click();
-  }
-  await expect(setupPage(page)).toBeVisible();
-  return setupPage(page);
+/** Opens "Thread details" from the ring, or from "…" until the context has figures, at one of its tabs. */
+export async function openDetails(page: Page, tab: DetailsTab) {
+  const ring = contextRing(page);
+  await expect(ring.or(setupButton(page)).first()).toBeVisible();
+  await ((await ring.isVisible()) ? ring : setupButton(page)).click();
+  return showTab(page, tab);
 }
 
-/** Escape goes back from a page of the work column. */
+/** Escape closes "Thread details". */
 export async function closePage(page: Page) {
   await page.keyboard.press('Escape');
-  await expect(usagePage(page)).toHaveCount(0);
-  await expect(setupPage(page)).toHaveCount(0);
+  await expect(details(page)).toHaveCount(0);
 }
 
 /** While a turn runs, sends what is typed by one of the two ways in Send's menu. */

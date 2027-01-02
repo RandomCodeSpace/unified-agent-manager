@@ -6,7 +6,8 @@ import {
   formatCredits,
   fullNumber,
   lineCountsText,
-  modelCostLine,
+  modelCost,
+  ownPrice,
   modelDiscount,
   priceTier,
   ringFraction,
@@ -173,18 +174,13 @@ test('quota pace handles empty, unlimited, stale, expired and unknown billing pe
   assert.equal(accountQuota([{ ...quota, unlimited: true }, quota]), quota);
 });
 
-test('the model cost line names its unit and what its discount applies to', () => {
-  assert.equal(
-    modelCostLine({ cost_tier: 'high', prices: { input: 10, output: 50 } }),
-    'High cost · 10 in, 50 out credits per 1M tokens',
-  );
-  assert.equal(
-    modelCostLine({ cost_tier: 'high', prices: { input: 10, output: 50 } }, false),
-    'High cost · 10 in / 50 out',
-  );
-  assert.equal(modelCostLine({ prices: { input: 1, output: 2, batch_size: 1000 } }, false), '1 in / 2 out per 1,000');
-  assert.equal(modelCostLine({ discount_percent: 10 }), '10% off usage');
-  assert.equal(modelCostLine({}), '');
+test('a model says what it costs in one word, and only the models of other providers have a price of the owner', () => {
+  assert.equal(modelCost({ id: 'm', cost_tier: 'very_high' }), 'Very high');
+  assert.equal(modelCost({ id: 'auto' }), 'Varies by model');
+  assert.equal(modelCost({ id: 'acme/m' }), '');
+  assert.equal(ownPrice('copilot', 'claude-haiku-5.5'), false);
+  assert.equal(ownPrice('copilot', 'acme/m'), true);
+  assert.equal(ownPrice('codex', 'gpt-6-luna'), true);
 });
 
 test('the allowance month: used so far, projected to the reset at the average pace, and when it runs out', () => {
@@ -281,5 +277,4 @@ test('Fusion uses the selected or default promotion within its UTC window and ne
   assert.equal(modelDiscount(model, 'fusion-standard', Date.parse(ends_at)).percent, 10);
   assert.equal(modelDiscount(model, 'fusion-high', start).percent, 12.5);
   assert.equal(modelDiscount(model, 'fusion-max', start).percent, 10);
-  assert.equal(modelCostLine({ id: 'auto', discount_percent: 10 }), 'Varies by model · 10% off usage');
 });

@@ -16,7 +16,7 @@ import type { Catalog } from './parts';
 
 type Today = UtilityLog['today'] | null;
 
-/** What needs the owner, in words at the end of the page's row. A feature that is off is only said. */
+/** What needs the owner, in words at the end of the page's row. */
 export function pageWords({
   settings,
   meta,
@@ -54,7 +54,6 @@ export function pageWords({
       tone: 'danger',
     };
   else if (restart) words.health = attention('Restart', 'Restart available');
-  if (!settings.backups) words.backups = { text: 'Off', title: 'This feature is off', tone: 'neutral' };
   if (motionNotice) words.look = attention('Motion', MOTION_NOTICE);
   return words;
 }
@@ -95,7 +94,6 @@ export function pageStates({
       : undefined,
     accounts: accountState(accountProviders(meta), settings),
     health: meta ? `UAM ${meta.service?.running ?? meta.version} is running` : undefined,
-    backups: settings.backups ? 'On' : 'Off',
     look: `Theme: ${{ light: 'Light', dark: 'Dark', system: 'Match system' }[theme]}`,
   };
 }

@@ -1,18 +1,17 @@
-// What the transcript of a subagent does (transcript.tsx draws it): it reads the transcript and its pages, goes to a run,
-// and comes back to the place it was left at.
+// What the transcript of a subagent does (transcript.tsx draws it): it reads the transcript and its pages, goes to its
+// start, and comes back to the place it was left at.
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { useApi } from '../../ApiContext';
 import { describeError, type Interaction, type Item, type Subagent } from '../../api';
 import { historyPage } from '../../lib/historyArchive';
 import { keptMap } from '../../lib/kept';
-import { ms } from '../../lib/subagents';
 import { windowInteractions } from '../../lib/transcript';
 import type { AgentTranscript } from '../../state';
 import { useApp } from '../common';
 import { useDetailAgent, useItemBody } from '../Details';
 import { useFileHintItems } from '../FileReferences';
-import { sameText, type Seek } from '../Subagents';
+import { sameText } from '../Subagents';
 import type { TranscriptControl } from '../Transcript';
 import { useEnds, type Direction } from '../transcript/useEnds';
 
@@ -29,7 +28,6 @@ export function useTranscript({
   snapshotSeq,
   result: legacyResult,
   parent,
-  seek,
 }: Readonly<{
   sessionId: string;
   subagent: Subagent;
@@ -38,7 +36,6 @@ export function useTranscript({
   snapshotSeq: number;
   result?: string;
   parent?: Item;
-  seek?: Seek | null;
 }>) {
   const api = useApi();
   const { dispatch } = useApp();
@@ -175,35 +172,14 @@ export function useTranscript({
   }, [ready]);
   useLayoutEffect(() => () => keepPlace(), []);
 
-  // Seeking a run: page towards its start until the first item at or after it is here, then show it; the first run is
-  // the transcript's start, a running run with nothing recorded yet its end.
-  const [sought, setSought] = useState(seek?.n);
-  const [seeking, setSeeking] = useState<Pick<Seek, 'time' | 'first' | 'running'> | null>(null);
-  const [lost, setLost] = useState(false);
-  if (seek && seek.n !== sought) {
-    setSought(seek.n);
-    setSeeking(seek);
-    setLost(false);
-  }
+  // To the start: the pages before it are read first.
+  const [seeking, setSeeking] = useState(false);
   const seekNow = useEffectEvent(() => {
-    const run = seeking;
-    if (!run || !ready || !isIdle) return;
-    // A failed read says so itself; the run is not called gone for it.
-    if (failed) return setSeeking(null);
-    if (run.first) {
-      if (agent?.before) return load('older');
-      setSeeking(null);
-      conversation.current?.toStart();
-      return;
-    }
-    // Compared as instants: an item's and a run's times may differ in zone or fraction.
-    const start = ms(run.time);
-    const at = items.findIndex((item) => ms(item.time) >= start);
-    if ((at === 0 || (at < 0 && !items.length)) && agent?.before) return load('older');
-    if (at < 0 && agent?.after) return load('newer');
-    setSeeking(null);
-    if (at < 0 && run.running) conversation.current?.toEnd();
-    else if (at < 0 || !conversation.current?.show(items[at].id)) setLost(true);
+    if (!seeking || !ready || !isIdle) return;
+    // A failed read says so itself.
+    if (!failed && agent?.before) return load('older');
+    setSeeking(false);
+    if (!failed) conversation.current?.toStart();
   });
   useEffect(() => {
     if (!seeking) return;
@@ -217,7 +193,7 @@ export function useTranscript({
   function latest() {
     pageRead.current?.controller.abort();
     pageRead.current = null;
-    setSeeking(null);
+    setSeeking(false);
     flushSync(() => store?.action({ type: 'latest', agentId: subagent.id }));
     conversation.current?.toEnd();
   }
@@ -227,11 +203,11 @@ export function useTranscript({
     request: { direction: agent?.page?.direction, loading: !!agent?.page || !!agent?.loading, error: agent?.pageError },
     active: detail.compact && !loading,
     read: load,
-    toStart: () => setSeeking({ time: '', first: true, running: false }),
+    toStart: () => setSeeking(true),
   });
-  /** The reader who moves meanwhile takes over: the search for a run ends. */
+  /** The reader who moves meanwhile takes over. */
   const takesOver = () => {
-    if (seeking) setSeeking(null);
+    if (seeking) setSeeking(false);
   };
 
   return {
@@ -246,7 +222,6 @@ export function useTranscript({
     prompt,
     result,
     live,
-    lost,
     visibleInteractions,
     readsParent,
     parentBody,

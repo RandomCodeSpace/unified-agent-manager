@@ -251,3 +251,33 @@ test('Load models says why the endpoint failed, and a provider the service refus
     await restore();
   }
 });
+
+test('a long list scrolls below the settings of its page, which stay in view; on a phone the page scrolls as one', async ({
+  page,
+  uam,
+}) => {
+  try {
+    const output_styles = Array.from({ length: 18 }, (_, i) => ({ name: `Style ${i + 1}`, text: 'Be brief.' }));
+    await uam.api('PATCH', '/api/settings', { output_styles });
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await openSettings(page, 'New threads');
+    const area = page.getByRole('region', { name: 'New threads' });
+    const setting = area.getByText('Approval mode');
+    const last = area.getByRole('button', { name: 'Edit Style 18' });
+    const top = async () => (await setting.boundingBox())!.y;
+    await expect(last).not.toBeInViewport();
+    const before = await top();
+    // The model stands beside the approval mode, not below it.
+    expect(Math.abs((await area.getByText('Model', { exact: true }).boundingBox())!.y - before)).toBeLessThan(6);
+    await last.scrollIntoViewIfNeeded();
+    await expect(last).toBeInViewport({ ratio: 1 });
+    expect(await top()).toBe(before);
+    await expect(area.getByRole('button', { name: 'Add style' })).toBeInViewport({ ratio: 1 });
+
+    await page.setViewportSize({ width: 390, height: 800 });
+    await last.scrollIntoViewIfNeeded();
+    await expect(setting).not.toBeInViewport();
+  } finally {
+    await uam.api('PATCH', '/api/settings', { output_styles: [] });
+  }
+});

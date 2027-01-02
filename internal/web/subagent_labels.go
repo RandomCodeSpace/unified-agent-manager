@@ -4,6 +4,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
 
 // Subagent names. What the agent says its subagent does, which Copilot asks
@@ -40,6 +42,20 @@ func loadSubagentLabels(stored map[string]string) map[string]string {
 				out = map[string]string{}
 			}
 			out[id] = label
+		}
+	}
+	return out
+}
+
+// loadSubagentModes keeps the saved permissions that this uam knows.
+func loadSubagentModes(stored map[string]store.Mode) map[string]store.Mode {
+	var out map[string]store.Mode
+	for id, mode := range stored {
+		if id != "" && (mode == store.ModeSafe || mode == store.ModeAssisted || mode == store.ModeYolo) {
+			if out == nil {
+				out = map[string]store.Mode{}
+			}
+			out[id] = mode
 		}
 	}
 	return out

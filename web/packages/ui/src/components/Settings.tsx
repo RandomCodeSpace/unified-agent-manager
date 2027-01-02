@@ -7,7 +7,7 @@ import { writeJSON } from '../lib/storage';
 import { loadTheme } from '../lib/theme';
 import { SETTINGS_PAGE_KEY, SETTINGS_WIDE, type SettingsPlace } from '../lib/useViewState';
 import { useApp, useMedia } from './common';
-import { SETTINGS_PAGES, SettingsList, pageMatches, settingsPage } from './SettingsNav';
+import { SETTINGS_PAGES, SettingsList, pageMatches, settingsPage, shownPages } from './SettingsNav';
 import { AccessPage } from './settings/access';
 import { AccountsPage } from './settings/accounts';
 import { AlertsPage } from './settings/alerts';
@@ -69,9 +69,11 @@ export function SettingsView({
   onClose: () => void;
   onLogout?: () => void;
 }>) {
-  const { settings, meta } = useApp();
+  const { settings, meta, loaded } = useApp();
+  const shown = shownPages(settings);
   const wide = useMedia(SETTINGS_WIDE);
-  const named = at.page ? (settingsPage(at.page) ?? 'features') : null;
+  // Before the settings are here, nobody knows which features are on.
+  const named = at.page ? (settingsPage(at.page, loaded ? settings : undefined) ?? 'features') : null;
   const page = named ?? (wide ? 'features' : null);
   // A setting that the search found on the open page, or on the page that it opened.
   const [found, setFound] = useState<SettingsPlace | null>(null);
@@ -148,9 +150,10 @@ export function SettingsView({
   const searching = !!query.trim();
   const list = (
     <SettingsList
+      pages={shown}
       current={page}
       results={findSettings(query, { settings, meta, theme, motion, access: !!onLogout })}
-      matches={searching ? SETTINGS_PAGES.filter((p) => pageMatches(p, query, states[p.id])) : SETTINGS_PAGES}
+      matches={searching ? shown.filter((p) => pageMatches(p, query, states[p.id])) : shown}
       query={query}
       onQuery={setQuery}
       onOpen={open}
@@ -171,7 +174,7 @@ export function SettingsView({
     models: () => <ModelsPage />,
     background: () => <BackgroundAIPage onToday={setToday} />,
     accounts: () => <AccountsPage />,
-    computer: () => <ComputerPage open={go} />,
+    computer: () => <ComputerPage />,
     health: () => <HealthPage last={health} onHealth={onHealth} open={go} />,
     access: () => <AccessPage onLogout={onLogout} />,
     alerts: () => <AlertsPage />,

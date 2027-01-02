@@ -4,7 +4,7 @@ import { expect, onTestFinished, test, vi } from 'vitest';
 import { SETTINGS_PAGES } from '../../src/components/SettingsNav';
 import { MOTION_KEY, MOTION_NOTICED_KEY } from '../../src/lib/motion';
 import { renderApp, sidebar } from './render';
-import { closeSettings, openPage, openSettings, pageList, pageRow, toPage } from './settings-page';
+import { closeSettings, openPage, openSettings, pageList, pageRow, savedSettings, toPage } from './settings-page';
 
 /** The text a control's aria-describedby points at. */
 const description = (el: HTMLElement) =>
@@ -34,16 +34,29 @@ const foundPages = async () =>
     .queryAllByRole('option', { name: /, page$/ })
     .map((option) => option.getAttribute('aria-label') ?? option.textContent);
 
-test('all 16 pages stand in one order, each with an address, and none goes away while its feature is off', async () => {
+test('the pages stand in one order, each with an address; a feature that is off has no page, and its address leads to Features', async () => {
+  const { user, unmount } = await openSettings();
+  const names = (await pageList()).getAllByRole('link').map((link) => link.textContent.trim());
+  expect(names.filter((name) => ['Browser and computer', 'Backups'].includes(name))).toEqual([]);
+  // The search does not know it either, only the switch.
+  await user.type((await pageList()).getByRole('searchbox', { name: 'Find a setting' }), 'backups');
+  expect(await foundPages()).toEqual(['Features, page']);
+  unmount();
+  const old = renderApp('#settings/backups');
+  await openPage('Features');
+  await waitFor(() => expect(location.hash).toBe('#settings/features'));
+  old.unmount();
+
+  savedSettings({ backups: true, my_browser: true });
   await openSettings();
   const links = (await pageList()).getAllByRole('link');
   expect(links.map((link) => link.getAttribute('href'))).toEqual(SETTINGS_PAGES.map((page) => `#settings/${page.id}`));
   expect(links).toHaveLength(16);
   expect((await pageRow('Features')).getAttribute('aria-current')).toBe('page');
-  expect((await pageRow('Backups')).textContent).toContain('Off');
 });
 
 test('an address from before leads to the page that has its content now', async () => {
+  savedSettings({ my_computer: true });
   for (const [former, name] of [
     ['output-styles', 'New threads'],
     ['providers', 'Models'],

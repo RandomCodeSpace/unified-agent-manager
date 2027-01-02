@@ -1,4 +1,4 @@
-// The budget of a Thread: in the menu of a new one, and on the page "Context and usage" of one that runs.
+// The budget of a Thread: in the menu of a new one, and in the popup "Thread details" of one that runs.
 import { Group, Meter, InfoTip } from '@nodaic/ui';
 import { useId, useRef, useState, type FormEvent } from 'react';
 import { flushSync } from 'react-dom';
