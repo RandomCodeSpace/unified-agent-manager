@@ -198,6 +198,9 @@ for (const old of older.length ? older : ['an older release']) {
       let project!: { id: string };
       let first = '';
       await service(old, root, async (api) => {
+        // A switch that later releases do not have, in one that has it.
+        const had = await api<Record<string, unknown>>('GET', '/api/settings');
+        if ('terminal' in had) await api('PATCH', '/api/settings', { terminal: true });
         // One value of each kind that is not the default.
         await api('PATCH', '/api/settings', {
           custom_models: [
@@ -211,7 +214,6 @@ for (const old of older.length ? older : ['an older release']) {
             },
           ],
           send_default: 'queue',
-          terminal: true,
           suggest_replies: false,
           compact_threshold: 70,
           utility_daily_limit: 7,
