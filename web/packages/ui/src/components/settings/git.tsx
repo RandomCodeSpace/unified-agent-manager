@@ -1,15 +1,14 @@
 // Git and pipelines: what goes back to a thread, Ship, and the texts of commits and requests.
-import { InlineForm, SettingGroup, Code } from '@nodaic/ui';
-import { useContext, useId } from 'react';
+import { SettingGroup } from '@nodaic/ui';
+import { useContext } from 'react';
 import { DEFAULT_COMMIT_PROMPT, DEFAULT_MR_PROMPT, type Settings } from '../../api';
 import { shipping } from '../../lib/ship';
 import { counted } from '../../lib/worktrees';
 import { useSettings } from '../common';
 import { TaskList } from '../taskActions';
-import { Button } from '../ui/button';
-import { Textarea } from '../ui/textarea';
-import { Page, SettingRow, SwitchRow, TextRow, onCount } from './parts';
-import { useKept, useRows } from './save';
+import { Instructions } from './instructions';
+import { Page, SwitchRow, TextRow, onCount } from './parts';
+import { useRows } from './save';
 
 export const gitState = (s: Settings) => onCount([s.ci_fix_loop, s.review_feedback, s.gitlab_auto_investigate, s.ship]);
 
@@ -118,99 +117,5 @@ export function GitPage() {
         )}
       </SettingGroup>
     </Page>
-  );
-}
-
-/** Instructions for agents: their first line at rest, and a form below the row. Empty is the default. */
-function Instructions({
-  id,
-  title,
-  help,
-  standard,
-  placeholder,
-  saved,
-  onSave,
-}: Readonly<{
-  id: string;
-  title: string;
-  help?: string;
-  /** What the default is, in a few words. */
-  standard?: string;
-  placeholder: string;
-  saved: string;
-  onSave: (text: string) => Promise<boolean>;
-}>) {
-  const [draft, setDraft] = useKept<string | null>(id, null);
-  const { waits } = useRows();
-  const label = useId();
-  const busy = waits(id);
-  const open = draft !== null;
-  const close = () => setDraft(null);
-  const first = saved.split('\n', 1)[0]!;
-  return (
-    <>
-      <SettingRow
-        id={id}
-        title={title}
-        help={help ? `${help} Empty uses the default.` : 'Empty uses the default.'}
-        fact={
-          saved ? (
-            <Code plain>{first.length > 80 ? `${first.slice(0, 80)}…` : first}</Code>
-          ) : (
-            `Default${standard ? `: ${standard}` : ''}`
-          )
-        }
-      >
-        <Button
-          size="sm"
-          variant="secondary"
-          aria-expanded={open}
-          aria-label={`Change ${title}`}
-          disabled={busy}
-          onClick={() => (open ? close() : setDraft(saved))}
-        >
-          Change
-        </Button>
-      </SettingRow>
-      {open && (
-        <InlineForm
-          aria-label={title}
-          onCancel={() => draft.trim() === saved && close()}
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (!busy && draft.trim() !== saved) void onSave(draft.trim()).then((ok) => ok && close());
-          }}
-          actions={
-            <>
-              <Button type="submit" variant="primary" loading={busy} disabled={draft.trim() === saved}>
-                Save
-              </Button>
-              <Button variant="secondary" disabled={busy} onClick={close}>
-                Cancel
-              </Button>
-              {saved && (
-                <Button variant="secondary" disabled={busy} onClick={() => void onSave('').then((ok) => ok && close())}>
-                  Reset to default
-                </Button>
-              )}
-            </>
-          }
-        >
-          <label htmlFor={label} className="sr-only">
-            {title}
-          </label>
-          <Textarea
-            id={label}
-            rows={6}
-            maxLength={4000}
-            spellCheck={false}
-            placeholder={placeholder}
-            value={draft}
-            readOnly={busy}
-            onChange={(e) => setDraft(e.target.value)}
-          />
-        </InlineForm>
-      )}
-    </>
   );
 }

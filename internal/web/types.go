@@ -289,6 +289,10 @@ type Settings struct {
 	// CommitPrompt is the owner's instructions for commit messages
 	// (git_rules.go); omitted while the default is used.
 	CommitPrompt string `json:"commit_prompt,omitempty"`
+	// AgentPrompt is the owner's instructions for the main agent
+	// (agent_prompt.go), in force while own_prompt is on; omitted while the
+	// default is used.
+	AgentPrompt string `json:"agent_prompt,omitempty"`
 	// OutputStyles is the library of response styles (output_style.go);
 	// OutputStyle names the default, "" for the provider's own.
 	OutputStyles []store.WebOutputStyle `json:"output_styles,omitempty"`

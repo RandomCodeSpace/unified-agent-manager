@@ -8,6 +8,7 @@ covers:
   - internal/store/trusted_domains.go
   - internal/web/settings.go
   - internal/web/trusted_domains.go
+  - internal/web/agent_prompt.go
   - internal/web/output_style.go
   - web/e2e/settings*.spec.ts
   - web/packages/ui/src/components/Settings.tsx
@@ -77,6 +78,14 @@ which a Thread starts, and when Copilot
 [[guide/usage-and-budgets#Compacting|compacts]]. **Open issues on the new thread page**,
 off by default, lets you start
 [[guide/git-and-gitlab#Threads from open issues|Threads from issues]].
+
+**Use the instructions of UAM**, off by default, gives the main agent a shorter text in
+place of Copilot's own working rules, so each request has fewer tokens. **Change** opens
+that text. You can change all of it, and **Reset to default** puts the text of UAM back.
+These stay as they are: your `AGENTS.md` and other instruction files, the skills, the
+output style, Copilot's safety rules, and what the agent must know to use UAM itself.
+Subagents keep Copilot's instructions. An open Thread takes a change when it opens again.
+Copilot outside UAM does not change.
 
 **Output styles** has instructions for how the agent answers, for example short or in
 simple English. A new Thread uses its own choice, else the one of its Project, else the

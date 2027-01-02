@@ -23,6 +23,13 @@ const FORMS: Form[] = [
     field: 'Commit messages',
     saved: 'Short',
   },
+  {
+    page: 'New threads',
+    open: 'Change Instructions',
+    form: 'Instructions',
+    field: 'Instructions',
+    saved: 'Work well',
+  },
   { page: 'New threads', open: 'Add style', form: 'Add a style', field: 'Style text' },
   { page: 'New threads', open: 'Edit Terse', form: 'Edit Terse', field: 'Style text', saved: 'Be terse.' },
   { page: 'Access', open: 'Add domain', form: 'Add a trusted domain', field: 'Domain' },
@@ -46,6 +53,8 @@ const type = async (user: User, field: HTMLInputElement, text: string) => {
 test.each(FORMS)('$page, $form', async ({ page: name, open, form: title, field: label, saved = '' }) => {
   savedSettings({
     commit_prompt: 'Short',
+    own_prompt: true,
+    agent_prompt: 'Work well',
     output_styles: [{ name: 'Terse', text: 'Be terse.' }],
     gitlab_hosts: [{ host: 'gitlab.example.com', auth_source: 'auto', token_present: false }],
   });

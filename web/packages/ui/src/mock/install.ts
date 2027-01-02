@@ -72,6 +72,7 @@ import { seedUtility, utilityLog } from './utility';
 import { manyChanges } from './manyChanges';
 import { publishedPages } from './pages';
 import { ARRIVED, homeState, putHomeState } from './home';
+import { DEFAULT_AGENT_PROMPT } from '../api/agent-prompt';
 import { cleanPath } from '../lib/folders';
 import { tokenPriceFixture, tokenUsageFixture } from './token-usage';
 
@@ -101,6 +102,7 @@ const VALUE_SETTINGS: ReadonlySet<string> = new Set([
   'gitlab_hosts',
   'gitlab_mr_prompt',
   'commit_prompt',
+  'agent_prompt',
   'output_style',
   'output_styles',
   'coauthor',
@@ -1726,6 +1728,16 @@ export function install(): {
         st.settings = {
           ...st.settings,
           commit_prompt: prompt && prompt !== DEFAULT_COMMIT_PROMPT ? prompt : undefined,
+        };
+        broadcast('settings', { settings: st.settings });
+      }
+      if (body.agent_prompt !== undefined) {
+        if (typeof body.agent_prompt !== 'string') return fail(400, 'agent_prompt must be a string');
+        const prompt = body.agent_prompt.trim();
+        if ([...prompt].length > 12000) return fail(400, 'agent_prompt must be at most 12000 characters');
+        st.settings = {
+          ...st.settings,
+          agent_prompt: prompt === DEFAULT_AGENT_PROMPT ? undefined : prompt || undefined,
         };
         broadcast('settings', { settings: st.settings });
       }

@@ -32,8 +32,9 @@ var valueSettings = []valueSetting{
 	value("resume_turns", beResumeTurns, cleanResumeTurns),
 	value("spec_kit_constitution", beText, cleanSpecKitConstitution),
 	value("spec_kit_extensions", "be a list of names", cleanSpecKitExtensions),
-	value("gitlab_mr_prompt", beText, cleanPrompt(defaultMRPrompt)),
-	value("commit_prompt", beText, cleanPrompt(defaultCommitPrompt)),
+	value("gitlab_mr_prompt", beText, cleanPrompt(defaultMRPrompt, maxMRPromptRunes)),
+	value("commit_prompt", beText, cleanPrompt(defaultCommitPrompt, maxMRPromptRunes)),
+	value("agent_prompt", beText, cleanPrompt(defaultAgentPrompt, maxAgentPromptRunes)),
 	value("output_styles", "be a list of {name, text}", func(_ *Manager, _ string, v []store.WebOutputStyle) ([]store.WebOutputStyle, error) {
 		return cleanOutputStyles(v)
 	}),
@@ -336,11 +337,12 @@ func cleanResumeTurns(_ *Manager, key, v string) (string, error) {
 	return "", newError(http.StatusBadRequest, "%s must %s", key, beResumeTurns)
 }
 
-// cleanPrompt checks instructions for agents; the default itself is kept as "".
-func cleanPrompt(def string) func(*Manager, string, string) (string, error) {
+// cleanPrompt checks instructions for agents, of most characters at most; the
+// default itself is kept as "".
+func cleanPrompt(def string, most int) func(*Manager, string, string) (string, error) {
 	return func(_ *Manager, key, prompt string) (string, error) {
-		if prompt = strings.TrimSpace(prompt); utf8.RuneCountInString(prompt) > maxMRPromptRunes {
-			return "", newError(http.StatusBadRequest, "%s must be at most %d characters", key, maxMRPromptRunes)
+		if prompt = strings.TrimSpace(prompt); utf8.RuneCountInString(prompt) > most {
+			return "", newError(http.StatusBadRequest, "%s must be at most %d characters", key, most)
 		}
 		if prompt == def {
 			return "", nil

@@ -75,6 +75,8 @@ type SettingsPatch struct {
 	GitLabMRPrompt *string `json:"gitlab_mr_prompt"`
 	// CommitPrompt sets the commit message instructions the same way.
 	CommitPrompt *string `json:"commit_prompt"`
+	// AgentPrompt sets the instructions for the main agent the same way.
+	AgentPrompt *string `json:"agent_prompt"`
 	// GitLabHosts, when not nil, replaces every GitLab host's credential
 	// settings; a host left out loses its saved token.
 	GitLabHosts *[]GitLabHostPatch `json:"gitlab_hosts"`

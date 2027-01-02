@@ -449,7 +449,7 @@ func TestAChildHasTheRightsOfAnyThread(t *testing.T) {
 	if !req.SecretPrompts {
 		t.Error("a child has no secret prompts")
 	}
-	if !strings.Contains(req.Instructions, "can start Threads of your own") || !strings.Contains(req.Instructions, "start subagents or Threads only when the owner or your task asks") {
+	if !strings.Contains(req.Instructions, "can start Threads of your own") || !strings.Contains(req.Instructions, "start Threads only when the owner or your task asks") {
 		t.Errorf("instructions = %q", req.Instructions)
 	}
 	call := func(name, args string) agentapi.HostToolResult {

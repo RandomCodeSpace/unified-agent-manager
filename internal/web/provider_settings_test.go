@@ -84,4 +84,20 @@ func TestProvidersGetTheSavedSettings(t *testing.T) {
 	if got := prov.take(); len(got) != 0 {
 		t.Fatalf("no change configured %d times", len(got))
 	}
+	// The instructions for the main agent count only while their switch is on.
+	for _, step := range []struct {
+		patch SettingsPatch
+		want  string
+	}{
+		{SettingsPatch{AgentPrompt: new("Work well.")}, ""},
+		{SettingsPatch{Switches: map[string]bool{"own_prompt": true}}, "Work well."},
+		{SettingsPatch{AgentPrompt: new("")}, defaultAgentPrompt},
+		{SettingsPatch{Switches: map[string]bool{"own_prompt": false}}, ""},
+	} {
+		_, err := m.UpdateSettings(step.patch)
+		noErr(t, err)
+		if got := prov.take(); len(got) != 1 || got[0].AgentPrompt != step.want {
+			t.Errorf("%+v: configured %d times, want the text %.40q", step.patch, len(got), step.want)
+		}
+	}
 }

@@ -1,4 +1,4 @@
-// New threads: what a thread starts with in every project, and the output styles.
+// New threads: what a thread starts with in every project, the instructions for its agent, and the output styles.
 import { Field, InlineForm, List, ListCell, ListItem, PlusIcon, SettingGroup } from '@nodaic/ui';
 import { useState } from 'react';
 import {
@@ -12,6 +12,7 @@ import {
   type TaskDefaults,
 } from '../../api';
 import { effortLabel, modelChoices } from '../../lib/models';
+import { DEFAULT_AGENT_PROMPT } from '../../api/agent-prompt';
 import { contextReason, effortReason } from '../Composer';
 import { firstLine } from '../OutputStyles';
 import { choiceLabel } from '../TaskDefaults';
@@ -21,6 +22,7 @@ import { Input } from '../ui/input';
 import { Segmented } from '../ui/segmented';
 import { Select } from '../ui/select';
 import { Textarea } from '../ui/textarea';
+import { Instructions } from './instructions';
 import {
   CatalogError,
   Fault,
@@ -59,6 +61,7 @@ export function NewThreadsPage() {
     <Page ready={!!meta || !!metaError}>
       <CatalogError />
       <StartWith />
+      <AgentInstructions />
       <PageLists
         label="Output styles"
         lists={[
@@ -112,6 +115,39 @@ function StartWith() {
         on={!!settings.open_issues}
         patch={(open_issues) => ({ open_issues })}
       />
+    </SettingGroup>
+  );
+}
+
+/** The switch for UAM's own instructions, and their text while it is on. */
+function AgentInstructions() {
+  const { settings } = useApp();
+  const { save } = useRows();
+  return (
+    <SettingGroup
+      title="Instructions for the agent"
+      info="For the main agent of each thread. A thread that is open now takes a change when it opens again."
+    >
+      <SwitchRow
+        id="own-prompt"
+        title="Use the instructions of UAM"
+        help="A shorter text in place of Copilot's own working rules, so each request costs less."
+        more="Your AGENTS.md files, the skills, the output style and Copilot's safety rules stay. Subagents keep Copilot's instructions."
+        on={!!settings.own_prompt}
+        patch={(own_prompt) => ({ own_prompt })}
+      />
+      {settings.own_prompt && (
+        <SettingGroup>
+          <Instructions
+            id="agent-prompt"
+            title="Instructions"
+            long
+            placeholder={DEFAULT_AGENT_PROMPT}
+            saved={settings.agent_prompt ?? ''}
+            onSave={(agent_prompt) => save('agent-prompt', { agent_prompt })}
+          />
+        </SettingGroup>
+      )}
     </SettingGroup>
   );
 }
