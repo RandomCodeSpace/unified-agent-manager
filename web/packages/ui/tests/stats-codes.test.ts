@@ -25,13 +25,14 @@ test('Base45 writes the examples of RFC 9285', () => {
 });
 
 test('the four codes give back every line, and each fits a code that a camera still reads', async () => {
-  const lines = Array.from({ length: 600 }, (_, i) => `tools.tool_${i}=${(i * 7919) % 100_003}\n`).join('');
+  const lines = Array.from({ length: 900 }, (_, i) => `tools.tool_${i}=${(i * 7919) % 100_003}\n`).join('');
   const codes = await statsCodes(lines);
   assert.deepEqual(
     codes.map((code) => code.slice(0, 9)),
     ['UAM1:1/4:', 'UAM1:2/4:', 'UAM1:3/4:', 'UAM1:4/4:'],
   );
   assert.equal(read(codes), lines);
-  // A version 30 code (137 dots wide) holds 2,520 of these characters at the lowest correction.
-  for (const code of codes) assert.ok(code.length <= 2520, `${code.length} characters`);
+  // A version 36 code (161 dots wide) holds 3,537 of these characters at the lowest correction. A photo of four of
+  // these still reads; version 40 is the largest there is.
+  for (const code of codes) assert.ok(code.length <= 3537, `${code.length} characters`);
 });

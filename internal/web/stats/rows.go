@@ -45,6 +45,8 @@ func (t *tally) stats(now time.Time) []Stat {
 	t.mainRows(&out)
 	t.activityRows(&out)
 	t.prefixRows(&out)
+	t.stepRows(&out)
+	t.networkRows(&out)
 	return out
 }
 

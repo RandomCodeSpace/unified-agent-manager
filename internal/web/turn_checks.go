@@ -9,35 +9,19 @@ import (
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/stats"
 )
 
 /* ---------- Checks ---------- */
 
-// The kinds of check a command can run, in the order a claim names them.
+// The kinds of check a command can run.
 const (
-	checkTest      = "test"
-	checkBuild     = "build"
-	checkLint      = "lint"
-	checkVet       = "vet"
-	checkTypecheck = "typecheck"
+	checkTest      = stats.CheckTest
+	checkBuild     = stats.CheckBuild
+	checkLint      = stats.CheckLint
+	checkVet       = stats.CheckVet
+	checkTypecheck = stats.CheckTypecheck
 )
-
-const checkPM = `(?:npm|pnpm|yarn|bun)(?:\s+run)?`
-
-// checkKinds recognise a simple command by how it starts.
-var checkKinds = []struct {
-	kind string
-	re   *regexp.Regexp
-}{
-	{checkVet, regexp.MustCompile(`^go\s+vet\b`)},
-	{checkTypecheck, regexp.MustCompile(`^(?:tsc\b|npx\s+tsc\b|mypy\b|pyright\b|cargo\s+check\b|` + checkPM + `\s+(?:typecheck|type-check|tsc|check-types)\b)`)},
-	{checkLint, regexp.MustCompile(`^(?:eslint\b|npx\s+eslint\b|golangci-lint\b|staticcheck\b|ruff\b|flake8\b|pylint\b|shellcheck\b|cargo\s+clippy\b|prettier\s+.*--check\b|npx\s+prettier\s+.*--check\b|gofmt\s+-l\b|make\s+lint\b|` + checkPM + `\s+lint\b)`)},
-	{checkTest, regexp.MustCompile(`^(?:go\s+test\b|cargo\s+test\b|(?:python3?\s+-m\s+)?pytest\b|npx\s+(?:jest|vitest|playwright\s+test|mocha)\b|jest\b|vitest\b|mocha\b|node\s+(?:--\S+\s+)*--test\b|deno\s+test\b|bun\s+test\b|dotnet\s+test\b|mvn\s+(?:\S+\s+)*(?:test|verify)\b|(?:\./)?gradlew?\s+test\b|rspec\b|phpunit\b|tox\b|ctest\b|make\s+test\b|` + checkPM + `\s+test(?::\S+)?\b)`)},
-	{checkBuild, regexp.MustCompile(`^(?:go\s+build\b|cargo\s+build\b|vite\s+build\b|npx\s+vite\s+build\b|dotnet\s+build\b|mvn\s+(?:\S+\s+)*(?:package|install|verify)\b|(?:\./)?gradlew?\s+build\b|make(?:\s+build)?\s*$|` + checkPM + `\s+build\b)`)},
-}
-
-// checkWrapperRE matches a wrapper a command line starts with.
-var checkWrapperRE = regexp.MustCompile(`^(?:[A-Za-z_][A-Za-z0-9_]*=\S*\s+|time\s+|sudo\s+|timeout\s+\S+\s+|env\s+|rtk\s+)`)
 
 // attribution is how much of a command line's exit status a check's own.
 type attribution int
@@ -156,30 +140,10 @@ var runnerRE = regexp.MustCompile(`^(?:python3?\s+-m|npx)\s+`)
 // call notes the checks a simple command runs; its line's exit status is
 // theirs as far as attr says.
 func (w *checkWalker) call(call *syntax.CallExpr, attr attribution) {
-	words := make([]string, 0, len(call.Args))
-	for _, arg := range call.Args {
-		if lit := arg.Lit(); lit != "" {
-			words = append(words, lit)
-			continue
-		}
-		var b strings.Builder
-		if syntax.NewPrinter().Print(&b, arg) != nil {
-			return
-		}
-		words = append(words, b.String())
-	}
-	s := strings.Join(words, " ")
-	for next := checkWrapperRE.ReplaceAllString(s, ""); next != s; next = checkWrapperRE.ReplaceAllString(s, "") {
-		s = next
-	}
-	for _, c := range checkKinds {
-		tool := c.re.FindString(s)
-		if tool == "" {
-			continue
-		}
-		w.runs = append(w.runs, checkRun{c.kind, attr})
-		if c.kind == checkTest && w.testTool == "" {
-			w.testTool = strings.TrimSpace(runnerRE.ReplaceAllString(tool, ""))
+	for _, c := range stats.Checks(stats.CommandText(call)) {
+		w.runs = append(w.runs, checkRun{c.Kind, attr})
+		if c.Kind == checkTest && w.testTool == "" {
+			w.testTool = strings.TrimSpace(runnerRE.ReplaceAllString(c.Tool, ""))
 		}
 	}
 }

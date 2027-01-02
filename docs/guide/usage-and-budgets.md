@@ -147,7 +147,7 @@ commands.
 
 **Settings → Session stats** counts messages, tools, failures and
 permissions over all Copilot sessions of the machine. It has no text, commands or
-paths, but names of models and tools. **Scan again** updates it. The AI
+paths, but names of models, tools and well-known programs. **Scan again** updates it. The AI
 credits are those that Copilot reports. Your own models use none.
 The first line says how many sessions UAM read again. It uses saved counts
 for sessions that did not change.
@@ -164,6 +164,40 @@ Three groups tell how subagents work:
   prompt cache had lost the context, so Copilot charged it again. `main_after_subagents`
   is the main agent that waited for its subagents, and `subagent_after_message` a subagent
   that got a new message.
+
+These groups tell what the agents do in each step, and what it costs. A step is one model
+call with the tools that it asked for. UAM also counts the steps of old sessions:
+
+- `steps.` and `step_ai_units.` are the steps and their AI credits, by agent and kind of
+  work. `reply` has no tool, and `mixed` has tools of more than one kind. `step_repeats.`
+  counts steps of the same kind as the step before;
+- `looks.` counts the steps that only searched or read. `independent` ones used nothing
+  from the step before, so the agent could do both in one step;
+- `shell.`, `shell_failed.`, `shell_minutes.` and `shell_output_kb.` show what the shell
+  commands do. A command that does more than one thing counts once. One command counts
+  for an hour at most;
+- `shell_programs.` counts well-known programs, such as `git`. All others are `unlisted`,
+  because their names can be private. `joined_commands` counts commands that join two or
+  more programs;
+- `output_kb.` shows which tools give the most text to the model;
+- `reads.` counts files that an agent read again although no edit tool changed them;
+- `edits.` counts your messages that changed code: with a test, build or lint after the
+  last edit, and with no command at all after it. `compile_errors` counts tests, builds
+  and lints that showed a compiler error;
+- `context.` shows the calls of the main agent by the size of their input in tokens;
+- `subagent_kind_ai_units.` shows what each kind of subagent costs.
+
+Behind a company firewall, look at these counters:
+
+| Counter | What it counts |
+|---|---|
+| `web_fetch.failure_no_answer` | Fetches that got no answer, as when a firewall drops the connection |
+| `web_fetch.maybe_block_pages` | Fetches that succeeded, but the page looks like a block page or a sign-in page |
+| `web_fetch.empty_results` | Fetches that succeeded with almost no text |
+| `web_fetch.same_again` | Fetches of the same address again in one session |
+| `web_fetch.steps_lost` | Steps that only fetched and got nothing, with their AI credits in `steps_lost_ai_units` |
+| `web_fetch.steps_lost_then_shell` | How often the agent then tried a program such as `curl` |
+| `shell_network_errors.` | Shell commands that did not reach a server: by reason (`by_proxy`, `by_certificate`, `by_name`, `by_timeout`, `by_reset`) and by kind of work (`in_install`) |
 
 The other names tell which features are used:
 

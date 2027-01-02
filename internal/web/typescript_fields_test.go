@@ -130,7 +130,7 @@ var goWords = map[string]string{
 	"PlaywrightCli.state":            "browser.cliReady",
 	"ServerBrowserStatus.problem":    "browser.problemSandbox",
 	"ChangeFile.committed":           "web.committedAll",
-	"CheckKind":                      "web.checkTest",
+	"CheckKind":                      "stats.CheckTest",
 	"Command.kind":                   "agentapi.CommandSkill",
 	"ComputerCommand.decided":        "computer.decidedWaiting",
 	"ComputerCommand.ended":          "computer.endedDone",

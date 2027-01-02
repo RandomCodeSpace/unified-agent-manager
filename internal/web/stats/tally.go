@@ -50,7 +50,7 @@ type journalEvent struct {
 		Reason  string          `json:"reason"`
 		Error   struct {
 			Message string `json:"message"`
-			// Code is raw: only a failed view's is read, as text.
+			// Code is raw: only a failed view's or web_fetch's is read, as text.
 			Code json.RawMessage `json:"code"`
 		} `json:"error"`
 		// MCPServerName is set on an MCP server's tool call. Name is a
@@ -187,6 +187,8 @@ type tally struct {
 	// reported. ViewFailures is failed view calls by class.
 	SkillLoads   map[[32]byte]int
 	ViewFailures map[string]int
+	StepTally
+	NetTally
 }
 
 // journalScan is one journal's state while it is read.
@@ -211,6 +213,7 @@ type journalScan struct {
 	// keep is the main agent's last message when that is uam's to keep the
 	// prompt cache active: whether its answer is to come, or runs now.
 	keep keepStep
+	stepScan
 }
 
 type keepStep uint8
@@ -254,10 +257,11 @@ func (js *journalScan) keeps(e *journalEvent) bool {
 type openTurn struct {
 	at                  time.Time
 	tools, todos, reads int
+	stepWork
 }
 
 func newTally() tally {
-	return tally{Events: map[string]int{}, Tools: map[string]int{}, Failures: map[string]int{}, Permissions: map[string]int{}, Errors: map[string]int{}, Aborts: map[string]int{},
+	return tally{StepTally: newStepTally(), NetTally: newNetTally(), Events: map[string]int{}, Tools: map[string]int{}, Failures: map[string]int{}, Permissions: map[string]int{}, Errors: map[string]int{}, Aborts: map[string]int{},
 		Commands: map[[32]byte]int{}, Usage: map[string]*usageSum{}, Models: map[string]int{}, ModelChanges: map[string]int{}, Days: map[string]bool{},
 		MainTools: map[string]int{}, Spend: map[string]*modelSpend{}, SubModels: map[string]int{}, SubKinds: map[string]int{}, SubSpend: map[string]*modelSpend{}, Pauses: map[string]*pauseSum{}, FetchFailures: map[string]int{}, FetchFailedHosts: map[[32]byte]int{},
 		UamListed: map[string]bool{}, SkillLoads: map[[32]byte]int{}, ViewFailures: map[string]int{}}
@@ -327,10 +331,13 @@ func (t *tally) add(e *journalEvent, js *journalScan) bool {
 	at, _ := time.Parse(time.RFC3339Nano, e.Timestamp)
 	switch e.Type {
 	case "subagent.started":
-		t.SubKinds[subagentKind(e.Data.AgentName)]++
+		kind := subagentKind(e.Data.AgentName)
+		t.SubKinds[kind]++
+		js.kinds[e.AgentID] = kind
 	case "tool.execution_start":
 		t.addToolStart(e, js)
 	case "tool.execution_complete":
+		t.addToolResult(e, js, at)
 		if e.Data.Success != nil && !*e.Data.Success {
 			t.addToolFailure(e, js)
 		}
@@ -365,6 +372,7 @@ func (t *tally) add(e *journalEvent, js *journalScan) bool {
 	case "assistant.turn_end":
 		if turn := js.turns[e.AgentID]; turn != nil {
 			delete(js.turns, e.AgentID)
+			t.addStep(e.AgentID, turn, js)
 			t.TurnTools = append(t.TurnTools, float64(turn.tools))
 			t.NoTools += b2i(turn.tools == 0)
 			if e.AgentID == "" && turn.tools > 0 {
@@ -379,6 +387,8 @@ func (t *tally) add(e *journalEvent, js *journalScan) bool {
 		}
 	case "session.usage_record":
 		t.addUsage(e, js)
+	case "session.compaction_complete":
+		js.compacted(e.AgentID)
 	case "skill.invoked":
 		t.SkillLoads[sha256.Sum256(e.Data.Name)]++
 	case "session.tool_baseline":
@@ -409,6 +419,7 @@ func (t *tally) addToolStart(e *journalEvent, js *journalScan) {
 		e.Data.ToolName = mcpToolsRow
 	}
 	js.tools[e.Data.ToolCallID] = e.Data.ToolName
+	t.addToolWork(e, js)
 	t.Tools[e.Data.ToolName]++
 	// Without a turnId the CLI made the call itself: it reads the result of a
 	// subagent that ended.
@@ -455,7 +466,7 @@ func (t *tally) addToolFailure(e *journalEvent, js *journalScan) {
 		t.ViewFailures[viewFailureClass(rawText(e.Data.Error.Code), e.Data.Error.Message)]++
 	}
 	if host, ok := js.fetchHost[e.Data.ToolCallID]; ok {
-		class := fetchFailureClass(e.Data.Error.Message)
+		class := fetchFailureClass(rawText(e.Data.Error.Code), e.Data.Error.Message)
 		t.FetchFailures[class]++
 		if host != "" && blockedFetch[class] {
 			js.failedHosts[host] = true
@@ -469,11 +480,13 @@ func (t *tally) addPrompt(e *journalEvent, js *journalScan) {
 	t.Stalls += b2i(e.Data.Source == stallRetrySource)
 	if e.Data.Source != stallRetrySource {
 		delete(js.shell, e.AgentID)
+		delete(js.before, e.AgentID)
 	}
 	// The owner's prompts: neither a subagent's task nor uam's
 	// continuation of a stalled request.
 	if e.AgentID == "" && e.Data.Source != stallRetrySource {
 		t.Prompts++
+		t.endEdits(js)
 		var text string
 		_ = json.Unmarshal(e.Data.Content, &text)
 		t.PromptBytes = append(t.PromptBytes, float64(len(text)))
@@ -519,6 +532,7 @@ func (t *tally) addShell(raw json.RawMessage, seen map[[32]byte]bool) {
 // this session. The host is kept in memory only, never in the summary.
 func (t *tally) addFetch(e *journalEvent, js *journalScan) {
 	t.Fetches++
+	t.addFetchStart(e.Data.Arguments, js)
 	var args struct {
 		URL string `json:"url"`
 	}
@@ -534,15 +548,26 @@ func (t *tally) addFetch(e *journalEvent, js *journalScan) {
 
 // blockedFetch are the failure classes that say a host is unreachable from
 // here, not that a URL was wrong.
-var blockedFetch = map[string]bool{"status_401": true, "status_403": true, "status_407": true, "status_451": true, "timeout": true}
+var blockedFetch = map[string]bool{"status_401": true, "status_403": true, "status_407": true, "status_451": true, "timeout": true, "no_answer": true}
 
-// fetchFailureClass names a failed web_fetch by its error message.
-func fetchFailureClass(message string) string {
+// noAnswerRE matches a fetch that got no status: the connection failed, as when
+// a firewall drops it or a proxy changes the certificate.
+var noAnswerRE = regexp.MustCompile(`(?i)fetch failed|failed to fetch|econn|enotfound|eai_again|certificate|socket|network|proxy|tls|ssl`)
+
+// fetchFailureClass names a failed web_fetch by its error code and message.
+func fetchFailureClass(code, message string) string {
+	lower := strings.ToLower(message)
 	switch {
+	case code == "rejected" || code == "denied" || code == "interrupted":
+		return "not_run"
 	case fetchStatus.MatchString(message):
 		return "status_" + fetchStatus.FindStringSubmatch(message)[1]
-	case strings.Contains(strings.ToLower(message), "timeout") || strings.Contains(strings.ToLower(message), "timed out"):
+	case strings.Contains(lower, "timeout") || strings.Contains(lower, "timed out"):
 		return "timeout"
+	case strings.Contains(lower, "validation error") || strings.Contains(lower, "not supported") || strings.Contains(lower, "blocked address"):
+		return "bad_address"
+	case noAnswerRE.MatchString(message):
+		return "no_answer"
 	}
 	return "other"
 }
@@ -680,6 +705,7 @@ func (t *tally) addUsage(e *journalEvent, js *journalScan) {
 		main.subagents = true
 	}
 	addSpend(t.Models, t.Spend, model, aiu)
+	t.addStepCost(e.AgentID, u.Initiator == "sub-agent", u.InputTokens, aiu, js)
 	if u.Initiator == "sub-agent" {
 		addSpend(t.SubModels, t.SubSpend, model, aiu)
 	}
