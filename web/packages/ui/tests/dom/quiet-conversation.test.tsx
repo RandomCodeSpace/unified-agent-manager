@@ -96,6 +96,7 @@ test('a message of the owner has one line for all that followed it, and only the
   await talk();
   expect(texts()).toEqual([
     'The port moved, and the tests pass.',
+    'Port 8080, as before. Only the preview moved.',
     'I use port 8080 for the API tests.',
     'The release notes are ready.',
     'The installer check gave no answer, so I run it here.',
@@ -117,8 +118,7 @@ test('a message of the owner has one line for all that followed it, and only the
   expect(step.textContent).toContain('18s');
   expect(steps.map(titleOf).join()).not.toMatch(/Write the release notes finished/);
   expect(text).toContain('The notes are in ');
-  // The exchange with another thread is there whole, and the card of a started thread under its call.
-  expect(turnPart('u2').text).toContain('Port 8080, as before. Only the preview moved.');
+  // The card of a started thread is under its call.
   const started = turnPart('u1').steps.find((one) => titleOf(one) === 'Write the release notes')!;
   fireEvent.click(openerOf(started));
   expect(
@@ -375,37 +375,26 @@ test('the text that ended a turn stays when the provider goes on later, unless t
   expect(texts()).toEqual(both.slice(0, 2));
 });
 
-test('a question of another thread is inline, its answer is in the details, and they count as one thread', () => {
+test('a question of another thread and its answer are inline, and they count as one thread', () => {
   const asked = [user('q', 100, '[uam] A message.\n\n> Which port?'), said('answer', 108, 'Port 8080.')];
   const timing = turn('q', 100, 118, peer('t-docs', 'Write the preview docs'));
   const { redraw } = show(asked, [timing]);
   expect(screen.getByRole('article', { name: 'Thread · Write the preview docs' }).textContent).toContain('Which port?');
-  expect(texts()).toEqual([]);
-  expect(lines()).toEqual(['Answered Write the preview docs 18s']);
-  // The button's name has all of it.
-  expect(screen.getByRole('button', { name: 'Answered Write the preview docs 18s' })).toBeTruthy();
+  expect(texts()).toEqual(['Port 8080.']);
+  expect(lines()).toEqual(['18s · Write the preview docs asked']);
   // Beside an answer for the owner it is one of the threads.
   redraw(
     [user('u', 0), said('a', 5), ...asked, user('w', 200), said('b', 205)],
     [turn('u', 0, 10), timing, turn('w', 200, 210, finished('t-notes', 'Notes'))],
   );
-  expect(texts()).toEqual(['Text a.', 'Text b.']);
+  expect(texts()).toEqual(['Text a.', 'Port 8080.', 'Text b.']);
   expect(lines()).toEqual(['38s · 2 threads']);
-  openDetails();
-  expect(turnPart('q').text).toContain('Port 8080.');
 });
 
 test('what the index of the history knows of a turn counts while its rows are on another page', () => {
-  // The owner wrote in a turn that another thread began: its answer stays when that message leaves the window.
-  const steer: Item = { ...user('s', 104, 'Tell me too.'), delivery: 'steer' };
-  const asked = [user('q', 100, '[uam] A message.\n\n> Port?'), steer, said('answer', 108, 'I use port 8080.')];
-  const { redraw } = show(asked.slice(2), [turn('q', 100, 118, peer('t-port', 'Move the API'))], {
-    identityItems: asked,
-  });
-  expect(texts()).toEqual(['I use port 8080.']);
   // A turn whose last call came after its last text ended without an answer: nothing of it folds.
   const work = [user('u', 200), said('one', 201), call('c', 202), said('two', 203), call('end', 204)];
-  redraw(work.slice(0, 4), [turn('u', 200, 210)], { identityItems: work });
+  show(work.slice(0, 4), [turn('u', 200, 210)], { identityItems: work });
   expect(texts()).toEqual(['Text one.', 'Text two.']);
 });
 
@@ -595,10 +584,8 @@ test('the end of a subagent is in the details, and the line counts those that en
   expect(lines()).toEqual(['26s · 2 subagents, 1 failed']);
 });
 
-test.each([
-  ['the answer to another thread', 'u2', 'Port 8080, as before.'],
-  ['a remark', 'u1', 'One link in the preview guide is broken.'],
-])('a search hit in %s opens the details and goes there', async (_, message, words) => {
+test('a search hit in a remark opens the details and goes there', async () => {
+  const [message, words] = ['u1', 'One link in the preview guide is broken.'];
   await talk();
   const task = data.talkTasks('/w')[0];
   const prompt = task.items.find((i) => i.id === message)!;

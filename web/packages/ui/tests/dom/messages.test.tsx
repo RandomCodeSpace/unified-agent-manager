@@ -120,29 +120,39 @@ test('a steer follows a rename by id, keeps its delivery status and loses its li
   expect(screen.queryByRole('button', { name: 'Recorded' })).toBeNull();
 });
 
-test('the answer to another thread is in the details with its question, and is no reply to the owner', () => {
+test('each answer to another thread stands below its question, a short one too', () => {
+  const rounds = [1, 2, 3].map((n) => ({ n, start: at(n * 10), end: at(n * 10 + 5) }));
   render(
     show(
       [
-        { id: 'prompt', kind: 'user', time: T0, text: '[uam] Message.\n\n> status?' },
-        { id: 'result', kind: 'assistant', time: at(1), text: 'Finished the review.' },
+        { id: 'own', kind: 'user', time: T0, text: 'Count the seats.' },
+        { id: 'first', kind: 'assistant', time: at(1), text: 'There are 18 seats.' },
+        ...rounds.flatMap(({ n, start, end }): Item[] => [
+          { id: `q${n}`, kind: 'user', time: start, text: `[uam] Message.\n\n> Question ${n}?` },
+          { id: `r${n}`, kind: 'reasoning', time: start, text: `Thought ${n}.` },
+          { id: `a${n}`, kind: 'assistant', time: end, text: `Answer ${n}.` },
+        ]),
       ],
       [
-        {
-          id: 't',
-          user_item_id: 'prompt',
-          started_at: T0,
-          ended_at: at(2),
+        { id: 't', user_item_id: 'own', started_at: T0, ended_at: at(2), state: 'completed' },
+        ...rounds.map(({ n, start, end }) => ({
+          id: `t${n}`,
+          user_item_id: `q${n}`,
+          started_at: start,
+          ended_at: end,
           state: 'completed',
-          peer: { message: 'm', from: 'a', from_name: 'Sender' },
-        },
+          peer: { message: `m${n}`, from: 'a', from_name: 'Sender' },
+        })),
       ],
     ),
   );
-  expect(screen.queryByText('Finished the review.')).toBeNull();
-  expect(screen.getByRole('button', { name: 'Answered Sender 2s' })).toBeTruthy();
-  openDetails();
-  expect(stepsIn().map(titleOf)).toEqual(['Sender asked: “status?”', 'Finished the review.']);
+  const talk = screen.getByRole('region', { name: 'Conversation' }).textContent!;
+  const order = ['18 seats', ...rounds.flatMap(({ n }) => [`Question ${n}?`, `Answer ${n}.`])];
+  const places = order.map((words) => talk.indexOf(words));
+  expect(places).not.toContain(-1);
+  expect(places).toEqual([...places].sort((a, b) => a - b));
+  // What the agent thought is only in the details.
+  expect(talk).not.toContain('Thought 1.');
 });
 
 const agent = (id: string, name: string, rest: Partial<Subagent> = {}): Subagent => ({

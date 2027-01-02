@@ -225,7 +225,7 @@ function reader() {
     // A long turn opens at its end, its prompt on an earlier page: its record still says how long it took.
     const before = beforeOf(turnTimings, identityItems);
     const replyEnd = endsAt(identityItems, turnTimings, working, before);
-    const marks = marksOf(identityItems, peers, before);
+    const marks = marksOf(identityItems, before);
     // Only the main transcript draws subagents.
     const inline = !agentId && subagents.length > 0;
     const subagentOf = agentAt(inline ? subagents : NONE);
@@ -381,7 +381,6 @@ function group(
       end: groupLive ? undefined : lastReply && replyEnd?.get(lastReply.id),
       final: groupLive ? undefined : replied.get(key),
       acted: marks.acted.has(key),
-      steered: marks.steered.has(key),
       answers: rows.flatMap(({ item }) => (item && answers?.has(item.id) ? [item] : [])),
       began,
       spawned: reply?.subagents ?? NONE,

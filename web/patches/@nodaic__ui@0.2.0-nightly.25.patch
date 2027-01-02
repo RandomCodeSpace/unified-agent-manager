@@ -1,0 +1,27 @@
+diff --git a/dist/components/near-view.js b/dist/components/near-view.js
+index a0b29dcbe8b1fc898cb76195f93153dbd3aea835..ceab846abf7f02ccdb4f82094c2aad796d77991a 100644
+--- a/dist/components/near-view.js
++++ b/dist/components/near-view.js
+@@ -431,6 +431,7 @@ export function nearView(view, body, host, memory, { follow = false, start, isBa
+             isNew = false;
+             isHome = top < exact;
+         }
++        const wasCut = isCut(top);
+         lastTop = top;
+         moved = performance.now();
+         const wasMoving = isMoving;
+@@ -438,10 +439,12 @@ export function nearView(view, body, host, memory, { follow = false, start, isBa
+         if (follow && !rise.waits())
+             setFollowing(
+             // With a selection, new content can be below the view. So each move of the reader counts, and not only one up.
++            // The content got shorter, and the browser moved the box to its new end. Without an input, this was no reader.
+             !came &&
+-                (byReader && !follows()
++                ((following && wasCut && performance.now() - input > 1000) ||
++                    (byReader && !follows()
+                     ? toGo(view) < exact
+-                    : followsAfter(view, following, up, viewHeight, input)));
++                    : followsAfter(view, following, up, viewHeight, input))));
+         if (byReader && following && !follows())
+             passAbove();
+         look();

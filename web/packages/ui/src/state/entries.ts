@@ -32,7 +32,7 @@ import {
   type Part,
 } from '../lib/transcript/conversation.ts';
 import { askedOn } from '../lib/transcript/interactions.ts';
-import { beganWords, threadName, threadNews, threadWords } from '../lib/transcript/news.ts';
+import { beganWords, threadNews, threadWords } from '../lib/transcript/news.ts';
 import { CHECK_GATE, cardedNote, isUamNotice, noteParts, noticeLine } from '../lib/transcript/notes.ts';
 import { agentIdOf } from '../lib/transcript/timeline.ts';
 import { callProduct, firstLine, rerunShown } from '../lib/transcript/tools.ts';
@@ -479,22 +479,18 @@ function blockEntries(
   }
   if (!several && !hasHead(block, view)) return make;
   // The line's copy and menu are for the last reply that stands above it.
-  const said = (several && views.filter((v) => v.turn.end && !v.exchange).at(-1)) || view;
+  const said = (several && views.filter((v) => v.turn.end).at(-1)) || view;
   const { edits, changed } = blockFiles(block, views);
   const { early } = view;
   const threads = agentId ? [] : threadNews(turns, away, peers);
-  const answered = views.every(
-    (v) => v.exchange && v.stands.every(({ item }) => item?.kind === 'user' && peers.has(item.id)),
-  );
   const [other, ...more] = threads;
   const counted = other && more.length > 0 && `${threads.length} threads`;
-  const asked = answered && other && (counted || threadName(sessions, other.id, other.name));
   const noReply = several ? view.noReply && views.every((v) => !v.turn.lastReply && !v.turn.final) : view.noReply;
   const parts: TurnPart[] = [
     ...claimsPart(claims.reduce((n, one) => n + one, 0)),
     ...words('silent', noReply && !early && 'No reply'),
     ...words('subagents', subagentsEnded),
-    ...words('news', !asked && other && (counted || threadWords(other, sessions))),
+    ...words('news', other && (counted || threadWords(other, sessions))),
     ...filesPart(edits, changed),
   ];
   const cause = causeOf(early);
@@ -514,13 +510,12 @@ function blockEntries(
     !!ending?.detail;
   const took = workedMs(timing);
   const state = earlyState(early);
-  if (!opens && !several && !state.state && !asked && !parts.length && took === undefined && !turn.end) return make;
+  if (!opens && !several && !state.state && !parts.length && took === undefined && !turn.end) return make;
   source(id, { kind: 'turn', block, views, said, ending });
   const listed = several || opens ? stepTimes(steps()) : undefined;
   entries.push({
     kind: 'turn',
     id,
-    text: asked ? `Answered ${asked}` : undefined,
     ...state,
     took,
     parts: parts.length ? parts : undefined,
